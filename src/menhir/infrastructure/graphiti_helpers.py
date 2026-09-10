@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+import hashlib
 import importlib.metadata
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -200,3 +203,61 @@ def strip_synthetic_prefix(fact: str) -> str:
     if fact.startswith(SYNTHETIC_FACT_PREFIX):
         return fact[len(SYNTHETIC_FACT_PREFIX):]
     return fact
+
+
+# ---------------------------------------------------------------------------
+# Per-episode provider session key (plan item 1.5)
+# ---------------------------------------------------------------------------
+
+#: Opaque routing key for the episode currently being ingested, or None outside one.
+#:
+#: OpenRouter derives a sticky-routing key by HASHING THE MESSAGES when the caller supplies
+#: none. Every Graphiti call for one episode sends different messages -- a dedupe prompt per
+#: edge, a timestamp batch, node resolutions -- so each one hashes to a different key and may
+#: land on a different provider endpoint, none of which holds the warm prefix cache the
+#: previous call just populated. A stable per-episode key makes them prefer one endpoint.
+_graphiti_session_key: ContextVar[str | None] = ContextVar(
+    "menhir_graphiti_session_key", default=None
+)
+
+#: OpenRouter rejects a session_id longer than this.
+_SESSION_KEY_MAX_LEN = 256
+
+
+def derive_graphiti_session_key(episode_uuid: str) -> str:
+    """Return an OPAQUE routing key for ``episode_uuid``.
+
+    Hashed, not passed through. The value is sent to a third-party router and appears in its
+    logs, so it must carry no namespace, user id, session id, or episode content -- only
+    enough stability to keep one episode's calls on one endpoint. A truncated SHA-256 gives
+    that and is well inside OpenRouter's 256-character limit.
+    """
+    return hashlib.sha256(episode_uuid.encode("utf-8")).hexdigest()[:32]
+
+
+@contextmanager
+def graphiti_session_key(key: str | None) -> Iterator[None]:
+    """Bind an opaque provider routing key for the duration of one episode's Graphiti work.
+
+    A None or empty key is a no-op that leaves any outer key in place.
+    """
+    if not key:
+        yield
+        return
+    if len(key) > _SESSION_KEY_MAX_LEN:
+        # Truncating would silently produce a key that collides with other episodes sharing a
+        # prefix, which is worse than not routing stickily at all.
+        raise ValueError(
+            f"graphiti session key is {len(key)} chars; OpenRouter accepts at most "
+            f"{_SESSION_KEY_MAX_LEN}. Derive it with derive_graphiti_session_key()."
+        )
+    token = _graphiti_session_key.set(key)
+    try:
+        yield
+    finally:
+        _graphiti_session_key.reset(token)
+
+
+def current_graphiti_session_key() -> str | None:
+    """Return the routing key bound for the current episode, or None."""
+    return _graphiti_session_key.get()

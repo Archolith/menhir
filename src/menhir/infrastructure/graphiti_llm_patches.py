@@ -20,6 +20,7 @@ from menhir.infrastructure.graphiti_helpers import (
     _normalize_graphiti_json_payload,
     _raw_preview,
     check_graphiti_version,
+    current_graphiti_session_key,
 )
 from menhir.infrastructure.observability import llm_operation_label
 
@@ -487,6 +488,15 @@ def _patch_graphiti_openai_generic_client(
                 "MENHIR_GRAPHITI_DISABLE_REASONING", ""
             ).strip().lower() in {"1", "true", "yes"}:
                 _extra["extra_body"] = {"reasoning": {"enabled": False}}
+            # Plan item 1.5. Sticky routing, appended LAST and MERGED so it cannot clobber the
+            # thinking/reasoning body set above -- those two branches are mutually exclusive
+            # with each other but not with this, and an assignment here would have silently
+            # re-enabled reasoning on the exact path that just disabled it.
+            _session_key = current_graphiti_session_key()
+            if _session_key and "openrouter" in (endpoint or "").lower():
+                _body = dict(_extra.get("extra_body") or {})
+                _body["session_id"] = _session_key
+                _extra["extra_body"] = _body
             # Measure what is actually about to be sent. The pre-extraction guardrail
             # (graphiti_episode_max_estimated_tokens) only sees the episode text, which
             # is ~1% of this payload, so it cannot catch a context overrun.

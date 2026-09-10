@@ -44,6 +44,10 @@ from menhir.infrastructure.llama_endpoint import (
     scheduler_url_from_env,
     should_use_scheduler,
 )
+from menhir.infrastructure.graphiti_helpers import (
+    derive_graphiti_session_key,
+    graphiti_session_key,
+)
 from menhir.infrastructure.observability import build_async_openai_client
 from menhir.infrastructure.providers import ProviderConfig, reset_client_cache
 from menhir.infrastructure.scheduler_trace import (
@@ -986,20 +990,26 @@ class GraphitiClient:
         # graphiti_core.Graphiti.add_episode() does not currently accept a caller-supplied
         # external episode ID. We use episode_uuid for tracing/scheduler correlation here,
         # then reconcile by anchor name if a local timeout may have hidden a remote success.
-        result = await self._llm_breaker.call(
-            lambda: self._await_add_episode_request(
-                awaitable=self.client.add_episode(
-                    name=name,
-                    episode_body=episode_body,
-                    source_description=source_description,
-                    reference_time=reference_time,
-                    group_id=group_id,
-                ),
-                task=task,
-                episode_uuid=episode_uuid,
-                child_task_id=child_task_id,
+        # Plan item 1.5: bind ONE opaque routing key for every provider call this episode
+        # makes -- extraction, node dedupe, per-edge dedupe, timestamps. Scoped here because
+        # this is the narrowest place that still spans all of them; binding it per call would
+        # defeat the point, and binding it wider would let two episodes share an endpoint's
+        # cache and evict each other's prefix.
+        with graphiti_session_key(derive_graphiti_session_key(episode_uuid or name)):
+            result = await self._llm_breaker.call(
+                lambda: self._await_add_episode_request(
+                    awaitable=self.client.add_episode(
+                        name=name,
+                        episode_body=episode_body,
+                        source_description=source_description,
+                        reference_time=reference_time,
+                        group_id=group_id,
+                    ),
+                    task=task,
+                    episode_uuid=episode_uuid,
+                    child_task_id=child_task_id,
+                )
             )
-        )
         logger.debug(
             "Graphiti add_episode request complete name=%s duration_ms=%s",
             name,
