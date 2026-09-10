@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+import contextlib
 import logging
 from time import perf_counter
 from typing import Any, Callable
@@ -66,6 +67,31 @@ _llm_usage_callback: ContextVar[LLMUsageCallback | None] = ContextVar(
     default=None,
 )
 _default_llm_usage_callback: LLMUsageCallback | None = None
+
+#: Optional human-readable label (Graphiti's ``prompt_name``) applied to instrumented
+#: endpoint calls made inside :func:`llm_operation_label`. None falls back to the
+#: endpoint name.
+_llm_operation_label_ctx: ContextVar[str | None] = ContextVar(
+    "menhir_llm_operation_label",
+    default=None,
+)
+
+
+@contextlib.contextmanager
+def llm_operation_label(name: str | None):
+    """Label instrumented LLM calls made inside this context with ``name``.
+
+    A None or empty ``name`` is a no-op that leaves any outer label in place, so an
+    inner scope may not narrow an outer one.
+    """
+    if not name:
+        yield
+        return
+    token = _llm_operation_label_ctx.set(name)
+    try:
+        yield
+    finally:
+        _llm_operation_label_ctx.reset(token)
 
 
 def set_llm_usage_callback(callback: LLMUsageCallback | None) -> Token[LLMUsageCallback | None]:
@@ -343,7 +369,7 @@ class _InstrumentedEndpoint:
             kind=self._event_type,
             model=model,
             endpoint=self._endpoint,
-            operation=self._endpoint,
+            operation=_llm_operation_label_ctx.get() or self._endpoint,
         )
         try:
             result = await self._inner.create(*args, **kwargs)
@@ -543,8 +569,30 @@ def build_async_openai_client(
     settings: MemorySettings,
     embedding_cache: Any = None,
     request_timeout_s: float | None = None,
+    instrumented: bool = True,
 ) -> Any:
-    """Build an AsyncOpenAI-compatible client with optional Langfuse tracing and embedding cache."""
+    """Build an AsyncOpenAI-compatible client with optional Langfuse tracing and embedding cache.
+
+    ``instrumented=False`` returns the constructed client WITHOUT the
+    ``_InstrumentedAsyncOpenAI`` wrapper -- for callers that open their own usage
+    events and must not double-count. The embedding cache is applied inside the
+    wrapper, so an uninstrumented client cannot carry one; combining the two is a
+    configuration error, not a silent cache drop.
+    """
+    if not instrumented and embedding_cache is not None:
+        raise ValueError(
+            "build_async_openai_client(instrumented=False) cannot carry an embedding_cache: "
+            "the embedding cache is applied inside _InstrumentedAsyncOpenAI, and a raw "
+            "client leaves the cache unenforced."
+        )
+
+    def _finish(client: Any) -> Any:
+        # One construction path, two wrappings. Duplicating the branch logic for the raw
+        # case is how the two copies drift.
+        if not instrumented:
+            return client
+        return _InstrumentedAsyncOpenAI(client, embedding_cache=embedding_cache)
+
     http_client = _build_http_client(base_url)
     client_cls: type[AsyncOpenAI] = _LocalAsyncOpenAI if _should_bypass_local_auth(base_url) else AsyncOpenAI
     client_kwargs: dict[str, Any] = {"base_url": base_url, "api_key": api_key, "http_client": http_client}
@@ -553,7 +601,7 @@ def build_async_openai_client(
 
     if not langfuse_enabled(settings):
         client: Any = client_cls(**client_kwargs)
-        return _InstrumentedAsyncOpenAI(client, embedding_cache=embedding_cache)
+        return _finish(client)
 
     if LangfuseAsyncOpenAI is None:
         logger.warning(
@@ -561,7 +609,7 @@ def build_async_openai_client(
             "falling back to plain AsyncOpenAI"
         )
         client = client_cls(**client_kwargs)
-        return _InstrumentedAsyncOpenAI(client, embedding_cache=embedding_cache)
+        return _finish(client)
 
     if _should_bypass_local_auth(base_url):
         logger.debug(
@@ -570,7 +618,7 @@ def build_async_openai_client(
             base_url,
         )
         client = client_cls(**client_kwargs)
-        return _InstrumentedAsyncOpenAI(client, embedding_cache=embedding_cache)
+        return _finish(client)
 
     client = LangfuseAsyncOpenAI(**client_kwargs)
-    return _InstrumentedAsyncOpenAI(client, embedding_cache=embedding_cache)
+    return _finish(client)

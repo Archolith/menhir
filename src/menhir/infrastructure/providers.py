@@ -241,12 +241,24 @@ def _chat_client_cache_key(
     )
 
 
+def build_raw_async_openai_client(**kwargs: Any) -> Any:
+    """Build an UNinstrumented OpenAI client for ``OpenAIStyleChatBackend``.
+
+    The backend opens its own usage event around ``create_chat_completion``; routing it
+    through the default instrumented factory produced TWO ``llm_usage_events`` rows for
+    one physical request and double-counted the per-episode budget. Named module-level
+    (not a lambda/partial) because the factory object is part of ``_chat_client_cache_key``
+    and must be a stable, hashable identity.
+    """
+    return build_async_openai_client(**kwargs, instrumented=False)
+
+
 @dataclass(frozen=True)
 class ProviderRuntimeDependencies:
     """Runtime hooks for OpenAI-compatible provider I/O."""
 
     scheduler_url_acquire: SchedulerUrlAcquire = acquire_llama_url_async
-    openai_client_factory: OpenAIClientFactory = build_async_openai_client
+    openai_client_factory: OpenAIClientFactory = build_raw_async_openai_client
     request_timeout_s: float = DEFAULT_REQUEST_TIMEOUT_S
     retry_sleep: RetrySleep = asyncio.sleep
 
