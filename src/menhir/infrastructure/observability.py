@@ -373,7 +373,18 @@ class _InstrumentedEndpoint:
         )
         try:
             result = await self._inner.create(*args, **kwargs)
-        except Exception as exc:
+        except BaseException as exc:
+            # BaseException, not Exception. `asyncio.CancelledError` has been a BaseException
+            # since 3.8, so `except Exception` let every cancelled call escape without a
+            # terminal event -- and cancellation is the NORMAL way an in-flight call ends when
+            # an episode aborts. The reservation counter increments at "started" while rows
+            # persist only at "completed"/"failed", so each escape left the counter one ahead
+            # of the table. That is Phase 0 item 4's unexplained budget-vs-rows gap.
+            #
+            # `OpenAIStyleChatBackend.create_chat_completion` already used BaseException; this
+            # is the same seam disagreeing with itself. Emitting here is safe during
+            # cancellation: the budget callback only reserves on "started", so a "failed"
+            # event cannot re-reserve or raise.
             fail_llm_usage_call(handle, exc)
             raise
         complete_llm_usage_call(handle, result=result)
