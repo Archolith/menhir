@@ -107,6 +107,27 @@ async def test_medium_size_allowlisted_prompt_routes_full() -> None:
 
 
 @pytest.mark.asyncio
+async def test_missing_small_model_attribute_raises_instead_of_billing_the_full_model() -> None:
+    """A client with no `small_model` at all is a bound-to-the-wrong-class bug, not a config.
+
+    graphiti's LLMClient.__init__ always assigns small_model. Treating its absence as "no
+    small tier configured" would silently bill every small-tier call to the full model while
+    MENHIR_GRAPHITI_SMALL_MODEL looks applied -- the failure would show up as a cost report,
+    never as an error.
+    """
+    fake = _FakeGraphitiLLMClient(small_model=None)
+    del fake.small_model
+    fake.client = fake._wire_client()
+    messages = [SimpleNamespace(role="user", content="extract this")]
+    with pytest.raises(AttributeError, match="small_model"):
+        await OpenAIGenericClient._generate_response(
+            fake, messages, None, max_tokens=32,
+            model_size=ModelSize.small, prompt_name=SUPPORTED_PROMPT,
+        )
+    assert fake.calls == []
+
+
+@pytest.mark.asyncio
 async def test_env_override_routes_dedupe_small_and_timestamps_full(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
         "MENHIR_GRAPHITI_SMALL_MODEL_PROMPTS", f" , {DEDUPE_PROMPT}, "

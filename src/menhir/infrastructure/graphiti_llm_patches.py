@@ -389,16 +389,16 @@ def _patch_graphiti_openai_generic_client(
             _model_size_is_small = model_size is ModelSize.small
         else:
             _model_size_is_small = getattr(model_size, "value", None) == "small"
-        small_model = getattr(self, "small_model", None)
-        if (
-            _model_size_is_small
-            and isinstance(small_model, str)
-            and small_model
-            and prompt_name in _small_model_prompt_allowlist()
-        ):
-            model = small_model
-        else:
-            model = self.model or "gpt-4.1-mini"
+        model = self.model or "gpt-4.1-mini"
+        if _model_size_is_small and prompt_name in _small_model_prompt_allowlist():
+            # Direct attribute access, NOT getattr with a default: graphiti's
+            # LLMClient.__init__ always assigns small_model, so a missing attribute means
+            # this patch is bound to an unexpected class. A getattr default would report
+            # that as "no small tier configured" and quietly bill every small-tier call to
+            # the full model -- a config that looks applied and is not.
+            small_model = self.small_model
+            if isinstance(small_model, str) and small_model:
+                model = small_model
         openai_messages: list[dict[str, str]] = []
         for message in messages:
             message.content = self._clean_input(message.content)
