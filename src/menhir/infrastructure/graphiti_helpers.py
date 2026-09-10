@@ -261,3 +261,73 @@ def graphiti_session_key(key: str | None) -> Iterator[None]:
 def current_graphiti_session_key() -> str | None:
     """Return the routing key bound for the current episode, or None."""
     return _graphiti_session_key.get()
+
+
+# ---------------------------------------------------------------------------
+# Graphiti runtime fingerprint (extraction plan Phase 0 item 2)
+# ---------------------------------------------------------------------------
+
+#: Functions whose source text defines the behaviour every call-count measurement depends on.
+#: `resolve_extracted_edge` is named by the plan: it owns the zero-candidate fast path, the
+#: per-edge dedupe call, and the timestamp recovery, so its body IS the call-count contract.
+_FINGERPRINTED_FUNCTIONS: tuple[tuple[str, str], ...] = (
+    ("graphiti_core.utils.maintenance.edge_operations", "resolve_extracted_edge"),
+    ("graphiti_core.utils.maintenance.edge_operations", "resolve_extracted_edges"),
+)
+
+
+def _source_digest(module_path: str, function_name: str) -> tuple[str, str]:
+    """Return (digest, resolved_file) for a function's CURRENT source text.
+
+    Returns an explicit ``unavailable:<reason>`` marker rather than omitting the entry. A
+    fingerprint with a field silently missing compares equal to nothing and unequal to
+    nothing -- it would make two different runtimes look comparable, which is the failure this
+    whole item exists to prevent.
+    """
+    try:
+        import importlib
+        import inspect
+
+        module = importlib.import_module(module_path)
+        function = getattr(module, function_name)
+        # __wrapped__ is followed deliberately: if Menhir (or anything else) has wrapped this
+        # function, the DECORATOR is the behaviour in force, so hashing the original would
+        # report an unpatched runtime while a patched one is running.
+        source = inspect.getsource(function)
+        resolved = inspect.getsourcefile(function) or "<unknown>"
+        return hashlib.sha256(source.encode("utf-8")).hexdigest()[:16], resolved
+    except Exception as exc:  # noqa: BLE001 - a fingerprint must describe its own gaps
+        return f"unavailable:{type(exc).__name__}", f"unavailable:{type(exc).__name__}"
+
+
+def graphiti_runtime_fingerprint() -> dict[str, str]:
+    """Identify the Graphiti runtime actually in force, for benchmark artifacts.
+
+    A version string alone is not an identity. Menhir replaces Graphiti internals at import
+    time, so two runs on the same `graphiti-core` version can behave differently; and if Menhir
+    ever pins to a fork commit (see `menhir-graphiti-soft-fork-migration.md`), the version
+    string stops identifying behaviour altogether and the SOURCE DIGEST becomes the only honest
+    identifier.
+
+    Emit this into every benchmark artifact. A measured call count is a claim about a specific
+    runtime, and rev 1 of the call-reduction plan made line-level claims with no version at all
+    -- an error a source hash would have caught immediately.
+    """
+    try:
+        version = importlib.metadata.version("graphiti-core")
+    except Exception as exc:  # noqa: BLE001
+        version = f"unavailable:{type(exc).__name__}"
+
+    fingerprint: dict[str, str] = {"graphiti_core_version": version}
+    for module_path, function_name in _FINGERPRINTED_FUNCTIONS:
+        digest, resolved = _source_digest(module_path, function_name)
+        fingerprint[f"{function_name}_sha256"] = digest
+        fingerprint[f"{function_name}_file"] = resolved
+    return fingerprint
+
+
+def log_graphiti_runtime_fingerprint() -> dict[str, str]:
+    """Log the fingerprint once and return it."""
+    fingerprint = graphiti_runtime_fingerprint()
+    logger.info("Graphiti runtime fingerprint: %s", json.dumps(fingerprint, sort_keys=True))
+    return fingerprint
