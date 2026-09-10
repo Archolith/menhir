@@ -139,6 +139,24 @@ async def test_opted_in_openrouter_suppresses_reasoning() -> None:
 
 
 @pytest.mark.asyncio
+async def test_opted_in_does_not_suppress_a_call_that_never_asked() -> None:
+    """The operator flag must not become a global switch.
+
+    Both gates are required. If the backend acted on the flag alone, opting in would strip
+    reasoning from EVERY call it serves -- including the k-sample consolidation path, whose
+    self-consistency depends on sampling diversity, and the shadow classifier. Those call
+    sites deliberately do not pass disable_reasoning; honoring the flag anyway would silently
+    change what they do.
+    """
+    backend, completions = _backend(base_url="https://openrouter.ai/api/v1", opted_in=True)
+    await backend.create_chat_completion(
+        system_prompt="s", user_prompt="u", operation="personal_memory_consolidation",
+        max_tokens=2048, temperature=0.7,
+    )
+    assert "extra_body" not in completions.kwargs
+
+
+@pytest.mark.asyncio
 async def test_not_opted_in_sends_an_unchanged_request() -> None:
     backend, completions = _backend(base_url="https://openrouter.ai/api/v1", opted_in=False)
     await _run(backend)
