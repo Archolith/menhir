@@ -160,6 +160,68 @@ class TestCheckCorrelation:
         repo.merge_entity.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_merge_stops_the_scan_because_the_source_node_is_gone(self) -> None:
+        """classify_pair merges with absorbed_uuid=source, so "merged" deletes THIS node.
+
+        Every later candidate would run a three-call judge fan-out against a node that no
+        longer exists -- and could act on the verdict.
+        """
+        repo = _make_repo()
+        client = _make_graphiti_client(results=[
+            ("uuid-2", "near duplicate", 0.97),
+            ("uuid-3", "another candidate", 0.96),
+            ("uuid-4", "third candidate", 0.95),
+        ])
+        svc = CorrelationService(repo, client)
+
+        judged: list[str] = []
+
+        async def _classify(source_uuid: str, target_uuid: str, similarity: float):
+            judged.append(target_uuid)
+            if target_uuid == "uuid-2":
+                return "merged", {"merged": 1}
+            return "related", {"created": True}
+
+        svc.classify_pair = _classify  # type: ignore[assignment]
+
+        result = await svc.check_correlation("uuid-1", "test query")
+
+        assert judged == ["uuid-2"], "scan continued against a node that was just absorbed"
+        assert result.merged == 1
+        assert result.related == 0
+
+    @pytest.mark.asyncio
+    async def test_conflict_does_not_stop_the_scan(self) -> None:
+        """A conflict leaves the source node alive, so a later candidate may still be it.
+
+        This is why the break cannot copy check_correlation_batch's, which fires on any
+        non-"none" action and would drop the real identity match.
+        """
+        repo = _make_repo()
+        client = _make_graphiti_client(results=[
+            ("uuid-2", "contradicting entity", 0.88),
+            ("uuid-3", "the real duplicate", 0.97),
+            ("uuid-4", "never reached", 0.95),
+        ])
+        svc = CorrelationService(repo, client)
+
+        judged: list[str] = []
+
+        async def _classify(source_uuid: str, target_uuid: str, similarity: float):
+            judged.append(target_uuid)
+            if target_uuid == "uuid-2":
+                return "conflict", {}
+            return "merged", {"merged": 1}
+
+        svc.classify_pair = _classify  # type: ignore[assignment]
+
+        result = await svc.check_correlation("uuid-1", "test query")
+
+        assert judged == ["uuid-2", "uuid-3"]
+        assert result.conflicts == 1
+        assert result.merged == 1
+
+    @pytest.mark.asyncio
     async def test_merge_range_flags_conflict(self) -> None:
         # Part 2: Judge-gated merge (2026-07-03 plan). The merge range routes to merge_proposed,
         # which is judged. With no LLM available, merge_proposed → conflict (fail-safe: never

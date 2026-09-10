@@ -308,6 +308,18 @@ class CorrelationService:
             if result.results is not None:
                 result.results.append(cr)
 
+            if final_action == "merged":
+                # `classify_pair` merges with absorbed_uuid=node_uuid, so a durable "merged"
+                # means THIS node was deleted. Every later candidate would run a three-call
+                # judge fan-out against a node that no longer exists, and could act on the
+                # verdict. Stop.
+                #
+                # Only on "merged". NOT on "conflict": the source still exists there, and a
+                # later candidate may be the real identity match -- which is why this cannot
+                # simply copy `check_correlation_batch`'s break, which fires on any non-"none"
+                # action and drops those matches.
+                break
+
         return result
 
     # ------------------------------------------------------------------
