@@ -62,6 +62,55 @@ def test_the_two_functions_are_distinguished() -> None:
     assert fp["resolve_extracted_edge_sha256"] != fp["resolve_extracted_edges_sha256"]
 
 
+def test_digest_is_of_the_SOURCE_not_the_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The load-bearing property: the digest must move when the code moves.
+
+    Mutation testing caught this gap -- hashing the function NAME instead of its source passed
+    every other test here, while producing a fingerprint that can never change no matter what
+    the runtime does. Two functions sharing a name must fingerprint differently when their
+    bodies differ, or a patched runtime reports as an unpatched one.
+    """
+    import sys
+    import types
+
+    module = types.ModuleType("menhir_fingerprint_probe")
+    exec(  # noqa: S102 - building two same-named functions with different bodies
+        "def probe():\n    return 1\n", module.__dict__
+    )
+    other = types.ModuleType("menhir_fingerprint_probe_other")
+    exec("def probe():\n    return 2\n", other.__dict__)  # noqa: S102
+    module.__file__ = "<probe>"
+    other.__file__ = "<probe_other>"
+    monkeypatch.setitem(sys.modules, "menhir_fingerprint_probe", module)
+    monkeypatch.setitem(sys.modules, "menhir_fingerprint_probe_other", other)
+
+    from menhir.infrastructure.graphiti_helpers import _source_digest
+
+    first, _ = _source_digest("menhir_fingerprint_probe", "probe")
+    second, _ = _source_digest("menhir_fingerprint_probe_other", "probe")
+
+    if first.startswith("unavailable:") or second.startswith("unavailable:"):
+        pytest.skip("exec-defined functions have no retrievable source in this interpreter")
+    assert first != second, "same name, different body -- the digest must distinguish them"
+
+
+@pytest.mark.skipif(
+    graphiti_runtime_fingerprint()["graphiti_core_version"].startswith("unavailable:"),
+    reason="graphiti-core not installed",
+)
+def test_digest_matches_an_independently_computed_source_hash() -> None:
+    """Recompute from the real function, so only a source-derived digest can match."""
+    import hashlib
+    import inspect
+
+    from graphiti_core.utils.maintenance.edge_operations import resolve_extracted_edge
+
+    expected = hashlib.sha256(
+        inspect.getsource(resolve_extracted_edge).encode("utf-8")
+    ).hexdigest()[:16]
+    assert graphiti_runtime_fingerprint()["resolve_extracted_edge_sha256"] == expected
+
+
 def test_a_missing_field_is_reported_not_omitted(monkeypatch: pytest.MonkeyPatch) -> None:
     """A silently absent key would make two different runtimes look comparable.
 
