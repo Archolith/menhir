@@ -70,8 +70,29 @@ def test_clean_candidates_report_nothing(caplog: pytest.LogCaptureFixture) -> No
     assert not [r for r in caplog.records if "denylist candidates" in r.getMessage()]
 
 
-def test_instrumentation_never_breaks_dedupe() -> None:
-    """It is diagnostics on the critical ingest path; a bad shape must not raise."""
+def test_odd_but_harmless_shapes_are_tolerated() -> None:
     gmp._report_candidate_attribute_keys({"existing_nodes": ["not-a-dict", None, 42]})
     gmp._report_candidate_attribute_keys({})
     gmp._report_candidate_attribute_keys({"existing_nodes": None})
+
+
+def test_instrumentation_never_breaks_dedupe() -> None:
+    """It is diagnostics on the critical ingest path; nothing it touches may propagate.
+
+    The shapes above do not actually raise -- they are absorbed by `.get()` and the isinstance
+    guards -- so on their own they never exercise the handler. Mutation testing caught that:
+    narrowing `except Exception` to a type that cannot occur left the suite green. This case
+    raises from inside the loop, which is the only thing that proves the guard is load-bearing.
+    """
+
+    class _ExplodingCandidates:
+        def __iter__(self):
+            raise RuntimeError("driver blew up mid-hydration")
+
+    gmp._report_candidate_attribute_keys({"existing_nodes": _ExplodingCandidates()})
+
+    class _ExplodingKeys(dict):
+        def __iter__(self):
+            raise RuntimeError("mapping blew up while enumerating keys")
+
+    gmp._report_candidate_attribute_keys({"existing_nodes": [_ExplodingKeys()]})
