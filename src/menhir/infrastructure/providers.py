@@ -163,11 +163,18 @@ class ChatBackend(Protocol):
         operation: str,
         max_tokens: int,
         temperature: float,
+        disable_reasoning: bool = False,
     ) -> str:
         """Return plain text chat completion output.
 
         An empty or refused completion returns ""; implementations must not
         raise for that case.
+
+        ``disable_reasoning`` is the CALLER declaring that this prompt has no use for a chain
+        of thought (a one-word verdict, say). It is a request, not a guarantee: whether it can
+        be honored depends on the provider, and an implementation that cannot honor it must say
+        so once rather than accept it silently -- an unhonored cost lever looks exactly like a
+        lever that is working until someone reads a bill.
         """
 
 
@@ -241,6 +248,34 @@ def _chat_client_cache_key(
     )
 
 
+#: Endpoints already warned about an unhonorable `disable_reasoning`. The warning is a
+#: configuration fact, true once per endpoint for the life of the process; logging it per call
+#: would bury it in its own repetition.
+_reasoning_unsupported_warned: set[str] = set()
+
+
+def _reasoning_extra_body(endpoint: str, operation: str) -> dict[str, Any]:
+    """Return the provider-specific body that suppresses reasoning, or {} with a warning.
+
+    Only OpenRouter is wired. The gate is a hard requirement, not caution: `api.openai.com`
+    rejects an unknown `reasoning` field outright, so sending it everywhere would 400 every
+    native OpenAI deployment (see `make_sync_chat`, which documents the same constraint).
+    """
+    if "openrouter" in (endpoint or "").lower():
+        return {"extra_body": {"reasoning": {"enabled": False}}}
+    key = endpoint or "<unset>"
+    if key not in _reasoning_unsupported_warned:
+        _reasoning_unsupported_warned.add(key)
+        logger.warning(
+            "disable_reasoning requested for %s but endpoint %s has no supported vocabulary "
+            "for it; sending the request UNCHANGED. Reasoning tokens will still be billed and "
+            "still count against max_tokens.",
+            operation,
+            key,
+        )
+    return {}
+
+
 def build_raw_async_openai_client(**kwargs: Any) -> Any:
     """Build an UNinstrumented OpenAI client for ``OpenAIStyleChatBackend``.
 
@@ -301,6 +336,7 @@ class OpenAIStyleChatBackend:
         operation: str,
         max_tokens: int,
         temperature: float,
+        disable_reasoning: bool = False,
     ) -> str:
         base_url = await self._resolve_base_url(operation)
         cache_key = _chat_client_cache_key(
@@ -340,6 +376,13 @@ class OpenAIStyleChatBackend:
             operation=operation,
             report_only=True,
         )
+        # Honored only when the OPERATOR opted in as well: the call site declares that the
+        # prompt is reasoning-free, but whether to act on that is a measurement decision, and
+        # judge accuracy is UNMEASURED against it. Default off means the request below stays
+        # byte-identical to before this parameter existed.
+        extra: dict[str, Any] = {}
+        if disable_reasoning and self.settings.binary_judgment_disable_reasoning:
+            extra = _reasoning_extra_body(base_url, operation)
         try:
             response = await client.chat.completions.create(
                 model=self.provider.chat_model,
@@ -349,6 +392,7 @@ class OpenAIStyleChatBackend:
                 ],
                 max_tokens=max_tokens,
                 temperature=temperature,
+                **extra,
             )
         except BaseException as exc:
             fail_llm_usage_call(handle, exc)
@@ -374,6 +418,7 @@ class GeminiChatBackend:
         operation: str,
         max_tokens: int,
         temperature: float,
+        disable_reasoning: bool = False,
     ) -> str:
         if not self.provider.api_key:
             raise ValueError("GEMINI_API_KEY is required when chat_provider=gemini.")
@@ -440,6 +485,7 @@ class UnimplementedProviderChatBackend:
         operation: str,
         max_tokens: int,
         temperature: float,
+        disable_reasoning: bool = False,
     ) -> str:
         raise NotImplementedError(
             f"{self.provider.kind.value} chat backend is scaffolded but not implemented yet."

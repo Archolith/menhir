@@ -188,8 +188,15 @@ class LLMAdapter:
         max_retries: int = _COMPRESS_MAX_RETRIES,
         retry_base_delay_s: float = _COMPRESS_RETRY_BASE_DELAY,
         retry_sleep: Callable[[float], Awaitable[None]] | None = None,
+        disable_reasoning: bool = False,
     ) -> str | None:
-        """Run a single-text chat prompt with exponential backoff retry handling."""
+        """Run a single-text chat prompt with exponential backoff retry handling.
+
+        ``disable_reasoning`` declares that this prompt has no use for a chain of thought.
+        It is forwarded to the backend, which decides whether it can honor it; see
+        ``ChatBackend.create_chat_completion``. Pass it only for prompts whose entire answer
+        is a fixed token -- never for anything whose quality depends on the model thinking.
+        """
         if not user_prompt.strip():
             return None
 
@@ -207,6 +214,7 @@ class LLMAdapter:
                     operation=operation,
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    disable_reasoning=disable_reasoning,
                 )
                 result = _strip_thinking_tags(raw).strip()
                 return result if result else None
@@ -304,6 +312,11 @@ class LLMAdapter:
             max_tokens=64,
             temperature=0.0,
             max_retries=0,  # fail fast — don't block MCP on a down server
+            # The whole answer is CONFLICT or CLEAR, and max_tokens=64 leaves no room for a
+            # chain of thought anyway -- a reasoning model spends that budget and can run out
+            # before emitting the verdict. Whether the backend acts on this is gated on
+            # binary_judgment_disable_reasoning; see plan item 1.9.
+            disable_reasoning=True,
         )
         if raw is None:
             return None
@@ -350,6 +363,11 @@ class LLMAdapter:
             max_tokens=64,
             temperature=0.0,
             max_retries=0,  # fail fast — don't block MCP on a down server
+            # SAME or DIFFERENT, in 64 tokens. Same reasoning as contradiction_check above,
+            # with a sharper failure mode: this verdict gates a MERGE, and a reasoning model
+            # that exhausts max_tokens before answering returns None, which the judge treats
+            # as no confirmation. Gated on binary_judgment_disable_reasoning; plan item 1.9.
+            disable_reasoning=True,
         )
         if raw is None:
             return None

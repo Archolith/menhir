@@ -276,6 +276,17 @@ class MemorySettings:
     # perception recall, which is the thing k-sample agreement actually depends on. Measure before
     # adopting.
     personal_memory_consolidation_disable_reasoning: bool = False
+    # Same lever, different call class: the BINARY judgments (identity_judgment SAME/DIFFERENT,
+    # contradiction_check CONFLICT/CLEAR). Those answer with one word and have nowhere to put a
+    # chain of thought, yet three measured sync_chat calls spent 4,853 of 5,537 output tokens on
+    # reasoning. The call site declares which operations are binary; this flag decides whether the
+    # backend acts on that declaration, so the two can be A/B'd independently.
+    #
+    # Deliberately NOT shared with the consolidation flag above: that path's k-sample
+    # self-consistency depends on sampling diversity, so the right answer there may well be the
+    # opposite of the right answer here. Default off, and UNMEASURED against judge accuracy --
+    # a wrong SAME merges two entities, which is far more expensive than the tokens saved.
+    binary_judgment_disable_reasoning: bool = False
     # Dedicated chat model for the consolidation extractor ONLY (empty = use the global chat provider
     # model). gpt-4o-mini @ k=3 recovers known-good measures where gpt-4.1-nano abstains (see
     # .agent/plans/phase3-extractor-matrix-results.md); set this rather than the global model so
@@ -845,6 +856,7 @@ class MemorySettings:
             personal_memory_consolidation_call_budget=int(_getenv("MENHIR_PERSONAL_MEMORY_CONSOLIDATION_CALL_BUDGET", default=str(cls.personal_memory_consolidation_call_budget))),
             personal_memory_consolidation_max_tokens=int(_getenv("MENHIR_PERSONAL_MEMORY_CONSOLIDATION_MAX_TOKENS", default=str(cls.personal_memory_consolidation_max_tokens))),
             personal_memory_consolidation_disable_reasoning=parse_bool_env(_getenv("MENHIR_PERSONAL_MEMORY_CONSOLIDATION_DISABLE_REASONING", default=str(cls.personal_memory_consolidation_disable_reasoning))),
+            binary_judgment_disable_reasoning=parse_bool_env(_getenv("MENHIR_BINARY_JUDGMENT_DISABLE_REASONING", default=str(cls.binary_judgment_disable_reasoning))),
             personal_memory_consolidation_chat_model=_getenv("MENHIR_PERSONAL_MEMORY_CHAT_MODEL", default=cls.personal_memory_consolidation_chat_model),
             personal_memory_consolidation_verify_retries=int(_getenv("MENHIR_PERSONAL_MEMORY_VERIFY_RETRIES", default=str(cls.personal_memory_consolidation_verify_retries))),
             personal_memory_consolidation_sum_grounding=parse_bool_env(_getenv("MENHIR_PERSONAL_MEMORY_SUM_GROUNDING", default=str(cls.personal_memory_consolidation_sum_grounding))),
