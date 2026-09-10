@@ -612,8 +612,17 @@ def _patch_graphiti_openai_generic_client(
 
         if attribute_extraction:
             apply_preamble = getattr(self, "_apply_attribute_extraction_preamble", None)
-            if apply_preamble is not None:
-                apply_preamble(messages, attribute_extraction)
+            if apply_preamble is None:
+                # Caller asked for the strict attribute-extraction framing and we cannot
+                # apply it. Returning quietly would send an unframed prompt that still
+                # looks successful, so say so rather than degrade in silence.
+                raise AttributeError(
+                    "attribute_extraction=True but the client has no "
+                    "_apply_attribute_extraction_preamble; graphiti's LLMClient provides it, "
+                    "so this means the patch is bound to an unexpected class or the upstream "
+                    "helper was renamed."
+                )
+            apply_preamble(messages, attribute_extraction)
 
         messages[0].content += get_extraction_language_instruction(group_id)
 

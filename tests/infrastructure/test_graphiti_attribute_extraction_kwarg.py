@@ -3,8 +3,15 @@
 ``_patch_graphiti_openai_generic_client`` REPLACES ``OpenAIGenericClient.generate_response``.
 graphiti-core 0.29.3 calls that method with ``attribute_extraction=True`` from three sites
 (``edge_operations.py:667,793`` and ``node_operations.py:810``), so a patched signature
-without the parameter raises ``TypeError`` on every typed attribute extraction -- a failure
-the call sites swallow, which is exactly the shape of bug that stays invisible in a log.
+without the parameter raises ``TypeError`` on every typed attribute extraction.
+
+Reachability, checked rather than assumed: menhir's ``add_episode`` passes neither
+``entity_types`` nor ``edge_types``, both of which default to None, and all three call sites
+are guarded on a non-None typed model with at least one field. So the defect is LATENT under
+the current configuration -- it fires the moment anyone registers a custom entity or edge
+type, which is a supported thing to do. Nor is it swallowed when it fires: ``semaphore_gather``
+uses a plain ``asyncio.gather``, so the TypeError propagates to ``_process_episode``'s
+``except Exception`` and marks the episode FAILED.
 
 These tests pin the kwarg's acceptance AND that it is forwarded to graphiti's own preamble
 helper, so the patch cannot regress into accepting-and-ignoring it.
@@ -76,3 +83,22 @@ async def test_attribute_extraction_defaults_off_and_skips_the_preamble() -> Non
 async def test_attribute_extraction_false_skips_the_preamble() -> None:
     fake = await _call(attribute_extraction=False)
     assert fake.preamble_calls == []
+
+
+@pytest.mark.asyncio
+async def test_missing_preamble_helper_raises_instead_of_degrading_silently() -> None:
+    """A client that cannot apply the framing must fail loudly, not send an unframed prompt.
+
+    Skipping quietly would produce a successful-looking call whose prompt is missing the
+    strict attribute-extraction framing -- a wrong answer reported as a right one.
+    """
+
+    class _NoPreamble(_FakeClient):
+        _apply_attribute_extraction_preamble = None  # type: ignore[assignment]
+
+    fake = _NoPreamble()
+    messages = [SimpleNamespace(role="user", content="extract this")]
+    with pytest.raises(AttributeError, match="_apply_attribute_extraction_preamble"):
+        await OpenAIGenericClient.generate_response(
+            fake, messages, None, attribute_extraction=True
+        )
