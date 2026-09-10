@@ -36,10 +36,23 @@ class _DummyOpenAIGenericClient:
 
 
 class _DummyLLMConfig:
-    def __init__(self, *, api_key: str, base_url: str, model: str, temperature: float = 1.0) -> None:
+    # `small_model` mirrors graphiti_core.llm_client.config.LLMConfig, which has accepted it
+    # since well before the pinned 0.29.3. The double omitted it only because nothing passed
+    # it yet; a fake that is narrower than the class it stands in for fails on the real
+    # signature, not on the behaviour under test.
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str,
+        model: str,
+        small_model: str | None = None,
+        temperature: float = 1.0,
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
+        self.small_model = small_model
         self.temperature = temperature
 
 
