@@ -112,6 +112,7 @@ class MemorySettings:
     #: entities, schema), so graphiti_episode_max_estimated_tokens cannot catch a
     #: request that overruns the model's context window.  This one can.
     graphiti_request_max_estimated_tokens: int = 100000
+    graphiti_small_model: str = ""  # blank = no small tier; all sizes use the chat model
 
     # LLM generation
     llm_max_tokens: int = 4096
@@ -777,6 +778,7 @@ class MemorySettings:
                 _getenv("MEMORY_GRAPHITI_REQUEST_MAX_ESTIMATED_TOKENS", "GRAPHITI_REQUEST_MAX_ESTIMATED_TOKENS", default=str(cls.graphiti_request_max_estimated_tokens)),
                 env_var="MEMORY_GRAPHITI_REQUEST_MAX_ESTIMATED_TOKENS",
             ),
+            graphiti_small_model=_getenv("MENHIR_GRAPHITI_SMALL_MODEL", "GRAPHITI_SMALL_MODEL", default=cls.graphiti_small_model),
             # LLM generation
             llm_max_tokens=_parse_int(
                 _getenv("LLM_MAX_TOKENS", default=str(cls.llm_max_tokens)),

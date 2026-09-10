@@ -289,6 +289,7 @@ class GraphitiClient:
                     api_key=llm_provider.api_key,
                     base_url=llama_base_url,
                     model=llm_provider.chat_model,
+                    small_model=settings.graphiti_small_model or None,
                     temperature=0,
                 ),
                 client=async_client,

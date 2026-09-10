@@ -21,6 +21,7 @@ from menhir.infrastructure.graphiti_helpers import (
     _raw_preview,
     check_graphiti_version,
 )
+from menhir.infrastructure.observability import llm_operation_label
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,37 @@ _MAX_REQUEST_ESTIMATED_TOKENS = 100000
 #: Conservative fallback for code-heavy Graphiti prompts.  The old prose-oriented
 #: value of 4 materially undercounted the failed code-heavy requests.
 _CHARS_PER_TOKEN = 3
+
+try:
+    from graphiti_core.llm_client.config import ModelSize  # noqa
+except ImportError:  # pragma: no cover - graphiti is always present in deployments
+    ModelSize = None  # type: ignore[assignment,misc]
+
+#: Prompts safe to route to the small tier. Edge dedupe (dedupe_edges.resolve_edge) and
+#: node dedupe (dedupe_nodes.nodes) are deliberately NOT here: their correctness drives
+#: consolidation outcomes, so they are A/B'd separately before joining the default.
+_SMALL_MODEL_PROMPT_DEFAULTS: frozenset[str] = frozenset(
+    {
+        "extract_edges.extract_timestamps",
+        "extract_edges.extract_timestamps_batch",
+        "extract_edges.extract_attributes",
+        "extract_nodes.extract_attributes",
+    }
+)
+
+
+def _small_model_prompt_allowlist() -> frozenset[str]:
+    """Prompt allowlist for small-tier routing, read from the env at CALL time.
+
+    ``MENHIR_GRAPHITI_SMALL_MODEL_PROMPTS`` overrides the default as a comma-separated
+    list; entries are stripped and empty entries ignored.
+    """
+    override = os.getenv("MENHIR_GRAPHITI_SMALL_MODEL_PROMPTS", "")
+    if override.strip():
+        entries = frozenset(entry.strip() for entry in override.split(",") if entry.strip())
+        if entries:
+            return entries
+    return _SMALL_MODEL_PROMPT_DEFAULTS
 
 
 class GraphitiRequestTooLargeError(RuntimeError):
@@ -349,8 +381,24 @@ def _patch_graphiti_openai_generic_client(
         response_model: type[Any] | None = None,
         max_tokens: int = 2048,
         model_size: Any = None,
+        prompt_name: str | None = None,
     ) -> dict[str, Any]:
-        model = self.model or "gpt-4.1-mini"
+        # ModelSize is imported once at module scope; when graphiti is absent it is None
+        # and identity comparison is impossible, so fall back to the enum's value.
+        if ModelSize is not None:
+            _model_size_is_small = model_size is ModelSize.small
+        else:
+            _model_size_is_small = getattr(model_size, "value", None) == "small"
+        small_model = getattr(self, "small_model", None)
+        if (
+            _model_size_is_small
+            and isinstance(small_model, str)
+            and small_model
+            and prompt_name in _small_model_prompt_allowlist()
+        ):
+            model = small_model
+        else:
+            model = self.model or "gpt-4.1-mini"
         openai_messages: list[dict[str, str]] = []
         for message in messages:
             message.content = self._clean_input(message.content)
@@ -528,6 +576,8 @@ def _patch_graphiti_openai_generic_client(
         model_size: Any = None,
         group_id: str | None = None,
         prompt_name: str | None = None,
+        *,
+        attribute_extraction: bool = False,
     ) -> dict[str, Any]:
         """Override the retry loop to use a tighter retry prompt for local models.
 
@@ -560,108 +610,118 @@ def _patch_graphiti_openai_generic_client(
             max_tokens = self.max_tokens
         effective_max_tokens = max_tokens
 
+        if attribute_extraction:
+            apply_preamble = getattr(self, "_apply_attribute_extraction_preamble", None)
+            if apply_preamble is not None:
+                apply_preamble(messages, attribute_extraction)
+
         messages[0].content += get_extraction_language_instruction(group_id)
 
         retry_count = 0
         last_error: Exception | None = None
 
-        while retry_count <= _LOCAL_MODEL_MAX_RETRIES:
-            try:
-                return await self._generate_response(
-                    messages, response_model, max_tokens=effective_max_tokens, model_size=model_size
-                )
-            except RateLimitError:
-                raise
-            except GraphitiRequestTooLargeError:
-                # Retrying cannot help: the retry prompt only makes the payload larger.
-                raise
-            except (
-                _openai.APITimeoutError,
-                _openai.APIConnectionError,
-                _openai.InternalServerError,
-            ):
-                raise
-            except Exception as exc:
-                if _is_context_length_error(exc):
-                    # The payload is deterministic. Retrying it unchanged only burns
-                    # provider calls and makes the prompt larger with retry messages.
-                    raise GraphitiRequestTooLargeError(
-                        "Provider rejected the assembled Graphiti request because it exceeds "
-                        "the model context window. The node-deduplication path may split and retry it."
-                    ) from exc
-                last_error = exc
-                if retry_count >= _LOCAL_MODEL_MAX_RETRIES:
-                    logger.error(
-                        "Graphiti LLM max retries (%d) exceeded. Last error: %s",
-                        _LOCAL_MODEL_MAX_RETRIES,
-                        exc,
+        with llm_operation_label(prompt_name):
+            while retry_count <= _LOCAL_MODEL_MAX_RETRIES:
+                try:
+                    return await self._generate_response(
+                        messages,
+                        response_model,
+                        max_tokens=effective_max_tokens,
+                        model_size=model_size,
+                        prompt_name=prompt_name,
                     )
+                except RateLimitError:
                     raise
+                except GraphitiRequestTooLargeError:
+                    # Retrying cannot help: the retry prompt only makes the payload larger.
+                    raise
+                except (
+                    _openai.APITimeoutError,
+                    _openai.APIConnectionError,
+                    _openai.InternalServerError,
+                ):
+                    raise
+                except Exception as exc:
+                    if _is_context_length_error(exc):
+                        # The payload is deterministic. Retrying it unchanged only burns
+                        # provider calls and makes the prompt larger with retry messages.
+                        raise GraphitiRequestTooLargeError(
+                            "Provider rejected the assembled Graphiti request because it exceeds "
+                            "the model context window. The node-deduplication path may split and retry it."
+                        ) from exc
+                    last_error = exc
+                    if retry_count >= _LOCAL_MODEL_MAX_RETRIES:
+                        logger.error(
+                            "Graphiti LLM max retries (%d) exceeded. Last error: %s",
+                            _LOCAL_MODEL_MAX_RETRIES,
+                            exc,
+                        )
+                        raise
 
-                retry_count += 1
+                    retry_count += 1
 
-                # Detect output truncation: JSONDecodeError at a high char
-                # offset means the model ran out of output tokens mid-JSON.
-                # Retrying with the same limit hits the same wall.
-                _is_truncation = _looks_like_truncation(exc)
+                    # Detect output truncation: JSONDecodeError at a high char
+                    # offset means the model ran out of output tokens mid-JSON.
+                    # Retrying with the same limit hits the same wall.
+                    _is_truncation = _looks_like_truncation(exc)
 
-                if _is_truncation and retry_count == 1:
-                    # Escalation 1: double max_tokens — often enough for
-                    # gpt-4o-mini which has 16K output capacity.
-                    effective_max_tokens = min(effective_max_tokens * 2, 16384)
-                    retry_prompt = (
-                        f"Retry {retry_count}/{_LOCAL_MODEL_MAX_RETRIES}. "
-                        f"Your previous response was truncated (output too long). "
-                        f"Output ONLY a raw JSON object. "
-                        f"Start immediately with {{ and end with }}. "
-                        f"No thinking tags, no markdown fences, no extra text."
-                    )
-                    logger.warning(
-                        "Graphiti LLM retry %d/%d: truncation detected (char %s), "
-                        "escalating max_tokens %d -> %d",
-                        retry_count,
-                        _LOCAL_MODEL_MAX_RETRIES,
-                        _truncation_offset(exc),
-                        max_tokens,
-                        effective_max_tokens,
-                    )
-                elif _is_truncation and retry_count >= 2:
-                    # Escalation 2: max_tokens already doubled — ask the
-                    # model to limit its extraction scope.
-                    effective_max_tokens = min(effective_max_tokens * 2, 16384)
-                    retry_prompt = (
-                        f"Retry {retry_count}/{_LOCAL_MODEL_MAX_RETRIES}. "
-                        f"Your response was STILL truncated. You MUST fit "
-                        f"the entire JSON in one response. Reduce the number "
-                        f"of extracted entities and edges to the most important "
-                        f"ones. Output ONLY a raw JSON object. "
-                        f"Start immediately with {{ and end with }}. "
-                        f"No thinking tags, no markdown fences, no extra text."
-                    )
-                    logger.warning(
-                        "Graphiti LLM retry %d/%d: persistent truncation, "
-                        "requesting reduced extraction (max_tokens=%d)",
-                        retry_count,
-                        _LOCAL_MODEL_MAX_RETRIES,
-                        effective_max_tokens,
-                    )
-                else:
-                    # Non-truncation error: standard retry prompt
-                    retry_prompt = (
-                        f"Retry {retry_count}/{_LOCAL_MODEL_MAX_RETRIES}. "
-                        f"Previous attempt failed: {exc}\n\n"
-                        f"Output ONLY a raw JSON object. "
-                        f"Start immediately with {{ and end with }}. "
-                        f"No thinking tags, no markdown fences, no extra text."
-                    )
-                    logger.warning(
-                        "Graphiti LLM retry %d/%d after error: %s",
-                        retry_count,
-                        _LOCAL_MODEL_MAX_RETRIES,
-                        exc,
-                    )
+                    if _is_truncation and retry_count == 1:
+                        # Escalation 1: double max_tokens — often enough for
+                        # gpt-4o-mini which has 16K output capacity.
+                        effective_max_tokens = min(effective_max_tokens * 2, 16384)
+                        retry_prompt = (
+                            f"Retry {retry_count}/{_LOCAL_MODEL_MAX_RETRIES}. "
+                            f"Your previous response was truncated (output too long). "
+                            f"Output ONLY a raw JSON object. "
+                            f"Start immediately with {{ and end with }}. "
+                            f"No thinking tags, no markdown fences, no extra text."
+                        )
+                        logger.warning(
+                            "Graphiti LLM retry %d/%d: truncation detected (char %s), "
+                            "escalating max_tokens %d -> %d",
+                            retry_count,
+                            _LOCAL_MODEL_MAX_RETRIES,
+                            _truncation_offset(exc),
+                            max_tokens,
+                            effective_max_tokens,
+                        )
+                    elif _is_truncation and retry_count >= 2:
+                        # Escalation 2: max_tokens already doubled — ask the
+                        # model to limit its extraction scope.
+                        effective_max_tokens = min(effective_max_tokens * 2, 16384)
+                        retry_prompt = (
+                            f"Retry {retry_count}/{_LOCAL_MODEL_MAX_RETRIES}. "
+                            f"Your response was STILL truncated. You MUST fit "
+                            f"the entire JSON in one response. Reduce the number "
+                            f"of extracted entities and edges to the most important "
+                            f"ones. Output ONLY a raw JSON object. "
+                            f"Start immediately with {{ and end with }}. "
+                            f"No thinking tags, no markdown fences, no extra text."
+                        )
+                        logger.warning(
+                            "Graphiti LLM retry %d/%d: persistent truncation, "
+                            "requesting reduced extraction (max_tokens=%d)",
+                            retry_count,
+                            _LOCAL_MODEL_MAX_RETRIES,
+                            effective_max_tokens,
+                        )
+                    else:
+                        # Non-truncation error: standard retry prompt
+                        retry_prompt = (
+                            f"Retry {retry_count}/{_LOCAL_MODEL_MAX_RETRIES}. "
+                            f"Previous attempt failed: {exc}\n\n"
+                            f"Output ONLY a raw JSON object. "
+                            f"Start immediately with {{ and end with }}. "
+                            f"No thinking tags, no markdown fences, no extra text."
+                        )
+                        logger.warning(
+                            "Graphiti LLM retry %d/%d after error: %s",
+                            retry_count,
+                            _LOCAL_MODEL_MAX_RETRIES,
+                            exc,
+                        )
 
-                messages.append(Message(role="user", content=retry_prompt))
+                    messages.append(Message(role="user", content=retry_prompt))
 
         raise last_error or Exception("Max retries exceeded with no specific error")
 
