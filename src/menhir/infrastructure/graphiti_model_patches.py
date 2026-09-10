@@ -613,6 +613,49 @@ Result: duplicate_candidate_id = -1 (a relative or descriptive location like "th
 """
 
 
+#: Keys the dedupe prompt itself puts on each candidate (`node_operations.py:520-526`).
+#: Everything else in a candidate dict arrived via ``**candidate.attributes`` -- i.e. it is a
+#: property Menhir wrote onto the :Entity node and Graphiti did not pop when hydrating.
+_DEDUP_PROMPT_OWNED_CANDIDATE_KEYS = frozenset(
+    {"candidate_id", "name", "entity_types", "summary"}
+)
+
+#: Attribute keys already reported. Process-lifetime, because this is a fact about the schema
+#: rather than about any one request; reporting per call would bury it in its own repetition.
+_reported_candidate_attribute_keys: set[str] = set()
+
+
+def _report_candidate_attribute_keys(context: dict) -> None:
+    """Log which Menhir-owned properties are reaching the node-dedupe prompt (plan item 1.8).
+
+    Node dedupe is ~18-21% of input tokens and every candidate carries whatever Menhir wrote
+    onto the node. Embedding vectors are already stripped (`_strip_embeddings`), but lifecycle,
+    provenance and telemetry plumbing is not -- and an identity model does not need any of it
+    to decide whether "NYC" is "New York City".
+
+    This is INSTRUMENTATION ONLY and removes nothing. The plan calls for a denylist of
+    CONFIRMED infrastructure keys, and confirming them means observing what actually arrives,
+    not guessing from the write paths: a whitelist would be wrong outright, since a custom
+    typed attribute can legitimately distinguish two identities.
+    """
+    try:
+        candidates = context.get("existing_nodes") or []
+        observed: set[str] = set()
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                observed.update(k for k in candidate if isinstance(k, str))
+        novel = observed - _DEDUP_PROMPT_OWNED_CANDIDATE_KEYS - _reported_candidate_attribute_keys
+        if novel:
+            _reported_candidate_attribute_keys.update(novel)
+            logger.info(
+                "Node-dedupe candidates carry Menhir-owned attribute keys (plan item 1.8 "
+                "denylist candidates, nothing removed yet): %s",
+                sorted(novel),
+            )
+    except Exception:  # noqa: BLE001 - instrumentation must never break dedupe
+        logger.debug("candidate attribute-key instrumentation failed", exc_info=True)
+
+
 def _patch_graphiti_dedup_prompt() -> None:
     """Inject an anti-conflation example into the node deduplication prompt.
 
@@ -635,6 +678,7 @@ def _patch_graphiti_dedup_prompt() -> None:
         _original_nodes = _dn_module.versions["nodes"]
 
         def _patched_node(context: dict) -> list:
+            _report_candidate_attribute_keys(context)
             messages = _original_node(context)
             for msg in messages:
                 if msg.role == "user" and "</EXAMPLE>" in msg.content:
@@ -645,6 +689,7 @@ def _patch_graphiti_dedup_prompt() -> None:
             return messages
 
         def _patched_nodes(context: dict) -> list:
+            _report_candidate_attribute_keys(context)
             messages = _original_nodes(context)
             for msg in messages:
                 if msg.role == "user" and "</EXAMPLE>" in msg.content:
