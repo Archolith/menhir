@@ -1,3 +1,25 @@
+## 2026-09-22 - test gates prove the behavior they claim
+
+A full test inventory found collection gaps, seven exact duplicates, ineffective nested tests,
+environment-dependent cases presented as ordinary coverage, and CI lanes that could pass without
+complete evidence. The remediation keeps production behavior changes limited to one proven auth
+boundary defect:
+
+- Root collection now includes the Ansible host-state tests without recursing into build and
+  worktree artifacts; formerly nested lifecycle tests are collected, and seven exact duplicate
+  nodes are removed while their canonical positive-control rationale remains.
+- Candidate production readonly enforcement is covered across static, OAuth, and client-token
+  auth. Unsupported WebSocket scopes pass through instead of emitting invalid HTTP ASGI events.
+- Session precedence, concurrent client ownership, degraded startup, artifact relationships, and
+  admission provenance have direct behavior tests, including disposable-Neo4j integration checks.
+- E2E evidence is fail-closed against JUnit outcomes, complete lane results, and the exact commit.
+  Combined offline/online line-and-branch coverage is pinned, metadata-bound, and ratcheted at 70%.
+- Required CI now owns remote simulation and focused Windows checks. Local runners and docs expose
+  the same offline, online, live-model, remote-simulation, smoke, and E2E selections.
+- Four deterministic tests moved out of the live-model bucket, reducing it from ten to six. The
+  remaining semantic benchmarks still require a protected provider decision and are not falsely
+  claimed by ordinary PR CI; provisioned-host state likewise remains an explicit NOT RUN gate.
+
 ## 2026-09-22 - a JWKS-fetch 503 now says why, and which request
 
 Production returned one `503 Unable to fetch OAuth JWKS` on 2026-09-22 02:31:32 UTC. The app
@@ -253,18 +275,4 @@ monotonic for the life of the project.
   zero semantic diff, and wrong-digest no-clobber. 17/17 pass locally; full offline and
   graph-backed CI on the exact SHA remain release gates. Live-Neo4j ingest→generate E2E-6
   and Beacon stdio tool-query acceptance are NOT RUN and stay with the MVP release lane.
-- Keep the newest ten dated entries per `.agent/maintenance.md`; older entries remain in Git history.
-
-## 2026-09-16 - local MVP tracked-write receipts and observation guidance
-
-- `src/menhir/mcp/formatters.py`: status/watch observations direct continuation to the
-  existing episode; remove duplicate-write advice and unsupported completion/retry promises.
-- `src/menhir/mcp/tools/ingest/add_memory_and_track.py`: clarify that the tool queues a
-  new write; preserve its accepted receipt when subsequent collection or formatting fails,
-  without exposing raw exception text. Optional queue diagnostics cannot hide an observed
-  episode status. Cancellation and existing write/auth arguments remain unchanged.
-- `docs/agent-usage.md`, `docs/templates/AGENTS.menhir.md`: document the #118 owner decision,
-  actual tool options, restricted-client behavior, and the separate TEMPORAL direct-write path.
-- `tests/test_mvp_tracked_write_contract.py`: 31 focused formatter and bound-endpoint
-  regression cases. Live stdio E2E-2 and exact-commit repository CI remain release gates.
 - Keep the newest ten dated entries per `.agent/maintenance.md`; older entries remain in Git history.
