@@ -11,11 +11,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from menhir.config import MemorySettings
 from menhir.core import build_memory_services
+from menhir.core import runtime_preflight as preflight_mod
+from menhir.core.backend_runtime import RuntimeProvider
 from menhir.core.bootstrap import (
     UnavailableGraphitiClient,
     UnavailableLLMAdapter,
@@ -337,23 +341,192 @@ class TestInitializeServicesDegradedMode:
 
 
 # ---------------------------------------------------------------------------
-# Online degraded-startup integration placeholders
+# Online degraded-startup integration coverage
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.online
-def test_server_starts_when_llm_endpoints_down() -> None:
-    pytest.skip("TODO: degraded startup integration coverage for server boot without LLM endpoints.")
+_MODEL_ENDPOINT = "http://127.0.0.1:1/v1/model"
+_EMBED_ENDPOINT = "http://127.0.0.1:1/v1/embed"
+
+
+def _degraded_settings(test_neo4j_repo: Any) -> MemorySettings:
+    return MemorySettings(
+        neo4j_uri=test_neo4j_repo.uri,
+        neo4j_database=test_neo4j_repo.database,
+        neo4j_user=test_neo4j_repo.user,
+        neo4j_password=test_neo4j_repo.password,
+        local_llm_base_url=_MODEL_ENDPOINT,
+        local_llm_chat_model="unreachable-chat",
+        local_llm_embed_base_url=_EMBED_ENDPOINT,
+        local_llm_embed_model="unreachable-embed",
+        graphiti_provider="local",
+        graphiti_embed_provider="local",
+        graphiti_reranker_provider="local",
+        benchmark_mode=True,
+    )
+
+
+def _configure_model_endpoint_probes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    embedder_ready: bool = False,
+) -> list[str]:
+    probed: list[str] = []
+
+    def _probe(*, base_url: str, **_kwargs: Any) -> bool:
+        probed.append(base_url)
+        return embedder_ready and base_url == _EMBED_ENDPOINT
+
+    monkeypatch.setattr(preflight_mod, "venv_guard_applies", lambda: False)
+    monkeypatch.setattr(preflight_mod, "check_llama_connectivity", _probe)
+    return probed
 
 
 @pytest.mark.online
-def test_reads_work_in_degraded_mode() -> None:
-    pytest.skip("TODO: degraded-read integration coverage with Neo4j/embedder up and LLM down.")
+def test_server_starts_when_llm_endpoints_down(
+    test_neo4j_repo: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from menhir.api.server import create_app
+
+    settings = _degraded_settings(test_neo4j_repo)
+    probed = _configure_model_endpoint_probes(monkeypatch)
+    runtime_mod._state.clear_all()
+
+    try:
+        with TestClient(create_app(settings=settings)) as client:
+            response = client.get("/api/ready")
+
+            assert response.status_code == 200
+            assert response.json()["status"] == "degraded"
+            assert response.json()["startup_mode"] == "degraded_queue_only"
+            assert set(probed) == {
+                _MODEL_ENDPOINT,
+                _EMBED_ENDPOINT,
+            }
+
+            capabilities = runtime_mod._state.capabilities
+            assert capabilities is not None
+            assert capabilities.startup_mode == "degraded_queue_only"
+            assert capabilities.neo4j_ready is True
+            assert capabilities.graphiti_llm_ready is False
+            assert capabilities.embedder_ready is False
+            assert capabilities.queue_writes_ready is True
+            assert capabilities.enrichment_ready is False
+            assert runtime_mod._state.built is not None
+            assert runtime_mod._state.session is not None
+    finally:
+        runtime_mod._state.clear_all()
 
 
 @pytest.mark.online
-def test_writes_queue_in_degraded_mode() -> None:
-    pytest.skip("TODO: degraded queue-write integration coverage with Neo4j up and enrichment unavailable.")
+@pytest.mark.asyncio
+async def test_reads_work_in_degraded_mode(
+    test_neo4j_repo: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _degraded_settings(test_neo4j_repo)
+    probed = _configure_model_endpoint_probes(monkeypatch, embedder_ready=True)
+    namespace = f"degraded-read-{uuid4().hex}"
+    memory_uuid = str(uuid4())
+    runtime_mod._state.clear_all()
+
+    try:
+        built, session = await runtime_mod._initialize_services(settings)
+        capabilities = runtime_mod._state.capabilities
+        assert capabilities is not None
+        assert set(probed) == {
+            _MODEL_ENDPOINT,
+            _EMBED_ENDPOINT,
+        }
+        assert capabilities.startup_mode == "degraded_reads_only"
+        assert capabilities.graphiti_llm_ready is False
+        assert capabilities.embedder_ready is True
+        assert capabilities.reads_ready is True
+
+        built.graph_adapter.create_pending_episode(
+            episode_uuid=memory_uuid,
+            name="persisted-before-model-outage",
+            content="Persisted memory remains readable while model endpoints are down.",
+            session_id=session.session_id,
+            user_id=session.user_id,
+            source="degraded-startup-test",
+            source_confidence=0.7,
+            namespace=namespace,
+        )
+        stored = test_neo4j_repo.execute(
+            "MATCH (n:Episodic {uuid: $uuid}) "
+            "SET n.processing_state = 'READY', n.processing_stage = 'ready', "
+            "n.scope = 'PERSISTENT' "
+            "RETURN n.uuid AS uuid, n.processing_state AS state, n.content AS content",
+            params={"uuid": memory_uuid},
+        )
+        assert stored == [{
+            "uuid": memory_uuid,
+            "state": "READY",
+            "content": "Persisted memory remains readable while model endpoints are down.",
+        }]
+
+        backend = RuntimeProvider(built, session)
+        rows = await backend.fetch_recent_memories(limit=10, namespace=namespace)
+        row = next(item for item in rows if item["uuid"] == memory_uuid)
+        assert row["content"] == stored[0]["content"]
+        assert row["processing_state"] == "READY"
+    finally:
+        await runtime_mod.stop_runtime()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_writes_queue_in_degraded_mode(
+    test_neo4j_repo: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _degraded_settings(test_neo4j_repo)
+    _configure_model_endpoint_probes(monkeypatch)
+    namespace = f"degraded-write-{uuid4().hex}"
+    content = "This write must remain durable until enrichment returns."
+    runtime_mod._state.clear_all()
+
+    try:
+        built, session = await runtime_mod._initialize_services(settings)
+        capabilities = runtime_mod._state.capabilities
+        assert capabilities is not None
+        assert capabilities.startup_mode == "degraded_queue_only"
+        assert capabilities.queue_writes_ready is True
+        assert capabilities.enrichment_ready is False
+        assert built.ingest_service.enrichment_enabled() is False
+
+        result = await RuntimeProvider(built, session).queue_episode(
+            content,
+            user_id=session.user_id,
+            session_id=session.session_id,
+            source="degraded-startup-test",
+            namespace=namespace,
+        )
+
+        assert result["status"] == "queued"
+        assert result["nodes_touched"] == 1
+        assert result["episode_id"]
+        stored = test_neo4j_repo.execute(
+            "MATCH (n:Episodic {uuid: $uuid}) "
+            "RETURN n.content AS content, n.namespace AS namespace, "
+            "n.processing_state AS state, n.processing_stage AS stage, "
+            "n.processing_attempts AS attempts, n.processing_owner AS owner",
+            params={"uuid": result["episode_id"]},
+        )
+        assert stored == [{
+            "content": content,
+            "namespace": namespace,
+            "state": "PENDING",
+            "stage": "queued",
+            "attempts": 0,
+            "owner": None,
+        }]
+    finally:
+        await runtime_mod.stop_runtime()
+        runtime_mod._state.clear_all()
 
 
 # ---------------------------------------------------------------------------
