@@ -467,30 +467,35 @@ class TestApplyPromptVariant:
         )
         assert restored_user == default_user
 
-    @pytest.mark.online
-    @pytest.mark.needs_llm
-    def test_model_and_temperature_override_land_on_the_real_client(self):
+    def test_model_and_temperature_override_land_on_the_real_client(self, monkeypatch):
         """Regression coverage for the model/temperature fidelity gap: these tuning
         knobs must actually reach clients.llm_client, not silently no-op like the
         original prompt-variant bug did. No live LLM call -- construction alone is
         enough to verify the override lands in the right place.
 
-        MARKED `online`/`needs_llm` (CF-152). It was unmarked and therefore ran in the
-        default offline lane, where it does two things an offline unit test must not:
-        `MemorySettings.from_env()` loads the operator's REAL OpenAI keys (conftest's
-        pytest_configure overrides only the NEO4J_* variables, so the graph is safely pinned to
-        the disposable instance but the LLM credentials are genuine), and
-        `GraphitiClient.from_settings` applies sixteen irreversible `_patch_graphiti_*` mutations
-        to `graphiti_core` that persist for the rest of the process and affect every test that
-        follows it in that worker.
+        Explicit local settings keep construction secret-free, and the process-global
+        Graphiti compatibility patches are stubbed because this test covers client field
+        propagation rather than patch installation.
         """
+        import menhir.infrastructure.graphiti_client as graphiti_client_module
+
         from menhir.config import MemorySettings
         from menhir.infrastructure.graphiti_client import GraphitiClient
 
-        # .from_env(), matching the fix in extraction_lab.py's _run_extraction_arm --
-        # the bare constructor ignores the runtime environment entirely (see that
-        # file's comment for how this was found).
-        settings = MemorySettings.from_env()
+        for name in dir(graphiti_client_module):
+            if name.startswith("_patch_graphiti_"):
+                monkeypatch.setattr(graphiti_client_module, name, lambda *args, **kwargs: None)
+
+        settings = MemorySettings(
+            local_llm_base_url="http://127.0.0.1:9/v1",
+            local_llm_api_key="unit-test",
+            local_llm_chat_model="test-model",
+            local_llm_embed_model="test-embed",
+            chat_provider="local",
+            graphiti_provider="local",
+            graphiti_embed_provider="local",
+            graphiti_reranker_provider="local",
+        )
         graphiti_client = GraphitiClient.from_settings(settings)
         clients = graphiti_client.client.clients
 

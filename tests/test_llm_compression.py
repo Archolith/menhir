@@ -10,7 +10,7 @@ import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -28,7 +28,7 @@ from menhir.infrastructure.providers import (
     ProviderRuntimeDependencies,
 )
 from menhir.infrastructure.pending_actions import PendingActionStore
-from menhir.services.lifecycle_service import DecayResult, LifecycleService
+from menhir.services.lifecycle_service import LifecycleService
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +133,17 @@ class TestCompressContentUnit:
         assert call_kwargs["model"] == "test-model"
         assert call_kwargs["messages"][0]["content"] == _COMPRESS_SYSTEM_PROMPT
         assert "Alice" in call_kwargs["messages"][1]["content"]
+
+    @pytest.mark.asyncio
+    async def test_llm_handles_short_content_gracefully(self):
+        mock_create = AsyncMock(return_value=_mock_chat_response("Alice likes tea."))
+        adapter = self._adapter_for_create(mock_create)
+
+        result = await adapter.compress_content("Alice likes tea.")
+
+        assert result is not None, "LLM returned no summary for short content"
+        assert len(result) > 0
+        mock_create.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_returns_none_on_empty_input(self):
@@ -486,20 +497,6 @@ class TestCompressContentLive:
         assert "alice" in result_lower, "Summary should mention Alice"
 
     @pytest.mark.asyncio
-    async def test_llm_handles_short_content_gracefully(self):
-        adapter = LLMAdapter(
-            base_url="http://localhost:1234/v1",
-            api_key="local",
-            chat_model="qwen3-8b",
-            embed_model="nomic-embed-text-v1.5",
-        )
-
-        result = await adapter.compress_content("Alice likes tea.")
-
-        assert result is not None, "LLM returned no summary for short content"
-        assert len(result) > 0
-
-    @pytest.mark.asyncio
     async def test_llm_preserves_entities_in_complex_content(self):
         adapter = LLMAdapter(
             base_url="http://localhost:1234/v1",
@@ -522,4 +519,3 @@ class TestCompressContentLive:
         # Core technical entities should survive
         assert "python" in result_lower or "py" in result_lower, "Should mention Python"
         assert "neo4j" in result_lower, "Should mention Neo4j"
-

@@ -12,23 +12,32 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
-# needs_llm: these tests DO have skip-guards, but both sit downstream of _get_live_services()
-# -> start_runtime(), which runs the runtime preflight and raises when the LLM/reranker endpoints
-# are unreachable ("Graphiti extraction connectivity/model check failed"). The guard never gets a
-# chance to skip, so with Neo4j but no LLM this fails instead of skipping. Contrast
-# test_ingest_live / test_recall_live / test_lifecycle_live, which call their guard BEFORE
-# building services and therefore skip cleanly without this marker.
-pytestmark = [pytest.mark.online, pytest.mark.needs_llm]
+pytestmark = pytest.mark.online
 
 
 async def _get_live_services():
-    """Build live services from the canonical runtime bootstrap path."""
+    """Build live services while bypassing only model-provider connectivity probes."""
+    from menhir.core import runtime_preflight
     from menhir.core.runtime import start_runtime
 
-    ctx = await start_runtime()
+    with (
+        patch.object(runtime_preflight, "check_llama_connectivity", return_value=True),
+        patch.object(
+            runtime_preflight,
+            "check_openai_provider_configuration",
+            return_value=True,
+        ),
+        patch.object(
+            runtime_preflight,
+            "probe_openai_credential",
+            return_value=runtime_preflight.CREDENTIAL_VERIFIED,
+        ),
+    ):
+        ctx = await start_runtime()
     return ctx.built
 
 
