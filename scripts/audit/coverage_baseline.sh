@@ -50,7 +50,7 @@ cd "$REPO_ROOT"
 
 COMPOSE_FILE="docker-compose.test.yml"
 CONTAINER="menhir-neo4j-test"
-TEST_URI="bolt://localhost:7688"
+TEST_URI="bolt://127.0.0.1:7688"
 TEST_USER="neo4j"
 TEST_PASSWORD="${MENHIR_TEST_NEO4J_PASSWORD:-testpassword}"
 
@@ -91,8 +91,8 @@ cmd_up() {
     say "starting test Neo4j ($CONTAINER)"
     # A container left in Exited state blocks `compose up` with a name conflict.
     # Its storage is tmpfs, so removing it discards nothing that could matter.
-    if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER"; then
-        if ! docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
+    if docker ps -a --format '{{.Names}}' | tr -d '\r' | grep -qx "$CONTAINER"; then
+        if ! docker ps --format '{{.Names}}' | tr -d '\r' | grep -qx "$CONTAINER"; then
             echo "removing stale container (tmpfs storage, nothing to preserve)"
             docker rm -f "$CONTAINER" >/dev/null
         fi
