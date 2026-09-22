@@ -34,7 +34,7 @@ def _tag_name(element: ET.Element) -> str:
     return element.tag.rsplit("}", 1)[-1]
 
 
-def _parse_junit(junit_xml: Path) -> int:
+def _parse_junit(junit_xml: Path) -> tuple[str, ...]:
     if not junit_xml.is_file():
         raise EvidenceValidationError(f"JUnit XML is missing: {junit_xml}")
 
@@ -93,7 +93,15 @@ def _parse_junit(junit_xml: Path) -> int:
 
     if not testcases:
         raise EvidenceValidationError("JUnit contains zero passing testcases")
-    return len(testcases)
+    names: list[str] = []
+    for testcase in testcases:
+        name = testcase.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise EvidenceValidationError("JUnit testcase name must be non-empty")
+        names.append(name.strip())
+    if len(set(names)) != len(names):
+        raise EvidenceValidationError("JUnit contains duplicate testcase names")
+    return tuple(names)
 
 
 def _load_object(path: Path, kind: str) -> dict[str, Any]:
@@ -190,7 +198,8 @@ def validate_evidence(
     expected_commit = expected_commit.strip()
 
     junit_path = Path(junit_xml)
-    testcase_count = _parse_junit(junit_path)
+    testcase_names = _parse_junit(junit_path)
+    testcase_count = len(testcase_names)
 
     root = Path(evidence_root)
     if not root.is_dir():
@@ -230,6 +239,15 @@ def validate_evidence(
     if len(result_paths) != testcase_count:
         raise EvidenceValidationError(
             f"Expected {testcase_count} result document(s), found {len(result_paths)}"
+        )
+    junit_lanes = set(testcase_names)
+    result_lanes = set(lanes)
+    if junit_lanes != result_lanes:
+        missing = sorted(junit_lanes - result_lanes)
+        unexpected = sorted(result_lanes - junit_lanes)
+        raise EvidenceValidationError(
+            "JUnit/result lane identity mismatch: "
+            f"missing_results={missing}, unexpected_results={unexpected}"
         )
 
     return ValidationSummary(testcases=testcase_count, lanes=tuple(sorted(lanes)))

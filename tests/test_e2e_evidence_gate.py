@@ -18,7 +18,7 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 def _write_junit(
     path: Path,
-    names: tuple[str, ...] = ("test_lane[stdio]",),
+    names: tuple[str, ...] = ("stdio",),
     *,
     outcome: str | None = None,
     root_name: str = "testsuite",
@@ -222,6 +222,16 @@ def test_rejects_extra_result(tmp_path: Path) -> None:
     _write_lane(evidence, lane="extra")
 
     with pytest.raises(EvidenceValidationError, match="Expected 1 result"):
+        validate_evidence(evidence, junit, COMMIT)
+
+
+def test_rejects_equal_count_with_mismatched_lane_identity(tmp_path: Path) -> None:
+    evidence = tmp_path / "evidence"
+    junit = tmp_path / "junit.xml"
+    _write_junit(junit, names=("junit-lane",))
+    _write_lane(evidence, lane="stale-evidence-lane")
+
+    with pytest.raises(EvidenceValidationError, match="lane identity mismatch"):
         validate_evidence(evidence, junit, COMMIT)
 
 
