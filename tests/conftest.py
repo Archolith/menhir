@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -26,10 +27,12 @@ _TEST_TMP_BASE = Path(
 )
 _LOCAL_PYTEST_TEMP = _TEST_TMP_BASE / _REPOSITORY_ROOT.name
 _LOCAL_PYTEST_TEMP.mkdir(parents=True, exist_ok=True)
-os.environ.setdefault("TMPDIR", str(_LOCAL_PYTEST_TEMP))
-os.environ.setdefault("TEMP", str(_LOCAL_PYTEST_TEMP))
-os.environ.setdefault("TMP", str(_LOCAL_PYTEST_TEMP))
-tempfile.tempdir = str(_LOCAL_PYTEST_TEMP)
+_PYTEST_SESSION_TEMP = _LOCAL_PYTEST_TEMP / f"session-{os.getpid()}-{uuid4().hex}"
+_PYTEST_SESSION_TEMP.mkdir()
+os.environ["TMPDIR"] = str(_PYTEST_SESSION_TEMP)
+os.environ["TEMP"] = str(_PYTEST_SESSION_TEMP)
+os.environ["TMP"] = str(_PYTEST_SESSION_TEMP)
+tempfile.tempdir = str(_PYTEST_SESSION_TEMP)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -82,6 +85,12 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ["NEO4J_USER"] = test_user
     os.environ["NEO4J_PASSWORD"] = test_password
     os.environ["NEO4J_DATABASE"] = test_database
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Collapse any Windows-locked leftovers into one removable session directory."""
+
+    shutil.rmtree(_PYTEST_SESSION_TEMP, ignore_errors=True)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -283,7 +292,7 @@ def _normalize_uri(uri: str) -> str:
 def tmp_path() -> Path:
     """Provide a checkout-specific tmp_path outside any enclosing Git worktree."""
 
-    path = Path(tempfile.mkdtemp(prefix="pytest-case-", dir=str(_LOCAL_PYTEST_TEMP)))
+    path = Path(tempfile.mkdtemp(prefix="pytest-case-", dir=str(_PYTEST_SESSION_TEMP)))
     try:
         yield path
     finally:

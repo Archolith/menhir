@@ -18,4 +18,5 @@ def test_tmp_path_is_scoped_to_repository_test_storage(tmp_path: Path) -> None:
     expected_root /= repository_root.name
 
     assert tmp_path.resolve().is_relative_to(expected_root)
+    assert tmp_path.parent.name.startswith("session-")
     assert not tmp_path.resolve().is_relative_to(repository_root)

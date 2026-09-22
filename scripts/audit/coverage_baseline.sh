@@ -16,8 +16,9 @@
 # WHAT IT PRODUCES
 #
 # coverage.xml, coverage.json and .coverage at the repo root, covering BOTH the
-# offline suite and the graph-backed online suite in one run. CI collects the
-# same lanes separately and combines their parallel data in its reporting job.
+# offline suite and the graph-backed online suite. The lanes run separately and
+# their parallel data is combined, matching CI and limiting the lifetime of the
+# disposable graph to the short online phase.
 # These artifacts are gitignored; they are audit inputs, not source.
 #
 # SAFETY
@@ -147,8 +148,6 @@ PY
         return 1
     fi
 
-    cmd_up
-
     # Coverage is pinned in the dev dependency group. Keep a direct fallback for
     # older local venvs without changing pyproject.toml or uv.lock during an audit.
     if ! "$PY" -c 'import coverage; raise SystemExit(coverage.__version__ != "7.10.7")' \
@@ -157,14 +156,20 @@ PY
         "$PY" -m pip install -q "coverage[toml]==7.10.7"
     fi
 
-    say "running full suite (offline + online) with coverage"
+    say "running offline suite with coverage"
     "$PY" -m coverage erase
+    "$PY" -m coverage run --parallel-mode -m pytest \
+        -m "not online and not needs_llm" -q
+
+    cmd_up
+
+    say "running graph-backed online suite with coverage"
     MENHIR_TEST_NEO4J_URI="$TEST_URI" \
     MENHIR_TEST_NEO4J_USER="$TEST_USER" \
     MENHIR_TEST_NEO4J_PASSWORD="$TEST_PASSWORD" \
     MENHIR_TEST_NEO4J_DATABASE="neo4j" \
     "$PY" -m coverage run --parallel-mode -m pytest --run-online \
-        -m "not needs_llm" -q
+        -m "online and not needs_llm" -q
     "$PY" -m coverage combine
     "$PY" -m coverage report
     "$PY" -m coverage xml -o coverage.xml
