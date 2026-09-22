@@ -25,6 +25,7 @@ venv/
 pytest_output.txt
 htmlcov/
 .coverage
+.coverage.*
 # Local/CI coverage evidence is generated from the exact checked-out SHA.
 coverage.json
 coverage-metadata.json
