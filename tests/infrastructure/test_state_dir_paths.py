@@ -65,9 +65,16 @@ def test_no_workspace_means_no_repo_resolution(clean_env: Path) -> None:
 
 
 @pytest.mark.unit
-def test_state_dir_never_derives_from_the_package_location(clean_env: Path) -> None:
+def test_state_dir_never_derives_from_the_package_location(
+    clean_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     package_root = Path(paths.__file__).resolve().parents[3]
-    assert not str(paths.state_dir()).startswith(str(package_root))
+    synthetic_home = package_root.parent / "synthetic-menhir-home"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: synthetic_home))
+
+    assert paths.state_dir() == synthetic_home / ".menhir"
+    assert paths.state_dir() != package_root / ".menhir"
 
 
 @pytest.mark.unit
@@ -88,4 +95,3 @@ def test_default_workspace_marker_follows_workspace_root(clean_env: Path, monkey
     assert paths.default_workspace_marker() is None
     monkeypatch.setenv("WORKSPACE_ROOT", str(clean_env / "IdeaProjects"))
     assert paths.default_workspace_marker() == "/IdeaProjects/"
-
