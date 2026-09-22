@@ -27,7 +27,7 @@ _TEST_TMP_BASE = Path(
 )
 _LOCAL_PYTEST_TEMP = _TEST_TMP_BASE / _REPOSITORY_ROOT.name
 _LOCAL_PYTEST_TEMP.mkdir(parents=True, exist_ok=True)
-_PYTEST_SESSION_TEMP = _LOCAL_PYTEST_TEMP / f"session-{os.getpid()}-{uuid4().hex}"
+_PYTEST_SESSION_TEMP = _LOCAL_PYTEST_TEMP / f"s-{os.getpid():x}-{uuid4().hex[:4]}"
 _PYTEST_SESSION_TEMP.mkdir()
 os.environ["TMPDIR"] = str(_PYTEST_SESSION_TEMP)
 os.environ["TEMP"] = str(_PYTEST_SESSION_TEMP)
@@ -292,7 +292,7 @@ def _normalize_uri(uri: str) -> str:
 def tmp_path() -> Path:
     """Provide a checkout-specific tmp_path outside any enclosing Git worktree."""
 
-    path = Path(tempfile.mkdtemp(prefix="pytest-case-", dir=str(_PYTEST_SESSION_TEMP)))
+    path = Path(tempfile.mkdtemp(prefix="t-", dir=str(_PYTEST_SESSION_TEMP)))
     try:
         yield path
     finally:
