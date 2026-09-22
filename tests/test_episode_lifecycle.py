@@ -163,55 +163,60 @@ def test_pending_projection_retry_lookup_returns_none_when_absent():
     assert repo.find_pending_evidence_projection_uuid(
         turn_evidence_uuid="turn-1", namespace="tenant-a"
     ) is None
-    def test_detects_context_window_markers(self):
-        from menhir.infrastructure.episode_lifecycle import is_context_window_error_text
 
-        assert is_context_window_error_text("cannot truncate prompt to fit")
-        assert is_context_window_error_text("exceeds the available context window")
-        assert is_context_window_error_text("n_ctx exceeded")
-        assert not is_context_window_error_text("timeout error")
-        assert not is_context_window_error_text(None)
-        assert not is_context_window_error_text("")
 
-    def test_detects_hosted_provider_context_limit(self):
-        """The OpenAI phrasing was missing, so a 400 fell through to the manual_review default."""
-        from menhir.infrastructure.episode_lifecycle import is_context_window_error_text
+def test_detects_context_window_markers():
+    from menhir.infrastructure.episode_lifecycle import is_context_window_error_text
 
-        openai_400 = (
-            "Error code: 400 - {'error': {'message': \"This model's maximum context length is "
-            "128000 tokens.\", 'code': 'context_length_exceeded'}}"
-        )
-        assert is_context_window_error_text(openai_400)
+    assert is_context_window_error_text("cannot truncate prompt to fit")
+    assert is_context_window_error_text("exceeds the available context window")
+    assert is_context_window_error_text("n_ctx exceeded")
+    assert not is_context_window_error_text("timeout error")
+    assert not is_context_window_error_text(None)
+    assert not is_context_window_error_text("")
 
-    def test_only_operator_clearable_errors_earn_extended_retries(self):
-        """The retry budget must NOT widen for a provider's fixed limit.
 
-        A local `n_ctx` error clears when the operator reloads the model with a bigger
-        window -- the same payload then succeeds, so extra attempts are worth spending. A
-        hosted provider's ceiling is not ours to raise and the payload is unchanged, so
-        retrying can only burn attempts. Both are context-window errors for classification;
-        only the first one is retryable.
-        """
-        from menhir.infrastructure.episode_lifecycle import (
-            is_context_window_error_text,
-            is_recoverable_context_window_error,
-        )
+def test_detects_hosted_provider_context_limit():
+    """The OpenAI phrasing was missing, so a 400 fell through to the manual_review default."""
+    from menhir.infrastructure.episode_lifecycle import is_context_window_error_text
 
-        local = "cannot truncate prompt to fit n_ctx"
-        hosted = "This model's maximum context length is 128000 tokens"
+    openai_400 = (
+        "Error code: 400 - {'error': {'message': \"This model's maximum context length is "
+        "128000 tokens.\", 'code': 'context_length_exceeded'}}"
+    )
+    assert is_context_window_error_text(openai_400)
 
-        assert is_recoverable_context_window_error(local)
-        assert is_context_window_error_text(local)
 
-        assert is_context_window_error_text(hosted)
-        assert not is_recoverable_context_window_error(hosted)
+def test_only_operator_clearable_errors_earn_extended_retries():
+    """The retry budget must NOT widen for a provider's fixed limit.
 
-    def test_hosted_provider_limit_classifies_terminal(self):
-        from menhir.services.enrichment_failures import classify_enrichment_failure
+    A local `n_ctx` error clears when the operator reloads the model with a bigger
+    window -- the same payload then succeeds, so extra attempts are worth spending. A
+    hosted provider's ceiling is not ours to raise and the payload is unchanged, so
+    retrying can only burn attempts. Both are context-window errors for classification;
+    only the first one is retryable.
+    """
+    from menhir.infrastructure.episode_lifecycle import (
+        is_context_window_error_text,
+        is_recoverable_context_window_error,
+    )
 
-        assert classify_enrichment_failure(
-            "This model's maximum context length is 128000 tokens"
-        ) == "terminal"
+    local = "cannot truncate prompt to fit n_ctx"
+    hosted = "This model's maximum context length is 128000 tokens"
+
+    assert is_recoverable_context_window_error(local)
+    assert is_context_window_error_text(local)
+
+    assert is_context_window_error_text(hosted)
+    assert not is_recoverable_context_window_error(hosted)
+
+
+def test_hosted_provider_limit_classifies_terminal():
+    from menhir.services.enrichment_failures import classify_enrichment_failure
+
+    assert classify_enrichment_failure(
+        "This model's maximum context length is 128000 tokens"
+    ) == "terminal"
 
 
 class TestFetchEpisodeProcessingNoDuplicateColumns:

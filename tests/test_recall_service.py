@@ -530,8 +530,13 @@ async def test_recall_passes_context_node_ids_for_adjacency(
 
     await svc.recall("test query", context_node_ids=["ctx-1", "ctx-2"])
 
-    # The service should still run without error with context node ids
-    # (adjacency pairs are empty in stub, which is fine)
+    assert stub_memory_graph_adapter.adjacency_calls == [
+        {
+            "candidate_uuids": ["entity-1", "entity-2"],
+            "context_uuids": ["ctx-1", "ctx-2"],
+            "namespace": None,
+        }
+    ]
 
 
 @pytest.mark.unit
