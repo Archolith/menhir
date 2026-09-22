@@ -65,11 +65,16 @@ def beacon_python() -> str:
 
 
 def _fixture_repo(tmp_path: Path) -> Path:
-    (tmp_path / "pyproject.toml").write_text(
+    # ProjectScanner intentionally inspects sibling projects. Give this fixture a
+    # private parent so a long-lived pytest temp root cannot turn one E2E into an
+    # unbounded scan of thousands of unrelated prior test directories.
+    root = tmp_path / "projects" / "conduit-fixture"
+    root.mkdir(parents=True)
+    (root / "pyproject.toml").write_text(
         '[project]\nname = "conduit-fixture"\nversion = "0.1.0"\n',
         encoding="utf-8",
     )
-    src = tmp_path / "src"
+    src = root / "src"
     src.mkdir()
     (src / "relay.py").write_text(
         "def relay(packet: str) -> str:\n"
@@ -77,7 +82,7 @@ def _fixture_repo(tmp_path: Path) -> Path:
         "    return packet.strip()\n",
         encoding="utf-8",
     )
-    agent = tmp_path / ".agent"
+    agent = root / ".agent"
     agent.mkdir()
     (agent / "README.md").write_text(
         f"# Conduit\n\n{ORIENTATION}\n", encoding="utf-8"
@@ -95,8 +100,8 @@ def _fixture_repo(tmp_path: Path) -> Path:
         "# menhir project identity (CF-257): per-checkout, never committed\nproject-id\n",
         encoding="utf-8",
     )
-    mint_identity(tmp_path)
-    return tmp_path
+    mint_identity(root)
+    return root
 
 
 class _NoSemanticsRuntime(RuntimeProvider):
