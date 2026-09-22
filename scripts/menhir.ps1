@@ -14,7 +14,10 @@ $projectRoot = Split-Path -Parent $scriptDir
 $venvPython = Join-Path $projectRoot ".venv\Scripts\python.exe"
 $srcRoot = Join-Path $projectRoot "src"
 $tmpRoot = Join-Path $projectRoot ".agent\test_tmp"
-$pytestBaseTmp = Join-Path $tmpRoot "pytest"
+# PYTEST_ADDOPTS is parsed with shell-style escaping even on Windows. Backslashes in
+# an unquoted absolute path are consumed, turning C:\foo into a drive-relative path
+# such as C:foo inside the checkout. Forward slashes keep --basetemp absolute.
+$pytestBaseTmp = (Join-Path $tmpRoot "pytest").Replace('\', '/')
 
 $env:PYTHONPATH = $srcRoot
 
