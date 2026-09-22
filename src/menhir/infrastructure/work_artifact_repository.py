@@ -1404,7 +1404,7 @@ class WorkArtifactRepository:
         outgoing = self.neo4j.execute(
             """
             MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[r]->(t:WorkArtifact)
-            WHERE type(r) IN $edge_types
+            WHERE type(r) IN $edge_types AND t.artifact_uuid IS NOT NULL
             RETURN type(r) AS relation, t.artifact_uuid AS target_uuid,
                    t.title AS target_title, t.artifact_type AS target_type
             """,
@@ -1413,7 +1413,7 @@ class WorkArtifactRepository:
         incoming = self.neo4j.execute(
             """
             MATCH (s:WorkArtifact)-[r]->(a:WorkArtifact {artifact_uuid: $uuid})
-            WHERE type(r) IN $edge_types
+            WHERE type(r) IN $edge_types AND s.artifact_uuid IS NOT NULL
             RETURN type(r) AS relation, s.artifact_uuid AS source_uuid,
                    s.title AS source_title, s.artifact_type AS source_type
             """,
@@ -1422,6 +1422,7 @@ class WorkArtifactRepository:
         subjects = self.neo4j.execute(
             f"""
             MATCH (a:WorkArtifact {{artifact_uuid: $uuid}})-[:{ABOUT_EDGE}]->(e:Entity)
+            WHERE e.uuid IS NOT NULL
             RETURN e.uuid AS entity_uuid, e.name AS name
             """,
             {"uuid": artifact_uuid},
@@ -1429,6 +1430,7 @@ class WorkArtifactRepository:
         todos = self.neo4j.execute(
             f"""
             MATCH (a:WorkArtifact {{artifact_uuid: $uuid}})-[:{REFERENCES_TODO_EDGE}]->(t:Todo)
+            WHERE t.uuid IS NOT NULL
             RETURN t.uuid AS todo_uuid, t.status AS status
             """,
             {"uuid": artifact_uuid},

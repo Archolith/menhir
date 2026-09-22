@@ -545,22 +545,24 @@ def test_artifact_relationships_reads_and_groups_all_four_relationship_surfaces(
     assert normalized_queries == [
         (
             "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[r]->(t:WorkArtifact) "
-            "WHERE type(r) IN $edge_types "
+            "WHERE type(r) IN $edge_types AND t.artifact_uuid IS NOT NULL "
             "RETURN type(r) AS relation, t.artifact_uuid AS target_uuid, "
             "t.title AS target_title, t.artifact_type AS target_type"
         ),
         (
             "MATCH (s:WorkArtifact)-[r]->(a:WorkArtifact {artifact_uuid: $uuid}) "
-            "WHERE type(r) IN $edge_types "
+            "WHERE type(r) IN $edge_types AND s.artifact_uuid IS NOT NULL "
             "RETURN type(r) AS relation, s.artifact_uuid AS source_uuid, "
             "s.title AS source_title, s.artifact_type AS source_type"
         ),
         (
             "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[:ABOUT]->(e:Entity) "
+            "WHERE e.uuid IS NOT NULL "
             "RETURN e.uuid AS entity_uuid, e.name AS name"
         ),
         (
             "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[:REFERENCES_TODO]->(t:Todo) "
+            "WHERE t.uuid IS NOT NULL "
             "RETURN t.uuid AS todo_uuid, t.status AS status"
         ),
     ]

@@ -150,6 +150,54 @@ def test_artifact_relationships_returns_empty_groups_for_an_unlinked_artifact(
 
 
 @pytest.mark.online
+def test_artifact_relationships_excludes_unrelated_and_dangling_records(
+    test_neo4j_repo,
+) -> None:
+    repo = WorkArtifactRepository(test_neo4j_repo)
+    namespace = "artifact-relationships-dangling"
+    _create_artifact(
+        repo,
+        artifact_uuid="artifact-under-test",
+        artifact_type=ArtifactType.PLAN,
+        title="Under test",
+        namespace=namespace,
+    )
+    _create_artifact(
+        repo,
+        artifact_uuid="unrelated-a",
+        artifact_type=ArtifactType.REVIEW,
+        title="Unrelated A",
+        namespace=namespace,
+    )
+    _create_artifact(
+        repo,
+        artifact_uuid="unrelated-b",
+        artifact_type=ArtifactType.PLAN,
+        title="Unrelated B",
+        namespace=namespace,
+    )
+    assert repo.link_artifacts("unrelated-a", "unrelated-b", "reviews")["linked"] is True
+
+    test_neo4j_repo.execute(
+        """
+        MATCH (a:WorkArtifact {artifact_uuid: $uuid})
+        CREATE (a)-[:IMPLEMENTS]->(:WorkArtifact {title: 'missing target identity'})
+        CREATE (:WorkArtifact {title: 'missing source identity'})-[:REVIEWS]->(a)
+        CREATE (a)-[:ABOUT]->(:Entity {name: 'missing subject identity'})
+        CREATE (a)-[:REFERENCES_TODO]->(:Todo {status: 'open'})
+        """,
+        {"uuid": "artifact-under-test"},
+    )
+
+    assert repo.artifact_relationships("artifact-under-test") == {
+        "outgoing": [],
+        "incoming": [],
+        "subjects": [],
+        "todos": [],
+    }
+
+
+@pytest.mark.online
 def test_artifact_relationships_does_not_expose_refused_cross_namespace_links(
     test_neo4j_repo,
 ) -> None:
