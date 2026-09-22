@@ -144,6 +144,13 @@ class LaneEvidence:
     def close(self, *, status: str) -> None:
         """Write manifest.json and result.json. ``status`` is PASS / FAIL / SKIPPED."""
 
+        stack = self.manifest.get("stack")
+        if (
+            "commit" not in self.manifest
+            and isinstance(stack, dict)
+            and "repo_commit" in stack
+        ):
+            self.manifest["commit"] = stack["repo_commit"]
         self.manifest["duration_seconds"] = round(time.monotonic() - self._started, 3)
         self.manifest["status"] = status
         (self.directory / "manifest.json").write_text(
