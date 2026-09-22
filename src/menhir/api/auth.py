@@ -343,7 +343,12 @@ class BearerAuthMiddleware:
         return derived_user, session_id, client_id, derived_name
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] not in ("http", "websocket"):
+        # Menhir exposes HTTP transports only. Treating WebSocket scopes as protected
+        # looked defensive, but the rejection path below emits ``http.response.*``
+        # messages, which are invalid for the WebSocket ASGI protocol. Pass unsupported
+        # protocols through until Menhir owns a real WebSocket route with a protocol-
+        # correct authentication handshake.
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 

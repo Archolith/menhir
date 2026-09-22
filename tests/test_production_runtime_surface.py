@@ -6,7 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fastapi import FastAPI
 
+from menhir.api.auth import BearerAuthMiddleware
 from menhir.api.client_policy import load_client_policy
 from menhir.access_contract import (
     is_canonical_primary_endpoint,
@@ -150,6 +152,28 @@ def test_candidate_surface_replaces_oauth_mutations_with_maintenance_routes(
     assert ("/oauth/authorize", frozenset({"GET", "POST"})) in candidate_routes
     assert ("/oauth/register", frozenset({"POST"})) in candidate_routes
     assert ("/oauth/token", frozenset({"POST"})) in candidate_routes
+
+
+@pytest.mark.parametrize(
+    ("runtime_mode", "expected"),
+    (("candidate-readonly", True), ("production", False)),
+)
+def test_production_server_wiring_clamps_authority_only_for_candidate_mode(
+    runtime_mode: str,
+    expected: bool,
+) -> None:
+    from menhir.api.server_support import wrap_server_middlewares
+
+    wrapped = wrap_server_middlewares(
+        FastAPI(),
+        settings=_production_settings(runtime_mode=runtime_mode),
+        oauth_config=None,
+        client_token_store=None,
+    )
+
+    auth = wrapped.app
+    assert isinstance(auth, BearerAuthMiddleware)
+    assert auth._force_readonly is expected
 
 
 def test_candidate_prereqs_do_not_open_mutating_oauth_stores(monkeypatch) -> None:

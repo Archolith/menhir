@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from menhir.api.auth import BearerAuthMiddleware
 from menhir.api.client_policy import ClientPolicy, ClientPolicyAuthority
+from menhir.api.client_token_store import ClientTokenStore
 from menhir.api.oauth import OAuthAuthenticationError, OAuthConfig, OAuthPrincipal, _resource_matches
+from menhir.api.routes_support import _require_tier
 from menhir.core.request_context import get_request_tool_allowlist
 from menhir.mcp.service_access import get_request_auth_mode, get_request_session, get_request_tier
 
@@ -172,6 +175,7 @@ def _build_tiered_app(
     operator_key: str = "",
     agent_key: str = "",
     readonly_key: str = "",
+    force_readonly: bool = False,
 ) -> TestClient:
     app = FastAPI()
 
@@ -181,13 +185,19 @@ def _build_tiered_app(
 
     @app.get("/api/secure")
     async def secure():
-        return JSONResponse({"secure": True})
+        return JSONResponse({"secure": True, "tier": get_request_tier()})
+
+    @app.post("/api/mutate")
+    async def mutate():
+        _require_tier("agent")
+        return JSONResponse({"mutated": True})
 
     wrapped = BearerAuthMiddleware(
         app,
         operator_key=operator_key,
         agent_key=agent_key,
         readonly_key=readonly_key,
+        force_readonly=force_readonly,
     )
     return TestClient(wrapped)
 
@@ -242,6 +252,52 @@ def test_tiered_dev_mode_when_all_keys_empty():
     assert resp.status_code == 200
 
 
+@pytest.mark.parametrize("token", ["op-key", "ag-key", "ro-key"])
+def test_force_readonly_clamps_every_static_key_tier(token: str) -> None:
+    client = _build_tiered_app(
+        operator_key="op-key",
+        agent_key="ag-key",
+        readonly_key="ro-key",
+        force_readonly=True,
+    )
+
+    resp = client.get("/api/secure", headers={"Authorization": f"Bearer {token}"})
+
+    assert resp.status_code == 200
+    assert resp.json()["tier"] == "readonly"
+
+
+def test_force_readonly_clamps_loopback_no_auth_mode() -> None:
+    client = _build_tiered_app(force_readonly=True)
+
+    resp = client.get("/api/secure")
+
+    assert resp.status_code == 200
+    assert resp.json()["tier"] == "readonly"
+
+
+def test_force_readonly_does_not_authorize_an_invalid_static_key() -> None:
+    client = _build_tiered_app(operator_key="op-key", force_readonly=True)
+
+    resp = client.get("/api/secure", headers={"Authorization": "Bearer wrong"})
+
+    assert resp.status_code == 401
+
+
+def test_force_readonly_denies_mutation_that_normal_operator_mode_allows() -> None:
+    candidate = _build_tiered_app(operator_key="op-key", force_readonly=True)
+    normal = _build_tiered_app(operator_key="op-key")
+    headers = {"Authorization": "Bearer op-key"}
+
+    denied = candidate.post("/api/mutate", headers=headers)
+    allowed = normal.post("/api/mutate", headers=headers)
+
+    assert denied.status_code == 403
+    assert "requires 'agent'" in denied.json()["detail"]
+    assert allowed.status_code == 200
+    assert allowed.json() == {"mutated": True}
+
+
 # ── OAuth MCP resource-server tests ───────────────────────────────────────────
 
 def _oauth_config() -> OAuthConfig:
@@ -275,6 +331,7 @@ def _build_oauth_app(
     *,
     static_api_key: str = "",
     client_policy: ClientPolicyAuthority | None = None,
+    force_readonly: bool = False,
 ) -> TestClient:
     app = FastAPI()
 
@@ -334,6 +391,7 @@ def _build_oauth_app(
         oauth_config=_oauth_config(),
         oauth_verifier=verifier,
         client_policy=client_policy,
+        force_readonly=force_readonly,
     )
     return TestClient(wrapped)
 
@@ -488,6 +546,91 @@ def test_oauth_api_accepts_valid_token_and_binds_scope_tier_identity():
         "tier": "readonly",
         "user_id": "user-123",
     }
+
+
+def test_force_readonly_clamps_oauth_operator_but_not_invalid_tokens() -> None:
+    principal = OAuthPrincipal(
+        subject="operator-user",
+        client_id="operator-client",
+        client_name="Operator Client",
+        scopes=frozenset({"menhir:read", "menhir:write", "menhir:admin"}),
+        tier="operator",
+    )
+    valid = _build_oauth_app(_FakeOAuthVerifier(principal), force_readonly=True)
+    invalid = _build_oauth_app(
+        _FakeOAuthVerifier(
+            error=OAuthAuthenticationError("invalid_token", "signature rejected")
+        ),
+        force_readonly=True,
+    )
+
+    accepted = valid.get(
+        "/api/secure", headers={"Authorization": "Bearer valid-oauth-token"}
+    )
+    rejected = invalid.get(
+        "/api/secure", headers={"Authorization": "Bearer invalid-oauth-token"}
+    )
+
+    assert accepted.status_code == 200
+    assert accepted.json()["tier"] == "readonly"
+    assert rejected.status_code == 401
+
+
+def test_force_readonly_clamps_client_token_without_accepting_unknown_token(
+    tmp_path,
+) -> None:
+    store = ClientTokenStore(tmp_path / "client-tokens.db")
+    raw_token, _record = store.mint("candidate-operator", "operator")
+    app = FastAPI()
+
+    @app.get("/api/secure")
+    async def secure():
+        return JSONResponse({"tier": get_request_tier()})
+
+    client = TestClient(
+        BearerAuthMiddleware(app, client_token_store=store, force_readonly=True)
+    )
+
+    accepted = client.get(
+        "/api/secure", headers={"Authorization": f"Bearer {raw_token}"}
+    )
+    rejected = client.get(
+        "/api/secure", headers={"Authorization": "Bearer unknown-token"}
+    )
+
+    assert accepted.status_code == 200
+    assert accepted.json()["tier"] == "readonly"
+    assert rejected.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_websocket_scope_passes_through_http_only_auth_middleware() -> None:
+    seen_scopes: list[dict[str, object]] = []
+    sent: list[dict[str, object]] = []
+
+    async def websocket_app(scope, receive, send) -> None:
+        seen_scopes.append(scope)
+        await send({"type": "websocket.close", "code": 1000})
+
+    async def receive() -> dict[str, str]:
+        return {"type": "websocket.connect"}
+
+    async def send(message: dict[str, object]) -> None:
+        sent.append(message)
+
+    middleware = BearerAuthMiddleware(websocket_app, api_key="required-for-http")
+    scope = {
+        "type": "websocket",
+        "path": "/api/socket",
+        "query_string": b"",
+        "headers": [],
+        "client": ("127.0.0.1", 50000),
+    }
+
+    await middleware(scope, receive, send)
+
+    assert seen_scopes == [scope]
+    assert sent == [{"type": "websocket.close", "code": 1000}]
 
 
 def test_oauth_binds_exact_client_tool_rights_per_request():
