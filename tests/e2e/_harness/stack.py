@@ -103,6 +103,8 @@ def install_into_venv(config: E2EConfig, wheel: Path) -> InstalledMenhir:
 
     import hashlib
 
+    install_env = child_environment(config)
+    subprocess_context = {"cwd": config.work_root, "env": install_env}
     if config.venv_dir.exists():
         shutil.rmtree(config.venv_dir)
     subprocess.run(
@@ -111,6 +113,7 @@ def install_into_venv(config: E2EConfig, wheel: Path) -> InstalledMenhir:
         capture_output=True,
         text=True,
         timeout=300,
+        **subprocess_context,
     )
 
     python = config.venv_python()
@@ -120,6 +123,7 @@ def install_into_venv(config: E2EConfig, wheel: Path) -> InstalledMenhir:
         capture_output=True,
         text=True,
         timeout=600,
+        **subprocess_context,
     )
     subprocess.run(
         [str(python), "-m", "pip", "install", "--no-cache-dir", "-q", str(wheel)],
@@ -127,6 +131,7 @@ def install_into_venv(config: E2EConfig, wheel: Path) -> InstalledMenhir:
         capture_output=True,
         text=True,
         timeout=1800,
+        **subprocess_context,
     )
 
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
@@ -136,13 +141,23 @@ def install_into_venv(config: E2EConfig, wheel: Path) -> InstalledMenhir:
         capture_output=True,
         text=True,
         timeout=120,
+        **subprocess_context,
     ).stdout.strip()
 
-    _assert_not_running_from_checkout(python)
+    _assert_not_running_from_checkout(
+        python,
+        cwd=config.work_root,
+        env=install_env,
+    )
     return InstalledMenhir(venv_python=python, wheel_path=wheel, wheel_sha256=digest, version=version)
 
 
-def _assert_not_running_from_checkout(python: Path) -> None:
+def _assert_not_running_from_checkout(
+    python: Path,
+    *,
+    cwd: Path,
+    env: dict[str, str],
+) -> None:
     """Prove the venv imports the INSTALLED menhir, not the source checkout.
 
     Without this, a stray ``PYTHONPATH``, a ``.pth`` left by an earlier editable
@@ -157,6 +172,8 @@ def _assert_not_running_from_checkout(python: Path) -> None:
         capture_output=True,
         text=True,
         timeout=120,
+        cwd=cwd,
+        env=env,
     ).stdout.strip()
 
     location = Path(resolved).resolve()
