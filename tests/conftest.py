@@ -18,7 +18,13 @@ from menhir.infrastructure.memory_graph_adapter import is_context_window_error_t
 
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-_LOCAL_PYTEST_TEMP = _REPOSITORY_ROOT / ".agent" / "test_tmp" / "pytest_tmp"
+_TEST_TMP_BASE = Path(
+    os.environ.get(
+        "MENHIR_TEST_TMP_ROOT",
+        str(Path.home() / ".codex" / "memories" / "pytest_tmp"),
+    )
+)
+_LOCAL_PYTEST_TEMP = _TEST_TMP_BASE / _REPOSITORY_ROOT.name
 _LOCAL_PYTEST_TEMP.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("TMPDIR", str(_LOCAL_PYTEST_TEMP))
 os.environ.setdefault("TEMP", str(_LOCAL_PYTEST_TEMP))
@@ -275,7 +281,7 @@ def _normalize_uri(uri: str) -> str:
 
 @pytest.fixture
 def tmp_path() -> Path:
-    """Provide a workspace-local tmp_path to avoid Windows tempdir permission issues."""
+    """Provide a checkout-specific tmp_path outside any enclosing Git worktree."""
 
     path = Path(tempfile.mkdtemp(prefix="pytest-case-", dir=str(_LOCAL_PYTEST_TEMP)))
     try:
