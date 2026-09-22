@@ -222,8 +222,11 @@ def test_projection_lifecycle_live_definition_publication_waits_for_inflight_com
             publish_future.result(timeout=0.2)
 
         allow_commit.set()
-        certificate = commit_future.result(timeout=10)
-        publication = publish_future.result(timeout=10)
+        # The 0.2-second assertion above proves the lock ordering. These waits are
+        # only completion ceilings; branch coverage and loaded CI can delay the
+        # Neo4j worker after the lock is released without weakening that proof.
+        certificate = commit_future.result(timeout=30)
+        publication = publish_future.result(timeout=30)
 
     assert certificate.definition_version == 1
     assert publication.version == 2
