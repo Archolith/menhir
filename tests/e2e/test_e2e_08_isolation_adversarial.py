@@ -316,12 +316,13 @@ async def test_e2e_08_isolation(
         # --- a capped scan must not authorize a destructive prune -------------------------
         before = graph_query(
             e2e_config,
-            "MATCH (n) WHERE n.group_id = $group RETURN count(n) AS nodes",
+            "MATCH (n) WHERE n.group_id = $group "
+            "RETURN collect(elementId(n)) AS node_ids",
             group=ns_a,
         )
-        nodes_before = before[0]["nodes"] if before else 0
-        assert nodes_before > 1, (
-            f"namespace {ns_a} holds {nodes_before} nodes; the cap below would not be "
+        node_ids_before = set(before[0]["node_ids"]) if before else set()
+        assert len(node_ids_before) > 1, (
+            f"namespace {ns_a} holds {len(node_ids_before)} nodes; the cap below would not be "
             "exceeded and the refusal would not be exercised"
         )
 
@@ -340,21 +341,26 @@ async def test_e2e_08_isolation(
         )
         after = graph_query(
             e2e_config,
-            "MATCH (n) WHERE n.group_id = $group RETURN count(n) AS nodes",
+            "MATCH (n) WHERE n.group_id = $group "
+            "RETURN collect(elementId(n)) AS node_ids",
             group=ns_a,
         )
-        nodes_after = after[0]["nodes"] if after else 0
+        node_ids_after = set(after[0]["node_ids"]) if after else set()
+        missing_node_ids = node_ids_before - node_ids_after
         # The bug this guards against is a gate that reports a refusal after the delete
-        # has already run. Only the node count can tell those apart.
+        # has already run. Track the nodes that existed before the request rather than
+        # requiring exact count equality: an earlier queued enrichment may legitimately
+        # add nodes while this request is in flight.
         documented_refusal = '"error"' in capped and "force=true" in capped
-        nothing_deleted = nodes_after == nodes_before
+        nothing_deleted = not missing_node_ids
         lane_evidence.record(
             "capped_scan_does_not_authorize_destructive_prune",
             passed=documented_refusal and nothing_deleted,
             detail={
                 "response": capped[:400],
-                "nodes_before": nodes_before,
-                "nodes_after": nodes_after,
+                "nodes_before": len(node_ids_before),
+                "nodes_after": len(node_ids_after),
+                "missing_preexisting_nodes": sorted(missing_node_ids),
                 "refusal_is_documented_json": documented_refusal,
             },
         )
@@ -364,7 +370,7 @@ async def test_e2e_08_isolation(
         )
         assert nothing_deleted, (
             f"delete_namespace reported a refusal but the graph lost "
-            f"{nodes_before - nodes_after} nodes; the cap is checked after the delete"
+            f"{len(missing_node_ids)} pre-existing nodes; the cap is checked after the delete"
         )
 
     lane_evidence.close(status="PASS")
