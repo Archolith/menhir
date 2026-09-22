@@ -158,6 +158,13 @@ PY
 
     say "running offline suite with coverage"
     "$PY" -m coverage erase
+    "$PY" - <<'PY'
+from pathlib import Path
+
+for shard in Path(".").glob(".coverage.*"):
+    if shard.is_file():
+        shard.unlink()
+PY
     "$PY" -m coverage run --parallel-mode -m pytest \
         -m "not online and not needs_llm" -q
 
@@ -170,6 +177,15 @@ PY
     MENHIR_TEST_NEO4J_DATABASE="neo4j" \
     "$PY" -m coverage run --parallel-mode -m pytest --run-online \
         -m "online and not needs_llm" -q
+    "$PY" - <<'PY'
+from pathlib import Path
+
+shards = sorted(path for path in Path(".").glob(".coverage.*") if path.is_file())
+if len(shards) != 2:
+    names = ", ".join(path.name for path in shards) or "none"
+    raise SystemExit(f"expected exactly two fresh coverage lane shards, found {len(shards)}: {names}")
+print("fresh coverage shards: " + ", ".join(path.name for path in shards))
+PY
     "$PY" -m coverage combine
     "$PY" -m coverage report
     "$PY" -m coverage xml -o coverage.xml
