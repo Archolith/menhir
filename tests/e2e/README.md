@@ -3,7 +3,7 @@
 Harness for the local-stdio MVP release plan's **Phase C** (pre-freeze E2Es) and
 **Phase F** (the same eight lanes rerun on the frozen RC).
 
-Authority: `.agent/plans/menhir-local-stdio-mvp-release-2026-09-16.md` §6 owns the
+Authority: `.agent/plans/menhir-local-stdio-mvp-release-2026-09-16.md` Section 6 owns the
 acceptance criteria. Tracking roll-up: issue #123. This directory implements those
 criteria; it does not redefine them.
 
@@ -16,20 +16,19 @@ criteria; it does not redefine them.
 | E2E-3 | integrated coding workflow | **implemented** |
 | E2E-4 | WorkArtifact lifecycle | **implemented** |
 | E2E-5 | TODO lifecycle | **implemented** |
-| E2E-6 | Beacon generation and consumption | scaffolded, policy pinned |
+| E2E-6 | Beacon generation and consumption | **implemented** |
 | E2E-7 | restart and interrupted work | **implemented** |
-| E2E-8 | isolation and adversarial (carries #88's regression pin) | **7 of 8 criteria** |
+| E2E-8 | isolation and adversarial (carries #88's regression pin) | **implemented** |
 
 E2E-8 is four tests rather than one. A lane declares a single provider, and its criteria
 need opposite ones: the #88 isolation pin needs a provider that succeeds (entities must be
 written before they can land in the wrong silo), while "provider failure does not silently
-pass" needs one that reliably fails. Its one remaining criterion is the adversarial variant of E2E-6's happy path, and is
-declared pending against that prerequisite.
+pass" needs one that reliably fails. The Beacon adversarial criterion uses the same pinned
+Beacon interpreter as E2E-6.
 
-A scaffolded lane is **not** a silent skip. `_harness/pending.py` writes a full evidence
-directory recording every acceptance criterion as unproven, then skips — so
+A missing optional prerequisite is **not** a silent pass. `_harness/pending.py` writes a
+full evidence directory recording every acceptance criterion as unproven, then skips, so
 `result.json` reads `status: PENDING, criteria_passed: 0` with each criterion named.
-The plan says a skip is not a pass; the evidence tree says so too.
 
 ## Running
 
@@ -57,39 +56,59 @@ MENHIR_E2E=1 MENHIR_E2E_STRICT=1 pytest tests/e2e -v
 wheel from uncommitted changes and record a commit hash that does not describe what was
 tested -- which makes the evidence worse than useless, because it still looks authoritative.
 
-Afterwards, read `result.json` rather than the pytest summary. The gate asks which
-acceptance criteria were proven, and a green run with pending lanes is not the same answer
-as a green run without them:
+For an exploratory run, inspect `result.json` rather than relying only on the pytest
+summary. The gate asks which acceptance criteria were proven:
 
 ```bash
-cat evidence/<run_id>/*/result.json   | jq -r '.lane + ": " + .status + " — " + (.criteria_unproven | join(", "))'
+cat evidence/<run_id>/*/result.json | jq -r '.lane + ": " + .status + " - " + (.criteria_unproven | join(", "))'
 ```
 
 No lane currently asks for a live model, so a full campaign run spends nothing and needs no
 API key.
 
+### Release evidence validation
+
+Release evidence includes JUnit XML and is checked with the fail-closed validator:
+
+```bash
+export MENHIR_E2E=1
+export MENHIR_E2E_STRICT=1
+export MENHIR_E2E_WORK_ROOT=.e2e-work
+pytest tests/e2e -v -rs --junitxml=.e2e-work/junit.xml
+python -m tests.e2e._harness.validate_evidence \
+  --evidence-root .e2e-work/evidence/<run_id> \
+  --junit-xml .e2e-work/junit.xml \
+  --expected-commit <commit_sha>
+```
+
+Only `PASS` is accepted. `PENDING` means a prerequisite was unavailable, `INCOMPLETE`
+means the lane exited without closing its evidence, and `FAIL` means a criterion failed;
+all three reject the release evidence. The validator also rejects JUnit failures, errors,
+or skips, zero tests, missing or malformed result/manifest pairs, unproven criteria,
+duplicate lanes, commit mismatches, and a result count that differs from the JUnit testcase
+count.
+
 ### Opt-in is an env var, not `--run-e2e`
 
 The repo convention for expensive lanes is a CLI flag (`--run-online`,
 `--run-remote-sim`). pytest only honours `pytest_addoption` in the *initial* conftest, so
-a `--run-e2e` flag has to be declared in `tests/conftest.py`. That is a two-line change
-and the right end state — it is deliberately not made here so this scaffold touches no
-existing file.
+a `--run-e2e` flag would have to be declared in `tests/conftest.py`. The campaign instead
+keeps its explicit `MENHIR_E2E=1` environment opt-in.
 
 ## Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MENHIR_E2E` | unset | `1` enables the campaign |
-| `MENHIR_E2E_STRICT` | unset | `1` aborts on a dirty tree — **required for the RC run** |
+| `MENHIR_E2E_STRICT` | unset | `1` aborts on a dirty tree -- **required for the RC run** |
 | `MENHIR_E2E_NEO4J_URI` | `bolt://127.0.0.1:7689` | Disposable graph |
 | `MENHIR_E2E_BACKEND_PORT` | `8199` | Loopback `menhir serve` |
 | `MENHIR_E2E_WORK_ROOT` | pytest tmp dir | Venv, fixtures, evidence |
-| `MENHIR_E2E_BEACON_PYTHON` | unset | Interpreter whose Beacon supports `build`+`validate` (the SHA pinned in `.github/workflows/tests.yml`; PyPI 0.1.0 does not), for E2E-6 |
+| `MENHIR_E2E_BEACON_PYTHON` | unset | Interpreter with the pinned Beacon build and validation contract, for E2E-6 and E2E-8 |
 
 Port `7689` is deliberately **not** `7688`: that is the unit suite's instance, and an E2E
 lane resetting it mid-run would corrupt a parallel `pytest --run-online` into failures
-that look like product defects. Port `8100` is refused outright — it is the documented
+that look like product defects. Port `8100` is refused outright -- it is the documented
 default for the operator's own `menhir serve`.
 
 ## Providers
@@ -107,8 +126,8 @@ carries two fake OpenAI-compatible servers in `_harness/providers.py`, ported fr
 The default is **no provider**: a lane that does not declare one gets no credentials and
 no endpoint, so an unintended live call fails loudly instead of quietly spending budget.
 
-The deterministic handler is why E2E-2 can assert on real enrichment output — READY
-status, recall by wording and paraphrase, correction currentness — rather than only the
+The deterministic handler is why E2E-2 can assert on real enrichment output -- READY
+status, recall by wording and paraphrase, correction currentness -- rather than only the
 states reachable without a model. `failing` exists because E2E-8 requires that provider
 failure does not silently pass, and that is only testable against something that
 reliably fails.
@@ -153,7 +172,7 @@ Three design points worth knowing before extending this:
    resolution; applying the combo to one would report a configuration that was never
    fully in effect.
 3. **The backend starts per lane, not per session.** Flags are read at startup, so a
-   session-scoped backend could not honour a per-combo matrix — it would report results
+   session-scoped backend could not honour a per-combo matrix -- it would report results
    for whichever combination started first.
 
 Powerset sweeps above 8 flags are refused. Eight is already 256 runs of every lane.
@@ -173,7 +192,7 @@ So the fence is re-established at the process boundary, in `_harness/config.py`:
 - `ENV_FILE` points at a harness-written file, and cwd is the harness state directory,
   so neither env-file discovery path can reach the checkout;
 - `assert_not_production` refuses the recorded prod URI, the ambient `NEO4J_URI`, and
-  loopback `:7687` — compared by host:port with scheme dropped, so swapping `bolt://`
+  loopback `:7687` -- compared by host:port with scheme dropped, so swapping `bolt://`
   for `neo4j://` or `localhost` for `127.0.0.1` does not slip past it;
 - the check runs again inside `reset_graph`, because that is the function that destroys
   data, and again after a lane's `extra` env is applied.
@@ -198,23 +217,16 @@ evidence/<run_id>/<lane>[<combo>]/
 ```
 
 `result.json` records each acceptance criterion by its plan identifier, because "the lane
-passed" is not what Gate C asks for — it asks which checklist items were proven. A
+passed" is not what Gate C asks for -- it asks which checklist items were proven. A
 criterion recorded twice keeps the worse outcome, so a lane cannot overwrite a failure it
 already saw by re-asserting more loosely after a retry.
 
 Responses are never truncated in the transcript. A shortened response is not evidence of
 what the server returned.
 
-## Known gaps
+## Beacon prerequisite
 
-- **E2E-6 needs a Beacon interpreter** (`MENHIR_E2E_BEACON_PYTHON`) that satisfies the
-  build contract: install the Beacon SHA pinned in `.github/workflows/tests.yml` into a
-  separate venv (the `stdio-e2e` CI job installs none, so this lane stays pending there).
-  The overwrite and CAS refresh policy is already pinned in the lane's docstring, so what is
-  missing is the second venv, not the decision. The graph-backed E2E-6 in
-  `tests/test_beacon_e2e6.py` (online job) already runs the full flow against that pin.
-- **No lane has been run end to end.** Every lane collects, skips cleanly without the
-  opt-in, and asserts against tool signatures and output formats read from the source.
-  That is not the same as having passed. Expect the first real run to surface format
-  mismatches; treat an early failure as the harness finding its footing rather than as a
-  product defect, until the transcript says otherwise.
+E2E-6 and E2E-8's Beacon criterion require `MENHIR_E2E_BEACON_PYTHON` to point at an
+isolated interpreter that satisfies the pinned Beacon build contract. The `stdio-e2e` CI
+job provisions that interpreter. A local run without it records the affected lane as
+`PENDING`, which the release evidence validator rejects.

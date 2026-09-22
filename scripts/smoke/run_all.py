@@ -7,7 +7,7 @@ The Neo4j-backed smokes need Docker (or MENHIR_TEST_NEO4J_URI); use --fast to ru
 only the no-backend auth/OAuth smokes.
 
 Usage:
-    python scripts/smoke/run_all.py           # all four, self-served
+    python scripts/smoke/run_all.py           # all five, self-served
     python scripts/smoke/run_all.py --fast    # skip the Neo4j-backed (Docker) ones
     python scripts/smoke/run_all.py --json     # machine-readable summary
     python scripts/smoke/run_all.py --only oauth_local,auth_shapes

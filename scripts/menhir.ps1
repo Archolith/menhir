@@ -1,6 +1,8 @@
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("install", "check", "unit", "test", "online", "smoke", "integration", "clean")]
+    [ValidateSet(
+        "install", "check", "unit", "test", "online", "needs-llm", "remote-sim", "smoke", "e2e", "clean"
+    )]
     [string]
     $Task = "check",
 
@@ -67,17 +69,40 @@ switch ($Task) {
     }
 
     "online" {
-        & $Python -m pytest --run-online -m online
+        & $Python -m pytest --run-online -m "online and not needs_llm"
+        break
+    }
+
+    "needs-llm" {
+        & $Python -m pytest --run-online -m "online and needs_llm"
+        break
+    }
+
+    "remote-sim" {
+        & $Python -m pytest --run-remote-sim tests/remote_sim
         break
     }
 
     "smoke" {
-        & $Python smoke_test.py
+        & $Python scripts/smoke/run_all.py
         break
     }
 
-    "integration" {
-        & $Python integration_test.py
+    "e2e" {
+        $hadMenhirE2E = Test-Path Env:MENHIR_E2E
+        $previousMenhirE2E = $env:MENHIR_E2E
+        try {
+            $env:MENHIR_E2E = "1"
+            & $Python -m pytest tests/e2e -v
+        }
+        finally {
+            if ($hadMenhirE2E) {
+                [Environment]::SetEnvironmentVariable("MENHIR_E2E", $previousMenhirE2E, "Process")
+            }
+            else {
+                Remove-Item Env:MENHIR_E2E -ErrorAction SilentlyContinue
+            }
+        }
         break
     }
 

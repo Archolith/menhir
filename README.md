@@ -726,8 +726,9 @@ weights for different recall tasks.
 
 ## Tests
 
-The default pytest run covers the offline suite. Tests marked `online` skip unless
-`--run-online` is present.
+The default pytest run covers the complete offline suite. `pytest -m unit` is only a
+subset: it omits valid unmarked offline tests. Tests marked `online` skip unless
+`--run-online` is present, while remote-simulator and E2E tests have their own opt-ins.
 
 For normal contributor work, do not run the complete suite after every change. Select direct and
 affected tests, broaden according to risk, and let required CI run the full offline plus supported
@@ -735,22 +736,55 @@ graph-backed lanes on the exact reviewed commit. The authoritative selection, es
 reporting policy is [`.agent/workflows/run_and_test.md`](.agent/workflows/run_and_test.md).
 
 ```bash
-pytest
-pytest -m unit
+# Complete offline suite
+python -m pytest
+
+# Fast unit-marked subset (not complete offline verification)
+python -m pytest -m unit
+
+# Five self-serving smoke checks
+python scripts/smoke/run_all.py
 ```
 
-The CI graph-backed job uses a disposable Neo4j instance and excludes the small subset
-that requires a live LLM:
+Use a disposable Neo4j instance for both online lanes. The standard online lane excludes
+tests that require a live model:
 
 ```bash
 docker compose -f docker-compose.test.yml up -d
 MENHIR_TEST_NEO4J_URI=bolt://localhost:7688 \
-  pytest -m "online and not needs_llm" --run-online
+  python -m pytest --run-online -m "online and not needs_llm"
 docker compose -f docker-compose.test.yml down -v
 ```
 
-Online tests run destructive, unscoped graph queries. Never point them at a database that
-contains data you want to keep.
+The live-model lane uses the same disposable graph but also needs valid model and embedder
+configuration. It can make paid external requests:
+
+```bash
+MENHIR_TEST_NEO4J_URI=bolt://localhost:7688 \
+  python -m pytest --run-online -m "online and needs_llm"
+```
+
+The remote simulator needs Docker and builds the isolated remote stack before driving it
+over HTTP:
+
+```bash
+python -m pytest --run-remote-sim tests/remote_sim
+```
+
+The black-box stdio E2E campaign builds a wheel, installs it into a temporary virtual
+environment, and resets a disposable Neo4j graph between lanes. Its model-dependent lanes
+use local deterministic providers, so the canonical campaign needs no live-model key:
+
+```bash
+MENHIR_E2E=1 python -m pytest tests/e2e -v
+```
+
+Online and E2E tests run destructive graph operations. Never point them at a database that
+contains data you want to keep. Use disposable services for the online, remote-simulator,
+and E2E lanes, and provide live-model credentials only for the explicit `needs_llm` lane.
+On Windows, the same lanes are available as `./scripts/menhir.ps1 online`, `needs-llm`,
+`remote-sim`, and `e2e`; the E2E task restores the caller's prior `MENHIR_E2E` value after
+pytest exits.
 
 ## Project layout
 
