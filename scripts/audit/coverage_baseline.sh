@@ -135,6 +135,18 @@ cmd_run() {
     local commit_sha
     commit_sha="$(git rev-parse HEAD)"
 
+    if [ -z "${MENHIR_TEST_BEACON_PYTHON:-}" ] || ! "$PY" - "$MENHIR_TEST_BEACON_PYTHON" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+raise SystemExit(not (path.is_absolute() and path.is_file()))
+PY
+    then
+        echo "MENHIR_TEST_BEACON_PYTHON must name an absolute Beacon test interpreter" >&2
+        return 1
+    fi
+
     cmd_up
 
     # Coverage is pinned in the dev dependency group. Keep a direct fallback for
