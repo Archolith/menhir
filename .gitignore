@@ -25,6 +25,11 @@ venv/
 pytest_output.txt
 htmlcov/
 .coverage
+# Local/CI coverage evidence is generated from the exact checked-out SHA.
+coverage.json
+coverage-metadata.json
+# SeleniumBase's auto-loaded pytest plugin creates this even for non-browser tests.
+downloaded_files/
 
 # OS
 .DS_Store

@@ -128,6 +128,13 @@ cmd_status() {
 }
 
 cmd_run() {
+    if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+        echo "refusing exact-SHA coverage from a dirty working tree" >&2
+        return 1
+    fi
+    local commit_sha
+    commit_sha="$(git rev-parse HEAD)"
+
     cmd_up
 
     # Coverage is pinned in the dev dependency group. Keep a direct fallback for
@@ -150,9 +157,29 @@ cmd_run() {
     "$PY" -m coverage report
     "$PY" -m coverage xml -o coverage.xml
     "$PY" -m coverage json -o coverage.json
+    "$PY" - "$commit_sha" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+Path("coverage-metadata.json").write_text(
+    json.dumps(
+        {"commit_sha": sys.argv[1], "lanes": ["offline", "online"]},
+        indent=2,
+        sort_keys=True,
+    )
+    + "\n",
+    encoding="ascii",
+)
+PY
+    "$PY" scripts/audit/verify_coverage.py \
+        --coverage-xml coverage.xml \
+        --metadata-json coverage-metadata.json \
+        --source-root src/menhir \
+        --expected-commit-sha "$commit_sha"
 
     say "baseline written"
-    ls -la coverage.xml coverage.json .coverage
+    ls -la coverage.xml coverage.json coverage-metadata.json .coverage
     echo
     echo "Analyse per module with:"
     echo "  auditprobe src/menhir/api --type a6 --coverage coverage.xml"

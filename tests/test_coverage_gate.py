@@ -291,3 +291,57 @@ def test_cli_returns_nonzero_with_actionable_error(
 
     assert result == 1
     assert "ERROR: coverage XML not found" in capsys.readouterr().err
+
+
+def test_cli_uses_pyproject_coverage_ratchet(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source_root = _source_tree(tmp_path, "module.py")
+    coverage_xml = _coverage_xml(
+        tmp_path,
+        ["module.py"],
+        lines_covered=8,
+        lines_valid=10,
+        branches_covered=8,
+        branches_valid=10,
+    )
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        "[tool.coverage.report]\nfail_under = 85\n",
+        encoding="utf-8",
+    )
+
+    result = MODULE.main([
+        "--coverage-xml",
+        str(coverage_xml),
+        "--metadata-json",
+        str(_metadata(tmp_path)),
+        "--source-root",
+        str(source_root),
+        "--expected-commit-sha",
+        COMMIT_SHA,
+        "--pyproject",
+        str(pyproject),
+    ])
+
+    assert result == 1
+    assert "below required 85.00%" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[tool.coverage.report]\n",
+        "[tool.coverage.report]\nfail_under = 101\n",
+    ],
+)
+def test_rejects_missing_or_invalid_pyproject_ratchet(
+    tmp_path: Path,
+    content: str,
+) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(content, encoding="utf-8")
+
+    with pytest.raises(MODULE.CoverageVerificationError):
+        MODULE.configured_fail_under(pyproject)

@@ -17,7 +17,8 @@ from menhir.infrastructure import operation_owner as _operation_owner
 from menhir.infrastructure.memory_graph_adapter import is_context_window_error_text
 
 
-_LOCAL_PYTEST_TEMP = Path.home() / ".codex" / "memories" / "pytest_tmp"
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+_LOCAL_PYTEST_TEMP = _REPOSITORY_ROOT / ".agent" / "test_tmp" / "pytest_tmp"
 _LOCAL_PYTEST_TEMP.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("TMPDIR", str(_LOCAL_PYTEST_TEMP))
 os.environ.setdefault("TEMP", str(_LOCAL_PYTEST_TEMP))

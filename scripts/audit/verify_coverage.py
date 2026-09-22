@@ -8,6 +8,7 @@ import json
 import math
 import posixpath
 import sys
+import tomllib
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
@@ -18,6 +19,30 @@ DEFAULT_REQUIRED_LANES = ("offline", "online")
 
 class CoverageVerificationError(ValueError):
     """Raised when a coverage artifact cannot satisfy the verification contract."""
+
+
+def configured_fail_under(path: str | Path) -> float:
+    """Read the authoritative coverage ratchet from pyproject.toml."""
+    pyproject = Path(path)
+    try:
+        document = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        value = document["tool"]["coverage"]["report"]["fail_under"]
+        threshold = float(value)
+    except FileNotFoundError as exc:
+        raise CoverageVerificationError(f"pyproject not found: {pyproject}") from exc
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+        raise CoverageVerificationError(
+            f"cannot read coverage ratchet from {pyproject}: {exc}"
+        ) from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CoverageVerificationError(
+            f"{pyproject} must define tool.coverage.report.fail_under"
+        ) from exc
+    if not math.isfinite(threshold) or not 0.0 <= threshold <= 100.0:
+        raise CoverageVerificationError(
+            f"tool.coverage.report.fail_under must be from 0 to 100: {value!r}"
+        )
+    return threshold
 
 
 def _read_metadata(path: Path) -> dict[str, object]:
@@ -252,7 +277,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--metadata-json", required=True, type=Path)
     parser.add_argument("--source-root", required=True, type=Path)
     parser.add_argument("--expected-commit-sha", required=True)
-    parser.add_argument("--fail-under", required=True, type=float)
+    parser.add_argument(
+        "--fail-under",
+        type=float,
+        help="Override pyproject.toml's tool.coverage.report.fail_under ratchet.",
+    )
+    parser.add_argument("--pyproject", type=Path, default=Path("pyproject.toml"))
     parser.add_argument(
         "--required-lane",
         action="append",
@@ -269,12 +299,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     required_lanes = args.required_lanes or list(DEFAULT_REQUIRED_LANES)
     try:
+        fail_under = (
+            args.fail_under
+            if args.fail_under is not None
+            else configured_fail_under(args.pyproject)
+        )
         percentage = verify_coverage(
             args.coverage_xml,
             args.metadata_json,
             args.source_root,
             args.expected_commit_sha,
-            args.fail_under,
+            fail_under,
             required_lanes,
         )
     except CoverageVerificationError as exc:

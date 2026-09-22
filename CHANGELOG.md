@@ -13,7 +13,7 @@ boundary defect:
 - Session precedence, concurrent client ownership, degraded startup, artifact relationships, and
   admission provenance have direct behavior tests, including disposable-Neo4j integration checks.
 - E2E evidence is fail-closed against JUnit outcomes, complete lane results, and the exact commit.
-  Combined offline/online line-and-branch coverage is pinned, metadata-bound, and ratcheted at 70%.
+  Combined offline/online line-and-branch coverage is pinned, metadata-bound, and ratcheted at 85%.
 - Required CI now owns remote simulation and focused Windows checks. Local runners and docs expose
   the same offline, online, live-model, remote-simulation, smoke, and E2E selections.
 - Four deterministic tests moved out of the live-model bucket, reducing it from ten to six. The

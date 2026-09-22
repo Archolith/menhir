@@ -64,6 +64,7 @@ source = ["src/menhir"]
 [tool.coverage.report]
 # Surfacing partial branches is the point: a file at 100% line coverage with unexercised branches
 # should not read as fully covered.
+fail_under = 85
 skip_covered = false
 show_missing = true
 
