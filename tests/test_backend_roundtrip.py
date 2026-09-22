@@ -7,6 +7,7 @@ side, using FastAPI TestClient + httpx transport (no real network).
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -20,6 +21,7 @@ from menhir.api.routes import router
 from menhir.config.settings import MemorySettings
 from menhir.core.backend_impl import (
     BackendClient,
+    RuntimeProvider,
     _push_background_error,
     _push_client_warning,
     drain_client_warnings,
@@ -322,6 +324,74 @@ class TestBackendRoundTrip:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("explicit_id", "caller_id", "process_id", "expected_id"),
+        [
+            pytest.param(
+                "explicit-session",
+                "caller-session",
+                "process-session",
+                "explicit-session",
+                id="explicit-over-caller-and-process",
+            ),
+            pytest.param(
+                None,
+                "caller-session",
+                "process-session",
+                "caller-session",
+                id="caller-over-process",
+            ),
+            pytest.param(
+                None,
+                None,
+                "process-session",
+                "process-session",
+                id="process-fallback",
+            ),
+            pytest.param(None, None, None, None, id="none-fallback"),
+        ],
+    )
+    async def test_runtime_provider_session_fallback_reaches_both_operations(
+        self,
+        explicit_id,
+        caller_id,
+        process_id,
+        expected_id,
+    ):
+        context_builder = SimpleNamespace(
+            build_context=AsyncMock(return_value={"context": "built"})
+        )
+        graph_adapter = SimpleNamespace(
+            fetch_session_entities=MagicMock(return_value=[])
+        )
+        provider = RuntimeProvider(
+            built=SimpleNamespace(
+                context_builder=context_builder,
+                graph_adapter=graph_adapter,
+            ),
+            process_session=(
+                SimpleNamespace(session_id=process_id)
+                if process_id is not None
+                else None
+            ),
+            caller_session=(
+                SimpleNamespace(session_id=caller_id)
+                if caller_id is not None
+                else None
+            ),
+        )
+
+        await provider.build_context("test query", session_id=explicit_id)
+        await provider.fetch_session_entities(session_id=explicit_id)
+
+        assert context_builder.build_context.await_args.kwargs["session_id"] == expected_id
+        graph_adapter.fetch_session_entities.assert_called_once_with(
+            session_id=expected_id,
+            max_age_hours=24.0,
+        )
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
     async def test_build_context_invalid_preset_raises_value_error(self, backend_client):
         bc, ctx = backend_client
 
@@ -521,6 +591,118 @@ class TestBackendRoundTrip:
 
             await client.aclose()
             assert created_clients[0].closed is True
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    async def test_backend_client_concurrent_first_use_shares_owned_client_and_closes_once(
+        self,
+    ):
+        request_count = 24
+        created_clients: list[object] = []
+        construction_lock_states: list[bool] = []
+        post_client_ids: list[int] = []
+        all_posts_started = asyncio.Event()
+        posts_started = 0
+
+        class _FakeResponse:
+            status_code = 200
+            headers = {}
+            content = b'{"ok": true}'
+
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict[str, bool]:
+                return {"ok": True}
+
+        class _FakeAsyncClient:
+            def __init__(self, *, base_url: str, timeout: float) -> None:
+                self.base_url = base_url
+                self.timeout = timeout
+                self.close_calls = 0
+                created_clients.append(self)
+                construction_lock_states.append(client._client_lock.locked())
+
+            async def post(
+                self,
+                path: str,
+                json: dict[str, object],
+                headers: dict[str, str] | None = None,
+            ) -> _FakeResponse:
+                nonlocal posts_started
+                post_client_ids.append(id(self))
+                posts_started += 1
+                if posts_started == request_count:
+                    all_posts_started.set()
+                await all_posts_started.wait()
+                return _FakeResponse()
+
+            async def aclose(self) -> None:
+                self.close_calls += 1
+
+        with patch("menhir.core.backend_client.httpx.AsyncClient", _FakeAsyncClient):
+            client = BackendClient(
+                "http://testserver",
+                settings=MemorySettings(
+                    api_key="",
+                    mcp_client_user_id="",
+                    mcp_client_id="",
+                    mcp_client_name="",
+                ),
+            )
+            results = await asyncio.gather(
+                *(
+                    client._request(f"op-{index}", {"index": index})
+                    for index in range(request_count)
+                )
+            )
+
+            assert results == [{"ok": True}] * request_count
+            assert len(created_clients) == 1
+            assert construction_lock_states == [True]
+            assert set(post_client_ids) == {id(created_clients[0])}
+
+            await client.aclose()
+            await client.aclose()
+            assert created_clients[0].close_calls == 1
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    async def test_backend_client_rechecks_client_after_lock_acquisition(self):
+        installed_client = object()
+
+        class _InstallingContextManager:
+            def __init__(self) -> None:
+                self.enter_calls = 0
+                self.exit_calls = 0
+
+            async def __aenter__(self):
+                self.enter_calls += 1
+                client._client = installed_client
+                return self
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                self.exit_calls += 1
+
+        client = BackendClient(
+            "http://testserver",
+            settings=MemorySettings(
+                api_key="",
+                mcp_client_user_id="",
+                mcp_client_id="",
+                mcp_client_name="",
+            ),
+        )
+        installing_lock = _InstallingContextManager()
+        client._client_lock = installing_lock
+
+        with patch("menhir.core.backend_client.httpx.AsyncClient") as constructor:
+            result = await client._get_client()
+
+        assert result is installed_client
+        assert installing_lock.enter_calls == 1
+        assert installing_lock.exit_calls == 1
+        constructor.assert_not_called()
 
     @pytest.mark.unit
     @pytest.mark.asyncio
