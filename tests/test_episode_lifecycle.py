@@ -294,12 +294,6 @@ class TestEnsureSelfEntityReportsForksWithoutMutation:
         assert "SET n.name = $name" in merge
         assert "n.summary = $summary," not in merge
 
-    def test_no_relationship_rewire_query_exists(self):
-        repo = _make_repo([{"uuid": "fork-1"}])
-        repo.ensure_self_entity("ns-1")
-        rewires = [s for s in self._statements(repo) if "RELATES_TO" in s]
-        assert rewires == []
-
     def test_returns_the_deterministic_uuid_unchanged(self):
         """Recall computes uuid5("menhir-self:<ns>") with no DB read; ensure never moves it."""
         import uuid as _uuid

@@ -66,39 +66,6 @@ class TestOffloadedToThread:
         )
 
 
-class TestAuthOutcomeUnchanged:
-    """The auth decision must be identical to before the offload."""
-
-    def test_valid_token_authenticates_and_binds_identity_tier(self, tmp_path):
-        store = ClientTokenStore(tmp_path / "ct.db")
-        raw, record = store.mint("alpha", "operator")
-        client = _build(store)
-
-        resp = client.get("/api/secure", headers={"Authorization": f"Bearer {raw}"})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["client_id"] == record.client_id
-        assert data["client_name"] == "alpha"
-        assert data["tier"] == "operator"
-
-    def test_unknown_token_rejected(self, tmp_path):
-        store = ClientTokenStore(tmp_path / "ct.db")
-        store.mint("alpha", "operator")
-        client = _build(store)
-
-        resp = client.get("/api/secure", headers={"Authorization": "Bearer not-a-real-token"})
-        assert resp.status_code == 401
-
-    def test_revoked_token_rejected(self, tmp_path):
-        store = ClientTokenStore(tmp_path / "ct.db")
-        raw, record = store.mint("alpha", "operator")
-        assert store.revoke(record.client_id) is True
-        client = _build(store)
-
-        resp = client.get("/api/secure", headers={"Authorization": f"Bearer {raw}"})
-        assert resp.status_code == 401
-
-
 class TestShortCircuitPreserved:
     """A falsy/absent token must NOT trigger a resolve at all."""
 

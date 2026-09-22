@@ -221,7 +221,12 @@ async def test_a_denied_user_claim_still_beats_the_caller_supplied_id():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_link_failure_never_fails_the_ingest():
-    """The episode is already durable when the edge is drawn; provenance is strictly additive."""
+    """A load-bearing link failure cannot fail a write whose episode is already durable.
+
+    This is the positive control for visible admission-link failures: provenance is
+    strictly additive, so observability must not turn a post-persistence edge failure
+    into a failed ingest.
+    """
     adapter = _adapter(evidence=_evidence())
     adapter.link_episode_admission.side_effect = RuntimeError("neo4j down")
     result = await _Intake(adapter).queue_episode_for_enrichment(

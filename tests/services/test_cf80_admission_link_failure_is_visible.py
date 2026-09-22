@@ -78,22 +78,6 @@ async def test_granted_verdict_link_failure_is_logged_at_warning(caplog):
 
 
 @pytest.mark.asyncio
-async def test_link_failure_never_fails_the_ingest():
-    """POSITIVE CONTROL: even a load-bearing link failure does not fail the write -- the episode is
-    already durable and the call returns normally."""
-    adapter = _adapter(evidence=_grounded_evidence())
-    adapter.link_episode_admission.side_effect = RuntimeError("neo4j down")
-    result = await _Intake(adapter).queue_episode_for_enrichment(
-        episode=_GROUNDED_TEXT,
-        session=_session(),
-        source="user",
-        turn_evidence_uuid="turn-1",
-    )
-    assert result.episode_id
-    assert adapter.create_pending_episode.call_count == 1
-
-
-@pytest.mark.asyncio
 async def test_success_path_logs_nothing_at_warning(caplog):
     """POSITIVE CONTROL: on the success path nothing is logged at WARNING or above."""
     adapter = _adapter(evidence=_grounded_evidence())

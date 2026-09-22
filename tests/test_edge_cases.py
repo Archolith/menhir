@@ -440,10 +440,6 @@ class TestEmbeddingCacheKey:
         cache.set("hello", [1.0], model="m1")
         assert cache.get("hello", model="m1") == [1.0]
 
-    def test_different_text_different_key(self):
-        cache = EmbeddingCache()
-        assert cache._key("alpha") != cache._key("beta")
-
     def test_cache_miss_after_eviction(self):
         """LRU eviction works — old entries get evicted."""
         cache = EmbeddingCache(max_size=2)

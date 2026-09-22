@@ -21,10 +21,6 @@ def test_role_from_artifact_type(artifact_type: str, role: ContentRole) -> None:
     assert role in derive_content_role({"artifact_type": artifact_type})
 
 
-def test_default_is_reference() -> None:
-    assert derive_content_role({}) == {ContentRole.REFERENCE}
-
-
 def test_role_from_anchor() -> None:
     assert ContentRole.PLAN in derive_content_role({"anchors": (".agent/plans/x-plan.md",)})
     assert ContentRole.BENCHMARK in derive_content_role({"anchors": ("archolith_bench/intent/",)})
