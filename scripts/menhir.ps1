@@ -57,15 +57,25 @@ function Restore-ProcessEnvironmentVariable {
     }
 }
 
+function Assert-Neo4j {
+    param(
+        [string] $Uri,
+        [string] $User,
+        [string] $Password,
+        [string] $Lane
+    )
+    $probe = 'import sys; from neo4j import GraphDatabase; d = GraphDatabase.driver(sys.argv[1], auth=(sys.argv[2], sys.argv[3])); d.verify_connectivity(); d.close()'
+    & $Python -c $probe $Uri $User $Password
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Lane disposable Neo4j is not reachable at $Uri"
+    }
+}
+
 function Assert-TestNeo4j {
     $uri = if ($env:MENHIR_TEST_NEO4J_URI) { $env:MENHIR_TEST_NEO4J_URI } else { "bolt://127.0.0.1:7688" }
     $user = if ($env:MENHIR_TEST_NEO4J_USER) { $env:MENHIR_TEST_NEO4J_USER } else { "neo4j" }
     $password = if ($env:MENHIR_TEST_NEO4J_PASSWORD) { $env:MENHIR_TEST_NEO4J_PASSWORD } else { "testpassword" }
-    $probe = 'import sys; from neo4j import GraphDatabase; d = GraphDatabase.driver(sys.argv[1], auth=(sys.argv[2], sys.argv[3])); d.verify_connectivity(); d.close()'
-    & $Python -c $probe $uri $user $password
-    if ($LASTEXITCODE -ne 0) {
-        throw "Disposable test Neo4j is not reachable at $uri"
-    }
+    Assert-Neo4j $uri $user $password "online"
 }
 
 function Assert-JUnitExecution {
@@ -159,6 +169,10 @@ switch ($Task) {
 
     "e2e" {
         $e2eExit = 1
+        $e2eNeo4jUri = if ($env:MENHIR_E2E_NEO4J_URI) { $env:MENHIR_E2E_NEO4J_URI } else { "bolt://127.0.0.1:7689" }
+        $e2eNeo4jUser = if ($env:MENHIR_E2E_NEO4J_USER) { $env:MENHIR_E2E_NEO4J_USER } else { "neo4j" }
+        $e2eNeo4jPassword = if ($env:MENHIR_E2E_NEO4J_PASSWORD) { $env:MENHIR_E2E_NEO4J_PASSWORD } else { "testpassword" }
+        Assert-Neo4j $e2eNeo4jUri $e2eNeo4jUser $e2eNeo4jPassword "e2e"
         $hadMenhirE2E = Test-Path Env:MENHIR_E2E
         $previousMenhirE2E = $env:MENHIR_E2E
         $hadStrict = Test-Path Env:MENHIR_E2E_STRICT
