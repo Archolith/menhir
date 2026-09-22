@@ -101,7 +101,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout "coverage[toml]==7.10.7"
 
       # No -m filter, deliberately. This previously ran `-m unit`, which selected only
       # 3,127 of 5,921 collected tests; the online job selects 174 more. The remaining
@@ -112,8 +112,7 @@ jobs:
       #
       # A filter is unnecessary here: conftest.pytest_collection_modifyitems already
       # skips `online` tests unless --run-online is passed, so a plain run covers
-      # everything offline and skips the live-stack tests on its own. Measured at
-      # 5,741 passed / 180 skipped in 3m41s, well inside the 15 minute ceiling.
+      # everything offline and skips the live-stack tests on its own.
       #
       # Do not reintroduce `-m unit` to speed this up. Any test added without an
       # explicit marker silently stops running, and the failure mode is invisible:
@@ -137,11 +136,21 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/beacon-env"
           "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
-                  echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
+          echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       - name: Run offline tests
         working-directory: menhir
-        run: pytest -v
+        run: coverage run --parallel-mode -m pytest -v
+
+      - name: Upload offline coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-offline
+          path: menhir/.coverage.*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
   # The unit job cannot see the behaviour this project actually depends on: supersession under
   # the real uniqueness constraint, provenance edges, TurnEvidence grounding and deletion repair
@@ -183,7 +192,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout "coverage[toml]==7.10.7"
 
       # The E2E-6 graph-backed test launches Beacon's real stdio server and
       # needs the SAME isolated, exact Beacon revision the offline job pins:
@@ -194,7 +203,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/beacon-env"
           "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
-                  echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
+          echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       # A missing test Neo4j makes `test_neo4j_repo` SKIP, not fail -- so a broken service
       # container would leave this job GREEN while running nothing at all. Prove connectivity
@@ -223,7 +232,6 @@ jobs:
       # consumer-session E2E acceptance gate (requires real enrichment). Every other
       # LLM-dependent online test has a working skip-guard and skips cleanly here.
       #
-      # Verified locally against a stock neo4j:5-community: 127 passed, 20 skipped, 0 failed.
       - name: Run online tests (graph-backed)
         working-directory: menhir
         env:
@@ -231,7 +239,93 @@ jobs:
           MENHIR_TEST_NEO4J_USER: neo4j
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
-        run: pytest -m "online and not needs_llm" --run-online -v -rs
+        run: coverage run --parallel-mode -m pytest -m "online and not needs_llm" --run-online -v -rs
+
+      - name: Upload online coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-online
+          path: menhir/.coverage.*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage-report:
+    needs: [offline-tests, online-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install coverage tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install "coverage[toml]==7.10.7"
+
+      - name: Download offline coverage data
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-offline
+          path: coverage-data/offline
+
+      - name: Download online coverage data
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-online
+          path: coverage-data/online
+
+      - name: Combine coverage and generate reports
+        working-directory: menhir
+        env:
+          COVERAGE_GITHUB_SHA: ${{ github.sha }}
+        run: |
+          coverage combine "$GITHUB_WORKSPACE/coverage-data/offline" "$GITHUB_WORKSPACE/coverage-data/online"
+          coverage report
+          coverage xml -o coverage.xml
+          coverage json -o coverage.json
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          metadata = {
+              "commit_sha": os.environ["COVERAGE_GITHUB_SHA"],
+              "lanes": ["offline", "online"],
+          }
+          Path("coverage-metadata.json").write_text(
+              json.dumps(metadata, indent=2, sort_keys=True) + "\n",
+              encoding="ascii",
+          )
+          PY
+          python scripts/audit/verify_coverage.py \
+            --coverage-xml coverage.xml \
+            --metadata-json coverage-metadata.json \
+            --source-root src/menhir \
+            --expected-commit-sha "$COVERAGE_GITHUB_SHA" \
+            --fail-under 70
+
+      - name: Upload combined coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: |
+            menhir/coverage.xml
+            menhir/coverage.json
+            menhir/coverage-metadata.json
+          if-no-files-found: error
+          retention-days: 14
 
   # The black-box stdio E2E campaign (tests/e2e). This is the gate that exercises the
   # SHIPPED shape: a wheel built from the candidate, installed non-editable into a clean
@@ -334,7 +428,16 @@ jobs:
           # checkout, and the first green run uploaded an empty artifact without saying so.
           MENHIR_E2E_WORK_ROOT: ${{ github.workspace }}/menhir/.e2e-work
         run: |
-          pytest tests/e2e -v -rs
+          pytest tests/e2e -v -rs --junitxml=.e2e-work/junit.xml
+
+      - name: Validate campaign evidence
+        if: always()
+        working-directory: menhir
+        run: >-
+          python tests/e2e/_harness/validate_evidence.py
+          --evidence-root .e2e-work/evidence
+          --junit-xml .e2e-work/junit.xml
+          --expected-commit "${{ github.sha }}"
 
       # result.json is what Gate C actually asks for: which acceptance criteria were
       # proven, not merely whether pytest was green. Kept on failure too -- that is when
@@ -344,8 +447,102 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: stdio-e2e-evidence
-          path: menhir/.e2e-work/evidence/**
+          path: |
+            menhir/.e2e-work/evidence/**
+            menhir/.e2e-work/junit.xml
+          include-hidden-files: true
           # error, not ignore: every lane writes result.json even when it skips or
           # crashes, so a run with no evidence is a run that did not happen.
           if-no-files-found: error
           retention-days: 14
+
+  remote-simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout "coverage[toml]==7.10.7"
+
+      - name: Run the remote-simulation suite
+        working-directory: menhir
+        env:
+          MENHIR_REMOTE_SIM_REQUIRED: "1"
+          MENHIR_REMOTE_SIM_LOG_FILE: ${{ github.workspace }}/menhir/.remote-sim-logs/compose.log
+        run: |
+          mkdir -p .remote-sim-logs
+          pytest tests/remote_sim --run-remote-sim -v -rs \
+            --junitxml=.remote-sim-logs/junit.xml 2>&1 | tee .remote-sim-logs/pytest.log
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          root = ET.parse(Path(".remote-sim-logs/junit.xml")).getroot()
+          testcases = list(root.iter("testcase"))
+          skipped = [case for case in testcases if case.find("skipped") is not None]
+          if not testcases:
+              raise SystemExit("remote-simulation selected zero tests")
+          if skipped:
+              raise SystemExit(f"remote-simulation skipped {len(skipped)} test(s)")
+          PY
+
+      - name: Tear down the remote-simulation stack
+        if: always()
+        working-directory: menhir
+        run: docker compose -f docker-compose.remote-sim.yml down -v --remove-orphans
+
+      - name: Upload remote-simulation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-simulation-logs
+          path: menhir/.remote-sim-logs/**
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-focused:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout "coverage[toml]==7.10.7"
+
+      - name: Strict root collection
+        working-directory: menhir
+        run: pytest --collect-only --strict-config --strict-markers -q
+
+      - name: Run focused Windows tests
+        working-directory: menhir
+        run: pytest -v tests/test_api_auth.py tests/test_auth_mode.py tests/test_production_runtime_surface.py tests/test_backend_roundtrip.py
+
+      - name: Run fast smoke checks
+        working-directory: menhir
+        run: python scripts/smoke/run_all.py --fast

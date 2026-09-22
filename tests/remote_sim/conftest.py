@@ -8,12 +8,12 @@ URL.
 Three rules this follows, learned from the online lane next door:
 
 **Never run by default.** It needs Docker and a build, so it sits behind `--run-remote-sim` and a
-`remote_sim` marker rather than `online`. CI runs the online lane against a service container and
-cannot build images, so folding these in would turn a green lane red for a reason unrelated to the
-change under test.
+`remote_sim` marker rather than `online`. CI runs it in a dedicated image-building lane, keeping
+Docker environment failures separate from the graph-backed online lane.
 
-**Skip with instructions, never fail, when the environment is missing.** A developer without
-Docker gets a sentence telling them what to install, not a red suite.
+**Skip with instructions when the environment is missing.** A developer without Docker gets a
+sentence telling them what to install, not a red suite. CI sets `MENHIR_REMOTE_SIM_REQUIRED=1`
+so the same condition is a hard failure in the required lane.
 
 **Always tear down.** The stack is torn down in a `finally`, including when the bring-up itself
 fails, because a half-started stack holding ports 7476/7689/8099 is worse than no stack: the next
@@ -23,6 +23,7 @@ run fails for a reason that has nothing to do with the code.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -77,6 +78,34 @@ def _compose(*args: str, check: bool = True, timeout: float = 600.0) -> subproce
     )
 
 
+def _environment_unavailable(message: str) -> None:
+    if os.environ.get("MENHIR_REMOTE_SIM_REQUIRED") == "1":
+        pytest.fail(message, pytrace=False)
+    pytest.skip(message)
+
+
+def _capture_compose_logs() -> None:
+    log_file = os.environ.get("MENHIR_REMOTE_SIM_LOG_FILE")
+    if not log_file:
+        return
+    try:
+        result = _compose("logs", "--no-color", check=False, timeout=180.0)
+        path = Path(log_file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(result.stdout + result.stderr, encoding="utf-8")
+    except (OSError, subprocess.TimeoutExpired):
+        # Evidence capture must not prevent the teardown below.
+        return
+
+
+def _tear_down() -> None:
+    try:
+        _compose("down", "-v", "--remove-orphans", check=False, timeout=300.0)
+    except (OSError, subprocess.TimeoutExpired):
+        # There is nothing else this fixture can safely do if Docker itself is unavailable.
+        return
+
+
 def _wait_until_live(deadline: float) -> None:
     """Poll the MCP endpoint until it answers, or explain what it was still waiting for.
 
@@ -107,18 +136,22 @@ def remote_menhir() -> str:
     do not need isolation from each other beyond what the server already enforces.
     """
     if shutil.which("docker") is None:
-        pytest.skip("docker is not on PATH; the remote-sim stack cannot be started")
+        _environment_unavailable("docker is not on PATH; the remote-sim stack cannot be started")
     if not COMPOSE_FILE.is_file():
-        pytest.skip(f"missing {COMPOSE_FILE.name}")
+        _environment_unavailable(f"missing {COMPOSE_FILE.name}")
 
     try:
         _compose("up", "-d", "--build", timeout=900.0)
     except subprocess.CalledProcessError as exc:
-        _compose("down", "-v", check=False, timeout=180.0)
-        pytest.skip(f"could not start the remote-sim stack: {(exc.stderr or '').strip()[-500:]}")
+        _capture_compose_logs()
+        _tear_down()
+        _environment_unavailable(
+            f"could not start the remote-sim stack: {(exc.stderr or '').strip()[-500:]}"
+        )
     except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
-        _compose("down", "-v", check=False, timeout=180.0)
-        pytest.skip(f"could not start the remote-sim stack: {exc}")
+        _capture_compose_logs()
+        _tear_down()
+        _environment_unavailable(f"could not start the remote-sim stack: {exc}")
 
     try:
         _wait_until_live(time.time() + _READY_TIMEOUT_S)
@@ -126,7 +159,10 @@ def remote_menhir() -> str:
     finally:
         # In a finally, not after the yield: a bring-up that half-succeeded still holds the
         # ports, and the next run would then fail for a reason unrelated to its own change.
-        _compose("down", "-v", check=False, timeout=300.0)
+        try:
+            _capture_compose_logs()
+        finally:
+            _tear_down()
 
 
 def call_mcp(base_url: str, tool: str, arguments: dict | None) -> dict:

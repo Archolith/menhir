@@ -9,17 +9,16 @@
 # false clean, which is worse than no data at all.
 #
 # It stayed blocked because regenerating it was a sequence somebody had to
-# remember: bring up a throwaway Neo4j, prove it is actually reachable, install
-# coverage tooling that is not in the project dependencies, then run the suite
-# with the right markers and environment. This script is that sequence.
+# remember: bring up a throwaway Neo4j, prove it is actually reachable, ensure
+# the pinned coverage tooling is present, then run the suite with the right
+# markers and environment. This script is that sequence.
 #
 # WHAT IT PRODUCES
 #
-# coverage.xml and .coverage at the repo root, covering BOTH the offline suite
-# and the graph-backed online suite in ONE run. CI cannot do this -- it splits
-# them across two jobs, so each produces only partial data and neither sees the
-# combined picture. Both artifacts are gitignored; they are audit inputs, not
-# source.
+# coverage.xml, coverage.json and .coverage at the repo root, covering BOTH the
+# offline suite and the graph-backed online suite in one run. CI collects the
+# same lanes separately and combines their parallel data in its reporting job.
+# These artifacts are gitignored; they are audit inputs, not source.
 #
 # SAFETY
 #
@@ -131,25 +130,29 @@ cmd_status() {
 cmd_run() {
     cmd_up
 
-    # pytest-cov is deliberately not a project dependency -- it is only needed to
-    # produce this baseline. Install into the venv without touching pyproject.toml
-    # or uv.lock, so a coverage run never perturbs the dependency manifest.
-    if ! "$PY" -c "import pytest_cov" >/dev/null 2>&1; then
-        say "installing coverage tooling into the venv (not into pyproject/uv.lock)"
-        "$PY" -m pip install -q pytest-cov coverage
+    # Coverage is pinned in the dev dependency group. Keep a direct fallback for
+    # older local venvs without changing pyproject.toml or uv.lock during an audit.
+    if ! "$PY" -c 'import coverage; raise SystemExit(coverage.__version__ != "7.10.7")' \
+        >/dev/null 2>&1; then
+        say "installing pinned coverage tooling into the venv"
+        "$PY" -m pip install -q "coverage[toml]==7.10.7"
     fi
 
     say "running full suite (offline + online) with coverage"
-    echo "this takes roughly 7 minutes; CI's two jobs total about 6 without coverage"
+    "$PY" -m coverage erase
     MENHIR_TEST_NEO4J_URI="$TEST_URI" \
     MENHIR_TEST_NEO4J_USER="$TEST_USER" \
     MENHIR_TEST_NEO4J_PASSWORD="$TEST_PASSWORD" \
     MENHIR_TEST_NEO4J_DATABASE="neo4j" \
-    "$PY" -m pytest --run-online -m "not needs_llm" \
-        --cov=menhir --cov-report=xml --cov-report=term -q
+    "$PY" -m coverage run --parallel-mode -m pytest --run-online \
+        -m "not needs_llm" -q
+    "$PY" -m coverage combine
+    "$PY" -m coverage report
+    "$PY" -m coverage xml -o coverage.xml
+    "$PY" -m coverage json -o coverage.json
 
     say "baseline written"
-    ls -la coverage.xml .coverage
+    ls -la coverage.xml coverage.json .coverage
     echo
     echo "Analyse per module with:"
     echo "  auditprobe src/menhir/api --type a6 --coverage coverage.xml"
