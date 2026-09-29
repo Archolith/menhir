@@ -861,3 +861,10 @@ The project is in **post-v1 hardening** mode (M0-M7 complete):
 - Defer post-v1 automation and full traversal-query language until base behavior is stable.
 - MCP server is live with deferred enrichment, SQLite telemetry, maintenance scheduler, circuit breakers, LLM budget caps, context builder, and embedding cache.
 - Current focus is follow-on hardening and operator ergonomics: replay tooling, richer runbooks, metrics/SLO visibility, capacity controls, and larger-scale validation.
+
+Projection recovery accepts an explicit definition scope, applied by the lifecycle repository
+before queue ordering and limits. Scalar recovery always requests its scalar scope. Generic hosts
+can request a locally executable definition; unscoped recovery retains bounded diagnostics.
+Foreign work cannot consume a scoped page, but this is not within-definition retry fairness or
+automatic scheduling. Old custom lifecycle adapters must implement the scope keyword; there is
+no global-read fallback.

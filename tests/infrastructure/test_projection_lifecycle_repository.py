@@ -958,3 +958,88 @@ def test_generic_dispatch_uses_transaction_and_certifies_membership(present: boo
     receipt_params = fake.transaction_history[0].executed[-1][1]
     assert receipt_params["target_present"] is present
     assert receipt_params["target_json"] == _target_json(token.target)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("scope", ["", "   ", 42, False, []])
+def test_pending_scope_refuses_invalid_values_before_io(scope) -> None:
+    fake = ScriptedNeo4j()
+    with pytest.raises(ValueError, match="definition_id"):
+        ProjectionLifecycleRepository(fake).pending(definition_id=scope)
+    assert fake.executed == []
+
+
+@pytest.mark.unit
+def test_pending_scope_is_parameterized_before_limit() -> None:
+    identity = ProjectionLifecycleRepository(ScriptedNeo4j())
+    row = _work_row(identity, _target())
+    row["current_definition_version"] = 1
+    fake = ScriptedNeo4j(direct=[("MATCH (w:ProjectionWorkState", [row])])
+    tokens = ProjectionLifecycleRepository(fake).pending(definition_id=" scalar-state ", limit=1)
+    assert len(tokens) == 1
+    query, params = fake.executed[0]
+    compact = "".join(query.split())
+    assert "w.definition_id=$definition_id" in compact
+    assert compact.index("w.definition_id=$definition_id") < compact.index("ORDERBY")
+    assert compact.index("ORDERBY") < compact.index("LIMIT$limit")
+    assert params == {"limit": 1, "definition_id": "scalar-state"}
+    assert "ORDERBYw.dirty_atASC,w.work_keyASC" in compact
+
+
+@pytest.mark.unit
+def test_pending_global_call_retains_original_parameters() -> None:
+    fake = ScriptedNeo4j(direct=[("MATCH (w:ProjectionWorkState", [])])
+    assert ProjectionLifecycleRepository(fake).pending(limit=7) == ()
+    assert fake.executed[0][1] == {"limit": 7}
+
+
+@pytest.mark.unit
+def test_pending_scoped_driver_mismatch_fails_closed() -> None:
+    identity = ProjectionLifecycleRepository(ScriptedNeo4j())
+    row = _work_row(identity, _target())
+    row["current_definition_version"] = 1
+    fake = ScriptedNeo4j(direct=[("MATCH (w:ProjectionWorkState", [row])])
+    with pytest.raises(ProjectionLifecycleCorruptionError):
+        ProjectionLifecycleRepository(fake).pending(definition_id="another-definition")
+
+
+@pytest.mark.online
+def test_scoped_recovery_reaches_work_behind_foreign_queue(test_neo4j_repo) -> None:
+    from dataclasses import replace
+    from menhir.domain.projection import ProjectionRegistry
+    from menhir.services.projection_reconciliation import ProjectionReconciler
+
+    lifecycle = ProjectionLifecycleRepository(test_neo4j_repo)
+    lifecycle.activate()
+    definition = _definition()
+    foreign = replace(definition, definition_id="foreign-projection")
+    lifecycle.publish_definition(definition, semantic_hash="scoped-v1")
+    lifecycle.publish_definition(foreign, semantic_hash="foreign-v1")
+    foreign_tokens = lifecycle.dirty_targets(
+        foreign, [_target(f"foreign-{i}") for i in range(5)], reason="older-foreign"
+    )
+    token = lifecycle.dirty_targets(definition, [_target("recover-me")], reason="later-local")[0]
+    assert lifecycle.pending(limit=1)[0].definition_id == foreign.definition_id
+    assert lifecycle.pending(definition_id=definition.definition_id, limit=1) == (token,)
+
+    def materialize(tx, work):
+        tx.execute(
+            "CREATE (:ScopedRecoveryTestMarker {work_key:$key})",
+            {"key": work.work_key},
+        )
+        return "scoped-installed-hash"
+
+    dispatcher = ProjectionReconciler(
+        lifecycle, registry=ProjectionRegistry([definition]),
+        materializers={definition.definition_id: materialize},
+    )
+    batch = dispatcher.drain_pending(
+        operation_id="scoped-recovery", definition_id=definition.definition_id, limit=1,
+    )
+    assert batch.failures == ()
+    assert [item.token for item in batch.reconciled] == [token]
+    assert lifecycle.pending(definition_id=definition.definition_id) == ()
+    assert set(lifecycle.pending(definition_id=foreign.definition_id)) == set(foreign_tokens)
+    assert test_neo4j_repo.execute(
+        "MATCH (n:ScopedRecoveryTestMarker) RETURN n.work_key AS key"
+    ) == [{"key": token.work_key}]

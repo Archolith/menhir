@@ -75,7 +75,12 @@ class _ProjectionLifecycle(Protocol):
         materialize: _ScalarMaterializer,
     ) -> ProjectionFreshnessCertificate: ...
 
-    def pending(self, *, limit: int = 100) -> tuple[ProjectionWorkToken, ...]: ...
+    def pending(
+        self,
+        *,
+        limit: int = 100,
+        definition_id: str | None = None,
+    ) -> tuple[ProjectionWorkToken, ...]: ...
 
 
 def _require_token(name: str, value: object) -> str:
@@ -199,13 +204,16 @@ class ScalarProjectionReconciler:
         """Recover already-dirty scalar generations without incrementing their generation.
 
         Scalar recovery keeps its fail-fast behavior: a pending scalar generation that cannot be
-        committed raises; failed and unattempted work stays repository-owned pending.
+        committed raises; failed and unattempted work stays repository-owned pending. The scalar
+        definition scope is requested from the lifecycle so foreign pending work cannot starve
+        recovery behind a bounded global page; there is no post-filter and no global fallback.
         """
 
         operation_id = _require_token("operation_id", operation_id)
-        pending = tuple(
-            token
-            for token in self._lifecycle.pending(limit=limit)
-            if token.definition_id == SCALAR_STATE_PROJECTION.definition_id
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("limit must be an integer >= 1")
+        pending = self._lifecycle.pending(
+            limit=limit,
+            definition_id=SCALAR_STATE_PROJECTION.definition_id,
         )
         return self.commit_tokens(pending, operation_id=operation_id)

@@ -544,16 +544,33 @@ class ProjectionLifecycleRepository:
 
         return self._neo4j.execute_write(work)
 
-    def pending(self, *, limit: int = 100) -> tuple[ProjectionWorkToken, ...]:
-        """Return bounded dirty work; queue emptiness is not a freshness certificate."""
+    def pending(
+        self,
+        *,
+        limit: int = 100,
+        definition_id: str | None = None,
+    ) -> tuple[ProjectionWorkToken, ...]:
+        """Return bounded dirty work; queue emptiness is not a freshness certificate.
+
+        When ``definition_id`` is supplied, the filter is applied in Cypher before ordering and
+        limiting so foreign pending work cannot starve a scoped caller. Omitted, the global
+        bounded read is unchanged.
+        """
 
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be an integer >= 1")
+        scoped = definition_id is not None
+        if scoped:
+            definition_id = _require_nonblank("definition_id", definition_id)
+        scope_predicate = "\n            AND w.definition_id=$definition_id" if scoped else ""
+        params: dict[str, Any] = {"limit": limit}
+        if scoped:
+            params["definition_id"] = definition_id
         rows = self._neo4j.execute(
-            """
+            f"""
             MATCH (w:ProjectionWorkState)
-            WHERE w.generation > coalesce(w.applied_generation,0)
-            OPTIONAL MATCH (d:ProjectionDefinitionState {definition_id:w.definition_id})
+            WHERE w.generation > coalesce(w.applied_generation,0){scope_predicate}
+            OPTIONAL MATCH (d:ProjectionDefinitionState {{definition_id:w.definition_id}})
             RETURN w.work_key AS work_key,
                    w.definition_id AS definition_id,
                    w.definition_version AS definition_version,
@@ -565,7 +582,7 @@ class ProjectionLifecycleRepository:
             ORDER BY w.dirty_at ASC, w.work_key ASC
             LIMIT $limit
             """,
-            {"limit": limit},
+            params,
         )
         tokens: list[ProjectionWorkToken] = []
         for row in rows:
@@ -578,6 +595,10 @@ class ProjectionLifecycleRepository:
             if token.definition_version != int(current_version):
                 raise ProjectionLifecycleCorruptionError(
                     "projection work version disagrees with shared-current definition"
+                )
+            if scoped and token.definition_id != definition_id:
+                raise ProjectionLifecycleCorruptionError(
+                    "scoped pending read returned work for a different definition"
                 )
             tokens.append(token)
         return tuple(tokens)

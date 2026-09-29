@@ -22,6 +22,7 @@ class _FakeLifecycle:
         self.dirty_calls: list[tuple[Any, tuple[Any, ...], str]] = []
         self.commit_calls: list[tuple[ProjectionWorkToken, str]] = []
         self.pending_tokens: list[ProjectionWorkToken] = []
+        self.pending_calls: list[tuple[int, str | None]] = []
         self.fail_work_key: str | None = None
 
     def dirty_targets(self, definition: Any, targets: Any, *, reason: str):
@@ -59,8 +60,13 @@ class _FakeLifecycle:
             derivation_id=derivation_id,
         )
 
-    def pending(self, *, limit: int = 100):
-        return tuple(self.pending_tokens[:limit])
+    def pending(self, *, limit: int = 100, definition_id: str | None = None):
+        self.pending_calls.append((limit, definition_id))
+        if definition_id is None:
+            return tuple(self.pending_tokens[:limit])
+        return tuple(
+            token for token in self.pending_tokens if token.definition_id == definition_id
+        )[:limit]
 
 
 class _Materializer:
@@ -144,6 +150,65 @@ def test_drain_pending_ignores_other_projection_definitions() -> None:
 
     assert [item.token for item in recovered] == [scalar]
     assert lifecycle.pending_tokens == [other]
+    assert lifecycle.pending_calls == [
+        (100, SCALAR_STATE_PROJECTION.definition_id),
+    ]
+
+
+def test_drain_pending_recovers_scalar_behind_more_than_limit_foreign_tokens() -> None:
+    lifecycle = _FakeLifecycle()
+    materializer = _Materializer()
+    reconciler = ScalarProjectionReconciler(lifecycle, materializer=materializer)
+    scalar = reconciler.dirty_assertions([_row()])[0]
+    foreign = ProjectionWorkToken(
+        work_key="other-work",
+        definition_id="other.projection",
+        definition_version=1,
+        target=scalar.target,
+        generation=1,
+        target_present=True,
+        reason="other",
+    )
+    lifecycle.pending_tokens = [foreign] * 5 + [scalar]
+
+    recovered = reconciler.drain_pending(operation_id="repair-3", limit=2)
+
+    assert [item.token for item in recovered] == [scalar]
+    assert lifecycle.pending_tokens == [foreign] * 5
+    assert lifecycle.pending_calls == [
+        (2, SCALAR_STATE_PROJECTION.definition_id),
+    ]
+
+
+@pytest.mark.parametrize("limit", [0, -1, True, 1.5, None])
+def test_drain_pending_validates_limit_before_pending_read(limit) -> None:
+    lifecycle = _FakeLifecycle()
+    reconciler = ScalarProjectionReconciler(lifecycle, materializer=_Materializer())
+
+    with pytest.raises(ValueError, match="limit"):
+        reconciler.drain_pending(operation_id="op", limit=limit)  # type: ignore[arg-type]
+
+    assert lifecycle.pending_calls == []
+    assert lifecycle.commit_calls == []
+
+
+class _LegacyPendingLifecycle(_FakeLifecycle):
+    def pending(self, *, limit: int = 100):  # type: ignore[override]
+        self.pending_calls.append((limit, None))
+        return tuple(self.pending_tokens[:limit])
+
+
+def test_legacy_pending_adapter_without_keyword_fails_loudly_without_global_fallback() -> None:
+    lifecycle = _LegacyPendingLifecycle()
+    reconciler = ScalarProjectionReconciler(lifecycle, materializer=_Materializer())
+    reconciler.dirty_assertions([_row()])
+
+    with pytest.raises(TypeError):
+        reconciler.drain_pending(operation_id="repair-4")
+
+    assert lifecycle.commit_calls == []
+    assert len(lifecycle.pending_tokens) == 1
+    assert lifecycle.pending_tokens[0].definition_id == SCALAR_STATE_PROJECTION.definition_id
 
 
 def test_derivation_id_is_stable_for_same_operation_and_generation() -> None:

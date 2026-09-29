@@ -55,6 +55,7 @@ class _FakeLifecycle:
     def __init__(self) -> None:
         self.commit_calls: list[tuple[ProjectionWorkToken, str]] = []
         self.pending_calls: list[int] = []
+        self.pending_scopes: list[str | None] = []
         self.pending_tokens: list[ProjectionWorkToken] = []
         self.fail_work_keys: set[str] = set()
 
@@ -74,9 +75,14 @@ class _FakeLifecycle:
             derivation_id=derivation_id,
         )
 
-    def pending(self, *, limit: int = 100):
+    def pending(self, *, limit: int = 100, definition_id: str | None = None):
         self.pending_calls.append(limit)
-        return tuple(self.pending_tokens[:limit])
+        self.pending_scopes.append(definition_id)
+        if definition_id is None:
+            return tuple(self.pending_tokens[:limit])
+        return tuple(token for token in self.pending_tokens if token.definition_id == definition_id)[
+            :limit
+        ]
 
 
 class _RecordingMaterializer:
@@ -407,3 +413,130 @@ def test_batch_validation_precedes_any_commit() -> None:
         dispatcher.commit_tokens([valid, _token(_definition("unknown"))], operation_id="op")
     assert lifecycle.commit_calls == []
     assert lifecycle.pending_tokens == [valid]
+
+
+def test_unscoped_drain_keeps_global_pending_call_and_diagnostics() -> None:
+    lifecycle = _FakeLifecycle()
+    definition = _definition("alpha")
+    foreign = _definition("beta.projection")
+    good = _token(definition, work_key="good")
+    unsupported = _token(foreign, work_key="foreign")
+    lifecycle.pending_tokens = [good, unsupported]
+    dispatcher = ProjectionReconciler(
+        lifecycle,
+        registry=ProjectionRegistry([definition, foreign]),
+        materializers={"alpha": _noop_materializer},
+    )
+
+    batch = dispatcher.drain_pending(operation_id="op", limit=5)
+
+    assert lifecycle.pending_calls == [5]
+    assert lifecycle.pending_scopes == [None]
+    assert [item.token for item in batch.reconciled] == [good]
+    assert [item.token for item in batch.failures] == [unsupported]
+
+
+def test_scoped_drain_forwards_scope_and_recovers_behind_foreign_work() -> None:
+    lifecycle = _FakeLifecycle()
+    definition = _definition("alpha")
+    foreign = _definition("beta.projection")
+    foreign_tokens = [_token(foreign, work_key=f"foreign-{index}") for index in range(5)]
+    good = _token(definition, work_key="good")
+    lifecycle.pending_tokens = [*foreign_tokens, good]
+    dispatcher = ProjectionReconciler(
+        lifecycle,
+        registry=ProjectionRegistry([definition, foreign]),
+        materializers={"alpha": _noop_materializer, "beta.projection": _noop_materializer},
+    )
+
+    batch = dispatcher.drain_pending(operation_id="op", limit=1, definition_id="alpha")
+
+    assert lifecycle.pending_scopes == ["alpha"]
+    assert [item.token for item in batch.reconciled] == [good]
+    assert batch.failures == ()
+    assert lifecycle.pending_tokens == foreign_tokens
+
+
+@pytest.mark.parametrize("bad_scope", ["", "   ", 3, True, -1])
+def test_invalid_scopes_are_rejected_before_pending_read(bad_scope) -> None:
+    lifecycle = _FakeLifecycle()
+    definition = _definition("alpha")
+    dispatcher = ProjectionReconciler(
+        lifecycle,
+        registry=ProjectionRegistry([definition]),
+        materializers={"alpha": _noop_materializer},
+    )
+
+    with pytest.raises((ValueError, TypeError)):
+        dispatcher.drain_pending(operation_id="op", definition_id=bad_scope)  # type: ignore[arg-type]
+
+    assert lifecycle.pending_calls == []
+    assert lifecycle.pending_scopes == []
+
+
+def test_unknown_and_materializerless_scopes_rejected_before_pending_read() -> None:
+    lifecycle = _FakeLifecycle()
+    definition = _definition("alpha")
+    other = _definition("beta.projection")
+    dispatcher = ProjectionReconciler(
+        lifecycle,
+        registry=ProjectionRegistry([definition, other]),
+        materializers={"alpha": _noop_materializer},
+    )
+
+    with pytest.raises(ValueError, match="unknown projection definition"):
+        dispatcher.drain_pending(operation_id="op", definition_id="ghost.projection")
+    with pytest.raises(ValueError, match="no materializer"):
+        dispatcher.drain_pending(operation_id="op", definition_id="beta.projection")
+
+    assert lifecycle.pending_calls == []
+    assert lifecycle.pending_scopes == []
+
+
+def test_scoped_drain_rejects_wrong_definition_result_before_materializing() -> None:
+    definition = _definition("alpha")
+    foreign = _definition("beta.projection")
+    foreign_token = _token(foreign, work_key="foreign")
+
+    class _LeakyScopedLifecycle(_FakeLifecycle):
+        def pending(self, *, limit: int = 100, definition_id: str | None = None):
+            self.pending_calls.append(limit)
+            self.pending_scopes.append(definition_id)
+            return (foreign_token,)
+
+    lifecycle = _LeakyScopedLifecycle()
+    materializer = _RecordingMaterializer("alpha")
+    dispatcher = ProjectionReconciler(
+        lifecycle,
+        registry=ProjectionRegistry([definition, foreign]),
+        materializers={"alpha": materializer, "beta.projection": _noop_materializer},
+    )
+
+    with pytest.raises(Exception, match="different definition"):
+        dispatcher.drain_pending(operation_id="op", definition_id="alpha")
+
+    assert materializer.tokens == []
+    assert lifecycle.commit_calls == []
+
+
+class _LegacyPendingLifecycle(_FakeLifecycle):
+    def pending(self, *, limit: int = 100):  # type: ignore[override]
+        self.pending_calls.append(limit)
+        return tuple(self.pending_tokens[:limit])
+
+
+def test_legacy_pending_adapter_without_keyword_fails_loudly_without_global_fallback() -> None:
+    lifecycle = _LegacyPendingLifecycle()
+    definition = _definition("alpha")
+    lifecycle.pending_tokens = [_token(definition)]
+    dispatcher = ProjectionReconciler(
+        lifecycle,
+        registry=ProjectionRegistry([definition]),
+        materializers={"alpha": _noop_materializer},
+    )
+
+    with pytest.raises(TypeError):
+        dispatcher.drain_pending(operation_id="op", definition_id="alpha")
+
+    assert lifecycle.commit_calls == []
+    assert lifecycle.pending_tokens == [_token(definition)]

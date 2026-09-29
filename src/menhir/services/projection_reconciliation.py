@@ -25,6 +25,7 @@ from typing import Any, Protocol
 from menhir.domain.projection import ProjectionRegistry
 from menhir.domain.projection_lifecycle import (
     ProjectionFreshnessCertificate,
+    ProjectionLifecycleCorruptionError,
     ProjectionWorkToken,
 )
 
@@ -53,7 +54,12 @@ class _ProjectionLifecycle(Protocol):
         materialize: _ProjectionMaterializer,
     ) -> ProjectionFreshnessCertificate: ...
 
-    def pending(self, *, limit: int = 100) -> tuple[ProjectionWorkToken, ...]: ...
+    def pending(
+        self,
+        *,
+        limit: int = 100,
+        definition_id: str | None = None,
+    ) -> tuple[ProjectionWorkToken, ...]: ...
 
 
 DerivationIdFactory = Callable[[str, ProjectionWorkToken], str]
@@ -222,6 +228,7 @@ class ProjectionReconciler:
         *,
         operation_id: str,
         limit: int = 100,
+        definition_id: str | None = None,
     ) -> ProjectionDrainBatch:
         """Dispatch one bounded pending batch; failures stay repository-owned pending.
 
@@ -229,12 +236,35 @@ class ProjectionReconciler:
         materializers - are recorded and do not block the remaining tokens in this batch. Fatal
         exceptions are never swallowed. This is not an exhaustive drain and never dirties work
         again or clears pending markers itself.
+
+        With ``definition_id``, the scope is validated as executable locally (registered definition
+        with a supplied materializer) before any read, then forwarded to the lifecycle so foreign
+        pending work cannot starve the batch. A scoped batch that returns work for another
+        definition is a corruption error, never silently ignored. Unscoped drains remain a
+        diagnostic bounded batch that reports unsupported work.
         """
 
         operation_id = _require_token("operation_id", operation_id)
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be an integer >= 1")
-        tokens = self._lifecycle.pending(limit=limit)
+        scoped = definition_id is not None
+        if scoped:
+            definition_id = _require_token("definition_id", definition_id)
+            if definition_id not in self._registry:
+                raise ValueError(f"unknown projection definition {definition_id!r}")
+            if self._materializers.get(definition_id) is None:
+                raise ValueError(
+                    f"no materializer is available for projection {definition_id!r}"
+                )
+            tokens = self._lifecycle.pending(limit=limit, definition_id=definition_id)
+            for token in tokens:
+                if token.definition_id != definition_id:
+                    raise ProjectionLifecycleCorruptionError(
+                        "scoped drain returned work for a different definition "
+                        f"{token.definition_id!r}"
+                    )
+        else:
+            tokens = self._lifecycle.pending(limit=limit)
         reconciled: list[ProjectionReconciliation] = []
         failures: list[ProjectionReconciliationFailure] = []
         for token in tokens:
