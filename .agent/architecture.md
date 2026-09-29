@@ -868,3 +868,10 @@ can request a locally executable definition; unscoped recovery retains bounded d
 Foreign work cannot consume a scoped page, but this is not within-definition retry fairness or
 automatic scheduling. Old custom lifecycle adapters must implement the scope keyword; there is
 no global-read fallback.
+
+Documentary sources begin with internal immutable domain records in domain/document_source.py.
+Source bytes and parser/settings/normalizer identities are distinct from acquisition receipts.
+VerifiedRepresentation checks original byte hash/size and canonical page-array digest before
+verify_span binds an exact Unicode-code-point quote to a physical extracted page. Page status must
+be explicit; failed/OCR-required pages cannot support citations. These records confer no authority,
+review, grant, entity link or recall eligibility. menhir.sources remains an unimplemented facade.

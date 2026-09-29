@@ -66,4 +66,6 @@ superseded owner under `../archive/`.
 
 - [Definition-scoped projection recovery](menhir-scoped-projection-recovery.md) - implemented filter before queue limits; verified on disposable Neo4j.
 
-- [Documentary source foundation](menhir-document-source-foundation.md) - immutable source identities and verified citation binding; implementing.
+- [Documentary source foundation](menhir-document-source-foundation.md) - implemented source identities and citation binding; 25 tests and primary corpus verification passed.
+
+- [Core documentary source persistence](menhir-document-source-persistence.md) - bounded immutable source storage and revision transactions; implementing.

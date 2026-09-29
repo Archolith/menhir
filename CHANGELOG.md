@@ -1,3 +1,9 @@
+## 2026-09-28 - Validate documentary source identities and citations
+
+- `src/menhir/domain/document_source.py`: add immutable source, receipt, representation, coverage and span contracts with deterministic identities and exact verification.
+- `tests/domain/test_document_source.py`: cover malformed input, mutable collections, unknown acquisition times, failed extraction, byte/text tampering and Unicode offsets.
+- `.agent/plans/menhir-document-source-foundation.md`, `.agent/architecture.md`: document internal source ownership and verification limits; public APIs and admission remain separate.
+
 ## 2026-09-28 - Scope projection recovery before queue limits
 
 - `src/menhir/infrastructure/projection_lifecycle_repository.py`: add parameterized definition-scoped pending selection while preserving global reads and corruption guards.
@@ -68,12 +74,4 @@
 - `README.md`, `docs/post-install.md`, `.env.example`: show the running-backend requirement and client environment for the supported local stdio path.
 - `tests/e2e/conftest.py`, `tests/e2e/README.md`, `tests/test_e2e_work_root.py`: keep local E2E evidence outside pytest's session scratch directory and document where to inspect it.
 - `.github/workflows/release-image.yml`, `tests/test_release_image_workflow.py`: fail validation when the in-image Graphiti fork probe fails before evidence upload.
-- `CHANGELOG-archive.md`: retain the oldest former current entry.
-
-## 2026-09-28 - Keep pytest scratch local and report cleanup failures
-
-- `pytest.ini`, `tests/conftest.py`, `tests/_temp_cleanup.py`: use pytest's public temporary-path fixtures outside the Git checkout, close CLI log handlers in the scratch tree, remove it with Windows read-only-file handling, and surface residue as a test failure.
-- `tests/infrastructure/test_git_log.py`, `tests/test_audit_trail.py`, `tests/test_consolidation_audit.py`, `tests/test_consumer_session_e2e.py`, `tests/test_telemetry_stats.py`: move test scratch databases and Git repositories under pytest-owned temporary paths and restore the session test's telemetry setting.
-- `tests/test_mcp_server.py`, `tests/test_mcp_telemetry.py`, `tests/test_services_pipeline.py`: report manual scratch cleanup failures instead of silently ignoring them, and close the inspected SQLite connection.
-- `tests/test_temp_hygiene.py`: catch direct scratch-directory bypasses and hidden cleanup failures, and keep pytest paths outside the repository for non-repository tests.
 - `CHANGELOG-archive.md`: retain the oldest former current entry.
