@@ -83,3 +83,41 @@ verified immutable conversion rendition lineage and configured converter evidenc
 PDF adapter integration, source admission/grants, public backend facade and installed external
 consumer proof remain. Synthetic format fixtures establish these internal contracts only. The real
 public-record corpus remains six PDFs; no new public non-PDF acquisition is claimed.
+
+## Native persistence and conversion contract wave (2026-09-29)
+Architecture: retain SourceRecord.representations for PDF-v1 and add a separate typed
+native_representations tuple with an empty default. This preserves existing positional callers
+and the physical-page guard without a polymorphic decoder or a second backend. Original-only
+and PDF-only snapshots keep the exact v1 JSON shape; snapshots containing native metadata use
+explicit schema 2. Source state remains schema 1 so raw originals do not depend on representation
+decoding. Native payload writes use the existing core transaction, state lock, revision snapshots
+and payload label. No public/runtime facade is activated.
+
+A disjoint pure-domain conversion contract records original and derived digests, explicit converter
+identity/version/settings/time, output media, fidelity, warnings and omissions. Its identity binds
+all receipt fields. Unknown converter metadata is recordable but cannot produce a verified value.
+This wave does not install or execute a converter, persist converted evidence, or relax the native
+quote verifier's refusal of derived inputs. Those remain later integration gates.
+
+Acceptance (integration level):
+- Native source model: reject foreign namespace/source/hash, mutable collections, wrong payload media
+  and converted digests; preserve all PDF-v1 construction behavior.
+- Snapshot compatibility: exact old v1 shape, explicit v2 decoding, historical inventories, receipt
+  appends after native writes, mixed PDF-v1/v2 inventories, unknown versions visible to readers.
+- Transaction boundary: payload/snapshot/head atomic, expected-revision races, idempotent replay
+  returns current head but validates persisted bytes, namespace denial changes nothing.
+- Persisted evidence: synthetic TXT/Markdown/HTML/CSV/TSV originals and native payloads survive a
+  fresh repository reread and exact quote validation; tampered bytes/metadata fail closed.
+- Conversion receipt: immutable canonical serialization, both digests verified, pending unknown
+  converter refused, lossy/unknown fidelity cannot claim complete-record eligibility.
+Root owns independent adversarial tests, scoped lint, documentation and local commits. Workers are
+terminal GLM 5.3 Flash sessions; no build/test/git ownership, no nested delegation or wrapups.
+
+### Conversion receipt foundation accepted (2026-09-29)
+The pure immutable receipt, deterministic identity, strict codec and verified original/derived byte
+wrapper pass 30 focused domain checks. Root reviewed and corrected the coverage interpretation:
+complete fidelity may carry warnings but then is not complete-record eligible; unknown fidelity
+may have no known omission details; pending converter identity is never eligible or verifiable.
+Every converter/time/media/coverage field is bound into identity. This is receipt integrity, not
+proof of converter installation, execution or truthful fidelity. Native quote verification still
+refuses converted inputs. Persisted conversion chains and converter evidence remain later gates.

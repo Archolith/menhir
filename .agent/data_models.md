@@ -920,3 +920,15 @@ lines; HTML anchors decoded nodes/cells without rendering; delimited anchors cou
 including headers and retain duplicate column names. Blank zero-cell records use empty line ranges,
 distinct from empty table cells. Omitted HTML content and ragged tables carry explicit partial/failed
 status. Conversion-required and unsupported outputs contain no successful text units.
+
+
+ConversionRendition is a pure schema-v1 conversion receipt, separate from source or representation
+schema versions. It binds namespace/source_id/source_digest/derived_digest, converter_id and
+converter_version (both null for pending), converter_settings_digest, explicit UTC converted_at,
+output_media_type, fidelity, immutable omissions/warnings, and deterministic rendition_id.
+Complete fidelity forbids omissions; partial requires an omission or warning; unknown stays
+explicitly unknown. Declared complete_record_eligible additionally requires a known converter and
+no warnings. This property is a necessary coverage condition, never an admission or authority gate.
+The strict JSON codec rejects unknown versions, duplicate keys and malformed shapes. The verified
+wrapper copies supplied bytearrays and checks both hashes. There is no persisted conversion label
+or conversion execution path in this slice.

@@ -906,3 +906,12 @@ content and cannot claim rendered completeness. CSV preserves logical records an
 ragged/header-misaligned rows are partial. Sources of any media retain original bytes, while the
 SourceRecord constructor limits schema-v1 physical-page representations to declared PDFs. Native
 v2 payload persistence and conversion lineage remain unwired; no public ingest facade is enabled.
+
+
+domain/document_conversion.py defines an internal immutable original-to-derived receipt. Its
+tagged identity covers source/derived hashes plus every declared converter, settings, time, media,
+fidelity and coverage field. VerifiedConversionRendition checks both supplied byte sequences and
+refuses an unknown converter. This attests receipt/byte integrity only, not converter execution,
+installation or fidelity truth. It creates no acquisition receipt or independent corroboration.
+Converted payload persistence and citation integration remain gated; verify_native_quote still
+rejects derived inputs. No converter is installed or selected by this contract.
