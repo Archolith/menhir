@@ -211,3 +211,26 @@ def test_duplicate_json_and_unknown_representation_leave_raw_bytes_accessible(te
     with pytest.raises(DocumentSourceCorruptionError):
         repo.get(namespace=source.namespace,source_id=source.source_id)
     assert repo.get_bytes(namespace=source.namespace,source_id=source.source_id) == b"document bytes"
+
+
+@pytest.mark.online
+def test_non_pdf_legacy_representation_write_rolls_back(test_neo4j_repo):
+    from dataclasses import replace
+    from menhir.domain.document_source import PageCoverage, PageStatus, Representation, representation_digest, representation_identity
+
+    repo = DocumentSourceRepository(test_neo4j_repo)
+    repo.activate()
+    source = replace(_source(),media_type="text/plain")
+    repo.create(source,b"document bytes")
+    settings = hashlib.sha256(b"{}").hexdigest()
+    rep = Representation(
+        representation_identity(source.namespace,source.content_hash,parser_id="synthetic",parser_version="1",
+                                parser_settings_digest=settings,normalizer_version="1"),
+        source.source_id,"synthetic","1",settings,"1","sha256",representation_digest(("text",)),
+        PageCoverage(1,(PageStatus(1,mode="text"),)),"2026-09-29T00:00:00Z",1)
+    with pytest.raises(ValueError,match="physical-page representations require application/pdf"):
+        repo.add_representation(namespace=source.namespace,source_id=source.source_id,expected_revision=1,
+                                representation=rep,page_texts=("text",))
+    assert repo.get(namespace=source.namespace,source_id=source.source_id) == source
+    assert repo.get_bytes(namespace=source.namespace,source_id=source.source_id) == b"document bytes"
+    assert test_neo4j_repo.execute("MATCH (p:DocumentRepresentationPayload) RETURN count(p) AS count") == [{"count":0}]

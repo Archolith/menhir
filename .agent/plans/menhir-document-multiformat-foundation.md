@@ -43,3 +43,43 @@ All six frozen PDF sources bridged without reordering or text changes: 676 pages
 quotes verified under v2. This proves compatibility, not new extraction or supported-format claims.
 Next: bounded native UTF-8 text/Markdown, static HTML and CSV/TSV adapters, explicit conversion
 failure/status seam, then the separately described v2 persistence and evidence gate.
+
+
+## Native parser slice accepted (2026-09-29)
+Internal NativeTextParser (TXT/Markdown), StaticHtmlParser and DelimitedTextParser (CSV/TSV)
+now implement ParserAdapter over frozen UTF-8 bytes. Text preserves BOM/newline/code points.
+HTML uses deterministic decoded-text-node and table-cell anchors, excludes templates/scripts,
+and discloses non-text/attribute omissions; no rendering or complete-grid claim for spanned cells.
+CSV retains header cells, duplicate/empty names, exact monetary strings, multiline cells and
+logical record order. Zero-cell rows have explicit empty line-range units; header misalignment
+is partial rather than fabricated data. Invalid input never returns a successful parsed prefix.
+Known Office/image routes return conversion_required; PDF requires an injected parser and
+otherwise returns failed. Unknown media returns unsupported_format. No converter was configured.
+
+The final combined source/representation/parser selection passed 204 tests, zero skipped,
+including five disposable-database original-byte-to-native-quote flows. These tests persist and
+reopen original bytes; v2 payloads have canonical serialization roundtrips but are NOT yet stored
+as source revisions. No general ingestion support label or public facade follows from this proof.
+Five native smoke parses passed with network connections denied and without runtime/Graphiti
+imports. Ruff F/ASYNC passed. Six existing frozen PDFs still retain their prior integrity evidence.
+
+### Format boundary audit
+Invariant: sources declared other than application/pdf cannot acquire schema-v1 physical-page
+representations. Authority: SourceRecord.__post_init__; refusal: ValueError, translated to corruption
+on persisted snapshot decode, with failed transactional additions rolled back. A bounded source
+import census found the representation bridge, core repository and parser module as consumers;
+the stale remote index was replaced by local source inspection. All supported construction,
+dataclass replacement and repository decoding paths cross this constructor. A frozen caller-list
+test would not add enforcement; direct model and real storage regression tests cover the shared
+point. Manual database mutation/Python object.__new__ are outside supported writers; reads still
+validate snapshots. Raw originals of any media remain retrievable. No production activation or
+old deployed writers exist for this internal slice, so no backfill/deployment rollout was executed.
+Deployed fleet enforcement is unproven and not claimed. The guard is immutable-model validation
+inside the existing write transaction; stale/concurrent transaction behavior remains tested.
+
+### Remaining gates
+Keep this plan IMPLEMENTING: native payload persistence with explicit schema-v1/v2 compatibility,
+verified immutable conversion rendition lineage and configured converter evidence, a real native
+PDF adapter integration, source admission/grants, public backend facade and installed external
+consumer proof remain. Synthetic format fixtures establish these internal contracts only. The real
+public-record corpus remains six PDFs; no new public non-PDF acquisition is claimed.

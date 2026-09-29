@@ -96,3 +96,11 @@ def test_strict_version_boundary_rejects_old_shape_and_duplicate_keys():
     decoded = json.loads(data)
     decoded["units"][0]["locator"]["coordinates"] = [["page",True]]
     with pytest.raises(ValueError): representation_payload_from_bytes(json.dumps(decoded).encode())
+
+
+def test_non_pdf_original_cannot_acquire_legacy_physical_pages():
+    source = _pdf(("text",)).source
+    original_only = replace(source,media_type="text/plain",representations=())
+    assert original_only.media_type == "text/plain"
+    with pytest.raises(ValueError,match="physical-page representations require application/pdf"):
+        replace(original_only,representations=source.representations)

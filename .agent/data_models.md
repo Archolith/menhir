@@ -910,3 +910,13 @@ and need not name an extracted unit. NativeRepresentation binds namespace/source
 original and actually parsed digests, parser/version/settings/normalizer and payload digest.
 Its identity uses a separate native-representation-v2 domain tag. This envelope is not yet a stored
 SourceRecord member: v1 repository decoding remains unchanged and will refuse v2-shaped payloads.
+
+
+SourceRecord accepts original bytes/receipts for any declared media, but its existing v1 physical-page
+representation tuple is valid only for application/pdf. Native units are separate v2 payloads until
+explicit source-revision persistence is implemented. Native parser defaults are 16MiB source bytes
+and 100000 units, with positive per-adapter overrides. Text locators cover preserved CRLF/CR/LF
+lines; HTML anchors decoded nodes/cells without rendering; delimited anchors count logical records
+including headers and retain duplicate column names. Blank zero-cell records use empty line ranges,
+distinct from empty table cells. Omitted HTML content and ragged tables carry explicit partial/failed
+status. Conversion-required and unsupported outputs contain no successful text units.

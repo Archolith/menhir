@@ -896,3 +896,13 @@ a completeness oracle. Native verification binds explicit namespace, original/pa
 canonical payload digest, unit locator and exact Unicode quote. Different parsed bytes require a
 future verified conversion lineage. pdf_payload bridges the existing VerifiedRepresentation without
 rewriting v1 identities. No new parser implementation or v2 persistence is claimed by this module.
+
+
+services/document_parsers.py supplies bounded, synchronous pure UTF-8 text/Markdown, static HTML
+and CSV/TSV adapters. parse_document is an internal router: PDF is explicitly injected, known
+Office/image types require conversion, and unknown formats remain unsupported. Parsers have no
+graph, file, network, authority or claim side effects. Static HTML discloses excluded/non-text
+content and cannot claim rendered completeness. CSV preserves logical records and exact strings;
+ragged/header-misaligned rows are partial. Sources of any media retain original bytes, while the
+SourceRecord constructor limits schema-v1 physical-page representations to declared PDFs. Native
+v2 payload persistence and conversion lineage remain unwired; no public ingest facade is enabled.

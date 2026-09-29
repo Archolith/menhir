@@ -237,6 +237,11 @@ class SourceRecord:
                 raise ValueError(f"duplicate receipt_id {receipt.receipt_id!r}")
             receipt_ids.add(receipt.receipt_id)
         _require_tuple("representations", self.representations)
+        if self.representations and self.media_type != "application/pdf":
+            raise ValueError(
+                "schema-v1 physical-page representations require application/pdf; "
+                "other formats require the native schema-v2 contract"
+            )
         representation_ids: set[str] = set()
         for representation in self.representations:
             if not isinstance(representation, Representation):

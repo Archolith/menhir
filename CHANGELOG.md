@@ -1,3 +1,11 @@
+## 2026-09-29 - Parse native documentary text and tables internally
+
+- `src/menhir/services/document_parsers.py`: add bounded UTF-8 TXT/Markdown, static HTML and CSV/TSV adapters with truthful coverage, deterministic locators and explicit unsupported/conversion-required routing.
+- `src/menhir/domain/document_source.py`: prevent non-PDF originals from acquiring legacy physical-page representations; original-byte retention remains format-neutral.
+- `tests/test_document_parsers.py`, `tests/test_document_parser_boundaries.py`, `tests/infrastructure/test_document_native_source_roundtrip.py`: verify parser behavior, HTML omissions and five stored-original-to-exact-quote flows.
+- `tests/domain/test_document_representation_boundaries.py`, `tests/infrastructure/test_document_source_atomicity.py`: prove the format boundary and transactional refusal.
+- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record 204-test acceptance and separate remaining native persistence/conversion/public API gates.
+
 ## 2026-09-29 - Add versioned native document location contracts
 
 - `src/menhir/domain/document_representation.py`: add immutable schema-v2 units, kind-specific locators, truthful coverage/status, canonical serialization and exact native quote verification; bridge existing PDF records without mutation.
@@ -65,14 +73,4 @@
   time prefix that could overwrite a correct model value.
 - `tests/test_typed_scalar_perception.py`: cover source spelling, noon and
   midnight, malformed times, and full-row grounding.
-- `CHANGELOG-archive.md`: retain the oldest former current entry.
-
-## 2026-09-28 - Refuse ambiguous scalar subject fallback
-
-- `src/menhir/services/typed_scalar_rules.py`: distinguish absent, ambiguous,
-  invalid, and unique subject matches so a conflicting local owner cannot fall
-  through to a looser spelling or namespace lookup.
-- `tests/test_typed_scalar_self_binding.py`,
-  `tests/test_typed_scalar_bind_persist.py`: cover exact and variant ambiguity,
-  blank UUIDs, both namespace forms, persisted advisories, and repair.
 - `CHANGELOG-archive.md`: retain the oldest former current entry.
