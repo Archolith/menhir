@@ -36,6 +36,20 @@ Concept id: `runtime.projections`
 
 Decision record: [ADR 0003](adr/0003-event-fold-view-projection-boundary.md).
 
+Host applications can explicitly pass `extensions` to `build_memory_services`. The public
+`menhir.extensions` module reexports existing projection types and ViewKind and provides a frozen
+`ExtensionRegistration` envelope. The entire batch is validated before settings or runtime resources
+are constructed. Built-in scalar definitions and View kinds are retained; conflicting identities or
+incompatible registration versions fail closed. Resolved registrations are instance-local and reach
+the actual MemoryGraphAdapter/ViewRepository through its optional `view_kinds` argument.
+
+This seam registers trusted host code only: no discovery, remote executable payloads, mutable
+post-start hooks or extension-owned transactions. It does not schedule or persist arbitrary
+projection outcomes. Generic dispatch/recovery and the source API remain subsequent work; the
+existing scalar transaction materializer remains scalar-only. Registration maps are immutable,
+while their trusted ViewKind implementations are not claimed deeply immutable.
+
+
 The durable write-side boundary is:
 
 ```text

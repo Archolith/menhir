@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
 
 from menhir.config import MemorySettings
 from menhir.core.runtime_preflight import RuntimeCapabilities
+from menhir.extensions import (
+    EMPTY_EXTENSIONS,
+    ExtensionRegistration,
+    ResolvedExtensions,
+    resolve_extensions,
+)
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter, Neo4jRepository
 from menhir.services import CandidateService, ContextBuilderService, IngestService, RecallService, ScoringService, LifecycleService
 
@@ -151,6 +157,9 @@ class BuildArtifacts:
     lifecycle_service: LifecycleService
     context_builder: ContextBuilderService
     candidate_service: CandidateService
+    #: Immutable resolved extension batch (built-in ViewKind vocabulary and scalar
+    #: projection always preserved). Defaults so existing manual construction keeps working.
+    extensions: ResolvedExtensions = EMPTY_EXTENSIONS
 
 
 def build_memory_services(
@@ -158,8 +167,16 @@ def build_memory_services(
     *,
     capabilities: RuntimeCapabilities | None = None,
     read_only: bool = False,
+    extensions: Sequence[ExtensionRegistration] = (),
 ) -> BuildArtifacts:
-    """Build collaborators for the v1 memory pipeline."""
+    """Build collaborators for the v1 memory pipeline.
+
+    Extension registrations are resolved and validated in full BEFORE settings, Neo4j,
+    Graphiti, or LLM resources are constructed, so an invalid batch can never leave a
+    partially built runtime behind. The host application passes registrations explicitly;
+    there is no discovery or post-start hook.
+    """
+    resolved_extensions = resolve_extensions(extensions)
     settings = settings or MemorySettings.from_env()
     neo4j = Neo4jRepository(
         uri=settings.neo4j_uri,
@@ -193,7 +210,12 @@ def build_memory_services(
             llm = UnavailableLLMAdapter(f"{llm_reason} ({exc})")
     else:
         llm = UnavailableLLMAdapter(llm_reason)
-    graph_adapter = MemoryGraphAdapter(neo4j=neo4j)
+    # Additive full ViewKind map only when extensions are present; the default path keeps
+    # the adapter's exact previous construction (and its low-level registry semantics).
+    if resolved_extensions.registrations:
+        graph_adapter = MemoryGraphAdapter(neo4j=neo4j, view_kinds=resolved_extensions.view_kinds)
+    else:
+        graph_adapter = MemoryGraphAdapter(neo4j=neo4j)
     scoring_service = ScoringService()
     lifecycle_service = LifecycleService(
         graph_adapter=graph_adapter,
@@ -258,6 +280,7 @@ def build_memory_services(
         lifecycle_service=lifecycle_service,
         context_builder=context_builder,
         candidate_service=candidate_service,
+        extensions=resolved_extensions,
     )
 
 

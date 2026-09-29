@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import logging
 import uuid as uuidlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+from collections.abc import Mapping
+
+from menhir.infrastructure.view_models import ViewKind
 
 from menhir.infrastructure.episode_repository import (
     EpisodeRepository,
@@ -67,6 +70,12 @@ class MemoryGraphAdapter:
     """Thin façade over graph storage; delegates to focused sub-repositories."""
 
     neo4j: Neo4jRepository
+    #: Optional full ViewKind map (builtins + extension kinds) passed additively to this
+    #: instance's ViewRepository. None (the default) keeps the exact previous behavior;
+    #: bootstrap passes the full resolved map so the replacement semantics of the
+    #: low-level registry are preserved. The map is copied per instance, so callers
+    #: mutating their own mapping afterwards cannot affect this adapter.
+    view_kinds: Mapping[str, ViewKind] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
@@ -93,7 +102,7 @@ class MemoryGraphAdapter:
         # answering different questions -- see domain/work_artifact.py.
         self._artifacts = ArtifactRepository(self.neo4j)
         self._work_artifacts = WorkArtifactRepository(self.neo4j)
-        self._views = ViewRepository(self.neo4j)
+        self._views = ViewRepository(self.neo4j, kinds=self.view_kinds)
         self._personal_memory = PersonalMemoryRepository(self.neo4j)
         self._turn_evidence = TurnEvidenceRepository(self.neo4j)
         from menhir.infrastructure.tool_event_repository import ToolEventRepository

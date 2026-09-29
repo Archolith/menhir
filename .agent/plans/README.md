@@ -59,3 +59,5 @@ A plan remains here only while it owns concrete execution or a named owner decis
 lower-priority but still executable item to `backlog/`. Move durable non-executable knowledge to
 `../reference/`. Add a disposition banner, repair live referrers, and archive a completed or
 superseded owner under `../archive/`.
+
+- [Menhir explicit extension registration slice](menhir-extension-registration-slice.md): host-owned bootstrap registration; generic execution remains deferred.

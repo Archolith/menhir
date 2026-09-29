@@ -1,3 +1,10 @@
+## 2026-09-28 - Wire explicit host extension registration
+
+- `src/menhir/extensions.py`: expose existing projection/ViewKind contracts and validate instance-local registration batches while preserving built-ins.
+- `src/menhir/core/bootstrap.py`, `src/menhir/infrastructure/memory_graph_adapter.py`: pass explicit host registrations through the service builder to the real View repository before startup resources are created.
+- `tests/test_extension_registration.py`: cover registration refusal, isolation and production builder wiring; generic execution and source APIs remain deferred.
+- `.agent/architecture.md`, `.agent/plans/menhir-extension-registration-slice.md`: document the registration-only boundary and verification scope.
+
 ## 2026-09-28 - Restore default-silo scalar owner lookup
 
 - `src/menhir/infrastructure/episode_lifecycle.py`: use the shared tenant-scope
@@ -72,10 +79,3 @@
 - `src/menhir/snapshot/upload_client.py`, `src/menhir/cli/sync.py`, `tests/snapshot/test_upload_client_offline.py`, `tests/snapshot/test_upload_security.py`: refuse unsafe operator-key transports and redirects before disclosure.
 - `src/menhir/infrastructure/graphiti_llm_adapter.py`, `tests/test_graphiti_combined_extraction_patch.py`, `tests/test_graphiti_fork_contract.py`, `docs/post-install.md`: restore JSON-object relationship aliases and explain mixed Graphiti installation repair.
 - `.agent/plans/menhir-post-v023-audit-remediation-2026-09-28.md`, `.agent/plans/README.md`, `.agent/plans/menhir-local-stdio-mvp-release-2026-09-16.md`: keep the follow-up work and RC gate explicit.
-
-## 2026-09-28 - Close the local-stdio MVP Gate B audit
-
-- `.agent/reviews/menhir-local-stdio-mvp-release-audit-2026-09-27.md`: close Gate B against merged main after exact-commit CI, Ubuntu stdio criteria, Windows strict E2E, and no-publish Graphiti image receipts; keep RC freeze and final release separate.
-- `.agent/plans/menhir-local-stdio-mvp-release-2026-09-16.md`: record Gate B and pre-freeze Gate C completion, exact evidence, and the remaining named-RC work.
-- `.agent/archive/plans/menhir-gate-b-remediation-2026-09-28.md`, `.agent/plans/README.md`: mark the completed remediation plan IMPLEMENTED, archive it, and remove it from active execution routing.
-- `CHANGELOG-archive.md`: retain the oldest former current entry.
