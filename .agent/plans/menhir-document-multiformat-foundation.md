@@ -29,3 +29,17 @@ Independent adversarial checks cover Unicode/newlines, wrong unit/namespace/quot
 
 ## Docs to update
 .agent/architecture.md, .agent/data_models.md, this plan and CHANGELOG.md. No endpoint changes.
+
+
+## Foundation accepted (2026-09-29); adapter and persistence gates remain
+The pure document_representation module now defines schema-v2 payloads, discriminated immutable
+locators, document-ordered units, explicit omission reasons, exact native quote binding and a
+ParserAdapter protocol. The PDF bridge preserves all page statuses and printed labels. It does
+not introduce parsing implementations, conversion lineage or v2 persistence. Changed parsed bytes
+are explicitly refused by native verification pending a verified conversion lineage path.
+Independent corrections removed accidental alphabetical inventory ordering and allowed omission
+reasons for unextracted material. Focused domain checks passed 91 tests; Ruff F/ASYNC passed.
+All six frozen PDF sources bridged without reordering or text changes: 676 pages and 36 primary
+quotes verified under v2. This proves compatibility, not new extraction or supported-format claims.
+Next: bounded native UTF-8 text/Markdown, static HTML and CSV/TSV adapters, explicit conversion
+failure/status seam, then the separately described v2 persistence and evidence gate.

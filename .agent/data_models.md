@@ -900,3 +900,13 @@ and activate only on an explicit repository call. No dependent claims exist yet;
 projection invalidation must precede a future claim writer. V1 representation storage is PDF-specific;
 non-PDF locators require a separately versioned envelope and explicit reader/writer integration.
 Unknown representation versions cannot prevent independent authorized original-byte retrieval.
+
+
+Schema-v2 representation payloads are pure canonical UTF-8 JSON envelopes with explicit version,
+media type, ordered TextUnit values, UnitCoverage, warnings and ready/partial/ocr_required/
+conversion_required/unsupported_format/failed status. Locators have kind-specific immutable sorted
+coordinate pairs; unit inventory itself preserves input order. Omissions are explicit descriptions
+and need not name an extracted unit. NativeRepresentation binds namespace/source identity,
+original and actually parsed digests, parser/version/settings/normalizer and payload digest.
+Its identity uses a separate native-representation-v2 domain tag. This envelope is not yet a stored
+SourceRecord member: v1 repository decoding remains unchanged and will refuse v2-shaped payloads.

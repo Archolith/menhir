@@ -1,3 +1,9 @@
+## 2026-09-29 - Add versioned native document location contracts
+
+- `src/menhir/domain/document_representation.py`: add immutable schema-v2 units, kind-specific locators, truthful coverage/status, canonical serialization and exact native quote verification; bridge existing PDF records without mutation.
+- `tests/domain/test_document_representation.py`, `tests/domain/test_document_representation_boundaries.py`: cover version refusal, namespace/hash/locator boundaries, Unicode, natural page order and explicit omission reasons.
+- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record pure contract acceptance and remaining parser/conversion/persistence gates.
+
 ## 2026-09-29 - Persist immutable documentary sources internally
 
 - `src/menhir/infrastructure/document_source_repository.py`: add explicit core-owned storage with namespace-scoped reads, hash verification, immutable snapshots, receipt reservations and revision-locked additions.
@@ -69,9 +75,4 @@
 - `tests/test_typed_scalar_self_binding.py`,
   `tests/test_typed_scalar_bind_persist.py`: cover exact and variant ambiguity,
   blank UUIDs, both namespace forms, persisted advisories, and repair.
-- `CHANGELOG-archive.md`: retain the oldest former current entry.
-
-## 2026-09-28 - Reconcile MVP preflight evidence before RC freeze
-
-- `.agent/plans/menhir-local-stdio-mvp-release-2026-09-16.md`: record the completed issue inventory, five-item Oracle harness preflight, and merged Opus fixes while keeping exact-RC gates open.
 - `CHANGELOG-archive.md`: retain the oldest former current entry.

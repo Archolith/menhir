@@ -886,3 +886,13 @@ Expected-revision locks serialize additions; identical replay returns the curren
 identity and immutable metadata bind to namespace/source state before writes. Corrupt or unfamiliar
 schemas refuse verification; missing explicit non-head revisions return None. The additive
 multi-format plan preserves v1 PDF snapshots and requires explicit v2 envelope integration.
+
+
+domain/document_representation.py adds an independent pure schema-v2 payload envelope and
+ParserAdapter protocol. SourceLocator distinguishes physical pages, line ranges, frozen HTML blocks,
+table cells, sheet cells and image regions. TextUnit order follows the document, not alphabetical
+identifier order. UnitCoverage discloses parser-declared inventory and omission reasons; it is not
+a completeness oracle. Native verification binds explicit namespace, original/parsed byte hashes,
+canonical payload digest, unit locator and exact Unicode quote. Different parsed bytes require a
+future verified conversion lineage. pdf_payload bridges the existing VerifiedRepresentation without
+rewriting v1 identities. No new parser implementation or v2 persistence is claimed by this module.
