@@ -875,3 +875,14 @@ VerifiedRepresentation checks original byte hash/size and canonical page-array d
 verify_span binds an exact Unicode-code-point quote to a physical extracted page. Page status must
 be explicit; failed/OCR-required pages cannot support citations. These records confer no authority,
 review, grant, entity link or recall eligibility. menhir.sources remains an unimplemented facade.
+
+
+The internal DocumentSourceRepository persists originals and immutable source revisions through
+the existing Neo4j execute_write adapter. Four explicitly activated uniqueness constraints own
+source state, snapshots, receipt reservations and PDF representation payloads. No runtime bootstrap,
+recall, admission or public transport calls this repository yet. Raw bytes are bounded (16MiB default,
+positive host override), hash-verified on reads, and independent of representation decoding.
+Expected-revision locks serialize additions; identical replay returns the current head. Snapshot
+identity and immutable metadata bind to namespace/source state before writes. Corrupt or unfamiliar
+schemas refuse verification; missing explicit non-head revisions return None. The additive
+multi-format plan preserves v1 PDF snapshots and requires explicit v2 envelope integration.

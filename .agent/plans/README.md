@@ -68,4 +68,6 @@ superseded owner under `../archive/`.
 
 - [Documentary source foundation](menhir-document-source-foundation.md) - implemented source identities and citation binding; 25 tests and primary corpus verification passed.
 
-- [Core documentary source persistence](menhir-document-source-persistence.md) - bounded immutable source storage and revision transactions; implementing.
+- [Core documentary source persistence](menhir-document-source-persistence.md) - implemented internal immutable source storage; 52 focused tests and six-source persisted citation proof passed.
+
+- [Versioned multi-format source foundation](menhir-document-multiformat-foundation.md): pure native locator contracts and explicit v1/v2 compatibility; public ingestion and v2 persistence gated separately.

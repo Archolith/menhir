@@ -1,3 +1,10 @@
+## 2026-09-29 - Persist immutable documentary sources internally
+
+- `src/menhir/infrastructure/document_source_repository.py`: add explicit core-owned storage with namespace-scoped reads, hash verification, immutable snapshots, receipt reservations and revision-locked additions.
+- `tests/infrastructure/test_document_source_repository.py`, `tests/infrastructure/test_document_source_atomicity.py`: cover live replay, concurrency, rollback, historical lookup, corruption and independent original-byte access.
+- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-source-persistence.md`: describe internal activation, storage limits and compatibility boundaries.
+- `.agent/plans/menhir-document-multiformat-foundation.md`, `.agent/plans/README.md`: plan additive native locators without silently changing existing PDF snapshots.
+
 ## 2026-09-28 - Validate documentary source identities and citations
 
 - `src/menhir/domain/document_source.py`: add immutable source, receipt, representation, coverage and span contracts with deterministic identities and exact verification.
@@ -67,11 +74,4 @@
 ## 2026-09-28 - Reconcile MVP preflight evidence before RC freeze
 
 - `.agent/plans/menhir-local-stdio-mvp-release-2026-09-16.md`: record the completed issue inventory, five-item Oracle harness preflight, and merged Opus fixes while keeping exact-RC gates open.
-- `CHANGELOG-archive.md`: retain the oldest former current entry.
-
-## 2026-09-28 - Preserve MVP release evidence and clarify stdio setup
-
-- `README.md`, `docs/post-install.md`, `.env.example`: show the running-backend requirement and client environment for the supported local stdio path.
-- `tests/e2e/conftest.py`, `tests/e2e/README.md`, `tests/test_e2e_work_root.py`: keep local E2E evidence outside pytest's session scratch directory and document where to inspect it.
-- `.github/workflows/release-image.yml`, `tests/test_release_image_workflow.py`: fail validation when the in-image Graphiti fork probe fails before evidence upload.
 - `CHANGELOG-archive.md`: retain the oldest former current entry.

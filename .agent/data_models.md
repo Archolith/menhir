@@ -880,3 +880,23 @@ Concept id: `model.tests`
 
 - Canonical domain behavior is defined in `memory-design.md`.
 - Milestone-level acceptance and sequencing is in `memory-roadmap.md`.
+
+
+## Internal documentary source storage
+
+DocumentSourceState is keyed by deterministic namespace/content SHA-256 source_id. It stores
+namespace, hash, byte_size, media_type, created_at, schema_version=1, head_revision,
+coordination_epoch and original content_bytes. The default byte limit is 16MiB; the host can
+explicitly choose a positive limit. Create detection uses a transaction-local nonce removed before
+commit. DocumentSourceRevision has a unique revision_key, source_id, namespace, revision,
+schema_version and canonical record_json snapshot. DocumentSourceReceiptIdentity reserves a
+namespace/receipt key to a source. DocumentRepresentationPayload has unique representation_id,
+namespace/source binding, source_revision, schema_version, representation_json and canonical
+UTF-8 JSON page-array payload_bytes. Original and representation byte hashes are checked on
+verified reads. Same-namespace receipt additions preserve the original acquisition history.
+
+These four additive labels are not Entity/Episodic, have no recall/finalization or authority stamps,
+and activate only on an explicit repository call. No dependent claims exist yet; atomic claim and
+projection invalidation must precede a future claim writer. V1 representation storage is PDF-specific;
+non-PDF locators require a separately versioned envelope and explicit reader/writer integration.
+Unknown representation versions cannot prevent independent authorized original-byte retrieval.
