@@ -61,3 +61,5 @@ lower-priority but still executable item to `backlog/`. Move durable non-executa
 superseded owner under `../archive/`.
 
 - [Menhir explicit extension registration slice](menhir-extension-registration-slice.md): host-owned bootstrap registration; generic execution remains deferred.
+
+- [Generic projection dispatch and recovery slice](menhir-projection-dispatch-slice.md) - implemented internal coordinator and scalar compatibility; source/persistence adapters and fair recovery remain.

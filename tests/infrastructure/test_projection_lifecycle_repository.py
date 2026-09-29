@@ -882,3 +882,79 @@ def test_projection_lifecycle_live_reconcile_marks_removed_targets_as_work(test_
     assert retired.target == target_a
     assert retired.target_present is False
     assert lifecycle.pending() == (retired,)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("stale_field", ["version", "generation"])
+def test_generic_dispatch_preserves_repository_fences(stale_field: str) -> None:
+    from menhir.domain.projection import ProjectionRegistry
+    from menhir.services.projection_reconciliation import ProjectionReconciler
+
+    identity_repository = ProjectionLifecycleRepository(ScriptedNeo4j())
+    token = _work_token(identity_repository, _target(), generation=2)
+    script = [("MATCH (d:ProjectionDefinitionState", [
+        {"current_version": 2 if stale_field == "version" else 1}
+    ])]
+    if stale_field == "generation":
+        script.append(("MATCH (w:ProjectionWorkState", [
+            _work_row(identity_repository, _target(), generation=3, applied_generation=1)
+        ]))
+    fake = ScriptedNeo4j(transactions=[script])
+    calls = []
+
+    def materialize(tx, work):
+        calls.append((tx, work))
+        return "unexpected"
+
+    dispatcher = ProjectionReconciler(
+        ProjectionLifecycleRepository(fake),
+        registry=ProjectionRegistry([_definition()]),
+        materializers={"scalar-state": materialize},
+    )
+    expected = StaleProjectionDefinitionError if stale_field == "version" else StaleProjectionWorkError
+    with pytest.raises(expected):
+        dispatcher.commit_tokens([token], operation_id="recovery-fence")
+    assert calls == []
+    assert len(fake.transaction_history) == 1
+    assert not fake.transaction_history[0].script
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("present", [True, False])
+def test_generic_dispatch_uses_transaction_and_certifies_membership(present: bool) -> None:
+    from menhir.domain.projection import ProjectionRegistry
+    from menhir.services.projection_reconciliation import ProjectionReconciler
+
+    identity_repository = ProjectionLifecycleRepository(ScriptedNeo4j())
+    token = _work_token(identity_repository, _target(), generation=2, target_present=present)
+    fake = ScriptedNeo4j(transactions=[[
+        ("MATCH (d:ProjectionDefinitionState", [{"current_version": 1}]),
+        ("MATCH (w:ProjectionWorkState", [
+            _work_row(identity_repository, _target(), generation=2,
+                      target_present=present, applied_generation=1)
+        ]),
+        ("MERGE (r:ProjectionDerivationReceipt", [{
+            "projection_hash": "state-hash", "derivation_id": "dispatch-receipt",
+            "certified_generation": 2,
+        }]),
+    ]])
+    calls = []
+
+    def materialize(tx, work):
+        calls.append((tx, work))
+        return "state-hash"
+
+    dispatcher = ProjectionReconciler(
+        ProjectionLifecycleRepository(fake),
+        registry=ProjectionRegistry([_definition()]),
+        materializers={"scalar-state": materialize},
+        derivation_id_factory=lambda _operation, _token: "dispatch-receipt",
+    )
+    result = dispatcher.commit_tokens([token], operation_id="recovery-membership")
+    assert calls == [(fake.transaction_history[0], token)]
+    assert result[0].certificate.target_present is present
+    assert result[0].certificate.generation == 2
+    assert result[0].certificate.projection_hash == "state-hash"
+    receipt_params = fake.transaction_history[0].executed[-1][1]
+    assert receipt_params["target_present"] is present
+    assert receipt_params["target_json"] == _target_json(token.target)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 import pytest
@@ -9,7 +10,10 @@ from menhir.domain.projection_lifecycle import (
     ProjectionWorkToken,
 )
 from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
-from menhir.services.scalar_projection_reconciliation import ScalarProjectionReconciler
+from menhir.services.scalar_projection_reconciliation import (
+    ScalarProjectionReconciler,
+    ScalarProjectionReconciliation,
+)
 
 
 class _FakeLifecycle:
@@ -153,3 +157,68 @@ def test_derivation_id_is_stable_for_same_operation_and_generation() -> None:
     second = reconciler.commit_tokens([token], operation_id="same-op")[0]
 
     assert first.certificate.derivation_id == second.certificate.derivation_id
+
+
+def test_scalar_commit_uses_legacy_derivation_hash_format() -> None:
+    lifecycle = _FakeLifecycle()
+    reconciler = ScalarProjectionReconciler(lifecycle, materializer=_Materializer())
+    token = reconciler.dirty_assertions([_row()])[0]
+
+    expected = hashlib.sha256(
+        f"scalar-reconcile-v1\0ingest-42\0{token.work_key}\0{token.generation}".encode("utf-8")
+    ).hexdigest()
+    result = reconciler.commit_tokens([token], operation_id="ingest-42")
+
+    assert result[0].certificate.derivation_id == expected
+
+
+def test_scalar_reconciler_rejects_foreign_definitions_and_versions() -> None:
+    lifecycle = _FakeLifecycle()
+    reconciler = ScalarProjectionReconciler(lifecycle, materializer=_Materializer())
+    scalar = reconciler.dirty_assertions([_row()])[0]
+    other_definition = ProjectionWorkToken(
+        work_key="other-work",
+        definition_id="other.projection",
+        definition_version=1,
+        target=scalar.target,
+        generation=1,
+        target_present=True,
+        reason="other",
+    )
+    wrong_version = ProjectionWorkToken(
+        work_key="version-work",
+        definition_id=SCALAR_STATE_PROJECTION.definition_id,
+        definition_version=SCALAR_STATE_PROJECTION.version + 1,
+        target=scalar.target,
+        generation=1,
+        target_present=True,
+        reason="version",
+    )
+
+    with pytest.raises(ValueError, match="unknown projection definition"):
+        reconciler.commit_tokens([other_definition], operation_id="op-1")
+    with pytest.raises(ValueError, match="version"):
+        reconciler.commit_tokens([wrong_version], operation_id="op-1")
+
+    assert lifecycle.commit_calls == []
+
+
+def test_scalar_results_are_scalar_reconciliations() -> None:
+    lifecycle = _FakeLifecycle()
+    reconciler = ScalarProjectionReconciler(lifecycle, materializer=_Materializer())
+    token = reconciler.dirty_assertions([_row()])[0]
+
+    result = reconciler.commit_tokens([token], operation_id="op-1")
+
+    assert isinstance(result[0], ScalarProjectionReconciliation)
+    assert isinstance(result[0].token, ProjectionWorkToken)
+
+
+@pytest.mark.parametrize("operation_id", [None, "", "   ", 4])
+def test_invalid_operation_does_not_dirty_assertions(operation_id) -> None:
+    lifecycle = _FakeLifecycle()
+    reconciler = ScalarProjectionReconciler(lifecycle, materializer=_Materializer())
+    with pytest.raises(ValueError, match="operation_id"):
+        reconciler.reconcile_assertions([_row()], operation_id=operation_id)
+    assert lifecycle.dirty_calls == []
+    assert lifecycle.commit_calls == []

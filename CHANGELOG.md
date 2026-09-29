@@ -1,3 +1,10 @@
+## 2026-09-28 - Share projection dispatch and bounded recovery
+
+- `src/menhir/services/projection_reconciliation.py`: add an internal registry-aware coordinator that commits through existing lifecycle fences and reports bounded recovery successes and failures.
+- `src/menhir/services/scalar_projection_reconciliation.py`: route scalar commits through the shared coordinator while preserving scalar derivation IDs and fail-fast recovery behavior; reject invalid operation IDs before dirtying.
+- `.agent/architecture.md`, `.agent/plans/menhir-projection-dispatch-slice.md`: keep extension registration separate from trusted core persistence adapters. Generic source loading, builder execution wiring and recovery fairness remain deferred.
+- `tests/test_projection_reconciliation.py`, `tests/test_scalar_projection_reconciliation.py`, `tests/infrastructure/test_projection_lifecycle_repository.py`: add dispatch, recovery and repository-fence regression checks.
+
 ## 2026-09-28 - Wire explicit host extension registration
 
 - `src/menhir/extensions.py`: expose existing projection/ViewKind contracts and validate instance-local registration batches while preserving built-ins.
@@ -72,10 +79,3 @@
 - `tests/conftest.py`, `tests/services/test_ingest_write_bounds.py`, `tests/test_api_routes.py`, `tests/test_backend_roundtrip.py`, `tests/test_circuit_breaker.py`, `tests/test_conflict_namespace_scope.py`, `tests/test_episode_lifecycle.py`, `tests/test_high_wave1_remediation.py`, `tests/test_mcp_server.py`, `tests/test_memory_graph_adapter_methods.py`, `tests/test_transient_exhausted_recovery_live.py`, `tests/test_transient_refund_online.py`: cover write boundaries, mixed-group namespace isolation, deterministic results, and stale-claim retry accounting.
 - `tests/e2e/test_e2e_08_isolation_adversarial.py`: recognize the shared validator's explicit oversized-diff refusal in the stdio acceptance criterion.
 - `.agent/plans/menhir-local-main-safety-reconciliation-2026-09-28.md`, `.agent/plans/README.md`, `.agent/architecture.md`, `.agent/data_models.md`, `.agent/endpoints.md`: record the reconciliation scope and updated contracts.
-## 2026-09-28 - Harden post-release audit boundaries before MVP RC
-
-- `.github/workflows/tests.yml`, `tests/e2e/conftest.py`, `tests/e2e/_harness/ci_evidence_gate.py`, `tests/test_e2e_ci_gate.py`: fail wheel-build errors and reject missing, skipped, or unproven installed-wheel acceptance in CI.
-- `src/menhir/services/beacon_compat.py`, `tests/test_beacon_compat.py`: isolate Beacon subprocess imports from repository-controlled modules while preserving the installed Beacon contract.
-- `src/menhir/snapshot/upload_client.py`, `src/menhir/cli/sync.py`, `tests/snapshot/test_upload_client_offline.py`, `tests/snapshot/test_upload_security.py`: refuse unsafe operator-key transports and redirects before disclosure.
-- `src/menhir/infrastructure/graphiti_llm_adapter.py`, `tests/test_graphiti_combined_extraction_patch.py`, `tests/test_graphiti_fork_contract.py`, `docs/post-install.md`: restore JSON-object relationship aliases and explain mixed Graphiti installation repair.
-- `.agent/plans/menhir-post-v023-audit-remediation-2026-09-28.md`, `.agent/plans/README.md`, `.agent/plans/menhir-local-stdio-mvp-release-2026-09-16.md`: keep the follow-up work and RC gate explicit.

@@ -5,7 +5,7 @@ assertion persistence owns its existing transaction boundary. This coordinator t
 T5 durable work generation as the crash-recovery boundary:
 
 1. dirty the exact affected scalar slot(s);
-2. fence/materialize/certify each generation through an injected lifecycle/materializer seam;
+2. fence/materialize/certify each generation through the shared internal projection dispatch core;
 3. leave any uncommitted generation pending if materialization raises or the process exits.
 
 The legacy entity-wide rebuild remains available to callers during staged cutover. This module owns
@@ -20,10 +20,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from menhir.domain.projection import ProjectionDefinition, ProjectionTarget
+from menhir.domain.projection import ProjectionDefinition, ProjectionRegistry, ProjectionTarget
 from menhir.domain.projection_lifecycle import (
     ProjectionFreshnessCertificate,
     ProjectionWorkToken,
+)
+from menhir.services.projection_reconciliation import (
+    ProjectionReconciler,
+    ProjectionReconciliation,
 )
 from menhir.services.scalar_projection_definition import (
     SCALAR_STATE_PROJECTION,
@@ -100,6 +104,8 @@ def _unique_targets(assertions: Iterable[object]) -> tuple[ProjectionTarget, ...
 
 
 def _derivation_id(operation_id: str, token: ProjectionWorkToken) -> str:
+    """Legacy scalar derivation identity; kept byte-for-byte for existing hash compatibility."""
+
     material = (
         f"scalar-reconcile-v1\0{operation_id}\0{token.work_key}\0{token.generation}"
     ).encode("utf-8")
@@ -107,23 +113,8 @@ def _derivation_id(operation_id: str, token: ProjectionWorkToken) -> str:
 
 
 @dataclass(frozen=True)
-class ScalarProjectionReconciliation:
-    """One exact lifecycle generation successfully materialized and certified."""
-
-    token: ProjectionWorkToken
-    certificate: ProjectionFreshnessCertificate
-
-    def __post_init__(self) -> None:
-        if self.certificate.definition_id != self.token.definition_id:
-            raise ValueError("certificate definition does not match work token")
-        if self.certificate.definition_version != self.token.definition_version:
-            raise ValueError("certificate definition version does not match work token")
-        if self.certificate.target != self.token.target:
-            raise ValueError("certificate target does not match work token")
-        if self.certificate.generation != self.token.generation:
-            raise ValueError("certificate generation does not match work token")
-        if self.certificate.target_present != self.token.target_present:
-            raise ValueError("certificate membership does not match work token")
+class ScalarProjectionReconciliation(ProjectionReconciliation):
+    """One exact scalar lifecycle generation successfully materialized and certified."""
 
 
 class ScalarProjectionReconciler:
@@ -131,7 +122,9 @@ class ScalarProjectionReconciler:
 
     ``reconcile_assertions`` is the live mutation seam. It advances generations before attempting
     materialization, so a crash or exception after dirtying cannot falsely look fresh. ``drain_pending``
-    is the recovery seam and commits existing generations without dirtying them again.
+    is the recovery seam and commits existing generations without dirtying them again. Commit
+    coordination is delegated to the shared internal projection dispatch core; this facade retains
+    scalar target discovery, legacy scalar derivation IDs, and its fail-fast recovery behavior.
     """
 
     def __init__(
@@ -141,7 +134,12 @@ class ScalarProjectionReconciler:
         materializer: _ScalarMaterializer,
     ) -> None:
         self._lifecycle = lifecycle
-        self._materializer = materializer
+        self._coordinator = ProjectionReconciler(
+            lifecycle,
+            registry=ProjectionRegistry((SCALAR_STATE_PROJECTION,)),
+            materializers={SCALAR_STATE_PROJECTION.definition_id: materializer},
+            derivation_id_factory=_derivation_id,
+        )
 
     def dirty_assertions(
         self,
@@ -169,22 +167,10 @@ class ScalarProjectionReconciler:
     ) -> tuple[ScalarProjectionReconciliation, ...]:
         """Fence/materialize/certify existing generations without advancing them again."""
 
-        operation_id = _require_token("operation_id", operation_id)
-        reconciled: list[ScalarProjectionReconciliation] = []
-        for token in tokens:
-            if not isinstance(token, ProjectionWorkToken):
-                raise TypeError("tokens must contain ProjectionWorkToken values")
-            if token.definition_id != SCALAR_STATE_PROJECTION.definition_id:
-                raise ValueError("scalar reconciler received work for another projection definition")
-            if token.definition_version != SCALAR_STATE_PROJECTION.version:
-                raise ValueError("scalar reconciler received work for another projection version")
-            certificate = self._lifecycle.commit(
-                token,
-                derivation_id=_derivation_id(operation_id, token),
-                materialize=self._materializer,
-            )
-            reconciled.append(ScalarProjectionReconciliation(token, certificate))
-        return tuple(reconciled)
+        reconciled = self._coordinator.commit_tokens(tokens, operation_id=operation_id)
+        return tuple(
+            ScalarProjectionReconciliation(item.token, item.certificate) for item in reconciled
+        )
 
     def reconcile_assertions(
         self,
@@ -200,6 +186,7 @@ class ScalarProjectionReconciler:
         projection recovery marker for the failed assertion batch.
         """
 
+        operation_id = _require_token("operation_id", operation_id)
         tokens = self.dirty_assertions(assertions, reason=reason)
         return self.commit_tokens(tokens, operation_id=operation_id)
 
@@ -209,8 +196,13 @@ class ScalarProjectionReconciler:
         operation_id: str,
         limit: int = 100,
     ) -> tuple[ScalarProjectionReconciliation, ...]:
-        """Recover already-dirty scalar generations without incrementing their generation."""
+        """Recover already-dirty scalar generations without incrementing their generation.
 
+        Scalar recovery keeps its fail-fast behavior: a pending scalar generation that cannot be
+        committed raises; failed and unattempted work stays repository-owned pending.
+        """
+
+        operation_id = _require_token("operation_id", operation_id)
         pending = tuple(
             token
             for token in self._lifecycle.pending(limit=limit)

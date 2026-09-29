@@ -45,7 +45,11 @@ the actual MemoryGraphAdapter/ViewRepository through its optional `view_kinds` a
 
 This seam registers trusted host code only: no discovery, remote executable payloads, mutable
 post-start hooks or extension-owned transactions. It does not schedule or persist arbitrary
-projection outcomes. Generic dispatch/recovery and the source API remain subsequent work; the
+projection outcomes. Internal generic dispatch/recovery now selects trusted core materializers by
+registered definition and version. Scalar reconciliation uses this shared commit path and retains
+its existing derivation IDs. Recovery reports per-token failures within one bounded batch; it does
+not imply queue exhaustion, scheduling fairness or freshness. Builder execution wiring, generic
+source loading and non-scalar persistence adapters remain subsequent work; the
 existing scalar transaction materializer remains scalar-only. Registration maps are immutable,
 while their trusted ViewKind implementations are not claimed deeply immutable.
 
