@@ -121,3 +121,39 @@ may have no known omission details; pending converter identity is never eligible
 Every converter/time/media/coverage field is bound into identity. This is receipt integrity, not
 proof of converter installation, execution or truthful fidelity. Native quote verification still
 refuses converted inputs. Persisted conversion chains and converter evidence remain later gates.
+
+
+### Native persistence accepted (2026-09-29)
+The additive native inventory, strict v1/v2 snapshot decoding, VerifiedNativeRepresentation and
+core-owned native payload writes/rereads are implemented. Both formats share storage primitives.
+Original-only/PDF-only JSON retains its previous v1 shape; mixed PDF/native histories use v2.
+Native payloads bind their actual introduction revision, not merely an in-range revision number.
+The common introduction check covers verified reads and exact write replay. Initial create refuses
+pre-populated inventories; native additions verify source membership, original bytes, payload media
+and digest inside the existing state-locked transaction. Failed additions/replays roll back.
+
+Root acceptance: 268 focused and affected-neighbor tests passed, zero skipped, including live
+disposable-Neo4j checks for five native formats, races, immutable history, cross-namespace denial,
+corruption, unknown schemas, replay and rollback. The final selection includes conversion/domain,
+parser, source and PDF storage neighbors. Scoped Ruff F/ASYNC passed. Native source and conversion
+construction passed with socket connections denied and no runtime/Graphiti import. Six frozen PDFs
+still bridge with 676 pages in order and 36 exact primary quotes. This bridge is prior extraction
+compatibility, not new PDF extraction or persisted real-corpus v2 evidence. The new persisted native
+fixtures are synthetic. Artifact validation still reports the same 26 unrelated preexisting findings
+among 240 records; this plan has no finding. Full-suite/exact-SHA CI has not run or been published.
+
+Invariant verification: v2 verified reads/replays require the declared first-introduction snapshot
+to contain exact metadata and the preceding snapshot to omit that identity. Authority is the shared
+_check_native_introduction check; failures raise DocumentSourceCorruptionError and writes roll back.
+Direct constructor/replace/source-decode paths share the source inventory validation; byte/media
+verification is owned by VerifiedNativeRepresentation. Raw metadata reads are not evidence checks.
+Bounded local import/call-site inspection replaced the known stale structural index. Current supported
+writers are covered; arbitrary database edits remain outside the write contract and are checked on
+verification. No legacy native records or production activation exist in this slice, so there is no
+backfill or mixed-deployment enforcement claim.
+
+Next gates: persist original-to-derived conversion receipts/bytes and bind converted quotations to
+that lineage; obtain explicit converter configuration and fidelity evidence before execution. Then
+real PDF adapter integration, source admission/grants, claims/projection invalidation, canonical
+backend/public facade and installed external consumer proof. Keep this plan IMPLEMENTING. A separate
+PI repository remains a later consumer/ownership decision, not a prerequisite for these core contracts.

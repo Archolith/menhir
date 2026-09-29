@@ -879,13 +879,13 @@ review, grant, entity link or recall eligibility. menhir.sources remains an unim
 
 The internal DocumentSourceRepository persists originals and immutable source revisions through
 the existing Neo4j execute_write adapter. Four explicitly activated uniqueness constraints own
-source state, snapshots, receipt reservations and PDF representation payloads. No runtime bootstrap,
+source state, snapshots, receipt reservations and versioned representation payloads. No runtime bootstrap,
 recall, admission or public transport calls this repository yet. Raw bytes are bounded (16MiB default,
 positive host override), hash-verified on reads, and independent of representation decoding.
 Expected-revision locks serialize additions; identical replay returns the current head. Snapshot
 identity and immutable metadata bind to namespace/source state before writes. Corrupt or unfamiliar
 schemas refuse verification; missing explicit non-head revisions return None. The additive
-multi-format plan preserves v1 PDF snapshots and requires explicit v2 envelope integration.
+multi-format storage preserves v1 PDF snapshots and explicitly decodes v2 native inventories.
 
 
 domain/document_representation.py adds an independent pure schema-v2 payload envelope and
@@ -905,7 +905,7 @@ graph, file, network, authority or claim side effects. Static HTML discloses exc
 content and cannot claim rendered completeness. CSV preserves logical records and exact strings;
 ragged/header-misaligned rows are partial. Sources of any media retain original bytes, while the
 SourceRecord constructor limits schema-v1 physical-page representations to declared PDFs. Native
-v2 payload persistence and conversion lineage remain unwired; no public ingest facade is enabled.
+v2 payload persistence is internal and explicit; no public ingest facade is enabled.
 
 
 domain/document_conversion.py defines an internal immutable original-to-derived receipt. Its
@@ -915,3 +915,14 @@ refuses an unknown converter. This attests receipt/byte integrity only, not conv
 installation or fidelity truth. It creates no acquisition receipt or independent corroboration.
 Converted payload persistence and citation integration remain gated; verify_native_quote still
 rejects derived inputs. No converter is installed or selected by this contract.
+
+
+domain/document_native_source.py supplies VerifiedNativeRepresentation, binding exact source
+membership, media, original bytes and canonical payload digest. SourceRecord.native_representations
+is a separate typed immutable inventory with an empty default. DocumentSourceRepository exposes
+add_native_representation and get_verified_native without runtime activation. PDF and native paths
+share payload merge, scoped read query, replay validation, state locking and immutable revision
+storage. Native reads/replays additionally check the recorded introduction snapshot and its
+predecessor: the representation must appear at that revision for the first time. Corrupt introduction
+markers cannot silently rewrite lineage. Ordinary metadata reads do not claim payload verification.
+Converted parsed inputs remain refused; conversion receipt integrity alone does not enable storage.

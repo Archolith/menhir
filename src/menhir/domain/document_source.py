@@ -14,8 +14,12 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from menhir.domain.namespace import namespace_group_id_error, normalize_namespace
+
+if TYPE_CHECKING:
+    from menhir.domain.document_representation import NativeRepresentation
 
 __all__ = [
     "PageCoverage",
@@ -217,6 +221,7 @@ class SourceRecord:
     representations: tuple[Representation, ...]
     created_at: str
     revision: int
+    native_representations: tuple["NativeRepresentation", ...] = ()
 
     def __post_init__(self) -> None:
         _require_nonblank("source_id", self.source_id)
@@ -251,6 +256,24 @@ class SourceRecord:
             if representation.representation_id in representation_ids:
                 raise ValueError(f"duplicate representation_id {representation.representation_id!r}")
             representation_ids.add(representation.representation_id)
+        _require_tuple("native_representations", self.native_representations)
+        from menhir.domain.document_representation import NativeRepresentation
+
+        known_ids = set(representation_ids)
+        for native in self.native_representations:
+            if not isinstance(native, NativeRepresentation):
+                raise ValueError("native_representations members must be NativeRepresentation")
+            if native.source_id != self.source_id:
+                raise ValueError("native representation source_id must match the source")
+            if native.namespace != self.namespace:
+                raise ValueError("native representation namespace must match the source")
+            if native.source_digest != self.content_hash:
+                raise ValueError(
+                    "native representation source_digest must match the source content_hash"
+                )
+            if native.representation_id in known_ids:
+                raise ValueError(f"duplicate representation_id {native.representation_id!r}")
+            known_ids.add(native.representation_id)
         _require_utc_instant("created_at", self.created_at)
         _require_int("revision", self.revision, minimum=1)
 

@@ -1,4 +1,4 @@
-"""Stored original -> native parser -> exact evidence. V2 payload persistence remains separate."""
+"""Stored originals and native payloads -> persisted reread -> exact evidence."""
 import hashlib
 from decimal import Decimal
 
@@ -60,6 +60,17 @@ def test_frozen_original_to_exact_native_quote(test_neo4j_repo,media,raw,quote,k
     assert unit.locator.kind == kind
     start = unit.text.index(quote)
     rep = _representation(source,payload)
+    persisted = store.add_native_representation(namespace=source.namespace, source_id=source.source_id,
+        expected_revision=1, representation=rep, payload=payload)
+    assert persisted.revision == 2
+    reread = DocumentSourceRepository(test_neo4j_repo).get_verified_native(
+        namespace=source.namespace, source_id=source.source_id, representation_id=rep.representation_id)
+    assert reread is not None
+    assert reread.source == persisted
+    assert reread.representation == rep
+    assert reread.payload == payload
+    assert reread.source_bytes == fetched
+    rep, payload, fetched = reread.representation, reread.payload, reread.source_bytes
     args = dict(namespace=source.namespace,source_bytes=fetched,parsed_bytes=fetched,representation=rep,payload=payload,
                 unit_id=unit.unit_id,locator=unit.locator,char_start=start,char_end=start+len(quote),quote=quote)
     verify_native_quote(**args)

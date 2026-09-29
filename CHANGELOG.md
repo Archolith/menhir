@@ -1,3 +1,10 @@
+## 2026-09-29 - Persist native document representations through core storage
+
+- `src/menhir/domain/document_source.py`, `src/menhir/domain/document_native_source.py`: add a typed native inventory and verified source/payload binding while retaining the legacy PDF contract.
+- `src/menhir/infrastructure/document_source_repository.py`: share versioned payload storage, preserve v1 snapshots, and verify native introduction history on reads and replay.
+- `tests/domain/test_document_native_source.py`, `tests/infrastructure/test_document_native_persistence.py`, `tests/infrastructure/test_document_native_atomicity.py`, `tests/infrastructure/test_document_native_source_roundtrip.py`: cover persisted quotes, races, rollback, corruption, schema compatibility and exact lineage binding.
+- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record 268 passing focused checks and keep converted evidence, runtime admission and public APIs gated.
+
 ## 2026-09-29 - Define immutable document conversion receipts
 
 - `src/menhir/domain/document_conversion.py`: bind original and derived bytes to explicit converter metadata and conservative coverage rules; unknown converters remain pending.
@@ -60,14 +67,4 @@
 - `tests/test_episode_lifecycle.py`: cover default and named namespace query
   parameters and a disposable-graph regression for current, legacy, named,
   and derived-View entities.
-- `CHANGELOG-archive.md`: retain the oldest former current entry.
-
-## 2026-09-28 - Schedule scalar-only personal memory
-
-- `src/menhir/core/runtime.py`, `src/menhir/services/maintenance_scheduler.py`:
-  create the chat dependency and register the shared background job when scalar
-  state alone is enabled, while keeping counter and event lanes independent.
-- `tests/test_settings_event_history_runtime.py`, `tests/test_api_routes.py`:
-  cover all eight lane combinations, the unavailable-provider case, and scalar
-  parity with API-triggered consolidation.
 - `CHANGELOG-archive.md`: retain the oldest former current entry.

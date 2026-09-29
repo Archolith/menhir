@@ -20,6 +20,15 @@ from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from menhir.domain.document_native_source import VerifiedNativeRepresentation
+from menhir.domain.document_representation import (
+    NativeRepresentation,
+    RepresentationPayload,
+    native_representation_identity,
+    representation_payload_bytes,
+    representation_payload_from_bytes,
+    representation_payload_digest,
+)
 from menhir.domain.document_source import (
     AcquisitionReceipt,
     PageCoverage,
@@ -47,6 +56,8 @@ __all__ = [
 DEFAULT_MAX_SOURCE_BYTES = 16 * 1024 * 1024
 
 _SCHEMA_VERSION = 1
+_RECORD_SCHEMA_V2 = 2
+_KNOWN_RECORD_SCHEMAS = frozenset({_SCHEMA_VERSION, _RECORD_SCHEMA_V2})
 
 DOCUMENT_SOURCE_SCHEMA_QUERIES: tuple[str, ...] = (
     "CREATE CONSTRAINT document_source_state_source_id_unique IF NOT EXISTS "
@@ -116,6 +127,38 @@ RETURN s.namespace AS state_namespace,
 """
 
 
+_VERIFIED_PAYLOAD_QUERY = """
+            MATCH (s:DocumentSourceState {source_id:$source_id, namespace:$namespace})
+            OPTIONAL MATCH (r:DocumentSourceRevision)
+            WHERE r.source_id = s.source_id
+              AND r.revision = coalesce($source_revision, s.head_revision)
+            OPTIONAL MATCH (p:DocumentRepresentationPayload {representation_id:$representation_id})
+            WHERE p.source_id = s.source_id
+              AND p.namespace = s.namespace
+            RETURN s.namespace AS state_namespace,
+                   s.content_hash AS state_content_hash,
+                   s.byte_size AS state_byte_size,
+                   s.media_type AS state_media_type,
+                   s.created_at AS state_created_at,
+                   s.schema_version AS state_schema_version,
+                   s.head_revision AS state_head_revision,
+                   s.content_bytes AS state_content_bytes,
+                   r.revision_key AS revision_key,
+                   r.source_id AS revision_source_id,
+                   r.namespace AS revision_namespace,
+                   r.revision AS revision_number,
+                   r.schema_version AS revision_schema_version,
+                   r.record_json AS record_json,
+                   p.representation_id AS payload_representation_id,
+                   p.source_id AS payload_source_id,
+                   p.namespace AS payload_namespace,
+                   p.schema_version AS payload_schema_version,
+                   p.source_revision AS payload_source_revision,
+                   p.representation_json AS payload_representation_json,
+                   p.payload_bytes AS payload_bytes
+            """
+
+
 class DocumentSourceConflictError(ValueError):
     """A stale or conflicting request against current stored source state."""
 
@@ -128,8 +171,16 @@ def _canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _record_schema_version(record: SourceRecord) -> int:
+    """Schema-1 snapshots stay exactly the legacy shape; native records need schema 2."""
+    return _RECORD_SCHEMA_V2 if record.native_representations else _SCHEMA_VERSION
+
+
 def _record_json(record: SourceRecord) -> str:
-    return _canonical_json(asdict(record))
+    data = asdict(record)
+    if not record.native_representations:
+        del data["native_representations"]
+    return _canonical_json(data)
 
 
 def _revision_key(source_id: str, revision: int) -> str:
@@ -304,8 +355,41 @@ def _representation_from_payload(payload: object) -> Representation:
         ) from exc
 
 
-def _record_from_json(raw: object) -> SourceRecord:
+def _native_representation_from_payload(payload: object) -> NativeRepresentation:
     fields = (
+        "namespace",
+        "source_id",
+        "source_digest",
+        "parsed_digest",
+        "parser_id",
+        "parser_version",
+        "parser_settings_digest",
+        "normalizer_version",
+        "payload_digest",
+        "representation_id",
+    )
+    data = _require_exact_keys(payload, fields, "native representation")
+    try:
+        return NativeRepresentation(
+            namespace=data["namespace"],
+            source_id=data["source_id"],
+            source_digest=data["source_digest"],
+            parsed_digest=data["parsed_digest"],
+            parser_id=data["parser_id"],
+            parser_version=data["parser_version"],
+            parser_settings_digest=data["parser_settings_digest"],
+            normalizer_version=data["normalizer_version"],
+            payload_digest=data["payload_digest"],
+            representation_id=data["representation_id"],
+        )
+    except (TypeError, ValueError) as exc:
+        raise DocumentSourceCorruptionError(
+            "stored native representation does not satisfy NativeRepresentation"
+        ) from exc
+
+
+def _record_from_json(raw: object, *, schema_version: int) -> SourceRecord:
+    base_fields = (
         "source_id",
         "namespace",
         "content_hash",
@@ -316,11 +400,22 @@ def _record_from_json(raw: object) -> SourceRecord:
         "created_at",
         "revision",
     )
+    fields = base_fields + (
+        ("native_representations",) if schema_version == _RECORD_SCHEMA_V2 else ()
+    )
     data = _require_exact_keys(_strict_json("source record", raw), fields, "source record")
     if not isinstance(data["acquisition_receipts"], list):
         raise DocumentSourceCorruptionError("stored acquisition_receipts must be a list")
     if not isinstance(data["representations"], list):
         raise DocumentSourceCorruptionError("stored representations must be a list")
+    native_members: tuple[NativeRepresentation, ...] = ()
+    if schema_version == _RECORD_SCHEMA_V2:
+        if not isinstance(data["native_representations"], list):
+            raise DocumentSourceCorruptionError("stored native_representations must be a list")
+        native_members = tuple(
+            _native_representation_from_payload(item)
+            for item in data["native_representations"]
+        )
     try:
         return SourceRecord(
             source_id=data["source_id"],
@@ -336,6 +431,7 @@ def _record_from_json(raw: object) -> SourceRecord:
             ),
             created_at=data["created_at"],
             revision=data["revision"],
+            native_representations=native_members,
         )
     except (TypeError, ValueError) as exc:
         raise DocumentSourceCorruptionError(
@@ -403,6 +499,24 @@ def _check_snapshot_binding(record: SourceRecord, state: dict[str, Any], *,
             normalizer_version=representation.normalizer_version)
         if representation.representation_id != expected:
             raise DocumentSourceCorruptionError("snapshot representation identity disagrees with parser inputs")
+    for native in record.native_representations:
+        if native.source_digest != record.content_hash:
+            raise DocumentSourceCorruptionError(
+                "snapshot native representation source_digest disagrees with the source"
+            )
+        expected_native = native_representation_identity(
+            namespace,
+            record.content_hash,
+            native.parsed_digest,
+            parser_id=native.parser_id,
+            parser_version=native.parser_version,
+            parser_settings_digest=native.parser_settings_digest,
+            normalizer_version=native.normalizer_version,
+        )
+        if native.representation_id != expected_native:
+            raise DocumentSourceCorruptionError(
+                "snapshot native representation identity disagrees with parser inputs"
+            )
 
 
 
@@ -446,11 +560,11 @@ def _read_snapshot_tx(tx: Neo4jTransaction, *, source_id: str, namespace: str,
     if _stored_int("revision number", row.get("revision")) != revision:
         raise DocumentSourceCorruptionError("stored revision number does not match the snapshot key")
     schema_version = _stored_int("revision schema_version", row.get("schema_version"))
-    if schema_version != _SCHEMA_VERSION:
+    if schema_version not in _KNOWN_RECORD_SCHEMAS:
         raise DocumentSourceCorruptionError(
             f"stored revision snapshot has unfamiliar schema version {schema_version}"
         )
-    record = _record_from_json(row.get("record_json"))
+    record = _record_from_json(row.get("record_json"), schema_version=schema_version)
     _check_snapshot_binding(record, state, source_id=source_id, namespace=namespace, revision=revision)
     if row.get("namespace") != namespace:
         raise DocumentSourceCorruptionError("snapshot row namespace disagrees")
@@ -521,7 +635,7 @@ def _merge_revision_snapshot_tx(
             "source_id": record.source_id,
             "namespace": record.namespace,
             "revision": record.revision,
-            "schema_version": _SCHEMA_VERSION,
+            "schema_version": _record_schema_version(record),
             "record_json": record_json,
             "created_at": record.created_at,
         },
@@ -533,7 +647,8 @@ def _merge_revision_snapshot_tx(
         raise DocumentSourceCorruptionError("stored revision snapshot identity does not match")
     if (
         _stored_int("revision number", row.get("revision")) != record.revision
-        or _stored_int("revision schema_version", row.get("schema_version")) != _SCHEMA_VERSION
+        or _stored_int("revision schema_version", row.get("schema_version"))
+        != _record_schema_version(record)
     ):
         raise DocumentSourceCorruptionError("stored revision snapshot version does not match")
     stored_json = _stored_str("revision record_json", row.get("record_json"))
@@ -541,7 +656,7 @@ def _merge_revision_snapshot_tx(
         raise DocumentSourceConflictError(
             "revision snapshot already exists with different content"
         )
-    return _record_from_json(stored_json)
+    return _record_from_json(stored_json, schema_version=_record_schema_version(record))
 
 
 def _advance_head_tx(tx: Neo4jTransaction, *, source_id: str, current: int, new: int) -> None:
@@ -560,12 +675,13 @@ def _advance_head_tx(tx: Neo4jTransaction, *, source_id: str, current: int, new:
 
 def _merge_payload_tx(
     tx: Neo4jTransaction,
-    representation: Representation,
+    representation: Representation | NativeRepresentation,
     *,
     namespace: str,
     source_revision: int,
     payload_bytes: bytes,
     representation_json: str,
+    schema_version: int = _SCHEMA_VERSION,
 ) -> None:
     rows = tx.execute(
         """
@@ -588,11 +704,11 @@ def _merge_payload_tx(
             "representation_id": representation.representation_id,
             "source_id": representation.source_id,
             "namespace": namespace,
-            "schema_version": _SCHEMA_VERSION,
+            "schema_version": schema_version,
             "source_revision": source_revision,
             "representation_json": representation_json,
             "payload_bytes": payload_bytes,
-            "created_at": representation.created_at,
+            "created_at": representation.created_at if isinstance(representation, Representation) else None,
         },
     )
     if len(rows) != 1:
@@ -603,7 +719,7 @@ def _merge_payload_tx(
             "representation payload identity is already stored for a different source"
         )
     if (
-        _stored_int("payload schema_version", row.get("schema_version")) != _SCHEMA_VERSION
+        _stored_int("payload schema_version", row.get("schema_version")) != schema_version
         or _stored_int("payload source_revision", row.get("source_revision")) != source_revision
         or _stored_str("payload representation_json", row.get("representation_json")) != representation_json
         or _stored_bytes("payload payload_bytes", row.get("payload_bytes")) != payload_bytes
@@ -622,6 +738,7 @@ def _read_validated_payload_row_tx(
     chosen_revision: int,
     representation_json: str,
     payload_bytes: bytes,
+    schema_version: int = _SCHEMA_VERSION,
 ) -> dict[str, Any]:
     """Fetch and fully validate the stored payload row for one representation."""
     rows = tx.execute(
@@ -641,10 +758,10 @@ def _read_validated_payload_row_tx(
     if not rows:
         raise DocumentSourceCorruptionError("stored representation payload is missing")
     row = dict(rows[0])
-    schema_version = _stored_int("payload schema_version", row.get("schema_version"))
-    if schema_version != _SCHEMA_VERSION:
+    schema_version_stored = _stored_int("payload schema_version", row.get("schema_version"))
+    if schema_version_stored != schema_version:
         raise DocumentSourceCorruptionError(
-            f"stored representation payload has unfamiliar schema version {schema_version}"
+            f"stored representation payload has unfamiliar schema version {schema_version_stored}"
         )
     if row.get("source_id") != source_id or row.get("namespace") != namespace:
         raise DocumentSourceCorruptionError(
@@ -701,13 +818,13 @@ def _checked_scoped_snapshot(
     if row.get("revision_source_id") != source_id or row.get("revision_namespace") != namespace:
         raise DocumentSourceCorruptionError("stored revision snapshot identity does not match the source")
     revision_schema = _stored_int("revision schema_version", row.get("revision_schema_version"))
-    if revision_schema != _SCHEMA_VERSION:
+    if revision_schema not in _KNOWN_RECORD_SCHEMAS:
         raise DocumentSourceCorruptionError(
             f"stored revision snapshot has unfamiliar schema version {revision_schema}"
         )
     state = {key: row.get("state_" + key) for key in (
         "namespace", "content_hash", "byte_size", "media_type", "created_at", "schema_version", "head_revision")}
-    record = _record_from_json(row.get("record_json"))
+    record = _record_from_json(row.get("record_json"), schema_version=revision_schema)
     _check_snapshot_binding(record, state, source_id=source_id, namespace=namespace, revision=chosen)
     if requested_revision is not None and chosen != requested_revision:
         raise DocumentSourceCorruptionError("snapshot revision disagrees with request")
@@ -724,6 +841,31 @@ def _checked_scoped_snapshot(
             "stored source record does not match its persisted source metadata"
         )
     return record
+
+
+def _check_native_introduction(
+    reader: Any, *, record: SourceRecord, representation: NativeRepresentation,
+    introduction_revision: int,
+) -> None:
+    """Bind the stored introduction marker to immutable inventory history.
+
+    Both current reads and transaction-locked replays cross this same check.
+    Original-only revision 1 can never introduce a representation.
+    """
+    if introduction_revision < 2 or introduction_revision > record.revision:
+        raise DocumentSourceCorruptionError("native payload introduction revision is invalid")
+    state = {key: getattr(record, key) for key in (
+        "namespace", "content_hash", "byte_size", "media_type", "created_at")}
+    state.update(schema_version=_SCHEMA_VERSION, head_revision=record.revision)
+    introduced = _read_snapshot_tx(reader, source_id=record.source_id, namespace=record.namespace,
+        revision=introduction_revision, state=state)
+    preceding = _read_snapshot_tx(reader, source_id=record.source_id, namespace=record.namespace,
+        revision=introduction_revision - 1, state=state)
+    if representation not in introduced.native_representations or any(
+        item.representation_id == representation.representation_id
+        for item in preceding.native_representations
+    ):
+        raise DocumentSourceCorruptionError("native payload does not match its actual introduction revision")
 
 
 class DocumentSourceRepository:
@@ -753,6 +895,8 @@ class DocumentSourceRepository:
             raise ValueError("a new source must be created at revision 1")
         if source.representations:
             raise ValueError("a new source must have no representations")
+        if source.native_representations:
+            raise ValueError("a new source must have no native representations")
         if len(source.acquisition_receipts) != 1:
             raise ValueError("a new source must have exactly one acquisition receipt")
         if len(payload) > self._max_source_bytes:
@@ -1080,36 +1224,7 @@ class DocumentSourceRepository:
         if source_revision is not None:
             _require_revision("source_revision", source_revision)
         rows = self._neo4j.execute(
-            """
-            MATCH (s:DocumentSourceState {source_id:$source_id, namespace:$namespace})
-            OPTIONAL MATCH (r:DocumentSourceRevision)
-            WHERE r.source_id = s.source_id
-              AND r.revision = coalesce($source_revision, s.head_revision)
-            OPTIONAL MATCH (p:DocumentRepresentationPayload {representation_id:$representation_id})
-            WHERE p.source_id = s.source_id
-              AND p.namespace = s.namespace
-            RETURN s.namespace AS state_namespace,
-                   s.content_hash AS state_content_hash,
-                   s.byte_size AS state_byte_size,
-       s.media_type AS state_media_type,
-       s.created_at AS state_created_at,
-                   s.schema_version AS state_schema_version,
-                   s.head_revision AS state_head_revision,
-                   s.content_bytes AS state_content_bytes,
-                   r.revision_key AS revision_key,
-                   r.source_id AS revision_source_id,
-                   r.namespace AS revision_namespace,
-                   r.revision AS revision_number,
-                   r.schema_version AS revision_schema_version,
-                   r.record_json AS record_json,
-                   p.representation_id AS payload_representation_id,
-                   p.source_id AS payload_source_id,
-                   p.namespace AS payload_namespace,
-                   p.schema_version AS payload_schema_version,
-                   p.source_revision AS payload_source_revision,
-                   p.representation_json AS payload_representation_json,
-                   p.payload_bytes AS payload_bytes
-            """,
+            _VERIFIED_PAYLOAD_QUERY,
             {
                 "source_id": source_id,
                 "namespace": namespace,
@@ -1194,4 +1309,214 @@ class DocumentSourceRepository:
         except ValueError as exc:
             raise DocumentSourceCorruptionError(
                 f"stored source does not verify against its persisted bytes: {exc}"
+            ) from exc
+
+    def add_native_representation(
+        self,
+        *,
+        namespace: str,
+        source_id: str,
+        expected_revision: int,
+        representation: NativeRepresentation,
+        payload: RepresentationPayload,
+    ) -> SourceRecord:
+        """Append one verified native representation as the next immutable revision."""
+        namespace = _require_namespace("namespace", namespace)
+        _require_nonblank("source_id", source_id)
+        _require_revision("expected_revision", expected_revision)
+        if not isinstance(representation, NativeRepresentation):
+            raise ValueError("representation must be a NativeRepresentation")
+        if representation.source_id != source_id:
+            raise ValueError("representation source_id must match the source")
+        if not isinstance(payload, RepresentationPayload):
+            raise ValueError("payload must be a RepresentationPayload")
+        if representation.parsed_digest != representation.source_digest:
+            raise ValueError(
+                "converted parsed_digest is refused at the persistence boundary; "
+                "only native inputs are verifiable in this slice"
+            )
+        if representation_payload_digest(payload) != representation.payload_digest:
+            raise ValueError("payload digest does not match the representation payload_digest")
+        payload_bytes = representation_payload_bytes(payload)
+        if len(payload_bytes) > self._max_source_bytes:
+            raise ValueError(
+                f"representation payload exceeds the configured limit of {self._max_source_bytes} bytes"
+            )
+        if representation_payload_from_bytes(payload_bytes) != payload:
+            raise ValueError("payload bytes are not the canonical serialization of the payload")
+        representation_json = _canonical_json(asdict(representation))
+
+        def work(tx: Neo4jTransaction) -> SourceRecord:
+            state, source_bytes = _lock_state_tx(
+                tx, source_id=source_id, namespace=namespace, with_bytes=True
+            )
+            head, content_hash = _check_state_row(state, source_id=source_id)
+            current = _read_snapshot_tx(tx, source_id=source_id, namespace=namespace, revision=head, state=state)
+            _check_source_bytes(content_hash, current.byte_size, source_bytes)
+            existing_matches = [
+                item
+                for item in current.native_representations
+                if item.representation_id == representation.representation_id
+            ]
+            if existing_matches:
+                if existing_matches[0] != representation:
+                    raise DocumentSourceConflictError(
+                        "native representation id is already recorded with different content"
+                    )
+                stored_payload = _read_validated_payload_row_tx(
+                    tx,
+                    representation_id=representation.representation_id,
+                    source_id=source_id,
+                    namespace=namespace,
+                    chosen_revision=current.revision,
+                    representation_json=representation_json,
+                    payload_bytes=payload_bytes,
+                    schema_version=_RECORD_SCHEMA_V2,
+                )
+                _check_native_introduction(tx, record=current, representation=representation,
+                    introduction_revision=_stored_int("payload source_revision", stored_payload.get("source_revision")))
+                VerifiedNativeRepresentation(current, representation, source_bytes, payload)
+                return current
+            if expected_revision != current.revision:
+                raise DocumentSourceConflictError(
+                    f"expected revision {expected_revision} but the source head is {current.revision}"
+                )
+            candidate = replace(
+                current,
+                revision=current.revision + 1,
+                native_representations=current.native_representations + (representation,),
+            )
+            try:
+                VerifiedNativeRepresentation(
+                    source=candidate,
+                    representation=representation,
+                    source_bytes=source_bytes if source_bytes is not None else b"",
+                    payload=payload,
+                )
+            except ValueError as exc:
+                raise DocumentSourceConflictError(
+                    f"candidate native representation does not verify against the stored source: {exc}"
+                ) from exc
+            _merge_payload_tx(
+                tx,
+                representation,
+                namespace=namespace,
+                schema_version=_RECORD_SCHEMA_V2,
+                source_revision=candidate.revision,
+                payload_bytes=payload_bytes,
+                representation_json=representation_json,
+            )
+            stored = _merge_revision_snapshot_tx(tx, candidate, _record_json(candidate))
+            _advance_head_tx(tx, source_id=source_id, current=current.revision, new=candidate.revision)
+            return stored
+
+        return self._neo4j.execute_write(work)
+
+    def get_verified_native(
+        self,
+        *,
+        namespace: str,
+        source_id: str,
+        representation_id: str,
+        source_revision: int | None = None,
+    ) -> VerifiedNativeRepresentation | None:
+        """Return a fully verified native representation bound to the stored source bytes."""
+        namespace = _require_namespace("namespace", namespace)
+        _require_nonblank("source_id", source_id)
+        _require_nonblank("representation_id", representation_id)
+        if source_revision is not None:
+            _require_revision("source_revision", source_revision)
+        rows = self._neo4j.execute(
+            _VERIFIED_PAYLOAD_QUERY,
+            {
+                "source_id": source_id,
+                "namespace": namespace,
+                "source_revision": source_revision,
+                "representation_id": representation_id,
+            },
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise DocumentSourceCorruptionError("source state identity is not unique")
+        row = dict(rows[0])
+        record = _checked_scoped_snapshot(
+            row,
+            namespace=namespace,
+            source_id=source_id,
+            requested_revision=source_revision,
+        )
+        if record is None:
+            return None
+        matching = [
+            item
+            for item in record.native_representations
+            if item.representation_id == representation_id
+        ]
+        if not matching:
+            return None
+        if len(matching) != 1:
+            raise DocumentSourceCorruptionError(
+                "stored source record has duplicate native representation ids"
+            )
+        representation = matching[0]
+        if row.get("payload_representation_id") is None:
+            raise DocumentSourceCorruptionError(
+                "stored native representation payload is missing for a recorded representation"
+            )
+        if (
+            row.get("payload_representation_id") != representation_id
+            or row.get("payload_source_id") != source_id
+            or row.get("payload_namespace") != namespace
+        ):
+            raise DocumentSourceCorruptionError(
+                "stored native representation payload identity does not match the request"
+            )
+        payload_schema = _stored_int("payload schema_version", row.get("payload_schema_version"))
+        if payload_schema != _RECORD_SCHEMA_V2:
+            raise DocumentSourceCorruptionError(
+                f"stored native representation payload has unfamiliar schema version {payload_schema}"
+            )
+        payload_source_revision = _stored_int(
+            "payload source_revision", row.get("payload_source_revision")
+        )
+        if payload_source_revision < 1 or payload_source_revision > record.revision:
+            raise DocumentSourceCorruptionError(
+                "stored native representation payload source_revision is outside the chosen revision"
+            )
+        stored_metadata = _native_representation_from_payload(
+            _strict_json("native representation payload metadata", row.get("payload_representation_json"))
+        )
+        if stored_metadata != representation:
+            raise DocumentSourceCorruptionError(
+                "stored native representation payload metadata does not match the source snapshot"
+            )
+        payload_bytes = _stored_bytes("payload payload_bytes", row.get("payload_bytes"))
+        try:
+            payload = representation_payload_from_bytes(payload_bytes)
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored native representation payload bytes are not canonical: {exc}"
+            ) from exc
+        if representation_payload_bytes(payload) != payload_bytes:
+            raise DocumentSourceCorruptionError(
+                "stored native representation payload bytes are not canonical"
+            )
+        if representation_payload_digest(payload) != representation.payload_digest:
+            raise DocumentSourceCorruptionError(
+                "stored native representation payload bytes do not match the payload digest"
+            )
+        _check_native_introduction(self._neo4j, record=record, representation=representation,
+            introduction_revision=payload_source_revision)
+        source_bytes = _stored_bytes("state content_bytes", row.get("state_content_bytes"))
+        try:
+            return VerifiedNativeRepresentation(
+                source=record,
+                representation=representation,
+                source_bytes=source_bytes,
+                payload=payload,
+            )
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored native representation does not verify against its persisted bytes: {exc}"
             ) from exc

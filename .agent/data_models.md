@@ -892,13 +892,13 @@ commit. DocumentSourceRevision has a unique revision_key, source_id, namespace, 
 schema_version and canonical record_json snapshot. DocumentSourceReceiptIdentity reserves a
 namespace/receipt key to a source. DocumentRepresentationPayload has unique representation_id,
 namespace/source binding, source_revision, schema_version, representation_json and canonical
-UTF-8 JSON page-array payload_bytes. Original and representation byte hashes are checked on
+UTF-8 JSON payload_bytes (v1 page arrays or explicit v2 native envelopes). Original and representation byte hashes are checked on
 verified reads. Same-namespace receipt additions preserve the original acquisition history.
 
 These four additive labels are not Entity/Episodic, have no recall/finalization or authority stamps,
 and activate only on an explicit repository call. No dependent claims exist yet; atomic claim and
 projection invalidation must precede a future claim writer. V1 representation storage is PDF-specific;
-non-PDF locators require a separately versioned envelope and explicit reader/writer integration.
+native locators use an explicitly versioned envelope and the same core repository.
 Unknown representation versions cannot prevent independent authorized original-byte retrieval.
 
 
@@ -908,13 +908,14 @@ conversion_required/unsupported_format/failed status. Locators have kind-specifi
 coordinate pairs; unit inventory itself preserves input order. Omissions are explicit descriptions
 and need not name an extracted unit. NativeRepresentation binds namespace/source identity,
 original and actually parsed digests, parser/version/settings/normalizer and payload digest.
-Its identity uses a separate native-representation-v2 domain tag. This envelope is not yet a stored
-SourceRecord member: v1 repository decoding remains unchanged and will refuse v2-shaped payloads.
+Its identity uses a separate native-representation-v2 domain tag. SourceRecord has a distinct
+native_representations tuple; explicit snapshot schema 2 stores its metadata. Schema 1 keeps exactly
+the old JSON shape, omitting this field for original-only and PDF-only snapshots.
 
 
 SourceRecord accepts original bytes/receipts for any declared media, but its existing v1 physical-page
-representation tuple is valid only for application/pdf. Native units are separate v2 payloads until
-explicit source-revision persistence is implemented. Native parser defaults are 16MiB source bytes
+representation tuple is valid only for application/pdf. Native units persist as separate v2 payloads
+bound to source revision inventories. Native parser defaults are 16MiB source bytes
 and 100000 units, with positive per-adapter overrides. Text locators cover preserved CRLF/CR/LF
 lines; HTML anchors decoded nodes/cells without rendering; delimited anchors count logical records
 including headers and retain duplicate column names. Blank zero-cell records use empty line ranges,
@@ -932,3 +933,15 @@ no warnings. This property is a necessary coverage condition, never an admission
 The strict JSON codec rejects unknown versions, duplicate keys and malformed shapes. The verified
 wrapper copies supplied bytearrays and checks both hashes. There is no persisted conversion label
 or conversion execution path in this slice.
+
+
+Native payload rows reuse DocumentRepresentationPayload with schema_version=2 and an immutable
+source_revision identifying first appearance. Verification checks both that snapshot and its
+predecessor, exact metadata, canonical payload bytes, original-byte hash/size and source media.
+Receipt additions preserve both inventories; historical snapshots before introduction return no
+native representation. Unknown snapshot or payload versions refuse verification while original
+byte retrieval remains independent. No native parser timestamp is inferred from source creation:
+native payload rows omit created_at because NativeRepresentation supplies no such timestamp.
+Source state schema remains 1. Current readers support source snapshots 1/2; earlier deployed
+readers would need this explicit v2 support before consuming native metadata. No deployment,
+migration/backfill or production rollout was performed for this internal worktree slice.
