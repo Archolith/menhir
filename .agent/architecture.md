@@ -975,3 +975,14 @@ review history. VerifiedSourceClaim binds advisory/no-grant claims to registered
 exact same-source citations and verified same-namespace source-statement premises. Its provenance
 uses existing SourceProvenance values. It is an integrity check, not authentication, truth,
 authority admission or a current-access check. No runtime operation or persistence is activated.
+
+domain/document_collection.py and infrastructure/document_collection_repository.py implement
+named collections inside namespaces, sharing existing sources without copying bytes or receipts.
+The repository explicitly activates two additive labels and owns revision-locked membership writes;
+reads verify historical snapshots and configured limits. Membership removal never deletes a source.
+The user approved many collections per namespace and many memberships per source on 2026-09-29.
+
+domain/document_claim_codec.py serializes candidate envelopes with strict versioned nested shapes,
+exact Decimal confidence spelling, Unicode and time precision. It cannot issue review or authority.
+Canonical encoding and decoding enforce 2 MiB/64-container envelope limits and existing payload
+limits, with duplicate/unknown fields, non-finite numbers and invalid UTF-8 refused.

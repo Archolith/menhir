@@ -984,3 +984,15 @@ and allegations require citations and cannot have premises; inferences require s
 premises and may omit direct spans only when their source is one of the premise sources. Review
 status follows the last confirm/reject/correct receipt; link/unlink do not promote status. Reviewer
 strings and candidate authority labels are untrusted input until a future authenticated core operation.
+
+DocumentCollection stores collection_id (SHA-256 of tagged namespace/name identity), namespace,
+verbatim name (1..256 characters), sorted unique source_ids, explicit UTC created_at and revision.
+DocumentCollectionState holds identity metadata/schema 1/head revision/coordination epoch;
+DocumentCollectionRevision stores canonical immutable snapshots keyed by namespace/id/revision.
+Default limits are 10,000 members and 1 MiB per snapshot, enforced on reads and writes. Concurrent
+changed writes require the expected revision; exact desired-state retries return the current head.
+
+Claim codec schema 1 requires every SourceClaim and nested fixed-shape field, including nulls.
+Tuple fields use JSON arrays; locator coordinates use ordered pairs; confidence uses a Decimal
+string, never a JSON float. Payload objects retain extension-owned fields. Decode constructs an
+unverified candidate and checks canonical byte/Unicode validity before returning it.

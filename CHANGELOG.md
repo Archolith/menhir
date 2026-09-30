@@ -1,3 +1,10 @@
+## 2026-09-29 - Persist shared collection membership and encode claims strictly
+
+- `domain/document_collection.py`, `infrastructure/document_collection_repository.py`: named collections share source identities; atomic membership revisions preserve history and evidence.
+- `domain/document_claim_codec.py`: bounded versioned JSON preserves complete candidate claims without granting authority.
+- Collection, codec, claim and source-storage checks: 171 passed, including real concurrency, injected rollback, foreign-source refusal and malformed stored/wire data.
+- `.agent/architecture.md`, `.agent/data_models.md`, active claim plan: document accepted internal boundaries and remaining claim-store/query integration.
+
 ## 2026-09-29 - Verify advisory claims against exact documentary evidence
 
 - `src/menhir/domain/document_claim.py`: immutable claims, actors and typed review receipts; registered schemas, exact citations and source-statement premises required for advisory verification.
@@ -58,9 +65,3 @@
 - `tests/infrastructure/test_document_source_repository.py`, `tests/infrastructure/test_document_source_atomicity.py`: cover live replay, concurrency, rollback, historical lookup, corruption and independent original-byte access.
 - `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-source-persistence.md`: describe internal activation, storage limits and compatibility boundaries.
 - `.agent/plans/menhir-document-multiformat-foundation.md`, `.agent/plans/README.md`: plan additive native locators without silently changing existing PDF snapshots.
-
-## 2026-09-28 - Validate documentary source identities and citations
-
-- `src/menhir/domain/document_source.py`: add immutable source, receipt, representation, coverage and span contracts with deterministic identities and exact verification.
-- `tests/domain/test_document_source.py`: cover malformed input, mutable collections, unknown acquisition times, failed extraction, byte/text tampering and Unicode offsets.
-- `.agent/plans/menhir-document-source-foundation.md`, `.agent/architecture.md`: document internal source ownership and verification limits; public APIs and admission remain separate.

@@ -108,3 +108,31 @@ worker fixtures and made invalid enum containers reject as ValueError. 70 focuse
 checks passed (37 claim checks, including seven independent boundary regressions). No persistence,
 public operation, review issuance or authority elevation is claimed. Collection and codec work
 remain separate slices in progress; the user's named many-collection decision is authoritative.
+
+## Advisory claim persistence design
+Use one core-owned immutable DocumentClaimRecord per namespace/claim ID and one
+DocumentClaimNamespace watermark/coordination node. Initial create accepts only revision-1,
+unreviewed, advisory/no-grant, unsuperseded candidates with no entity links. A host-supplied
+extension-ID registry selects payload validation; serialized callbacks are impossible. In the
+same core transaction, load original/native/converted evidence through DocumentSourceRepository
+using its transaction-scoped adapter, pin the exact source revision, and load already-stored
+same-namespace source-statement premises. Commit the canonical claim, extension binding, pinned
+source revision and next namespace watermark atomically. Exact retries reverify stored evidence
+and return the original immutable record without advancing the watermark; changed content conflicts.
+Reads reverify original/rendition bytes and premise evidence. Missing/foreign IDs are opaque absence;
+corrupt metadata, future schemas, broken evidence, or unavailable registered schema refuse. Bound
+immediate dependencies at 64 by default; candidate bytes retain the codec budget. No extraction,
+review mutation, projections, authority elevation, public facade or lifecycle engine in this slice.
+A frozen StoredSourceClaim carries verified claim, extension_id and namespace_revision. get may
+select an at_namespace_revision watermark; future watermarks refuse and records created later are
+absent. Namespace watermark reads are pure (zero when no state). Future review/correction writers
+must share the same sequence before collection query snapshots can claim complete stability.
+
+Collection and codec acceptance: 171 focused checks passed with zero skips, including 38 collection
+checks, 78 codec checks, 37 claim checks and 18 existing source repository checks. Independent tests
+exercise simultaneous membership writers, injected post-snapshot rollback, missing historical
+snapshots, limits before decoding, read/replay bounds, foreign sources, removed-source replay,
+invalid Unicode and canonical-size growth. Root fixed worker fixture errors, read-limit ordering,
+historical-gap detection and decode canonical verification. Scoped Ruff F/ASYNC passed. Disposable
+Neo4j 5.26.26 used loopback-only connectivity and no volumes. This is internal infrastructure
+acceptance, not public query/runtime or semantic gold acceptance.
