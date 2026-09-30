@@ -1015,3 +1015,10 @@ domain/document_query_cursor.py authenticates bounded canonical pagination posit
 supplied HMAC-SHA256 keys. It binds namespace, full query digest, snapshot revision and offset;
 verifies signatures before JSON parsing; and rejects alternate encodings and malformed signed
 payloads. It is pure and adds no key configuration, snapshot store or authorization path.
+
+
+domain/document_record_match.py combines verified provenance membership, exact envelope/actor
+filters, host-interpreted MoneyValue filters and existing date precision matching. Every premise
+source must be in the collection. Known scalar/actor exclusions precede unavailable money
+interpretation. Combined actor or money fields must match the same mention/value. This pure
+classifier does not select an extension callback or authorize, execute, count or page a query.

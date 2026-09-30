@@ -1,3 +1,9 @@
+## 2026-09-29 - Classify records within explicit collection scope
+
+- `domain/document_record_match.py`: require complete supporting-source membership and exact same-actor/same-money filtering before precision-aware date classification.
+- Matcher and independent boundary tests plus query/claim/time neighbors: 136 passed; scoped Ruff passed.
+- Architecture, data-model and claim-plan notes distinguish missing semantic interpretation from known nonmatches and preserve host-owned payload semantics.
+
 ## 2026-09-29 - Authenticate documentary query pagination positions
 
 - `domain/document_query_cursor.py`: pure bounded HMAC cursor codec binds namespace, query identity, snapshot revision and offset; keys stay host-owned.
@@ -56,10 +62,3 @@
 - `src/menhir/services/document_pdf_parser.py`: explicit optional pypdf adapter with physical pages, OCR/failure disclosure and conservative coverage.
 - Converted-domain, conversion-storage, native-compatibility and PDF tests: 354 combined checks passed; final retry correction and neighbors 27 passed. Six frozen PDFs retain 676 exact pages and 36 primary quotes.
 - `.agent/architecture.md`, `.agent/data_models.md`, active multiformat plan: record internal boundaries and remaining claim/admission/public API work.
-
-## 2026-09-29 - Persist native document representations through core storage
-
-- `src/menhir/domain/document_source.py`, `src/menhir/domain/document_native_source.py`: add a typed native inventory and verified source/payload binding while retaining the legacy PDF contract.
-- `src/menhir/infrastructure/document_source_repository.py`: share versioned payload storage, preserve v1 snapshots, and verify native introduction history on reads and replay.
-- `tests/domain/test_document_native_source.py`, `tests/infrastructure/test_document_native_persistence.py`, `tests/infrastructure/test_document_native_atomicity.py`, `tests/infrastructure/test_document_native_source_roundtrip.py`: cover persisted quotes, races, rollback, corruption, schema compatibility and exact lineage binding.
-- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record 268 passing focused checks and keep converted evidence, runtime admission and public APIs gated.

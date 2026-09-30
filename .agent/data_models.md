@@ -1028,3 +1028,9 @@ QueryCursor holds namespace, lowercase SHA-256 query_digest, positive signed-64-
 and nonnegative signed-64-bit offset. Version-1 tokens use unpadded canonical base64url JSON plus
 HMAC-SHA256, with a 2 KiB payload and 4096-character token limit. Keys are host-provided bytes of
 32..4096 bytes. Token contents are not encrypted; retention and current access remain core duties.
+
+
+RecordMatch(disposition, reason) distinguishes definite/possible/unknown_time matches, exclusions
+(outside_collection, non_time_filter, time_outside_period), and unsupported money interpretation.
+Host-supplied money_values=None means unavailable interpretation; () means no monetary observations.
+Unknown interpretation never turns an already-known scalar/actor nonmatch into unsupported output.

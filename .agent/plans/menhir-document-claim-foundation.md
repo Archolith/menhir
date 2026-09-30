@@ -229,3 +229,10 @@ floats during parsing, bounded encoded segments before decoding and handled sign
 recursion. Independent tests prove signature checking precedes JSON parsing and that nonzero
 base64 padding bits cannot produce accepted alternate tokens for identical signature bytes.
 Scoped Ruff F/ASYNC passed. No public cursor, key management or snapshot-retention service activated.
+
+Record-match acceptance: 136 focused checks passed (31 classifier cases, ten independent root
+boundary regressions, 46 query-input cases, 30 claim-envelope cases and 19 time-query cases).
+Root repaired two invalid fixture constructions, moved unavailable-money classification after known
+scalar/actor exclusions, and made invalid result containers raise ValueError. Scoped Ruff F/ASYNC
+passed. Complete provenance membership and same-mention/same-money comparisons are verified; this
+is not public execution, snapshot materialization, coverage aggregation or current authorization.
