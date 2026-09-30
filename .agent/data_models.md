@@ -976,3 +976,11 @@ retains original_display independently. Record equality preserves original spell
 amount_decimal property compares scale-equivalent amounts numerically without merging records.
 DocumentCitation stores span/representation/unit IDs, a typed locator, half-open Unicode offsets
 and an exact quote. These new values introduce no additional database labels or revisions.
+
+SourceClaim preserves claim/namespace/source IDs, citations, interpretation, source classification,
+payload kind/version/frozen mapping, TimeValue, actor mentions, premise IDs, Decimal confidence,
+authority/grant labels, review history, revision and optional superseded_by. Source statements
+and allegations require citations and cannot have premises; inferences require source-statement
+premises and may omit direct spans only when their source is one of the premise sources. Review
+status follows the last confirm/reject/correct receipt; link/unlink do not promote status. Reviewer
+strings and candidate authority labels are untrusted input until a future authenticated core operation.

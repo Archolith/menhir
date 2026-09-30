@@ -1,3 +1,9 @@
+## 2026-09-29 - Verify advisory claims against exact documentary evidence
+
+- `src/menhir/domain/document_claim.py`: immutable claims, actors and typed review receipts; registered schemas, exact citations and source-statement premises required for advisory verification.
+- `tests/domain/test_document_claim.py`, `test_document_claim_boundaries.py`: claim and citation selection passed 70 checks, including independent duplicate-evidence, foreign-premise and immutability regressions.
+- `.agent/architecture.md`, `.agent/data_models.md`, active claim plan: record the integrity-only boundary and the approved named collections with shared sources.
+
 ## 2026-09-29 - Register immutable payload schemas and share citation contracts
 
 - `src/menhir/extensions.py`, `src/menhir/domain/document_payload.py`: optional host-bound payload schemas, deeply frozen JSON, bounded strict codecs and version refusal while preserving existing registration defaults.
@@ -58,10 +64,3 @@
 - `src/menhir/domain/document_source.py`: add immutable source, receipt, representation, coverage and span contracts with deterministic identities and exact verification.
 - `tests/domain/test_document_source.py`: cover malformed input, mutable collections, unknown acquisition times, failed extraction, byte/text tampering and Unicode offsets.
 - `.agent/plans/menhir-document-source-foundation.md`, `.agent/architecture.md`: document internal source ownership and verification limits; public APIs and admission remain separate.
-
-## 2026-09-28 - Scope projection recovery before queue limits
-
-- `src/menhir/infrastructure/projection_lifecycle_repository.py`: add parameterized definition-scoped pending selection while preserving global reads and corruption guards.
-- `src/menhir/services/projection_reconciliation.py`, `src/menhir/services/scalar_projection_reconciliation.py`: request scoped recovery instead of filtering a bounded global page.
-- `tests/test_projection_reconciliation.py`, `tests/test_scalar_projection_reconciliation.py`, `tests/infrastructure/test_projection_lifecycle_repository.py`: verify starvation refusal, compatibility and real disposable-database recovery.
-- `.agent/plans/menhir-scoped-projection-recovery.md`, `.agent/architecture.md`: record scope, live verification and remaining scheduler limitations.

@@ -78,3 +78,33 @@ worker in this same plan. All models resolved to the requested GLM 5.3 Flash. Th
 query result-set contract await the collection-scope decision recorded above.
 
 Collection decision resolved by the user on 2026-09-29: implement explicit named collections within each namespace; one source may belong to several. The prior pending-decision gate is closed. Keep source/receipt/representation/claim identities shared; namespace remains the security boundary. Implement explicit membership and collection-bound snapshot/query semantics through the canonical core.
+
+## Named collection storage design
+Implement DocumentCollection(collection_id, namespace, name, source_ids, created_at, revision)
+with deterministic namespace/name identity, immutable sorted source membership and exact historical
+snapshots. Names are preserved and immutable in this first contract; no rename or implicit collection
+selection is introduced. Core DocumentCollectionRepository owns two additive labels (state and
+revision), explicit activation, expected-revision locking, create/get and set_membership. Sources
+remain in DocumentSourceRepository and can appear in several collection snapshots without copying
+bytes, claims or acquisition receipts. A new membership verifies same-namespace source existence
+inside the core transaction. Removal changes membership only, never deletes evidence. History and
+current head bindings are verified; future/unknown schemas refuse, stale changed writes conflict,
+exact desired-state replay returns verified current state. Bounded membership count/serialized
+snapshot bytes prevent unbounded snapshots. This internal repository is not a new backend or public
+query path. Future QuerySnapshot must bind this immutable membership revision plus the namespace
+claim revision watermark; membership revision alone is not a complete claim-result snapshot.
+## Claim serialization prerequisite
+Add a strict pure version-1 JSON codec for SourceClaim and its nested values. Preserve exact
+Unicode, time precision, Decimal confidence spelling, ordered citations/actors/reviews and nullable
+fields. The codec reconstructs candidates only: it never creates VerifiedSourceClaim, selects a
+schema callback, grants authority or performs I/O. Reject duplicate/unknown/missing keys at each
+fixed shape, unknown versions, non-finite JSON, wrong scalar/array types and oversized/deep input.
+A 2 MiB envelope limit and 64-container depth limit bound encoding/decoding; payload keeps its
+existing independent 1 MiB/32-container budget. Direct round trips and hostile JSON tests precede
+repository integration. No public wire/backend surface is added by this internal codec.
+
+Advisory envelope acceptance: root reviewed the complete implementation, corrected two malformed
+worker fixtures and made invalid enum containers reject as ValueError. 70 focused claim/citation
+checks passed (37 claim checks, including seven independent boundary regressions). No persistence,
+public operation, review issuance or authority elevation is claimed. Collection and codec work
+remain separate slices in progress; the user's named many-collection decision is authoritative.

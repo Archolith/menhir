@@ -969,3 +969,9 @@ domain/document_citation.py adds one immutable citation value and delegates veri
 existing legacy PDF, native and converted checks. Exact representation identity and namespace
 are required. Legacy physical-page locators include the recorded printed label when present;
 converted citations use the outer receipt-bound identity. No access or truth claim is inferred.
+
+domain/document_claim.py defines immutable candidate claims, actor/entity associations and typed
+review history. VerifiedSourceClaim binds advisory/no-grant claims to registered payload schemas,
+exact same-source citations and verified same-namespace source-statement premises. Its provenance
+uses existing SourceProvenance values. It is an integrity check, not authentication, truth,
+authority admission or a current-access check. No runtime operation or persistence is activated.
