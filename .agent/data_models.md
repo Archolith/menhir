@@ -1013,3 +1013,12 @@ are accepted on create and read. StoredSourceClaim carries verified evidence, ex
 and namespace revision. The default limit of 64 counts representation and premise IDs separately
 on writes, reads, replays and premise verification. Historical watermark filtering excludes later
 claims without changing stored records; source and rendition bytes are rechecked at read time.
+
+
+RecordsQuery requires collection_id and carries optional payload kind/version, money, time, actor,
+interpretation, source-classification and review-status filters, page_size (1..1000, default100) and
+bounded cursor text. Canonical schema-1 identity binds explicit namespace plus every field except
+cursor, sorts set-like tuples and preserves decimal spelling and empty-versus-unset filters. Query
+encoding is limited to 64 KiB. MoneyFilter reuses exact amount/currency validation without payment
+inference. ClaimInventory(namespace, namespace_revision, claim_ids) is a read-only complete sorted
+ID prefix, bounded at 10,000 claims by default; it creates no new graph label and confers no access.

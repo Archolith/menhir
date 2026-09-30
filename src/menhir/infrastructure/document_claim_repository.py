@@ -48,6 +48,8 @@ __all__ = [
     "DocumentClaimCorruptionError",
     "DocumentClaimRepository",
     "StoredSourceClaim",
+    "ClaimInventory",
+    "DocumentClaimCapacityError",
 ]
 
 
@@ -128,6 +130,33 @@ class DocumentClaimConflictError(ValueError):
 
 class DocumentClaimCorruptionError(RuntimeError):
     """Stored claim data does not match its declared identity or schema."""
+
+
+
+class DocumentClaimCapacityError(ValueError):
+    """A bounded inventory cannot be returned completely under the configured limit."""
+
+
+@dataclass(frozen=True)
+class ClaimInventory:
+    """Pinned immutable IDs only; each record still requires evidence/access verification."""
+
+    namespace: str
+    namespace_revision: int
+    claim_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_namespace("namespace", self.namespace)
+        if type(self.namespace_revision) is not int or self.namespace_revision < 0:
+            raise ValueError("namespace_revision must be a nonnegative integer")
+        if not isinstance(self.claim_ids, tuple):
+            raise ValueError("claim_ids must be a tuple")
+        for claim_id in self.claim_ids:
+            _require_nonblank("claim_id", claim_id)
+        if tuple(sorted(set(self.claim_ids))) != self.claim_ids:
+            raise ValueError("claim_ids must be unique and sorted")
+        if len(self.claim_ids) != self.namespace_revision:
+            raise ValueError("schema-1 inventory must contain every immutable watermark slot")
 
 
 @dataclass(frozen=True)
@@ -331,6 +360,74 @@ class DocumentClaimRepository:
         if len(rows) != 1:
             raise DocumentClaimCorruptionError("claim namespace state identity is not unique")
         return _check_namespace_row(dict(rows[0]), namespace=namespace)
+
+    def snapshot_claim_ids(
+        self, *, namespace: str, at_namespace_revision: int | None = None,
+        max_claims: int = 10000,
+    ) -> ClaimInventory:
+        """Capture a complete bounded ID prefix without reading payloads or writing state.
+
+        The schema-1 watermark counts initial immutable records. Future mutation writers
+        must version this journal before introducing non-record slots.
+        """
+        namespace = _require_namespace("namespace", namespace)
+        if type(max_claims) is not int or max_claims < 1:
+            raise ValueError("max_claims must be a positive integer")
+        if at_namespace_revision is not None and (
+            type(at_namespace_revision) is not int or at_namespace_revision < 0
+        ):
+            raise ValueError("at_namespace_revision must be a nonnegative integer")
+
+        def watermark(tx: Neo4jTransaction) -> int:
+            rows = tx.execute(_NAMESPACE_READ_QUERY, {"namespace": namespace})
+            if not rows:
+                return 0
+            if len(rows) != 1:
+                raise DocumentClaimCorruptionError("claim namespace state identity is not unique")
+            return _check_namespace_row(dict(rows[0]), namespace=namespace)
+
+        def work(tx: Neo4jTransaction) -> ClaimInventory:
+            first_head = watermark(tx)
+            chosen = first_head if at_namespace_revision is None else at_namespace_revision
+            if chosen > first_head:
+                raise ValueError("at_namespace_revision is beyond the namespace head")
+            if first_head > max_claims:
+                raise DocumentClaimCapacityError("namespace inventory exceeds max_claims")
+            rows = tx.execute(
+                "MATCH (r:DocumentClaimRecord {namespace:$namespace}) "
+                "RETURN r.claim_key AS claim_key, r.claim_id AS claim_id, "
+                "r.namespace AS namespace, r.namespace_revision AS namespace_revision "
+                "LIMIT $bound",
+                {"namespace": namespace, "bound": max_claims + 1},
+            )
+            if len(rows) > max_claims:
+                raise DocumentClaimCapacityError("namespace inventory exceeds max_claims")
+            final_head = watermark(tx)
+            if final_head < first_head:
+                raise DocumentClaimCorruptionError("claim namespace watermark moved backwards")
+            revisions: set[int] = set()
+            identities: set[str] = set()
+            prefix: list[str] = []
+            for row in rows:
+                revision = _stored_int("record namespace_revision", row.get("namespace_revision"))
+                claim_id = _stored_str("record claim_id", row.get("claim_id"))
+                if not claim_id.strip() or row.get("namespace") != namespace:
+                    raise DocumentClaimCorruptionError("invalid inventory claim identity")
+                if row.get("claim_key") != _claim_key(namespace, claim_id):
+                    raise DocumentClaimCorruptionError("inventory claim key does not match identity")
+                if revision < 1 or revision > final_head:
+                    raise DocumentClaimCorruptionError("inventory record is outside namespace watermark")
+                if revision in revisions or claim_id in identities:
+                    raise DocumentClaimCorruptionError("duplicate inventory revision or identity")
+                revisions.add(revision)
+                identities.add(claim_id)
+                if revision <= chosen:
+                    prefix.append(claim_id)
+            if any(revision not in revisions for revision in range(1, chosen + 1)):
+                raise DocumentClaimCorruptionError("immutable claim inventory has missing revisions")
+            return ClaimInventory(namespace, chosen, tuple(sorted(prefix)))
+
+        return self._neo4j.execute_write(work)
 
     def create(self, claim: SourceClaim, *, extension_id: str) -> StoredSourceClaim:
         """Persist one initial advisory claim; exact replay returns the stored record."""

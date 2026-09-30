@@ -1,3 +1,10 @@
+## 2026-09-29 - Bind collection query inputs and capture complete claim inventories
+
+- `domain/document_records_query.py`, `domain/document_money.py`: immutable explicit-collection filters share exact money validation and bind canonical query identity.
+- `infrastructure/document_claim_repository.py`: bounded, read-only complete claim-ID prefixes reject gaps and preserve historical membership under concurrent insertion.
+- Query/inventory and affected money, time and claim-store checks: 184 passed; final query boundary checks: 46 passed; scoped Ruff passed.
+- Architecture, data-model and claim-plan notes distinguish internal prerequisites from public execution, authorization and complete coverage snapshots.
+
 ## 2026-09-29 - Persist advisory claims with pinned evidence and atomic watermarks
 
 - `infrastructure/document_claim_repository.py`: core-owned immutable claims reload stored evidence and premises, preserve exact source/extension bindings, and serialize namespace revisions.
@@ -56,11 +63,3 @@
 - `src/menhir/domain/document_conversion.py`: bind original and derived bytes to explicit converter metadata and conservative coverage rules; unknown converters remain pending.
 - `tests/domain/test_document_conversion.py`: verify canonical decoding, metadata identity, byte tampering, pending refusal and coverage in 30 focused checks.
 - `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: describe receipt integrity and keep converter execution, persisted lineage and converted citations gated.
-
-## 2026-09-29 - Parse native documentary text and tables internally
-
-- `src/menhir/services/document_parsers.py`: add bounded UTF-8 TXT/Markdown, static HTML and CSV/TSV adapters with truthful coverage, deterministic locators and explicit unsupported/conversion-required routing.
-- `src/menhir/domain/document_source.py`: prevent non-PDF originals from acquiring legacy physical-page representations; original-byte retention remains format-neutral.
-- `tests/test_document_parsers.py`, `tests/test_document_parser_boundaries.py`, `tests/infrastructure/test_document_native_source_roundtrip.py`: verify parser behavior, HTML omissions and five stored-original-to-exact-quote flows.
-- `tests/domain/test_document_representation_boundaries.py`, `tests/infrastructure/test_document_source_atomicity.py`: prove the format boundary and transactional refusal.
-- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record 204-test acceptance and separate remaining native persistence/conversion/public API gates.

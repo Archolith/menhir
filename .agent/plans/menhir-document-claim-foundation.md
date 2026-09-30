@@ -170,3 +170,43 @@ same/different-claim races, post-record rollback, all-premise original-byte chec
 corruption, source-append stability and valid-looking pin substitution. The GLM worker is stopped.
 This initial immutable store does not implement review/correction writers, collection query
 snapshots, extraction or public backend integration; those remain subsequent approved work.
+
+## Collection-scoped query input prerequisite
+Add pure frozen RecordsQuery, MoneyFilter and ActorFilter values using the existing TimeFilter.
+RecordsQuery requires collection_id, with optional payload kind/version, money, time, actor,
+interpretation, source-classification and review-status filters; page_size defaults to 100 and
+accepts 1..1000, cursor defaults null. Strict typed tuples preserve empty-versus-unset filters.
+Reuse amount/currency validation from document_money through named shared helpers; do not define
+another amount grammar or infer payment meaning. A bounded canonical query encoding/digest binds
+namespace, collection, all filter fields and page_size while excluding the cursor. Semantically
+set-like filter tuple ordering is sorted for the digest, with duplicate entries rejected. Preserve
+original decimal spelling in the value; numeric comparisons continue using exact Decimal. This
+pure contract does not authenticate cursors, execute queries or activate a new public facade.
+
+## Bounded immutable claim inventory
+Before collection query materialization, add a read-only namespace claim inventory pin. Capture a
+namespace watermark, scan only bounded record identity/revision metadata, verify the complete
+immutable prefix and return Python-sorted claim IDs. Later inserts cannot enter that prefix.
+A second watermark read after metadata capture distinguishes legitimate concurrent insertion
+from records ahead of a damaged head. Reject gaps, duplicates, invalid key/namespace/revision
+bindings and capacity overflow rather than silently returning incomplete IDs. Claim payloads,
+source bytes and current access still require normal per-record verification; inventory IDs are
+not verified evidence or authorization. This schema-1 prefix relies on initial immutable claims;
+future review/correction writers must version/extend the journal before sharing its watermark.
+
+
+Query input/inventory verification: the first combined 184 affected checks passed, including actual
+concurrent insertion during inventory capture and all 38 claim-store neighbors. Root corrected the
+query worker's unset source-classification guard and surrogate fixture, and validated cursor Unicode
+outside the hashed payload. Additional direct set-order identity regressions precede commit.
+
+## Authenticated pagination cursor prerequisite
+Implement a pure bounded HMAC-SHA256 cursor codec binding explicit namespace, complete query digest,
+snapshot revision and offset. Host supplies the secret; tokens are authenticated, not encrypted or
+access credentials. Canonical versioned JSON/base64url, strict sizes/types and constant-time signature
+comparison reject tampering and ambiguous encodings. Future core execution must still resolve the
+complete immutable snapshot, enforce offsets/retention and recheck current access on every page.
+No public operation or automatic key configuration is activated by this prerequisite.
+
+Final query-only regression selection: 46 passed, including cursor Unicode and all set-filter
+ordering identities. Scoped Ruff F/ASYNC passed on all query-input/inventory changed Python files.

@@ -21,6 +21,8 @@ from decimal import Decimal
 
 __all__ = [
     "MoneyValue",
+    "parse_money_amount",
+    "validate_currency_code",
 ]
 
 # Strict ASCII amount grammar: optional sign, no leading zeros, no exponent.
@@ -64,6 +66,22 @@ def _require_currency(name: str, value: object) -> str:
             f"{name} must be exactly three uppercase ASCII letters"
         )
     return text
+
+
+def parse_money_amount(value: str) -> Decimal:
+    """Exact finite :class:`Decimal` from the shared strict amount grammar.
+
+    Named shared helper so sibling modules reuse the single amount grammar;
+    rejects bools, numbers, exponents, leading zeros, plus prefixes and any
+    surrounding whitespace. No quantization or context rounding: the returned
+    Decimal is constructed exactly from the string.
+    """
+    return Decimal(_require_amount("value", value))
+
+
+def validate_currency_code(value: str) -> str:
+    """Syntactic three-uppercase-letter currency token; no ISO-4217 membership claim."""
+    return _require_currency("value", value)
 
 
 def _require_display(name: str, value: object) -> str:

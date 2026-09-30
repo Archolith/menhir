@@ -1000,3 +1000,12 @@ claim insertion and its watermark atomic. Reads issue no mutations and recheck a
 Record lookup precedes watermark lookup so a concurrent first insertion cannot appear as a corrupt
 record ahead of a stale namespace read. This repository does not issue review/link decisions or
 project into authority folds and is not yet wired into the public runtime.
+
+
+domain/document_records_query.py holds frozen collection-scoped query/filter values and bounded
+canonical query identity. It shares money validation and precision-aware TimeFilter; cursor text is
+validated but excluded from the digest. No query execution, access decision or cursor authentication
+is implied. DocumentClaimRepository.snapshot_claim_ids captures a bounded complete immutable
+namespace prefix using identity/revision metadata, then Python-sorts IDs. It rejects gaps and capacity
+overflow; per-record reads still verify evidence. Schema-1 inventories are initial claims only and
+must be versioned before a writer adds review/correction sequence slots.
