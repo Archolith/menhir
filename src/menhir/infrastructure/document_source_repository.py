@@ -20,6 +20,16 @@ from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from menhir.domain.document_converted_source import (
+    ConvertedRepresentation,
+    VerifiedConvertedRepresentation,
+)
+from menhir.domain.document_conversion import (
+    ConversionRendition,
+    VerifiedConversionRendition,
+    conversion_rendition_bytes,
+    conversion_rendition_from_bytes,
+)
 from menhir.domain.document_native_source import VerifiedNativeRepresentation
 from menhir.domain.document_representation import (
     NativeRepresentation,
@@ -57,7 +67,9 @@ DEFAULT_MAX_SOURCE_BYTES = 16 * 1024 * 1024
 
 _SCHEMA_VERSION = 1
 _RECORD_SCHEMA_V2 = 2
-_KNOWN_RECORD_SCHEMAS = frozenset({_SCHEMA_VERSION, _RECORD_SCHEMA_V2})
+_RECORD_SCHEMA_V3 = 3
+_KNOWN_RECORD_SCHEMAS = frozenset({_SCHEMA_VERSION, _RECORD_SCHEMA_V2, _RECORD_SCHEMA_V3})
+CONVERSION_NODE_SCHEMA_VERSION = 1
 
 DOCUMENT_SOURCE_SCHEMA_QUERIES: tuple[str, ...] = (
     "CREATE CONSTRAINT document_source_state_source_id_unique IF NOT EXISTS "
@@ -68,6 +80,8 @@ DOCUMENT_SOURCE_SCHEMA_QUERIES: tuple[str, ...] = (
     "FOR (i:DocumentSourceReceiptIdentity) REQUIRE i.receipt_key IS UNIQUE",
     "CREATE CONSTRAINT document_representation_payload_id_unique IF NOT EXISTS "
     "FOR (p:DocumentRepresentationPayload) REQUIRE p.representation_id IS UNIQUE",
+    "CREATE CONSTRAINT document_conversion_rendition_id_unique IF NOT EXISTS "
+    "FOR (n:DocumentConversionRendition) REQUIRE n.rendition_id IS UNIQUE",
 )
 
 _STATE_LOCK_QUERY = """
@@ -154,8 +168,39 @@ _VERIFIED_PAYLOAD_QUERY = """
                    p.namespace AS payload_namespace,
                    p.schema_version AS payload_schema_version,
                    p.source_revision AS payload_source_revision,
-                   p.representation_json AS payload_representation_json,
-                   p.payload_bytes AS payload_bytes
+                    p.representation_json AS payload_representation_json,
+                    p.payload_bytes AS payload_bytes
+            """
+
+
+_VERIFIED_CONVERSION_QUERY = """
+            MATCH (s:DocumentSourceState {source_id:$source_id, namespace:$namespace})
+            OPTIONAL MATCH (r:DocumentSourceRevision)
+            WHERE r.source_id = s.source_id
+              AND r.revision = coalesce($source_revision, s.head_revision)
+            OPTIONAL MATCH (n:DocumentConversionRendition {rendition_id:$rendition_id})
+            WHERE n.source_id = s.source_id
+              AND n.namespace = s.namespace
+            RETURN s.namespace AS state_namespace,
+                   s.content_hash AS state_content_hash,
+                   s.byte_size AS state_byte_size,
+                   s.media_type AS state_media_type,
+                   s.created_at AS state_created_at,
+                   s.schema_version AS state_schema_version,
+                   s.head_revision AS state_head_revision,
+                   s.content_bytes AS state_content_bytes,
+                   r.revision_key AS revision_key,
+                   r.source_id AS revision_source_id,
+                   r.namespace AS revision_namespace,
+                   r.revision AS revision_number,
+                   r.schema_version AS revision_schema_version,
+                   r.record_json AS record_json,
+                   n.namespace AS rendition_namespace,
+                   n.source_id AS rendition_source_id,
+                   n.schema_version AS rendition_schema_version,
+                   n.source_revision AS rendition_source_revision,
+                   n.rendition_json AS rendition_json,
+                   n.derived_bytes AS rendition_derived_bytes
             """
 
 
@@ -172,14 +217,22 @@ def _canonical_json(value: object) -> str:
 
 
 def _record_schema_version(record: SourceRecord) -> int:
-    """Schema-1 snapshots stay exactly the legacy shape; native records need schema 2."""
-    return _RECORD_SCHEMA_V2 if record.native_representations else _SCHEMA_VERSION
+    """Schema-1 snapshots stay exactly the legacy shape; conversion records need schema 3."""
+    if record.conversion_renditions or record.converted_representations:
+        return _RECORD_SCHEMA_V3
+    if record.native_representations:
+        return _RECORD_SCHEMA_V2
+    return _SCHEMA_VERSION
 
 
 def _record_json(record: SourceRecord) -> str:
     data = asdict(record)
+    if record.conversion_renditions or record.converted_representations:
+        return _canonical_json(data)
     if not record.native_representations:
         del data["native_representations"]
+    del data["conversion_renditions"]
+    del data["converted_representations"]
     return _canonical_json(data)
 
 
@@ -388,6 +441,67 @@ def _native_representation_from_payload(payload: object) -> NativeRepresentation
         ) from exc
 
 
+_RENDITION_AS_FIELDS = (
+    "namespace",
+    "source_id",
+    "source_digest",
+    "derived_digest",
+    "converter_id",
+    "converter_version",
+    "converter_settings_digest",
+    "converted_at",
+    "output_media_type",
+    "fidelity",
+    "omissions",
+    "warnings",
+    "rendition_id",
+)
+
+
+def _conversion_rendition_from_payload(payload: object) -> ConversionRendition:
+    """Decode a stored rendition snapshot member; asdict has no envelope version."""
+    data = _require_exact_keys(payload, _RENDITION_AS_FIELDS, "conversion rendition")
+    for key in ("omissions", "warnings"):
+        if not isinstance(data[key], list):
+            raise DocumentSourceCorruptionError(f"stored conversion rendition {key} must be a list")
+    try:
+        return ConversionRendition(
+            namespace=data["namespace"],
+            source_id=data["source_id"],
+            source_digest=data["source_digest"],
+            derived_digest=data["derived_digest"],
+            converter_id=data["converter_id"],
+            converter_version=data["converter_version"],
+            converter_settings_digest=data["converter_settings_digest"],
+            converted_at=data["converted_at"],
+            output_media_type=data["output_media_type"],
+            fidelity=data["fidelity"],
+            omissions=tuple(data["omissions"]),
+            warnings=tuple(data["warnings"]),
+            rendition_id=data["rendition_id"],
+        )
+    except (TypeError, ValueError) as exc:
+        raise DocumentSourceCorruptionError(
+            "stored conversion rendition does not satisfy ConversionRendition"
+        ) from exc
+
+
+def _converted_representation_from_payload(payload: object) -> ConvertedRepresentation:
+    data = _require_exact_keys(
+        payload, ("representation", "rendition_id"), "converted representation"
+    )
+    inner = _native_representation_from_payload(data["representation"])
+    try:
+        return ConvertedRepresentation(
+            representation=inner,
+            rendition_id=data["rendition_id"],
+        )
+    except (TypeError, ValueError) as exc:
+        raise DocumentSourceCorruptionError(
+            "stored converted representation does not satisfy ConvertedRepresentation"
+        ) from exc
+
+
 def _record_from_json(raw: object, *, schema_version: int) -> SourceRecord:
     base_fields = (
         "source_id",
@@ -403,18 +517,41 @@ def _record_from_json(raw: object, *, schema_version: int) -> SourceRecord:
     fields = base_fields + (
         ("native_representations",) if schema_version == _RECORD_SCHEMA_V2 else ()
     )
+    if schema_version == _RECORD_SCHEMA_V3:
+        fields = base_fields + (
+            "native_representations",
+            "conversion_renditions",
+            "converted_representations",
+        )
     data = _require_exact_keys(_strict_json("source record", raw), fields, "source record")
     if not isinstance(data["acquisition_receipts"], list):
         raise DocumentSourceCorruptionError("stored acquisition_receipts must be a list")
     if not isinstance(data["representations"], list):
         raise DocumentSourceCorruptionError("stored representations must be a list")
     native_members: tuple[NativeRepresentation, ...] = ()
-    if schema_version == _RECORD_SCHEMA_V2:
+    if schema_version in (_RECORD_SCHEMA_V2, _RECORD_SCHEMA_V3):
         if not isinstance(data["native_representations"], list):
             raise DocumentSourceCorruptionError("stored native_representations must be a list")
         native_members = tuple(
             _native_representation_from_payload(item)
             for item in data["native_representations"]
+        )
+    renditions: tuple[ConversionRendition, ...] = ()
+    converted: tuple[ConvertedRepresentation, ...] = ()
+    if schema_version == _RECORD_SCHEMA_V3:
+        if not isinstance(data["conversion_renditions"], list):
+            raise DocumentSourceCorruptionError("stored conversion_renditions must be a list")
+        renditions = tuple(
+            _conversion_rendition_from_payload(item)
+            for item in data["conversion_renditions"]
+        )
+        if not isinstance(data["converted_representations"], list):
+            raise DocumentSourceCorruptionError(
+                "stored converted_representations must be a list"
+            )
+        converted = tuple(
+            _converted_representation_from_payload(item)
+            for item in data["converted_representations"]
         )
     try:
         return SourceRecord(
@@ -432,6 +569,8 @@ def _record_from_json(raw: object, *, schema_version: int) -> SourceRecord:
             created_at=data["created_at"],
             revision=data["revision"],
             native_representations=native_members,
+            conversion_renditions=renditions,
+            converted_representations=converted,
         )
     except (TypeError, ValueError) as exc:
         raise DocumentSourceCorruptionError(
@@ -516,6 +655,24 @@ def _check_snapshot_binding(record: SourceRecord, state: dict[str, Any], *,
         if native.representation_id != expected_native:
             raise DocumentSourceCorruptionError(
                 "snapshot native representation identity disagrees with parser inputs"
+            )
+    for rendition in record.conversion_renditions:
+        if (
+            rendition.namespace != record.namespace
+            or rendition.source_id != record.source_id
+            or rendition.source_digest != record.content_hash
+        ):
+            raise DocumentSourceCorruptionError(
+                "snapshot conversion rendition lineage disagrees with the source"
+            )
+    for converted in record.converted_representations:
+        if (
+            converted.namespace != record.namespace
+            or converted.source_id != record.source_id
+            or converted.representation.source_digest != record.content_hash
+        ):
+            raise DocumentSourceCorruptionError(
+                "snapshot converted representation lineage disagrees with the source"
             )
 
 
@@ -843,17 +1000,23 @@ def _checked_scoped_snapshot(
     return record
 
 
-def _check_native_introduction(
-    reader: Any, *, record: SourceRecord, representation: NativeRepresentation,
+def _check_inventory_introduction(
+    reader: Any,
+    *,
+    record: SourceRecord,
+    item: Any,
+    inventory_name: str,
+    id_attr: str,
     introduction_revision: int,
+    what: str,
 ) -> None:
     """Bind the stored introduction marker to immutable inventory history.
 
     Both current reads and transaction-locked replays cross this same check.
-    Original-only revision 1 can never introduce a representation.
+    Original-only revision 1 can never introduce an inventory member.
     """
     if introduction_revision < 2 or introduction_revision > record.revision:
-        raise DocumentSourceCorruptionError("native payload introduction revision is invalid")
+        raise DocumentSourceCorruptionError(f"{what} introduction revision is invalid")
     state = {key: getattr(record, key) for key in (
         "namespace", "content_hash", "byte_size", "media_type", "created_at")}
     state.update(schema_version=_SCHEMA_VERSION, head_revision=record.revision)
@@ -861,11 +1024,141 @@ def _check_native_introduction(
         revision=introduction_revision, state=state)
     preceding = _read_snapshot_tx(reader, source_id=record.source_id, namespace=record.namespace,
         revision=introduction_revision - 1, state=state)
-    if representation not in introduced.native_representations or any(
-        item.representation_id == representation.representation_id
-        for item in preceding.native_representations
+    inventory = getattr(introduced, inventory_name)
+    if item not in inventory or any(
+        getattr(existing, id_attr) == getattr(item, id_attr)
+        for existing in getattr(preceding, inventory_name)
     ):
-        raise DocumentSourceCorruptionError("native payload does not match its actual introduction revision")
+        raise DocumentSourceCorruptionError(f"{what} does not match its actual introduction revision")
+
+
+def _merge_conversion_rendition_tx(
+    tx: Neo4jTransaction,
+    rendition: ConversionRendition,
+    *,
+    namespace: str,
+    source_revision: int,
+    derived_bytes: bytes,
+) -> None:
+    rendition_json = conversion_rendition_bytes(rendition).decode("utf-8")
+    rows = tx.execute(
+        """
+        MERGE (n:DocumentConversionRendition {rendition_id:$rendition_id})
+        ON CREATE SET n.source_id=$source_id,
+                      n.namespace=$namespace,
+                      n.schema_version=$schema_version,
+                      n.source_revision=$source_revision,
+                      n.rendition_json=$rendition_json,
+                      n.derived_bytes=$derived_bytes
+        RETURN n.source_id AS source_id,
+               n.namespace AS namespace,
+               n.schema_version AS schema_version,
+               n.source_revision AS source_revision,
+               n.rendition_json AS rendition_json,
+               n.derived_bytes AS derived_bytes
+        """,
+        {
+            "rendition_id": rendition.rendition_id,
+            "source_id": rendition.source_id,
+            "namespace": namespace,
+            "schema_version": CONVERSION_NODE_SCHEMA_VERSION,
+            "source_revision": source_revision,
+            "rendition_json": rendition_json,
+            "derived_bytes": derived_bytes,
+        },
+    )
+    if len(rows) != 1:
+        raise DocumentSourceCorruptionError("conversion rendition merge did not resolve exactly one row")
+    row = rows[0]
+    if (
+        row.get("source_id") != rendition.source_id
+        or row.get("namespace") != namespace
+    ):
+        raise DocumentSourceConflictError(
+            "conversion rendition identity is already stored for a different source"
+        )
+    if (
+        _stored_int("rendition schema_version", row.get("schema_version"))
+        != CONVERSION_NODE_SCHEMA_VERSION
+        or _stored_int("rendition source_revision", row.get("source_revision")) != source_revision
+        or _stored_str("rendition rendition_json", row.get("rendition_json")) != rendition_json
+        or _stored_bytes("rendition derived_bytes", row.get("derived_bytes")) != derived_bytes
+    ):
+        raise DocumentSourceConflictError(
+            "conversion rendition is already stored with different content"
+        )
+
+
+def _load_conversion_rendition_row(
+    reader: Any,
+    *,
+    rendition: ConversionRendition,
+    namespace: str,
+    chosen_revision: int,
+) -> tuple[int, bytes]:
+    """Fetch and fully validate the stored rendition node; return (introduction, derived)."""
+    rows = reader.execute(
+        """
+        MATCH (n:DocumentConversionRendition {rendition_id:$rendition_id})
+        RETURN n.source_id AS source_id,
+               n.namespace AS namespace,
+               n.schema_version AS schema_version,
+               n.source_revision AS source_revision,
+               n.rendition_json AS rendition_json,
+               n.derived_bytes AS derived_bytes
+        """,
+        {"rendition_id": rendition.rendition_id},
+    )
+    if len(rows) > 1:
+        raise DocumentSourceCorruptionError("conversion rendition identity is not unique")
+    if not rows:
+        raise DocumentSourceCorruptionError("stored conversion rendition node is missing")
+    row = dict(rows[0])
+    if row.get("source_id") != rendition.source_id or row.get("namespace") != namespace:
+        raise DocumentSourceCorruptionError(
+            "stored conversion rendition identity does not match the source"
+        )
+    if (
+        _stored_int("rendition schema_version", row.get("schema_version"))
+        != CONVERSION_NODE_SCHEMA_VERSION
+    ):
+        raise DocumentSourceCorruptionError(
+            "stored conversion rendition has an unfamiliar schema version"
+        )
+    source_revision = _stored_int("rendition source_revision", row.get("source_revision"))
+    if source_revision < 2 or source_revision > chosen_revision:
+        raise DocumentSourceCorruptionError(
+            "stored conversion rendition source_revision is outside the chosen revision"
+        )
+    try:
+        stored = conversion_rendition_from_bytes(
+            _stored_str("rendition rendition_json", row.get("rendition_json")).encode("utf-8")
+        )
+    except ValueError as exc:
+        raise DocumentSourceCorruptionError(
+            f"stored conversion rendition metadata is not canonical: {exc}"
+        ) from exc
+    if stored != rendition:
+        raise DocumentSourceCorruptionError(
+            "stored conversion rendition metadata does not match the source snapshot"
+        )
+    derived_bytes = _stored_bytes("rendition derived_bytes", row.get("derived_bytes"))
+    return source_revision, derived_bytes
+
+
+def _check_native_introduction(
+    reader: Any, *, record: SourceRecord, representation: NativeRepresentation,
+    introduction_revision: int,
+) -> None:
+    _check_inventory_introduction(
+        reader,
+        record=record,
+        item=representation,
+        inventory_name="native_representations",
+        id_attr="representation_id",
+        introduction_revision=introduction_revision,
+        what="native payload",
+    )
 
 
 class DocumentSourceRepository:
@@ -897,6 +1190,10 @@ class DocumentSourceRepository:
             raise ValueError("a new source must have no representations")
         if source.native_representations:
             raise ValueError("a new source must have no native representations")
+        if source.conversion_renditions:
+            raise ValueError("a new source must have no conversion renditions")
+        if source.converted_representations:
+            raise ValueError("a new source must have no converted representations")
         if len(source.acquisition_receipts) != 1:
             raise ValueError("a new source must have exactly one acquisition receipt")
         if len(payload) > self._max_source_bytes:
@@ -1519,4 +1816,509 @@ class DocumentSourceRepository:
         except ValueError as exc:
             raise DocumentSourceCorruptionError(
                 f"stored native representation does not verify against its persisted bytes: {exc}"
+            ) from exc
+
+    def add_conversion_rendition(
+        self,
+        *,
+        namespace: str,
+        source_id: str,
+        expected_revision: int,
+        rendition: ConversionRendition,
+        derived_bytes: bytes,
+    ) -> SourceRecord:
+        """Append one verified conversion rendition and its derived bytes."""
+        namespace = _require_namespace("namespace", namespace)
+        _require_nonblank("source_id", source_id)
+        _require_revision("expected_revision", expected_revision)
+        if not isinstance(rendition, ConversionRendition):
+            raise ValueError("rendition must be a ConversionRendition")
+        if rendition.namespace != namespace:
+            raise ValueError("rendition namespace must match the requested namespace")
+        if rendition.source_id != source_id:
+            raise ValueError("rendition source_id must match the source")
+        if not isinstance(derived_bytes, (bytes, bytearray)):
+            raise ValueError("derived_bytes must be bytes")
+        derived = bytes(derived_bytes)
+        if len(derived) > self._max_source_bytes:
+            raise ValueError(
+                f"derived_bytes exceed the configured limit of {self._max_source_bytes} bytes"
+            )
+
+        def work(tx: Neo4jTransaction) -> SourceRecord:
+            state, source_bytes = _lock_state_tx(
+                tx, source_id=source_id, namespace=namespace, with_bytes=True
+            )
+            head, content_hash = _check_state_row(state, source_id=source_id)
+            current = _read_snapshot_tx(tx, source_id=source_id, namespace=namespace, revision=head, state=state)
+            _check_source_bytes(content_hash, current.byte_size, source_bytes)
+            existing_matches = [
+                item
+                for item in current.conversion_renditions
+                if item.rendition_id == rendition.rendition_id
+            ]
+            if existing_matches:
+                if existing_matches[0] != rendition:
+                    raise DocumentSourceConflictError(
+                        "rendition id is already recorded with different fields"
+                    )
+                assert source_bytes is not None
+                introduction, stored_derived = _load_conversion_rendition_row(
+                    tx, rendition=rendition, namespace=namespace, chosen_revision=current.revision
+                )
+                _check_inventory_introduction(
+                    tx,
+                    record=current,
+                    item=rendition,
+                    inventory_name="conversion_renditions",
+                    id_attr="rendition_id",
+                    introduction_revision=introduction,
+                    what="conversion rendition",
+                )
+                try:
+                    VerifiedConversionRendition(rendition, source_bytes, stored_derived)
+                except ValueError as exc:
+                    raise DocumentSourceCorruptionError(
+                        f"stored conversion rendition bytes do not verify: {exc}"
+                    ) from exc
+                if derived != stored_derived:
+                    raise DocumentSourceConflictError(
+                        "replayed conversion rendition has different derived bytes"
+                    )
+                return current
+            if expected_revision != current.revision:
+                raise DocumentSourceConflictError(
+                    f"expected revision {expected_revision} but the source head is {current.revision}"
+                )
+            try:
+                VerifiedConversionRendition(
+                    rendition,
+                    source_bytes if source_bytes is not None else b"",
+                    derived,
+                )
+            except ValueError as exc:
+                raise DocumentSourceConflictError(
+                    f"candidate conversion rendition does not verify: {exc}"
+                ) from exc
+            candidate = replace(
+                current,
+                revision=current.revision + 1,
+                conversion_renditions=current.conversion_renditions + (rendition,),
+            )
+            _merge_conversion_rendition_tx(
+                tx,
+                rendition,
+                namespace=namespace,
+                source_revision=candidate.revision,
+                derived_bytes=derived,
+            )
+            stored = _merge_revision_snapshot_tx(tx, candidate, _record_json(candidate))
+            _advance_head_tx(tx, source_id=source_id, current=current.revision, new=candidate.revision)
+            return stored
+
+        return self._neo4j.execute_write(work)
+
+    def get_verified_conversion(
+        self,
+        *,
+        namespace: str,
+        source_id: str,
+        rendition_id: str,
+        source_revision: int | None = None,
+    ) -> VerifiedConversionRendition | None:
+        """Return a fully verified conversion rendition bound to the stored source bytes."""
+        namespace = _require_namespace("namespace", namespace)
+        _require_nonblank("source_id", source_id)
+        _require_nonblank("rendition_id", rendition_id)
+        if source_revision is not None:
+            _require_revision("source_revision", source_revision)
+        rows = self._neo4j.execute(
+            _VERIFIED_CONVERSION_QUERY,
+            {
+                "source_id": source_id,
+                "namespace": namespace,
+                "source_revision": source_revision,
+                "rendition_id": rendition_id,
+            },
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise DocumentSourceCorruptionError("source state identity is not unique")
+        row = dict(rows[0])
+        record = _checked_scoped_snapshot(
+            row,
+            namespace=namespace,
+            source_id=source_id,
+            requested_revision=source_revision,
+        )
+        if record is None:
+            return None
+        matching = [
+            item
+            for item in record.conversion_renditions
+            if item.rendition_id == rendition_id
+        ]
+        if not matching:
+            return None
+        if len(matching) != 1:
+            raise DocumentSourceCorruptionError(
+                "stored source record has duplicate rendition ids"
+            )
+        rendition = matching[0]
+        if row.get("rendition_namespace") is None:
+            raise DocumentSourceCorruptionError(
+                "stored conversion rendition node is missing for a recorded rendition"
+            )
+        if (
+            row.get("rendition_source_id") != source_id
+            or row.get("rendition_namespace") != namespace
+        ):
+            raise DocumentSourceCorruptionError(
+                "stored conversion rendition identity does not match the request"
+            )
+        if (
+            _stored_int("rendition schema_version", row.get("rendition_schema_version"))
+            != CONVERSION_NODE_SCHEMA_VERSION
+        ):
+            raise DocumentSourceCorruptionError(
+                "stored conversion rendition has an unfamiliar schema version"
+            )
+        introduction = _stored_int("rendition source_revision", row.get("rendition_source_revision"))
+        if introduction < 2 or introduction > record.revision:
+            raise DocumentSourceCorruptionError(
+                "stored conversion rendition source_revision is outside the chosen revision"
+            )
+        try:
+            stored = conversion_rendition_from_bytes(
+                _stored_str("rendition rendition_json", row.get("rendition_json")).encode("utf-8")
+            )
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored conversion rendition metadata is not canonical: {exc}"
+            ) from exc
+        if stored != rendition:
+            raise DocumentSourceCorruptionError(
+                "stored conversion rendition metadata does not match the source snapshot"
+            )
+        derived_bytes = _stored_bytes("rendition derived_bytes", row.get("rendition_derived_bytes"))
+        _check_inventory_introduction(
+            self._neo4j,
+            record=record,
+            item=rendition,
+            inventory_name="conversion_renditions",
+            id_attr="rendition_id",
+            introduction_revision=introduction,
+            what="conversion rendition",
+        )
+        source_bytes = _stored_bytes("state content_bytes", row.get("state_content_bytes"))
+        try:
+            return VerifiedConversionRendition(rendition, source_bytes, derived_bytes)
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored conversion rendition does not verify against its persisted bytes: {exc}"
+            ) from exc
+
+    def add_converted_representation(
+        self,
+        *,
+        namespace: str,
+        source_id: str,
+        expected_revision: int,
+        representation: ConvertedRepresentation,
+        payload: RepresentationPayload,
+    ) -> SourceRecord:
+        """Append one verified converted representation as the next immutable revision."""
+        namespace = _require_namespace("namespace", namespace)
+        _require_nonblank("source_id", source_id)
+        _require_revision("expected_revision", expected_revision)
+        if not isinstance(representation, ConvertedRepresentation):
+            raise ValueError("representation must be a ConvertedRepresentation")
+        if representation.source_id != source_id:
+            raise ValueError("representation source_id must match the source")
+        if not isinstance(payload, RepresentationPayload):
+            raise ValueError("payload must be a RepresentationPayload")
+        if representation_payload_digest(payload) != representation.representation.payload_digest:
+            raise ValueError("payload digest does not match the representation payload_digest")
+        payload_bytes = representation_payload_bytes(payload)
+        if len(payload_bytes) > self._max_source_bytes:
+            raise ValueError(
+                f"representation payload exceeds the configured limit of {self._max_source_bytes} bytes"
+            )
+        if representation_payload_from_bytes(payload_bytes) != payload:
+            raise ValueError("payload bytes are not the canonical serialization of the payload")
+        representation_json = _canonical_json(asdict(representation))
+
+        def work(tx: Neo4jTransaction) -> SourceRecord:
+            state, source_bytes = _lock_state_tx(
+                tx, source_id=source_id, namespace=namespace, with_bytes=True
+            )
+            head, content_hash = _check_state_row(state, source_id=source_id)
+            current = _read_snapshot_tx(tx, source_id=source_id, namespace=namespace, revision=head, state=state)
+            _check_source_bytes(content_hash, current.byte_size, source_bytes)
+            renditions = {
+                item.rendition_id: item for item in current.conversion_renditions
+            }
+            rendition = renditions.get(representation.rendition_id)
+            existing_matches = [
+                item
+                for item in current.converted_representations
+                if item.representation_id == representation.representation_id
+            ]
+            if existing_matches:
+                if existing_matches[0] != representation:
+                    raise DocumentSourceConflictError(
+                        "converted representation id is already recorded with different content"
+                    )
+                stored_payload = _read_validated_payload_row_tx(
+                    tx,
+                    representation_id=representation.representation_id,
+                    source_id=source_id,
+                    namespace=namespace,
+                    chosen_revision=current.revision,
+                    representation_json=representation_json,
+                    payload_bytes=payload_bytes,
+                    schema_version=_RECORD_SCHEMA_V3,
+                )
+                _check_inventory_introduction(
+                    tx,
+                    record=current,
+                    item=representation,
+                    inventory_name="converted_representations",
+                    id_attr="representation_id",
+                    introduction_revision=_stored_int(
+                        "payload source_revision", stored_payload.get("source_revision")
+                    ),
+                    what="converted payload",
+                )
+                if rendition is None:
+                    raise DocumentSourceCorruptionError(
+                        "stored converted representation references an unknown conversion rendition"
+                    )
+                verified = self._verified_stored_rendition(
+                    tx,
+                    rendition=rendition,
+                    source_bytes=source_bytes,
+                    record=current,
+                )
+                self._checked_converted(current, representation, verified, payload)
+                return current
+            if expected_revision != current.revision:
+                raise DocumentSourceConflictError(
+                    f"expected revision {expected_revision} but the source head is {current.revision}"
+                )
+            if rendition is None:
+                raise DocumentSourceConflictError(
+                    "converted representation references an unknown conversion rendition"
+                )
+            verified = self._verified_stored_rendition(
+                tx,
+                rendition=rendition,
+                source_bytes=source_bytes,
+                record=current,
+            )
+            candidate = replace(
+                current,
+                revision=current.revision + 1,
+                converted_representations=current.converted_representations + (representation,),
+            )
+            try:
+                VerifiedConvertedRepresentation(
+                    source=candidate,
+                    representation=representation,
+                    conversion=verified,
+                    payload=payload,
+                )
+            except ValueError as exc:
+                raise DocumentSourceConflictError(
+                    f"candidate converted representation does not verify: {exc}"
+                ) from exc
+            _merge_payload_tx(
+                tx,
+                representation,
+                namespace=namespace,
+                schema_version=_RECORD_SCHEMA_V3,
+                source_revision=candidate.revision,
+                payload_bytes=payload_bytes,
+                representation_json=representation_json,
+            )
+            stored = _merge_revision_snapshot_tx(tx, candidate, _record_json(candidate))
+            _advance_head_tx(tx, source_id=source_id, current=current.revision, new=candidate.revision)
+            return stored
+
+        return self._neo4j.execute_write(work)
+
+    def _verified_stored_rendition(
+        self,
+        reader: Any,
+        *,
+        rendition: ConversionRendition,
+        source_bytes: bytes | None,
+        record: SourceRecord,
+    ) -> VerifiedConversionRendition:
+        """Load the previously stored same-source rendition and verify its bytes."""
+        introduction, derived = _load_conversion_rendition_row(
+            reader,
+            rendition=rendition,
+            namespace=record.namespace,
+            chosen_revision=record.revision,
+        )
+        _check_inventory_introduction(
+            reader, record=record, item=rendition,
+            inventory_name="conversion_renditions", id_attr="rendition_id",
+            introduction_revision=introduction, what="conversion rendition",
+        )
+        try:
+            return VerifiedConversionRendition(
+                rendition,
+                source_bytes if source_bytes is not None else b"",
+                derived,
+            )
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored conversion rendition bytes do not verify: {exc}"
+            ) from exc
+
+    def _checked_converted(
+        self,
+        source: SourceRecord,
+        representation: ConvertedRepresentation,
+        conversion: VerifiedConversionRendition,
+        payload: RepresentationPayload,
+    ) -> VerifiedConvertedRepresentation:
+        try:
+            return VerifiedConvertedRepresentation(
+                source=source,
+                representation=representation,
+                conversion=conversion,
+                payload=payload,
+            )
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored converted representation does not verify: {exc}"
+            ) from exc
+
+    def get_verified_converted(
+        self,
+        *,
+        namespace: str,
+        source_id: str,
+        representation_id: str,
+        source_revision: int | None = None,
+    ) -> VerifiedConvertedRepresentation | None:
+        """Return a fully verified converted representation bound to its stored lineage."""
+        namespace = _require_namespace("namespace", namespace)
+        _require_nonblank("source_id", source_id)
+        _require_nonblank("representation_id", representation_id)
+        if source_revision is not None:
+            _require_revision("source_revision", source_revision)
+        rows = self._neo4j.execute(
+            _VERIFIED_PAYLOAD_QUERY,
+            {
+                "source_id": source_id,
+                "namespace": namespace,
+                "source_revision": source_revision,
+                "representation_id": representation_id,
+            },
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise DocumentSourceCorruptionError("source state identity is not unique")
+        row = dict(rows[0])
+        record = _checked_scoped_snapshot(
+            row,
+            namespace=namespace,
+            source_id=source_id,
+            requested_revision=source_revision,
+        )
+        if record is None:
+            return None
+        matching = [
+            item
+            for item in record.converted_representations
+            if item.representation_id == representation_id
+        ]
+        if not matching:
+            return None
+        if len(matching) != 1:
+            raise DocumentSourceCorruptionError(
+                "stored source record has duplicate converted representation ids"
+            )
+        representation = matching[0]
+        if row.get("payload_representation_id") is None:
+            raise DocumentSourceCorruptionError(
+                "stored converted representation payload is missing for a recorded representation"
+            )
+        if (
+            row.get("payload_representation_id") != representation_id
+            or row.get("payload_source_id") != source_id
+            or row.get("payload_namespace") != namespace
+        ):
+            raise DocumentSourceCorruptionError(
+                "stored converted representation payload identity does not match the request"
+            )
+        payload_schema = _stored_int("payload schema_version", row.get("payload_schema_version"))
+        if payload_schema != _RECORD_SCHEMA_V3:
+            raise DocumentSourceCorruptionError(
+                f"stored converted representation payload has unfamiliar schema version {payload_schema}"
+            )
+        payload_source_revision = _stored_int(
+            "payload source_revision", row.get("payload_source_revision")
+        )
+        if payload_source_revision < 1 or payload_source_revision > record.revision:
+            raise DocumentSourceCorruptionError(
+                "stored converted representation payload source_revision is outside the chosen revision"
+            )
+        stored_metadata = _converted_representation_from_payload(
+            _strict_json("converted representation payload metadata", row.get("payload_representation_json"))
+        )
+        if stored_metadata != representation:
+            raise DocumentSourceCorruptionError(
+                "stored converted representation payload metadata does not match the source snapshot"
+            )
+        payload_bytes = _stored_bytes("payload payload_bytes", row.get("payload_bytes"))
+        try:
+            payload = representation_payload_from_bytes(payload_bytes)
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored converted representation payload bytes are not canonical: {exc}"
+            ) from exc
+        if representation_payload_bytes(payload) != payload_bytes:
+            raise DocumentSourceCorruptionError(
+                "stored converted representation payload bytes are not canonical"
+            )
+        if representation_payload_digest(payload) != representation.representation.payload_digest:
+            raise DocumentSourceCorruptionError(
+                "stored converted representation payload bytes do not match the payload digest"
+            )
+        _check_inventory_introduction(
+            self._neo4j,
+            record=record,
+            item=representation,
+            inventory_name="converted_representations",
+            id_attr="representation_id",
+            introduction_revision=payload_source_revision,
+            what="converted payload",
+        )
+        renditions = {item.rendition_id: item for item in record.conversion_renditions}
+        rendition = renditions.get(representation.rendition_id)
+        if rendition is None:
+            raise DocumentSourceCorruptionError(
+                "stored converted representation references an unknown conversion rendition"
+            )
+        source_bytes = _stored_bytes("state content_bytes", row.get("state_content_bytes"))
+        verified = self._verified_stored_rendition(
+            self._neo4j, rendition=rendition, source_bytes=source_bytes, record=record,
+        )
+        try:
+            return VerifiedConvertedRepresentation(
+                source=record,
+                representation=representation,
+                conversion=verified,
+                payload=payload,
+            )
+        except ValueError as exc:
+            raise DocumentSourceCorruptionError(
+                f"stored converted representation does not verify against its persisted bytes: {exc}"
             ) from exc

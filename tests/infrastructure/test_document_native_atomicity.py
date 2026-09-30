@@ -89,6 +89,8 @@ def test_v1_json_unchanged_and_mixed_pdf_inventory_survives_v2(test_neo4j_repo):
     repo.create(record, raw)
     old_shape = asdict(record)
     old_shape.pop("native_representations")
+    old_shape.pop("conversion_renditions")
+    old_shape.pop("converted_representations")
     rows = test_neo4j_repo.execute("MATCH (r:DocumentSourceRevision {revision:1}) RETURN r.schema_version AS version, r.record_json AS data")
     assert rows == [{"version": 1, "data": json.dumps(old_shape, ensure_ascii=False, sort_keys=True, separators=(",", ":"))}]
     settings = hashlib.sha256(b"[]").hexdigest()

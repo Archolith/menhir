@@ -1,3 +1,11 @@
+## 2026-09-29 - Verify persisted conversion lineage and explicit PDF parsing
+
+- `src/menhir/domain/document_converted_source.py`, `document_source.py`, `document_representation.py`: immutable converted inventories, receipt-bound identity, coverage propagation and shared exact quotation checks.
+- `src/menhir/infrastructure/document_source_repository.py`: store supplied derived bytes through core transactions, preserve v1/v2 compatibility, and check actual provenance history on reads/retries.
+- `src/menhir/services/document_pdf_parser.py`: explicit optional pypdf adapter with physical pages, OCR/failure disclosure and conservative coverage.
+- Converted-domain, conversion-storage, native-compatibility and PDF tests: 354 combined checks passed; final retry correction and neighbors 27 passed. Six frozen PDFs retain 676 exact pages and 36 primary quotes.
+- `.agent/architecture.md`, `.agent/data_models.md`, active multiformat plan: record internal boundaries and remaining claim/admission/public API work.
+
 ## 2026-09-29 - Persist native document representations through core storage
 
 - `src/menhir/domain/document_source.py`, `src/menhir/domain/document_native_source.py`: add a typed native inventory and verified source/payload binding while retaining the legacy PDF contract.
@@ -58,13 +66,3 @@
 - `src/menhir/core/bootstrap.py`, `src/menhir/infrastructure/memory_graph_adapter.py`: pass explicit host registrations through the service builder to the real View repository before startup resources are created.
 - `tests/test_extension_registration.py`: cover registration refusal, isolation and production builder wiring; generic execution and source APIs remain deferred.
 - `.agent/architecture.md`, `.agent/plans/menhir-extension-registration-slice.md`: document the registration-only boundary and verification scope.
-
-## 2026-09-28 - Restore default-silo scalar owner lookup
-
-- `src/menhir/infrastructure/episode_lifecycle.py`: use the shared tenant-scope
-  predicate for exact fallback entity lookup, including both persisted default
-  namespace spellings while keeping named tenants scoped.
-- `tests/test_episode_lifecycle.py`: cover default and named namespace query
-  parameters and a disposable-graph regression for current, legacy, named,
-  and derived-View entities.
-- `CHANGELOG-archive.md`: retain the oldest former current entry.

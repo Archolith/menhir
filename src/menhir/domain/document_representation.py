@@ -564,6 +564,47 @@ class ParserAdapter(Protocol):
         ...
 
 
+def _verify_payload_quote(
+    *,
+    representation: NativeRepresentation,
+    payload: RepresentationPayload,
+    unit_id: str,
+    locator: SourceLocator,
+    char_start: int,
+    char_end: int,
+    quote: str,
+) -> None:
+    """Shared exact-quote checks over a payload and its representation identity."""
+    if not isinstance(payload, RepresentationPayload):
+        raise ValueError("payload must be a RepresentationPayload")
+    if representation_payload_digest(payload) != representation.payload_digest:
+        raise ValueError("payload digest does not match the representation payload_digest")
+    unit: TextUnit | None = None
+    for candidate in payload.units:
+        if candidate.unit_id == unit_id:
+            unit = candidate
+            break
+    if unit is None:
+        raise ValueError(f"unit {unit_id!r} is not present in the payload")
+    if unit.status not in _CITABLE_UNIT_STATUSES:
+        raise ValueError(f"unit status {unit.status!r} cannot support a citation")
+    if not isinstance(locator, SourceLocator):
+        raise ValueError("locator must be a SourceLocator")
+    if locator != unit.locator:
+        raise ValueError("locator does not equal the chosen unit locator")
+    checked_quote = _require_str("quote", quote)
+    if not checked_quote:
+        raise ValueError("quote must be non-empty")
+    _require_int("char_start", char_start, minimum=0)
+    _require_int("char_end", char_end, minimum=0)
+    if char_end <= char_start:
+        raise ValueError("char_end must be greater than char_start (half-open span)")
+    if char_end > len(unit.text):
+        raise ValueError("char_end is beyond the end of the unit text")
+    if unit.text[char_start:char_end] != checked_quote:
+        raise ValueError("quote does not match the unit text at the given offsets")
+
+
 def verify_native_quote(
     *,
     namespace: str,
@@ -596,34 +637,15 @@ def verify_native_quote(
         raise ValueError("source_bytes do not match the representation source_digest")
     if hashlib.sha256(bytes(parsed_bytes)).hexdigest() != representation.parsed_digest:
         raise ValueError("parsed_bytes do not match the representation parsed_digest")
-    if not isinstance(payload, RepresentationPayload):
-        raise ValueError("payload must be a RepresentationPayload")
-    if representation_payload_digest(payload) != representation.payload_digest:
-        raise ValueError("payload digest does not match the representation payload_digest")
-    unit: TextUnit | None = None
-    for candidate in payload.units:
-        if candidate.unit_id == unit_id:
-            unit = candidate
-            break
-    if unit is None:
-        raise ValueError(f"unit {unit_id!r} is not present in the payload")
-    if unit.status not in _CITABLE_UNIT_STATUSES:
-        raise ValueError(f"unit status {unit.status!r} cannot support a citation")
-    if not isinstance(locator, SourceLocator):
-        raise ValueError("locator must be a SourceLocator")
-    if locator != unit.locator:
-        raise ValueError("locator does not equal the chosen unit locator")
-    checked_quote = _require_str("quote", quote)
-    if not checked_quote:
-        raise ValueError("quote must be non-empty")
-    _require_int("char_start", char_start, minimum=0)
-    _require_int("char_end", char_end, minimum=0)
-    if char_end <= char_start:
-        raise ValueError("char_end must be greater than char_start (half-open span)")
-    if char_end > len(unit.text):
-        raise ValueError("char_end is beyond the end of the unit text")
-    if unit.text[char_start:char_end] != checked_quote:
-        raise ValueError("quote does not match the unit text at the given offsets")
+    _verify_payload_quote(
+        representation=representation,
+        payload=payload,
+        unit_id=unit_id,
+        locator=locator,
+        char_start=char_start,
+        char_end=char_end,
+        quote=quote,
+    )
 
 
 def pdf_payload(verified: VerifiedRepresentation) -> RepresentationPayload:

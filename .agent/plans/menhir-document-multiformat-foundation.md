@@ -157,3 +157,58 @@ that lineage; obtain explicit converter configuration and fidelity evidence befo
 real PDF adapter integration, source admission/grants, claims/projection invalidation, canonical
 backend/public facade and installed external consumer proof. Keep this plan IMPLEMENTING. A separate
 PI repository remains a later consumer/ownership decision, not a prerequisite for these core contracts.
+
+## Supplied conversion persistence and citation wave (2026-09-29)
+Accept explicitly supplied derived bytes and conversion receipts; do not execute a converter.
+Add two typed SourceRecord inventories (conversion_renditions and converted_representations),
+with snapshot schema 3. Keep exact v1/v2 serialization when these inventories are empty. An outer
+ConvertedRepresentation identity binds receipt ID plus the inner parser representation identity,
+so identical derived bytes under different converter receipts do not collapse lineage.
+
+Retain derived bytes in one additive DocumentConversionRendition label through the existing core
+transaction, source lock and immutable snapshots. Converted text payloads reuse the existing
+DocumentRepresentationPayload label at schema 3. Both renditions and converted representations
+must bind their actual first-introduction revision on reads/replay. Cross-namespace or historical
+absence cannot resolve future or foreign bytes. Original receipts are unchanged.
+
+The pure verified converted value checks original/derived hashes, both source inventories, receipt
+identity, parsed-byte identity, output media and payload digest. Shared exact-quote validation keeps
+Unicode/locator rules identical; native verification continues refusing converted input. Conversion
+omissions/warnings must propagate into payload coverage. Unknown fidelity is pending for citations;
+known partial fidelity supports exact derived quotes but never a complete-record claim. These tests
+use synthetic supplied renditions and make no converter installation/execution claim.
+
+Integration acceptance: persisted source->rendition->representation->quote reread, changed converter
+settings preserving old quotes, original receipt retention, same bytes/different receipt identity,
+concurrent expected-revision writes, rollback, corruption and unknown-schema original access,
+first-introduction tampering, namespace denial and partial spreadsheet/office omissions. Root owns
+central checks and commits; the two GLM workers have disjoint source-file scopes.
+
+Parallel PDF integration: an explicitly constructed internal PypdfDocumentParser will use the host's optional pypdf dependency, with its actual version in parser identity. No default router activation or packaging/dependency change. Verify with task-local pypdf 6.9.2 (matching the frozen corpus), real synthetic PDFs, page failure/OCR coverage, input/page/output bounds and existing frozen public originals. General non-text/layout omissions keep successful extraction partial; byte/page/output checks are not CPU or decompression isolation. Module import must not load pypdf or runtime. No production ingestion is authorized.
+
+## Precision-preserving claim prerequisites (2026-09-29)
+Continue independently of benchmark gold signoff with a reusable pure TimeValue and
+IntervalEndpoint contract in domain/document_time.py. These values are shared source-claim
+primitives, with no PI vocabulary, database, transport or grant issuance. Exact kinds are
+day, instant, month, year, interval, unknown; exactly the matching fields are present and
+basis is nonblank. Preserve original label and endpoint precision, never manufacture dates.
+Validate calendar dates, explicit UTC instants and nonboolean years 1..9999. Reject intervals
+whose endpoints are definitely reversed; mixed precision compares possible calendar ranges
+for validation only, without storing invented endpoint dates. Equal/overlapping endpoint
+ranges are allowed and never prove event order. Frozen reconstruction uses identical checks.
+Root reviews code and boundary tests centrally. No claim persistence or benchmark acceptance
+is asserted by this prerequisite. Follow with core claim/admission architecture only after
+the source/conversion wave is accepted.
+
+## Conversion and PDF acceptance (2026-09-29)
+Root accepted the supplied conversion/PDF slice after correcting worker fixture errors,
+first-introduction verification on converted reads/replays, native v2 serialization compatibility
+and mismatched retry-byte acceptance. Combined affected selection: 354 passed, zero skipped;
+the final additional retry regression and its conversion neighbors: 27 passed, zero skipped.
+Scoped Ruff F/ASYNC passed. Actual synthetic native and converted PDF citations survive stored
+rereads; changed converter settings preserve historical lineage and original receipts.
+New pypdf extraction matches all 676 frozen pages and 36 primary quotes across six originals;
+OCR-required counts by manifest order are 0,3,10,6,86,0. Supplemental visual transcriptions
+were not checked. This is compatibility, not semantic gold or extraction benchmark acceptance.
+No actual converter, production ingestion, public source facade or installed consumer proof.
+Workers resolved to GLM 5.3 Flash and ended; root owns verification and local integration.

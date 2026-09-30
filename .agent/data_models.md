@@ -931,8 +931,7 @@ Complete fidelity forbids omissions; partial requires an omission or warning; un
 explicitly unknown. Declared complete_record_eligible additionally requires a known converter and
 no warnings. This property is a necessary coverage condition, never an admission or authority gate.
 The strict JSON codec rejects unknown versions, duplicate keys and malformed shapes. The verified
-wrapper copies supplied bytearrays and checks both hashes. There is no persisted conversion label
-or conversion execution path in this slice.
+wrapper copies supplied bytearrays and checks both hashes. Conversion execution remains absent; supplied lineage storage is described below.
 
 
 Native payload rows reuse DocumentRepresentationPayload with schema_version=2 and an immutable
@@ -942,6 +941,18 @@ Receipt additions preserve both inventories; historical snapshots before introdu
 native representation. Unknown snapshot or payload versions refuse verification while original
 byte retrieval remains independent. No native parser timestamp is inferred from source creation:
 native payload rows omit created_at because NativeRepresentation supplies no such timestamp.
-Source state schema remains 1. Current readers support source snapshots 1/2; earlier deployed
+Source state schema remains 1. Current readers support source snapshots 1/2/3; earlier deployed
 readers would need this explicit v2 support before consuming native metadata. No deployment,
 migration/backfill or production rollout was performed for this internal worktree slice.
+
+
+SourceRecord appends typed conversion_renditions and converted_representations inventories.
+Empty conversion inventories preserve exact v1/v2 JSON shapes. Populated inventories use
+snapshot schema 3; state remains schema 1. The outer converted representation ID hashes its
+receipt ID plus inner parser identity, retaining distinct lineage for identical derived bytes.
+DocumentConversionRendition (fifth explicit unique label) stores source/namespace, canonical
+receipt JSON, derived bytes, schema_version=1 and immutable introduction source_revision.
+Converted payloads reuse DocumentRepresentationPayload with schema_version=3. No acquisition
+receipt is synthesized. Unknown versions refuse verification; original bytes remain retrievable.
+All current conversion/native writers and verification paths share introduction checks against
+the introducing and preceding snapshots. No production backfill or mixed-deployment claim.

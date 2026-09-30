@@ -336,6 +336,8 @@ class TestNativeTamperingAndCompatibility:
         repo.create(record, raw)
         old_shape = asdict(record)
         del old_shape["native_representations"]
+        old_shape.pop("conversion_renditions")
+        old_shape.pop("converted_representations")
         rows = test_neo4j_repo.execute(
             "MATCH (r:DocumentSourceRevision {source_id:$sid, revision:1}) "
             "RETURN r.schema_version AS version, r.record_json AS data",

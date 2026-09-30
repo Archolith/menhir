@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 from menhir.domain.namespace import namespace_group_id_error, normalize_namespace
 
 if TYPE_CHECKING:
+    from menhir.domain.document_converted_source import ConvertedRepresentation
+    from menhir.domain.document_conversion import ConversionRendition
     from menhir.domain.document_representation import NativeRepresentation
 
 __all__ = [
@@ -222,6 +224,8 @@ class SourceRecord:
     created_at: str
     revision: int
     native_representations: tuple["NativeRepresentation", ...] = ()
+    conversion_renditions: tuple["ConversionRendition", ...] = ()
+    converted_representations: tuple["ConvertedRepresentation", ...] = ()
 
     def __post_init__(self) -> None:
         _require_nonblank("source_id", self.source_id)
@@ -274,6 +278,61 @@ class SourceRecord:
             if native.representation_id in known_ids:
                 raise ValueError(f"duplicate representation_id {native.representation_id!r}")
             known_ids.add(native.representation_id)
+        _require_tuple("conversion_renditions", self.conversion_renditions)
+        from menhir.domain.document_conversion import ConversionRendition
+
+        rendition_ids: set[str] = set()
+        for rendition in self.conversion_renditions:
+            if not isinstance(rendition, ConversionRendition):
+                raise ValueError("conversion_renditions members must be ConversionRendition")
+            if rendition.namespace != self.namespace:
+                raise ValueError("conversion rendition namespace must match the source")
+            if rendition.source_id != self.source_id:
+                raise ValueError("conversion rendition source_id must match the source")
+            if rendition.source_digest != self.content_hash:
+                raise ValueError(
+                    "conversion rendition source_digest must match the source content_hash"
+                )
+            if rendition.rendition_id in rendition_ids:
+                raise ValueError(f"duplicate rendition_id {rendition.rendition_id!r}")
+            rendition_ids.add(rendition.rendition_id)
+        _require_tuple("converted_representations", self.converted_representations)
+        from menhir.domain.document_converted_source import ConvertedRepresentation
+
+        for converted in self.converted_representations:
+            if not isinstance(converted, ConvertedRepresentation):
+                raise ValueError("converted_representations members must be ConvertedRepresentation")
+            if converted.source_id != self.source_id:
+                raise ValueError("converted representation source_id must match the source")
+            if converted.namespace != self.namespace:
+                raise ValueError("converted representation namespace must match the source")
+            if converted.representation_id in known_ids:
+                raise ValueError(f"duplicate representation_id {converted.representation_id!r}")
+            known_ids.add(converted.representation_id)
+            if converted.rendition_id not in rendition_ids:
+                raise ValueError(
+                    "converted representation rendition must be a member of the "
+                    "conversion_renditions tuple"
+                )
+            inner = converted.representation
+            if inner.source_id != self.source_id:
+                raise ValueError("converted representation inner source_id must match the source")
+            if inner.namespace != self.namespace:
+                raise ValueError("converted representation inner namespace must match the source")
+            if inner.source_digest != self.content_hash:
+                raise ValueError(
+                    "converted representation inner source_digest must match the source content_hash"
+                )
+            rendition = next(
+                item
+                for item in self.conversion_renditions
+                if item.rendition_id == converted.rendition_id
+            )
+            if inner.parsed_digest != rendition.derived_digest:
+                raise ValueError(
+                    "converted representation inner parsed_digest must match the "
+                    "rendition derived_digest"
+                )
         _require_utc_instant("created_at", self.created_at)
         _require_int("revision", self.revision, minimum=1)
 

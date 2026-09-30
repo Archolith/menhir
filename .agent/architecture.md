@@ -893,9 +893,8 @@ ParserAdapter protocol. SourceLocator distinguishes physical pages, line ranges,
 table cells, sheet cells and image regions. TextUnit order follows the document, not alphabetical
 identifier order. UnitCoverage discloses parser-declared inventory and omission reasons; it is not
 a completeness oracle. Native verification binds explicit namespace, original/parsed byte hashes,
-canonical payload digest, unit locator and exact Unicode quote. Different parsed bytes require a
-future verified conversion lineage. pdf_payload bridges the existing VerifiedRepresentation without
-rewriting v1 identities. No new parser implementation or v2 persistence is claimed by this module.
+canonical payload digest, unit locator and exact Unicode quote. Different parsed bytes require the separate verified conversion lineage. pdf_payload bridges the existing VerifiedRepresentation without
+rewriting v1 identities. This module remains pure; explicit parsers and core persistence are described below.
 
 
 services/document_parsers.py supplies bounded, synchronous pure UTF-8 text/Markdown, static HTML
@@ -913,8 +912,8 @@ tagged identity covers source/derived hashes plus every declared converter, sett
 fidelity and coverage field. VerifiedConversionRendition checks both supplied byte sequences and
 refuses an unknown converter. This attests receipt/byte integrity only, not converter execution,
 installation or fidelity truth. It creates no acquisition receipt or independent corroboration.
-Converted payload persistence and citation integration remain gated; verify_native_quote still
-rejects derived inputs. No converter is installed or selected by this contract.
+Converted payload persistence and citation verification use the separate contract below;
+verify_native_quote still rejects derived inputs. No converter is installed or selected by this contract.
 
 
 domain/document_native_source.py supplies VerifiedNativeRepresentation, binding exact source
@@ -925,4 +924,23 @@ share payload merge, scoped read query, replay validation, state locking and imm
 storage. Native reads/replays additionally check the recorded introduction snapshot and its
 predecessor: the representation must appear at that revision for the first time. Corrupt introduction
 markers cannot silently rewrite lineage. Ordinary metadata reads do not claim payload verification.
-Converted parsed inputs remain refused; conversion receipt integrity alone does not enable storage.
+Native storage refuses converted input; converted storage has its own full-lineage verification.
+
+
+domain/document_converted_source.py binds a parser representation to an immutable conversion
+receipt. VerifiedConvertedRepresentation validates source membership, receipt membership,
+both byte hashes, media, payload and propagated omissions/warnings before exact derived quotes.
+Native and converted paths share quote/digest/locator validation. A derived page never becomes
+an original page or independent acquisition. Unknown fidelity cannot support a converted quote.
+DocumentSourceRepository stores supplied derived bytes in DocumentConversionRendition and
+reuses core source locking, snapshots and payload rows; it never executes a converter.
+Both reads and exact replays verify first-introduction history. Retry bytes must match.
+
+services/document_pdf_parser.py provides explicitly constructed PypdfDocumentParser with an
+optional host-installed pypdf dependency and actual dependency version in parser identity.
+Module import performs no dependency load or runtime startup. No default activation or package
+dependency was added. It preserves physical pages, discloses failed/OCR-required pages and
+unassessed non-text/layout content, and keeps text output partial. Encrypted input is refused;
+the adapter supplies no password, though pypdf may try an empty password in its constructor.
+Byte/page/output limits do not isolate CPU or decompression memory. Root verified pypdf 6.9.2
+in a task-local overlay, actual synthetic PDF storage and all six frozen corpus originals.
