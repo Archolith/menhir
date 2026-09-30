@@ -1,3 +1,9 @@
+## 2026-09-29 - Share bounded serialization for review receipts
+
+- `domain/document_claim_codec.py`: standalone candidate review receipts reuse claim-history shapes and common bounded JSON helpers; claim schema bytes remain unchanged.
+- `tests/domain/test_document_review_codec.py`: 16 direct cases plus 78 existing codec checks and 38 claim-store checks passed; scoped Ruff passed.
+- Architecture, data-model and claim-plan notes retain the distinction between receipt data and authenticated issuance.
+
 ## 2026-09-29 - Classify records within explicit collection scope
 
 - `domain/document_record_match.py`: require complete supporting-source membership and exact same-actor/same-money filtering before precision-aware date classification.
@@ -54,11 +60,3 @@
 - `src/menhir/domain/document_time.py`: reusable immutable date, UTC instant, month, year, interval and unknown values with required basis and preserved source wording.
 - `tests/domain/test_document_time.py`: 70 passing checks cover calendar validity, shape exclusivity, partial dates, ambiguous intervals and reconstruction.
 - `.agent/architecture.md`, `.agent/data_models.md`, active multiformat plan: record pure contract scope; claim persistence and timeline semantics remain separate work.
-
-## 2026-09-29 - Verify persisted conversion lineage and explicit PDF parsing
-
-- `src/menhir/domain/document_converted_source.py`, `document_source.py`, `document_representation.py`: immutable converted inventories, receipt-bound identity, coverage propagation and shared exact quotation checks.
-- `src/menhir/infrastructure/document_source_repository.py`: store supplied derived bytes through core transactions, preserve v1/v2 compatibility, and check actual provenance history on reads/retries.
-- `src/menhir/services/document_pdf_parser.py`: explicit optional pypdf adapter with physical pages, OCR/failure disclosure and conservative coverage.
-- Converted-domain, conversion-storage, native-compatibility and PDF tests: 354 combined checks passed; final retry correction and neighbors 27 passed. Six frozen PDFs retain 676 exact pages and 36 primary quotes.
-- `.agent/architecture.md`, `.agent/data_models.md`, active multiformat plan: record internal boundaries and remaining claim/admission/public API work.

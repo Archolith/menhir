@@ -236,3 +236,30 @@ Root repaired two invalid fixture constructions, moved unavailable-money classif
 scalar/actor exclusions, and made invalid result containers raise ValueError. Scoped Ruff F/ASYNC
 passed. Complete provenance membership and same-mention/same-money comparisons are verified; this
 is not public execution, snapshot materialization, coverage aggregation or current authorization.
+
+## Reviewed link decision values
+Add the first-class pure LinkDecision described by Phase 0 sections 4.10 and 10. One decision has
+one opening link receipt and at most one terminal unlink receipt; relinking creates a new decision.
+Its own revisions are 1 (linked) and 2 (unlinked). The opening receipt is a claim-targeted command,
+so prior/resulting_revision refer to the claim association revision. The unlink receipt targets
+this LinkDecision and therefore has its own 1->2 lineage. Do not falsely compare these distinct
+aggregate counters as one monotonic review sequence. Explicit identity/mention/entity bindings and
+unique review IDs are mandatory. Pure construction/transitions yield untrusted candidates only;
+future authenticated core transactions must check current namespace entities/evidence, enforce one
+active link per mention, and atomically advance claim association and decision revisions. No core
+writer, entity merge or authority promotion is added here. Test different opening claim revisions,
+wrong-target unlink, duplicated receipts, repeated unlink and preservation of immutable history.
+
+## Shared review receipt serialization
+Reuse the claim codec's exact ReviewEntry/decision-payload shape for standalone candidate receipts.
+Factor only its bounded canonical JSON encoder/parser, keeping claim schema 1 unchanged. A separate
+review_entry_schema_version=1 wrapper permits reuse by later link/review persistence without fake
+claims or duplicated payload/time/actor codecs. Preserve UTF-8, exact values, deep immutable payloads,
+2 MiB envelope/depth64 and nested payload budgets. Decoding remains untrusted candidate construction,
+never authenticated issuance. Roundtrip every decision type and hostile keys/types/depth/Unicode,
+then run all existing claim codec checks to guard compatibility.
+
+Review-codec acceptance: 94 standalone receipt/existing claim codec checks passed (16 new receipt
+checks and 78 existing codec checks), followed by all 38 claim-store transaction/integrity cases
+against disposable Neo4j. Scoped Ruff F/ASYNC passed. The same bounded JSON and nested review shapes
+now serve both envelopes without fake claims or a new authentication path.

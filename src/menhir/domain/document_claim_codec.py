@@ -61,6 +61,8 @@ __all__ = [
     "MAX_CLAIM_SERIALIZED_BYTES",
     "source_claim_bytes",
     "source_claim_from_bytes",
+    "review_entry_bytes",
+    "review_entry_from_bytes",
 ]
 
 #: The only accepted envelope schema version.
@@ -423,7 +425,10 @@ def source_claim_bytes(claim: SourceClaim) -> bytes:
     """
     if not isinstance(claim, SourceClaim):
         raise TypeError("source_claim_bytes requires a SourceClaim")
-    node = _claim_node(claim)
+    return _canonical_document_bytes(_claim_node(claim))
+
+
+def _canonical_document_bytes(node: Any) -> bytes:
     _check_depth_and_finiteness(node, 0)
     try:
         encoded = json.dumps(
@@ -811,6 +816,12 @@ def source_claim_from_bytes(data: bytes | bytearray) -> SourceClaim:
     The result is a candidate claim only, never a
     :class:`~menhir.domain.document_claim.VerifiedSourceClaim`.
     """
+    claim = _decode_claim(_document_from_bytes(data))
+    source_claim_bytes(claim)  # Recheck canonical size and all Unicode strings.
+    return claim
+
+
+def _document_from_bytes(data: bytes | bytearray) -> Any:
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("source_claim_from_bytes requires bytes or bytearray")
     if len(data) > MAX_CLAIM_SERIALIZED_BYTES:
@@ -832,6 +843,26 @@ def source_claim_from_bytes(data: bytes | bytearray) -> SourceClaim:
     except (ValueError, RecursionError) as error:
         raise ValueError(f"claim bytes are not valid canonical JSON: {error}") from error
     _check_depth_and_finiteness(parsed, 0)
-    claim = _decode_claim(parsed)
-    source_claim_bytes(claim)  # Recheck canonical size and all Unicode strings.
-    return claim
+    return parsed
+
+
+def review_entry_bytes(entry: ReviewEntry) -> bytes:
+    """Encode one untrusted candidate receipt using the shared bounded claim codec."""
+    if not isinstance(entry, ReviewEntry):
+        raise TypeError("review_entry_bytes requires a ReviewEntry")
+    return _canonical_document_bytes({
+        "review_entry_schema_version": 1,
+        "entry": _review_entry_node(entry),
+    })
+
+
+def review_entry_from_bytes(data: bytes | bytearray) -> ReviewEntry:
+    """Decode a candidate receipt, never authenticate its reviewer or issue a decision."""
+    obj = _require_object(_document_from_bytes(data), "review entry document")
+    _require_exact_keys(obj, frozenset({"review_entry_schema_version", "entry"}), "review entry document")
+    version = _require_integer(obj["review_entry_schema_version"], "review_entry_schema_version")
+    if version != 1:
+        raise ValueError("unsupported review_entry_schema_version")
+    entry = _decode_review_entry(obj["entry"], "entry")
+    review_entry_bytes(entry)  # Check canonical growth and all Unicode strings.
+    return entry

@@ -1022,3 +1022,9 @@ filters, host-interpreted MoneyValue filters and existing date precision matchin
 source must be in the collection. Known scalar/actor exclusions precede unavailable money
 interpretation. Combined actor or money fields must match the same mention/value. This pure
 classifier does not select an extension callback or authorize, execute, count or page a query.
+
+
+The document_claim_codec also exposes standalone review_entry_bytes/review_entry_from_bytes.
+It reuses the same exact nested receipt/decision shapes and bounded canonical JSON helpers as
+claims, with an independent version-1 envelope. Both decoders return candidates only; neither
+establishes principal authentication, namespace evidence validity or write authority.

@@ -1034,3 +1034,9 @@ RecordMatch(disposition, reason) distinguishes definite/possible/unknown_time ma
 (outside_collection, non_time_filter, time_outside_period), and unsupported money interpretation.
 Host-supplied money_values=None means unavailable interpretation; () means no monetary observations.
 Unknown interpretation never turns an already-known scalar/actor nonmatch into unsupported output.
+
+
+Standalone review receipts use {review_entry_schema_version:1, entry:<ReviewEntry shape>}.
+The nested shape is identical to claim history entries, including typed correction payloads.
+The shared 2 MiB/depth64 envelope and nested payload budgets apply; raw and canonical sizes and
+Unicode are checked. Claim schema-1 bytes are unchanged by the shared helper extraction.
