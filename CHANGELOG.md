@@ -1,3 +1,10 @@
+## 2026-09-29 - Register immutable payload schemas and share citation contracts
+
+- `src/menhir/extensions.py`, `src/menhir/domain/document_payload.py`: optional host-bound payload schemas, deeply frozen JSON, bounded strict codecs and version refusal while preserving existing registration defaults.
+- `src/menhir/domain/document_money.py`, `document_citation.py`: exact monetary values and common legacy/native/converted citation verification without authority promotion.
+- Payload/extension tests: 111 passed; money tests: 77 passed; citation and affected domain tests: 166 passed. Frozen corpus primary citations: 36 verified with network denied.
+- `.agent/architecture.md`, `.agent/data_models.md`, plan/index: record accepted prerequisites, pending advisory claim envelope and the collection-scope decision required before storage/query integration.
+
 ## 2026-09-29 - Preserve documentary date and reporting-period precision
 
 - `src/menhir/domain/document_time.py`: reusable immutable date, UTC instant, month, year, interval and unknown values with required basis and preserved source wording.
@@ -58,10 +65,3 @@
 - `src/menhir/services/projection_reconciliation.py`, `src/menhir/services/scalar_projection_reconciliation.py`: request scoped recovery instead of filtering a bounded global page.
 - `tests/test_projection_reconciliation.py`, `tests/test_scalar_projection_reconciliation.py`, `tests/infrastructure/test_projection_lifecycle_repository.py`: verify starvation refusal, compatibility and real disposable-database recovery.
 - `.agent/plans/menhir-scoped-projection-recovery.md`, `.agent/architecture.md`: record scope, live verification and remaining scheduler limitations.
-
-## 2026-09-28 - Share projection dispatch and bounded recovery
-
-- `src/menhir/services/projection_reconciliation.py`: add an internal registry-aware coordinator that commits through existing lifecycle fences and reports bounded recovery successes and failures.
-- `src/menhir/services/scalar_projection_reconciliation.py`: route scalar commits through the shared coordinator while preserving scalar derivation IDs and fail-fast recovery behavior; reject invalid operation IDs before dirtying.
-- `.agent/architecture.md`, `.agent/plans/menhir-projection-dispatch-slice.md`: keep extension registration separate from trusted core persistence adapters. Generic source loading, builder execution wiring and recovery fairness remain deferred.
-- `tests/test_projection_reconciliation.py`, `tests/test_scalar_projection_reconciliation.py`, `tests/infrastructure/test_projection_lifecycle_repository.py`: add dispatch, recovery and repository-fence regression checks.

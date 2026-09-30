@@ -950,3 +950,22 @@ domain/document_time.py defines pure immutable TimeValue and IntervalEndpoint pr
 for documentary claims. The values preserve source precision, spelling and reporting labels;
 they do not replace the existing temporal engine or compute timelines. Interval comparison
 uses possible calendar ranges internally only to reject definitely reversed intervals.
+
+
+domain/document_payload.py provides bounded frozen JSON values and host-registered
+PayloadSchema/Registry validation. menhir.extensions exposes the schema registration types
+through the existing constructor-time resolution path. Schemas are isolated by extension ID;
+unknown kind/version refuses, callbacks receive immutable data and cannot replace it. No wire
+request can supply executable validators, and no source/claim write is activated by registration.
+Limits are 32 nested container levels and 1MiB canonical UTF-8; wire size is checked before JSON
+decode. These checks do not claim process-level resource isolation.
+
+domain/document_money.py preserves exact decimal amount spelling/scale, original display and
+opaque category/role. Numeric equality uses Decimal directly without context rounding; currency
+is syntactically three uppercase letters, with registry membership a host/profile obligation.
+The existing scalar amount-identity engine is unchanged and its authority gate remains.
+
+domain/document_citation.py adds one immutable citation value and delegates verification to
+existing legacy PDF, native and converted checks. Exact representation identity and namespace
+are required. Legacy physical-page locators include the recorded printed label when present;
+converted citations use the outer receipt-bound identity. No access or truth claim is inferred.

@@ -963,3 +963,16 @@ or all-null unknown. Basis is required; reported_label preserves source wording.
 stores day/month/year spelling and precision without materializing synthetic first/last days.
 Both constructor and dataclass reconstruction validate the same immutable contract. Storage,
 query period matching and admission of these values remain separate claim-stage work.
+
+
+ExtensionRegistration.payload_schemas defaults to an empty tuple. ResolvedExtensions owns a
+defensively copied immutable extension-ID-to-registry map; each schema binds kind, strict numeric
+major.minor.patch version and a host-trusted validator. Frozen payloads use read-only mappings,
+tuple arrays and finite JSON scalars. Canonical encoding is sorted compact UTF-8; duplicate keys,
+unknown types/versions, NaN/infinity, cycles and excessive depth/bytes fail visibly.
+
+MoneyValue keeps amount as a finite decimal string without exponent or leading zeros and
+retains original_display independently. Record equality preserves original spelling; the
+amount_decimal property compares scale-equivalent amounts numerically without merging records.
+DocumentCitation stores span/representation/unit IDs, a typed locator, half-open Unicode offsets
+and an exact quote. These new values introduce no additional database labels or revisions.

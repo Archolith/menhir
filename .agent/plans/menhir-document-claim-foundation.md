@@ -1,0 +1,80 @@
+---
+artifact_schema: 1
+artifact_uuid: 0830e732-cad5-4b84-ae2c-7ed8cb34430b
+artifact_type: plan
+artifact_status: IMPLEMENTING
+---
+
+# Reusable documentary claim value and schema foundation
+
+## Scope and ownership
+The source/conversion slice is accepted. Continue the approved claim stage with pure
+values and host-registered payload validation. Core owns immutable envelopes and
+verification; extension owns vocabulary/schema semantics. No PI repository, production
+ingestion, grant issuance, authority escalation, independent store or new temporal engine.
+This implements prerequisites; it does not advertise public claim writes or read authority.
+
+## Design
+Use recursively immutable JSON mappings and sequences, copied from caller input, with
+strict canonical encoding and explicit depth/size limits. Unknown payload kind/version
+fails closed. Host-supplied validators are trusted executable configuration, never a
+wire argument. Validation returns no replacement payload or inferred semantics. Registration
+is instance-local, immutable and additive through the existing ExtensionRegistration;
+duplicate kind/version bindings within an extension and invalid versions refuse before
+runtime construction. Each extension resolves only its own schemas. Preserve existing
+projection registration, built-ins and empty defaults.
+
+Source-independent money values preserve exact finite decimal strings and printed display,
+category/role without any automatic aggregate-to-payment inference. Numeric comparison uses
+Decimal directly (equivalent scales compare equal), never existing scalar identity strings:
+that known issue remains an authoritative projection gate, not an excuse to fork its engine.
+Currency is an explicit uppercase three-letter token; confirming it against a versioned
+ISO registry is a host/profile obligation. Do not claim a live registry validation.
+
+Follow this prerequisite with exact typed citation and SourceClaim envelopes, reviewed
+association history, complete premise/grant binding, core transactions and existing lifecycle
+invalidation. Public MemoryBackend/RuntimeProvider/BackendClient operations follow those
+boundaries, never a parallel facade. Real benchmark acceptance still needs human gold signoff;
+deterministic infrastructure work uses clearly labeled synthetic fixtures meanwhile.
+
+## Acceptance and risks
+Defensive deep copying, tuple/map immutability, duplicate/unknown schemas, registered validator
+isolation, finite JSON numbers, type/size/depth rejection and exact Decimal values are tested.
+Imports do not construct a runtime or perform I/O. Existing registration/bootstrap tests
+remain the compatibility oracle. Root reviews code, performs all checks, and commits locally.
+Do not enable any runtime source writes until concrete extension schemas and source-bound
+admission are implemented. Callable validator trust is not derived from a serialized field.
+
+## Citation prerequisite
+Add a pure DocumentCitation value (span identity, representation identity, unit identity, typed locator, half-open Unicode offsets and exact quote). A common verifier delegates to the existing legacy-PDF, native and converted verifiers, requiring explicit namespace and exact representation identity. Legacy locators must match physical page plus any recorded printed label; derived page locators remain derived. No authorization, grant, acquisition or source mutation is inferred by citation verification. Preserve all old verifiers and test wrong representation, namespace, locator, offsets, text and OCR/failed-page refusal across all three evidence forms.
+
+## Advisory claim envelope
+Add a pure SourceClaim candidate envelope using DocumentCitation, TimeValue, frozen payloads,
+ActorMention/EntityLink and typed review receipts. Preserve interpretation, source classification,
+review, confidence and authority as independent fields. Candidate construction is not authority
+or evidence admission. A separate pure verifier checks host-selected payload schemas, every
+citation against supplied verified same-source evidence, and exact same-namespace source-statement
+premises for inferences. The returned VerifiedSourceClaim carries frozen source/premise bindings.
+Only advisory/no-grant claims are accepted in this prerequisite; no grant is invented. Future
+non-advisory support must reuse existing core admission decisions and complete source-set binding.
+Review entries are shaped/validated here but only an authenticated core operation may issue them;
+no transition, link resolution, correction or persistence side effect is introduced. Unknown schema,
+missing/foreign evidence, wrong premise interpretation and confidence promotion all refuse. Quote
+integrity never establishes the truth of an allegation or completeness of the acquired corpus.
+## Required scope decision before storage/query integration
+The approved architecture promises queries within corpus_id, but frozen Phase 0 RecordsQuery scopes all matches to namespace and supplies no corpus membership/selection operation. Root prepared two concrete choices in the task output collection-scope-decision.md: explicit named collections (recommended; shared sources may belong to several) versus one collection per namespace for this release. User input is required to settle this conflicting result-set/completeness contract before storage/index/cursor/public query integration. Pure values, registered schemas, common citations and advisory claim verification proceed independently. Do not silently treat corpus as an authorization boundary or change source identity.
+
+
+## Prerequisite acceptance
+Payload and original extension/bootstrap selection: 111 passed. Monetary boundaries: 77 passed.
+Citation plus existing source/native/converted/representation neighbors: 166 passed (including
+33 new citation tests). Scoped Ruff F/ASYNC passed. Pure imports and registered synthetic money
+validation passed with sockets denied and no runtime/Graphiti/pypdf imports; the common citation
+adapter verifies all 36 frozen primary corpus quotes. This is not semantic gold acceptance.
+Root corrected canonical mapping serialization, mutable registry attributes, default construction,
+byte/depth limits, semver newline handling, malformed fixtures and the citation input guard.
+The payload/citation/money GLM sessions ended; claim-envelope implementation is a later bounded
+worker in this same plan. All models resolved to the requested GLM 5.3 Flash. The claim store and
+query result-set contract await the collection-scope decision recorded above.
+
+Collection decision resolved by the user on 2026-09-29: implement explicit named collections within each namespace; one source may belong to several. The prior pending-decision gate is closed. Keep source/receipt/representation/claim identities shared; namespace remains the security boundary. Implement explicit membership and collection-bound snapshot/query semantics through the canonical core.

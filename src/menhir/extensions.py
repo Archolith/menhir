@@ -11,16 +11,19 @@ running runtime is not a state this slice supports. There is deliberately no pos
 bootstrap hook, no discovery, no dynamic import hooks, and no global mutation: the host
 application explicitly passes ``extensions`` to ``build_memory_services``.
 
-This is the registration-only subset. Payload/grant/source support in the full source API
-is intentionally NOT faked here.
+This is the registration-only subset. Payload schemas are registered declaratively here
+and resolved into per-extension ``PayloadSchemaRegistry`` snapshots before any runtime
+resource is created. Grant and source support in the full source API is intentionally NOT
+faked here.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from collections.abc import Iterable, Mapping
 
+from menhir.domain.document_payload import PayloadSchema, PayloadSchemaRegistry
 from menhir.domain.projection import (
     ProjectionAbstention,
     ProjectionDefinition,
@@ -39,6 +42,8 @@ __all__ = [
     "CORE_API_VERSION",
     "EMPTY_EXTENSIONS",
     "ExtensionRegistration",
+    "PayloadSchema",
+    "PayloadSchemaRegistry",
     "ProjectionAbstention",
     "ProjectionDefinition",
     "ProjectionMaterialization",
@@ -65,14 +70,16 @@ class ExtensionRegistration:
     """One extension's registration-only contribution to a memory runtime.
 
     This is an explicitly registration-only subset of the planned full source API: it
-    carries a projection definition and, optionally, one new ViewKind. Payload, grant, and
-    source support are deliberately absent until that tranche exists.
+    carries a projection definition, optionally one new ViewKind, and an optional tuple
+    of payload schemas (each a named, versioned validator). Grant and source support
+    remain deliberately absent until that tranche exists.
     """
 
     extension_id: str
     projection: ProjectionDefinition
     view_kind: ViewKind | None = None
     core_api_version: str = CORE_API_VERSION
+    payload_schemas: tuple[PayloadSchema, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.extension_id, str) or not self.extension_id.strip():
@@ -83,6 +90,12 @@ class ExtensionRegistration:
             raise TypeError("ExtensionRegistration.view_kind must be a ViewKind or None")
         if not isinstance(self.core_api_version, str) or not self.core_api_version.strip():
             raise ValueError("ExtensionRegistration.core_api_version must be a non-blank string")
+        if type(self.payload_schemas) is not tuple or any(
+            not isinstance(schema, PayloadSchema) for schema in self.payload_schemas
+        ):
+            raise TypeError(
+                "ExtensionRegistration.payload_schemas must be a tuple of PayloadSchema values"
+            )
 
 
 @dataclass(frozen=True)
@@ -91,16 +104,31 @@ class ResolvedExtensions:
 
     ``view_kinds`` is the full additive map (builtins preserved plus extension kinds) that
     the adapter passes to its ViewRepository; ``projection_registry`` is the immutable
-    registry (built-in scalar projection preserved plus extension definitions).
+    registry (built-in scalar projection preserved plus extension definitions);
     ``registrations`` is the snapshotted, validated batch in declaration order.
+    ``payload_schemas`` maps each registered ``extension_id`` to its immutable
+    ``PayloadSchemaRegistry`` snapshot (empty mapping for registrations without schemas;
+    schema kinds may coincide across distinct extensions without collision).
 
     The ViewKind objects themselves are trusted and not promised deeply immutable; the
-    mapping and registry here are.
+    mappings and registries here are.
     """
 
     view_kinds: Mapping[str, ViewKind]
     projection_registry: ProjectionRegistry
     registrations: tuple[ExtensionRegistration, ...]
+    payload_schemas: Mapping[str, PayloadSchemaRegistry] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.payload_schemas, Mapping):
+            raise TypeError("payload_schemas must be a mapping")
+        snapshot = dict(self.payload_schemas)
+        if any(not isinstance(key, str) or not key.strip() or
+               not isinstance(value, PayloadSchemaRegistry) for key, value in snapshot.items()):
+            raise TypeError("payload_schemas requires extension ids and PayloadSchemaRegistry values")
+        object.__setattr__(self, "payload_schemas", MappingProxyType(snapshot))
 
 
 def resolve_extensions(
@@ -112,17 +140,25 @@ def resolve_extensions(
     wrong types, duplicate extension ids, duplicate definition ids (even identical ones,
     including collisions with the built-in scalar projection), ViewKind names that collide
     with builtins or each other, projections whose ``output_view_kind`` names no registered
-    kind, and registrations declaring an incompatible ``core_api_version``. An extension may
-    reference a built-in kind by leaving ``view_kind`` as None.
+    kind, registrations declaring an incompatible ``core_api_version``, and invalid
+    payload schema batches. Every per-extension ``PayloadSchemaRegistry`` is built for the
+    entire batch BEFORE any side effect, keyed by ``extension_id``; schema kinds may
+    coincide across distinct extensions without collision. An extension may reference a
+    built-in kind by leaving ``view_kind`` as None.
     """
     registrations = () if extensions is None else tuple(extensions)
+    payload_registries: dict[str, PayloadSchemaRegistry] = {}
+    for registration in registrations:
+        if not isinstance(registration, ExtensionRegistration):
+            raise TypeError("extensions must contain ExtensionRegistration values")
+        payload_registries[registration.extension_id] = PayloadSchemaRegistry(
+            registration.payload_schemas
+        )
     seen_extension_ids: set[str] = set()
     seen_definition_ids: set[str] = {SCALAR_STATE_PROJECTION.definition_id}
     kinds: dict[str, ViewKind] = dict(BUILTIN_VIEW_KINDS)
     definitions = [SCALAR_STATE_PROJECTION]
     for registration in registrations:
-        if not isinstance(registration, ExtensionRegistration):
-            raise TypeError("extensions must contain ExtensionRegistration values")
         if registration.extension_id in seen_extension_ids:
             raise ValueError(
                 f"duplicate extension_id {registration.extension_id!r} in registration batch"
@@ -163,6 +199,7 @@ def resolve_extensions(
         view_kinds=MappingProxyType(dict(kinds)),
         projection_registry=ProjectionRegistry(definitions),
         registrations=registrations,
+        payload_schemas=MappingProxyType(dict(payload_registries)),
     )
 
 
