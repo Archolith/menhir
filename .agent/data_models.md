@@ -1002,3 +1002,14 @@ their calendar precision internally. Entire possible claim extent inside the fil
 overlap is possible, missing date is unknown_time, and disjoint extent is excluded. No time filter
 matches all observations as definite filter matches, including unknown dates. Stored dates and
 reported fiscal labels are never rewritten or inferred by this helper.
+
+DocumentClaimNamespace stores namespace, schema_version=1, monotonic watermark and coordination
+epoch. DocumentClaimRecord stores namespace/claim ID, tagged claim_key, schema_version=1,
+extension_id, namespace_revision, nullable pinned source_revision, canonical claim_json and a
+record_digest binding content plus those pins. The digest detects accidental substitution, not
+an authenticated database writer. Two additive uniqueness constraints activate explicitly.
+Only initial revision-1, unreviewed, unsuperseded, advisory/no-grant claims without entity links
+are accepted on create and read. StoredSourceClaim carries verified evidence, extension binding
+and namespace revision. The default limit of 64 counts representation and premise IDs separately
+on writes, reads, replays and premise verification. Historical watermark filtering excludes later
+claims without changing stored records; source and rendition bytes are rechecked at read time.

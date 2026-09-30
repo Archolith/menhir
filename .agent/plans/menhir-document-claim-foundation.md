@@ -152,3 +152,21 @@ Precision-query acceptance: 19 direct date-filter cases plus 70 existing TimeVal
 (89 total). Leap days, midnight edges, arbitrary fractional seconds, month/year overlap, unknown
 fiscal labels and calendar extremes are covered. Pure claim codec/collection/date-query imports
 and matching passed with sockets denied and no Neo4j, Graphiti, pypdf or runtime imports.
+
+Claim-store review refinement: persist an integrity checksum over canonical claim bytes plus the
+namespace/claim ID, extension binding, pinned source revision and namespace watermark. Validate it
+on read/replay so changing a pin to another otherwise valid revision or schema binding is detected.
+This is accidental-corruption detection, not a signature or authentication against a database writer.
+Root verification adds real same/different-claim races, post-record rollback, historical read
+immutability, replay/head corruption, and valid-looking metadata substitution cases.
+
+Advisory persistence acceptance: 196 focused checks passed with zero skips, including 38 direct
+claim-store checks (13 independent root transaction/integrity cases), affected claim/codec tests
+and source/collection repository neighbors. Scoped Ruff F/ASYNC passed. Root corrected the worker's
+literal-newline fixture error, fabricated shaping fixture, synthetic schema/parser fixtures,
+dependency-space counting, read/replay enforcement, pinned inventory reads, watermark validation,
+unchecked late-merge fallback and read-order race. Root added content/metadata checksums and verified
+same/different-claim races, post-record rollback, all-premise original-byte checks, conversion-byte
+corruption, source-append stability and valid-looking pin substitution. The GLM worker is stopped.
+This initial immutable store does not implement review/correction writers, collection query
+snapshots, extraction or public backend integration; those remain subsequent approved work.

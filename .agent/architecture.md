@@ -991,3 +991,12 @@ domain/document_time_query.py classifies documentary date-filter matches using t
 TimeValue calendar bounds. Definite/possible/unknown_time/excluded describe match precision,
 not truth or world/belief-time validity. It performs no I/O or date mutation; day-level UTC
 matching preserves arbitrary fractional-second source spelling without datetime rounding.
+
+infrastructure/document_claim_repository.py persists initial advisory claims through the existing
+core transaction adapter. Constructor-time extension registries are copied and never supplied by
+wire requests. Each create reloads and verifies persisted legacy/native/converted evidence, pins
+its source revision and verifies stored source-statement premises. Namespace coordination makes
+claim insertion and its watermark atomic. Reads issue no mutations and recheck all evidence.
+Record lookup precedes watermark lookup so a concurrent first insertion cannot appear as a corrupt
+record ahead of a stale namespace read. This repository does not issue review/link decisions or
+project into authority folds and is not yet wired into the public runtime.

@@ -1,3 +1,9 @@
+## 2026-09-29 - Persist advisory claims with pinned evidence and atomic watermarks
+
+- `infrastructure/document_claim_repository.py`: core-owned immutable claims reload stored evidence and premises, preserve exact source/extension bindings, and serialize namespace revisions.
+- `tests/infrastructure/test_document_claim_repository.py`, `test_document_claim_atomicity.py`: 38 direct checks cover all evidence forms, races, rollback, historical pins, corruption and current byte verification; 196 affected checks passed overall.
+- `.agent/architecture.md`, `.agent/data_models.md`, active claim plan: document storage boundaries and the remaining review/query/runtime integration.
+
 ## 2026-09-29 - Match documentary dates without inventing precision
 
 - `domain/document_time.py`, `domain/document_time_query.py`: share calendar-bound comparisons and classify inclusive date-filter matches without changing source dates or fiscal labels.
@@ -58,9 +64,3 @@
 - `tests/test_document_parsers.py`, `tests/test_document_parser_boundaries.py`, `tests/infrastructure/test_document_native_source_roundtrip.py`: verify parser behavior, HTML omissions and five stored-original-to-exact-quote flows.
 - `tests/domain/test_document_representation_boundaries.py`, `tests/infrastructure/test_document_source_atomicity.py`: prove the format boundary and transactional refusal.
 - `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record 204-test acceptance and separate remaining native persistence/conversion/public API gates.
-
-## 2026-09-29 - Add versioned native document location contracts
-
-- `src/menhir/domain/document_representation.py`: add immutable schema-v2 units, kind-specific locators, truthful coverage/status, canonical serialization and exact native quote verification; bridge existing PDF records without mutation.
-- `tests/domain/test_document_representation.py`, `tests/domain/test_document_representation_boundaries.py`: cover version refusal, namespace/hash/locator boundaries, Unicode, natural page order and explicit omission reasons.
-- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record pure contract acceptance and remaining parser/conversion/persistence gates.
