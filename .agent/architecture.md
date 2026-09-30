@@ -1028,3 +1028,9 @@ The document_claim_codec also exposes standalone review_entry_bytes/review_entry
 It reuses the same exact nested receipt/decision shapes and bounded canonical JSON helpers as
 claims, with an independent version-1 envelope. Both decoders return candidates only; neither
 establishes principal authentication, namespace evidence validity or write authority.
+
+
+domain/document_link_decision.py defines candidate first-class link decisions and pure open/close
+transitions. The opening receipt targets a claim association revision; the closing receipt targets
+the decision's own revision. Distinct aggregate counters are preserved. No authentication, entity
+lookup, one-active-link enforcement or transaction is claimed by this pure value model.

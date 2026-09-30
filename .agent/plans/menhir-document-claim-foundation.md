@@ -263,3 +263,9 @@ Review-codec acceptance: 94 standalone receipt/existing claim codec checks passe
 checks and 78 existing codec checks), followed by all 38 claim-store transaction/integrity cases
 against disposable Neo4j. Scoped Ruff F/ASYNC passed. The same bounded JSON and nested review shapes
 now serve both envelopes without fake claims or a new authentication path.
+
+Link-value acceptance: 99 link/claim/receipt checks passed (53 link cases, 30 claim cases and
+16 standalone receipt cases). Root corrected three invalid test expectations/receipt fixtures and
+added five independent invalid-container/target-substitution/receipt-roundtrip cases. IDs follow the
+existing claim token rule, preserving exact valid tokens and refusing surrounding whitespace.
+The completed GLM worker is stopped; these remain untrusted values, not a link mutation service.

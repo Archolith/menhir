@@ -1040,3 +1040,10 @@ Standalone review receipts use {review_entry_schema_version:1, entry:<ReviewEntr
 The nested shape is identical to claim history entries, including typed correction payloads.
 The shared 2 MiB/depth64 envelope and nested payload budgets apply; raw and canonical sizes and
 Unicode are checked. Claim schema-1 bytes are unchanged by the shared helper extraction.
+
+
+LinkDecision stores link_decision_id, namespace, claim_id, mention_id, entity_id, status, immutable
+ReviewEntry history and decision-local revision. Linked/revision1 has one bound opening link receipt;
+unlinked/revision2 adds one terminal unlink receipt with decision-local 1->2 lineage. Opening receipt
+revisions belong to the claim and may be greater than the decision-local revision. Relinking needs
+a new decision. IDs follow existing claim token rules; namespace is explicit and no value is trimmed.

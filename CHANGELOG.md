@@ -1,3 +1,9 @@
+## 2026-09-29 - Preserve first-class reviewed link history
+
+- `domain/document_link_decision.py`: immutable link decisions retain opening and terminal unlink receipts with distinct claim and decision revision counters.
+- `tests/domain/test_document_link_decision.py`: 53 direct cases and claim/receipt neighbors passed 99 checks, including independent target-substitution and serialization regressions.
+- Architecture, data-model and claim-plan notes keep authentication, entity validation and atomic mutation in the future core writer.
+
 ## 2026-09-29 - Share bounded serialization for review receipts
 
 - `domain/document_claim_codec.py`: standalone candidate review receipts reuse claim-history shapes and common bounded JSON helpers; claim schema bytes remain unchanged.
@@ -54,9 +60,3 @@
 - `src/menhir/domain/document_money.py`, `document_citation.py`: exact monetary values and common legacy/native/converted citation verification without authority promotion.
 - Payload/extension tests: 111 passed; money tests: 77 passed; citation and affected domain tests: 166 passed. Frozen corpus primary citations: 36 verified with network denied.
 - `.agent/architecture.md`, `.agent/data_models.md`, plan/index: record accepted prerequisites, pending advisory claim envelope and the collection-scope decision required before storage/query integration.
-
-## 2026-09-29 - Preserve documentary date and reporting-period precision
-
-- `src/menhir/domain/document_time.py`: reusable immutable date, UTC instant, month, year, interval and unknown values with required basis and preserved source wording.
-- `tests/domain/test_document_time.py`: 70 passing checks cover calendar validity, shape exclusivity, partial dates, ambiguous intervals and reconstruction.
-- `.agent/architecture.md`, `.agent/data_models.md`, active multiformat plan: record pure contract scope; claim persistence and timeline semantics remain separate work.
