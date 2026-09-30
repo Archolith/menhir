@@ -944,3 +944,9 @@ unassessed non-text/layout content, and keeps text output partial. Encrypted inp
 the adapter supplies no password, though pypdf may try an empty password in its constructor.
 Byte/page/output limits do not isolate CPU or decompression memory. Root verified pypdf 6.9.2
 in a task-local overlay, actual synthetic PDF storage and all six frozen corpus originals.
+
+
+domain/document_time.py defines pure immutable TimeValue and IntervalEndpoint prerequisites
+for documentary claims. The values preserve source precision, spelling and reporting labels;
+they do not replace the existing temporal engine or compute timelines. Interval comparison
+uses possible calendar ranges internally only to reject definitely reversed intervals.

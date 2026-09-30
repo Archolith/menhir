@@ -956,3 +956,10 @@ Converted payloads reuse DocumentRepresentationPayload with schema_version=3. No
 receipt is synthesized. Unknown versions refuse verification; original bytes remain retrievable.
 All current conversion/native writers and verification paths share introduction checks against
 the introducing and preceding snapshots. No production backfill or mixed-deployment claim.
+
+
+TimeValue has exactly one declared shape: day, explicit UTC instant, month, year, interval,
+or all-null unknown. Basis is required; reported_label preserves source wording. IntervalEndpoint
+stores day/month/year spelling and precision without materializing synthetic first/last days.
+Both constructor and dataclass reconstruction validate the same immutable contract. Storage,
+query period matching and admission of these values remain separate claim-stage work.

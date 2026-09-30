@@ -1,3 +1,9 @@
+## 2026-09-29 - Preserve documentary date and reporting-period precision
+
+- `src/menhir/domain/document_time.py`: reusable immutable date, UTC instant, month, year, interval and unknown values with required basis and preserved source wording.
+- `tests/domain/test_document_time.py`: 70 passing checks cover calendar validity, shape exclusivity, partial dates, ambiguous intervals and reconstruction.
+- `.agent/architecture.md`, `.agent/data_models.md`, active multiformat plan: record pure contract scope; claim persistence and timeline semantics remain separate work.
+
 ## 2026-09-29 - Verify persisted conversion lineage and explicit PDF parsing
 
 - `src/menhir/domain/document_converted_source.py`, `document_source.py`, `document_representation.py`: immutable converted inventories, receipt-bound identity, coverage propagation and shared exact quotation checks.
@@ -59,10 +65,3 @@
 - `src/menhir/services/scalar_projection_reconciliation.py`: route scalar commits through the shared coordinator while preserving scalar derivation IDs and fail-fast recovery behavior; reject invalid operation IDs before dirtying.
 - `.agent/architecture.md`, `.agent/plans/menhir-projection-dispatch-slice.md`: keep extension registration separate from trusted core persistence adapters. Generic source loading, builder execution wiring and recovery fairness remain deferred.
 - `tests/test_projection_reconciliation.py`, `tests/test_scalar_projection_reconciliation.py`, `tests/infrastructure/test_projection_lifecycle_repository.py`: add dispatch, recovery and repository-fence regression checks.
-
-## 2026-09-28 - Wire explicit host extension registration
-
-- `src/menhir/extensions.py`: expose existing projection/ViewKind contracts and validate instance-local registration batches while preserving built-ins.
-- `src/menhir/core/bootstrap.py`, `src/menhir/infrastructure/memory_graph_adapter.py`: pass explicit host registrations through the service builder to the real View repository before startup resources are created.
-- `tests/test_extension_registration.py`: cover registration refusal, isolation and production builder wiring; generic execution and source APIs remain deferred.
-- `.agent/architecture.md`, `.agent/plans/menhir-extension-registration-slice.md`: document the registration-only boundary and verification scope.

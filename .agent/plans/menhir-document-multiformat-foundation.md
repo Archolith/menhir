@@ -212,3 +212,11 @@ OCR-required counts by manifest order are 0,3,10,6,86,0. Supplemental visual tra
 were not checked. This is compatibility, not semantic gold or extraction benchmark acceptance.
 No actual converter, production ingestion, public source facade or installed consumer proof.
 Workers resolved to GLM 5.3 Flash and ended; root owns verification and local integration.
+
+
+Time prerequisite accepted: 70 focused boundary checks pass with scoped Ruff F/ASYNC clean.
+Root corrected a test expecting interval reversal for an impossible February 29, and removed
+an unused import. Pure imports plus fiscal-period construction pass with sockets denied and
+without pypdf/Graphiti/runtime imports. Worker used the verified GLM 5.3 Flash model and ended.
+It reported static parsing despite the no-compile fence; root did not use that as acceptance.
+No claim storage, extraction accuracy, query or time-range matching is claimed.
