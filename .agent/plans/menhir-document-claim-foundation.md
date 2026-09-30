@@ -136,3 +136,19 @@ invalid Unicode and canonical-size growth. Root fixed worker fixture errors, rea
 historical-gap detection and decode canonical verification. Scoped Ruff F/ASYNC passed. Disposable
 Neo4j 5.26.26 used loopback-only connectivity and no volumes. This is internal infrastructure
 acceptance, not public query/runtime or semantic gold acceptance.
+
+## Precision-aware query matching prerequisite
+Keep documentary date filtering separate from world/belief-time validity and reuse the existing
+TimeValue calendar-bound calculations. A pure TimeFilter has inclusive precision-bearing endpoints;
+classify_time_match returns definite, possible, unknown_time or excluded. A claim's entire possible
+calendar extent inside the filter is definite; overlap is possible; no known extent is unknown_time;
+no overlap is excluded. Null filters classify all observations as definite filter matches without
+asserting factual certainty. UTC instants compare by their already-explicit UTC date because query
+endpoints stop at day precision. Preserve original fields/labels and arbitrary fractional seconds.
+No date normalization, fiscal calendar inference, lifecycle mutation or replacement temporal engine.
+Test leap days, month/year boundaries, mixed-precision intervals, UTC day edges and year 1/9999.
+
+Precision-query acceptance: 19 direct date-filter cases plus 70 existing TimeValue checks passed
+(89 total). Leap days, midnight edges, arbitrary fractional seconds, month/year overlap, unknown
+fiscal labels and calendar extremes are covered. Pure claim codec/collection/date-query imports
+and matching passed with sockets denied and no Neo4j, Graphiti, pypdf or runtime imports.

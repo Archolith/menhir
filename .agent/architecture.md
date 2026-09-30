@@ -986,3 +986,8 @@ domain/document_claim_codec.py serializes candidate envelopes with strict versio
 exact Decimal confidence spelling, Unicode and time precision. It cannot issue review or authority.
 Canonical encoding and decoding enforce 2 MiB/64-container envelope limits and existing payload
 limits, with duplicate/unknown fields, non-finite numbers and invalid UTF-8 refused.
+
+domain/document_time_query.py classifies documentary date-filter matches using the shared
+TimeValue calendar bounds. Definite/possible/unknown_time/excluded describe match precision,
+not truth or world/belief-time validity. It performs no I/O or date mutation; day-level UTC
+matching preserves arbitrary fractional-second source spelling without datetime rounding.

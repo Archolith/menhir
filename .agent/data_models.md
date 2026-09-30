@@ -996,3 +996,9 @@ Claim codec schema 1 requires every SourceClaim and nested fixed-shape field, in
 Tuple fields use JSON arrays; locator coordinates use ordered pairs; confidence uses a Decimal
 string, never a JSON float. Payload objects retain extension-owned fields. Decode constructs an
 unverified candidate and checks canonical byte/Unicode validity before returning it.
+
+TimeFilter(period, period_end) uses inclusive IntervalEndpoint values; partial endpoints span
+their calendar precision internally. Entire possible claim extent inside the filter is definite,
+overlap is possible, missing date is unknown_time, and disjoint extent is excluded. No time filter
+matches all observations as definite filter matches, including unknown dates. Stored dates and
+reported fiscal labels are never rewritten or inferred by this helper.

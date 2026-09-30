@@ -23,6 +23,7 @@ from datetime import date
 __all__ = [
     "TimeValue",
     "IntervalEndpoint",
+    "endpoint_calendar_bounds",
 ]
 
 KINDS: frozenset[str] = frozenset(
@@ -244,3 +245,11 @@ class TimeValue:
                     "interval is definitely reversed: earliest possible start "
                     "is after latest possible end"
                 )
+
+
+def endpoint_calendar_bounds(endpoint: IntervalEndpoint) -> tuple[date, date]:
+    """Possible calendar bounds for comparison only; never substitute stored dates."""
+    if not isinstance(endpoint, IntervalEndpoint):
+        raise ValueError("endpoint must be an IntervalEndpoint")
+    return (_endpoint_earliest(endpoint.value, endpoint.precision),
+            _endpoint_latest(endpoint.value, endpoint.precision))

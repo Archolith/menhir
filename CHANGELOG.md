@@ -1,3 +1,9 @@
+## 2026-09-29 - Match documentary dates without inventing precision
+
+- `domain/document_time.py`, `domain/document_time_query.py`: share calendar-bound comparisons and classify inclusive date-filter matches without changing source dates or fiscal labels.
+- `tests/domain/test_document_time_query.py`: 19 direct cases plus 70 existing TimeValue checks passed; pure imports and matching also passed with network denied.
+- `.agent/architecture.md`, `.agent/data_models.md`, active claim plan: distinguish filter precision from truth and world/belief-time validity.
+
 ## 2026-09-29 - Persist shared collection membership and encode claims strictly
 
 - `domain/document_collection.py`, `infrastructure/document_collection_repository.py`: named collections share source identities; atomic membership revisions preserve history and evidence.
@@ -58,10 +64,3 @@
 - `src/menhir/domain/document_representation.py`: add immutable schema-v2 units, kind-specific locators, truthful coverage/status, canonical serialization and exact native quote verification; bridge existing PDF records without mutation.
 - `tests/domain/test_document_representation.py`, `tests/domain/test_document_representation_boundaries.py`: cover version refusal, namespace/hash/locator boundaries, Unicode, natural page order and explicit omission reasons.
 - `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record pure contract acceptance and remaining parser/conversion/persistence gates.
-
-## 2026-09-29 - Persist immutable documentary sources internally
-
-- `src/menhir/infrastructure/document_source_repository.py`: add explicit core-owned storage with namespace-scoped reads, hash verification, immutable snapshots, receipt reservations and revision-locked additions.
-- `tests/infrastructure/test_document_source_repository.py`, `tests/infrastructure/test_document_source_atomicity.py`: cover live replay, concurrency, rollback, historical lookup, corruption and independent original-byte access.
-- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-source-persistence.md`: describe internal activation, storage limits and compatibility boundaries.
-- `.agent/plans/menhir-document-multiformat-foundation.md`, `.agent/plans/README.md`: plan additive native locators without silently changing existing PDF snapshots.
