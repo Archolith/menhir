@@ -1,3 +1,9 @@
+## 2026-09-29 - Authenticate documentary query pagination positions
+
+- `domain/document_query_cursor.py`: pure bounded HMAC cursor codec binds namespace, query identity, snapshot revision and offset; keys stay host-owned.
+- `tests/domain/test_document_query_cursor.py`: 89 direct checks cover tampering, ambiguous encodings, signed malformed/deep JSON and validation order; 135 checks passed with query neighbors.
+- Architecture, data-model and claim-plan notes preserve the distinction between token integrity, frozen results and current authorization.
+
 ## 2026-09-29 - Bind collection query inputs and capture complete claim inventories
 
 - `domain/document_records_query.py`, `domain/document_money.py`: immutable explicit-collection filters share exact money validation and bind canonical query identity.
@@ -57,9 +63,3 @@
 - `src/menhir/infrastructure/document_source_repository.py`: share versioned payload storage, preserve v1 snapshots, and verify native introduction history on reads and replay.
 - `tests/domain/test_document_native_source.py`, `tests/infrastructure/test_document_native_persistence.py`, `tests/infrastructure/test_document_native_atomicity.py`, `tests/infrastructure/test_document_native_source_roundtrip.py`: cover persisted quotes, races, rollback, corruption, schema compatibility and exact lineage binding.
 - `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: record 268 passing focused checks and keep converted evidence, runtime admission and public APIs gated.
-
-## 2026-09-29 - Define immutable document conversion receipts
-
-- `src/menhir/domain/document_conversion.py`: bind original and derived bytes to explicit converter metadata and conservative coverage rules; unknown converters remain pending.
-- `tests/domain/test_document_conversion.py`: verify canonical decoding, metadata identity, byte tampering, pending refusal and coverage in 30 focused checks.
-- `.agent/architecture.md`, `.agent/data_models.md`, `.agent/plans/menhir-document-multiformat-foundation.md`: describe receipt integrity and keep converter execution, persisted lineage and converted citations gated.

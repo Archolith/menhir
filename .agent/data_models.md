@@ -1022,3 +1022,9 @@ cursor, sorts set-like tuples and preserves decimal spelling and empty-versus-un
 encoding is limited to 64 KiB. MoneyFilter reuses exact amount/currency validation without payment
 inference. ClaimInventory(namespace, namespace_revision, claim_ids) is a read-only complete sorted
 ID prefix, bounded at 10,000 claims by default; it creates no new graph label and confers no access.
+
+
+QueryCursor holds namespace, lowercase SHA-256 query_digest, positive signed-64-bit snapshot_revision
+and nonnegative signed-64-bit offset. Version-1 tokens use unpadded canonical base64url JSON plus
+HMAC-SHA256, with a 2 KiB payload and 4096-character token limit. Keys are host-provided bytes of
+32..4096 bytes. Token contents are not encrypted; retention and current access remain core duties.

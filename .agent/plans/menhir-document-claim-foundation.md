@@ -210,3 +210,22 @@ No public operation or automatic key configuration is activated by this prerequi
 
 Final query-only regression selection: 46 passed, including cursor Unicode and all set-filter
 ordering identities. Scoped Ruff F/ASYNC passed on all query-input/inventory changed Python files.
+
+## Pure collection-scoped record matching
+Add an internal classifier over already verified claims, explicit collection and RecordsQuery.
+Require complete provenance closure inside the selected collection, including every premise source.
+Preserve exact actor names and require active entity links; combined actor fields match one mention.
+Combined money fields match one host-interpreted MoneyValue using exact Decimal equality. The core
+host must later supply these typed facts from the registered payload version; this classifier never
+knows PI keys. Unavailable money interpretation is unsupported, while an interpreted empty tuple
+is a genuine nonmatch. Apply non-time filters before the existing precision-aware time classifier.
+No page execution, totals, access grant, fuzzy matching, review writer or truth inference is added.
+Acceptance covers cross-mention/value false matches, full premise closure, unsupported-vs-empty,
+empty-vs-unset filters, decimal scale/context and all date categories using real verified fixtures.
+
+Cursor acceptance: 135 cursor/query checks passed, including 89 cursor checks (six independent
+root regressions) and 46 query-input checks. Root normalized expected-binding errors, rejected
+floats during parsing, bounded encoded segments before decoding and handled signed deep-JSON
+recursion. Independent tests prove signature checking precedes JSON parsing and that nonzero
+base64 padding bits cannot produce accepted alternate tokens for identical signature bytes.
+Scoped Ruff F/ASYNC passed. No public cursor, key management or snapshot-retention service activated.

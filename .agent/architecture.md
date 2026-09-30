@@ -1009,3 +1009,9 @@ is implied. DocumentClaimRepository.snapshot_claim_ids captures a bounded comple
 namespace prefix using identity/revision metadata, then Python-sorts IDs. It rejects gaps and capacity
 overflow; per-record reads still verify evidence. Schema-1 inventories are initial claims only and
 must be versioned before a writer adds review/correction sequence slots.
+
+
+domain/document_query_cursor.py authenticates bounded canonical pagination positions with host-
+supplied HMAC-SHA256 keys. It binds namespace, full query digest, snapshot revision and offset;
+verifies signatures before JSON parsing; and rejects alternate encodings and malformed signed
+payloads. It is pure and adds no key configuration, snapshot store or authorization path.
