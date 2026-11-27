@@ -14,6 +14,7 @@ import traceback
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from datetime import datetime, timezone
+from hashlib import sha256
 from time import perf_counter
 from typing import Any, Callable
 
@@ -842,7 +843,8 @@ async def embed_episode_content(ctx: EnrichmentContext) -> None:
         )
         if has_embedding:
             return
-        content = embed_input_text(str(claimed.get("content") or ""))
+        stored_content = str(claimed.get("content") or "")
+        content = embed_input_text(stored_content)
         if not content.strip():
             return
         try:
@@ -864,6 +866,8 @@ async def embed_episode_content(ctx: EnrichmentContext) -> None:
             ctx.episode_uuid,
             embedding,
             model,
+            expected_content=stored_content,
+            embedding_input_sha256=sha256(content.encode("utf-8")).hexdigest(),
         )
     except Exception as exc:  # never fail, delay, or requeue enrichment for this lane
         logger.warning(

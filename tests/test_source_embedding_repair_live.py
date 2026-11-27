@@ -6,6 +6,7 @@ Run with:  pytest --run-online tests/test_source_embedding_repair_live.py
 from __future__ import annotations
 
 import asyncio
+from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +15,8 @@ import pytest
 from menhir.core.backend_runtime_admin_ops import RuntimeProviderAdminOpsMixin
 from menhir.infrastructure.episode_repository import EpisodeRepository
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.memory_queries import MemoryQueryRepository
+from menhir.services.enrichment_steps import embed_episode_content
 from menhir.services.source_embedding_repair import repair_source_embeddings
 
 pytestmark = [pytest.mark.online]
@@ -60,6 +63,85 @@ def test_write_is_refused_when_content_no_longer_matches(test_neo4j_repo: Any) -
     assert _stamp(graph, "c-1") == (None, None)
     assert repo.set_episode_content_embedding("c-1", [1.0], "m-1", expected_content="original text")
     assert _stamp(graph, "c-1") == ([1.0], "m-1")
+
+
+def test_worker_receipts_follow_artifact_writes_and_erasure(test_neo4j_repo: Any) -> None:
+    graph = test_neo4j_repo
+    adapter = MemoryGraphAdapter(graph)
+    repo = EpisodeRepository(graph)
+    episode = {
+        "episode_uuid": "receipt-episode", "name": "receipt", "content": "original text",
+        "session_id": "session", "user_id": "user", "source": "user", "source_confidence": 0.9,
+    }
+
+    def read() -> dict[str, Any]:
+        return graph.execute(
+            "MATCH (n:Episodic {uuid: $u}) RETURN properties(n) AS props",
+            params={"u": episode["episode_uuid"]},
+        )[0]["props"]
+
+    repo.create_pending_episode(**episode)
+    assert read()["ingest_source_capture_version"] == 1
+    repo.create_pending_episode(**{**episode, "content": "retry must preserve original"})
+    assert read()["content"] == "original text"
+
+    calls = []
+
+    async def embed(text: str) -> list[float]:
+        calls.append(text)
+        return [0.5, 0.5]
+
+    ctx = SimpleNamespace(
+        claimed={"content": episode["content"]},
+        episode_uuid=episode["episode_uuid"],
+        graph_adapter=adapter,
+        graphiti_client=SimpleNamespace(embed_query=embed, embedder_ref=SimpleNamespace(model="m")),
+    )
+    asyncio.run(embed_episode_content(ctx))
+    asyncio.run(embed_episode_content(ctx))
+    assert calls == ["original text"]
+    state = read()
+    assert state["content_embedding"] == [0.5, 0.5]
+    assert state["content_embedding_model"] == "m"
+    assert state["ingest_embedding_input_version"] == 1
+    assert state["ingest_embedding_input_sha256"] == sha256(b"original text").hexdigest()
+
+    assert not repo.set_episode_content_embedding(
+        episode["episode_uuid"], [0.0, 0.0], "m",
+        expected_content="different text", embedding_input_sha256=sha256(b"different text").hexdigest(),
+    )
+    assert read()["ingest_embedding_input_sha256"] == state["ingest_embedding_input_sha256"]
+    assert repo.set_episode_content_embedding(episode["episode_uuid"], [1.0, 0.0], "repair-model")
+    assert "ingest_embedding_input_sha256" not in read()
+    assert "ingest_embedding_input_version" not in read()
+    asyncio.run(embed_episode_content(ctx))
+    assert "ingest_embedding_input_sha256" in read()
+
+    async def embed_across_erasure(_text: str) -> list[float]:
+        await asyncio.to_thread(
+            MemoryQueryRepository(graph).delete_memory_with_scalar_cascade,
+            episode["episode_uuid"],
+            operation_id="receipt-erase",
+        )
+        return [0.2, 0.8]
+
+    # The model can finish after erasure. Its late vector must not land on the tombstone.
+    ctx.graphiti_client.embedder_ref.model = "new-model"
+    ctx.graphiti_client.embed_query = embed_across_erasure
+    asyncio.run(embed_episode_content(ctx))
+    tombstone = read()
+    assert tombstone["processing_substage"] == "deleted_by_user"
+    assert not {"content", "content_embedding", "ingest_source_capture_version",
+                "ingest_embedding_input_version", "ingest_embedding_input_sha256"} & tombstone.keys()
+    assert not repo.set_episode_content_embedding(episode["episode_uuid"], [1.0, 0.0], "m")
+
+    graph.execute(
+        "CREATE (:Episodic {uuid: 'receipt-twin', content: 'twin text', valid_at: datetime()})"
+    )
+    assert not repo.set_episode_content_embedding(
+        "receipt-twin", [1.0, 0.0], "m",
+        expected_content="twin text", embedding_input_sha256=sha256(b"twin text").hexdigest(),
+    )
 
 
 def test_repair_job_end_to_end_including_an_edit_during_the_embed(

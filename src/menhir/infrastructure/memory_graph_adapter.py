@@ -457,10 +457,12 @@ class MemoryGraphAdapter:
     def set_episode_content_embedding(
         self, episode_uuid: str, embedding: list[float], model: str, *,
         expected_content: str | None = None,
+        embedding_input_sha256: str | None = None,
     ) -> bool:
         """See EpisodeLifecycleRepository.set_episode_content_embedding."""
         return self._episodes.set_episode_content_embedding(
-            episode_uuid, embedding, model, expected_content=expected_content
+            episode_uuid, embedding, model, expected_content=expected_content,
+            embedding_input_sha256=embedding_input_sha256,
         )
 
     def episodic_twin_uuids(self, node_uuid: str) -> list[str]:

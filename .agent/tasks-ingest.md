@@ -51,6 +51,32 @@ The preserved pilot uses `1.0.0-adr0011-baseline`. Its aggregate counts and vali
 are reported as legacy observations. Use that file as the source. It contains no portable proof of
 per-stage compatibility.
 
+### Capture receipts during ingest
+
+The first runtime boundaries are queue-node creation and the worker's source-memory embedding
+write. Keep receipts on the existing episode. Write each receipt in the same graph statement as
+its artifact so retries and conditional-write failures cannot create a receipt on its own.
+Reuse the scrubbed episode and stored vector as the retained artifacts. This boundary needs no
+second copy of text, prompt, response, or vector.
+
+Test duplicate submission, failed embeddings, a content change before the write, a maintenance
+writer with no input receipt, and erasure. Graphiti's coupled stage and the other downstream
+stages still require a separate compatibility and retention decision.
+
+In the graph, queue creation stamps `ingest_source_capture_version` on the scrubbed source.
+The worker stamps `ingest_embedding_input_version` and `ingest_embedding_input_sha256` when it
+stores a new source-memory vector. The vector, existing model label and write time stay on
+the same node. Under the namespace erasure fence, the write requires the episode to hold the
+same content read before the model call. Erasure removes the receipts with the artifacts.
+An unreceipted maintenance write clears any previous vector receipt. A skipped stage, a
+failed embedding, or a legacy vector is never credited as observed by this writer.
+
+The embedding receipt proves which preparation version and input produced the recorded vector.
+A model label alone does not establish provider revision or replay compatibility. The offline
+planner still needs a generation manifest exporter, and these fields do not satisfy coverage for
+Graphiti extraction, resolution, or the other downstream writers. Keep the ingest hold in place
+until that capture is ready.
+
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)
 - the four-stage coverage matrix (`assertion_emitted` / `subject_bound` / `view_materialized` /

@@ -17,7 +17,7 @@ from menhir.domain.namespace import (
 from menhir.domain.recall_visibility import default_recall_visibility_cypher, memory_retired_cypher
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
-from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION, ensure_scrubbed
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.structural_memory import non_structural_memory_cypher
@@ -49,6 +49,9 @@ _SELF_ENTITY_NAME = "user"
 
 #: An episode the source-embedding repair stopped listing (#921) is listed again after this long.
 SOURCE_EMBEDDING_FAILURE_COOLDOWN = "P7D"
+
+#: Version of the scrubbed queue episode as a source artifact (ADR 0011).
+QUEUE_SOURCE_CAPTURE_VERSION = 1
 
 _PENDING_EPISODE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,}")
 
@@ -217,6 +220,7 @@ class EpisodeLifecycleRepository:
             "namespace": namespace,
             "reference_time": reference_time,
             "extraction_mode": extraction_mode,
+            "source_capture_version": QUEUE_SOURCE_CAPTURE_VERSION,
         }
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
@@ -265,6 +269,7 @@ class EpisodeLifecycleRepository:
                 n.enrichment_priority = 'P1',
                 n.enriched_nodes_touched = 0,
                 n.enriched_edges_touched = 0,
+                n.ingest_source_capture_version = $source_capture_version,
                 n.extraction_mode = $extraction_mode
             """
             + ingest_key_set,
@@ -336,6 +341,7 @@ class EpisodeLifecycleRepository:
         model: str,
         *,
         expected_content: str | None = None,
+        embedding_input_sha256: str | None = None,
     ) -> bool:
         """Stamp a content embedding onto Menhir's own `:Episodic` queue node.
 
@@ -343,25 +349,44 @@ class EpisodeLifecycleRepository:
         projections are an entity source, not memory (ADR 0001), and must never be
         embedded into the source-memory lane. With ``expected_content``, the write happens only
         while the node still holds exactly that content, so a vector computed from text read
-        earlier is never stamped onto changed text. Returns whether a node was written.
+        earlier is never stamped onto changed text. A worker-supplied prepared-input digest
+        is recorded with the vector only when that comparison is present. A replacement
+        without a digest removes the preceding vector's receipt.
         """
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Episodic {{uuid: $uuid}})
+            WITH n
+            {fence_lock_cypher(fence_key_cypher("n"))}
+            WITH n, f
             WHERE NOT coalesce(n.is_evidence_projection, false)
+              AND {menhir_queue_episode_cypher()}
+              AND coalesce(size(f.erasing_ops), 0) = 0
+              AND {EPISODE_NOT_ERASED}
               AND {EPISODE_NOT_MARKED}
               AND ($expected_content IS NULL OR n.content = $expected_content)
             SET n.content_embedding = $embedding,
                 n.content_embedding_model = $model,
-                n.content_embedding_at = datetime()
+                n.content_embedding_at = datetime(),
+                n.ingest_embedding_input_version = $embedding_input_version,
+                n.ingest_embedding_input_sha256 = $embedding_input_sha256
             REMOVE n.source_embedding_failures, n.source_embedding_last_failed_at
             RETURN n.uuid AS uuid
             """,
             params={
                 "uuid": episode_uuid,
+                "fence_nonce": uuid.uuid4().hex,
                 "embedding": embedding,
                 "model": model,
                 "expected_content": expected_content,
+                "embedding_input_version": (
+                    SOURCE_EMBEDDING_INPUT_VERSION
+                    if expected_content is not None and embedding_input_sha256 is not None
+                    else None
+                ),
+                "embedding_input_sha256": (
+                    embedding_input_sha256 if expected_content is not None else None
+                ),
             },
         )
         return bool(rows)

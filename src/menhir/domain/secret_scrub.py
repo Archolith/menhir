@@ -155,6 +155,8 @@ def prepare_memory_text(raw: str, *, policy: str | None = None) -> ScrubbedText:
 #: Episode content is truncated before embedding so a pathological payload cannot blow the
 #: embedder's window; 8,000 chars is far beyond any real turn.
 EMBED_MAX_CHARS = 8000
+#: Bump when the source-memory embedding input preparation changes semantics.
+SOURCE_EMBEDDING_INPUT_VERSION = 1
 
 
 def embed_input_text(text: str) -> str:

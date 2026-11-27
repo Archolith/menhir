@@ -42,6 +42,9 @@
 
 ## 2026-11-27 - Read-only versioned ingest planning (#469)
 
+- Queue creation records the source artifact version. The worker records the version and digest
+  of the text used for a source-memory vector on the same fenced write as the vector. Erasure
+  removes both receipts with the episode artifacts.
 - `menhir ingest-plan` reads a snapshot manifest and reports recorded coverage. Supply a target
   contract to classify candidate reuse and migration work. The planner reports legacy coverage
   gaps and leaves graph state untouched.
