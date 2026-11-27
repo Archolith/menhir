@@ -90,6 +90,8 @@ class NamespaceReceiptCounts(ManifestModel):
     queue_source_receipts: Count
     source_memory_vectors: Count
     source_memory_vector_receipts: Count
+    graphiti_replay_unavailable: Count | None = None
+    graphiti_replay_failed: Count | None = None
 
     @model_validator(mode="after")
     def check_totals(self) -> NamespaceReceiptCounts:
@@ -98,6 +100,9 @@ class NamespaceReceiptCounts(ManifestModel):
             or self.queue_source_receipts > self.queue_episodes
             or self.source_memory_vectors > self.queue_episodes
             or self.source_memory_vector_receipts > self.source_memory_vectors
+            or (self.graphiti_replay_unavailable or 0)
+            + (self.graphiti_replay_failed or 0)
+            > self.queue_episodes
         ):
             raise ValueError("receipt inventory counts exceed their population")
         return self
@@ -106,6 +111,7 @@ class NamespaceReceiptCounts(ManifestModel):
 class ReceiptInventory(ManifestModel):
     source_capture_version: Annotated[int, Field(gt=0)]
     embedding_input_version: Annotated[int, Field(gt=0)]
+    graphiti_receipt_schema_version: Annotated[int, Field(gt=0)] | None = None
     # Null means that an active erasure fence withheld the namespace's inventory.
     by_namespace: dict[NonEmpty, NamespaceReceiptCounts | None]
 

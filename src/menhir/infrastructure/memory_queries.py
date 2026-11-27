@@ -2890,7 +2890,8 @@ class MemoryQueryRepository:
                     REMOVE n.content, n.content_embedding, n.content_embedding_model,
                            n.diff, n.ingest_key, n.ingest_request_sha256,
                            n.ingest_source_capture_version, n.ingest_embedding_input_version,
-                           n.ingest_embedding_input_sha256
+                           n.ingest_embedding_input_sha256, n.ingest_graphiti_receipt_schema_version,
+                           n.ingest_graphiti_replay_outcome
                     RETURN 1 AS touched
                     UNION
                     WITH n, late_twin, keep_tombstone

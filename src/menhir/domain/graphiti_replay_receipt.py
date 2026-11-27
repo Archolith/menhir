@@ -9,6 +9,8 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, field_vali
 
 from menhir.domain.ingest_manifest import Count, Digest, ManifestModel, NonEmpty
 
+GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION = 1
+
 
 class _ReplayModel(ManifestModel):
     model_config = ConfigDict(frozen=True)

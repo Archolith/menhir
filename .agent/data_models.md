@@ -354,7 +354,10 @@ Episode nodes are included in graph traversal and provenance queries but exclude
 The [Graphiti replay receipt](../docs/graphiti-replay-receipt.schema.json) is a separate
 versioned contract for the coupled extraction and resolution stage. It binds the generated
 observation reference to source identity, causal position, and effective dependencies. The
-schema currently defines an offline contract and has no graph storage mapping.
+schema defines an offline contract. The linked Graphiti twin may store
+`ingest_graphiti_receipt_schema_version` (integer) and `ingest_graphiti_replay_outcome` (`failed`
+or `unavailable`). These fields record the fenced publish outcome for replay planning.
+A full replay receipt and observation artifact need their own retention design.
 
 Enrichment records `(:Episodic)-[:RETENTION_SOURCE]->(:Entity)` from the Menhir source episode
 to each eligible extracted semantic entity, whether or not the source is currently flagged. A

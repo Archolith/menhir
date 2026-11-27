@@ -42,6 +42,8 @@
 
 ## 2026-11-27 - Read-only versioned ingest planning (#469)
 
+- Fenced Graphiti publication records whether replay capture is unavailable or extraction
+  collapsed. Snapshot exports count visible, same-namespace markers without claiming replay coverage.
 - Added the typed Graphiti replay receipt and generated JSON Schema. Offline reuse checks require
   matching source, producer, and dependency evidence before releasing a validated observation.
 - `menhir ingest-export` emits a planner-compatible manifest with aggregate receipt counts from

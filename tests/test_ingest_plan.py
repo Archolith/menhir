@@ -314,11 +314,17 @@ def test_export_round_trips_recorded_runtime_receipts(
         """
         MATCH (a:Episodic {uuid: 'receipted'}), (b:Episodic {uuid: 'unreceipted'}),
               (t:Episodic {uuid: 'tombstone'})
-        SET a.processing_state = 'READY', b.processing_state = 'FAILED', t.erased_at = datetime()
+        SET a.processing_state = 'READY', a.resolved_episode_uuid = 'twin',
+            b.processing_state = 'FAILED', b.resolved_episode_uuid = 'failed-twin', t.erased_at = datetime()
         REMOVE b.ingest_source_capture_version
         CREATE (:ErasureMarker {subject_uuid: 'marked', namespace_key: 'pilot-a'}),
                (:EvidenceNamespaceFence {namespace_key: 'sealed', erasing_ops: ['erase-test']}),
-               (:Episodic {uuid: 'twin', namespace: 'pilot-a', processing_state: 'READY', valid_at: datetime()}),
+               (:Episodic {uuid: 'twin', menhir_memory_uuid: 'receipted', namespace: 'pilot-a',
+                          processing_state: 'READY', valid_at: datetime(),
+                          ingest_graphiti_receipt_schema_version: 1, ingest_graphiti_replay_outcome: 'unavailable'}),
+               (:Episodic {uuid: 'failed-twin', menhir_memory_uuid: 'unreceipted', namespace: 'pilot-a',
+                          valid_at: datetime(), ingest_graphiti_receipt_schema_version: 1,
+                          ingest_graphiti_replay_outcome: 'failed'}),
                (:Episodic {uuid: 'projection', namespace: 'pilot-a', processing_state: 'PENDING',
                           is_evidence_projection: true})
         """
@@ -341,6 +347,8 @@ def test_export_round_trips_recorded_runtime_receipts(
         "queue_source_receipts": 1,
         "source_memory_vectors": 2,
         "source_memory_vector_receipts": 1,
+        "graphiti_replay_unavailable": 1,
+        "graphiti_replay_failed": 1,
     }
     assert inventory["default"]["queue_episodes"] == 2
     assert inventory["empty"]["queue_episodes"] == 0
@@ -353,3 +361,20 @@ def test_export_round_trips_recorded_runtime_receipts(
     assert report["source"]["receipt_inventory"]["by_namespace"] == inventory
     assert set(report["source"]["recorded_stage_coverage"].values()) == {"unknown"}
     assert report["compatibility"]["stage_counts"]["blocked"] == 6
+
+    graph.execute(
+        """
+        MATCH (g:Episodic {uuid: 'twin'})
+        SET g.namespace = 'other'
+        CREATE (:ErasureMarker {subject_uuid: 'failed-twin', namespace_key: 'pilot-a'})
+        """
+    )
+    obscured = CliRunner().invoke(
+        app, ["ingest-export", str(contract), os.environ["MENHIR_TEST_NEO4J_URI"]]
+    )
+    assert obscured.exit_code == 0, obscured.output
+    safe_counts = json.loads(obscured.stdout)["receipt_inventory"]["by_namespace"][
+        "pilot-a"
+    ]
+    assert safe_counts["graphiti_replay_unavailable"] == 0
+    assert safe_counts["graphiti_replay_failed"] == 0

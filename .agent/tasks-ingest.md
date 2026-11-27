@@ -116,8 +116,9 @@ carry replay artifacts.
 
 Keep the JSON Schema generated from the typed model. Verify reuse with synthetic observations,
 changed dependencies, invalid artifacts, and erased evidence. This step specifies the contract
-and verifies offline eligibility. Runtime capture, retention, and graph publication stay out
-of scope for this step.
+and verifies offline eligibility. The runtime can record its capture outcome once the existing
+publish fence proves a linked Graphiti twin. Keep that marker separate from a full replay receipt.
+Preserve the erasure and rollback behavior of the same graph transaction.
 
 The [generated JSON Schema](../docs/graphiti-replay-receipt.schema.json) is checked against
 [`GraphitiReplayReceipt`](../src/menhir/domain/graphiti_replay_receipt.py) in tests. Regenerate it
@@ -138,6 +139,18 @@ and checks it again before returning a validated payload. Its caller supplies th
 registered for the current observation schema and a namespace-scoped artifact lookup. This is
 an offline comparison. A future writer must still use the runtime publication fence and apply
 current admission and erasure rules before making a derived result visible.
+
+The Graphiti publish transaction writes a schema-versioned capture marker on the linked twin.
+A collapsed extraction records `failed`. Other fenced publications, including empty results,
+record `unavailable` until the runtime can substantiate the replay dependencies and retain a
+validated observation. The marker carries no artifact reference and supplies no stage coverage.
+Rollback discards it with the twin. The exporter counts markers only on matching, visible twins
+within the same namespace, and the erasure cascade removes them from retained tombstones.
+
+Graphiti's existing `READ_CONTEXT` links identify prior inputs as a set. They do not preserve
+their presentation order, the effective model requests, or the candidate universe seen by
+resolution, including candidates that were never selected. Those remain open capture work, as
+does retention of an accepted observation. Keep the ingest hold in place.
 
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)

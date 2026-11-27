@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from menhir.domain.graphiti_replay_receipt import GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION, BlockedOutcome
 from menhir.infrastructure.erasure_fence import (
     fence_key_cypher,
     fence_lock_cypher,
@@ -141,7 +142,9 @@ LINK_CYPHER = (
     "SET q.resolved_episode_uuid = $episode_uuid, g.menhir_memory_uuid = q.uuid, "
     "q.resolved_extraction_outcome = $outcome, "
     "q.resolved_policy_empty_reason = $policy_empty_reason, "
-    "q.resolved_self_bound = $self_bound "
+    "q.resolved_self_bound = $self_bound, "
+    "g.ingest_graphiti_receipt_schema_version = $replay_schema_version, "
+    "g.ingest_graphiti_replay_outcome = $replay_outcome "
     "RETURN count(g) AS linked"
 )
 
@@ -325,10 +328,21 @@ class MenhirPublishFence:
         previous_episode_uuids: Sequence[str],
     ) -> None:
         outcome = self._link_outcome(entity_node_uuids, entity_edge_uuids)
+        # A committed twin is publication evidence. Even with an extraction decision, this
+        # boundary has no accepted observation artifact or proof of the candidate universe.
+        capture = BlockedOutcome(
+            outcome="failed" if outcome["outcome"] == LINK_OUTCOME_COLLAPSED else "unavailable"
+        )
         linked = await _tx_run(
             tx,
             LINK_CYPHER,
-            {"q_uuid": self.claim.q_uuid, "episode_uuid": episode_uuid, **outcome},
+            {
+                "q_uuid": self.claim.q_uuid,
+                "episode_uuid": episode_uuid,
+                **outcome,
+                "replay_schema_version": GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
+                "replay_outcome": capture.outcome,
+            },
         )
         if not linked or not int(linked[0].get("linked") or 0):
             raise PublishFenced("link_target_missing")
