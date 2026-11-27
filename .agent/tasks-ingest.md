@@ -105,6 +105,40 @@ has counts of zero. The query checks receipt shape; it does not rehash the conte
 provider revision, dataset membership, or historical graph state. Graphiti replay capture is
 still required before resuming benchmark ingests.
 
+### Define the Graphiti replay receipt
+
+Keep the coupled extraction and resolution stage as one compatibility unit. The versioned
+receipt identifies the source episode and causal position, the producer and effective model
+and prompt contracts, and the fingerprints for the effective input, causal prefix and candidate
+universe. A replayable outcome points to a permitted observation by schema identifier and content
+digest. A valid empty outcome still needs an observation. Failed and unavailable outcomes cannot
+carry replay artifacts.
+
+Keep the JSON Schema generated from the typed model. Verify reuse with synthetic observations,
+changed dependencies, invalid artifacts, and erased evidence. This step specifies the contract
+and verifies offline eligibility. Runtime capture, retention, and graph publication stay out
+of scope for this step.
+
+The [generated JSON Schema](../docs/graphiti-replay-receipt.schema.json) is checked against
+[`GraphitiReplayReceipt`](../src/menhir/domain/graphiti_replay_receipt.py) in tests. Regenerate it
+from the worktree using the installed source package:
+
+```bash
+python -c 'import json; from menhir.domain.graphiti_replay_receipt import GraphitiReplayReceipt; print(json.dumps(GraphitiReplayReceipt.model_json_schema(), indent=2, sort_keys=True))' > docs/graphiti-replay-receipt.schema.json
+```
+
+The receipt holds opaque references and fingerprints. Store no raw prompt, candidate list,
+observation payload, credential, or file path in it. Fingerprint the actual request inputs,
+including evaluation time when it affects semantics, and the ordered causal prefix.
+Fingerprint the candidate universe, including when candidate search returns nothing.
+Missing proof makes the receipt unavailable for reuse.
+
+`load_graphiti_observation` checks independent current source and dependency state before lookup
+and checks it again before returning a validated payload. Its caller supplies the typed adapter
+registered for the current observation schema and a namespace-scoped artifact lookup. This is
+an offline comparison. A future writer must still use the runtime publication fence and apply
+current admission and erasure rules before making a derived result visible.
+
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)
 - the four-stage coverage matrix (`assertion_emitted` / `subject_bound` / `view_materialized` /

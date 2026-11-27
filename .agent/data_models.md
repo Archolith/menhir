@@ -351,6 +351,11 @@ Episode nodes are provenance anchors created by each ingestion call. Label: `Epi
 
 Episode nodes are included in graph traversal and provenance queries but excluded from default memory recall/ranking.
 
+The [Graphiti replay receipt](../docs/graphiti-replay-receipt.schema.json) is a separate
+versioned contract for the coupled extraction and resolution stage. It binds the generated
+observation reference to source identity, causal position, and effective dependencies. The
+schema currently defines an offline contract and has no graph storage mapping.
+
 Enrichment records `(:Episodic)-[:RETENTION_SOURCE]->(:Entity)` from the Menhir source episode
 to each eligible extracted semantic entity, whether or not the source is currently flagged. A
 source's live `user_flagged=true` protects its linked entities from harmful automatic lifecycle
