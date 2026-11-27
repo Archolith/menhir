@@ -6,6 +6,9 @@ import asyncio
 import os
 from dataclasses import replace
 from datetime import date
+from importlib import import_module
+from importlib.metadata import distribution
+from pathlib import Path
 from threading import Event
 from unittest.mock import AsyncMock
 
@@ -128,6 +131,87 @@ def graph_only_runtime_settings(test_neo4j_repo, monkeypatch, tmp_path) -> Memor
         experience_counter_enabled=False, personal_memory_scalar_state_enabled=False,
         personal_memory_counting_enabled=False, verifier_sync_enabled=False,
     )
+
+
+@pytest.fixture(params=["source", "installed"])
+def conformance_modules(request):
+    if request.param == "source":
+        return import_module("examples.decision_timeline"), import_module("examples.projection_conformance")
+
+    example = pytest.importorskip("decision_timeline", reason="install the example wheel")
+    kit = import_module("projection_conformance")
+    wheel = distribution("menhir-decision-timeline-example")
+    for module in (example, kit):
+        installed_file = wheel.locate_file(f"{module.__name__}.py")
+        assert Path(module.__file__).resolve() == Path(installed_file).resolve()
+    return example, kit
+
+
+@pytest.mark.asyncio
+@pytest.mark.online
+async def test_decision_timeline_scope_conformance(conformance_modules, graph_only_runtime_settings) -> None:
+    example, kit = conformance_modules
+    registry = RuntimeExtensions((example.EXTENSION,))
+    app = server.create_app(settings=graph_only_runtime_settings, extensions=registry).app.app
+    project = "probe-project"
+    namespaces: set[str] = set()
+    audited_erasures: list[tuple[str, str, tuple[str, ...]]] = []
+    async with app.router.lifespan_context(app):
+        ctx = app.state.runtime_ctx
+        graph = ctx.built.neo4j
+        timeline = example.DecisionTimeline(graph, registry.view_repository(graph))
+        await asyncio.to_thread(timeline.initialize)
+        lane = f"reconcile_projection:{example.EXTENSION.definition.definition_id}"
+        ctx.scheduler._projection_lanes[0]._jobs[lane].interval_s = 0
+
+        def put(namespace, record_id, marker):
+            namespaces.add(namespace)
+            decision = example.Decision(record_id, date(2026, 11, 27), marker, "#725")
+            timeline.put(namespace=namespace, project=project, decision=decision)
+
+        def erase(namespace, record_id):
+            assert graph.execute(
+                """
+                MATCH (v:Entity {namespace:$ns, view_subject:$project, view_kind:$kind, view_current:false})
+                RETURN count(v) AS historical
+                """,
+                {"ns": namespace, "project": project, "kind": example.VIEW_KIND.name},
+            )[0]["historical"] > 0
+            timeline.erase(namespace=namespace, project=project, decision_id=record_id)
+
+        def current(namespace):
+            view = timeline.current(namespace=namespace, project=project)
+            return tuple(sorted(entry["decision"] for entry in view["entries"])) if view else ()
+
+        def assert_erased(namespace, record_id, markers):
+            assert not graph.execute(
+                "MATCH (d:ExampleProjectDecision {namespace:$ns, project:$project, decision_id:$id}) RETURN d",
+                {"ns": namespace, "project": project, "id": record_id},
+            )
+            assert not graph.execute(
+                """
+                MATCH (v:Entity {namespace:$ns, view_subject:$project, view_kind:$kind})
+                WHERE any(marker IN $markers WHERE v.view_payload CONTAINS marker)
+                RETURN v.uuid AS uuid
+                """,
+                {"ns": namespace, "project": project, "kind": example.VIEW_KIND.name, "markers": list(markers)},
+            )
+
+        def audit_erasure(namespace, record_id, markers):
+            assert_erased(namespace, record_id, markers)
+            audited_erasures.append((namespace, record_id, markers))
+
+        await kit.verify_scoped_erasure(put=put, erase=erase, current=current, assert_erased=audit_erasure)
+        expected = {namespace: await asyncio.to_thread(current, namespace) for namespace in namespaces}
+
+    restarted = server.create_app(settings=graph_only_runtime_settings, extensions=registry).app.app
+    async with restarted.router.lifespan_context(restarted):
+        graph = restarted.state.runtime_ctx.built.neo4j
+        timeline = example.DecisionTimeline(graph, registry.view_repository(graph))
+        for namespace, markers in expected.items():
+            assert await asyncio.to_thread(current, namespace) == markers
+        (erasure,) = audited_erasures
+        await asyncio.to_thread(assert_erased, *erasure)
 
 
 @pytest.mark.asyncio
