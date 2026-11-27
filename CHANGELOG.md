@@ -40,6 +40,12 @@
 - The operator guide and environment example describe the disabled-by-default setting, additive
   result count, and separate neighbor snippet cap.
 
+## 2026-11-27 - Read-only versioned ingest planning (#469)
+
+- `menhir ingest-plan` reads a snapshot manifest and reports recorded coverage. Supply a target
+  contract to classify candidate reuse and migration work. The planner reports legacy coverage
+  gaps and leaves graph state untouched.
+
 ## 2026-11-27 - Wave 1 fixes (#1041-#1047)
 
 - Enrichment preflight (#876): the episode body is cut to the preflight token budget, so

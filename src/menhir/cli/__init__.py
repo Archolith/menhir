@@ -9,6 +9,7 @@ import typer
 from menhir.cli.artifacts import artifacts_app
 from menhir.cli.beacon import beacon_app
 from menhir.cli.hook import hook_app
+from menhir.cli.ingest_plan import ingest_plan
 from menhir.cli.retire_cmd import retire_app
 from menhir.cli.saga_ops import saga_app
 from menhir.cli.secrets_cmd import secrets_app
@@ -60,6 +61,7 @@ app.command("tool-usage")(tool_usage_command)
 
 
 app.command("ingest-wiki")(ingest_wiki)
+app.command("ingest-plan")(ingest_plan)
 
 
 @app.command("erasure-backfill")
