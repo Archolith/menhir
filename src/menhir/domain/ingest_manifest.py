@@ -83,6 +83,33 @@ class StageRecord(ManifestModel):
         return self
 
 
+class NamespaceReceiptCounts(ManifestModel):
+    queue_episodes: Count
+    ready_episodes: Count
+    failed_episodes: Count
+    queue_source_receipts: Count
+    source_memory_vectors: Count
+    source_memory_vector_receipts: Count
+
+    @model_validator(mode="after")
+    def check_totals(self) -> NamespaceReceiptCounts:
+        if (
+            self.ready_episodes + self.failed_episodes > self.queue_episodes
+            or self.queue_source_receipts > self.queue_episodes
+            or self.source_memory_vectors > self.queue_episodes
+            or self.source_memory_vector_receipts > self.source_memory_vectors
+        ):
+            raise ValueError("receipt inventory counts exceed their population")
+        return self
+
+
+class ReceiptInventory(ManifestModel):
+    source_capture_version: Annotated[int, Field(gt=0)]
+    embedding_input_version: Annotated[int, Field(gt=0)]
+    # Null means that an active erasure fence withheld the namespace's inventory.
+    by_namespace: dict[NonEmpty, NamespaceReceiptCounts | None]
+
+
 class Snapshot(ManifestModel):
     manifest_schema_version: Literal[1]
     generation: NonEmpty
@@ -94,11 +121,18 @@ class Snapshot(ManifestModel):
     graphiti_version: NonEmpty
     graph_schema_version: NonEmpty
     stages: dict[Stage, StageRecord]
+    receipt_inventory: ReceiptInventory | None = None
 
     @model_validator(mode="after")
     def check_namespaces(self) -> Snapshot:
         if len(set(self.namespaces)) != len(self.namespaces):
             raise ValueError("namespace scope contains duplicates")
+        if self.receipt_inventory is not None and set(
+            self.receipt_inventory.by_namespace
+        ) != set(self.namespaces):
+            raise ValueError(
+                "receipt inventory must match the declared namespace scope"
+            )
         return self
 
 
@@ -204,6 +238,11 @@ def census(snapshot: Snapshot | LegacySnapshot) -> dict[str, object]:
             stage: _coverage_report(snapshot.stages.get(stage))
             for stage in DEPENDENCIES
         },
+        **(
+            {"receipt_inventory": snapshot.receipt_inventory.model_dump()}
+            if snapshot.receipt_inventory
+            else {}
+        ),
     }
 
 

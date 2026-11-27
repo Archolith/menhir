@@ -39,6 +39,7 @@ Decision record: [ADR 0003](adr/0003-event-fold-view-projection-boundary.md).
 The [ADR 0011 ingest planner](tasks-ingest.md#plan-a-versioned-ingest-migration-adr-0011)
 classifies snapshot work from local manifests before any migration. The CLI reads manifests and
 the domain planner evaluates coverage and compatibility without constructing the memory runtime.
+The receipt exporter reads only aggregate queue counts from an explicitly chosen snapshot database.
 
 The durable write-side boundary is:
 

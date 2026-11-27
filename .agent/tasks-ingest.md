@@ -14,8 +14,8 @@ legacy aggregate evidence. Missing stage receipts stay unknown, including for RE
 The planner uses source identity and namespace, a semantic version and input digest for each stage,
 and upstream dependencies to classify potential work. A version change suggests a candidate action
 for review. Reuse requires recorded complete coverage and compatible upstream inputs. Keep the
-coupled Graphiti path as one unit until its replay seams are proven. This slice has no apply path,
-graph schema change, automated manifest producer, or live ingest gate.
+coupled Graphiti path as one unit until its replay seams are proven. The planner has no apply path,
+graph schema change, or live ingest gate.
 
 Verify with synthetic manifests covering compatible, changed, disabled, incomplete, and unknown
 stages, then run the CLI against the preserved pilot without contacting Neo4j or a model.
@@ -72,10 +72,38 @@ An unreceipted maintenance write clears any previous vector receipt. A skipped s
 failed embedding, or a legacy vector is never credited as observed by this writer.
 
 The embedding receipt proves which preparation version and input produced the recorded vector.
-A model label alone does not establish provider revision or replay compatibility. The offline
-planner still needs a generation manifest exporter, and these fields do not satisfy coverage for
-Graphiti extraction, resolution, or the other downstream writers. Keep the ingest hold in place
-until that capture is ready.
+A model label alone does not establish provider revision or replay compatibility. These fields
+do not satisfy coverage for Graphiti extraction, resolution, or downstream writers.
+
+### Export runtime receipt counts
+
+The exporter reads an explicitly named snapshot database and scans the namespaces listed in a
+native manifest. It emits planner-compatible JSON with aggregate counts from that snapshot.
+The operator supplies the dataset, generation, and producing versions. The query cannot
+establish dataset membership or causal dependencies, so the export leaves stage coverage unknown.
+
+Use one read statement to count visible queue artifacts and their recognized receipts without
+exporting episode text, digests, or vector values. Exclude Graphiti twins, evidence projections,
+and erased or marked episodes. Withhold counts from any namespace with an active erasure fence.
+Verify those boundaries, an empty namespace, and the planner round trip on disposable Neo4j.
+
+```bash
+menhir ingest-export CONTRACT.json bolt://127.0.0.1:17690 > SOURCE.json
+menhir ingest-plan SOURCE.json TARGET.json
+```
+
+Point the Bolt URI at a frozen restore. Set the snapshot credentials and database through
+`NEO4J_USER`, `NEO4J_PASSWORD`, and `NEO4J_DATABASE` in the environment.
+The exporter never connects to the configured default URI. The contract uses the native manifest
+format above. Its declared scope and versions appear in the export, and `stages` is emptied
+because the graph inventory cannot establish the declared stage contracts.
+
+The optional `receipt_inventory` section records the recognized source and embedding input versions
+and counts per namespace. It separates existing vectors from vectors with a recognized receipt.
+A namespace withheld because of an active erase is represented by `null`. An empty namespace
+has counts of zero. The query checks receipt shape; it does not rehash the content or validate
+provider revision, dataset membership, or historical graph state. Graphiti replay capture is
+still required before resuming benchmark ingests.
 
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)

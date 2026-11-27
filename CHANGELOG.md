@@ -42,6 +42,9 @@
 
 ## 2026-11-27 - Read-only versioned ingest planning (#469)
 
+- `menhir ingest-export` emits a planner-compatible manifest with aggregate receipt counts from
+  explicitly scoped snapshot namespaces. It leaves stage compatibility unknown and withholds
+  counts from namespaces with an active erasure fence.
 - Queue creation records the source artifact version. The worker records the version and digest
   of the text used for a source-memory vector on the same fenced write as the vector. Erasure
   removes both receipts with the episode artifacts.

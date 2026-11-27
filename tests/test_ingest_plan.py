@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -236,3 +238,118 @@ def test_cli_rejects_ambiguous_manifest_versions(tmp_path, contents):
     result = CliRunner().invoke(app, ["ingest-plan", str(path)])
     assert result.exit_code == 2
     assert "version" in result.output or "duplicate" in result.output
+
+
+def test_export_requires_an_explicit_bolt_address(tmp_path, manifests):
+    source, _ = manifests
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps(source), encoding="utf-8")
+
+    result = CliRunner().invoke(
+        app, ["ingest-export", str(contract), "bolt://localhost"]
+    )
+    assert result.exit_code == 2
+    assert "explicit port" in result.output
+
+
+def test_planner_rejects_receipt_inventory_outside_declared_scope(tmp_path, manifests):
+    source, _ = manifests
+    source["receipt_inventory"] = {
+        "source_capture_version": 1,
+        "embedding_input_version": 1,
+        "by_namespace": {"foreign": None},
+    }
+    result = _run(tmp_path, source)
+    assert result.exit_code == 2
+
+
+@pytest.mark.online
+def test_export_round_trips_recorded_runtime_receipts(
+    tmp_path, manifests, test_neo4j_repo
+):
+    from menhir.infrastructure.episode_repository import EpisodeRepository
+
+    graph = test_neo4j_repo
+    repo = EpisodeRepository(graph)
+    source, target = manifests
+    source["namespaces"] = target["namespaces"] = [
+        "pilot-a",
+        "empty",
+        "sealed",
+        "default",
+    ]
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps(source), encoding="utf-8")
+    text = "a private synthetic episode"
+    digest = sha256(text.encode("utf-8")).hexdigest()
+    for uuid, namespace in (
+        ("receipted", "pilot-a"),
+        ("unreceipted", "pilot-a"),
+        ("marked", "pilot-a"),
+        ("tombstone", "pilot-a"),
+        ("foreign", "other"),
+        ("withheld", "sealed"),
+        ("old-default", ""),
+        ("new-default", "default"),
+    ):
+        repo.create_pending_episode(
+            episode_uuid=uuid,
+            name=uuid,
+            content=text,
+            session_id="session",
+            user_id="test-user",
+            source="user",
+            source_confidence=1.0,
+            namespace=namespace,
+        )
+    assert repo.set_episode_content_embedding(
+        "receipted",
+        [0.25, 0.75],
+        "fake-model",
+        expected_content=text,
+        embedding_input_sha256=digest,
+    )
+    assert repo.set_episode_content_embedding("unreceipted", [1.0, 0.0], "legacy-model")
+    graph.execute(
+        """
+        MATCH (a:Episodic {uuid: 'receipted'}), (b:Episodic {uuid: 'unreceipted'}),
+              (t:Episodic {uuid: 'tombstone'})
+        SET a.processing_state = 'READY', b.processing_state = 'FAILED', t.erased_at = datetime()
+        REMOVE b.ingest_source_capture_version
+        CREATE (:ErasureMarker {subject_uuid: 'marked', namespace_key: 'pilot-a'}),
+               (:EvidenceNamespaceFence {namespace_key: 'sealed', erasing_ops: ['erase-test']}),
+               (:Episodic {uuid: 'twin', namespace: 'pilot-a', processing_state: 'READY', valid_at: datetime()}),
+               (:Episodic {uuid: 'projection', namespace: 'pilot-a', processing_state: 'PENDING',
+                          is_evidence_projection: true})
+        """
+    )
+    graph_state = "MATCH (n) RETURN labels(n) AS labels, properties(n) AS props ORDER BY elementId(n)"
+    before = graph.execute(graph_state)
+    result = CliRunner().invoke(
+        app, ["ingest-export", str(contract), os.environ["MENHIR_TEST_NEO4J_URI"]]
+    )
+    assert result.exit_code == 0, result.output
+    assert graph.execute(graph_state) == before
+    assert text not in result.stdout and digest not in result.stdout
+    snapshot = json.loads(result.stdout)
+    assert snapshot["stages"] == {}
+    inventory = snapshot["receipt_inventory"]["by_namespace"]
+    assert inventory["pilot-a"] == {
+        "queue_episodes": 2,
+        "ready_episodes": 1,
+        "failed_episodes": 1,
+        "queue_source_receipts": 1,
+        "source_memory_vectors": 2,
+        "source_memory_vector_receipts": 1,
+    }
+    assert inventory["default"]["queue_episodes"] == 2
+    assert inventory["empty"]["queue_episodes"] == 0
+    assert inventory["sealed"] is None
+    assert "other" not in inventory
+
+    planned = _run(tmp_path, snapshot, target)
+    assert planned.exit_code == 0, planned.output
+    report = json.loads(planned.stdout)
+    assert report["source"]["receipt_inventory"]["by_namespace"] == inventory
+    assert set(report["source"]["recorded_stage_coverage"].values()) == {"unknown"}
+    assert report["compatibility"]["stage_counts"]["blocked"] == 6

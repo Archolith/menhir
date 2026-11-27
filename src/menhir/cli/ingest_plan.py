@@ -1,10 +1,11 @@
-"""Inspect local ingest-generation evidence without opening a backend connection."""
+"""Inspect saved ingest manifests and export aggregate snapshot receipts."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Annotated, NoReturn
+from urllib.parse import urlsplit
 
 import typer
 from pydantic import ValidationError
@@ -31,6 +32,69 @@ def ingest_plan(
             _invalid_manifest("target", error)
         report["compatibility"] = plan(snapshot, desired)
     typer.echo(json.dumps(report, indent=2))
+
+
+def ingest_export(
+    contract: Annotated[
+        Path,
+        typer.Argument(help="Native manifest declaring the snapshot and namespaces."),
+    ],
+    snapshot_uri: Annotated[
+        str, typer.Argument(help="Explicit Bolt URI of the restored snapshot.")
+    ],
+) -> None:
+    """Export aggregate runtime receipt counts as a planner-compatible JSON manifest."""
+    try:
+        declared = load_target(contract)
+    except (OSError, ValueError) as error:
+        _invalid_manifest("contract", error)
+    try:
+        uri = urlsplit(snapshot_uri)
+        valid = (
+            uri.scheme in {"bolt", "bolt+s", "bolt+ssc"}
+            and uri.hostname
+            and uri.port
+            and uri.username is None
+            and uri.path in {"", "/"}
+            and not uri.query
+            and not uri.fragment
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise typer.BadParameter(
+            "use a direct Bolt URI with an explicit port and separate credentials",
+            param_hint="snapshot_uri",
+        )
+
+    from neo4j.exceptions import DriverError, Neo4jError
+
+    from menhir.config import MemorySettings
+    from menhir.infrastructure.ingest_receipt_inventory import read_receipt_inventory
+    from menhir.infrastructure.neo4j import Neo4jRepository
+
+    settings = MemorySettings.from_env()
+    try:
+        with Neo4jRepository(
+            uri=snapshot_uri,
+            database=settings.neo4j_database,
+            user=settings.neo4j_user,
+            password=settings.neo4j_password,
+        ) as graph:
+            inventory = read_receipt_inventory(graph, declared.namespaces)
+    except (DriverError, Neo4jError, OSError, ValueError) as error:
+        typer.echo(
+            f"Could not read snapshot receipt inventory ({type(error).__name__}).",
+            err=True,
+        )
+        raise typer.Exit(1) from None
+
+    # The contract carries operator declarations. The inventory was observed, but neither
+    # matching identifiers nor valid artifact counts prove a stage's coverage or dependencies.
+    exported = declared.model_copy(
+        update={"stages": {}, "receipt_inventory": inventory}
+    )
+    typer.echo(exported.model_dump_json(indent=2))
 
 
 def _invalid_manifest(role: str, error: OSError | ValueError) -> NoReturn:
