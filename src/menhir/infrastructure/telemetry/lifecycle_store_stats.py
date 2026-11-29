@@ -44,6 +44,7 @@ class TelemetryRetentionStatsMixin:
         "recall_query_log": ("created_at", "diagnostic"),
         "recall_lab_runs": ("recorded_at", "diagnostic"),
         "extraction_lab_runs": ("recorded_at", "diagnostic"),
+        "noticing_notices": ("noticed_at", "diagnostic"),
     }
 
     def prune_telemetry_tables(

@@ -519,6 +519,27 @@ async def sync_verifiers_job(
 
 
 # ---------------------------------------------------------------------------
+# Job: rebuild noticing baselines, state, notices, and weekly digests (P1)
+# ---------------------------------------------------------------------------
+
+async def rebuild_noticing(
+    *,
+    db_path: Path | None = None,
+    ci_log: Path | None = None,
+    test_log: Path | None = None,
+) -> dict[str, object]:
+    """Rebuild P1 noticing tables from sidecar logs on a worker thread (no Neo4j/LLM)."""
+    from menhir.services.noticing_service import rebuild_noticing_sync
+
+    return await asyncio.to_thread(
+        rebuild_noticing_sync,
+        db_path,
+        ci_log=ci_log,
+        test_log=test_log,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Job: consolidate personal memory (scalar and counting lanes)
 # ---------------------------------------------------------------------------
 

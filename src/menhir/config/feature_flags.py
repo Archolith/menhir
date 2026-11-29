@@ -42,6 +42,8 @@ _SETTINGS = (
         'Enable background experience counters.', False, ()),
     ('verifier_sync_enabled', 'MENHIR_VERIFIER_SYNC_ENABLED', False, 'runtime', 'Enable verifier sync enabled.',
         False, ()),
+    ('noticing_enabled', 'MENHIR_NOTICING_ENABLED', False, 'telemetry',
+        'Enable periodic P1 noticing rebuild job over sidecar telemetry logs (default off).', False, ()),
     ('canonical_self_binding_mode', 'MENHIR_CANONICAL_SELF_BINDING_MODE', 'enforce', 'runtime',
         'Configure canonical self binding mode.', True, ()),
     ('inferred_self_mode', 'MENHIR_INFERRED_SELF_MODE', 'enforce', 'runtime',

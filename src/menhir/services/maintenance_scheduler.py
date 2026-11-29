@@ -11,6 +11,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Awaitable, Callable
 from uuid import uuid4
 
@@ -52,6 +53,7 @@ from menhir.services.scheduler_tasks import (
     prune_telemetry_revisions,
     retry_failed_enrichments,
     consolidate_personal_memory,
+    rebuild_noticing,
     sync_experience_counters,
     sync_verifiers_job,
 )
@@ -109,6 +111,11 @@ class MaintenanceScheduler:
     structure_watcher_enabled: bool = True
     experience_counter_interval_s: float = 3600.0
     experience_counter_enabled: bool = True
+    noticing_enabled: bool = False
+    noticing_interval_s: float = 900.0
+    noticing_db_path: Path | None = None
+    noticing_ci_log: Path | None = None
+    noticing_test_log: Path | None = None
     experience_embed: Callable[[str], "list[float] | None"] | None = None
     experience_embed_version: str | None = None   # 4a.1: model id stamped on write-time observation embeddings
     # Retry for source-memory embeds the ingest step gave up on (services/source_embedding_repair.py).
@@ -217,6 +224,8 @@ class MaintenanceScheduler:
             self._jobs["refresh_structure_graphs"] = _JobState(interval_s=self.structure_watcher_interval_s)
         if self.experience_counter_enabled:
             self._jobs["sync_experience_counters"] = _JobState(interval_s=self.experience_counter_interval_s)
+        if self.noticing_enabled:
+            self._jobs["rebuild_noticing"] = _JobState(interval_s=self.noticing_interval_s)
         if self.verifier_sync_enabled and self.verifier_repo is not None:
             self._jobs["sync_verifiers"] = _JobState(interval_s=self.verifier_sync_interval_s)
         if (
@@ -741,6 +750,8 @@ class MaintenanceScheduler:
                 await self._run_job(job, "scheduler_refresh_structure_graphs", self._make_refresh_structure_graphs())
             elif name == "sync_experience_counters":
                 await self._run_job(job, "scheduler_sync_experience_counters", self._make_sync_experience_counters())
+            elif name == "rebuild_noticing":
+                await self._run_job(job, "scheduler_rebuild_noticing", self._make_rebuild_noticing())
             elif name == "sync_verifiers":
                 await self._run_job(job, "scheduler_sync_verifiers", self._make_sync_verifiers())
             elif name == "repair_source_embeddings":
@@ -1054,6 +1065,13 @@ class MaintenanceScheduler:
 
     def _make_sync_experience_counters(self) -> Awaitable[dict[str, object]]:
         return sync_experience_counters(self.graph_adapter, embed=self.experience_embed)
+
+    def _make_rebuild_noticing(self) -> Awaitable[dict[str, object]]:
+        return rebuild_noticing(
+            db_path=self.noticing_db_path,
+            ci_log=self.noticing_ci_log,
+            test_log=self.noticing_test_log,
+        )
 
     def _make_sync_verifiers(self) -> Awaitable[dict[str, object]]:
         return sync_verifiers_job(

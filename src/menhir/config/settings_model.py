@@ -263,6 +263,11 @@ class MemorySettings:
     verifier_sync_enabled: bool = False
     verifier_sync_interval_s: float = 300.0
 
+    # Noticing layer P1 scheduled rebuild job (sidecar logs -> noticing_baselines/state/notices/digests).
+    # Default off until P0/P1 shadow verification passes.
+    noticing_enabled: bool = False
+    noticing_interval_s: float = 900.0
+
     # Deterministic canonical-self binding rollout. "off" preserves pre-change behavior exactly;
     # "observe" evaluates and records the decision without rewriting the payload; "enforce" binds.
     # Default enforce since #169 (owner decision 2026-10-19). A proven self bypasses graphiti dedup
@@ -894,6 +899,12 @@ class MemorySettings:
             verifier_sync_interval_s=_parse_float(
                 _getenv("MENHIR_VERIFIER_SYNC_INTERVAL_S", default=str(cls.verifier_sync_interval_s)),
                 env_var="MENHIR_VERIFIER_SYNC_INTERVAL_S",
+                minimum=1.0,
+            ),
+            noticing_enabled=parse_bool_env(_getenv("MENHIR_NOTICING_ENABLED", default=str(cls.noticing_enabled))),
+            noticing_interval_s=_parse_float(
+                _getenv("MENHIR_NOTICING_INTERVAL_S", default=str(cls.noticing_interval_s)),
+                env_var="MENHIR_NOTICING_INTERVAL_S",
                 minimum=1.0,
             ),
             canonical_self_binding_mode=_getenv("MENHIR_CANONICAL_SELF_BINDING_MODE", default=cls.canonical_self_binding_mode),

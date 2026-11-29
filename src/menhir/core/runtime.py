@@ -462,6 +462,8 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         structure_watcher_interval_s=getattr(settings, "structure_watcher_interval_s", 1800.0),
         structure_watcher_enabled=getattr(settings, "structure_watcher_enabled", True),
         experience_counter_enabled=getattr(settings, "experience_counter_enabled", True),
+        noticing_enabled=getattr(settings, "noticing_enabled", False),
+        noticing_interval_s=getattr(settings, "noticing_interval_s", 900.0),
         experience_embed=(
             make_view_embedder(
                 settings, **({"breaker": embed_breaker} if embed_breaker is not None else {}))
