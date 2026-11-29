@@ -604,11 +604,18 @@ class NoticingEngine:
         self._cat_ever_seen: dict[tuple[str, str, str], set[str]] = {}
         self._occ_history: dict[tuple[str, str, str], deque[tuple[datetime, tuple[str, str]]]] = {}
         self._repeat_fired: dict[tuple[str, str, str, str], set[int]] = {}
-        self._active_hours: set[datetime] = set()
+        self._active_hours_by_domain: dict[str, set[datetime]] = {}
         self._last_hour_checked: datetime | None = None
 
         # Coverage diagnostics: keys where a detector skipped due to insufficient history.
         self.suppressed_below_min_history: dict[tuple[str, str, str], int] = {}
+
+    @staticmethod
+    def _activity_domain(subject: str) -> str:
+        prefix = subject.split("/", 1)[0]
+        if prefix in {"ci", "test"}:
+            return prefix
+        return "menhir"
 
     def _after_event(self, onset_at: datetime) -> str | None:
         onset = ensure_utc(onset_at)
@@ -633,7 +640,8 @@ class NoticingEngine:
     def step(self, obs: Observation) -> list[Notice]:
         """Ingest one observation in time order and return any emitted notices."""
         at = ensure_utc(obs.at)
-        self._active_hours.add(hour_bucket(at))
+        domain = self._activity_domain(obs.subject)
+        self._active_hours_by_domain.setdefault(domain, set()).add(hour_bucket(at))
         skey = (obs.namespace, obs.subject, obs.signal)
         notices: list[Notice] = []
 
@@ -898,7 +906,8 @@ class NoticingEngine:
         hour_ago = at - timedelta(hours=1)
         recent_hour = [(t_i, ref_i) for t_i, ref_i in hist if t_i >= hour_ago]
         prior_times = [t_i for t_i, _ in hist if t_i < hour_ago]
-        prior_active_hours = [h for h in self._active_hours if h < hour_bucket(hour_ago)]
+        domain_hours = self._active_hours_by_domain.get(self._activity_domain(obs.subject), set())
+        prior_active_hours = [h for h in domain_hours if h < hour_bucket(hour_ago)]
         normal = fold_occurrence(prior_times, hour_ago, prior_active_hours, self.half_life_days)
 
         notices: list[Notice] = []
@@ -957,20 +966,19 @@ class NoticingEngine:
     def _check_stopped_all(self, t: datetime) -> list[Notice]:
         """Evaluate ``stopped`` across all tracked OCCURRENCE streams."""
         cur_hour = hour_bucket(t)
-        sorted_hours = sorted(h for h in self._active_hours if h <= cur_hour)
-        if len(sorted_hours) < 3:
-            return []
-        recent_3_hours = set(sorted_hours[-3:])
-        window_start = min(recent_3_hours)
-        # Deployment is active if the latest active hour is within the last 2 hours.
-        deployment_active = (cur_hour - sorted_hours[-1]) <= timedelta(hours=2)
-        if not deployment_active:
-            return []
-
-        prior_active_hours = [h for h in sorted_hours if h < window_start]
         notices: list[Notice] = []
         for skey, hist in self._occ_history.items():
             ns, subject, signal = skey
+            domain_hours = self._active_hours_by_domain.get(self._activity_domain(subject), set())
+            sorted_hours = sorted(h for h in domain_hours if h <= cur_hour)
+            if len(sorted_hours) < 3:
+                continue
+            recent_3_hours = set(sorted_hours[-3:])
+            window_start = min(recent_3_hours)
+            deployment_active = (cur_hour - sorted_hours[-1]) <= timedelta(hours=2)
+            if not deployment_active:
+                continue
+            prior_active_hours = [h for h in sorted_hours if h < window_start]
             prior_times = [t_i for t_i, _ in hist if t_i < window_start]
             normal = fold_occurrence(prior_times, window_start, prior_active_hours, self.half_life_days)
             if normal.active_hours < 72:

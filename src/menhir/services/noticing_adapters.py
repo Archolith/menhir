@@ -765,19 +765,6 @@ def iter_ci_runs(
                 )
             )
 
-        emitted.append(
-            Observation(
-                subject=subject,
-                signal="runs",
-                kind=ValueKind.OCCURRENCE,
-                value=None,
-                at=at,
-                namespace="_deployment",
-                context=ctx,
-                evidence_ref=ref,
-            )
-        )
-
         if stats is not None:
             stats.inc_obs(source, len(emitted))
         yield from emitted

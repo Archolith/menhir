@@ -274,6 +274,7 @@ def test_ci_runs_and_test_runs_adapters_and_snapshot_extractor(tmp_path: Path) -
         and o.value == "timed_out"
         for o in ci_obs
     )
+    assert not any(o.signal == "runs" for o in ci_obs)
 
     test_file = tmp_path / "tests.jsonl"
     test_file.write_text(
