@@ -359,6 +359,9 @@ mcp:
   mcp.tool.get_memory_stats:
     owner: endpoints.md
     meaning: Operational health summary for the memory system
+  mcp.tool.get_noticing_status:
+    owner: endpoints.md
+    meaning: Noticing readings and delivery status, namespace-scoped (disabled unless MENHIR_NOTICING_ENABLED)
   mcp.tool.view_entropy:
     owner: endpoints.md
     meaning: D0 view-reachability probe for current Views

@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -24,6 +24,7 @@ from menhir.domain.noticing import (
 )
 from menhir.services.noticing_baseline import (
     DEFAULT_HALF_LIFE_DAYS,
+    MAX_AGE_HALF_LIVES,
     CategoryNormal,
     NumberNormal,
     OccurrenceNormal,
@@ -31,7 +32,7 @@ from menhir.services.noticing_baseline import (
     abs_floor_for_signal,
     fold_category,
     fold_number,
-    fold_occurrence,
+    fold_occurrence_counts,
     fold_outcome,
     hour_bucket,
     weighted_median,
@@ -39,6 +40,23 @@ from menhir.services.noticing_baseline import (
 
 #: Maximum in-memory history kept per (namespace, subject, signal).
 MAX_HISTORY_PER_KEY = 2000
+
+#: Inter-arrival samples (hours) kept per OCCURRENCE key for the `stopped` gap rule.
+MAX_INTERARRIVAL_SAMPLES = 200
+
+#: Extra retention (days) beyond the decay window for per-hour structures.
+HOUR_RETENTION_MARGIN_DAYS = 1.0
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    n = len(ordered)
+    if n == 0:
+        return 0.0
+    mid = n // 2
+    if n % 2:
+        return ordered[mid]
+    return 0.5 * (ordered[mid - 1] + ordered[mid])
 
 #: Maximum evidence references attached to a single Notice.
 MAX_EVIDENCE_REFS = 20
@@ -306,14 +324,26 @@ def detect_burst(
     min_active_hours: int = 24,
     min_count: int = 3,
     p_threshold: float = 1e-3,
+    count: int | None = None,
+    onset: datetime | None = None,
 ) -> Candidate | None:
-    """Poisson upper-tail burst detector over the last hour."""
+    """Poisson upper-tail burst detector over the last hour.
+
+    ``count``/``onset`` let the caller pass the true last-hour event count and first
+    event time when ``recent_hour`` only carries a bounded sample of evidence refs.
+    """
     if normal.active_hours < min_active_hours:
         return None
-    k = len(recent_hour)
+    k = count if count is not None else len(recent_hour)
     if k < min_count:
         return None
     lam = max(normal.rate_per_hour, 1e-6)
+    if k <= lam:
+        # P(X >= k) is at least ~0.5 here; skip the O(k) tail sum on high-volume streams.
+        return None
+    if lam >= 50.0 and k < lam + 3.0 * math.sqrt(lam):
+        # Within 3 sigma on a high-volume stream: the (right-skewed) tail is far above p_threshold.
+        return None
     p_val = poisson_upper_tail(k, lam)
     if p_val < p_threshold:
         return Candidate(
@@ -323,7 +353,7 @@ def detect_burst(
             magnitude=k / lam,
             observed={"count_1h": k, "p_value": round(p_val, 6)},
             expected={"rate_per_hour": round(normal.rate_per_hour, 3), "active_hours": normal.active_hours},
-            onset_at=ensure_utc(recent_hour[0][0]),
+            onset_at=ensure_utc(onset if onset is not None else recent_hour[0][0]),
             evidence=[ref for _, ref in recent_hour][-MAX_EVIDENCE_REFS:],
         )
     return None
@@ -337,23 +367,33 @@ def detect_stopped(
     deployment_active: bool,
     evidence: Sequence[tuple[str, str]] = (),
     min_active_hours: int = 72,
-    min_expected_lambda: float = 5.0,
+    min_expected_count: float = 3.0,
+    gap_active_hours: int = 3,
 ) -> Candidate | None:
-    """Detect when a regularly active stream drops to zero while deployment is active."""
+    """Detect when a regularly active stream is silent over a gap of active hours.
+
+    The caller guarantees the gap already exceeds max(3 active hours, 4x the median
+    inter-arrival); here the expected count over the gap must be at least ``min_expected_count``.
+    """
     if not deployment_active or normal.active_hours < min_active_hours:
         return None
-    expected_3h = normal.rate_per_hour * 3.0
-    if expected_3h < min_expected_lambda:
+    expected_gap = normal.rate_per_hour * float(gap_active_hours)
+    if expected_gap < min_expected_count:
         return None
     if observed_in_3_active_hours != 0:
         return None
+    expected_3h = normal.rate_per_hour * 3.0
     return Candidate(
         kind="stopped",
         detector="stopped",
         alert_key="stopped",
         magnitude=expected_3h,
-        observed={"count_3_active_h": 0},
-        expected={"expected_3_active_h": round(expected_3h, 2), "active_hours": normal.active_hours},
+        observed={"count_3_active_h": 0, "gap_active_h": gap_active_hours},
+        expected={
+            "expected_3_active_h": round(expected_3h, 2),
+            "expected_gap": round(expected_gap, 2),
+            "active_hours": normal.active_hours,
+        },
         onset_at=ensure_utc(t),
         evidence=list(evidence)[-MAX_EVIDENCE_REFS:],
     )
@@ -398,6 +438,10 @@ class HabituationEntry:
     cooldown_until: datetime | None = None
     baseline_reset_at: datetime | None = None
     alerted_expected: dict[str, Any] = field(default_factory=dict)
+    #: Hour window of the last candidate or counted clear window (clears count windows, not observations).
+    last_window: datetime | None = None
+    #: Snapshot used to build a ``cleared`` notice when ``finish`` flushes a pending clear.
+    pending: dict[str, Any] | None = None
 
 
 class HabituationState:
@@ -417,6 +461,11 @@ class HabituationState:
         ent = self.entries.get(key)
         return ent.baseline_reset_at if ent is not None else None
 
+    def clear_baseline_reset(self, key: str) -> None:
+        ent = self.entries.get(key)
+        if ent is not None:
+            ent.baseline_reset_at = None
+
     def process_candidate(
         self,
         *,
@@ -431,6 +480,17 @@ class HabituationState:
         ent = self.entry(key)
         now_utc = ensure_utc(now)
         ent.clear_streak = 0
+        ent.last_window = hour_bucket(now_utc)
+        ent.pending = {
+            "namespace": namespace,
+            "subject": subject,
+            "signal": signal,
+            "detector": candidate.detector,
+            "alert_key": candidate.alert_key,
+            "observed": dict(candidate.observed),
+            "expected": dict(candidate.expected),
+            "evidence": list(candidate.evidence),
+        }
 
         if ent.state == "NORMAL":
             if ent.cooldown_until is not None and now_utc < ent.cooldown_until:
@@ -549,15 +609,94 @@ class HabituationState:
         observed: dict[str, Any],
         expected: dict[str, Any],
         evidence: Sequence[tuple[str, str]] = (),
+        force: bool = False,
     ) -> list[Notice]:
         ent = self.entries.get(key)
         if ent is None or ent.state == "NORMAL":
             return []
         now_utc = ensure_utc(now)
-        ent.clear_streak += 1
+        window = hour_bucket(now_utc)
+        ent.pending = {
+            "namespace": namespace,
+            "subject": subject,
+            "signal": signal,
+            "detector": detector,
+            "alert_key": alert_key,
+            "observed": dict(observed),
+            "expected": dict(expected),
+            "evidence": list(evidence),
+        }
+        if force:
+            ent.clear_streak = CLEAR_CONSECUTIVE_WINDOWS
+        elif ent.last_window is None or window > ent.last_window:
+            # One count per consecutive scoring window (hour), not per observation.
+            ent.clear_streak += 1
+            ent.last_window = window
         if ent.clear_streak < CLEAR_CONSECUTIVE_WINDOWS:
             return []
+        return self._finish_clear(
+            ent,
+            namespace=namespace,
+            subject=subject,
+            signal=signal,
+            detector=detector,
+            alert_key=alert_key,
+            now_utc=now_utc,
+            observed=observed,
+            expected=expected,
+            evidence=evidence,
+        )
 
+    def flush_clears(self, now: datetime) -> list[Notice]:
+        """Emit ``cleared`` for keys whose quiet windows have elapsed by ``now`` (end of replay)."""
+        now_utc = ensure_utc(now)
+        now_window = hour_bucket(now_utc)
+        notices: list[Notice] = []
+        for key in sorted(self.entries):
+            ent = self.entries[key]
+            pend = ent.pending
+            if ent.state == "NORMAL" or pend is None or ent.last_window is None:
+                continue
+            # `stopped` clears only when the stream returns.
+            if pend["detector"] == "stopped":
+                continue
+            idle = max(0, int((now_window - ent.last_window).total_seconds() // 3600))
+            if ent.clear_streak + idle < CLEAR_CONSECUTIVE_WINDOWS:
+                continue
+            # Stamp the clear at the hour the quiet threshold was crossed, never at `now`: a
+            # rebuild re-runs this replay at a moving clock and must reproduce the same notice id.
+            remaining = max(0, CLEAR_CONSECUTIVE_WINDOWS - ent.clear_streak)
+            clear_at = min(ent.last_window + timedelta(hours=remaining), now_utc)
+            notices.extend(
+                self._finish_clear(
+                    ent,
+                    namespace=pend["namespace"],
+                    subject=pend["subject"],
+                    signal=pend["signal"],
+                    detector=pend["detector"],
+                    alert_key=pend["alert_key"],
+                    now_utc=clear_at,
+                    observed=pend["observed"],
+                    expected=pend["expected"],
+                    evidence=pend["evidence"],
+                )
+            )
+        return notices
+
+    def _finish_clear(
+        self,
+        ent: HabituationEntry,
+        *,
+        namespace: str,
+        subject: str,
+        signal: str,
+        detector: str,
+        alert_key: str,
+        now_utc: datetime,
+        observed: dict[str, Any],
+        expected: dict[str, Any],
+        evidence: Sequence[tuple[str, str]],
+    ) -> list[Notice]:
         prev_state = ent.state
         prev_onset = ent.onset_at or now_utc
         ent.state = "NORMAL"
@@ -617,7 +756,16 @@ class NoticingEngine:
         self._out_history: dict[tuple[str, str, str], deque[tuple[datetime, Outcome, tuple[str, str]]]] = {}
         self._cat_history: dict[tuple[str, str, str], deque[tuple[datetime, str, tuple[str, str]]]] = {}
         self._cat_ever_seen: dict[tuple[str, str, str], set[str]] = {}
-        self._occ_history: dict[tuple[str, str, str], deque[tuple[datetime, tuple[str, str]]]] = {}
+        self._num_first_seen: dict[tuple[str, str, str], datetime] = {}
+        self._num_evicted: set[tuple[str, str, str]] = set()
+        # OCCURRENCE: per-hour counts (pruned to the decay window), a trailing-hour timestamp window,
+        # a small evidence-ref deque, last arrival, and recent inter-arrival gaps in hours.
+        self._occ_counts: dict[tuple[str, str, str], dict[datetime, int]] = {}
+        self._occ_window: dict[tuple[str, str, str], deque[datetime]] = {}
+        self._occ_refs: dict[tuple[str, str, str], deque[tuple[datetime, tuple[str, str]]]] = {}
+        self._occ_last: dict[tuple[str, str, str], datetime] = {}
+        self._occ_interarrival: dict[tuple[str, str, str], deque[float]] = {}
+        self._occ_floor: dict[tuple[str, str, str], datetime] = {}
         self._repeat_fired: dict[tuple[str, str, str, str], set[int]] = {}
         self._domain_ns_hour_evidence: dict[tuple[str, str], dict[datetime, list[tuple[str, str]]]] = {}
         self._last_hour_checked: datetime | None = None
@@ -654,6 +802,41 @@ class NoticingEngine:
     def _record_below_min(self, key: tuple[str, str, str]) -> None:
         self.suppressed_below_min_history[key] = self.suppressed_below_min_history.get(key, 0) + 1
 
+    def _occ_floor_for(self, skey: tuple[str, str, str], hkey: str) -> datetime | None:
+        """Earliest active hour usable for an OCCURRENCE baseline (post-adaptation reset aware)."""
+        floor = self._occ_floor.get(skey)
+        reset = self.habituation.baseline_reset_at(hkey)
+        if reset is not None:
+            boundary = hour_bucket(reset) + timedelta(hours=1)
+            floor = boundary if floor is None else max(floor, boundary)
+        return floor
+
+    def _maybe_finish_reset(self, skey: tuple[str, str, str], hkey: str) -> None:
+        """New OCCURRENCE baseline has min history: make the reset floor permanent, clear the marker."""
+        reset = self.habituation.baseline_reset_at(hkey)
+        if reset is None:
+            return
+        boundary = hour_bucket(reset) + timedelta(hours=1)
+        prev = self._occ_floor.get(skey)
+        self._occ_floor[skey] = boundary if prev is None else max(prev, boundary)
+        counts = self._occ_counts.get(skey)
+        if counts is not None:
+            for h in [h for h in counts if h < boundary]:
+                del counts[h]
+        self.habituation.clear_baseline_reset(hkey)
+
+    def _prune_hours(self, cur_hour: datetime) -> None:
+        """Drop per-hour state older than the decay window (such hours carry zero weight)."""
+        cutoff = cur_hour - timedelta(
+            days=MAX_AGE_HALF_LIVES * self.half_life_days + HOUR_RETENTION_MARGIN_DAYS
+        )
+        for counts in self._occ_counts.values():
+            for h in [h for h in counts if h < cutoff]:
+                del counts[h]
+        for ev_map in self._domain_ns_hour_evidence.values():
+            for h in [h for h in ev_map if h < cutoff]:
+                del ev_map[h]
+
     def step(self, obs: Observation) -> list[Notice]:
         """Ingest one observation in time order and return any emitted notices."""
         at = ensure_utc(obs.at)
@@ -668,6 +851,7 @@ class NoticingEngine:
             if self._is_scoring(at):
                 notices.extend(self._check_stopped_all(at, include_current_hour=False))
             self._last_hour_checked = cur_hour
+            self._prune_hours(cur_hour)
 
         domain = self._activity_domain(obs.subject)
         hour_refs = self._domain_ns_hour_evidence.setdefault((domain, obs.namespace), {}).setdefault(
@@ -694,7 +878,9 @@ class NoticingEngine:
         ref = ensure_utc(t)
         if not self._is_scoring(ref):
             return []
-        return self._check_stopped_all(ref, include_current_hour=True)
+        notices = self._check_stopped_all(ref, include_current_hour=True)
+        notices.extend(self.habituation.flush_clears(ref))
+        return notices
 
     def _step_number(
         self,
@@ -704,6 +890,11 @@ class NoticingEngine:
         val: float,
     ) -> list[Notice]:
         hist = self._num_history.setdefault(skey, deque(maxlen=MAX_HISTORY_PER_KEY))
+        # first_seen is tracked apart from the capped deque so busy streams keep a true span.
+        if skey not in self._num_first_seen:
+            self._num_first_seen[skey] = at
+        if len(hist) == hist.maxlen:
+            self._num_evicted.add(skey)
         hist.append((at, val, obs.evidence_ref))
         if not self._is_scoring(at):
             return []
@@ -735,9 +926,27 @@ class NoticingEngine:
                 if t_i < recent_start and (reset_floor is None or t_i >= reset_floor)
             ]
             normal = fold_number(prior, recent_start, self.half_life_days, abs_floor=floor)
+            if prior and skey in self._num_evicted:
+                # The deque dropped old observations: measure the span from first_seen instead.
+                span_start = max(
+                    self._num_first_seen[skey],
+                    recent_start - timedelta(days=MAX_AGE_HALF_LIVES * self.half_life_days),
+                )
+                if reset_floor is not None:
+                    span_start = max(span_start, reset_floor)
+                span_days = (prior[-1][0] - span_start).total_seconds() / 86400.0
+                if span_days > normal.span_days:
+                    normal = replace(normal, span_days=span_days)
             if normal.n_eff < 20.0 or normal.span_days < 2.0:
                 self._record_below_min(skey)
                 continue
+            if reset_floor is not None:
+                # New baseline has min history: drop pre-reset history and clear the reset markers.
+                while hist and hist[0][0] < reset_floor:
+                    hist.popleft()
+                self.habituation.clear_baseline_reset(hkey_up)
+                self.habituation.clear_baseline_reset(hkey_dn)
+                reset_floor = None
 
             if det_name == "shift":
                 cand = detect_shift(normal, recent, abs_floor=floor)
@@ -796,11 +1005,24 @@ class NoticingEngine:
         recent = by_time if len(by_time) >= len(by_count) else by_count
         recent_start = recent[0][0]
 
-        prior = [(t_i, o_i) for t_i, o_i, _ in hist if t_i < recent_start]
+        rate_keys = [f"{obs.namespace}|{obs.subject}|{obs.signal}|rate|{label}" for label in ("fail", "retry")]
+        reset_candidates = [ts for ts in (self.habituation.baseline_reset_at(k) for k in rate_keys) if ts is not None]
+        reset_floor = max(reset_candidates) if reset_candidates else None
+        prior = [
+            (t_i, o_i)
+            for t_i, o_i, _ in hist
+            if t_i < recent_start and (reset_floor is None or t_i >= reset_floor)
+        ]
         normal = fold_outcome(prior, recent_start, self.half_life_days)
         if normal.n_eff < 20.0:
             self._record_below_min(skey)
             return []
+        if reset_floor is not None:
+            # New baseline has min history: drop pre-reset history and clear the reset marker.
+            while hist and hist[0][0] < reset_floor:
+                hist.popleft()
+            for k in rate_keys:
+                self.habituation.clear_baseline_reset(k)
 
         cand = detect_rate(normal, recent)
         notices: list[Notice] = []
@@ -885,11 +1107,17 @@ class NoticingEngine:
         # Repeat detector: only on error/failure/revision categories (not nominal metadata like service_tier).
         if not repeat_only and obs.signal not in REPEAT_ELIGIBLE_SIGNALS:
             return notices
+        # Routine values (e.g. cancelled CI conclusions) are excluded from repeat as well as novel.
+        if _step_category_novel_excluded(obs.signal, value):
+            return notices
 
         seven_days_ago = at - timedelta(days=7)
         same_7d = [(t_i, ref_i) for t_i, v_i, ref_i in hist if v_i == value and t_i >= seven_days_ago]
         rkey = (obs.namespace, obs.subject, obs.signal, value)
         fired = self._repeat_fired.setdefault(rkey, set())
+        # Re-arm once the rolling 7-day count falls below the first threshold.
+        if len(same_7d) < REPEAT_THRESHOLDS[0]:
+            fired.clear()
         rcand, threshold = detect_repeat(same_7d, alert_key=value, fired_thresholds=fired)
         if rcand is not None and threshold is not None:
             fired.add(threshold)
@@ -926,25 +1154,42 @@ class NoticingEngine:
         obs: Observation,
         at: datetime,
     ) -> list[Notice]:
-        hist = self._occ_history.setdefault(skey, deque(maxlen=MAX_HISTORY_PER_KEY))
-        hist.append((at, obs.evidence_ref))
+        # Per-hour counts (bounded by the decay window) replace raw event history so the
+        # rate fold's numerator and denominator cover the same hours at any event volume.
+        counts = self._occ_counts.setdefault(skey, {})
+        at_hour = hour_bucket(at)
+        counts[at_hour] = counts.get(at_hour, 0) + 1
+        hour_ago = at - timedelta(hours=1)
+        window = self._occ_window.setdefault(skey, deque())
+        window.append(at)
+        while window and window[0] < hour_ago:
+            window.popleft()
+        refs = self._occ_refs.setdefault(skey, deque(maxlen=MAX_EVIDENCE_REFS))
+        refs.append((at, obs.evidence_ref))
+        last_at = self._occ_last.get(skey)
+        if last_at is not None:
+            inter = self._occ_interarrival.setdefault(skey, deque(maxlen=MAX_INTERARRIVAL_SAMPLES))
+            inter.append(max(0.0, (at - last_at).total_seconds() / 3600.0))
+        self._occ_last[skey] = at
         if not self._is_scoring(at):
             return []
 
-        hour_ago = at - timedelta(hours=1)
-        recent_hour = [(t_i, ref_i) for t_i, ref_i in hist if t_i >= hour_ago]
-        prior_times = [t_i for t_i, _ in hist if t_i < hour_ago]
+        count_1h = len(window)
+        recent_hour = [(t_i, ref_i) for t_i, ref_i in refs if t_i >= hour_ago]
         activity_key = (self._activity_domain(obs.subject), obs.namespace)
         domain_hours = self._domain_ns_hour_evidence.get(activity_key, {})
-        prior_active_hours = [h for h in domain_hours if h < hour_bucket(hour_ago)]
-        normal = fold_occurrence(prior_times, hour_ago, prior_active_hours, self.half_life_days)
+        burst_hkey = f"{obs.namespace}|{obs.subject}|{obs.signal}|burst|burst"
+        floor = self._occ_floor_for(skey, burst_hkey)
+        prior_active_hours = [
+            h for h in domain_hours if h < hour_bucket(hour_ago) and (floor is None or h >= floor)
+        ]
+        normal = fold_occurrence_counts(counts, hour_ago, prior_active_hours, self.half_life_days)
 
         notices: list[Notice] = []
         recent_ev = [ref for _, ref in recent_hour][-MAX_EVIDENCE_REFS:]
         # Any new occurrence clears a `stopped` alarm immediately.
         stopped_hkey = f"{obs.namespace}|{obs.subject}|{obs.signal}|stopped|stopped"
         if stopped_hkey in self.habituation.entries and self.habituation.entries[stopped_hkey].state != "NORMAL":
-            self.habituation.entries[stopped_hkey].clear_streak = CLEAR_CONSECUTIVE_WINDOWS - 1
             notices.extend(
                 self.habituation.process_clear(
                     key=stopped_hkey,
@@ -954,18 +1199,19 @@ class NoticingEngine:
                     detector="stopped",
                     alert_key="stopped",
                     now=at,
-                    observed={"count_1h": len(recent_hour)},
+                    observed={"count_1h": count_1h},
                     expected={"rate_per_hour": round(normal.rate_per_hour, 3)},
                     evidence=recent_ev,
+                    force=True,
                 )
             )
 
         if normal.active_hours < 24:
             self._record_below_min(skey)
             return notices
+        self._maybe_finish_reset(skey, burst_hkey)
 
-        cand = detect_burst(normal, recent_hour)
-        burst_hkey = f"{obs.namespace}|{obs.subject}|{obs.signal}|burst|burst"
+        cand = detect_burst(normal, recent_hour, count=count_1h, onset=window[0])
         if cand is not None:
             notices.extend(
                 self.habituation.process_candidate(
@@ -988,7 +1234,7 @@ class NoticingEngine:
                     detector="burst",
                     alert_key="burst",
                     now=at,
-                    observed={"count_1h": len(recent_hour)},
+                    observed={"count_1h": count_1h},
                     expected={"rate_per_hour": round(normal.rate_per_hour, 3)},
                     evidence=recent_ev,
                 )
@@ -999,7 +1245,7 @@ class NoticingEngine:
         """Evaluate ``stopped`` across all tracked OCCURRENCE streams."""
         cur_hour = hour_bucket(t)
         notices: list[Notice] = []
-        for skey, hist in self._occ_history.items():
+        for skey, counts in self._occ_counts.items():
             ns, subject, signal = skey
             domain = self._activity_domain(subject)
             ev_map = self._domain_ns_hour_evidence.get((domain, ns), {})
@@ -1010,17 +1256,30 @@ class NoticingEngine:
             if len(sorted_hours) < 3:
                 continue
             recent_3_list = sorted_hours[-3:]
-            recent_3_hours = set(recent_3_list)
-            window_start = recent_3_list[0]
             deployment_active = (cur_hour - sorted_hours[-1]) <= timedelta(hours=2)
             if not deployment_active:
                 continue
-            prior_active_hours = [h for h in sorted_hours if h < window_start]
-            prior_times = [t_i for t_i, _ in hist if t_i < window_start]
-            normal = fold_occurrence(prior_times, window_start, prior_active_hours, self.half_life_days)
+            last_at = self._occ_last.get(skey)
+            if last_at is None:
+                continue
+            # Gap = completed-or-current active hours after the stream's last event.
+            last_hour = hour_bucket(last_at)
+            gap_hours = [h for h in sorted_hours if h > last_hour]
+            if len(gap_hours) < 3:
+                continue
+            gap_start = gap_hours[0]
+            inter = self._occ_interarrival.get(skey)
+            median_inter_h = _median(list(inter)) if inter else 0.0
+            wall_gap_h = (ensure_utc(t) - last_at).total_seconds() / 3600.0
+            if wall_gap_h < 4.0 * median_inter_h:
+                continue
+            stopped_hkey = f"{ns}|{subject}|{signal}|stopped|stopped"
+            floor = self._occ_floor_for(skey, stopped_hkey)
+            prior_active_hours = [h for h in sorted_hours if h < gap_start and (floor is None or h >= floor)]
+            normal = fold_occurrence_counts(counts, gap_start, prior_active_hours, self.half_life_days)
             if normal.active_hours < 72:
                 continue
-            obs_3h = sum(1 for t_i, _ in hist if hour_bucket(t_i) in recent_3_hours)
+            self._maybe_finish_reset(skey, stopped_hkey)
             activity_refs: list[tuple[str, str]] = []
             for h_ts in recent_3_list:
                 for ref in ev_map.get(h_ts, ()):
@@ -1028,13 +1287,14 @@ class NoticingEngine:
                         activity_refs.append(ref)
             cand = detect_stopped(
                 normal,
-                obs_3h,
+                0,
                 t,
                 deployment_active=deployment_active,
                 evidence=activity_refs,
+                gap_active_hours=len(gap_hours),
             )
             if cand is not None:
-                hkey = f"{ns}|{subject}|{signal}|stopped|stopped"
+                hkey = stopped_hkey
                 notices.extend(
                     self.habituation.process_candidate(
                         key=hkey,

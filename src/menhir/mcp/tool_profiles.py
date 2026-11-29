@@ -14,6 +14,7 @@ where its catalog put it. Release notes list every bump.
 Catalog 2: ``get_client_context`` moved from operate to core.
 Catalog 3: ``delete_memories`` and ``list_namespace_memories`` added to curate (#476).
 Catalog 4: ``list_candidates`` and ``review_candidate`` added to curate (#431).
+Catalog 5: ``get_noticing_status`` added to operate.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 
 from menhir.tiers import TIER_RANK, tier_allows
 
-CATALOG_VERSION = 4
+CATALOG_VERSION = 5
 
 CORE = "core"
 CURATE = "curate"
@@ -90,7 +91,7 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "ingest_project": (CURATE, 1),
     # operate: runtime health, enrichment and scheduler control
     "get_memory_stats": (OPERATE, 1),
-    "get_noticing_status": (OPERATE, 1),
+    "get_noticing_status": (OPERATE, 5),
     "view_entropy": (OPERATE, 1),
     "get_enrichment_status": (OPERATE, 1),
     "watch_enrichment": (OPERATE, 1),

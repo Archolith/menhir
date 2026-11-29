@@ -23,7 +23,7 @@ SPEC.loader.exec_module(script)
 
 V2 = ROOT / "tests" / "fixtures" / "client-policy.synthetic.json"
 V3 = ROOT / "tests" / "fixtures" / "client-policy.v3.synthetic.json"
-NEW = ("delete_memories", "list_namespace_memories")
+NEW = ("delete_memories", "list_namespace_memories", "get_noticing_status")
 
 
 def _load(path: Path) -> dict:
@@ -103,12 +103,12 @@ def test_unknown_tool_is_refused() -> None:
 
 def test_v3_repin_grants_and_default_leaves_withheld() -> None:
     old = _load(V3)
-    old["profile_catalog"] = 3
+    old["profile_catalog"] = 4
     old = _redigest(old)
     same, changes = script.update_policy(old, production_tool_catalog())
     assert changes == [] and same == old and not _startup_refuses(same)
-    new, changes = script.update_policy(old, production_tool_catalog(), profile_catalog=4)
-    assert changes == ["profile_catalog: 3 -> 4"] and new == _load(V3)
+    new, changes = script.update_policy(old, production_tool_catalog(), profile_catalog=5)
+    assert changes == ["profile_catalog: 4 -> 5"] and new == _load(V3)
     assert not _startup_refuses(new)
 
 

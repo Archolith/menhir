@@ -34,8 +34,23 @@ def derive_suite_label(args: list[str]) -> str:
     return f"multi_{len(targets)}_targets"
 
 
+def is_filtered_run(config: Any, args: list[str]) -> bool:
+    """True when the run was narrowed by -k / -m / --deselect or explicit node ids."""
+    opt = getattr(config, "option", None)
+    if opt is not None:
+        if getattr(opt, "keyword", "") or getattr(opt, "markexpr", "") or getattr(opt, "deselect", None):
+            return True
+    return any("::" in a for a in args if a and not a.startswith("-"))
+
+
 class NoticingTimingPlugin:
-    """Lightweight pytest plugin recording session-level duration and counts."""
+    """Lightweight pytest plugin recording session-level duration and counts.
+
+    Executed counts come from the terminal reporter's aggregated stats, which on an xdist
+    controller already include every worker's reports. Workers return early so only the
+    controller writes one row per run. Filtered runs get a ``_filtered`` suite-label suffix so
+    they never mix with the full-suite baseline.
+    """
 
     def __init__(self, log_path: Path, *, repo: str = "menhir") -> None:
         self.log_path = log_path
@@ -70,7 +85,19 @@ class NoticingTimingPlugin:
             return
         duration_ms = max(0, int((time.monotonic() - self._start_monotonic) * 1000))
         now = datetime.now(UTC)
-        suite = derive_suite_label(list(session.config.args))
+        args = list(session.config.args)
+        suite = derive_suite_label(args)
+        if is_filtered_run(session.config, args):
+            suite = f"{suite}_filtered"
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        stats = getattr(reporter, "stats", None)
+        if isinstance(stats, dict):
+            self._passed = len(stats.get("passed", []))
+            self._failed = len(stats.get("failed", []))
+            self._errors = len(stats.get("error", []))
+            self._skipped = len(stats.get("skipped", []))
+            executed = self._passed + self._failed + self._errors + self._skipped
+            self._collected = max(int(getattr(session, "testscollected", 0) or 0), executed)
         record = {
             "run_id": f"{now.strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}",
             "repo": self.repo,

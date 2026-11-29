@@ -7,7 +7,7 @@ equivalence by construction.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -237,6 +237,44 @@ def fold_occurrence(
             w = decay_weight(at, ref, half_life_days)
         if w > 0.0:
             weighted_events += w
+
+    return OccurrenceNormal(
+        rate_per_hour=weighted_events / total_hour_w if total_hour_w > 0.0 else 0.0,
+        active_hours=len(weighted_hours),
+        n_eff=effective_sample_size(list(weighted_hours.values())),
+    )
+
+
+def fold_occurrence_counts(
+    hour_counts: Mapping[datetime, int],
+    t: datetime,
+    active_hours: Iterable[datetime],
+    half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
+) -> OccurrenceNormal:
+    """Count-based variant of :func:`fold_occurrence`.
+
+    ``hour_counts`` maps an hour bucket to the number of events in that hour.
+    Numerator and denominator are taken over exactly the same hours (the
+    decay-weighted ``active_hours``), so the rate per active hour is independent
+    of event volume and has no partial-hour bias.
+    """
+    ref = ensure_utc(t)
+    weighted_hours: dict[datetime, float] = {}
+    for h in active_hours:
+        hb = hour_bucket(h)
+        w = decay_weight(hb, ref, half_life_days)
+        if w > 0.0:
+            weighted_hours[hb] = w
+
+    if not weighted_hours:
+        return OccurrenceNormal(rate_per_hour=0.0, active_hours=0, n_eff=0.0)
+
+    total_hour_w = sum(weighted_hours.values())
+    weighted_events = 0.0
+    for hb, count in hour_counts.items():
+        w = weighted_hours.get(hb)
+        if w is not None and count > 0:
+            weighted_events += w * count
 
     return OccurrenceNormal(
         rate_per_hour=weighted_events / total_hour_w if total_hour_w > 0.0 else 0.0,

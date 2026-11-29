@@ -10,11 +10,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
+import tempfile
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+
+#: Per-call timeout for ``gh api`` so a stalled network cannot hang the snapshot.
+_GH_TIMEOUT_SECONDS = 60
+
+#: Safety bound on job pages per run (100 jobs per page).
+_MAX_JOB_PAGES = 20
 
 
 def _parse_iso(raw: str | None) -> datetime | None:
@@ -36,12 +45,16 @@ def _branch_kind(head_branch: str | None, event: str | None) -> str:
 
 
 def _gh_api_json(endpoint: str) -> Any:
-    proc = subprocess.run(
-        ["gh", "api", endpoint],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["gh", "api", endpoint],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GH_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"gh api {endpoint} timed out after {_GH_TIMEOUT_SECONDS}s") from exc
     if proc.returncode != 0:
         raise RuntimeError(f"gh api {endpoint} failed ({proc.returncode}): {proc.stderr.strip()}")
     return json.loads(proc.stdout)
@@ -124,15 +137,32 @@ def fetch_ci_snapshot(
         run_id = run.get("id")
         if not run_id:
             continue
-        jobs_payload = _gh_api_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")
-        jobs = jobs_payload.get("jobs") or []
+        jobs: list[dict[str, Any]] = []
+        for job_page in range(1, _MAX_JOB_PAGES + 1):
+            jobs_payload = _gh_api_json(
+                f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page={job_page}"
+            )
+            page_jobs = jobs_payload.get("jobs") or []
+            jobs.extend(page_jobs)
+            if len(page_jobs) < 100:
+                break
         all_records.extend(extract_job_records(repo=repo, run=run, jobs=jobs))
 
     all_records.sort(key=lambda r: (r["completed_at"], r["run_id"], r["job_id"]))
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8", newline="\n") as fh:
-        for rec in all_records:
-            fh.write(json.dumps(rec, sort_keys=True) + "\n")
+    # Atomic write: temp file in the same directory, then os.replace over the destination.
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{out_path.name}.", suffix=".tmp", dir=out_path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            for rec in all_records:
+                fh.write(json.dumps(rec, sort_keys=True) + "\n")
+        os.replace(tmp_name, out_path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return len(all_records)
 
 

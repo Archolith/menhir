@@ -46,8 +46,13 @@ _UUID_RE = re.compile(
 #: Collapse whitespace and hyphens to underscores.
 _SEP_RE = re.compile(r"[\s-]+")
 
-#: Purely numeric segments bounded by non-alphanumerics (preserving dotted versions like 3.13 / 24.04).
-_DIGITS_SEG_RE = re.compile(r"(?<![a-z0-9.])[0-9]+(?![a-z0-9.])")
+#: Purely numeric segments of 4+ digits bounded by non-alphanumerics (preserving dotted versions
+#: like 3.13 / 24.04 and short numeric segments like http_429 or gpt_5_mini).
+_DIGITS_SEG_RE = re.compile(r"(?<![a-z0-9.])[0-9]{4,}(?![a-z0-9.])")
+
+#: Dotted IPv4 literals and hostname-shaped tokens are rejected (they identify machines).
+_IPV4_RE = re.compile(r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$")
+_HOSTNAME_RE = re.compile(r"^(?:[a-z0-9_-]+\.)+[a-z]{2,}$")
 
 #: Hex-like segments of >=8 hex chars that contain at least one digit (or >=16 hex chars).
 _HEX_SEG_RE = re.compile(r"(?<![a-z0-9])(?:(?=[0-9a-f]*[0-9])[0-9a-f]{8,}|[0-9a-f]{16,})(?![a-z0-9])")
@@ -73,8 +78,13 @@ def normalize_token(raw: str | None) -> str | None:
     """Normalize a raw label into a strict, non-content identifier token.
 
     Returns ``None`` if ``raw`` is empty, looks like a URL or filesystem path,
-    contains control characters, or does not match the strict identifier shape
-    after normalization.
+    contains control characters, is a dotted IPv4 literal or hostname, or does
+    not match the strict identifier shape after normalization.
+
+    Digit-only segments of 1-3 digits are preserved (``http_429`` differs from
+    ``http_500``); longer digit runs, hex runs, and UUIDs collapse to ``#``.
+    Tokens longer than ``MAX_TOKEN_LEN`` are shortened with a hash suffix so
+    distinct long values stay distinct.
     """
     if raw is None or not isinstance(raw, str):
         return None
@@ -92,8 +102,11 @@ def normalize_token(raw: str | None) -> str | None:
     lowered = re.sub(r"_+", "_", lowered).strip("_")
     if not lowered:
         return None
+    if _IPV4_RE.fullmatch(lowered) or _HOSTNAME_RE.fullmatch(lowered):
+        return None
     if len(lowered) > MAX_TOKEN_LEN:
-        lowered = lowered[:MAX_TOKEN_LEN].rstrip("_")
+        digest = hashlib.sha256(lowered.encode("utf-8")).hexdigest()[:8]
+        lowered = f"{lowered[: MAX_TOKEN_LEN - 9].rstrip('_')}_{digest}"
     if not lowered or not _IDENTIFIER_SHAPE.fullmatch(lowered):
         return None
     return lowered
@@ -107,8 +120,11 @@ def normalize_endpoint(raw: str | None) -> str:
     if raw is None or not isinstance(raw, str) or not raw.strip():
         return "default"
     text = raw.strip().lower()
-    parsed = urlparse(text if "://" in text else f"https://{text}")
-    host = (parsed.hostname or "").strip().lower()
+    try:
+        parsed = urlparse(text if "://" in text else f"https://{text}")
+        host = (parsed.hostname or "").strip().lower()
+    except ValueError:
+        host = ""
     if not host:
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
         return f"ep_{digest}"
@@ -137,9 +153,9 @@ def parse_timestamp(raw: str | None) -> datetime | None:
         text = text[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(text)
-    except ValueError:
+        return ensure_utc(parsed)
+    except (ValueError, OverflowError):
         return None
-    return ensure_utc(parsed)
 
 
 def make_notice_id(

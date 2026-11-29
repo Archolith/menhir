@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 
-from menhir.config import MemorySettings
 from menhir.mcp.contracts import ToolScope, get_pinned_namespace
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.services.noticing_status import (
@@ -39,13 +38,20 @@ class GetNoticingStatusTool(BaseTextTool):
     )
 
     async def endpoint(self, subject_prefix: str = "", namespace: str = "") -> str:
-        settings = MemorySettings.from_env()
+        from menhir.core.runtime import _state
+
+        built = _state.built
+        if built is None:
+            # Out-of-process (stdio with MENHIR_BACKEND_URL): the sidecar belongs to the server, so
+            # do not read a local DB or local env flag.
+            return "Noticing status is unavailable here: no in-process runtime (backend-client mode)."
+        settings = getattr(built, "settings", None)
         pinned = get_pinned_namespace()
         status = await asyncio.to_thread(
             get_noticing_status_sync,
             subject_prefix=subject_prefix,
             namespace=namespace,
             caller_pinned_namespace=pinned,
-            noticing_enabled=settings.noticing_enabled,
+            noticing_enabled=bool(getattr(settings, "noticing_enabled", False)),
         )
         return format_noticing_status(status)

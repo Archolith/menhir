@@ -47,6 +47,9 @@ from menhir.services.noticing_detectors import (
 
 ALL_SOURCES = ("llm", "failures", "revisions", "mcp", "ci", "tests")
 
+#: Follow-up notice kinds that are excluded from precision scoring.
+_UNSCORED_KINDS = frozenset({"adapted", "cleared"})
+
 _NOTICE_HEADER_RE = re.compile(
     r"^-\s+\*\*\[(?P<id>[0-9a-f]{16})\]\*\*\s+`(?P<kind>[^`]+)`\s+\|\s+`(?P<subject>[^`]+)`\s+\|\s+`(?P<signal>[^`]+)`\s+\|\s+detector=`(?P<detector>[^`]+)`"
 )
@@ -127,8 +130,9 @@ def run_replay(
             ref_until = datetime.now(UTC)
 
     score_since = ref_until - timedelta(days=days)
-    # Keep all older rows as warm-up; warmup_days is reported in coverage for transparency.
-    _ = warmup_days
+    # Only the warm-up window before the scored window feeds the baselines.
+    warmup_start = score_since - timedelta(days=max(0, warmup_days))
+    all_obs = [o for o in all_obs if ensure_utc(o.at) >= warmup_start]
 
     engine = NoticingEngine(
         detector_mode=detector,
@@ -196,6 +200,8 @@ def render_coverage_markdown(
         f"- **Scored window:** `{ensure_utc(score_since).isoformat()}` to `{ensure_utc(until).isoformat()}` ({days:.1f} days)",
         f"- **Bench rows skipped:** {stats.skipped_bench}",
         f"- **Missing tables:** {', '.join(sorted(set(stats.missing_tables))) or 'none'}",
+        "- **Skipped rows:** "
+        + (", ".join(f"{k}={v}" for k, v in sorted(stats.skipped_rows.items())) or "none"),
         "",
         "## Source rows and observations",
         "",
@@ -264,6 +270,8 @@ def score_ratings(notices_md_path: Path) -> dict[str, dict[str, int]]:
     text = notices_md_path.read_text(encoding="utf-8")
     current: dict[str, str] | None = None
     rated: list[tuple[str, str, str]] = []  # (source, detector, rating)
+    malformed = 0
+    excluded = 0
 
     for line in text.splitlines():
         hm = _NOTICE_HEADER_RE.match(line)
@@ -271,13 +279,19 @@ def score_ratings(notices_md_path: Path) -> dict[str, dict[str, int]]:
             current = {
                 "source": _source_from_subject(hm.group("subject")),
                 "detector": hm.group("detector"),
+                "kind": hm.group("kind"),
             }
             continue
         rm = _RATING_RE.match(line)
         if rm and current is not None:
             rating = rm.group("rating").strip().lower()
-            if rating in {"yes", "meh", "no"}:
+            if current["kind"] in _UNSCORED_KINDS:
+                # Follow-up notices (adapted/cleared) are not predictions; keep them out of precision.
+                excluded += 1
+            elif rating in {"yes", "meh", "no"}:
                 rated.append((current["source"], current["detector"], rating))
+            elif rating:
+                malformed += 1
             current = None
 
     summary: dict[str, dict[str, int]] = defaultdict(lambda: {"yes": 0, "meh": 0, "no": 0, "total": 0})
@@ -285,17 +299,28 @@ def score_ratings(notices_md_path: Path) -> dict[str, dict[str, int]]:
         for bucket in ("overall", f"source:{src}", f"detector:{det}"):
             summary[bucket][r] += 1
             summary[bucket]["total"] += 1
-    return dict(summary)
+    out = dict(summary)
+    if malformed:
+        out["_malformed"] = {"total": malformed}
+    if excluded:
+        out["_excluded"] = {"total": excluded}
+    return out
 
 
 def format_score_summary(summary: dict[str, dict[str, int]]) -> str:
-    if not summary:
-        return "No rated notices found (expected 'rating: yes|meh|no')."
-    lines = ["Bucket | yes | meh | no | total | precision (yes/total)", "---|---:|---:|---:|---:|---:"]
-    for bucket in sorted(summary.keys(), key=lambda k: (k != "overall", k)):
-        c = summary[bucket]
-        prec = c["yes"] / c["total"] if c["total"] else 0.0
-        lines.append(f"{bucket} | {c['yes']} | {c['meh']} | {c['no']} | {c['total']} | {prec:.3f}")
+    buckets = [k for k in summary if not k.startswith("_")]
+    if not buckets:
+        lines = ["No rated notices found (expected 'rating: yes|meh|no')."]
+    else:
+        lines = ["Bucket | yes | meh | no | total | precision (yes/total)", "---|---:|---:|---:|---:|---:"]
+        for bucket in sorted(buckets, key=lambda k: (k != "overall", k)):
+            c = summary[bucket]
+            prec = c["yes"] / c["total"] if c["total"] else 0.0
+            lines.append(f"{bucket} | {c['yes']} | {c['meh']} | {c['no']} | {c['total']} | {prec:.3f}")
+    if "_excluded" in summary:
+        lines.append(f"Excluded from precision (adapted/cleared follow-ups): {summary['_excluded']['total']}")
+    if "_malformed" in summary:
+        lines.append(f"Malformed ratings (expected yes|meh|no): {summary['_malformed']['total']}")
     return "\n".join(lines)
 
 
@@ -320,9 +345,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.score is not None:
+        if not args.score.is_file():
+            print(f"error: --score file not found: {args.score}", file=sys.stderr)
+            return 2
         summary = score_ratings(args.score)
         print(format_score_summary(summary))
-        return 0
+        return 1 if "_malformed" in summary else 0
+
+    for flag, path in (("--db", None if args.no_db else args.db), ("--ci-log", args.ci_log), ("--test-log", args.test_log)):
+        if path is not None and not path.is_file():
+            print(f"error: {flag} path does not exist or is not a file: {path}", file=sys.stderr)
+            return 2
 
     db_path = None if args.no_db else (args.db or default_telemetry_db_path())
     notices, stats, engine, score_since, until = run_replay(

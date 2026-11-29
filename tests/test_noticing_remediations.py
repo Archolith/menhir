@@ -98,42 +98,39 @@ def test_promotion_rejects_failed_replay_and_preserves_recovery_on_retry(tmp_pat
             INSERT INTO noticing_notices (
                 notice_id, namespace, subject, signal, detector, kind,
                 onset_at, noticed_at, observed_json, expected_json,
-                evidence_json, after_event, state, promoted_episode_uuid, promoted_at
+                evidence_json, after_event, state, promoted_episode_uuid, promoted_at, fold_version
             ) VALUES
                 ('n_alarm', 'menhir', 'tool/recall', 'duration_ms', 'shift', 'shift_up',
                  ?, '2026-11-20T12:05:00+00:00', '{"median": 400}', '{"median": 100}',
-                 '[["mcp_events","1"]]', NULL, 'OPEN', NULL, NULL),
+                 '[["mcp_events","1"]]', NULL, 'OPEN', NULL, NULL, 2),
                 ('n_clear', 'menhir', 'tool/recall', 'duration_ms', 'shift', 'cleared',
                  ?, '2026-11-20T13:00:00+00:00', '{"median": 105}', '{"median": 100}',
-                 '[["mcp_events","2"]]', NULL, 'OPEN', NULL, NULL)
+                 '[["mcp_events","2"]]', NULL, 'OPEN', NULL, NULL, 2)
             """,
             (onset, onset),
         )
         conn.commit()
 
-        # Pass 1: ingest returns the real Menhir failed-replay shape (status=queued,
-        # processing_state=FAILED) -> must NOT mark PROMOTED, and n_clear must stay OPEN.
+        # Pass 1: transient ingest exception -> alarm stays PROMOTING (retried), follow-up stays OPEN.
+        def _boom(**kw: object) -> dict[str, str]:
+            raise ConnectionError("transient")
+
         res1 = promote_open_notices(
             conn,
-            ingest_fn=lambda **kw: {
-                "status": "queued",
-                "processing_state": "FAILED",
-                "episode_id": "ep_bad",
-            },
+            ingest_fn=_boom,
             allowed_sources={"mcp"},
             allowed_detectors={"shift"},
         )
         assert res1["promoted"] == 0
-        assert res1["failed"] == 1
-        assert res1["skipped"] == 0
 
         states1 = {
             r[0]: r[1]
             for r in conn.execute("SELECT notice_id, state FROM noticing_notices").fetchall()
         }
-        assert states1 == {"n_alarm": "PROMOTING", "n_clear": "OPEN"}
+        assert states1["n_alarm"] == "PROMOTING"
+        assert states1["n_clear"] == "OPEN"
 
-        # Pass 2: ingest succeeds -> BOTH n_alarm and n_clear promote cleanly!
+        # Pass 2: ingest succeeds -> BOTH n_alarm and n_clear promote cleanly.
         calls: list[str] = []
 
         def _ok_ingest(**kw: object) -> dict[str, str]:
@@ -150,56 +147,105 @@ def test_promotion_rejects_failed_replay_and_preserves_recovery_on_retry(tmp_pat
         assert res2["failed"] == 0
         assert res2["skipped"] == 0
 
+        # Failed replay (real Menhir shape: status=queued, processing_state=FAILED) is terminal
+        # FAILED replay_failed, is never marked PROMOTED, and its follow-up cannot promote.
+        conn.execute(
+            """
+            INSERT INTO noticing_notices (
+                notice_id, namespace, subject, signal, detector, kind,
+                onset_at, noticed_at, observed_json, expected_json,
+                evidence_json, after_event, state, promoted_episode_uuid, promoted_at, fold_version
+            ) VALUES
+                ('n_alarm2', 'menhir', 'tool/other', 'duration_ms', 'shift', 'shift_up',
+                 ?, '2026-11-20T14:05:00+00:00', '{"median": 400}', '{"median": 100}',
+                 '[["mcp_events","3"]]', NULL, 'OPEN', NULL, NULL, 2),
+                ('n_clear2', 'menhir', 'tool/other', 'duration_ms', 'shift', 'cleared',
+                 ?, '2026-11-20T15:00:00+00:00', '{"median": 105}', '{"median": 100}',
+                 '[["mcp_events","4"]]', NULL, 'OPEN', NULL, NULL, 2)
+            """,
+            (onset, onset),
+        )
+        conn.commit()
+        res3 = promote_open_notices(
+            conn,
+            ingest_fn=lambda **kw: {
+                "status": "queued",
+                "processing_state": "FAILED",
+                "episode_id": "ep_bad",
+            },
+            allowed_sources={"mcp"},
+            allowed_detectors={"shift"},
+        )
+        assert res3["promoted"] == 0
+        rows3 = {
+            r[0]: (r[1], r[2])
+            for r in conn.execute(
+                "SELECT notice_id, state, promotion_error_code FROM noticing_notices"
+                " WHERE notice_id IN ('n_alarm2', 'n_clear2')"
+            ).fetchall()
+        }
+        assert rows3["n_alarm2"] == ("FAILED", "replay_failed")
+        assert rows3["n_clear2"][0] == "FAILED"
+
 
 def test_closed_digest_does_not_shrink_after_source_retention(tmp_path: Path) -> None:
-    """Rebuilding at the same fold_version must not overwrite a closed week with smaller n_eff."""
+    """A week partly outside source retention is frozen; a complete-window week is recomputed."""
     db_path = tmp_path / "telemetry.db"
     McpTelemetryStore(db_path=db_path)
-    wk = "2026-11-02T00:00:00+00:00"
+    wk_frozen = "2026-11-02T00:00:00+00:00"
+    wk_full = "2026-11-09T00:00:00+00:00"
+
+    def _digest(week: str, median: float, n_eff: float, built_at: str, complete: bool) -> DigestRecord:
+        return DigestRecord(
+            namespace="menhir",
+            subject="tool/recall",
+            signal="duration_ms",
+            week_start=week,
+            kind="number",
+            normal={"median": median, "mad": 5.0},
+            n_eff=n_eff,
+            notice_counts={},
+            built_at=built_at,
+            fold_version=2,
+            complete_window=complete,
+        )
+
     with contextlib.closing(connect_telemetry_db(db_path)) as conn:
         initialize_noticing_schema(conn)
-        full_digest = DigestRecord(
-            namespace="menhir",
-            subject="tool/recall",
-            signal="duration_ms",
-            week_start=wk,
-            kind="number",
-            normal={"median": 50.0, "mad": 5.0},
-            n_eff=200.0,
-            notice_counts={"shift_up": 1},
-            built_at="2026-11-10T00:00:00+00:00",
-            fold_version=1,
-            complete_window=True,
-        )
         persist_noticing_rebuild(
-            conn, baselines=[], states=[], notices=[], digests=[full_digest], fold_version=1
+            conn,
+            baselines=[],
+            states=[],
+            notices=[],
+            digests=[
+                _digest(wk_frozen, 50.0, 200.0, "2026-11-10T00:00:00+00:00", True),
+                _digest(wk_full, 60.0, 200.0, "2026-11-10T00:00:00+00:00", True),
+            ],
+            fold_version=2,
         )
 
-        # Simulate source retention pruning half the week's rows -> rebuild produces n_eff=40.
-        shrunk_digest = DigestRecord(
-            namespace="menhir",
-            subject="tool/recall",
-            signal="duration_ms",
-            week_start=wk,
-            kind="number",
-            normal={"median": 90.0, "mad": 20.0},
-            n_eff=40.0,
-            notice_counts={},
-            built_at="2026-11-25T00:00:00+00:00",
-            fold_version=1,
-            complete_window=True,
-        )
+        # Source retention pruned part of wk_frozen (complete_window=False) -> never overwritten.
+        # wk_full is still fully inside retention -> recomputed and overwritten.
         persist_noticing_rebuild(
-            conn, baselines=[], states=[], notices=[], digests=[shrunk_digest], fold_version=1
+            conn,
+            baselines=[],
+            states=[],
+            notices=[],
+            digests=[
+                _digest(wk_frozen, 90.0, 40.0, "2026-11-25T00:00:00+00:00", False),
+                _digest(wk_full, 65.0, 150.0, "2026-11-25T00:00:00+00:00", True),
+            ],
+            fold_version=2,
         )
 
-        row = conn.execute(
-            "SELECT n_eff, normal_json FROM noticing_digests WHERE week_start = ?",
-            (wk,),
-        ).fetchone()
-        assert row is not None
-        assert float(row[0]) == 200.0
-        assert json.loads(row[1])["median"] == 50.0
+        rows = {
+            r[0]: (float(r[1]), json.loads(r[2])["median"])
+            for r in conn.execute(
+                "SELECT week_start, n_eff, normal_json FROM noticing_digests"
+            ).fetchall()
+        }
+        assert rows[wk_frozen] == (200.0, 50.0)
+        assert rows[wk_full] == (150.0, 65.0)
 
 
 def test_noticing_status_includes_recent_ci_and_local_test_readings(tmp_path: Path) -> None:

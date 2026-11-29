@@ -10,11 +10,19 @@ import contextlib
 import os
 import sqlite3
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from menhir.domain.noticing import Notice, Observation, Outcome, ValueKind, ensure_utc
+from menhir.domain.noticing import (
+    Notice,
+    Observation,
+    Outcome,
+    ValueKind,
+    ensure_utc,
+    parse_timestamp,
+)
 from menhir.infrastructure.telemetry.helpers import (
     connect_telemetry_db,
     default_telemetry_db_path,
@@ -51,26 +59,49 @@ from menhir.services.noticing_baseline import (
 from menhir.services.noticing_detectors import DetectorMode, NoticingEngine
 
 
-def _capture_source_cutoffs(conn: sqlite3.Connection) -> dict[str, str]:
-    """Capture per-source max row keys/timestamps at the start of a rebuild."""
-    existing = {
-        str(row[0])
-        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-    }
-    cutoffs: dict[str, str] = {}
-    queries = (
-        ("llm_usage_events", "SELECT MAX(recorded_at) FROM llm_usage_events"),
-        ("failure_events", "SELECT CAST(MAX(id) AS TEXT) FROM failure_events"),
-        ("memory_revisions", "SELECT CAST(MAX(id) AS TEXT) FROM memory_revisions"),
-        ("mcp_events", "SELECT CAST(MAX(id) AS TEXT) FROM mcp_events"),
-    )
-    for table, sql in queries:
-        if table not in existing:
-            continue
-        row = conn.execute(sql).fetchone()
-        if row and row[0] is not None:
-            cutoffs[table] = str(row[0])
+#: Sentinel default meaning "read the log path from the environment"; an explicit ``None`` disables
+#: that source.
+_READ_ENV: Any = object()
+
+#: Overlap behind the previous successful rebuild so late-arriving rows are still scored.
+_SCORE_OVERLAP = timedelta(hours=2)
+#: Warm-up at the start of the window during which observations only evolve state.
+_WARMUP = timedelta(days=4)
+
+
+def _source_cutoffs_from_observations(observations: list[Observation]) -> dict[str, Any]:
+    """Per-table cutoffs derived from the rows actually read (what was folded)."""
+    id_tables = {"failure_events", "memory_revisions", "mcp_events"}
+    max_ids: dict[str, int] = {}
+    max_at: dict[str, datetime] = {}
+    for obs in observations:
+        table, key = obs.evidence_ref
+        if table in id_tables:
+            if str(key).isdigit():
+                max_ids[table] = max(max_ids.get(table, 0), int(key))
+        elif table == "llm_usage_events":
+            at = ensure_utc(obs.at)
+            if table not in max_at or at > max_at[table]:
+                max_at[table] = at
+    cutoffs: dict[str, Any] = {t: str(v) for t, v in max_ids.items()}
+    cutoffs.update({t: v.isoformat() for t, v in max_at.items()})
     return cutoffs
+
+
+def _log_cutoff(prefix: str, path: Path) -> dict[str, Any]:
+    """File size and mtime of a JSONL log, read at fold time."""
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    return {f"{prefix}_size": int(st.st_size), f"{prefix}_mtime_ns": int(st.st_mtime_ns)}
+
+
+def _resolve_log(value: Any, env_raw: str | None) -> Path | None:
+    if value is _READ_ENV:
+        raw = (env_raw or "").strip()
+        return Path(raw) if raw else None
+    return Path(value) if value is not None else None
 
 
 def _fold_observations_to_normal(
@@ -121,28 +152,39 @@ def _fold_observations_to_normal(
 def rebuild_noticing_sync(
     db_path: Path | None = None,
     *,
-    ci_log: Path | None = None,
-    test_log: Path | None = None,
+    ci_log: Path | None = _READ_ENV,
+    test_log: Path | None = _READ_ENV,
     now: datetime | None = None,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
     detector_mode: DetectorMode = "shift",
     include_bench: bool = False,
     fold_version: int = CURRENT_FOLD_VERSION,
+    require_lease: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Run one deterministic noticing rebuild against ``db_path`` and persist P1 tables."""
+    """Run one deterministic noticing rebuild against ``db_path`` and persist P1 tables.
+
+    ``ci_log`` / ``test_log`` default to the environment; passing ``None`` disables that source.
+    ``require_lease`` is re-checked inside the worker thread right before COMMIT.
+    """
     target_db = Path(db_path) if db_path is not None else default_telemetry_db_path()
-    ref_now = ensure_utc(now) if now is not None else datetime.now(UTC)
-    since = ref_now - timedelta(days=MAX_AGE_HALF_LIVES * half_life_days)
+    resolved_ci_log = _resolve_log(ci_log, os.environ.get("MENHIR_NOTICING_CI_LOG"))
+    resolved_test_log = _resolve_log(test_log, os.environ.get("MENHIR_NOTICING_TEST_LOG"))
 
     with contextlib.closing(connect_telemetry_db(target_db)) as conn:
         initialize_noticing_schema(conn)
-        # Capture cutoffs and read all SQLite source tables inside one consistent read snapshot
-        # so concurrently committed rows cannot enter the fold after the recorded cutoff.
+        # Read all SQLite source tables inside one consistent read snapshot, and take ref_now
+        # inside it, so the recorded cutoffs describe exactly what was folded.
         old_iso = conn.isolation_level
         conn.isolation_level = None
         try:
             conn.execute("BEGIN")
-            cutoffs = _capture_source_cutoffs(conn)
+            ref_now = ensure_utc(now) if now is not None else datetime.now(UTC)
+            since = ref_now - timedelta(days=MAX_AGE_HALF_LIVES * half_life_days)
+            prev_row = conn.execute(
+                "SELECT MAX(built_at) FROM noticing_baselines WHERE fold_version = ?",
+                (int(fold_version),),
+            ).fetchone()
+            previous_built = parse_timestamp(prev_row[0]) if prev_row and prev_row[0] else None
             restart_markers = iter_restart_markers(conn, since, ref_now)
             streams: list[list[Observation]] = [
                 list(iter_llm_usage(conn, since, ref_now, include_bench=include_bench)),
@@ -153,30 +195,32 @@ def rebuild_noticing_sync(
             conn.execute("COMMIT")
         except Exception:
             if conn.in_transaction:
-                conn.execute("ROLLBACK")
+                with contextlib.suppress(sqlite3.Error):
+                    conn.execute("ROLLBACK")
             raise
         finally:
             conn.isolation_level = old_iso
 
-        resolved_ci_log = ci_log
-        if resolved_ci_log is None:
-            raw_ci = (os.environ.get("MENHIR_NOTICING_CI_LOG") or "").strip()
-            resolved_ci_log = Path(raw_ci) if raw_ci else None
-        resolved_test_log = test_log
-        if resolved_test_log is None:
-            raw_test = (os.environ.get("MENHIR_NOTICING_TEST_LOG") or "").strip()
-            resolved_test_log = Path(raw_test) if raw_test else None
-
-        if resolved_ci_log is not None and resolved_ci_log.exists():
+        cutoffs = _source_cutoffs_from_observations([o for s in streams for o in s])
+        if resolved_ci_log is not None and resolved_ci_log.is_file():
+            cutoffs.update(_log_cutoff("ci_log", resolved_ci_log))
             streams.append(list(iter_ci_runs(resolved_ci_log, since, ref_now)))
-        if resolved_test_log is not None and resolved_test_log.exists():
+        if resolved_test_log is not None and resolved_test_log.is_file():
+            cutoffs.update(_log_cutoff("test_log", resolved_test_log))
             streams.append(list(iter_test_runs(resolved_test_log, since, ref_now)))
+
+        # Score the whole post-warm-up window so habituation state is complete (and equal to a P0
+        # replay); the engine skips habituation for unscored observations. Notice *persistence* is
+        # limited below to detections after the previous rebuild, so a sliding window cannot re-emit.
+        score_since = since + _WARMUP
+        persist_since = previous_built - _SCORE_OVERLAP if previous_built is not None else None
 
         all_obs = list(merge_streams(*streams))
         engine = NoticingEngine(
             detector_mode=detector_mode,
             half_life_days=half_life_days,
             restart_markers=restart_markers,
+            score_since=score_since,
         )
         notices: list[Notice] = []
         grouped: dict[tuple[str, str, str, ValueKind], list[Observation]] = defaultdict(list)
@@ -194,6 +238,9 @@ def rebuild_noticing_sync(
 
         # Filter out notices emitted solely for read-time repeat_only streams.
         persisted_notices = [n for n in notices if not n.subject.startswith("revision/") or n.subject.count("/") <= 1]
+        if persist_since is not None:
+            # Late-arriving rows older than the previous rebuild are not re-noticed (accepted).
+            persisted_notices = [n for n in persisted_notices if ensure_utc(n.noticed_at) >= persist_since]
 
         built_iso = ref_now.isoformat()
         baselines: list[BaselineRecord] = []
@@ -293,6 +340,8 @@ def rebuild_noticing_sync(
             notices=persisted_notices,
             digests=digests,
             fold_version=fold_version,
+            require_lease=require_lease,
+            snapshot_built_at=ref_now,
         )
 
     return {

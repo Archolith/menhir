@@ -3,13 +3,25 @@
 Promotes only high-signal notices from an explicit P0-approved allowlist into
 Menhir's normal ingest path using deterministic templates (no LLM prose
 generation), ``store_only=True`` by default, and
-``idempotency_key="notice:<notice_id>"`` with a two-step
-``PROMOTING -> PROMOTED`` transition so crashes and failed ingests remain
-retryable without duplicating episodes.
+``idempotency_key="notice:<notice_id>"``.
+
+State machine (every transition is a compare-and-set on the current state)::
+
+    OPEN       -> PROMOTING  (CAS ``state='OPEN' AND fold_version=?``; stores promotion_namespace)
+    PROMOTING  -> PROMOTED   (CAS ``state='PROMOTING'``; ingest accepted with an episode uuid)
+    OPEN/PROMOTING -> SKIPPED (kind is not promotable, or a follow-up whose alarm never promoted)
+    OPEN/PROMOTING -> FAILED  (terminal; ``promotion_error_code`` holds an identifier-shaped code)
+
+A PROMOTING retry reuses the stored ``promotion_namespace`` so the namespace-scoped
+ingest key can never produce a second episode. A PROMOTED notice is never moved.
+Ingest results of ``queued``/``accepted``/``pending`` with an episode uuid count as
+PROMOTED because the idempotency key guarantees a single episode; a later
+processing failure is visible on the episode itself and is not re-checked here.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -19,17 +31,24 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from menhir.domain.ingest import IdempotencyKeyConflict
 from menhir.domain.noticing import ensure_utc
 from menhir.infrastructure.telemetry.helpers import (
     connect_telemetry_db,
     default_telemetry_db_path,
 )
-from menhir.infrastructure.telemetry.noticing_store import initialize_noticing_schema
+from menhir.infrastructure.telemetry.noticing_store import (
+    CURRENT_FOLD_VERSION,
+    initialize_noticing_schema,
+)
 
 logger = logging.getLogger(__name__)
 
 #: Default namespace for deployment-wide notices (owner decision 2026-11-22 #6).
 DEPLOYMENT_EXPERIENCE_NAMESPACE = "agent-experience"
+
+#: Constant ``source`` passed to ingest by both variants so the request digest is stable.
+PROMOTION_INGEST_SOURCE = "noticing"
 
 #: Primary notice kinds eligible for direct promotion.
 PROMOTABLE_KINDS: frozenset[str] = frozenset(
@@ -47,19 +66,56 @@ _ACCEPTED_INGEST_STATUSES: frozenset[str] = frozenset(
 _FAILED_INGEST_STATUSES: frozenset[str] = frozenset(
     {"failed", "error", "rejected", "dead", "cancelled", "canceled", "dropped"}
 )
+_NESTED_STATE_KEYS: tuple[str, ...] = (
+    "processing_state",
+    "episode_status",
+    "task_status",
+    "ingest_status",
+    "replay_status",
+    "state",
+)
+
+#: Subject prefix (as written by the adapters) -> documented source name.
+_SOURCE_BY_PREFIX: dict[str, str] = {
+    "llm": "llm",
+    "ingest": "failures",
+    "revision": "revisions",
+    "tool": "mcp",
+    "ci": "ci",
+    "test": "tests",
+}
+#: Natural aliases accepted in an allowlist, mapped both directions.
+_SOURCE_ALIASES: dict[str, frozenset[str]] = {
+    "ingest": frozenset({"failures"}),
+    "failures": frozenset({"ingest"}),
+    "revision": frozenset({"revisions"}),
+    "revisions": frozenset({"revision"}),
+    "tool": frozenset({"mcp"}),
+    "mcp": frozenset({"tool"}),
+    "test": frozenset({"tests"}),
+    "tests": frozenset({"test"}),
+}
 
 
 def _source_from_subject(subject: str) -> str:
     prefix = subject.split("/", 1)[0]
-    mapping = {
-        "llm": "llm",
-        "ingest": "failures",
-        "revision": "revisions",
-        "tool": "mcp",
-        "ci": "ci",
-        "test": "tests",
-    }
-    return mapping.get(prefix, prefix)
+    return _SOURCE_BY_PREFIX.get(prefix, prefix)
+
+
+def _expand_source_allowlist(allowed_sources: Iterable[str]) -> set[str]:
+    expanded: set[str] = set()
+    for raw in allowed_sources:
+        name = str(raw).strip().lower()
+        if not name:
+            continue
+        expanded.add(name)
+        expanded.update(_SOURCE_ALIASES.get(name, ()))
+    return expanded
+
+
+def _source_allowed(subject: str, src_allow: set[str]) -> bool:
+    prefix = subject.split("/", 1)[0].lower()
+    return prefix in src_allow or _source_from_subject(subject).lower() in src_allow
 
 
 def _format_kv(data: dict[str, Any]) -> str:
@@ -69,8 +125,7 @@ def _format_kv(data: dict[str, Any]) -> str:
 def _extract_accepted_episode_id(result: Any) -> str | None:
     """Validate an ingest acknowledgment and extract its episode identifier.
 
-    Returns ``None`` on failed/rejected statuses or missing episode IDs so the
-    notice stays in ``PROMOTING`` and can be safely retried.
+    Returns ``None`` on failed/rejected statuses or missing episode IDs.
     """
     if isinstance(result, str):
         cleaned = result.strip()
@@ -85,7 +140,7 @@ def _extract_accepted_episode_id(result: Any) -> str | None:
     # Reject idempotent replays of previously failed episodes or payloads carrying an error.
     if bool(result.get("failed")) or bool(result.get("error")):
         return None
-    for nested_key in ("processing_state", "episode_status", "task_status", "ingest_status", "replay_status", "state"):
+    for nested_key in _NESTED_STATE_KEYS:
         nested_val = result.get(nested_key)
         if nested_val is not None and str(nested_val).strip().lower() in _FAILED_INGEST_STATUSES:
             return None
@@ -94,6 +149,35 @@ def _extract_accepted_episode_id(result: Any) -> str | None:
         if val is not None and str(val).strip():
             return str(val).strip()
     return None
+
+
+def _replayed_episode_failed(result: Any) -> bool:
+    """True when an idempotent replay reports the original episode as failed."""
+    if not isinstance(result, dict):
+        return False
+    for nested_key in _NESTED_STATE_KEYS:
+        nested_val = result.get(nested_key)
+        if nested_val is not None and str(nested_val).strip().lower() in _FAILED_INGEST_STATUSES:
+            return True
+    return False
+
+
+def _outcome_from_result(result: Any) -> tuple[str, str | None]:
+    """Classify an ingest result as ``("promoted", uuid)``, ``("failed", code)`` or ``("retry", None)``."""
+    if _replayed_episode_failed(result):
+        return ("failed", "replay_failed")
+    ep_id = _extract_accepted_episode_id(result)
+    if ep_id is None:
+        return ("retry", None)
+    return ("promoted", ep_id)
+
+
+def _outcome_from_exception(exc: BaseException) -> tuple[str, str | None]:
+    if isinstance(exc, IdempotencyKeyConflict):
+        return ("failed", "idempotency_conflict")
+    # Transient ingest errors stay PROMOTING: the stored namespace and idempotency key
+    # make the retry land on the same single episode.
+    return ("retry", None)
 
 
 def render_notice_memory_text(
@@ -165,50 +249,51 @@ def resolve_promotion_namespace(
 ) -> str:
     """Determine the target memory namespace without ever crossing tenant boundaries.
 
-    - A real row namespace (anything other than ``_deployment``) stays in that namespace.
-    - ``_deployment`` notices go to ``agent-experience`` unless every evidence row resolves
-      to the exact same single namespace via ``episode_namespace_lookup``.
+    The notice's raw stored namespace is used verbatim (no normalization). A ``_deployment``
+    notice goes to ``agent-experience`` unless every evidence row resolves to the same single
+    namespace through ``episode_namespace_lookup`` (plan P2 namespace rule).
     """
     ns = str(notice_row.get("namespace") or "_deployment").strip()
     if ns and ns != "_deployment":
         return ns
-
     if episode_namespace_lookup is not None:
-        evidence = (
-            json.loads(notice_row["evidence_json"])
-            if isinstance(notice_row.get("evidence_json"), str)
-            else list(notice_row.get("evidence") or [])
-        )
-        if evidence:
-            resolved: set[str] = set()
-            all_resolved = True
-            for ref in evidence:
-                if len(ref) < 2:
-                    all_resolved = False
-                    break
-                found = episode_namespace_lookup(str(ref[0]), str(ref[1]))
-                if not found:
-                    all_resolved = False
-                    break
-                resolved.add(found)
-            if all_resolved and len(resolved) == 1:
-                return next(iter(resolved))
-
+        raw_ev = notice_row.get("evidence_json")
+        evidence = json.loads(raw_ev) if isinstance(raw_ev, str) else list(notice_row.get("evidence") or [])
+        resolved: set[str] = set()
+        for ref in evidence:
+            found = episode_namespace_lookup(str(ref[0]), str(ref[1])) if len(ref) >= 2 else None
+            if not found:
+                resolved = set()
+                break
+            resolved.add(found)
+        if len(resolved) == 1:
+            return next(iter(resolved))
     return DEPLOYMENT_EXPERIENCE_NAMESPACE
 
 
-def _find_promoted_parent_alarm(
-    conn: sqlite3.Connection, notice_row: dict[str, Any]
-) -> dict[str, Any] | None:
+def _load_candidates(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     conn.row_factory = sqlite3.Row
-    row = conn.execute(
+    rows = conn.execute(
         """
-        SELECT notice_id, onset_at, promoted_episode_uuid
+        SELECT * FROM noticing_notices
+        WHERE state IN ('OPEN', 'PROMOTING') AND fold_version = ?
+        ORDER BY noticed_at ASC, notice_id ASC
+        """,
+        (CURRENT_FOLD_VERSION,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _find_parent_alarm(conn: sqlite3.Connection, notice_row: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    """Return ``(status, parent)`` where status is promoted/failed/pending/none."""
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        """
+        SELECT notice_id, state, promotion_namespace
         FROM noticing_notices
         WHERE namespace = ? AND subject = ? AND signal = ? AND detector = ?
-          AND onset_at = ? AND state = 'PROMOTED' AND kind NOT IN ('cleared', 'adapted')
-        ORDER BY noticed_at ASC
-        LIMIT 1
+          AND onset_at = ? AND fold_version = ? AND kind NOT IN ('cleared', 'adapted')
+        ORDER BY noticed_at ASC, notice_id ASC
         """,
         (
             notice_row["namespace"],
@@ -216,33 +301,156 @@ def _find_promoted_parent_alarm(
             notice_row["signal"],
             notice_row["detector"],
             notice_row["onset_at"],
+            CURRENT_FOLD_VERSION,
         ),
-    ).fetchone()
-    return dict(row) if row is not None else None
+    ).fetchall()
+    parents = [dict(r) for r in rows]
+    for parent in parents:
+        if parent["state"] == "PROMOTED":
+            return ("promoted", parent)
+    for parent in parents:
+        if parent["state"] in ("OPEN", "PROMOTING"):
+            return ("pending", parent)
+    for parent in parents:
+        if parent["state"] == "FAILED":
+            return ("failed", parent)
+    return ("none", None)
 
 
-def _has_pending_parent_alarm(
-    conn: sqlite3.Connection, notice_row: dict[str, Any]
-) -> bool:
-    """Return True if a parent alarm for this follow-up is still OPEN or PROMOTING."""
-    row = conn.execute(
+def _set_terminal(conn: sqlite3.Connection, notice_id: str, state: str, code: str | None = None) -> bool:
+    """Move an OPEN/PROMOTING notice to SKIPPED or FAILED; never touches PROMOTED."""
+    cur = conn.execute(
         """
-        SELECT 1
-        FROM noticing_notices
-        WHERE namespace = ? AND subject = ? AND signal = ? AND detector = ?
-          AND onset_at = ? AND state IN ('OPEN', 'PROMOTING')
-          AND kind NOT IN ('cleared', 'adapted')
-        LIMIT 1
+        UPDATE noticing_notices
+        SET state = ?, promotion_error_code = ?
+        WHERE notice_id = ? AND state IN ('OPEN', 'PROMOTING')
         """,
-        (
-            notice_row["namespace"],
-            notice_row["subject"],
-            notice_row["signal"],
-            notice_row["detector"],
-            notice_row["onset_at"],
-        ),
-    ).fetchone()
-    return row is not None
+        (state, code, notice_id),
+    )
+    conn.commit()
+    return cur.rowcount == 1
+
+
+def _prepare_notice(
+    conn: sqlite3.Connection,
+    item: dict[str, Any],
+    *,
+    src_allow: set[str],
+    det_allow: set[str],
+    episode_namespace_lookup: Callable[[str, str], str | None] | None = None,
+) -> dict[str, Any]:
+    """Decide what to do with one candidate. Returns ``{"action": ..., ...}``.
+
+    Actions: ``ingest`` (with ``text`` and ``namespace``), ``skipped``, ``failed``,
+    ``deferred`` (left unchanged), ``noop`` (lost a compare-and-set race).
+    """
+    notice_id = str(item["notice_id"])
+    kind = str(item["kind"])
+    detector = str(item["detector"]).lower()
+
+    # Allowlist misses stay in place so a later allowlist change can still promote them.
+    if not _source_allowed(str(item["subject"]), src_allow) or detector not in det_allow:
+        return {"action": "skipped_allowlist"}
+
+    if kind not in FOLLOWUP_KINDS and kind not in PROMOTABLE_KINDS:
+        _set_terminal(conn, notice_id, "SKIPPED")
+        return {"action": "skipped"}
+
+    parent_notice_id: str | None = None
+    parent_namespace: str | None = None
+    if kind in FOLLOWUP_KINDS:
+        status, parent = _find_parent_alarm(conn, item)
+        if status == "pending":
+            return {"action": "deferred"}
+        if status == "none":
+            _set_terminal(conn, notice_id, "SKIPPED")
+            return {"action": "skipped"}
+        if status == "failed":
+            _set_terminal(conn, notice_id, "FAILED", "parent_failed")
+            return {"action": "failed"}
+        assert parent is not None
+        parent_notice_id = str(parent["notice_id"])
+        parent_namespace = parent.get("promotion_namespace")
+        if not parent_namespace:
+            _set_terminal(conn, notice_id, "FAILED", "parent_namespace_missing")
+            return {"action": "failed"}
+
+    try:
+        stored_ns = item.get("promotion_namespace")
+        if item["state"] == "PROMOTING" and stored_ns:
+            target_ns = str(stored_ns)
+        elif parent_namespace:
+            target_ns = str(parent_namespace)
+        else:
+            target_ns = resolve_promotion_namespace(
+                item, episode_namespace_lookup=episode_namespace_lookup
+            )
+        text = render_notice_memory_text(item, parent_notice_id=parent_notice_id)
+    except Exception:
+        logger.warning("noticing promotion render failed for notice_id=%s", notice_id, exc_info=True)
+        _set_terminal(conn, notice_id, "FAILED", "render_failed")
+        return {"action": "failed"}
+
+    if item["state"] == "OPEN":
+        cur = conn.execute(
+            """
+            UPDATE noticing_notices
+            SET state = 'PROMOTING', promotion_namespace = ?
+            WHERE notice_id = ? AND state = 'OPEN' AND fold_version = ?
+            """,
+            (target_ns, notice_id, CURRENT_FOLD_VERSION),
+        )
+        conn.commit()
+        if cur.rowcount != 1:
+            return {"action": "noop"}
+    elif not stored_ns:
+        # Legacy PROMOTING row without a stored namespace: persist it before ingesting.
+        cur = conn.execute(
+            """
+            UPDATE noticing_notices
+            SET promotion_namespace = ?
+            WHERE notice_id = ? AND state = 'PROMOTING' AND promotion_namespace IS NULL
+            """,
+            (target_ns, notice_id),
+        )
+        conn.commit()
+        if cur.rowcount != 1:
+            return {"action": "noop"}
+
+    return {"action": "ingest", "text": text, "namespace": target_ns}
+
+
+def _finish_notice(
+    conn: sqlite3.Connection,
+    notice_id: str,
+    outcome: tuple[str, str | None],
+    ref_now: datetime,
+) -> str:
+    """Apply an ingest outcome with compare-and-set guards. Returns a counter key."""
+    kind, value = outcome
+    if kind == "promoted":
+        cur = conn.execute(
+            """
+            UPDATE noticing_notices
+            SET state = 'PROMOTED', promoted_episode_uuid = ?, promoted_at = ?
+            WHERE notice_id = ? AND state = 'PROMOTING'
+            """,
+            (value, ref_now.isoformat(), notice_id),
+        )
+        conn.commit()
+        return "promoted" if cur.rowcount == 1 else "noop"
+    if kind == "failed":
+        _set_terminal(conn, notice_id, "FAILED", value)
+        return "failed"
+    # Unacknowledged ingest: leave PROMOTING so the notice is retried on the next pass.
+    return "failed"
+
+
+def _tally(counts: dict[str, int], key: str) -> None:
+    if key in counts:
+        counts[key] += 1
+    elif key in ("skipped_allowlist", "skipped"):
+        counts["skipped"] += 1
 
 
 def promote_open_notices(
@@ -259,97 +467,57 @@ def promote_open_notices(
 
     Fails closed when either ``allowed_sources`` or ``allowed_detectors`` is
     empty (no notice promotes without an explicit P0-approved allowlist).
-    Failed or unacknowledged ingests remain ``PROMOTING`` for safe retry.
+    Unacknowledged ingests remain ``PROMOTING`` for safe retry; terminal
+    failures become ``FAILED`` with an identifier-shaped ``promotion_error_code``.
     """
-    src_allow = {s.strip().lower() for s in allowed_sources if str(s).strip()}
+    src_allow = _expand_source_allowlist(allowed_sources)
     det_allow = {d.strip().lower() for d in allowed_detectors if str(d).strip()}
     if not src_allow or not det_allow:
         return {"promoted": 0, "skipped": 0, "failed": 0}
 
     ref_now = ensure_utc(now) if now is not None else datetime.now(UTC)
+    counts = {"promoted": 0, "skipped": 0, "failed": 0}
 
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        """
-        SELECT * FROM noticing_notices
-        WHERE state IN ('OPEN', 'PROMOTING')
-        ORDER BY noticed_at ASC, notice_id ASC
-        """
-    ).fetchall()
-
-    promoted = 0
-    skipped = 0
-    failed = 0
-    for row in rows:
-        item = dict(row)
+    for item in _load_candidates(conn):
         notice_id = str(item["notice_id"])
-        kind = str(item["kind"])
-        detector = str(item["detector"]).lower()
-        source = _source_from_subject(str(item["subject"]))
-
-        if source not in src_allow or detector not in det_allow:
-            conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
-            conn.commit()
-            skipped += 1
-            continue
-
-        parent_notice_id: str | None = None
-        if kind in FOLLOWUP_KINDS:
-            parent = _find_promoted_parent_alarm(conn, item)
-            if parent is None:
-                if _has_pending_parent_alarm(conn, item):
-                    # Parent alarm is still OPEN/PROMOTING (e.g. awaiting retry): keep follow-up
-                    # OPEN instead of permanently skipping it.
-                    continue
-                conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
-                conn.commit()
-                skipped += 1
-                continue
-            parent_notice_id = str(parent["notice_id"])
-        elif kind not in PROMOTABLE_KINDS:
-            conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
-            conn.commit()
-            skipped += 1
-            continue
-
-        # Two-step crash-safe promotion: mark PROMOTING before invoking ingest.
-        conn.execute("UPDATE noticing_notices SET state = 'PROMOTING' WHERE notice_id = ?", (notice_id,))
-        conn.commit()
-
-        target_ns = resolve_promotion_namespace(item, episode_namespace_lookup=episode_namespace_lookup)
-        text = render_notice_memory_text(item, parent_notice_id=parent_notice_id)
         try:
-            result = ingest_fn(
-                text=text,
-                namespace=target_ns,
-                occurred_at=str(item["onset_at"]),
-                role="system",
-                store_only=store_only,
-                idempotency_key=f"notice:{notice_id}",
+            plan = _prepare_notice(
+                conn,
+                item,
+                src_allow=src_allow,
+                det_allow=det_allow,
+                episode_namespace_lookup=episode_namespace_lookup,
             )
+            if plan["action"] != "ingest":
+                _tally(counts, plan["action"])
+                continue
+            try:
+                result = ingest_fn(
+                    text=plan["text"],
+                    namespace=plan["namespace"],
+                    occurred_at=str(item["onset_at"]),
+                    role="system",
+                    source=PROMOTION_INGEST_SOURCE,
+                    store_only=store_only,
+                    idempotency_key=f"notice:{notice_id}",
+                )
+                outcome = _outcome_from_result(result)
+            except Exception as exc:
+                logger.warning("noticing promotion failed for notice_id=%s", notice_id, exc_info=True)
+                outcome = _outcome_from_exception(exc)
+            _tally(counts, _finish_notice(conn, notice_id, outcome, ref_now))
         except Exception:
-            logger.warning("noticing promotion failed for notice_id=%s", notice_id, exc_info=True)
-            failed += 1
-            continue
+            logger.warning("noticing promotion errored for notice_id=%s", notice_id, exc_info=True)
+            counts["failed"] += 1
 
-        ep_id = _extract_accepted_episode_id(result)
-        if ep_id is None:
-            # Leave state='PROMOTING' so the notice is safely retried on the next pass.
-            failed += 1
-            continue
+    return counts
 
-        conn.execute(
-            """
-            UPDATE noticing_notices
-            SET state = 'PROMOTED', promoted_episode_uuid = ?, promoted_at = ?
-            WHERE notice_id = ?
-            """,
-            (ep_id, ref_now.isoformat(), notice_id),
-        )
-        conn.commit()
-        promoted += 1
 
-    return {"promoted": promoted, "skipped": skipped, "failed": failed}
+def _in_db(target_db: Path, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Open a short-lived telemetry connection, run ``fn(conn, ...)``, close it (worker thread)."""
+    with contextlib.closing(connect_telemetry_db(target_db)) as conn:
+        initialize_noticing_schema(conn)
+        return fn(conn, *args, **kwargs)
 
 
 async def promote_open_notices_async(
@@ -364,95 +532,55 @@ async def promote_open_notices_async(
     store_only: bool = True,
     now: datetime | None = None,
 ) -> dict[str, int]:
-    """Async runtime entry point wired to ``backend.queue_episode`` with caller identity."""
-    src_allow = {s.strip().lower() for s in allowed_sources if str(s).strip()}
+    """Async runtime entry point wired to ``backend.queue_episode`` with caller identity.
+
+    All SQLite work runs via ``asyncio.to_thread``; only ``queue_episode`` is awaited on the loop.
+    """
+    src_allow = _expand_source_allowlist(allowed_sources)
     det_allow = {d.strip().lower() for d in allowed_detectors if str(d).strip()}
     if not src_allow or not det_allow:
         return {"promoted": 0, "skipped": 0, "failed": 0}
 
     target_db = Path(db_path) if db_path is not None else default_telemetry_db_path()
     ref_now = ensure_utc(now) if now is not None else datetime.now(UTC)
+    counts = {"promoted": 0, "skipped": 0, "failed": 0}
 
-    promoted = 0
-    skipped = 0
-    failed = 0
-    with contextlib.closing(connect_telemetry_db(target_db)) as conn:
-        initialize_noticing_schema(conn)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            """
-            SELECT * FROM noticing_notices
-            WHERE state IN ('OPEN', 'PROMOTING')
-            ORDER BY noticed_at ASC, notice_id ASC
-            """
-        ).fetchall()
-
-        for row in rows:
-            item = dict(row)
-            notice_id = str(item["notice_id"])
-            kind = str(item["kind"])
-            detector = str(item["detector"]).lower()
-            source = _source_from_subject(str(item["subject"]))
-
-            if source not in src_allow or detector not in det_allow:
-                conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
-                conn.commit()
-                skipped += 1
+    candidates = await asyncio.to_thread(_in_db, target_db, _load_candidates)
+    for item in candidates:
+        notice_id = str(item["notice_id"])
+        try:
+            plan = await asyncio.to_thread(
+                _in_db,
+                target_db,
+                _prepare_notice,
+                item,
+                src_allow=src_allow,
+                det_allow=det_allow,
+                episode_namespace_lookup=episode_namespace_lookup,
+            )
+            if plan["action"] != "ingest":
+                _tally(counts, plan["action"])
                 continue
-
-            parent_notice_id: str | None = None
-            if kind in FOLLOWUP_KINDS:
-                parent = _find_promoted_parent_alarm(conn, item)
-                if parent is None:
-                    if _has_pending_parent_alarm(conn, item):
-                        continue
-                    conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
-                    conn.commit()
-                    skipped += 1
-                    continue
-                parent_notice_id = str(parent["notice_id"])
-            elif kind not in PROMOTABLE_KINDS:
-                conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
-                conn.commit()
-                skipped += 1
-                continue
-
-            conn.execute("UPDATE noticing_notices SET state = 'PROMOTING' WHERE notice_id = ?", (notice_id,))
-            conn.commit()
-
-            target_ns = resolve_promotion_namespace(item, episode_namespace_lookup=episode_namespace_lookup)
-            text = render_notice_memory_text(item, parent_notice_id=parent_notice_id)
             try:
                 result = await queue_episode(
-                    text,
+                    plan["text"],
                     user_id=user_id,
                     session_id=session_id,
-                    source="noticing",
-                    namespace=target_ns,
+                    source=PROMOTION_INGEST_SOURCE,
+                    namespace=plan["namespace"],
                     occurred_at=str(item["onset_at"]),
                     role="system",
                     idempotency_key=f"notice:{notice_id}",
                     store_only=store_only,
                 )
-            except Exception:
+                outcome = _outcome_from_result(result)
+            except Exception as exc:
                 logger.warning("noticing async promotion failed for notice_id=%s", notice_id, exc_info=True)
-                failed += 1
-                continue
+                outcome = _outcome_from_exception(exc)
+            key = await asyncio.to_thread(_in_db, target_db, _finish_notice, notice_id, outcome, ref_now)
+            _tally(counts, key)
+        except Exception:
+            logger.warning("noticing async promotion errored for notice_id=%s", notice_id, exc_info=True)
+            counts["failed"] += 1
 
-            ep_id = _extract_accepted_episode_id(result)
-            if ep_id is None:
-                failed += 1
-                continue
-
-            conn.execute(
-                """
-                UPDATE noticing_notices
-                SET state = 'PROMOTED', promoted_episode_uuid = ?, promoted_at = ?
-                WHERE notice_id = ?
-                """,
-                (ep_id, ref_now.isoformat(), notice_id),
-            )
-            conn.commit()
-            promoted += 1
-
-    return {"promoted": promoted, "skipped": skipped, "failed": failed}
+    return counts

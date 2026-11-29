@@ -12,7 +12,7 @@ import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
 from menhir.domain.projection_lifecycle import (
@@ -116,6 +116,12 @@ class MaintenanceScheduler:
     noticing_db_path: Path | None = None
     noticing_ci_log: Path | None = None
     noticing_test_log: Path | None = None
+    # P2 promotion runs after a successful rebuild only when enabled AND a queue_episode callable
+    # is wired (core/runtime.py); empty allowlists make promotion a no-op (fails closed).
+    noticing_promotion_enabled: bool = False
+    noticing_promotion_sources: tuple[str, ...] = ()
+    noticing_promotion_detectors: tuple[str, ...] = ()
+    noticing_queue_episode: Callable[..., Awaitable[dict[str, Any]]] | None = None
     experience_embed: Callable[[str], "list[float] | None"] | None = None
     experience_embed_version: str | None = None   # 4a.1: model id stamped on write-time observation embeddings
     # Retry for source-memory embeds the ingest step gave up on (services/source_embedding_repair.py).
@@ -1066,12 +1072,29 @@ class MaintenanceScheduler:
     def _make_sync_experience_counters(self) -> Awaitable[dict[str, object]]:
         return sync_experience_counters(self.graph_adapter, embed=self.experience_embed)
 
-    def _make_rebuild_noticing(self) -> Awaitable[dict[str, object]]:
-        return rebuild_noticing(
-            db_path=self.noticing_db_path,
-            ci_log=self.noticing_ci_log,
-            test_log=self.noticing_test_log,
-        )
+    async def _make_rebuild_noticing(self) -> dict[str, object]:
+        operation = "scheduler_rebuild_noticing"
+
+        def require_lease() -> None:
+            # Re-checked inside the worker thread right before COMMIT: a thread that outlived
+            # its lease must roll back instead of overwriting the new owner's rebuild.
+            if self._lease_supervision_active() and not self._lease_is_provable():
+                raise _LeaseLostDuringJob(operation)
+
+        try:
+            with revocation_scope(self._lease_is_provable):
+                return await rebuild_noticing(
+                    db_path=self.noticing_db_path,
+                    ci_log=self.noticing_ci_log,
+                    test_log=self.noticing_test_log,
+                    require_lease=require_lease,
+                    promotion_enabled=self.noticing_promotion_enabled,
+                    promotion_sources=self.noticing_promotion_sources,
+                    promotion_detectors=self.noticing_promotion_detectors,
+                    queue_episode=self.noticing_queue_episode,
+                )
+        except SagaOwnershipRevoked as exc:
+            raise _LeaseLostDuringJob(operation) from exc
 
     def _make_sync_verifiers(self) -> Awaitable[dict[str, object]]:
         return sync_verifiers_job(

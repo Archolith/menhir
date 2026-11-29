@@ -15,7 +15,8 @@ from menhir.domain.noticing import (
 def test_normalize_token_basic_and_collapsing() -> None:
     assert normalize_token("Extract-Entities") == "extract_entities"
     assert normalize_token("  GPT 4o-mini  ") == "gpt_4o_mini"
-    assert normalize_token("retry-42") == "retry_#"
+    assert normalize_token("retry-42") == "retry_42"
+    assert normalize_token("retry-12345") == "retry_#"
     assert normalize_token("123456") == "#"
 
 

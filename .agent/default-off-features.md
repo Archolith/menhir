@@ -29,6 +29,8 @@ than experiments and are not listed.
 | Verifier sync | `verifier_sync_enabled` / `MENHIR_VERIFIER_SYNC_ENABLED` | opt-in; see "Warden profiles" below | — |
 | Consolidation audit | `personal_memory_consolidation_audit_enabled` / `MENHIR_PERSONAL_MEMORY_CONSOLIDATION_AUDIT_ENABLED` | opt-in diagnostics | — |
 | Recall audit | `personal_memory_recall_audit_enabled` / `MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED` | opt-in diagnostics | — |
+| Noticing memory (rebuild, status, contextual alerts) | `noticing_enabled` / `MENHIR_NOTICING_ENABLED` | off until the P1 shadow run and P3 acceptance are signed off | workspace `menhir-noticing-memory-mvp-plan-2026-11-22.md` |
+| Noticing promotion to memories | `noticing_promotion_enabled` / `MENHIR_NOTICING_PROMOTION_ENABLED` plus `MENHIR_NOTICING_PROMOTION_SOURCES` / `_DETECTORS` allowlists | off; empty allowlists fail closed; needs the online Neo4j gate | same plan, P2 |
 | Automatic deletion (TTL sweep, decay, orphan episodes) | `auto_delete_mode` / `MENHIR_AUTO_DELETE_MODE` | `off`; `propose` records `delete_proposal` rows; `on` deletes | — |
 
 ## Removed 2026-10-28 and 2026-10-29 (#399)

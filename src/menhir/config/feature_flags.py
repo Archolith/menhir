@@ -48,6 +48,8 @@ _SETTINGS = (
         'Optional JSONL path of GitHub CI job runs for noticing rebuild and recent status readings.', False, ()),
     ('noticing_test_log', 'MENHIR_NOTICING_TEST_LOG', None, 'telemetry',
         'Optional JSONL path of local pytest runs for noticing rebuild and recent status readings.', False, ()),
+    ('noticing_promotion_enabled', 'MENHIR_NOTICING_PROMOTION_ENABLED', False, 'telemetry',
+        'Promote open notices into memories after each noticing rebuild (default off; needs allowlists).', False, ()),
     ('canonical_self_binding_mode', 'MENHIR_CANONICAL_SELF_BINDING_MODE', 'enforce', 'runtime',
         'Configure canonical self binding mode.', True, ()),
     ('inferred_self_mode', 'MENHIR_INFERRED_SELF_MODE', 'enforce', 'runtime',
@@ -150,7 +152,6 @@ _SETTINGS = (
 _ENV_ONLY = (
     ('MENHIR_CONSOLE_SCHEME', None, 'runtime', 'Console color scheme; absent chooses by terminal/background.'),
     ('MENHIR_NOTICING_LOCK_TIMEOUT_S', None, 'telemetry', 'Short SQLite lock budget in seconds for P3 contextual alert delivery; absent uses 0.25.'),
-    ('MENHIR_SESSION_ID', None, 'runtime', 'Optional explicit conversation session ID shared across hooks and MCP commands.'),
     ('MENHIR_LOG_DIR', None, 'telemetry', 'Log directory override; absent uses runtime log location.'),
     ('MENHIR_SNAPSHOT_RECEIVE_MODE', None, 'runtime', 'Snapshot receive mode; absent resolves to off.'),
     ('MENHIR_INGEST_ALLOWED_ROOTS', '', 'runtime', 'Allowed ingest roots; empty refuses every non-operator ingest.'),

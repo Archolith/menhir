@@ -36,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -497,25 +498,37 @@ def resolve_noticing_deliver_url() -> str:
     return f"{turns.rstrip('/')}/api/noticing/deliver"
 
 
-def _is_loopback_url(url: str) -> bool:
-    try:
-        from urllib.parse import urlparse
+_NOTICING_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
+_NOTICING_SPLIT_RE = re.compile(r"[^a-z0-9_-]+")
+_NOTICING_MAX_TOKENS = 40
+_NOTICING_MAX_ALERTS = 3
+_NOTICING_MAX_ALERT_CHARS = 300
 
-        host = (urlparse(url).hostname or "").strip().lower()
-        return host in {"127.0.0.1", "localhost", "::1"}
-    except Exception:
-        return False
+
+def _noticing_query_tokens(prompt: str) -> str:
+    """At most 40 space-joined lowercase identifier tokens from the prompt; never the raw text."""
+    tokens: list[str] = []
+    for part in _NOTICING_SPLIT_RE.split((prompt or "").lower()):
+        if _NOTICING_TOKEN_RE.match(part):
+            tokens.append(part)
+            if len(tokens) >= _NOTICING_MAX_TOKENS:
+                break
+    return " ".join(tokens)
+
+
+def _sanitize_alert_text(text: str) -> str:
+    """Single line, printable ASCII, bounded length."""
+    out = "".join(ch if " " <= ch <= "~" else " " for ch in str(text))
+    out = " ".join(out.split())
+    return out[:_NOTICING_MAX_ALERT_CHARS]
 
 
 def _post_noticing_deliver(payload: dict, *, url: str, timeout: float = 0.4) -> list[dict] | None:
     """POST contextual alert delivery request to Menhir's server. Returns list or None on error."""
     headers = {"Content-Type": "application/json"}
-    api_key = (os.environ.get("MENHIR_AGENT_KEY") or os.environ.get("MENHIR_API_KEY") or "").strip()
+    api_key = (os.environ.get("MENHIR_AGENT_KEY") or "").strip()
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    ns = str(payload.get("namespace") or "").strip()
-    if ns:
-        headers["X-Menhir-Namespace"] = ns
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -535,103 +548,89 @@ def collect_hook_noticing_context(
     hook_input: dict,
     *,
     git_fn=git_probe,
-    db_path=None,
     noticing_enabled: bool | None = None,
     deliver_url: str | None = None,
     http_timeout_s: float = 0.4,
-    lock_timeout_s: float | None = None,
 ) -> str | None:
     """Surface relevant P3 noticing alerts as prompt-hook context, strictly fail-open.
 
-    Uses the shared Menhir server ``/api/noticing/deliver`` endpoint (or local
-    ``menhir.services.noticing_delivery`` only for loopback/explicit ``db_path``) and records
-    the host ``session_id`` so MCP commands and prompt hooks share one session identity and
-    one atomic delivery store.
+    Calls the Menhir server ``/api/noticing/deliver`` endpoint only. There is no local fallback:
+    any failure yields no alert. One wall-clock deadline (``http_timeout_s``) covers the git probe
+    and the POST. The prompt is sent as identifier tokens only, never as raw text.
     """
+    deadline = time.monotonic() + http_timeout_s
     session_id = str(hook_input.get("session_id") or "").strip()
     ns = infer_namespace(hook_input)
     if ns == "default":
         ns = ""
 
     enabled = _env_truthy("MENHIR_NOTICING_ENABLED") if noticing_enabled is None else bool(noticing_enabled)
-    if not enabled or not session_id:
+    if not enabled or not session_id or not capture_enabled():
         return None
 
     try:
         prompt = strip_harness_blocks(str(hook_input.get("prompt") or ""))
         cwd = hook_input.get("cwd")
-        project_root = git_fn(["rev-parse", "--show-toplevel"], cwd) if cwd else None
-        repo_name = os.path.basename(project_root.rstrip("/\\")) if project_root else ""
-        repository = str(hook_input.get("repository") or repo_name or "").strip()
-        project = str(hook_input.get("project") or repo_name or "").strip()
-        file_paths = _extract_hook_file_paths(hook_input)
+        explicit_repo = str(hook_input.get("repository") or "").strip()
+        explicit_project = str(hook_input.get("project") or "").strip()
+        repo_name = ""
+        if cwd and not (explicit_repo and explicit_project) and deadline - time.monotonic() >= 0.2:
+            box: list[str | None] = []
+
+            def _probe() -> None:
+                try:
+                    box.append(git_fn(["rev-parse", "--show-toplevel"], cwd))
+                except Exception:
+                    box.append(None)
+
+            worker = threading.Thread(target=_probe, daemon=True)
+            worker.start()
+            worker.join(max(0.0, deadline - time.monotonic() - 0.1))
+            project_root = box[0] if box else None
+            repo_name = os.path.basename(project_root.rstrip("/\\")) if project_root else ""
+        repository = explicit_repo or repo_name
+        project = explicit_project or repo_name
         workspace = str(hook_input.get("workspace") or "").strip()
         subject = str(hook_input.get("subject") or "").strip()
         operation = str(hook_input.get("operation") or "").strip()
 
-        # When no explicit local DB path is given, call the Menhir server so remote backends
-        # share the server's alarms and atomic delivery table.
-        if db_path is None:
-            target_url = deliver_url or resolve_noticing_deliver_url()
-            remote_alerts = _post_noticing_deliver(
-                {
-                    "session_id": session_id,
-                    "surface": "prompt_hook",
-                    "namespace": ns,
-                    "workspace": workspace,
-                    "project": project,
-                    "repository": repository,
-                    "subject": subject,
-                    "operation": operation,
-                    "query": prompt,
-                    "file_paths": list(file_paths),
-                },
-                url=target_url,
-                timeout=http_timeout_s,
-            )
-            if remote_alerts is not None:
-                lines = [str(a["text"]) for a in remote_alerts if isinstance(a, dict) and a.get("text")]
-                return "\n".join(lines) if lines else None
-            # Non-loopback backend unreachable -> fail open; never read a stale local SQLite file.
-            if not _is_loopback_url(target_url):
-                return None
-
-        try:
-            from menhir.services.noticing_delivery import (
-                DeliveryContext,
-                deliver_contextual_alerts_sync,
-            )
-        except ImportError:
-            repo_src = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src"))
-            if os.path.isdir(repo_src) and repo_src not in sys.path:
-                sys.path.insert(0, repo_src)
-            from menhir.services.noticing_delivery import (
-                DeliveryContext,
-                deliver_contextual_alerts_sync,
-            )
-
-        pinned = (os.environ.get("MENHIR_PINNED_NAMESPACE") or "").strip() or None
-        ctx = DeliveryContext(
-            session_id=session_id,
-            surface="prompt_hook",
-            namespace=ns,
-            caller_pinned_namespace=pinned,
-            workspace=workspace,
-            project=project,
-            repository=repository,
-            subject=subject,
-            operation=operation,
-            query=prompt,
-            file_paths=file_paths,
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.05:
+            return None
+        remote_alerts = _post_noticing_deliver(
+            {
+                "session_id": session_id,
+                "surface": "prompt_hook",
+                "namespace": ns,
+                "workspace": workspace,
+                "project": project,
+                "repository": repository,
+                "subject": subject,
+                "operation": operation,
+                "query": _noticing_query_tokens(prompt),
+                "file_paths": [],
+            },
+            url=deliver_url or resolve_noticing_deliver_url(),
+            timeout=remaining,
         )
-        alerts = deliver_contextual_alerts_sync(
-            ctx,
-            db_path=db_path,
-            noticing_enabled=True,
-            lock_timeout_s=lock_timeout_s,
+        if not remote_alerts:
+            return None
+        lines: list[str] = []
+        for alert in remote_alerts:
+            if not isinstance(alert, dict) or not alert.get("text"):
+                continue
+            line = _sanitize_alert_text(alert["text"])
+            if line:
+                lines.append(line)
+            if len(lines) >= _NOTICING_MAX_ALERTS:
+                break
+        if not lines:
+            return None
+        lines.append(
+            f"Noticing session: {_sanitize_alert_text(session_id)} "
+            "(pass session_id to build_context to avoid repeats)"
         )
-        lines = [str(a["text"]) for a in alerts if a.get("text")]
-        return "\n".join(lines) if lines else None
+        return "\n".join(lines)
     except Exception:
         return None
 
@@ -657,7 +656,10 @@ def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_versi
         print(format_dry_run(hook_input, source_client=source_client, triage_version=triage_version))
         return 0
 
-    noticing_ctx = collect_hook_noticing_context(hook_input, git_fn=git_fn)
+    # OpenCode's plugin discards the producer's stdout, so a delivered alert would be claimed but
+    # never shown; do not request delivery for that host.
+    noticing_ctx = (None if source_client == "opencode"
+                    else collect_hook_noticing_context(hook_input, git_fn=git_fn))
     if noticing_ctx:
         event_name = str(hook_input.get("hook_event_name") or default_event or "UserPromptSubmit")
         print(

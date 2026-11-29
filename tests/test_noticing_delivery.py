@@ -27,6 +27,84 @@ def _write_jsonl(path: Path, rows: list[dict[str, object]]) -> None:
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
 
 
+FAKE_MENHIR_HOST = "http://menhir-fake.invalid"
+
+
+def _freeze_delivery_clock(monkeypatch: pytest.MonkeyPatch, now: datetime) -> None:
+    """Pin the delivery module's wall clock so the 24h staleness bound sees the fixture as fresh."""
+    import menhir.services.noticing_delivery as delivery_mod
+
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[override]
+            return now if tz is None else now.astimezone(tz)
+
+    monkeypatch.setattr(delivery_mod, "datetime", _FrozenDatetime)
+
+
+class _FakeResponse:
+    def __init__(self, body: dict[str, object]) -> None:
+        self._raw = json.dumps(body).encode("utf-8")
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self._raw
+
+
+def _install_fake_menhir_http(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, db_path: Path, now: datetime
+) -> list[str]:
+    """Serve the hook's HTTP (noticing deliver + turn evidence) in-process; never use a network.
+
+    Any request to a host other than the fake one fails like a dead network. Returns the list of
+    URLs requested.
+    """
+    import urllib.error
+    import urllib.request
+
+    monkeypatch.setenv("MENHIR_TURNS_URL", f"{FAKE_MENHIR_HOST}/api/turn-evidence")
+    monkeypatch.delenv("MENHIR_BACKEND_URL", raising=False)
+    monkeypatch.delenv("MENHIR_NOTICING_DELIVER_URL", raising=False)
+    monkeypatch.delenv("MENHIR_TURN_EVIDENCE_ENABLED", raising=False)
+    monkeypatch.delenv("MENHIR_TURN_EVIDENCE_DRY_RUN", raising=False)
+    monkeypatch.setenv("MENHIR_TURN_STASH_DIR", str(tmp_path / "stash"))
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", str(tmp_path / "hook.log"))
+    requested: list[str] = []
+
+    def _fake_urlopen(req: urllib.request.Request, timeout: float | None = None) -> _FakeResponse:
+        url = req.full_url
+        requested.append(url)
+        if not url.startswith(FAKE_MENHIR_HOST + "/"):
+            raise urllib.error.URLError("network access blocked in tests")
+        if url.endswith("/api/noticing/deliver"):
+            payload = json.loads(req.data.decode("utf-8"))
+            ctx = DeliveryContext(
+                session_id=payload["session_id"],
+                surface=payload["surface"],
+                namespace=payload.get("namespace", ""),
+                workspace=payload.get("workspace", ""),
+                project=payload.get("project", ""),
+                repository=payload.get("repository", ""),
+                subject=payload.get("subject", ""),
+                operation=payload.get("operation", ""),
+                query=payload.get("query", ""),
+                file_paths=tuple(payload.get("file_paths") or ()),
+            )
+            alerts = deliver_contextual_alerts_sync(
+                ctx, db_path=db_path, noticing_enabled=True, now=now
+            )
+            return _FakeResponse({"alerts": alerts})
+        return _FakeResponse({"turn_id": "t_fake"})
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+    return requested
+
+
 def _build_ci_slowdown_fixture(tmp_path: Path) -> tuple[Path, Path, datetime]:
     """Create a frozen CI slowdown fixture with known baseline, onset, escalation, and recovery."""
     db_path = tmp_path / "telemetry.db"
@@ -254,11 +332,12 @@ def test_cross_surface_dedup_escalation_recovery_and_scoping(tmp_path: Path) -> 
         == []
     )
 
-    # Recovery: append normal 60s runs and rebuild so a `cleared` notice is persisted.
+    # Recovery: append normal 60s runs spanning >= 6 distinct hour windows (clearing counts hour
+    # windows, not observations) and rebuild so a `cleared` notice is persisted.
     existing = [json.loads(line) for line in ci_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
     rec_start = now + timedelta(hours=2)
     for i in range(12):
-        ts = rec_start + timedelta(minutes=i * 5)
+        ts = rec_start + timedelta(minutes=i * 40)
         existing.append(
             {
                 "run_id": 5000 + i,
@@ -273,7 +352,7 @@ def test_cross_surface_dedup_escalation_recovery_and_scoping(tmp_path: Path) -> 
             }
         )
     _write_jsonl(ci_jsonl, existing)
-    after_rec = rec_start + timedelta(hours=2)
+    after_rec = rec_start + timedelta(hours=9)
     rebuild_noticing_sync(
         db_path=db_path,
         now=after_rec,
@@ -365,12 +444,14 @@ def test_fail_open_on_corrupt_db(tmp_path: Path) -> None:
 async def test_build_context_and_prompt_hook_e2e_delivery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    db_path, _ci_jsonl, _now = _build_ci_slowdown_fixture(tmp_path)
+    db_path, _ci_jsonl, fixture_now = _build_ci_slowdown_fixture(tmp_path)
     monkeypatch.setenv("MENHIR_NOTICING_ENABLED", "true")
     monkeypatch.setattr(
         "menhir.services.noticing_delivery.default_telemetry_db_path",
         lambda: db_path,
     )
+    _freeze_delivery_clock(monkeypatch, fixture_now)
+    _install_fake_menhir_http(monkeypatch, tmp_path, db_path, fixture_now)
 
     # Surface 1: BuildContextTool delivers alert on first entry for session-e2e-1.
     from types import SimpleNamespace
@@ -407,7 +488,6 @@ async def test_build_context_and_prompt_hook_e2e_delivery(
         sys.path.insert(0, hooks_dir)
     import menhir_turn_evidence_common as hook_common
 
-    monkeypatch.setenv("MENHIR_TURN_EVIDENCE_ENABLED", "false")
     monkeypatch.setattr(
         sys,
         "stdin",
@@ -460,6 +540,7 @@ async def test_build_context_and_prompt_hook_e2e_delivery(
     hook_out = json.loads(capsys.readouterr().out)
     assert hook_out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     assert "NOTICING ALERT" in hook_out["hookSpecificOutput"]["additionalContext"]
+    assert "Noticing session: sess-e2e-2" in hook_out["hookSpecificOutput"]["additionalContext"]
 
     # Surface 1: BuildContextTool in SAME session-e2e-2 now stays quiet!
     out2 = await tool.endpoint(
@@ -474,12 +555,13 @@ async def test_build_context_and_prompt_hook_e2e_delivery(
 async def test_recall_context_memories_workspace_only_quiet_and_relevant_delivers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db_path, _ci_jsonl, _now = _build_ci_slowdown_fixture(tmp_path)
+    db_path, _ci_jsonl, fixture_now = _build_ci_slowdown_fixture(tmp_path)
     monkeypatch.setenv("MENHIR_NOTICING_ENABLED", "true")
     monkeypatch.setattr(
         "menhir.services.noticing_delivery.default_telemetry_db_path",
         lambda: db_path,
     )
+    _freeze_delivery_clock(monkeypatch, fixture_now)
 
     from menhir.mcp.tools.recall.recall_context_memories import (
         RecallContextMemoriesTool,
@@ -669,15 +751,15 @@ async def test_concurrent_conversations_never_hijack_each_others_session_id(
 ) -> None:
     """Two concurrent conversations in the same namespace keep isolated delivery identities,
     and an unreachable non-loopback backend fails open without reading local SQLite."""
-    db_path, _ci_jsonl, _now = _build_ci_slowdown_fixture(tmp_path)
+    db_path, _ci_jsonl, fixture_now = _build_ci_slowdown_fixture(tmp_path)
     monkeypatch.setenv("MENHIR_NOTICING_ENABLED", "true")
-    monkeypatch.setenv("MENHIR_TURN_EVIDENCE_ENABLED", "false")
-    monkeypatch.delenv("MENHIR_BACKEND_URL", raising=False)
     monkeypatch.delenv("MENHIR_SESSION_ID", raising=False)
     monkeypatch.setattr(
         "menhir.services.noticing_delivery.default_telemetry_db_path",
         lambda: db_path,
     )
+    _freeze_delivery_clock(monkeypatch, fixture_now)
+    _install_fake_menhir_http(monkeypatch, tmp_path, db_path, fixture_now)
 
     hooks_dir = str(Path(__file__).resolve().parents[1] / "scripts" / "hooks")
     if hooks_dir not in sys.path:
@@ -686,7 +768,14 @@ async def test_concurrent_conversations_never_hijack_each_others_session_id(
 
     # Remote backend unreachable -> non-loopback must fail open without touching local SQLite.
     monkeypatch.setenv("MENHIR_NOTICING_DELIVER_URL", "https://remote-menhir.invalid/api/noticing/deliver")
-    monkeypatch.setattr(hook_common, "_post_noticing_deliver", lambda *a, **kw: None)
+    real_post = hook_common._post_noticing_deliver
+    remote_calls: list[str] = []
+
+    def _unreachable(payload: dict, *, url: str, timeout: float = 0.4) -> None:
+        remote_calls.append(url)
+        return None
+
+    monkeypatch.setattr(hook_common, "_post_noticing_deliver", _unreachable)
     remote_ctx = hook_common.collect_hook_noticing_context(
         {
             "session_id": "host-conv-remote",
@@ -697,9 +786,11 @@ async def test_concurrent_conversations_never_hijack_each_others_session_id(
         noticing_enabled=True,
     )
     assert remote_ctx is None
+    assert remote_calls == ["https://remote-menhir.invalid/api/noticing/deliver"]
 
     # Conversation B's prompt hook delivers in `menhir`.
     monkeypatch.delenv("MENHIR_NOTICING_DELIVER_URL", raising=False)
+    monkeypatch.setattr(hook_common, "_post_noticing_deliver", real_post)
     monkeypatch.setattr(
         sys,
         "stdin",

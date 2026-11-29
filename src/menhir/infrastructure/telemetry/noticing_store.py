@@ -9,47 +9,102 @@ free-text prose, URLs, or raw filesystem paths. No column is keyed by
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from menhir.domain.noticing import Notice, ensure_utc
+from menhir.domain.noticing import Notice, ensure_utc, parse_timestamp
 
 #: Monotonic fold schema/algorithm version; older writers never overwrite newer rows.
-CURRENT_FOLD_VERSION = 1
+#: v2: keys changed when raw namespaces became the stored identity (contract C1).
+CURRENT_FOLD_VERSION = 2
 
-_IDENT_RE = re.compile(r"^[a-zA-Z0-9_.:#@=-]{1,64}$")
+#: Domain token shape (lowercase identifier chars) plus ``:`` for composite keys such as
+#: ``<alert>:<threshold>`` and ``<run>:<job>``. No ``@``, ``=`` or uppercase.
+_IDENT_RE = re.compile(r"^[a-z0-9_.:#-]{1,64}$")
+_NAMESPACE_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _SUBJECT_SEG_RE = re.compile(r"^[a-z0-9_.#=-]{1,64}$")
-_STATE_KEY_RE = re.compile(r"^[a-zA-Z0-9_.:/#@|=-]{1,256}$")
+_STATE_KEY_RE = re.compile(r"^[a-zA-Z0-9_.:/#|=-]{1,256}$")
 _AFTER_EVENT_RE = re.compile(r"^restart at \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$")
 _ISO_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$")
+_ISO_UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$")
+_ERROR_CODE_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _VALID_KINDS = frozenset({"number", "outcome", "category", "occurrence"})
 _VALID_HABITUATION_STATES = frozenset({"NORMAL", "ALERTED", "ADAPTED"})
-_VALID_NOTICE_STATES = frozenset({"OPEN", "PROMOTING", "PROMOTED", "SKIPPED"})
+_VALID_NOTICE_STATES = frozenset({"OPEN", "PROMOTING", "PROMOTED", "SKIPPED", "FAILED"})
+_PROMOTION_DEFAULT_NAMESPACE = "agent-experience"
 
 
 def validate_ident(value: str, *, field_name: str) -> str:
     if not isinstance(value, str) or "://" in value or "\\" in value or not _IDENT_RE.fullmatch(value):
-        raise ValueError(f"Invalid noticing {field_name}: {value!r}")
+        raise ValueError(f"Invalid noticing {field_name}")
+    return value
+
+
+def validate_namespace(value: str, *, field_name: str = "namespace") -> str:
+    """Raw namespace as recorded (contract C1), including the ``_deployment`` pseudo-namespace."""
+    if not isinstance(value, str) or not _NAMESPACE_RE.fullmatch(value):
+        raise ValueError(f"Invalid noticing {field_name}")
+    return value
+
+
+def validate_promotion_namespace(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if value == _PROMOTION_DEFAULT_NAMESPACE:
+        return value
+    return validate_namespace(value, field_name="promotion_namespace")
+
+
+def validate_promotion_error_code(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _ERROR_CODE_RE.fullmatch(value):
+        raise ValueError("Invalid noticing promotion_error_code")
+    return value
+
+
+def validate_episode_uuid(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _UUID_RE.fullmatch(value):
+        raise ValueError("Invalid noticing promoted_episode_uuid")
+    return value
+
+
+def validate_notice_state(value: str) -> str:
+    if value not in _VALID_NOTICE_STATES:
+        raise ValueError("Invalid noticing notice state")
+    return value
+
+
+def validate_promoted_at(value: str | None) -> str | None:
+    """ISO-8601 UTC timestamp (``Z`` or ``+00:00``)."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _ISO_UTC_RE.fullmatch(value):
+        raise ValueError("Invalid noticing promoted_at")
     return value
 
 
 def validate_subject(value: str) -> str:
     if not isinstance(value, str) or not value or "://" in value or "\\" in value or len(value) > 192:
-        raise ValueError(f"Invalid noticing subject: {value!r}")
+        raise ValueError("Invalid noticing subject")
     parts = value.split("/")
     if not parts or any(not _SUBJECT_SEG_RE.fullmatch(p) for p in parts):
-        raise ValueError(f"Invalid noticing subject segment: {value!r}")
+        raise ValueError("Invalid noticing subject segment")
     return value
 
 
 def validate_state_key(value: str) -> str:
     if not isinstance(value, str) or "://" in value or "\\" in value or not _STATE_KEY_RE.fullmatch(value):
-        raise ValueError(f"Invalid noticing state key: {value!r}")
+        raise ValueError("Invalid noticing state key")
     return value
 
 
@@ -59,7 +114,7 @@ def validate_timestamp(value: str | None, *, field_name: str, required: bool = T
             raise ValueError(f"Missing noticing timestamp {field_name}")
         return None
     if not isinstance(value, str) or not _ISO_TS_RE.fullmatch(value):
-        raise ValueError(f"Invalid noticing timestamp {field_name}: {value!r}")
+        raise ValueError(f"Invalid noticing timestamp {field_name}")
     return value
 
 
@@ -67,7 +122,7 @@ def validate_after_event(value: str | None) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str) or not _AFTER_EVENT_RE.fullmatch(value):
-        raise ValueError(f"Invalid noticing after_event: {value!r}")
+        raise ValueError("Invalid noticing after_event")
     return value
 
 
@@ -83,7 +138,7 @@ def validate_evidence(refs: Sequence[tuple[str, str]]) -> list[list[str]]:
 def _validate_json_string_leaf(value: str, *, field_name: str) -> None:
     """Enforce identifier/timestamp-only leaves inside non-content JSON columns."""
     if not isinstance(value, str):
-        raise TypeError(f"Invalid noticing {field_name} string: {value!r}")
+        raise TypeError(f"Invalid noticing {field_name} string")
     if (
         not value
         or "://" in value
@@ -94,9 +149,9 @@ def _validate_json_string_leaf(value: str, *, field_name: str) -> None:
         or " " in value
         or len(value) > 64
     ):
-        raise ValueError(f"Invalid noticing {field_name} string value: {value!r}")
+        raise ValueError(f"Invalid noticing {field_name} string value")
     if not (_IDENT_RE.fullmatch(value) or _ISO_TS_RE.fullmatch(value)):
-        raise ValueError(f"Invalid noticing {field_name} string value: {value!r}")
+        raise ValueError(f"Invalid noticing {field_name} string value")
 
 
 def _validate_compact_json_dict(data: dict[str, Any], *, field_name: str) -> str:
@@ -116,7 +171,7 @@ def _validate_compact_json_dict(data: dict[str, Any], *, field_name: str) -> str
         if isinstance(v, list):
             for item in v:
                 if not isinstance(item, (str, int, float)):
-                    raise TypeError(f"Invalid noticing {field_name} list item: {item!r}")
+                    raise TypeError(f"Invalid noticing {field_name} list item")
                 if isinstance(item, str):
                     _validate_json_string_leaf(item, field_name=f"{field_name}.item")
             continue
@@ -219,10 +274,23 @@ def initialize_noticing_schema(conn: sqlite3.Connection) -> None:
             after_event TEXT,
             state TEXT NOT NULL,
             promoted_episode_uuid TEXT,
-            promoted_at TEXT
+            promoted_at TEXT,
+            fold_version INTEGER NOT NULL DEFAULT 1,
+            promotion_namespace TEXT,
+            promotion_error_code TEXT
         )
         """
     )
+    for _col, _ddl in (
+        ("fold_version", "INTEGER NOT NULL DEFAULT 1"),
+        ("promotion_namespace", "TEXT"),
+        ("promotion_error_code", "TEXT"),
+    ):
+        notice_cols = {
+            str(row[1]) for row in conn.execute("PRAGMA table_info(noticing_notices)").fetchall()
+        }
+        if _col not in notice_cols:
+            conn.execute(f"ALTER TABLE noticing_notices ADD COLUMN {_col} {_ddl}")
     conn.execute(
         """
         CREATE INDEX IF NOT EXISTS idx_noticing_notices_noticed_at
@@ -278,20 +346,26 @@ def persist_noticing_rebuild(
     notices: Sequence[Notice],
     digests: Sequence[DigestRecord] = (),
     fold_version: int = CURRENT_FOLD_VERSION,
+    require_lease: Callable[[], None] | None = None,
+    snapshot_built_at: datetime | None = None,
 ) -> dict[str, int]:
     """Atomically persist a P1 noticing rebuild under ``BEGIN IMMEDIATE``.
 
     Enforces identifier-only validation on every TEXT column and refuses to
     overwrite any baseline, state, or digest row written by a higher
-    ``fold_version`` (mixed-version safety).
+    ``fold_version`` (mixed-version safety). Only rows of this ``fold_version`` are replaced.
+
+    ``require_lease`` is called right before COMMIT and must raise to abort (the transaction is
+    rolled back). When ``snapshot_built_at`` is given and the stored newest ``built_at`` for this
+    ``fold_version`` is newer, nothing is written and ``stale_snapshot`` is 1 in the result.
     """
     validated_baselines: list[tuple[Any, ...]] = []
     for b in baselines:
-        validate_ident(b.namespace, field_name="namespace")
+        validate_namespace(b.namespace)
         validate_subject(b.subject)
         validate_ident(b.signal, field_name="signal")
         if b.kind not in _VALID_KINDS:
-            raise ValueError(f"Invalid noticing baseline kind: {b.kind!r}")
+            raise ValueError("Invalid noticing baseline kind")
         normal_json = _validate_compact_json_dict(b.normal, field_name="normal_json")
         cutoff_json = _validate_compact_json_dict(b.source_cutoff, field_name="source_cutoff_json")
         validate_timestamp(b.first_seen_at, field_name="first_seen_at")
@@ -317,7 +391,7 @@ def persist_noticing_rebuild(
     for s in states:
         validate_state_key(s.key)
         if s.state not in _VALID_HABITUATION_STATES:
-            raise ValueError(f"Invalid noticing habituation state: {s.state!r}")
+            raise ValueError("Invalid noticing habituation state")
         validate_ident(s.alert_key, field_name="alert_key")
         validate_timestamp(s.onset_at, field_name="onset_at", required=False)
         if s.last_notice_id is not None:
@@ -339,7 +413,7 @@ def persist_noticing_rebuild(
     validated_notices: list[tuple[Any, ...]] = []
     for n in notices:
         validate_ident(n.notice_id, field_name="notice_id")
-        validate_ident(n.namespace, field_name="namespace")
+        validate_namespace(n.namespace)
         validate_subject(n.subject)
         validate_ident(n.signal, field_name="signal")
         validate_ident(n.detector, field_name="detector")
@@ -367,17 +441,20 @@ def persist_noticing_rebuild(
                 "OPEN",
                 None,
                 None,
+                int(fold_version),
+                None,
+                None,
             )
         )
 
     validated_digests: list[tuple[tuple[Any, ...], bool]] = []
     for d in digests:
-        validate_ident(d.namespace, field_name="namespace")
+        validate_namespace(d.namespace)
         validate_subject(d.subject)
         validate_ident(d.signal, field_name="signal")
         validate_timestamp(d.week_start, field_name="week_start")
         if d.kind not in _VALID_KINDS:
-            raise ValueError(f"Invalid noticing digest kind: {d.kind!r}")
+            raise ValueError("Invalid noticing digest kind")
         normal_json = _validate_compact_json_dict(d.normal, field_name="normal_json")
         counts_json = _validate_compact_json_dict(dict(d.notice_counts), field_name="notice_counts_json")
         validate_timestamp(d.built_at, field_name="built_at")
@@ -407,10 +484,27 @@ def persist_noticing_rebuild(
     digests_written = 0
     try:
         conn.execute("BEGIN IMMEDIATE")
-        # Replace baselines and habituation state with fold_version <= current fold_version so
-        # expired alarms are reconciled while rows from a newer fold_version are never clobbered.
-        conn.execute("DELETE FROM noticing_baselines WHERE fold_version <= ?", (int(fold_version),))
-        conn.execute("DELETE FROM noticing_state WHERE fold_version <= ?", (int(fold_version),))
+        if snapshot_built_at is not None:
+            newest_row = conn.execute(
+                "SELECT MAX(built_at) FROM noticing_baselines WHERE fold_version = ?",
+                (int(fold_version),),
+            ).fetchone()
+            newest = parse_timestamp(newest_row[0]) if newest_row and newest_row[0] else None
+            if newest is not None and newest > ensure_utc(snapshot_built_at):
+                # A newer rebuild already committed; this snapshot is stale and must not replace it.
+                with contextlib.suppress(sqlite3.Error):
+                    conn.execute("ROLLBACK")
+                return {
+                    "baselines_written": 0,
+                    "states_written": 0,
+                    "notices_inserted": 0,
+                    "digests_written": 0,
+                    "stale_snapshot": 1,
+                }
+        # Replace only this fold_version's baselines and habituation state so expired alarms are
+        # reconciled while rows from any other fold_version are never touched.
+        conn.execute("DELETE FROM noticing_baselines WHERE fold_version = ?", (int(fold_version),))
+        conn.execute("DELETE FROM noticing_state WHERE fold_version = ?", (int(fold_version),))
         for row in validated_baselines:
             cur = conn.execute(
                 """
@@ -460,8 +554,9 @@ def persist_noticing_rebuild(
                 INSERT OR IGNORE INTO noticing_notices (
                     notice_id, namespace, subject, signal, detector, kind,
                     onset_at, noticed_at, observed_json, expected_json,
-                    evidence_json, after_event, state, promoted_episode_uuid, promoted_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    evidence_json, after_event, state, promoted_episode_uuid, promoted_at,
+                    fold_version, promotion_namespace, promotion_error_code
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 row,
             )
@@ -482,11 +577,7 @@ def persist_noticing_rebuild(
                         notice_counts_json = excluded.notice_counts_json,
                         built_at = excluded.built_at,
                         fold_version = excluded.fold_version
-                    WHERE excluded.fold_version > noticing_digests.fold_version
-                       OR (
-                           excluded.fold_version = noticing_digests.fold_version
-                           AND excluded.n_eff >= noticing_digests.n_eff
-                       )
+                    WHERE excluded.fold_version >= noticing_digests.fold_version
                     """,
                     row,
                 )
@@ -502,10 +593,13 @@ def persist_noticing_rebuild(
                 )
             digests_written += cur.rowcount
 
+        if require_lease is not None:
+            require_lease()
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
-            conn.execute("ROLLBACK")
+            with contextlib.suppress(sqlite3.Error):
+                conn.execute("ROLLBACK")
         raise
     finally:
         conn.isolation_level = old_isolation

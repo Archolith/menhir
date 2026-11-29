@@ -122,40 +122,44 @@ class BuildContextTool(BaseTextTool):
         if warning_lines:
             lines.extend(warning_lines)
             lines.append("")
-        from menhir.config import MemorySettings
-        from menhir.mcp.contracts import get_pinned_namespace
-        from menhir.services.noticing_delivery import (
-            DeliveryContext,
-            deliver_contextual_alert_lines_async,
-            resolve_delivery_session_id,
-        )
-
-        delivery_session_id = resolve_delivery_session_id(session_id)
-        noticing_lines = await deliver_contextual_alert_lines_async(
-            DeliveryContext(
-                session_id=delivery_session_id,
-                surface="build_context",
-                namespace=namespace,
-                caller_pinned_namespace=get_pinned_namespace(),
-                query=query,
-            ),
-            noticing_enabled=MemorySettings.from_env().noticing_enabled,
-        )
-        if noticing_lines:
-            lines.extend(noticing_lines)
-            lines.append("")
-        lines.append(str(result.get("context") or ""))
-        lines.append("")
-        lines.append("---")
-        lines.append(
+        tail: list[str] = [str(result.get("context") or ""), "", "---"]
+        tail.append(
             f"Memories: {int(result.get('memory_count') or 0)} | "
             f"Tokens: ~{int(result.get('token_estimate') or 0)} ({result.get('estimation_mode') or 'unknown'})"
         )
         if bool(result.get("truncated")):
-            lines.append("(truncated to fit budget)")
+            tail.append("(truncated to fit budget)")
         from menhir.mcp.feedback import recall_receipt_footer
 
         footer = recall_receipt_footer(self.operation)
         if footer:
-            lines.append(footer)
+            tail.append(footer)
+
+        # Noticing delivery runs last and entirely fail-open: nothing after a claim can raise.
+        noticing_lines: list[str] = []
+        try:
+            from menhir.config import MemorySettings
+            from menhir.mcp.contracts import get_pinned_namespace
+            from menhir.services.noticing_delivery import (
+                DeliveryContext,
+                deliver_contextual_alert_lines_async,
+                resolve_delivery_session_id,
+            )
+
+            noticing_lines = await deliver_contextual_alert_lines_async(
+                DeliveryContext(
+                    session_id=resolve_delivery_session_id(session_id),
+                    surface="build_context",
+                    namespace=namespace,
+                    caller_pinned_namespace=get_pinned_namespace(),
+                    query=query,
+                ),
+                noticing_enabled=MemorySettings.from_env().noticing_enabled,
+            )
+        except Exception:
+            noticing_lines = []
+        if noticing_lines:
+            lines.extend(noticing_lines)
+            lines.append("")
+        lines.extend(tail)
         return "\n".join(lines)

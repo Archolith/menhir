@@ -285,9 +285,21 @@ def test_replay_end_to_end_incidents_readonly_and_deterministic(tmp_path: Path) 
             assert tbl in valid_refs and str(key) in valid_refs[tbl], f"Unresolved ref {tbl}:{key}"
 
     # Verify --score parses filled-in ratings.
-    rated_md = md_text.replace("  - rating: \n", "  - rating: yes\n", 2).replace(
-        "  - rating: \n", "  - rating: no\n", 1
-    )
+    # Follow-up kinds (adapted/cleared) are excluded from scoring, so rate only the first three
+    # scored notices (yes, yes, no) regardless of how follow-ups interleave by day.
+    fills = iter(["yes", "yes", "no"])
+    rated_lines: list[str] = []
+    scored_notice = False
+    for line in md_text.split("\n"):
+        if line.startswith("- **["):
+            scored_notice = not (" `adapted` " in line or " `cleared` " in line)
+        elif scored_notice and line == "  - rating: ":
+            fill = next(fills, None)
+            if fill is not None:
+                line = f"  - rating: {fill}"
+            scored_notice = False
+        rated_lines.append(line)
+    rated_md = "\n".join(rated_lines)
     rated_path = tmp_path / "rated.md"
     rated_path.write_text(rated_md, encoding="utf-8")
     summary = replay_noticing.score_ratings(rated_path)
