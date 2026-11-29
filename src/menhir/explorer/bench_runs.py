@@ -377,11 +377,6 @@ def _read_checkpoint_scores(path: Path) -> dict[str, list[dict[str, Any]]]:
 # ---------------------------------------------------------------------------
 
 
-def _is_bare_real_directory(path: Path) -> bool:
-    """Return True if path is a real directory (not a symlink) and exists."""
-    return path.exists() and path.is_dir() and not path.is_symlink() and not path.resolve().is_symlink()
-
-
 def _safe_resolve(root: Path, *parts: str) -> Path | None:
     """Resolve *parts* under *root*; return the resolved path.
 
@@ -406,27 +401,6 @@ def _safe_resolve(root: Path, *parts: str) -> Path | None:
         final.relative_to(root_resolved)
     except ValueError:
         logger.warning("Path escapes root: %s", final)
-        return None
-    if not final.exists():
-        return None
-    return final
-
-
-def _safe_resolve_file(root: Path, *parts: str) -> Path | None:
-    """Like _safe_resolve but for files (does not require is_dir)."""
-    root_resolved = root.resolve()
-    current = root_resolved
-    for part in parts:
-        candidate = current / part
-        if candidate.is_symlink():
-            return None
-        current = candidate
-    final = current.resolve()
-    if final.is_symlink():
-        return None
-    try:
-        final.relative_to(root_resolved)
-    except ValueError:
         return None
     if not final.exists():
         return None
@@ -909,7 +883,7 @@ class BenchRunCatalog:
             entries.append((mtime, rid, run_dir))
         entries.sort(key=lambda x: x[0], reverse=True)
         runs: list[BenchRun] = []
-        for mtime, rid, run_dir in entries:
+        for _mtime, rid, run_dir in entries:
             manifest = _read_json(run_dir / "manifest.json")
             if not isinstance(manifest, list):
                 continue

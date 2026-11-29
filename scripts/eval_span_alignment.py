@@ -118,7 +118,7 @@ def main() -> int:
         for si, sample in enumerate(samples):
             for p in sample:
                 by_key[p.source_key].append((si, p))
-        for key, members in by_key.items():
+        for _key, members in by_key.items():
             base_buckets += 1
             per_sample: list[str | None] = [None] * k
             conflicted = [False] * k
@@ -206,7 +206,7 @@ def main() -> int:
                     rescued.append((ns, f"{p0.attribute}={p0.normalized_value} "
                                         f"[{len(comp)}/{k} spans merged]"))
 
-        for key, members in leftover.items():
+        for _key, members in leftover.items():
             algn_buckets += 1
             per_sample = [None] * k
             conflicted = [False] * k

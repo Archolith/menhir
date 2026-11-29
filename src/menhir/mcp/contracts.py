@@ -117,11 +117,6 @@ def _compute_query_auth_allowed_tools() -> frozenset[str]:
     return result
 
 
-def _get_query_auth_allowed_tools() -> frozenset[str]:
-    """Get the cached query auth allowlist, computing it on first call."""
-    return _compute_query_auth_allowed_tools()
-
-
 # Property-like access for backward compatibility
 class _QueryAuthAllowlistProxy:
     """Proxy that computes the allowlist on first access and caches it."""

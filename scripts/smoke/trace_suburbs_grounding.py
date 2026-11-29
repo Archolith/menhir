@@ -274,7 +274,7 @@ async def run_trial(trial_num: int, total: int) -> TrialResult:
                 })
         result = _orig_resolve_ptrs(edges, uuid_map)
         # Capture after state
-        for i, e in enumerate(edges):
+        for _i, e in enumerate(edges):
             if "suburb" in (e.fact or "").lower():
                 pre = pre_state.pop(0) if pre_state else {}
                 captured_edge_remap.append({

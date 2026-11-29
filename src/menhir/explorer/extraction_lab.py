@@ -5,7 +5,7 @@ multi-arm format to measure prompt/schema effects on entity extraction recall/pr
 
 Fidelity contract: identical to production extraction except for the one tuning knob
 under test (prompt_variant, model, or context_episode_count). See
-.agent/plans/menhir-belief-supersession-code-mapped-plan.md phase-0 spec for details.
+.agent/archive/plans/menhir-belief-supersession-code-mapped-plan.md phase-0 spec for details.
 """
 
 from __future__ import annotations

@@ -11,8 +11,8 @@ similarity map. They now live here as :data:`SOURCE_PRIORS`, keyed by an explici
 :class:`CandidateSource`, so BM25/facet/structure sources can be added the same
 way instead of overloading ``similarity`` further.
 
-See ``docs/research/retrieval-tuning-stack.md`` (hybrid alpha) and
-``docs/research/oracle-execution-and-performance.md`` §3 (priors / floor).
+See ``docs/research/retrieval/retrieval-tuning-stack.md`` (hybrid alpha) and
+``docs/research/retrieval/oracle-execution-and-performance.md`` §3 (priors / floor).
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ class RetrievalScoreKind(str, Enum):
 
 # Candidates below this score are noise and should be filtered before scoring.
 #
-# NOTE (verified live 2026-06-28, see .agent/plans/deferred-verification.md): the
+# NOTE (verified live 2026-06-28, see .agent/plans/backlog/deferred-verification.md): the
 # `similarity` this gates is graphiti's RRF node_reranker_score (search_scored),
 # NOT a cosine similarity. With graphiti's default rank_const=1 the score is
 # sum_methods 1/(rank+1) -- a dual-method top hit = 2.0, single-method top = 1.0 --

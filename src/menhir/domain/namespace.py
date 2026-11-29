@@ -13,7 +13,7 @@ say "tenant" (``tenant_scope_cypher``, ``canonical_tenant_cypher``, ``core/tenan
 that decision and mean namespace scope. Do not build an access-control rule on them.
 
 Mapping rules (see Phase 0 evidence in
-``.agent/plans/menhir-memory-namespace-isolation-plan.md``):
+``.agent/archive/plans/menhir-memory-namespace-isolation-plan.md``):
 
 - ``DEFAULT_NAMESPACE`` ("default") maps to graphiti group_id "" (graphiti's Neo4j default
   group), which is where all pre-existing menhir data already lives -> full backward

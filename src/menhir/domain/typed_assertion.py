@@ -1,7 +1,7 @@
 """TypedAssertion — the durable, entity-bound, grounded record of one typed-scalar observation.
 
 A `TypedAssertion` is the rebuild INPUT for a ScalarStateView (see
-`.agent/plans/menhir-scalar-state-view-implementation-plan.md`, Piece C commit 1). It is NOT a
+`.agent/archive/plans/menhir-scalar-state-view-implementation-plan.md`, Piece C commit 1). It is NOT a
 View and NOT recall memory: it is the persisted event log the deterministic fold replays, so a
 View can be rebuilt exactly even though perception itself is probabilistic.
 

@@ -715,7 +715,6 @@ class ScalarStateService:
         # of completion is scoped to that silo. A global receipt would let a tenant-A success certify a
         # tenant-B failure of the same op and permanently mask tenant-B's missing View.
         # Do NOT record the receipt if history rebuild errored — leave receiptless for scheduler retry.
-        history = rebuild.get("history")
         history_errored = not _projection_complete(rebuild)
         if not history_errored:
             self._assertions.record_reconcile_receipt(

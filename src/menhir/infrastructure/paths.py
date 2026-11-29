@@ -99,20 +99,6 @@ def oauth_as_db_path(configured: str = "") -> Path:
     return state_dir()
 
 
-def repo_root_anchor(current_file: Path, marker: str = "pyproject.toml") -> Path:
-    """Find a source checkout root by walking up from ``current_file`` looking for ``marker``.
-
-    Only meaningful for repository-managed assets (git hooks, launcher scripts); falls back to
-    ``parents[3]`` when no marker is found so callers keep their historical behaviour.
-    """
-
-    here = Path(current_file).resolve()
-    for p in here.parents:
-        if (p / marker).exists():
-            return p
-    return here.parents[3]
-
-
 def repo_root_for_project(project: str) -> Path | None:
     """Return the on-disk repo root for an ingested project name, or ``None``.
 

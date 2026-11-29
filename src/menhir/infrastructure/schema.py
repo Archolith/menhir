@@ -16,7 +16,7 @@ VIEW_SUMMARY_MAX_CHARS = 1000
 MEMORY_NODE_LABELS = ("Entity", "Episodic")
 EDGE_LABELS = ("RELATES_TO", "NEXT_EPISODE", "HAS_MEMBER", "HAS_EPISODE", "MENTIONS")
 
-# L4 institutional artifacts (domain/artifacts.py; plan .agent/plans/l4-artifact-loop-v0.md).
+# L4 institutional artifacts (domain/artifacts.py; plan .agent/archive/plans/l4-artifact-loop-v0.md).
 # Artifacts are :Entity nodes carrying artifact_* fields; Evidence is a FIRST-CLASS node
 # linked by SUPPORTED_BY. Evidence is deliberately NOT in MEMORY_NODE_LABELS — it must not
 # inherit the full Entity backfill (type/scope/freshness/...); it only needs its own indexes.

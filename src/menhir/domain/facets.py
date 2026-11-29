@@ -5,7 +5,7 @@ deterministic candidate *generator* by facet overlap, plus a convergence reranke
 No I/O, no graph, no similarity model — it operates on facet sets that a caller
 derives elsewhere (from ``ANCHORED_TO``/``DEFINES`` for structural facets, from
 metadata/text for interpretive/scope facets). See
-``.agent/plans/r2-facet-production-integration.md``.
+``.agent/archive/plans/r2-facet-production-integration.md``.
 
 One mechanism, two fashions (only the facet *population* differs):
 - **structural** (file/symbol/test) — precise code-convergence for anchored memories;
