@@ -7,7 +7,7 @@ log-evidence D = lambda * q^gamma (not subtraction from a final score); duplicat
 is down-weighted by source-family independence (1/sqrt(n)); per-family positive
 contribution is capped; missing evidence raises uncertainty rather than suppressing.
 
-The math follows docs/research/oracle-amplified-retrieval.md. F is build-first; iterative
+The math follows docs/research/retrieval/oracle-amplified-retrieval.md. F is build-first; iterative
 amplification (R11) must beat F to ship and is not here. Its output feeds the Wardens — this
 is the Oracle->Warden handoff: the combiner RANKS, the wardens then DECIDE admission.
 """

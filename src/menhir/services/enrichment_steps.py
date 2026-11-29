@@ -1451,7 +1451,6 @@ async def stamp_and_finalize(
             graphiti_client=ctx.graphiti_client,
             llm=ctx.llm,  # Part 2: Pass LLM for judge-gated merge
         )
-        episode_body = _compose_ctx_episode_body(ctx)
         # Part 1: namespace-scoped correlation search (deterministic veto gate)
         namespace = str(ctx.claimed.get("namespace") or "default")
         for node in extracted_nodes:

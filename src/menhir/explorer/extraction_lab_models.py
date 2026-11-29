@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# Prompt variant identifiers — must match .agent/plans/menhir-extraction-prompt-recency-recall-research.md
+# Prompt variant identifiers — must match .agent/archive/plans/menhir-extraction-prompt-recency-recall-research.md
 PROMPT_VARIANTS = Literal[
     "baseline",
     "minus_when_in_doubt",

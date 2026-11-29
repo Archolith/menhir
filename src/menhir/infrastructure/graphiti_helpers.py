@@ -67,18 +67,6 @@ def _messages_preview(messages: list[dict[str, str]], limit: int = 1200) -> str:
     return preview[: limit - 3] + "..."
 
 
-def _describe_openai_client_base_url(client: Any) -> str:
-    """Resolve a readable base URL for OpenAI-compatible client objects."""
-
-    if client is None:
-        return "unknown"
-    for attr in ("base_url", "_base_url", "base_url_url"):
-        raw = getattr(client, attr, None)
-        if raw:
-            return str(raw)
-    return str(client.__class__.__name__)
-
-
 def _build_graphiti_edge_fact(edge_payload: dict[str, Any]) -> tuple[str, bool] | None:
     """Derive a usable edge fact when the model omits Graphiti's required field.
 

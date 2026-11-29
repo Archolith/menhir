@@ -325,7 +325,6 @@ async def main() -> None:
     stock_t1 = next((r for r in results if r.temperature == 1.0 and r.prompt_variant == "stock"), None)
     patched_t1 = next((r for r in results if r.temperature == 1.0 and r.prompt_variant == "patched"), None)
     stock_t0 = next((r for r in results if r.temperature == 0.0 and r.prompt_variant == "stock"), None)
-    patched_t0 = next((r for r in results if r.temperature == 0.0 and r.prompt_variant == "patched"), None)
 
     if stock_t1 and patched_t1:
         if stock_t1.merge_count > 0 and patched_t1.merge_count == 0:

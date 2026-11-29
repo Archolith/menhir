@@ -107,7 +107,6 @@ def plan_view_suppression(
     """
     intent = authority_query_intent(query_text)
     present = {str(u) for u in candidate_uuids}
-    query = AuthorityQuery(intent=intent, subject_uuid=None)  # subject filled per-row below
 
     suppressed: set[str] = set()
     decisions: list[SuppressionDecision] = []

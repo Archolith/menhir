@@ -186,8 +186,6 @@ class SagaReconcileDispatcher:
         """
         run = ReconcileRun(run_id=uuidlib.uuid4().hex, dry_run=False)
         moment = now or datetime.now(timezone.utc)
-        oldest: str | None = None
-        quarantined = 0
 
         # Renewal runs independently of the row loop. Renewing between rows would inherit the very
         # assumption this design discarded -- that a single mutation completes within some known
@@ -199,7 +197,6 @@ class SagaReconcileDispatcher:
             heartbeat.stop()
 
         run.counts = summarize_live_outcomes(run.rows)
-        run.oldest_prepared_at = run.oldest_prepared_at
         run.oldest_prepared_age_seconds = self._age_seconds(run.oldest_prepared_at, moment)
 
         # The LAST thing before a readiness verdict. Every per-row check happens before its own

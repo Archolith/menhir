@@ -91,10 +91,10 @@ def _release_pid_file(path, owner_pid: int) -> None:
 
 def serve(
     host: str = typer.Option(
-        None, help="Bind address (default: from menhir_API_HOST or 127.0.0.1)"
+        None, help="Bind address (default: from MENHIR_API_HOST or 127.0.0.1)"
     ),
     port: int = typer.Option(
-        None, help="Bind port (default: from menhir_API_PORT or 8100)"
+        None, help="Bind port (default: from MENHIR_API_PORT or 8100)"
     ),
 ) -> None:
     """Start the menhir HTTP + MCP server."""

@@ -749,7 +749,7 @@ async def test_mcp_lifespan_requires_backend_url(monkeypatch):
         async with lifespan:
             pass
 
-    assert "requires menhir_BACKEND_URL" in str(exc.value)
+    assert "requires MENHIR_BACKEND_URL" in str(exc.value)
 
 
 def test_add_memory_queues_episode_for_background_enrichment(stubbed_mcp_state):
@@ -1430,7 +1430,7 @@ async def test_mcp_lifespan_yields_backend_client_state(monkeypatch):
 def test_add_memory_returns_error_when_backend_resolution_fails(monkeypatch):
     def fake_get_backend(self):
         raise RuntimeError(
-            "MCP stdio now requires menhir_BACKEND_URL. "
+            "MCP stdio now requires MENHIR_BACKEND_URL. "
             "Start `yawn-memory serve` and point stdio MCP at that backend."
         )
 
@@ -1439,7 +1439,7 @@ def test_add_memory_returns_error_when_backend_resolution_fails(monkeypatch):
     result = asyncio.run(add_memory("remember this", source="claude-code"))
 
     error_of(result, code="internal")
-    assert text_of(result).startswith("Error: RuntimeError: MCP stdio now requires menhir_BACKEND_URL.")
+    assert text_of(result).startswith("Error: RuntimeError: MCP stdio now requires MENHIR_BACKEND_URL.")
 @pytest.mark.parametrize("state,note", [
     ({"status": "completed"}, "not an outstanding obligation"),
     ({"artifact_status": "historical", "superseded_by": "new"}, "not current guidance"),

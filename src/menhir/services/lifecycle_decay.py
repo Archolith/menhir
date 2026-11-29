@@ -75,7 +75,7 @@ class LifecycleDecayMixin:
         irreversibly deleted on the next. 115 deletions already occurred under the broken gate.
         Deletion stays off until sharpness is computed on a lawful scale; MemoryTypePolicy
         thresholds are untouched (this wrapper is the decay sweep's single choke point).
-        See .agent/reviews/menhir-lifecycle-scale-probe-2026-07-03.md.
+        See .agent/archive/reviews/menhir-lifecycle-scale-probe-2026-07-03.md.
         """
         return False
 
