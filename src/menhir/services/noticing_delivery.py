@@ -25,7 +25,6 @@ import logging
 import os
 import re
 import sqlite3
-import time
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -48,8 +47,6 @@ ESCALATION_RATIO = 2.0
 DEFAULT_LOCK_TIMEOUT_S = 0.25
 #: Short HTTP timeout when forwarding contextual alert delivery to a remote backend.
 DEFAULT_HTTP_TIMEOUT_S = 0.4
-#: Max age (seconds) for the active host-session pointer shared between prompt hooks and MCP tools.
-ACTIVE_SESSION_MAX_AGE_S = 1800.0
 
 _WORD_RE = re.compile(r"[a-z0-9_.#]+")
 _CI_CUES = frozenset({"ci", "workflow", "workflows", "actions", "github", "lint", "tests", "test", "pytest"})
@@ -73,87 +70,20 @@ class DeliveryContext:
     file_paths: tuple[str, ...] = ()
 
 
-def _active_session_file() -> Path:
-    base = (os.environ.get("MENHIR_TURN_STASH_DIR") or "").strip()
-    if base:
-        return Path(base) / "_active_host_session.json"
-    return Path.home() / ".claude" / "menhir-turns" / "_active_host_session.json"
-
-
-def record_active_host_session(session_id: str, *, namespace: str = "") -> None:
-    """Best-effort record of the host conversation ID so MCP commands share the hook's session."""
-    sid = (session_id or "").strip()
-    if not sid:
-        return
-    path = _active_session_file()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        data: dict[str, Any] = {}
-        if path.exists():
-            with contextlib.suppress(Exception):
-                loaded = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    data = loaded
-        now_ts = time.time()
-        entry = {"session_id": sid, "updated_at": now_ts}
-        ns = (namespace or "").strip().lower()
-        if ns and ns != "default":
-            by_ns = data.get("by_namespace")
-            if not isinstance(by_ns, dict):
-                by_ns = {}
-            by_ns[ns] = entry
-            data["by_namespace"] = by_ns
-        data["latest"] = entry
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        tmp.replace(path)
-    except Exception:
-        logger.debug("record_active_host_session failed open", exc_info=True)
-
-
-def read_active_host_session(
-    *, namespace: str = "", max_age_s: float = ACTIVE_SESSION_MAX_AGE_S
-) -> str | None:
-    """Read the freshest host conversation ID recorded by the prompt hook, or ``None``."""
-    path = _active_session_file()
-    if not path.exists():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return None
-        now_ts = time.time()
-        ns = (namespace or "").strip().lower()
-        candidates: list[Any] = []
-        if ns and ns != "default":
-            by_ns = data.get("by_namespace")
-            if isinstance(by_ns, dict) and ns in by_ns:
-                candidates.append(by_ns[ns])
-        candidates.append(data.get("latest"))
-        for entry in candidates:
-            if not isinstance(entry, dict):
-                continue
-            sid = str(entry.get("session_id") or "").strip()
-            updated_at = float(entry.get("updated_at") or 0.0)
-            if sid and (now_ts - updated_at) <= max_age_s:
-                return sid
-        return None
-    except (OSError, ValueError, TypeError):
-        return None
-
-
 def resolve_delivery_session_id(
-    *,
     explicit_session_id: str | None = None,
-    namespace: str = "",
+    *,
     fallback_session_id: str | None = None,
 ) -> str:
-    """Resolve the canonical delivery session ID shared across prompt hooks and MCP commands.
+    """Resolve the per-conversation delivery session ID without global cross-session state.
 
     Priority:
-      1. Explicit caller-supplied ``session_id`` (or ``MENHIR_SESSION_ID`` env var)
-      2. Fresh host conversation ID recorded by the prompt hook (``_active_host_session.json``)
-      3. MCP request / client session fallback
+      1. Explicit caller-supplied ``session_id`` (shared with the prompt hook)
+      2. Process-scoped ``MENHIR_SESSION_ID`` env var (if set for this conversation)
+      3. Per-caller fallback (if explicitly provided)
+
+    Returns ``""`` when no reliable conversation ID is available (staying quiet rather than
+    risking cross-conversation suppression).
     """
     explicit = (explicit_session_id or "").strip()
     if explicit:
@@ -161,9 +91,6 @@ def resolve_delivery_session_id(
     env_sid = (os.environ.get("MENHIR_SESSION_ID") or "").strip()
     if env_sid:
         return env_sid
-    host_sid = read_active_host_session(namespace=namespace)
-    if host_sid:
-        return host_sid
     return (fallback_session_id or "").strip()
 
 

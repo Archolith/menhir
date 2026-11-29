@@ -606,7 +606,6 @@ class NoticingEngine:
         self._cat_ever_seen: dict[tuple[str, str, str], set[str]] = {}
         self._occ_history: dict[tuple[str, str, str], deque[tuple[datetime, tuple[str, str]]]] = {}
         self._repeat_fired: dict[tuple[str, str, str, str], set[int]] = {}
-        self._active_hours_by_domain: dict[str, set[datetime]] = {}
         self._domain_ns_hour_evidence: dict[tuple[str, str], dict[datetime, list[tuple[str, str]]]] = {}
         self._last_hour_checked: datetime | None = None
 
@@ -658,7 +657,6 @@ class NoticingEngine:
             self._last_hour_checked = cur_hour
 
         domain = self._activity_domain(obs.subject)
-        self._active_hours_by_domain.setdefault(domain, set()).add(cur_hour)
         hour_refs = self._domain_ns_hour_evidence.setdefault((domain, obs.namespace), {}).setdefault(
             cur_hour, []
         )
@@ -923,7 +921,8 @@ class NoticingEngine:
         hour_ago = at - timedelta(hours=1)
         recent_hour = [(t_i, ref_i) for t_i, ref_i in hist if t_i >= hour_ago]
         prior_times = [t_i for t_i, _ in hist if t_i < hour_ago]
-        domain_hours = self._active_hours_by_domain.get(self._activity_domain(obs.subject), set())
+        activity_key = (self._activity_domain(obs.subject), obs.namespace)
+        domain_hours = self._domain_ns_hour_evidence.get(activity_key, {})
         prior_active_hours = [h for h in domain_hours if h < hour_bucket(hour_ago)]
         normal = fold_occurrence(prior_times, hour_ago, prior_active_hours, self.half_life_days)
 
@@ -990,11 +989,11 @@ class NoticingEngine:
         for skey, hist in self._occ_history.items():
             ns, subject, signal = skey
             domain = self._activity_domain(subject)
-            domain_hours = self._active_hours_by_domain.get(domain, set())
+            ev_map = self._domain_ns_hour_evidence.get((domain, ns), {})
             if include_current_hour:
-                sorted_hours = sorted(h for h in domain_hours if h <= cur_hour)
+                sorted_hours = sorted(h for h in ev_map if h <= cur_hour)
             else:
-                sorted_hours = sorted(h for h in domain_hours if h < cur_hour)
+                sorted_hours = sorted(h for h in ev_map if h < cur_hour)
             if len(sorted_hours) < 3:
                 continue
             recent_3_list = sorted_hours[-3:]
@@ -1009,16 +1008,11 @@ class NoticingEngine:
             if normal.active_hours < 72:
                 continue
             obs_3h = sum(1 for t_i, _ in hist if hour_bucket(t_i) in recent_3_hours)
-            ev_map = self._domain_ns_hour_evidence.get((domain, ns), {})
             activity_refs: list[tuple[str, str]] = []
             for h_ts in recent_3_list:
                 for ref in ev_map.get(h_ts, ()):
                     if ref not in activity_refs:
                         activity_refs.append(ref)
-            # Never attach cross-namespace refs: if this namespace had no activity in the 3h
-            # window, fall back to the stream's own most recent same-namespace evidence ref.
-            if not activity_refs and hist:
-                activity_refs.append(hist[-1][1])
             cand = detect_stopped(
                 normal,
                 obs_3h,

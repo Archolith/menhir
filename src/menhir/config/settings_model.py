@@ -267,6 +267,8 @@ class MemorySettings:
     # Default off until P0/P1 shadow verification passes.
     noticing_enabled: bool = False
     noticing_interval_s: float = 900.0
+    noticing_ci_log: Path | None = None
+    noticing_test_log: Path | None = None
 
     # Deterministic canonical-self binding rollout. "off" preserves pre-change behavior exactly;
     # "observe" evaluates and records the decision without rewriting the payload; "enforce" binds.
@@ -906,6 +908,12 @@ class MemorySettings:
                 _getenv("MENHIR_NOTICING_INTERVAL_S", default=str(cls.noticing_interval_s)),
                 env_var="MENHIR_NOTICING_INTERVAL_S",
                 minimum=1.0,
+            ),
+            noticing_ci_log=(
+                Path(ci_log) if (ci_log := _getenv("MENHIR_NOTICING_CI_LOG", default="").strip()) else None
+            ),
+            noticing_test_log=(
+                Path(test_log) if (test_log := _getenv("MENHIR_NOTICING_TEST_LOG", default="").strip()) else None
             ),
             canonical_self_binding_mode=_getenv("MENHIR_CANONICAL_SELF_BINDING_MODE", default=cls.canonical_self_binding_mode),
             inferred_self_mode=_getenv("MENHIR_INFERRED_SELF_MODE", default=cls.inferred_self_mode),

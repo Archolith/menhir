@@ -85,7 +85,7 @@ def _extract_accepted_episode_id(result: Any) -> str | None:
     # Reject idempotent replays of previously failed episodes or payloads carrying an error.
     if bool(result.get("failed")) or bool(result.get("error")):
         return None
-    for nested_key in ("episode_status", "task_status", "ingest_status", "replay_status", "state"):
+    for nested_key in ("processing_state", "episode_status", "task_status", "ingest_status", "replay_status", "state"):
         nested_val = result.get(nested_key)
         if nested_val is not None and str(nested_val).strip().lower() in _FAILED_INGEST_STATUSES:
             return None

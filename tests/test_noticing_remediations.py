@@ -21,11 +21,12 @@ from menhir.services.noticing_service import rebuild_noticing_sync
 from menhir.services.noticing_status import get_noticing_status_sync
 
 
-def test_stopped_notice_never_attaches_cross_namespace_evidence() -> None:
-    """A `stopped` notice in tenant_a must never attach activity refs from tenant_b."""
+def test_stopped_notice_is_namespace_scoped_in_both_window_and_evidence() -> None:
+    """Activity in tenant_b must NOT trigger a stopped alert in tenant_a; only tenant_a's
+    own active window may trigger it, citing only deciding-window refs from tenant_a."""
     engine = NoticingEngine()
     base = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
-    # 80 active hours of tool/recall in tenant_a (5 calls/hour so baseline rate >= 5/h).
+    # 80 active hours of tool/recall in tenant_a (5 calls/hour).
     for h in range(80):
         for c in range(5):
             t = base + timedelta(hours=h, minutes=c * 5)
@@ -37,14 +38,14 @@ def test_stopped_notice_never_attaches_cross_namespace_evidence() -> None:
                     value=None,
                     at=t,
                     namespace="tenant_a",
-                    evidence_ref=("mcp_events", f"a_{h}_{c}"),
+                    evidence_ref=("mcp_events", f"a_old_{h}_{c}"),
                 )
             )
-    # Next 4 hours: ONLY tenant_b is active (deployment active, tenant_a silent).
-    notices = []
+    # Next 4 hours: ONLY tenant_b is active -> tenant_a is idle, so NO stopped alert for tenant_a!
+    notices_b_only = []
     for h in range(80, 84):
         t = base + timedelta(hours=h)
-        notices.extend(
+        notices_b_only.extend(
             engine.step(
                 Observation(
                     subject="tool/recall",
@@ -57,12 +58,32 @@ def test_stopped_notice_never_attaches_cross_namespace_evidence() -> None:
                 )
             )
         )
-    notices.extend(engine.finish(base + timedelta(hours=84)))
-    stopped = [n for n in notices if n.detector == "stopped" and n.namespace == "tenant_a"]
+    notices_b_only.extend(engine.finish(base + timedelta(hours=84)))
+    assert [n for n in notices_b_only if n.detector == "stopped" and n.namespace == "tenant_a"] == []
+
+    # Now another tool in tenant_a IS active for 4 hours while tool/recall stays silent ->
+    # tenant_a SHOULD fire stopped, citing ONLY deciding-window refs (a_win_*) from tenant_a!
+    notices_a_active = []
+    for h in range(84, 88):
+        t = base + timedelta(hours=h)
+        notices_a_active.extend(
+            engine.step(
+                Observation(
+                    subject="tool/add_memory",
+                    signal="calls",
+                    kind=ValueKind.OCCURRENCE,
+                    value=None,
+                    at=t,
+                    namespace="tenant_a",
+                    evidence_ref=("mcp_events", f"a_win_{h}"),
+                )
+            )
+        )
+    notices_a_active.extend(engine.finish(base + timedelta(hours=88)))
+    stopped = [n for n in notices_a_active if n.detector == "stopped" and n.namespace == "tenant_a"]
     assert len(stopped) == 1
     assert stopped[0].evidence
-    # Every attached evidence ref must belong to tenant_a (prefix "a_"), never tenant_b ("b_").
-    assert all(ref[1].startswith("a_") for ref in stopped[0].evidence)
+    assert all(ref[1].startswith("a_win_") for ref in stopped[0].evidence)
 
 
 def test_promotion_rejects_failed_replay_and_preserves_recovery_on_retry(tmp_path: Path) -> None:
@@ -90,13 +111,13 @@ def test_promotion_rejects_failed_replay_and_preserves_recovery_on_retry(tmp_pat
         )
         conn.commit()
 
-        # Pass 1: ingest returns an idempotent replay of a FAILED episode -> must NOT mark PROMOTED,
-        # and n_clear must stay OPEN (NOT SKIPPED!).
+        # Pass 1: ingest returns the real Menhir failed-replay shape (status=queued,
+        # processing_state=FAILED) -> must NOT mark PROMOTED, and n_clear must stay OPEN.
         res1 = promote_open_notices(
             conn,
             ingest_fn=lambda **kw: {
-                "status": "idempotent_replay",
-                "episode_status": "failed",
+                "status": "queued",
+                "processing_state": "FAILED",
                 "episode_id": "ep_bad",
             },
             allowed_sources={"mcp"},
@@ -234,3 +255,63 @@ def test_noticing_status_includes_recent_ci_and_local_test_readings(tmp_path: Pa
     assert ci_base["recent"]["n_1h"] == 3
     assert test_base["recent"] is not None
     assert test_base["recent"]["n_1h"] == 3
+
+
+def test_configured_ci_and_test_logs_feed_both_settings_and_rebuild(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """MENHIR_NOTICING_CI_LOG and MENHIR_NOTICING_TEST_LOG must wire into MemorySettings
+    and into rebuild_noticing_sync when called without explicit log args (scheduler path)."""
+    from menhir.config import MemorySettings
+
+    db_path = tmp_path / "telemetry.db"
+    McpTelemetryStore(db_path=db_path)
+
+    now = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    ci_log = tmp_path / "ci_env.jsonl"
+    test_log = tmp_path / "test_env.jsonl"
+    ci_log.write_text(
+        json.dumps(
+            {
+                "run_id": 1,
+                "job_id": 2,
+                "repo": "ctharvey/menhir",
+                "workflow": "CI",
+                "job": "lint",
+                "conclusion": "success",
+                "started_at": (now - timedelta(minutes=10)).isoformat(),
+                "completed_at": (now - timedelta(minutes=9)).isoformat(),
+                "duration_ms": 22_000.0,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    test_log.write_text(
+        json.dumps(
+            {
+                "run_id": "t1",
+                "repo": "menhir",
+                "suite": "smoke",
+                "outcome": "passed",
+                "at": (now - timedelta(minutes=5)).isoformat(),
+                "duration_ms": 9_000.0,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MENHIR_NOTICING_CI_LOG", str(ci_log))
+    monkeypatch.setenv("MENHIR_NOTICING_TEST_LOG", str(test_log))
+
+    settings = MemorySettings.from_env()
+    assert settings.noticing_ci_log == ci_log
+    assert settings.noticing_test_log == test_log
+
+    # Call rebuild_noticing_sync WITHOUT explicit ci_log/test_log (default scheduler path).
+    rebuild_noticing_sync(db_path=db_path, now=now)
+
+    status = get_noticing_status_sync(db_path=db_path, noticing_enabled=True, now=now)
+    subjects = {b["subject"] for b in status["baselines"]}
+    assert "ci/ctharvey_menhir/ci/lint" in subjects
+    assert "test/menhir/smoke" in subjects

@@ -483,47 +483,6 @@ def _extract_hook_file_paths(hook_input: dict) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
-def _active_host_session_path() -> str:
-    base = (os.environ.get("MENHIR_TURN_STASH_DIR") or "").strip()
-    if not base:
-        base = os.path.join(os.path.expanduser("~"), ".claude", "menhir-turns")
-    return os.path.join(base, "_active_host_session.json")
-
-
-def record_active_host_session(session_id: str, *, namespace: str = "") -> None:
-    """Record the host conversation ID locally so MCP commands share the hook's session."""
-    sid = (session_id or "").strip()
-    if not sid:
-        return
-    path = _active_host_session_path()
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        data: dict = {}
-        if os.path.exists(path):
-            try:
-                with open(path, encoding="utf-8") as fh:
-                    loaded = json.load(fh)
-                if isinstance(loaded, dict):
-                    data = loaded
-            except Exception:
-                data = {}
-        entry = {"session_id": sid, "updated_at": time.time()}
-        ns = (namespace or "").strip().lower()
-        if ns and ns != "default":
-            by_ns = data.get("by_namespace")
-            if not isinstance(by_ns, dict):
-                by_ns = {}
-            by_ns[ns] = entry
-            data["by_namespace"] = by_ns
-        data["latest"] = entry
-        tmp = f"{path}.tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
-        os.replace(tmp, path)
-    except Exception:
-        pass
-
-
 def resolve_noticing_deliver_url() -> str:
     """Resolve the server ``/api/noticing/deliver`` URL from env config."""
     explicit = (os.environ.get("MENHIR_NOTICING_DELIVER_URL") or "").strip()
@@ -593,8 +552,6 @@ def collect_hook_noticing_context(
     ns = infer_namespace(hook_input)
     if ns == "default":
         ns = ""
-    if session_id:
-        record_active_host_session(session_id, namespace=ns)
 
     enabled = _env_truthy("MENHIR_NOTICING_ENABLED") if noticing_enabled is None else bool(noticing_enabled)
     if not enabled or not session_id:

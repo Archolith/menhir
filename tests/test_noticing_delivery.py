@@ -508,7 +508,8 @@ async def test_recall_context_memories_workspace_only_quiet_and_relevant_deliver
     # Workspace alone with no query -> stays quiet (no noticing_alerts key).
     res_quiet = json.loads(
         await tool.endpoint(
-            reader_id="sess-rcm-1",
+            reader_id="reader-rcm-1",
+            session_id="sess-rcm-1",
             workspace="archolith",
             query="",
             recent_limit=0,
@@ -519,7 +520,8 @@ async def test_recall_context_memories_workspace_only_quiet_and_relevant_deliver
     # Relevant query -> surfaces noticing_alerts once.
     res_alert = json.loads(
         await tool.endpoint(
-            reader_id="sess-rcm-1",
+            reader_id="reader-rcm-1",
+            session_id="sess-rcm-1",
             workspace="archolith",
             namespace="menhir",
             query="CI pytest duration",
@@ -532,7 +534,8 @@ async def test_recall_context_memories_workspace_only_quiet_and_relevant_deliver
     # Repeat in same session -> quiet.
     res_repeat = json.loads(
         await tool.endpoint(
-            reader_id="sess-rcm-1",
+            reader_id="reader-rcm-1",
+            session_id="sess-rcm-1",
             workspace="archolith",
             namespace="menhir",
             query="CI pytest duration",
@@ -661,16 +664,16 @@ def test_locked_db_fails_open_within_short_lock_budget(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_hook_and_build_context_share_host_session_without_explicit_id(
+async def test_concurrent_conversations_never_hijack_each_others_session_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Prompt hook records host session_id; build_context picks it up automatically without manual ID."""
+    """Two concurrent conversations in the same namespace keep isolated delivery identities,
+    and an unreachable non-loopback backend fails open without reading local SQLite."""
     db_path, _ci_jsonl, _now = _build_ci_slowdown_fixture(tmp_path)
-    stash_dir = tmp_path / "stash"
-    monkeypatch.setenv("MENHIR_TURN_STASH_DIR", str(stash_dir))
     monkeypatch.setenv("MENHIR_NOTICING_ENABLED", "true")
     monkeypatch.setenv("MENHIR_TURN_EVIDENCE_ENABLED", "false")
     monkeypatch.delenv("MENHIR_BACKEND_URL", raising=False)
+    monkeypatch.delenv("MENHIR_SESSION_ID", raising=False)
     monkeypatch.setattr(
         "menhir.services.noticing_delivery.default_telemetry_db_path",
         lambda: db_path,
@@ -681,7 +684,7 @@ async def test_hook_and_build_context_share_host_session_without_explicit_id(
         sys.path.insert(0, hooks_dir)
     import menhir_turn_evidence_common as hook_common
 
-    # Simulate remote backend unreachable -> non-loopback must fail open without touching local SQLite.
+    # Remote backend unreachable -> non-loopback must fail open without touching local SQLite.
     monkeypatch.setenv("MENHIR_NOTICING_DELIVER_URL", "https://remote-menhir.invalid/api/noticing/deliver")
     monkeypatch.setattr(hook_common, "_post_noticing_deliver", lambda *a, **kw: None)
     remote_ctx = hook_common.collect_hook_noticing_context(
@@ -695,8 +698,7 @@ async def test_hook_and_build_context_share_host_session_without_explicit_id(
     )
     assert remote_ctx is None
 
-    # Local loopback fallback: hook fires first for host-conv-shared, then build_context (with NO
-    # explicit session_id) resolves the same host-conv-shared ID and stays quiet!
+    # Conversation B's prompt hook delivers in `menhir`.
     monkeypatch.delenv("MENHIR_NOTICING_DELIVER_URL", raising=False)
     monkeypatch.setattr(
         sys,
@@ -704,7 +706,7 @@ async def test_hook_and_build_context_share_host_session_without_explicit_id(
         io.StringIO(
             json.dumps(
                 {
-                    "session_id": "host-conv-shared",
+                    "session_id": "conv-B",
                     "prompt": "why is menhir CI pytest slow?",
                     "cwd": "C:/repos/menhir",
                     "hook_event_name": "UserPromptSubmit",
@@ -744,9 +746,25 @@ async def test_hook_and_build_context_share_host_session_without_explicit_id(
     )
     monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
 
-    # Note: session_id is NOT passed manually (defaults to None)!
-    out = await tool.endpoint(
+    # Conversation A in the SAME namespace still receives its own alert (NOT hijacked by conv-B!).
+    out_a = await tool.endpoint(
         query="investigate menhir CI pytest slowdown",
+        session_id="conv-A",
         namespace="menhir",
     )
-    assert "NOTICING ALERT" not in out
+    assert "NOTICING ALERT" in out_a
+
+    # Conversation B calling build_context with its own ID stays quiet (deduped with B's hook).
+    out_b = await tool.endpoint(
+        query="investigate menhir CI pytest slowdown",
+        session_id="conv-B",
+        namespace="menhir",
+    )
+    assert "NOTICING ALERT" not in out_b
+
+    # Unscoped command with NO session_id never resolves to conv-B (stays quiet rather than hijacking).
+    out_none = await tool.endpoint(
+        query="investigate menhir CI pytest slowdown",
+        namespace="other_ns",
+    )
+    assert "NOTICING ALERT" not in out_none

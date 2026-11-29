@@ -55,7 +55,7 @@ async def build_context(
         query: Natural language query to recall relevant memories.
         max_tokens: Token budget for the returned context (default: 2000).
         preset: Recall preset — one of 'knowledge', 'recent', 'emotional', 'connected', or 'conflict' (default: 'knowledge').
-        session_id: Optional session ID for session-scoped recall.
+        session_id: Optional session ID for session-scoped recall. Use the ID supplied by the prompt hook to share noticing alerts.
         include_scores: Include relevance scores in output (default: False).
         include_warden_status: Pack detailed Warden execution diagnostics into the budget (default false). Brief incomplete-check notices remain visible.
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
@@ -130,11 +130,7 @@ class BuildContextTool(BaseTextTool):
             resolve_delivery_session_id,
         )
 
-        delivery_session_id = resolve_delivery_session_id(
-            explicit_session_id=session_id,
-            namespace=namespace,
-            fallback_session_id=str(effective_session_id or ""),
-        )
+        delivery_session_id = resolve_delivery_session_id(session_id)
         noticing_lines = await deliver_contextual_alert_lines_async(
             DeliveryContext(
                 session_id=delivery_session_id,

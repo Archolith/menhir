@@ -7,6 +7,7 @@ P0 and P1 stay equivalent by construction. Makes zero Neo4j or LLM calls.
 from __future__ import annotations
 
 import contextlib
+import os
 import sqlite3
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
@@ -157,10 +158,19 @@ def rebuild_noticing_sync(
         finally:
             conn.isolation_level = old_iso
 
-        if ci_log is not None and ci_log.exists():
-            streams.append(list(iter_ci_runs(ci_log, since, ref_now)))
-        if test_log is not None and test_log.exists():
-            streams.append(list(iter_test_runs(test_log, since, ref_now)))
+        resolved_ci_log = ci_log
+        if resolved_ci_log is None:
+            raw_ci = (os.environ.get("MENHIR_NOTICING_CI_LOG") or "").strip()
+            resolved_ci_log = Path(raw_ci) if raw_ci else None
+        resolved_test_log = test_log
+        if resolved_test_log is None:
+            raw_test = (os.environ.get("MENHIR_NOTICING_TEST_LOG") or "").strip()
+            resolved_test_log = Path(raw_test) if raw_test else None
+
+        if resolved_ci_log is not None and resolved_ci_log.exists():
+            streams.append(list(iter_ci_runs(resolved_ci_log, since, ref_now)))
+        if resolved_test_log is not None and resolved_test_log.exists():
+            streams.append(list(iter_test_runs(resolved_test_log, since, ref_now)))
 
         all_obs = list(merge_streams(*streams))
         engine = NoticingEngine(
@@ -170,12 +180,12 @@ def rebuild_noticing_sync(
         )
         notices: list[Notice] = []
         grouped: dict[tuple[str, str, str, ValueKind], list[Observation]] = defaultdict(list)
-        domain_hours: dict[str, set[datetime]] = defaultdict(set)
+        domain_hours: dict[tuple[str, str], set[datetime]] = defaultdict(set)
 
         for obs in all_obs:
             notices.extend(engine.step(obs))
             domain = NoticingEngine._activity_domain(obs.subject)
-            domain_hours[domain].add(hour_bucket(obs.at))
+            domain_hours[(domain, obs.namespace)].add(hour_bucket(obs.at))
             # Never persist read-time per-node repetition streams (no node_uuid in P1 tables).
             if obs.context.get("repeat_only") == "1":
                 continue
@@ -194,7 +204,7 @@ def rebuild_noticing_sync(
                 sig,
                 obs_list,
                 ref_now,
-                domain_hours=domain_hours[domain],
+                domain_hours=domain_hours[(domain, ns)],
                 half_life_days=half_life_days,
             )
             baselines.append(
@@ -250,7 +260,7 @@ def rebuild_noticing_sync(
             domain = NoticingEngine._activity_domain(subj)
             for wk, wk_obs in sorted(by_week.items()):
                 wk_end = min(ref_now, wk + timedelta(days=7))
-                wk_hours = {h for h in domain_hours[domain] if wk <= h < wk + timedelta(days=7)}
+                wk_hours = {h for h in domain_hours[(domain, ns)] if wk <= h < wk + timedelta(days=7)}
                 normal_dict, n_eff = _fold_observations_to_normal(
                     kind,
                     sig,

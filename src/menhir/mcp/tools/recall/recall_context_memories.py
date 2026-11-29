@@ -26,6 +26,7 @@ async def recall_context_memories(
     namespace: str = "",
     workspace: str = "",
     include_warden_status: bool = False,
+    session_id: str | None = None,
 ) -> str:
     """Read non-flagged startup context memories (recent + relevant).
 
@@ -41,6 +42,7 @@ async def recall_context_memories(
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
         workspace: Registered key selecting general + workspace bootstrap pins.
         include_warden_status: Detailed checks for the ranked relevant lane only (default false); recent bootstrap rows are outside those checks.
+        session_id: Optional conversation ID supplied by the prompt hook to share noticing alerts.
 
     Returns:
         Context bundle with relevant and recent non-flagged memories.
@@ -55,6 +57,7 @@ async def recall_context_memories(
         namespace=namespace,
         workspace=workspace,
         include_warden_status=include_warden_status,
+        session_id=session_id,
     )
 
 
@@ -79,6 +82,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
         namespace: str = "",
         workspace: str = "",
         include_warden_status: bool = False,
+        session_id: str | None = None,
     ) -> str:
         """Read non-flagged startup context memories (recent + relevant)."""
         normalized_reader_id = _normalize_reader_id(reader_id)
@@ -188,23 +192,13 @@ class RecallContextMemoriesTool(BaseJsonTool):
         operator_warnings = await session_start_warning_lines(backend)
         from menhir.config import MemorySettings
         from menhir.mcp.contracts import get_pinned_namespace
-        from menhir.mcp.service_access import get_request_session
         from menhir.services.noticing_delivery import (
             DeliveryContext,
             deliver_contextual_alert_lines_async,
             resolve_delivery_session_id,
         )
 
-        req_session = get_request_session()
-        fallback_session_id = (
-            req_session.session_id
-            if (req_session is not None and req_session.session_id)
-            else normalized_reader_id
-        )
-        delivery_session_id = resolve_delivery_session_id(
-            namespace=namespace,
-            fallback_session_id=str(fallback_session_id or ""),
-        )
+        delivery_session_id = resolve_delivery_session_id(session_id)
         noticing_alerts = await deliver_contextual_alert_lines_async(
             DeliveryContext(
                 session_id=delivery_session_id,
