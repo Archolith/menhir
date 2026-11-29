@@ -122,6 +122,26 @@ class BuildContextTool(BaseTextTool):
         if warning_lines:
             lines.extend(warning_lines)
             lines.append("")
+        from menhir.config import MemorySettings
+        from menhir.mcp.contracts import get_pinned_namespace
+        from menhir.services.noticing_delivery import (
+            DeliveryContext,
+            deliver_contextual_alert_lines_async,
+        )
+
+        noticing_lines = await deliver_contextual_alert_lines_async(
+            DeliveryContext(
+                session_id=str(effective_session_id or ""),
+                surface="build_context",
+                namespace=namespace,
+                caller_pinned_namespace=get_pinned_namespace(),
+                query=query,
+            ),
+            noticing_enabled=MemorySettings.from_env().noticing_enabled,
+        )
+        if noticing_lines:
+            lines.extend(noticing_lines)
+            lines.append("")
         lines.append(str(result.get("context") or ""))
         lines.append("")
         lines.append("---")

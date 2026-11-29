@@ -246,6 +246,19 @@ def initialize_noticing_schema(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS noticing_deliveries (
+            session_id TEXT NOT NULL,
+            state_key TEXT NOT NULL,
+            delivered_state TEXT NOT NULL,
+            magnitude REAL NOT NULL,
+            last_notice_id TEXT,
+            delivered_at TEXT NOT NULL,
+            PRIMARY KEY (session_id, state_key)
+        )
+        """
+    )
 
 
 def persist_noticing_rebuild(

@@ -458,6 +458,103 @@ def format_health(*, source_client: str, source_kind: str, hook_version: str, tr
     return "\n".join(lines)
 
 
+def _extract_hook_file_paths(hook_input: dict) -> tuple[str, ...]:
+    """Extract optional file-path metadata (e.g., from Hook Center or host event payloads)."""
+    found: list[str] = []
+    for key in ("file_paths", "files", "active_files"):
+        raw = hook_input.get(key)
+        if isinstance(raw, (list, tuple)):
+            found.extend(str(item) for item in raw if item)
+    for key in ("file_path", "active_file"):
+        raw = hook_input.get(key)
+        if isinstance(raw, str) and raw.strip():
+            found.append(raw.strip())
+    for nested_key in ("hook_center", "metadata", "context"):
+        nested = hook_input.get(nested_key)
+        if isinstance(nested, dict):
+            for key in ("file_paths", "files", "active_files"):
+                raw = nested.get(key)
+                if isinstance(raw, (list, tuple)):
+                    found.extend(str(item) for item in raw if item)
+            for key in ("file_path", "active_file"):
+                raw = nested.get(key)
+                if isinstance(raw, str) and raw.strip():
+                    found.append(raw.strip())
+    return tuple(dict.fromkeys(found))
+
+
+def collect_hook_noticing_context(
+    hook_input: dict,
+    *,
+    git_fn=git_probe,
+    db_path=None,
+    noticing_enabled: bool | None = None,
+) -> str | None:
+    """Surface relevant P3 noticing alerts as prompt-hook context, strictly fail-open.
+
+    Uses the shared ``menhir.services.noticing_delivery`` engine so per-session dedup,
+    escalation, recovery, and caller-scoping are unified across commands and prompt hooks.
+    Stays silent (returns ``None``) when ``MENHIR_NOTICING_ENABLED`` is off, when the prompt
+    is unrelated/unscoped, or if Menhir's package/DB is unavailable.
+    """
+    enabled = _env_truthy("MENHIR_NOTICING_ENABLED") if noticing_enabled is None else bool(noticing_enabled)
+    if not enabled:
+        return None
+    session_id = str(hook_input.get("session_id") or "").strip()
+    if not session_id:
+        return None
+
+    try:
+        try:
+            from menhir.services.noticing_delivery import (
+                DeliveryContext,
+                deliver_contextual_alerts_sync,
+            )
+        except ImportError:
+            repo_src = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src"))
+            if os.path.isdir(repo_src) and repo_src not in sys.path:
+                sys.path.insert(0, repo_src)
+            from menhir.services.noticing_delivery import (
+                DeliveryContext,
+                deliver_contextual_alerts_sync,
+            )
+
+        prompt = strip_harness_blocks(str(hook_input.get("prompt") or ""))
+        cwd = hook_input.get("cwd")
+        project_root = git_fn(["rev-parse", "--show-toplevel"], cwd) if cwd else None
+        repo_name = os.path.basename(project_root.rstrip("/\\")) if project_root else ""
+        repository = str(hook_input.get("repository") or repo_name or "").strip()
+        project = str(hook_input.get("project") or repo_name or "").strip()
+        file_paths = _extract_hook_file_paths(hook_input)
+        pinned = (os.environ.get("MENHIR_PINNED_NAMESPACE") or "").strip() or None
+        ns = infer_namespace(hook_input)
+        if ns == "default":
+            ns = ""
+
+        ctx = DeliveryContext(
+            session_id=session_id,
+            surface="prompt_hook",
+            namespace=ns,
+            caller_pinned_namespace=pinned,
+            workspace=str(hook_input.get("workspace") or "").strip(),
+            project=project,
+            repository=repository,
+            subject=str(hook_input.get("subject") or "").strip(),
+            operation=str(hook_input.get("operation") or "").strip(),
+            query=prompt,
+            file_paths=file_paths,
+        )
+        alerts = deliver_contextual_alerts_sync(
+            ctx,
+            db_path=db_path,
+            noticing_enabled=True,
+        )
+        lines = [str(a["text"]) for a in alerts if a.get("text")]
+        return "\n".join(lines) if lines else None
+    except Exception:
+        return None
+
+
 def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_version: str,
             triage_version: str, git_fn, default_event: str | None = None,
             normalize=None) -> int:
@@ -478,6 +575,20 @@ def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_versi
     if "--dry-run" in argv or _env_truthy("MENHIR_TURN_EVIDENCE_DRY_RUN"):
         print(format_dry_run(hook_input, source_client=source_client, triage_version=triage_version))
         return 0
+
+    noticing_ctx = collect_hook_noticing_context(hook_input, git_fn=git_fn)
+    if noticing_ctx:
+        event_name = str(hook_input.get("hook_event_name") or default_event or "UserPromptSubmit")
+        print(
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": event_name,
+                        "additionalContext": noticing_ctx,
+                    }
+                }
+            )
+        )
 
     if not capture_enabled():
         return 0  # explicitly disabled -> fail-open no-op

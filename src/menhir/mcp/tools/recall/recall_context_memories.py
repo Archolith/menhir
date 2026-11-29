@@ -186,6 +186,31 @@ class RecallContextMemoriesTool(BaseJsonTool):
             pass  # non-critical; don't block bootstrap
 
         operator_warnings = await session_start_warning_lines(backend)
+        from menhir.config import MemorySettings
+        from menhir.mcp.contracts import get_pinned_namespace
+        from menhir.mcp.service_access import get_request_session
+        from menhir.services.noticing_delivery import (
+            DeliveryContext,
+            deliver_contextual_alert_lines_async,
+        )
+
+        req_session = get_request_session()
+        delivery_session_id = (
+            req_session.session_id
+            if (req_session is not None and req_session.session_id)
+            else normalized_reader_id
+        )
+        noticing_alerts = await deliver_contextual_alert_lines_async(
+            DeliveryContext(
+                session_id=str(delivery_session_id or ""),
+                surface="recall_context_memories",
+                namespace=namespace,
+                caller_pinned_namespace=get_pinned_namespace(),
+                workspace=workspace,
+                query=query_text,
+            ),
+            noticing_enabled=MemorySettings.from_env().noticing_enabled,
+        )
         ns_note = None
         if not relevant_rows and not non_flagged_recent:
             # #671: an empty result under a namespace that holds nothing is not "no history".
@@ -209,6 +234,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
                 "recent": [_compact_memory_item(row, tag="recent") for row in non_flagged_recent],
                 "stale_todo_warning": stale_warning or None,
                 **({"operator_warnings": operator_warnings} if operator_warnings else {}),
+                **({"noticing_alerts": noticing_alerts} if noticing_alerts else {}),
                 **({"namespace_note": ns_note} if ns_note else {}),
             },
             log_context={"namespace": namespace or None, "limit": limit},

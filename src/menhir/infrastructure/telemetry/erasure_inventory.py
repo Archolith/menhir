@@ -634,6 +634,11 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("noticing_digests", "normal_json"),
         ("noticing_digests", "notice_counts_json"),
         ("noticing_digests", "built_at"),
+        ("noticing_deliveries", "session_id"),
+        ("noticing_deliveries", "state_key"),
+        ("noticing_deliveries", "delivered_state"),
+        ("noticing_deliveries", "last_notice_id"),
+        ("noticing_deliveries", "delivered_at"),
     }
 )
 
