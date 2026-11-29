@@ -6,6 +6,7 @@ flips (a JSON {"<n>": "NL"|"L"}) override the labeller. Detectors: the v1 extrac
 separate plausibility check, and their max. Rows, labels and tweet text stay outside the repo:
 `--scratch` must hold `relabel/` (blind_rows.json, claude_labels.json, key_HIDDEN.json),
 `nls/isarc1/extract-fix.jsonl` and `plaus/run1/cache/plausibility.json` from the two runs above.
+The rows are iSarcasmEval tweets. Dataset credit and licenses: see the docstring of measure_extraction_nonliteral_score.py.
 
     uv run --no-project --with numpy python -I scripts/score_nonliteral_relabel.py \
         --scratch DIR [--flips FILE]

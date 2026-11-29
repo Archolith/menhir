@@ -16,6 +16,7 @@ overlap with it is not checked there.
 
 `--runs` is a `measure_extraction_nonliteral_score.py` output directory holding `run1/` (held-out
 and probe sets) and `isarc1/` (iSarcasmEval) extract runs.
+Dataset credit and licenses: see the docstring of measure_extraction_nonliteral_score.py.
 """
 
 from __future__ import annotations

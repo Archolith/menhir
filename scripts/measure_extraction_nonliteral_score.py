@@ -18,9 +18,20 @@ sarcastic turns, especially the ones whose ironic claim extraction stored anyway
 whether a sarcastic turn's ironic claim was stored, using the probe judge (majority of 3, Flex).
 Needs OPENAI_API_KEY and the env the probe uses; NEO4J_URI should point nowhere (never connected).
 
-`--set isarc` and `--set mustard` read public datasets from `--data-dir`; they are not in the repo:
-`isarc/english_task_a.csv` (iSarcasmEval 2022 task A English test, github.com/iabufarha/iSarcasmEval)
-and `mustard/sarcasm_data.json` (MUStARD, github.com/soujanyaporia/MUStARD). Both are MIT-licensed.
+`--set isarc` and `--set mustard` read two public datasets from `--data-dir`. Neither is copied into
+this repo; download them and place them as:
+  isarc/english_task_a.csv    <- iSarcasmEval "third-party annotations/english_task_a.csv"
+                                 (task A English test tweets with crowd labels)
+  mustard/sarcasm_data.json   <- MUStARD "data/sarcasm_data.json"
+
+Credit, and the licenses they are used under:
+  iSarcasmEval -- Ibrahim Abu Farha, Silviu Vlad Oprea, Steven Wilson and Walid Magdy.
+    SemEval-2022 Task 6: iSarcasmEval, Intended Sarcasm Detection in English and Arabic.
+    https://github.com/iabufarha/iSarcasmEval -- MIT License, Copyright (c) 2022 Ibrahim Abu Farha.
+  MUStARD -- Santiago Castro, Devamanyu Hazarika, Veronica Perez-Rosas, Roger Zimmermann,
+    Rada Mihalcea and Soujanya Poria. Towards Multimodal Sarcasm Detection (An _Obviously_
+    Perfect Paper). ACL 2019. https://github.com/soujanyaporia/MUStARD -- MIT License,
+    Copyright (c) 2019 Multimodal Language Understanding Group (MLUG).
 """
 
 from __future__ import annotations
