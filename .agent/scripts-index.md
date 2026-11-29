@@ -43,6 +43,7 @@ Do not add a `_` script to answer a question one of the durable instruments alre
 | a batch of episodes is stuck FAILED, fix has landed | `retry_failed_episodes.py` | menhir |
 | does typed-scalar extraction ever propose value V? | `probe_scalar_extraction.py` | menhir |
 | would a different gate/fold flag change the committed Views? | `replay_gate_flags.py`, `replay_fold_flags.py` | menhir |
+| what would noticing have raised over the last N days (sidecar, CI, local tests)? | `replay_noticing.py` (paired with `fetch_ci_noticing_snapshot.py` for GitHub CI history) | menhir |
 
 ## menhir/scripts
 

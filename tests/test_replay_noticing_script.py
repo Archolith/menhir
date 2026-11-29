@@ -1,0 +1,235 @@
+"""End-to-end offline tests for scripts/replay_noticing.py."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import sqlite3
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from menhir.infrastructure.telemetry.store import McpTelemetryStore
+
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+import replay_noticing
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_replay_end_to_end_incidents_readonly_and_deterministic(tmp_path: Path) -> None:
+    db_path = tmp_path / "sidecar.db"
+    store = McpTelemetryStore(db_path=db_path)
+    store._ensure_ready()
+
+    base = datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc)
+    # 15 days total: first 5 days warm-up, last 10 days scored.
+    # Planted incidents:
+    #   1) LLM extract_entities latency triples on day 8 for 6 hours
+    #   2) New LLM error_code right after a server restart marker on day 9
+    #   3) CI offline-tests job duration triples on day 10
+    #   4) Local test suite skipped_count spikes on day 11
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        call_seq = 0
+        for day in range(15):
+            for hour in range(0, 24, 3):
+                ts = base + timedelta(days=day, hours=hour)
+                dur = 9500 if (day == 8 and 6 <= hour <= 18) else 3000 + (call_seq % 4) * 50
+                conn.execute(
+                    """
+                    INSERT INTO llm_usage_events (
+                        call_id, recorded_at, run_id, operation, kind, model,
+                        endpoint, status, duration_ms, error
+                    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"call-{call_seq}",
+                        ts.isoformat(),
+                        "extract_entities",
+                        "chat",
+                        "gpt-4o-mini",
+                        "https://api.openai.com/v1",
+                        "completed",
+                        dur,
+                        "SENTINEL_NEVER_LEAK",
+                    ),
+                )
+                call_seq += 1
+
+        restart_ts = base + timedelta(days=9, hours=10)
+        conn.execute(
+            "INSERT INTO lifecycle_events (recorded_at, phase, event, status) VALUES (?, ?, ?, ?)",
+            (restart_ts.isoformat(), "runtime_init", "startup", "ok"),
+        )
+        conn.execute(
+            """
+            INSERT INTO llm_usage_events (
+                call_id, recorded_at, run_id, operation, kind, model,
+                endpoint, status, duration_ms, error_code, error
+            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "call-novel-err",
+                (restart_ts + timedelta(minutes=30)).isoformat(),
+                "extract_entities",
+                "chat",
+                "gpt-4o-mini",
+                "https://api.openai.com/v1",
+                "failed",
+                400,
+                "ServiceUnavailable:503",
+                "SENTINEL_NEVER_LEAK",
+            ),
+        )
+        conn.commit()
+
+    # CI runs JSONL: steady 180s for days 0..9, then 600s on day 10 (6 runs)
+    ci_path = tmp_path / "ci.jsonl"
+    ci_rows = []
+    for day in range(15):
+        for slot in range(4):
+            ts = base + timedelta(days=day, hours=slot * 6)
+            dur = 600_000 if day == 10 else 180_000 + (slot * 2000)
+            ci_rows.append(
+                {
+                    "repo": "Archolith/menhir",
+                    "workflow": "tests",
+                    "job": "offline-tests",
+                    "run_id": f"r{day}_{slot}",
+                    "job_id": f"j{day}_{slot}",
+                    "started_at": ts.isoformat(),
+                    "completed_at": (ts + timedelta(milliseconds=dur)).isoformat(),
+                    "duration_ms": dur,
+                    "conclusion": "success",
+                    "event": "pull_request",
+                    "branch_kind": "pr",
+                }
+            )
+    # Extra bursts on day 10 so >=5 obs fall in recent window
+    for extra in range(5):
+        ts = base + timedelta(days=10, hours=12, minutes=extra * 10)
+        ci_rows.append(
+            {
+                "repo": "Archolith/menhir",
+                "workflow": "tests",
+                "job": "offline-tests",
+                "run_id": f"r10_extra_{extra}",
+                "job_id": f"j10_extra_{extra}",
+                "started_at": ts.isoformat(),
+                "completed_at": (ts + timedelta(minutes=10)).isoformat(),
+                "duration_ms": 600_000,
+                "conclusion": "success",
+                "event": "pull_request",
+                "branch_kind": "pr",
+            }
+        )
+    ci_path.write_text("\n".join(json.dumps(r) for r in ci_rows) + "\n", encoding="utf-8")
+
+    # Local test runs JSONL: steady 0 skipped for days 0..10, then 90 skipped on day 11
+    test_path = tmp_path / "tests.jsonl"
+    test_rows = []
+    for day in range(15):
+        for slot in range(4):
+            ts = base + timedelta(days=day, hours=slot * 6)
+            test_rows.append(
+                {
+                    "run_id": f"t{day}_{slot}",
+                    "repo": "menhir",
+                    "suite": "tests/test_core.py",
+                    "at": ts.isoformat(),
+                    "duration_ms": 2000,
+                    "exit_code": 0,
+                    "collected": 100,
+                    "passed": 100,
+                    "failed": 0,
+                    "skipped": 0,
+                }
+            )
+    for extra in range(5):
+        ts = base + timedelta(days=11, hours=12, minutes=extra * 5)
+        test_rows.append(
+            {
+                "run_id": f"t11_skip_{extra}",
+                "repo": "menhir",
+                "suite": "tests/test_core.py",
+                "at": ts.isoformat(),
+                "duration_ms": 500,
+                "exit_code": 0,
+                "collected": 100,
+                "passed": 10,
+                "failed": 0,
+                "skipped": 90,
+            }
+        )
+    test_path.write_text("\n".join(json.dumps(r) for r in test_rows) + "\n", encoding="utf-8")
+
+    before_hash = _sha256(db_path)
+    out1 = tmp_path / "out1"
+    out2 = tmp_path / "out2"
+
+    argv_base = [
+        "--db",
+        str(db_path),
+        "--ci-log",
+        str(ci_path),
+        "--test-log",
+        str(test_path),
+        "--days",
+        "10",
+        "--sources",
+        "llm,ci,tests",
+    ]
+    assert replay_noticing.main([*argv_base, "--out", str(out1)]) == 0
+    assert replay_noticing.main([*argv_base, "--out", str(out2)]) == 0
+
+    # Sidecar DB must be byte-identical after read-only replay.
+    assert _sha256(db_path) == before_hash
+
+    # Deterministic JSONL output across repeated runs.
+    jsonl1 = (out1 / "notices.jsonl").read_text(encoding="utf-8")
+    jsonl2 = (out2 / "notices.jsonl").read_text(encoding="utf-8")
+    assert jsonl1 == jsonl2
+
+    # Zero sentinel leaks in any output file.
+    md_text = (out1 / "notices.md").read_text(encoding="utf-8")
+    cov_text = (out1 / "coverage.md").read_text(encoding="utf-8")
+    assert "SENTINEL_NEVER_LEAK" not in jsonl1
+    assert "SENTINEL_NEVER_LEAK" not in md_text
+    assert "SENTINEL_NEVER_LEAK" not in cov_text
+
+    records = [json.loads(line) for line in jsonl1.splitlines() if line.strip()]
+    assert any(r["subject"].startswith("llm/") and r["kind"] == "shift_up" for r in records)
+    assert any(
+        r["kind"] == "novel"
+        and r["signal"] == "error_code"
+        and r["after_event"] is not None
+        for r in records
+    )
+    assert any(
+        r["subject"] == "ci/archolith_menhir/tests/offline_tests"
+        and r["signal"] == "duration_ms"
+        and r["kind"] == "shift_up"
+        for r in records
+    )
+    assert any(
+        r["subject"] == "test/menhir/test_core"
+        and r["signal"] == "skipped_count"
+        and r["kind"] == "shift_up"
+        for r in records
+    )
+
+    # Verify --score parses filled-in ratings.
+    rated_md = md_text.replace("  - rating: \n", "  - rating: yes\n", 2).replace(
+        "  - rating: \n", "  - rating: no\n", 1
+    )
+    rated_path = tmp_path / "rated.md"
+    rated_path.write_text(rated_md, encoding="utf-8")
+    summary = replay_noticing.score_ratings(rated_path)
+    assert summary["overall"]["yes"] == 2
+    assert summary["overall"]["no"] == 1
+    assert summary["overall"]["total"] == 3
