@@ -293,11 +293,13 @@ jobs:
           cache: "pip"
           cache-dependency-path: menhir/pyproject.toml
 
+      # ./menhir/examples installs the decision timeline as its own non-editable package, so the
+      # [installed] variant of test_decision_timeline_scope_conformance runs here instead of skipping.
       - name: Install dependencies
         if: steps.scope.outputs.code == 'true'
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+          pip install -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout
 
       # Existing graph-backed Beacon tests use the same isolated revision as the
       # offline job. Beacon-specific release acceptance is deferred with #120;
