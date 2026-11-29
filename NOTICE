@@ -57,21 +57,41 @@ THIRD-PARTY SOFTWARE & PATTERNS: Polyglot Tree-sitter Scanner (#1077)
 ----------------------------------------------------------------------
 
 Menhir's polyglot structural scanner (`src/menhir/infrastructure/polyglot_treesitter.py`)
-uses and adapts multi-language Tree-sitter extraction patterns from the following
-MIT-licensed projects:
+adapts multi-language Tree-sitter extraction patterns (the AST node mapping for
+imports, symbols and call edges) from codebase-memory-mcp:
 
-1. codebase-memory-mcp
-   https://github.com/DeusData/codebase-memory-mcp
-   Copyright (c) DeusData contributors
-   Licensed under the MIT License (multi-language Tree-sitter AST structural
-   extraction design for imports, symbols, and call edges).
+    codebase-memory-mcp
+    https://github.com/DeusData/codebase-memory-mcp
 
-2. tree-sitter
-   https://github.com/tree-sitter/tree-sitter
-   Copyright (c) 2018-2024 Max Brunsfeld
-   Licensed under the MIT License.
+codebase-memory-mcp is distributed under the MIT License. Its copyright notice and
+permission notice are reproduced below in full, as that license requires:
 
-3. tree-sitter-language-pack
-   https://github.com/Goldziher/tree-sitter-language-pack
-   Copyright (c) Na'aman Hirschfeld and contributors
-   Licensed under the MIT License.
+    MIT License
+
+    Copyright (c) 2025 DeusData
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+The scanner also depends at runtime on these MIT-licensed packages, which are
+installed from PyPI and not redistributed here:
+
+    tree-sitter                https://github.com/tree-sitter/tree-sitter
+                               Copyright (c) 2018 Max Brunsfeld
+    tree-sitter-language-pack  https://github.com/xberg-io/tree-sitter-language-pack
+                               Copyright 2025-2026 Kreuzberg, Inc.

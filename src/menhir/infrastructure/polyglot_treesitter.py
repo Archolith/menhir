@@ -14,7 +14,7 @@ Attribution:
   Polyglot Tree-sitter structural-extraction architecture and multi-language AST node
   mapping patterns adapted in part from DeusData/codebase-memory-mcp (MIT License,
   https://github.com/DeusData/codebase-memory-mcp), using `tree-sitter` (MIT) and
-  `tree-sitter-language-pack` (MIT). See repository NOTICE for full license texts.
+  `tree-sitter-language-pack` (MIT). See the repository NOTICE for the license text.
 """
 
 from __future__ import annotations
