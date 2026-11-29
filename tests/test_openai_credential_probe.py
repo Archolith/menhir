@@ -70,9 +70,10 @@ def test_probe_unverified_when_provider_unreachable_or_erroring(monkeypatch: pyt
     assert rp.probe_openai_credential(api_key="sk-whatever") == "unverified"
 
 
-def test_empty_key_is_rejected_without_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_empty_key_is_missing_without_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    # #193: an empty key is "missing", not a key the provider refused.
     monkeypatch.setattr(rp, "urlopen", lambda *a, **k: pytest.fail("must not call the network"))
-    assert rp.probe_openai_credential(api_key="   ") == "rejected"
+    assert rp.probe_openai_credential(api_key="   ") == "missing"
 
 
 def _openai_settings() -> MemorySettings:
