@@ -1,3 +1,11 @@
+## 2026-11-29 - Tests never overwrite the real project-index.json
+
+- `tests/conftest.py`: an autouse `isolated_project_index` fixture points
+  `scheduler_tasks._PROJECT_INDEX_PATH` at a temp file for every test. `test_beacon_provider`'s
+  watcher test called `refresh_structure_graphs` unredirected and replaced the operator's
+  `~/.claude/hooks/project-index.json` with a single temp "shop" entry.
+- `tests/test_project_index_isolation.py`: fails if the fixture is removed.
+
 ## 2026-11-28 - v0.3.21: Lean coding-agent loopback profile (MENHIR_LOOPBACK_PROFILE=lean), opt-in source-memory session window, and the Wave 1 fixes
 
 - `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.3.21. No dependency changes in this commit.
