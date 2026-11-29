@@ -90,6 +90,7 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "ingest_project": (CURATE, 1),
     # operate: runtime health, enrichment and scheduler control
     "get_memory_stats": (OPERATE, 1),
+    "get_noticing_status": (OPERATE, 1),
     "view_entropy": (OPERATE, 1),
     "get_enrichment_status": (OPERATE, 1),
     "watch_enrichment": (OPERATE, 1),

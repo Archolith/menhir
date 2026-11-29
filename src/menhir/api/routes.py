@@ -1061,6 +1061,31 @@ async def unflag_memory(request: Request, uuid: str) -> UnflagResponse:
     return UnflagResponse(uuid=uuid, unflagged=unflagged)
 
 
+@router.get("/noticing/status")
+async def noticing_status(
+    request: Request,
+    subject_prefix: str = "",
+    namespace: str = "",
+) -> dict[str, Any]:
+    """Return current P3 noticing baselines, open alarms, and recently cleared notices."""
+    import asyncio
+
+    from menhir.services.noticing_status import get_noticing_status_sync
+
+    runtime_ctx = _require_runtime_context(request)
+    settings = getattr(runtime_ctx, "settings", None)
+    enabled = bool(getattr(settings, "noticing_enabled", False)) if settings is not None else False
+    resolved_ns = _resolve_namespace(request, namespace.strip() or None)
+    pinned_ns = _resolve_namespace(request, None)
+    return await asyncio.to_thread(
+        get_noticing_status_sync,
+        subject_prefix=subject_prefix,
+        namespace=resolved_ns or "",
+        caller_pinned_namespace=pinned_ns,
+        noticing_enabled=enabled,
+    )
+
+
 @router.get("/stats", response_model=StatsResponse)
 async def stats(
     request: Request,
