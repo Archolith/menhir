@@ -21,7 +21,6 @@ from menhir.services.noticing_adapters import (
     iter_test_runs,
     merge_streams,
 )
-
 from tests._noticing_timing_hook import derive_suite_label
 
 _SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
@@ -275,6 +274,44 @@ def test_ci_runs_and_test_runs_adapters_and_snapshot_extractor(tmp_path: Path) -
         for o in ci_obs
     )
     assert not any(o.signal == "runs" for o in ci_obs)
+
+    # Cancelled emits conclusion=cancelled (no outcome=FAIL); skipped emits nothing.
+    extra_ci = tmp_path / "ci_extra.jsonl"
+    extra_ci.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "repo": "Archolith/menhir",
+                        "workflow": "tests",
+                        "job": "lint",
+                        "run_id": "10",
+                        "job_id": "100",
+                        "completed_at": "2026-11-20T12:00:00Z",
+                        "duration_ms": 1000,
+                        "conclusion": "cancelled",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "repo": "Archolith/menhir",
+                        "workflow": "tests",
+                        "job": "lint",
+                        "run_id": "11",
+                        "job_id": "101",
+                        "completed_at": "2026-11-20T12:05:00Z",
+                        "duration_ms": 0,
+                        "conclusion": "skipped",
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    extra_obs = list(iter_ci_runs(extra_ci))
+    assert len(extra_obs) == 1
+    assert extra_obs[0].signal == "conclusion" and extra_obs[0].value == "cancelled"
 
     test_file = tmp_path / "tests.jsonl"
     test_file.write_text(

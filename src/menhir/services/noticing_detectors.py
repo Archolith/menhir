@@ -322,6 +322,7 @@ def detect_stopped(
     t: datetime,
     *,
     deployment_active: bool,
+    evidence: Sequence[tuple[str, str]] = (),
     min_active_hours: int = 72,
     min_expected_lambda: float = 5.0,
 ) -> Candidate | None:
@@ -341,7 +342,7 @@ def detect_stopped(
         observed={"count_3_active_h": 0},
         expected={"expected_3_active_h": round(expected_3h, 2), "active_hours": normal.active_hours},
         onset_at=ensure_utc(t),
-        evidence=[],
+        evidence=list(evidence)[-MAX_EVIDENCE_REFS:],
     )
 
 
@@ -534,6 +535,7 @@ class HabituationState:
         now: datetime,
         observed: dict[str, Any],
         expected: dict[str, Any],
+        evidence: Sequence[tuple[str, str]] = (),
     ) -> list[Notice]:
         ent = self.entries.get(key)
         if ent is None or ent.state == "NORMAL":
@@ -574,7 +576,7 @@ class HabituationState:
                     noticed_at=now_utc,
                     observed=dict(observed),
                     expected=dict(expected),
-                    evidence=[],
+                    evidence=list(evidence)[-MAX_EVIDENCE_REFS:],
                     after_event=None,
                 )
             ]
@@ -605,6 +607,7 @@ class NoticingEngine:
         self._occ_history: dict[tuple[str, str, str], deque[tuple[datetime, tuple[str, str]]]] = {}
         self._repeat_fired: dict[tuple[str, str, str, str], set[int]] = {}
         self._active_hours_by_domain: dict[str, set[datetime]] = {}
+        self._domain_hour_evidence: dict[str, dict[datetime, list[tuple[str, str]]]] = {}
         self._last_hour_checked: datetime | None = None
 
         # Coverage diagnostics: keys where a detector skipped due to insufficient history.
@@ -617,7 +620,9 @@ class NoticingEngine:
             return prefix
         return "menhir"
 
-    def _after_event(self, onset_at: datetime) -> str | None:
+    def _after_event(self, onset_at: datetime, *, subject: str) -> str | None:
+        if self._activity_domain(subject) != "menhir":
+            return None
         onset = ensure_utc(onset_at)
         best: datetime | None = None
         for marker in self.restart_markers:
@@ -640,19 +645,25 @@ class NoticingEngine:
     def step(self, obs: Observation) -> list[Notice]:
         """Ingest one observation in time order and return any emitted notices."""
         at = ensure_utc(obs.at)
-        domain = self._activity_domain(obs.subject)
-        self._active_hours_by_domain.setdefault(domain, set()).add(hour_bucket(at))
-        skey = (obs.namespace, obs.subject, obs.signal)
+        cur_hour = hour_bucket(at)
         notices: list[Notice] = []
 
-        # Periodically check `stopped` on hour boundaries.
-        cur_hour = hour_bucket(at)
+        # Evaluate `stopped` over completed prior active hours BEFORE marking `cur_hour` active,
+        # so a returning tool's own arriving call never triggers a false `stopped` alert.
         if self._last_hour_checked is None:
             self._last_hour_checked = cur_hour
         elif cur_hour > self._last_hour_checked:
             if self._is_scoring(at):
-                notices.extend(self._check_stopped_all(at))
+                notices.extend(self._check_stopped_all(at, include_current_hour=False))
             self._last_hour_checked = cur_hour
+
+        domain = self._activity_domain(obs.subject)
+        self._active_hours_by_domain.setdefault(domain, set()).add(cur_hour)
+        hour_refs = self._domain_hour_evidence.setdefault(domain, {}).setdefault(cur_hour, [])
+        if len(hour_refs) < 5 and obs.evidence_ref not in hour_refs:
+            hour_refs.append(obs.evidence_ref)
+
+        skey = (obs.namespace, obs.subject, obs.signal)
 
         if obs.kind == ValueKind.NUMBER and isinstance(obs.value, (int, float)):
             notices.extend(self._step_number(skey, obs, at, float(obs.value)))
@@ -670,7 +681,7 @@ class NoticingEngine:
         ref = ensure_utc(t)
         if not self._is_scoring(ref):
             return []
-        return self._check_stopped_all(ref)
+        return self._check_stopped_all(ref, include_current_hour=True)
 
     def _step_number(
         self,
@@ -730,11 +741,12 @@ class NoticingEngine:
                         signal=obs.signal,
                         candidate=cand,
                         now=at,
-                        after_event=self._after_event(cand.onset_at),
+                        after_event=self._after_event(cand.onset_at, subject=obs.subject),
                     )
                 )
             else:
                 rec_med = weighted_median([(v, 1.0) for _, v, _ in recent])
+                rec_ev = [ref for _, _, ref in recent][-MAX_EVIDENCE_REFS:]
                 for direction, hkey in (("shift_up", hkey_up), ("shift_down", hkey_dn)):
                     notices.extend(
                         self.habituation.process_clear(
@@ -747,6 +759,7 @@ class NoticingEngine:
                             now=at,
                             observed={"median": round(rec_med, 2), "n": len(recent)},
                             expected={"median": round(normal.median, 2), "spread": round(normal.spread, 2)},
+                            evidence=rec_ev,
                         )
                     )
         return notices
@@ -788,10 +801,11 @@ class NoticingEngine:
                     signal=obs.signal,
                     candidate=cand,
                     now=at,
-                    after_event=self._after_event(cand.onset_at),
+                    after_event=self._after_event(cand.onset_at, subject=obs.subject),
                 )
             )
         else:
+            rec_ev = [ref for _, _, ref in recent][-MAX_EVIDENCE_REFS:]
             for label in ("fail", "retry"):
                 hkey = f"{obs.namespace}|{obs.subject}|{obs.signal}|rate|{label}"
                 notices.extend(
@@ -805,6 +819,7 @@ class NoticingEngine:
                         now=at,
                         observed={"n": len(recent)},
                         expected={"p_fail": round(normal.p_fail, 4), "p_retry": round(normal.p_retry, 4)},
+                        evidence=rec_ev,
                     )
                 )
         return notices
@@ -848,7 +863,7 @@ class NoticingEngine:
                         observed=dict(cand.observed),
                         expected=dict(cand.expected),
                         evidence=list(cand.evidence),
-                        after_event=self._after_event(at),
+                        after_event=self._after_event(at, subject=obs.subject),
                     )
                 )
 
@@ -887,7 +902,7 @@ class NoticingEngine:
                         observed=dict(rcand.observed),
                         expected=dict(rcand.expected),
                         evidence=list(rcand.evidence),
-                        after_event=self._after_event(rcand.onset_at),
+                        after_event=self._after_event(rcand.onset_at, subject=obs.subject),
                     )
                 )
         return notices
@@ -911,6 +926,7 @@ class NoticingEngine:
         normal = fold_occurrence(prior_times, hour_ago, prior_active_hours, self.half_life_days)
 
         notices: list[Notice] = []
+        recent_ev = [ref for _, ref in recent_hour][-MAX_EVIDENCE_REFS:]
         # Any new occurrence clears a `stopped` alarm immediately.
         stopped_hkey = f"{obs.namespace}|{obs.subject}|{obs.signal}|stopped|stopped"
         if stopped_hkey in self.habituation.entries and self.habituation.entries[stopped_hkey].state != "NORMAL":
@@ -926,6 +942,7 @@ class NoticingEngine:
                     now=at,
                     observed={"count_1h": len(recent_hour)},
                     expected={"rate_per_hour": round(normal.rate_per_hour, 3)},
+                    evidence=recent_ev,
                 )
             )
 
@@ -944,7 +961,7 @@ class NoticingEngine:
                     signal=obs.signal,
                     candidate=cand,
                     now=at,
-                    after_event=self._after_event(cand.onset_at),
+                    after_event=self._after_event(cand.onset_at, subject=obs.subject),
                 )
             )
         else:
@@ -959,22 +976,28 @@ class NoticingEngine:
                     now=at,
                     observed={"count_1h": len(recent_hour)},
                     expected={"rate_per_hour": round(normal.rate_per_hour, 3)},
+                    evidence=recent_ev,
                 )
             )
         return notices
 
-    def _check_stopped_all(self, t: datetime) -> list[Notice]:
+    def _check_stopped_all(self, t: datetime, *, include_current_hour: bool = True) -> list[Notice]:
         """Evaluate ``stopped`` across all tracked OCCURRENCE streams."""
         cur_hour = hour_bucket(t)
         notices: list[Notice] = []
         for skey, hist in self._occ_history.items():
             ns, subject, signal = skey
-            domain_hours = self._active_hours_by_domain.get(self._activity_domain(subject), set())
-            sorted_hours = sorted(h for h in domain_hours if h <= cur_hour)
+            domain = self._activity_domain(subject)
+            domain_hours = self._active_hours_by_domain.get(domain, set())
+            if include_current_hour:
+                sorted_hours = sorted(h for h in domain_hours if h <= cur_hour)
+            else:
+                sorted_hours = sorted(h for h in domain_hours if h < cur_hour)
             if len(sorted_hours) < 3:
                 continue
-            recent_3_hours = set(sorted_hours[-3:])
-            window_start = min(recent_3_hours)
+            recent_3_list = sorted_hours[-3:]
+            recent_3_hours = set(recent_3_list)
+            window_start = recent_3_list[0]
             deployment_active = (cur_hour - sorted_hours[-1]) <= timedelta(hours=2)
             if not deployment_active:
                 continue
@@ -984,7 +1007,19 @@ class NoticingEngine:
             if normal.active_hours < 72:
                 continue
             obs_3h = sum(1 for t_i, _ in hist if hour_bucket(t_i) in recent_3_hours)
-            cand = detect_stopped(normal, obs_3h, t, deployment_active=deployment_active)
+            ev_map = self._domain_hour_evidence.get(domain, {})
+            activity_refs: list[tuple[str, str]] = []
+            for h_ts in recent_3_list:
+                for ref in ev_map.get(h_ts, ()):
+                    if ref not in activity_refs:
+                        activity_refs.append(ref)
+            cand = detect_stopped(
+                normal,
+                obs_3h,
+                t,
+                deployment_active=deployment_active,
+                evidence=activity_refs,
+            )
             if cand is not None:
                 hkey = f"{ns}|{subject}|{signal}|stopped|stopped"
                 notices.extend(
@@ -995,7 +1030,7 @@ class NoticingEngine:
                         signal=signal,
                         candidate=cand,
                         now=t,
-                        after_event=self._after_event(t),
+                        after_event=self._after_event(t, subject=subject),
                     )
                 )
         return notices

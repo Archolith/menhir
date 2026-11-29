@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from menhir.domain.noticing import Outcome, ensure_utc
 
@@ -203,7 +203,7 @@ def fold_category(
 def hour_bucket(dt: datetime) -> datetime:
     """Floor a timestamp to the start of its UTC hour."""
     u = ensure_utc(dt)
-    return u.replace(minute=0, second=0, microsecond=0, tzinfo=timezone.utc)
+    return u.replace(minute=0, second=0, microsecond=0, tzinfo=UTC)
 
 
 def fold_occurrence(

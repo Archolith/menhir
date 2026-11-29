@@ -12,7 +12,7 @@ import argparse
 import json
 import subprocess
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,7 @@ def _parse_iso(raw: str | None) -> datetime | None:
         return None
     text = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
     try:
-        return datetime.fromisoformat(text).astimezone(timezone.utc)
+        return datetime.fromisoformat(text).astimezone(UTC)
     except ValueError:
         return None
 
@@ -95,7 +95,7 @@ def fetch_ci_snapshot(
     days: int = 30,
     max_runs: int = 100,
 ) -> int:
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     per_page = min(100, max_runs)
     collected_runs: list[dict[str, Any]] = []
     page = 1

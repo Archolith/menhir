@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
+
 from menhir.domain.noticing import Outcome
 from menhir.services.noticing_baseline import (
     decay_weight,
@@ -16,7 +17,7 @@ from menhir.services.noticing_baseline import (
 
 
 def _utc(day: int, hour: int = 12) -> datetime:
-    return datetime(2026, 11, day, hour, 0, tzinfo=timezone.utc)
+    return datetime(2026, 11, day, hour, 0, tzinfo=UTC)
 
 
 def test_decay_weight_halves_at_half_life_and_drops_beyond_6h() -> None:

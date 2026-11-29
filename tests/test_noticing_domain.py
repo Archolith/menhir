@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from menhir.domain.noticing import (
     make_notice_id,
@@ -57,8 +57,8 @@ def test_normalize_endpoint_hides_raw_hosts() -> None:
 
 
 def test_notice_id_deterministic_and_hour_bucketed() -> None:
-    t1 = datetime(2026, 11, 20, 14, 5, 0, tzinfo=timezone.utc)
-    t2 = datetime(2026, 11, 20, 14, 59, 59, tzinfo=timezone.utc)
+    t1 = datetime(2026, 11, 20, 14, 5, 0, tzinfo=UTC)
+    t2 = datetime(2026, 11, 20, 14, 59, 59, tzinfo=UTC)
     t3 = t1 + timedelta(hours=1)
 
     id1 = make_notice_id(
@@ -94,5 +94,5 @@ def test_parse_timestamp_handles_z_and_sqlite_format() -> None:
     dt_z = parse_timestamp("2026-11-20T14:05:00Z")
     dt_sql = parse_timestamp("2026-11-20 14:05:00")
     assert dt_z == dt_sql
-    assert dt_z is not None and dt_z.tzinfo == timezone.utc
+    assert dt_z is not None and dt_z.tzinfo == UTC
     assert parse_timestamp("not-a-timestamp") is None

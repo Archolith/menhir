@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from menhir.domain.noticing import Observation, Outcome, ValueKind
 from menhir.services.noticing_detectors import NoticingEngine
 
 
 def _t(day: int, hour: int = 0, minute: int = 0) -> datetime:
-    return datetime(2026, 11, day, hour, minute, tzinfo=timezone.utc)
+    return datetime(2026, 11, day, hour, minute, tzinfo=UTC)
 
 
 def _num_obs(at: datetime, val: float, idx: int, subject: str = "ci/archolith_menhir/tests/offline") -> Observation:
@@ -251,3 +251,115 @@ def test_stopped_fires_when_deployment_active_and_not_overnight() -> None:
             )
         )
     assert any(n.kind == "stopped" and n.subject == "tool/recall_memories" for n in stopped_notices)
+    stopped_notice = next(n for n in stopped_notices if n.kind == "stopped")
+    assert stopped_notice.evidence, "stopped notice must cite activity rows establishing the window"
+
+
+def test_returning_call_does_not_trigger_own_stopped_alert() -> None:
+    eng = NoticingEngine()
+    base = _t(1, 0)
+    for h in range(80):
+        ts = base + timedelta(hours=h)
+        for m in (5, 25, 45):
+            eng.step(
+                Observation(
+                    subject="tool/recall_memories",
+                    signal="calls",
+                    kind=ValueKind.OCCURRENCE,
+                    value=None,
+                    at=ts + timedelta(minutes=m),
+                    namespace="default",
+                    evidence_ref=("mcp_events", f"a{h}_{m}"),
+                )
+            )
+        eng.step(
+            Observation(
+                subject="tool/add_memory",
+                signal="calls",
+                kind=ValueKind.OCCURRENCE,
+                value=None,
+                at=ts + timedelta(minutes=10),
+                namespace="default",
+                evidence_ref=("mcp_events", f"b{h}"),
+            )
+        )
+
+    # 2 hours of other-tool activity only
+    for h in (80, 81):
+        ts = base + timedelta(hours=h)
+        emitted = eng.step(
+            Observation(
+                subject="tool/add_memory",
+                signal="calls",
+                kind=ValueKind.OCCURRENCE,
+                value=None,
+                at=ts + timedelta(minutes=10),
+                namespace="default",
+                evidence_ref=("mcp_events", f"b{h}"),
+            )
+        )
+        assert not any(n.kind == "stopped" for n in emitted)
+
+    # Hour 82: primary tool returns as the FIRST row of the hour -> must NOT emit stopped
+    returning = eng.step(
+        Observation(
+            subject="tool/recall_memories",
+            signal="calls",
+            kind=ValueKind.OCCURRENCE,
+            value=None,
+            at=base + timedelta(hours=82, minutes=1),
+            namespace="default",
+            evidence_ref=("mcp_events", "a82_return"),
+        )
+    )
+    assert not any(n.kind == "stopped" for n in returning)
+
+
+def test_cleared_notice_carries_recovery_evidence() -> None:
+    eng = NoticingEngine(detector_mode="shift")
+    idx = 0
+    for day in range(1, 5):
+        for h in range(0, 24, 2):
+            eng.step(_num_obs(_t(day, h), 3000.0, idx))
+            idx += 1
+
+    for m in range(6):
+        eng.step(_num_obs(_t(5, 0, m * 10), 9500.0, idx))
+        idx += 1
+
+    cleared = []
+    for h in range(1, 10):
+        cleared.extend(eng.step(_num_obs(_t(5, h), 3000.0, idx)))
+        idx += 1
+    assert len(cleared) == 1 and cleared[0].kind == "cleared"
+    assert cleared[0].evidence, "cleared notice must carry recovery evidence refs"
+
+
+def test_restart_marker_only_annotates_menhir_domain() -> None:
+    restart_at = _t(5, 10, 0)
+    eng = NoticingEngine(restart_markers=[restart_at])
+
+    local_notices = eng.step(
+        Observation(
+            subject="tool/query_structure",
+            signal="error_kind",
+            kind=ValueKind.CATEGORY,
+            value="timeout",
+            at=_t(5, 10, 20),
+            namespace="default",
+            evidence_ref=("mcp_events", "m1"),
+        )
+    )
+    ci_notices = eng.step(
+        Observation(
+            subject="ci/archolith_menhir/tests/offline_tests",
+            signal="conclusion",
+            kind=ValueKind.CATEGORY,
+            value="failure",
+            at=_t(5, 10, 25),
+            namespace="_deployment",
+            evidence_ref=("ci_runs", "1:2"),
+        )
+    )
+    assert len(local_notices) == 1 and local_notices[0].after_event is not None
+    assert len(ci_notices) == 1 and ci_notices[0].after_event is None

@@ -15,7 +15,7 @@ import sqlite3
 import sys
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Allow running directly as ``python scripts/replay_noticing.py`` from repo root.
@@ -124,7 +124,7 @@ def run_replay(
         if all_obs:
             ref_until = max(ensure_utc(o.at) for o in all_obs)
         else:
-            ref_until = datetime.now(timezone.utc)
+            ref_until = datetime.now(UTC)
 
     score_since = ref_until - timedelta(days=days)
     # Keep all older rows as warm-up; warmup_days is reported in coverage for transparency.

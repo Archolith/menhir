@@ -7,7 +7,7 @@ import hashlib
 import json
 import sqlite3
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
@@ -27,7 +27,7 @@ def test_replay_end_to_end_incidents_readonly_and_deterministic(tmp_path: Path) 
     store = McpTelemetryStore(db_path=db_path)
     store._ensure_ready()
 
-    base = datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc)
+    base = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
     # 15 days total: first 5 days warm-up, last 10 days scored.
     # Planted incidents:
     #   1) LLM extract_entities latency triples on day 8 for 6 hours
@@ -86,6 +86,49 @@ def test_replay_end_to_end_incidents_readonly_and_deterministic(tmp_path: Path) 
                 "SENTINEL_NEVER_LEAK",
             ),
         )
+        # Planted stopped-tool incident: tool/recall_memories runs 3x/hour for days 0..10,
+        # then stops on day 11 while tool/add_memory keeps running every hour through day 14.
+        for day in range(15):
+            for hour in range(24):
+                ts = base + timedelta(days=day, hours=hour)
+                conn.execute(
+                    """
+                    INSERT INTO mcp_events (
+                        started_at, completed_at, duration_ms, operation, kind, success,
+                        namespace, error
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        (ts + timedelta(minutes=10)).isoformat(),
+                        (ts + timedelta(minutes=10, seconds=1)).isoformat(),
+                        120,
+                        "add_memory",
+                        "tool",
+                        1,
+                        "default",
+                        "SENTINEL_NEVER_LEAK",
+                    ),
+                )
+                if day <= 10:
+                    for m in (5, 25, 45):
+                        conn.execute(
+                            """
+                            INSERT INTO mcp_events (
+                                started_at, completed_at, duration_ms, operation, kind, success,
+                                namespace, error
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                (ts + timedelta(minutes=m)).isoformat(),
+                                (ts + timedelta(minutes=m, seconds=1)).isoformat(),
+                                80,
+                                "recall_memories",
+                                "tool",
+                                1,
+                                "default",
+                                "SENTINEL_NEVER_LEAK",
+                            ),
+                        )
         conn.commit()
 
     # CI runs JSONL: steady 180s for days 0..9, then 600s on day 10 (6 runs)
@@ -182,7 +225,7 @@ def test_replay_end_to_end_incidents_readonly_and_deterministic(tmp_path: Path) 
         "--days",
         "10",
         "--sources",
-        "llm,ci,tests",
+        "llm,mcp,ci,tests",
     ]
     assert replay_noticing.main([*argv_base, "--out", str(out1)]) == 0
     assert replay_noticing.main([*argv_base, "--out", str(out2)]) == 0
@@ -203,25 +246,43 @@ def test_replay_end_to_end_incidents_readonly_and_deterministic(tmp_path: Path) 
     assert "SENTINEL_NEVER_LEAK" not in cov_text
 
     records = [json.loads(line) for line in jsonl1.splitlines() if line.strip()]
-    assert any(r["subject"].startswith("llm/") and r["kind"] == "shift_up" for r in records)
-    assert any(
-        r["kind"] == "novel"
-        and r["signal"] == "error_code"
-        and r["after_event"] is not None
-        for r in records
-    )
-    assert any(
-        r["subject"] == "ci/archolith_menhir/tests/offline_tests"
-        and r["signal"] == "duration_ms"
-        and r["kind"] == "shift_up"
-        for r in records
-    )
-    assert any(
-        r["subject"] == "test/menhir/test_core"
-        and r["signal"] == "skipped_count"
-        and r["kind"] == "shift_up"
-        for r in records
-    )
+    actual_set = {(r["kind"], r["subject"], r["signal"], r["detector"]) for r in records}
+    expected_set = {
+        ("shift_up", "llm/chat/extract_entities/gpt_4o_mini/openai/run=live", "duration_ms", "shift"),
+        ("adapted", "llm/chat/extract_entities/gpt_4o_mini/openai/run=live", "duration_ms", "shift"),
+        ("novel", "llm/chat/extract_entities/gpt_4o_mini/openai/run=live", "error_code", "novel"),
+        ("shift_up", "ci/archolith_menhir/tests/offline_tests", "duration_ms", "shift"),
+        ("cleared", "ci/archolith_menhir/tests/offline_tests", "duration_ms", "shift"),
+        ("shift_up", "test/menhir/test_core", "skipped_count", "shift"),
+        ("cleared", "test/menhir/test_core", "skipped_count", "shift"),
+        ("shift_down", "test/menhir/test_core", "duration_ms", "shift"),
+        ("cleared", "test/menhir/test_core", "duration_ms", "shift"),
+        ("rate_up", "test/menhir/test_core", "runs", "burst"),
+        ("cleared", "test/menhir/test_core", "runs", "burst"),
+        ("stopped", "tool/recall_memories", "calls", "stopped"),
+        ("adapted", "tool/recall_memories", "calls", "stopped"),
+    }
+    assert actual_set == expected_set
+
+    novel_err = next(r for r in records if r["kind"] == "novel" and r["signal"] == "error_code")
+    assert novel_err["after_event"] is not None
+
+    # Every notice must carry non-empty evidence refs that resolve to real rows.
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        llm_ids = {str(row[0]) for row in conn.execute("SELECT call_id FROM llm_usage_events")}
+        mcp_ids = {str(row[0]) for row in conn.execute("SELECT id FROM mcp_events")}
+    ci_ids = {f"{r['run_id']}:{r['job_id']}" for r in ci_rows}
+    test_ids = {str(r["run_id"]) for r in test_rows}
+    valid_refs = {
+        "llm_usage_events": llm_ids,
+        "mcp_events": mcp_ids,
+        "ci_runs": ci_ids,
+        "test_runs": test_ids,
+    }
+    for rec in records:
+        assert rec["evidence"], f"Notice {rec['notice_id']} ({rec['kind']}) has empty evidence"
+        for tbl, key in rec["evidence"]:
+            assert tbl in valid_refs and str(key) in valid_refs[tbl], f"Unresolved ref {tbl}:{key}"
 
     # Verify --score parses filled-in ratings.
     rated_md = md_text.replace("  - rating: \n", "  - rating: yes\n", 2).replace(

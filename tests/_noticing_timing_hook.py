@@ -14,7 +14,7 @@ import json
 import os
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -69,7 +69,7 @@ class NoticingTimingPlugin:
         if hasattr(session.config, "workerinput"):
             return
         duration_ms = max(0, int((time.monotonic() - self._start_monotonic) * 1000))
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         suite = derive_suite_label(list(session.config.args))
         record = {
             "run_id": f"{now.strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}",

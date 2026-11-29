@@ -764,6 +764,19 @@ def iter_ci_runs(
                     evidence_ref=ref,
                 )
             )
+        elif conclusion == "cancelled":
+            emitted.append(
+                Observation(
+                    subject=subject,
+                    signal="conclusion",
+                    kind=ValueKind.CATEGORY,
+                    value=conclusion,
+                    at=at,
+                    namespace="_deployment",
+                    context=ctx,
+                    evidence_ref=ref,
+                )
+            )
 
         if stats is not None:
             stats.inc_obs(source, len(emitted))
