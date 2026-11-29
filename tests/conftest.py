@@ -90,6 +90,17 @@ def pytest_configure(config: pytest.Config) -> None:
     """
     import os
 
+    from tests._full_suite_guard import MESSAGE, is_full_local_run
+
+    if is_full_local_run(
+        config.args,
+        rootdir=config.rootpath,
+        invocation_dir=config.invocation_params.dir,
+        env=os.environ,
+        keyword=config.getoption("keyword", ""),
+    ):
+        raise pytest.UsageError(MESSAGE)
+
     from menhir.config import MemorySettings
 
     # The real prod URI. Normally read from the environment before this function overrides it --

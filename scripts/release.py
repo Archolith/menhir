@@ -410,10 +410,16 @@ def check_lint(ctx: Context) -> str:
     return f"{probe.stdout.strip()}: F811 (.) and F821,ASYNC (src) clean"
 
 
+# A release gate is a deliberate full run, so it passes the local full-suite guard
+# (tests/_full_suite_guard.py).
+FULL_SUITE_ENV = {"MENHIR_FULL_SUITE_LOCAL": "1"}
+
+
 def check_offline(ctx: Context) -> str:
     proc = run(
         [PY, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--no-header", "tests/"],
         check=False,
+        env=FULL_SUITE_ENV,
         timeout=3600,
     )
     if proc.returncode != 0:
@@ -455,7 +461,7 @@ def check_online(ctx: Context) -> str:
             "-m", "online and not needs_llm", "--run-online", "-rs", "tests/",
         ],
         check=False,
-        env=env,
+        env={**env, **FULL_SUITE_ENV},
         timeout=3600,
     )
     if proc.returncode != 0:
