@@ -31,6 +31,39 @@ from menhir.domain.noticing import (
 #: Revision fields excluded from noticing (mirrors LIFECYCLE_FIELDS).
 _EXCLUDED_REVISION_FIELDS = frozenset({"scope"})
 
+#: Namespace prefixes used by ephemeral eval/benchmark/sprint runs.
+_EPHEMERAL_NAMESPACE_PREFIXES: tuple[str, ...] = (
+    "sprint_",
+    "lme_",
+    "bench_",
+    "eval_",
+    "smoke_",
+)
+
+
+def _is_ephemeral_namespace(ns: str) -> bool:
+    return ns.startswith(_EPHEMERAL_NAMESPACE_PREFIXES)
+
+
+def _normalize_ci_label(raw: str | None) -> str | None:
+    """Normalize a GitHub Actions workflow or job display name into an identifier token.
+
+    Preserves URL/path/control-char rejection while collapsing matrix punctuation
+    (parentheses, commas, `` / `` separators, colons, apostrophes) into underscores.
+    Unexpanded GitHub expression templates (``${{ ... }}``) are rejected.
+    """
+    if raw is None or not isinstance(raw, str):
+        return None
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    if "://" in stripped or "\\" in stripped or "${{" in stripped:
+        return None
+    cleaned = stripped
+    for ch in (" / ", "/", "(", ")", ",", ":", "'", '"'):
+        cleaned = cleaned.replace(ch, "_")
+    return normalize_token(cleaned)
+
 
 @dataclass
 class AdapterStats:
@@ -446,6 +479,7 @@ def iter_mcp_events(
     until: datetime | None = None,
     *,
     namespace: str | None = None,
+    include_bench: bool = False,
     stats: AdapterStats | None = None,
 ) -> Iterator[Observation]:
     """Yield Observations from ``mcp_events`` (never reads ``error`` or ``payload_preview``)."""
@@ -481,6 +515,10 @@ def iter_mcp_events(
         ns_tok = normalize_token(row_ns) if row_ns else "default"
         if not ns_tok:
             ns_tok = "default"
+        if not include_bench and namespace is None and _is_ephemeral_namespace(ns_tok):
+            if stats is not None:
+                stats.skipped_bench += 1
+            continue
         if namespace is not None and ns_tok != namespace:
             continue
 
@@ -652,8 +690,8 @@ def iter_ci_runs(
         if stats is not None:
             stats.inc_row(source)
         repo_tok = _normalize_repo_slug(rec.get("repo"))
-        wf_tok = normalize_token(rec.get("workflow"))
-        job_tok = normalize_token(rec.get("job"))
+        wf_tok = _normalize_ci_label(rec.get("workflow"))
+        job_tok = _normalize_ci_label(rec.get("job"))
         if not repo_tok or not wf_tok or not job_tok:
             if stats is not None:
                 stats.inc_drop(source)

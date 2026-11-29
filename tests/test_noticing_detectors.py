@@ -123,6 +123,46 @@ def test_novel_fires_once_and_repeat_fires_at_3_5_10() -> None:
     assert [n.observed["threshold"] for n in repeats] == [3, 5, 10]
 
 
+def test_repeat_ignores_nominal_metadata_signals() -> None:
+    eng = NoticingEngine()
+    emitted = []
+    for i in range(12):
+        emitted.extend(
+            eng.step(
+                Observation(
+                    subject="llm/chat/extract/gpt_4o/openai/run=live",
+                    signal="service_tier",
+                    kind=ValueKind.CATEGORY,
+                    value="default",
+                    at=_t(5, i),
+                    namespace="_deployment",
+                    evidence_ref=("llm_usage_events", f"tier{i}"),
+                )
+            )
+        )
+    assert [n.kind for n in emitted] == ["novel"]
+
+
+def test_idle_gap_does_not_trigger_premature_adapted() -> None:
+    eng = NoticingEngine(detector_mode="shift")
+    idx = 0
+    for day in range(1, 5):
+        for h in range(0, 24, 2):
+            eng.step(_num_obs(_t(day, h), 1000.0, idx))
+            idx += 1
+
+    # 15-day idle gap, then 6 slow observations within 10 minutes
+    emitted = []
+    gap_start = _t(20, 12, 0)
+    for m in range(6):
+        emitted.extend(eng.step(_num_obs(gap_start + timedelta(minutes=m * 2), 9000.0, idx)))
+        idx += 1
+
+    kinds = [n.kind for n in emitted]
+    assert kinds == ["shift_up"]
+    assert emitted[0].onset_at >= gap_start
+
+
 def test_rate_detector_catches_failure_spike() -> None:
     eng = NoticingEngine()
     idx = 0

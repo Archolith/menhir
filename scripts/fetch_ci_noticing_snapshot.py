@@ -140,7 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch GitHub Actions job durations for P0 noticing replay.")
     parser.add_argument("--repo", default="Archolith/menhir", help="GitHub owner/repo (default: Archolith/menhir).")
     parser.add_argument("--days", type=int, default=30, help="Lookback window in days (default: 30).")
-    parser.add_argument("--max-runs", type=int, default=100, help="Maximum completed runs to inspect (default: 100).")
+    parser.add_argument("--max-runs", type=int, default=300, help="Maximum completed runs to inspect (default: 300).")
     parser.add_argument("--out", type=Path, required=True, help="Output JSONL path.")
     args = parser.parse_args(argv)
 

@@ -46,6 +46,14 @@ MAX_EVIDENCE_REFS = 20
 #: Thresholds for the repetition detector (occurrences within 7 days).
 REPEAT_THRESHOLDS: tuple[int, ...] = (3, 5, 10, 20)
 
+#: Only error/failure/revision category signals trigger repetition alerts (not nominal metadata like service_tier).
+REPEAT_ELIGIBLE_SIGNALS: frozenset[str] = frozenset(
+    {"error_code", "error_kind", "conclusion", "revisions"}
+)
+
+#: Maximum lookback for count-based recent windows so idle gaps cannot drag onset_at days into the past.
+MAX_RECENT_WINDOW_SPAN = timedelta(hours=12)
+
 #: Window after a server restart during which notices get an ``after_event`` tag.
 AFTER_EVENT_WINDOW = timedelta(hours=2)
 
@@ -668,10 +676,11 @@ class NoticingEngine:
         if not self._is_scoring(at):
             return []
 
-        # Recent window: last 5 obs OR last 1 hour, whichever has more.
+        # Recent window: last 5 obs (bounded to MAX_RECENT_WINDOW_SPAN) OR last 1 hour, whichever has more.
         hour_ago = at - timedelta(hours=1)
+        span_floor = at - MAX_RECENT_WINDOW_SPAN
         by_time = [item for item in hist if item[0] >= hour_ago]
-        by_count = list(hist)[-5:]
+        by_count = [item for item in list(hist)[-5:] if item[0] >= span_floor]
         recent = by_time if len(by_time) >= len(by_count) else by_count
         recent_start = recent[0][0]
 
@@ -747,8 +756,9 @@ class NoticingEngine:
             return []
 
         hour_ago = at - timedelta(hours=1)
+        span_floor = at - MAX_RECENT_WINDOW_SPAN
         by_time = [item for item in hist if item[0] >= hour_ago]
-        by_count = list(hist)[-20:]
+        by_count = [item for item in list(hist)[-20:] if item[0] >= span_floor]
         recent = by_time if len(by_time) >= len(by_count) else by_count
         recent_start = recent[0][0]
 
@@ -836,7 +846,10 @@ class NoticingEngine:
 
         hist.append((at, value, obs.evidence_ref))
 
-        # Repeat detector: same (subject, value) reaching 3/5/10/20 in 7 days.
+        # Repeat detector: only on error/failure/revision categories (not nominal metadata like service_tier).
+        if not repeat_only and obs.signal not in REPEAT_ELIGIBLE_SIGNALS:
+            return notices
+
         seven_days_ago = at - timedelta(days=7)
         same_7d = [(t_i, ref_i) for t_i, v_i, ref_i in hist if v_i == value and t_i >= seven_days_ago]
         rkey = (obs.namespace, obs.subject, obs.signal, value)

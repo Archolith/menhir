@@ -46,8 +46,8 @@ _UUID_RE = re.compile(
 #: Collapse whitespace and hyphens to underscores.
 _SEP_RE = re.compile(r"[\s-]+")
 
-#: Purely numeric segments bounded by non-alphanumerics (e.g. "retry_42" -> "retry_#").
-_DIGITS_SEG_RE = re.compile(r"(?<![a-z0-9])[0-9]+(?![a-z0-9])")
+#: Purely numeric segments bounded by non-alphanumerics (preserving dotted versions like 3.13 / 24.04).
+_DIGITS_SEG_RE = re.compile(r"(?<![a-z0-9.])[0-9]+(?![a-z0-9.])")
 
 #: Hex-like segments of >=8 hex chars that contain at least one digit (or >=16 hex chars).
 _HEX_SEG_RE = re.compile(r"(?<![a-z0-9])(?:(?=[0-9a-f]*[0-9])[0-9a-f]{8,}|[0-9a-f]{16,})(?![a-z0-9])")

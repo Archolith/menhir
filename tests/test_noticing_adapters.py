@@ -309,3 +309,62 @@ def test_derive_suite_label_strips_paths() -> None:
     assert derive_suite_label([]) == "full_suite"
     assert derive_suite_label(["-q", "tests/test_noticing_domain.py::test_foo"]) == "test_noticing_domain"
     assert derive_suite_label(["tests/a.py", "tests/b.py"]) == "multi_2_targets"
+
+
+def test_ci_matrix_job_names_normalized_and_templates_rejected(tmp_path: Path) -> None:
+    ci_file = tmp_path / "matrix.jsonl"
+    rows = [
+        {
+            "repo": "Archolith/menhir",
+            "workflow": "tests",
+            "job": "offline-tests (ubuntu-latest, py3.13)",
+            "run_id": "1",
+            "job_id": "10",
+            "completed_at": "2026-11-28T10:00:00Z",
+            "duration_ms": 120000,
+            "conclusion": "success",
+        },
+        {
+            "repo": "Archolith/menhir",
+            "workflow": "tests",
+            "job": "offline-tests (${{ matrix.os }}, py${{ matrix.python }})",
+            "run_id": "2",
+            "job_id": "20",
+            "completed_at": "2026-11-28T10:05:00Z",
+            "duration_ms": 0,
+            "conclusion": "cancelled",
+        },
+    ]
+    ci_file.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    stats = AdapterStats()
+    obs = list(iter_ci_runs(ci_file, stats=stats))
+    assert any(
+        o.subject == "ci/archolith_menhir/tests/offline_tests_ubuntu_latest_py3.13"
+        and o.signal == "duration_ms"
+        for o in obs
+    )
+    assert stats.dropped_normalization.get("ci", 0) == 1
+
+
+def test_mcp_ephemeral_sprint_namespaces_skipped_unless_include_bench(tmp_path: Path) -> None:
+    db_path = tmp_path / "ephemeral.db"
+    store = McpTelemetryStore(db_path=db_path)
+    store._ensure_ready()
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        conn.execute(
+            """
+            INSERT INTO mcp_events (
+                started_at, completed_at, duration_ms, operation, kind, success, stage, namespace
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("2026-11-28T10:00:00Z", "2026-11-28T10:00:01Z", 100, "add_todo", "tool", 0, "failed", "sprint_eval_run1"),
+        )
+        conn.commit()
+
+    stats = AdapterStats()
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        live = list(iter_mcp_events(conn, include_bench=False, stats=stats))
+        with_bench = list(iter_mcp_events(conn, include_bench=True))
+    assert live == []
+    assert stats.skipped_bench == 1
+    assert any(o.namespace == "sprint_eval_run1" for o in with_bench)

@@ -101,7 +101,16 @@ def run_replay(
                 buffered_streams.append(list(iter_revisions(conn, None, ref_until, stats=stats)))
             if "mcp" in selected:
                 buffered_streams.append(
-                    list(iter_mcp_events(conn, None, ref_until, namespace=namespace, stats=stats))
+                    list(
+                        iter_mcp_events(
+                            conn,
+                            None,
+                            ref_until,
+                            namespace=namespace,
+                            include_bench=include_bench,
+                            stats=stats,
+                        )
+                    )
                 )
 
     if ci_log is not None and ci_log.exists() and "ci" in selected:
