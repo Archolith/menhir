@@ -150,3 +150,51 @@ def test_p0_p1_equivalence_and_idempotent_rerun(tmp_path: Path) -> None:
     # Async scheduler task wrapper runs cleanly on worker thread.
     async_res = asyncio.run(rebuild_noticing(db_path=db_path, ci_log=ci_path))
     assert async_res["baselines_written"] > 0
+
+    # Rebuild 19 days later (all old rows outside 18-day window) reconciles expired alarms.
+    later = ref_now + timedelta(days=19)
+    rebuild_noticing_sync(db_path, ci_log=ci_path, now=later)
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        remaining_states = conn.execute("SELECT key FROM noticing_state").fetchall()
+        assert remaining_states == []
+
+
+def test_closed_weekly_digest_preserved_after_early_rows_age_out(tmp_path: Path) -> None:
+    db_path = tmp_path / "digest_preserve.db"
+    store = McpTelemetryStore(db_path=db_path)
+    store._ensure_ready()
+
+    # Monday 2026-11-02 through Sunday 2026-11-08 (7 daily rows -> 6-day span).
+    week1_monday = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        for d in range(7):
+            ts = week1_monday + timedelta(days=d)
+            conn.execute(
+                """
+                INSERT INTO llm_usage_events (
+                    call_id, recorded_at, run_id, operation, kind, model,
+                    endpoint, status, duration_ms
+                ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)
+                """,
+                (f"wk-{d}", ts.isoformat(), "extract", "chat", "gpt-4o-mini", "https://api.openai.com/v1", "completed", 1000 + d * 10),
+            )
+        conn.commit()
+
+    # Day 7 rebuild: full week1 is inside the 18-day window -> complete digest saved (span_days == 6.0).
+    rebuild_noticing_sync(db_path, now=week1_monday + timedelta(days=7))
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        row_day7 = conn.execute(
+            "SELECT normal_json FROM noticing_digests WHERE signal = 'duration_ms'"
+        ).fetchone()
+    assert row_day7 is not None
+    assert json.loads(row_day7[0])["span_days"] == 6.0
+
+    # Day 22 rebuild: since = Nov 24 - 18d = Nov 6 -> only Nov 6..8 remain in window (partial slice).
+    # Complete week1 digest must NOT be clobbered by the partial 2-day slice!
+    rebuild_noticing_sync(db_path, now=week1_monday + timedelta(days=22))
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        row_day22 = conn.execute(
+            "SELECT normal_json FROM noticing_digests WHERE signal = 'duration_ms'"
+        ).fetchone()
+    assert row_day22 is not None
+    assert json.loads(row_day22[0])["span_days"] == 6.0

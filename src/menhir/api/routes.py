@@ -1070,17 +1070,22 @@ async def noticing_status(
     """Return current P3 noticing baselines, open alarms, and recently cleared notices."""
     import asyncio
 
+    from menhir.mcp import contracts
     from menhir.services.noticing_status import get_noticing_status_sync
 
     runtime_ctx = _require_runtime_context(request)
-    settings = getattr(runtime_ctx, "settings", None)
+    built = getattr(runtime_ctx, "built", None)
+    settings = getattr(built, "settings", None) if built is not None else None
+    if settings is None:
+        settings = getattr(runtime_ctx, "settings", None)
     enabled = bool(getattr(settings, "noticing_enabled", False)) if settings is not None else False
-    resolved_ns = _resolve_namespace(request, namespace.strip() or None)
-    pinned_ns = _resolve_namespace(request, None)
+    pinned_ns = contracts.get_pinned_namespace()
+    # Unpinned callers: query param takes precedence over header; pinned callers always use pin.
+    requested_ns = namespace.strip() or _resolve_namespace(request, None) or ""
     return await asyncio.to_thread(
         get_noticing_status_sync,
         subject_prefix=subject_prefix,
-        namespace=resolved_ns or "",
+        namespace=requested_ns,
         caller_pinned_namespace=pinned_ns,
         noticing_enabled=enabled,
     )

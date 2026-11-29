@@ -135,14 +135,28 @@ def rebuild_noticing_sync(
 
     with contextlib.closing(connect_telemetry_db(target_db)) as conn:
         initialize_noticing_schema(conn)
-        cutoffs = _capture_source_cutoffs(conn)
-        restart_markers = iter_restart_markers(conn, since, ref_now)
-        streams: list[list[Observation]] = [
-            list(iter_llm_usage(conn, since, ref_now, include_bench=include_bench)),
-            list(iter_failures(conn, since, ref_now)),
-            list(iter_revisions(conn, since, ref_now)),
-            list(iter_mcp_events(conn, since, ref_now, include_bench=include_bench)),
-        ]
+        # Capture cutoffs and read all SQLite source tables inside one consistent read snapshot
+        # so concurrently committed rows cannot enter the fold after the recorded cutoff.
+        old_iso = conn.isolation_level
+        conn.isolation_level = None
+        try:
+            conn.execute("BEGIN")
+            cutoffs = _capture_source_cutoffs(conn)
+            restart_markers = iter_restart_markers(conn, since, ref_now)
+            streams: list[list[Observation]] = [
+                list(iter_llm_usage(conn, since, ref_now, include_bench=include_bench)),
+                list(iter_failures(conn, since, ref_now)),
+                list(iter_revisions(conn, since, ref_now)),
+                list(iter_mcp_events(conn, since, ref_now, include_bench=include_bench)),
+            ]
+            conn.execute("COMMIT")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.isolation_level = old_iso
+
         if ci_log is not None and ci_log.exists():
             streams.append(list(iter_ci_runs(ci_log, since, ref_now)))
         if test_log is not None and test_log.exists():
@@ -258,6 +272,7 @@ def rebuild_noticing_sync(
                         notice_counts=counts,
                         built_at=built_iso,
                         fold_version=fold_version,
+                        complete_window=(wk >= since),
                     )
                 )
 

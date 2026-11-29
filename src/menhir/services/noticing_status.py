@@ -5,11 +5,83 @@ from __future__ import annotations
 import contextlib
 import json
 import sqlite3
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from menhir.domain.noticing import Observation, Outcome, ValueKind, ensure_utc
 from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
 from menhir.infrastructure.telemetry.tool_usage_query import _readonly_uri
+from menhir.services.noticing_adapters import (
+    iter_failures,
+    iter_llm_usage,
+    iter_mcp_events,
+    iter_revisions,
+)
+from menhir.services.noticing_baseline import weighted_median
+
+
+def _summarize_recent_observations(
+    conn: sqlite3.Connection,
+    *,
+    now: datetime,
+    effective_ns: str | None,
+    subject_prefix: str,
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    """Query the last 1 hour of source observations and summarize per (namespace, subject, signal)."""
+    since = now - timedelta(hours=1)
+    streams: list[list[Observation]] = [
+        list(iter_mcp_events(conn, since, now, namespace=effective_ns)),
+    ]
+    # Only include deployment-wide sources when caller is not restricted to a specific tenant namespace.
+    if effective_ns is None or effective_ns == "_deployment":
+        streams.extend(
+            [
+                list(iter_llm_usage(conn, since, now)),
+                list(iter_failures(conn, since, now)),
+                list(iter_revisions(conn, since, now)),
+            ]
+        )
+
+    grouped: dict[tuple[str, str, str], list[Observation]] = defaultdict(list)
+    for stream in streams:
+        for obs in stream:
+            if obs.context.get("repeat_only") == "1":
+                continue
+            if effective_ns is not None and obs.namespace != effective_ns:
+                continue
+            if subject_prefix and not obs.subject.startswith(subject_prefix):
+                continue
+            grouped[(obs.namespace, obs.subject, obs.signal)].append(obs)
+
+    summary: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for key, obs_list in grouped.items():
+        kind = obs_list[-1].kind
+        if kind == ValueKind.NUMBER:
+            vals = [float(o.value) for o in obs_list if isinstance(o.value, (int, float))]
+            if vals:
+                summary[key] = {
+                    "n_1h": len(vals),
+                    "median": round(weighted_median([(v, 1.0) for v in vals]), 3),
+                    "latest": round(vals[-1], 3),
+                }
+        elif kind == ValueKind.OUTCOME:
+            fails = sum(1 for o in obs_list if o.value == Outcome.FAIL)
+            retries = sum(1 for o in obs_list if o.value == Outcome.RETRY)
+            summary[key] = {
+                "n_1h": len(obs_list),
+                "fail_1h": fails,
+                "retry_1h": retries,
+            }
+        elif kind == ValueKind.CATEGORY:
+            summary[key] = {
+                "n_1h": len(obs_list),
+                "latest": str(obs_list[-1].value),
+            }
+        else:
+            summary[key] = {"count_1h": len(obs_list)}
+    return summary
 
 
 def get_noticing_status_sync(
@@ -19,9 +91,11 @@ def get_noticing_status_sync(
     namespace: str = "",
     caller_pinned_namespace: str | None = None,
     noticing_enabled: bool = True,
+    now: datetime | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
-    """Return current baselines, open alarms, and recently cleared notices.
+    """Return current baselines (with last-1h recent values), open alarms (with evidence counts),
+    and recently cleared notices.
 
     Security invariant: when ``caller_pinned_namespace`` is set, deployment-wide
     (``_deployment``) and other-namespace rows are strictly hidden.
@@ -50,6 +124,8 @@ def get_noticing_status_sync(
             "recently_cleared": [],
         }
 
+    ref_now = ensure_utc(now) if now is not None else datetime.now(UTC)
+
     with contextlib.closing(sqlite3.connect(_readonly_uri(target_db), uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         existing = {
@@ -64,6 +140,13 @@ def get_noticing_status_sync(
                 "open_alarms": [],
                 "recently_cleared": [],
             }
+
+        recent_map = _summarize_recent_observations(
+            conn,
+            now=ref_now,
+            effective_ns=effective_ns,
+            subject_prefix=subject_prefix,
+        )
 
         # Baselines
         b_clauses: list[str] = []
@@ -86,6 +169,7 @@ def get_noticing_status_sync(
                 "signal": r["signal"],
                 "kind": r["kind"],
                 "normal": json.loads(r["normal_json"]),
+                "recent": recent_map.get((r["namespace"], r["subject"], r["signal"])),
                 "n_eff": r["n_eff"],
                 "first_seen_at": r["first_seen_at"],
                 "last_seen_at": r["last_seen_at"],
@@ -94,9 +178,15 @@ def get_noticing_status_sync(
             for r in b_rows
         ]
 
-        # Open alarms from noticing_state (state IN ('ALERTED', 'ADAPTED'))
+        # Open alarms from noticing_state (state IN ('ALERTED', 'ADAPTED')), joined with evidence counts
         s_rows = conn.execute(
-            "SELECT * FROM noticing_state WHERE state IN ('ALERTED', 'ADAPTED') ORDER BY onset_at DESC"
+            """
+            SELECT s.*, n.evidence_json AS notice_evidence_json
+            FROM noticing_state s
+            LEFT JOIN noticing_notices n ON n.notice_id = s.last_notice_id
+            WHERE s.state IN ('ALERTED', 'ADAPTED')
+            ORDER BY s.onset_at DESC
+            """
         ).fetchall()
         open_alarms: list[dict[str, Any]] = []
         for r in s_rows:
@@ -108,6 +198,8 @@ def get_noticing_status_sync(
                 continue
             if subject_prefix and not row_subj.startswith(subject_prefix):
                 continue
+            ev_raw = r["notice_evidence_json"]
+            ev_count = len(json.loads(ev_raw)) if ev_raw else 0
             open_alarms.append(
                 {
                     "namespace": row_ns,
@@ -120,6 +212,7 @@ def get_noticing_status_sync(
                     "last_notice_id": r["last_notice_id"],
                     "last_notice_at": r["last_notice_at"],
                     "magnitude": r["magnitude"],
+                    "evidence_count": ev_count,
                 }
             )
             if len(open_alarms) >= limit:
@@ -150,6 +243,7 @@ def get_noticing_status_sync(
                 "cleared_at": r["noticed_at"],
                 "observed": json.loads(r["observed_json"]),
                 "expected": json.loads(r["expected_json"]),
+                "evidence_count": len(json.loads(r["evidence_json"])),
             }
             for r in c_rows
         ]
@@ -175,7 +269,7 @@ def format_noticing_status(status: dict[str, Any]) -> str:
         for a in alarms:
             lines.append(
                 f"- `{a['state']}` `{a['subject']}` `{a['signal']}` ({a['detector']}/{a['alert_key']}) "
-                f"since `{a['onset_at']}` (mag={a['magnitude']:.2f})"
+                f"since `{a['onset_at']}` (mag={a['magnitude']:.2f}, evidence={a.get('evidence_count', 0)})"
             )
     else:
         lines.append("_None._")
@@ -197,7 +291,8 @@ def format_noticing_status(status: dict[str, Any]) -> str:
     if baselines:
         for b in baselines[:25]:
             norm = json.dumps(b["normal"], sort_keys=True)
-            lines.append(f"- `{b['subject']}` `{b['signal']}` ({b['kind']}): {norm} (n_eff={b['n_eff']:.1f})")
+            rec = f" | recent_1h={json.dumps(b['recent'], sort_keys=True)}" if b.get("recent") else ""
+            lines.append(f"- `{b['subject']}` `{b['signal']}` ({b['kind']}): {norm}{rec} (n_eff={b['n_eff']:.1f})")
     else:
         lines.append("_None._")
     return "\n".join(lines)

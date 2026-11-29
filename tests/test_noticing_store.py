@@ -191,3 +191,69 @@ def test_identifier_validation_rejects_free_text_and_urls(tmp_path: Path) -> Non
         )
         with pytest.raises(ValueError, match="after_event"):
             persist_noticing_rebuild(conn, baselines=[], states=[], notices=[bad_after])
+
+        # JSON leaf validation must reject prose with spaces and POSIX paths.
+        bad_prose = Notice(
+            notice_id="0123456789abcdef",
+            kind="novel",
+            subject="tool/query_structure",
+            signal="error_kind",
+            namespace="default",
+            detector="novel",
+            onset_at=ts,
+            noticed_at=ts,
+            observed={"value": "hello world prose"},
+            expected={"seen_count": 0},
+            evidence=[("mcp_events", "1")],
+        )
+        with pytest.raises(ValueError, match="observed_json"):
+            persist_noticing_rebuild(conn, baselines=[], states=[], notices=[bad_prose])
+
+        bad_path = BaselineRecord(
+            namespace="default",
+            subject="tool/query_structure",
+            signal="duration_ms",
+            kind="number",
+            normal={"paths": ["/etc/passwd"]},
+            n_eff=10.0,
+            first_seen_at="2026-11-25T16:00:00+00:00",
+            last_seen_at="2026-11-25T16:00:00+00:00",
+            built_at="2026-11-25T16:00:00+00:00",
+            source_cutoff={},
+        )
+        with pytest.raises(ValueError, match="normal_json"):
+            persist_noticing_rebuild(conn, baselines=[bad_path], states=[], notices=[])
+
+
+def test_rebuild_reconciles_expired_states_while_preserving_newer_fold_version(tmp_path: Path) -> None:
+    db = tmp_path / "state_reconcile.db"
+    ts = "2026-11-25T16:00:00+00:00"
+    v1_state = StateRecord(
+        key="_deployment|ci/archolith_menhir/tests/lint|duration_ms|shift|shift_up",
+        state="ALERTED",
+        alert_key="shift_up",
+        onset_at=ts,
+        last_notice_id="1111111111111111",
+        last_notice_at=ts,
+        magnitude=4.0,
+        fold_version=1,
+    )
+    v2_state = StateRecord(
+        key="_deployment|ci/archolith_menhir/tests/offline|duration_ms|shift|shift_up",
+        state="ALERTED",
+        alert_key="shift_up",
+        onset_at=ts,
+        last_notice_id="2222222222222222",
+        last_notice_at=ts,
+        magnitude=5.0,
+        fold_version=2,
+    )
+    with contextlib.closing(sqlite3.connect(db)) as conn:
+        initialize_noticing_schema(conn)
+        persist_noticing_rebuild(conn, baselines=[], states=[v1_state], notices=[], fold_version=1)
+        persist_noticing_rebuild(conn, baselines=[], states=[v2_state], notices=[], fold_version=2)
+
+        # Empty v1 rebuild reconciles expired v1 state while preserving v2 state.
+        persist_noticing_rebuild(conn, baselines=[], states=[], notices=[], fold_version=1)
+        keys = [r[0] for r in conn.execute("SELECT key FROM noticing_state").fetchall()]
+        assert keys == [v2_state.key]

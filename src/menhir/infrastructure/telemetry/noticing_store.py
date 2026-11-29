@@ -80,6 +80,25 @@ def validate_evidence(refs: Sequence[tuple[str, str]]) -> list[list[str]]:
     return out
 
 
+def _validate_json_string_leaf(value: str, *, field_name: str) -> None:
+    """Enforce identifier/timestamp-only leaves inside non-content JSON columns."""
+    if not isinstance(value, str):
+        raise TypeError(f"Invalid noticing {field_name} string: {value!r}")
+    if (
+        not value
+        or "://" in value
+        or "\\" in value
+        or value.startswith("/")
+        or "\n" in value
+        or "\r" in value
+        or " " in value
+        or len(value) > 64
+    ):
+        raise ValueError(f"Invalid noticing {field_name} string value: {value!r}")
+    if not (_IDENT_RE.fullmatch(value) or _ISO_TS_RE.fullmatch(value)):
+        raise ValueError(f"Invalid noticing {field_name} string value: {value!r}")
+
+
 def _validate_compact_json_dict(data: dict[str, Any], *, field_name: str) -> str:
     """Validate that a JSON payload holds only identifier keys and numeric/identifier values."""
     if not isinstance(data, dict):
@@ -89,8 +108,7 @@ def _validate_compact_json_dict(data: dict[str, Any], *, field_name: str) -> str
         if isinstance(v, (int, float, bool)) or v is None:
             continue
         if isinstance(v, str):
-            if "://" in v or "\\" in v or "\n" in v or len(v) > 64:
-                raise ValueError(f"Invalid noticing {field_name} string value: {v!r}")
+            _validate_json_string_leaf(v, field_name=field_name)
             continue
         if isinstance(v, dict):
             _validate_compact_json_dict(v, field_name=f"{field_name}.{k}")
@@ -99,8 +117,8 @@ def _validate_compact_json_dict(data: dict[str, Any], *, field_name: str) -> str
             for item in v:
                 if not isinstance(item, (str, int, float)):
                     raise TypeError(f"Invalid noticing {field_name} list item: {item!r}")
-                if isinstance(item, str) and ("://" in item or "\\" in item or "\n" in item or len(item) > 64):
-                    raise ValueError(f"Invalid noticing {field_name} list string: {item!r}")
+                if isinstance(item, str):
+                    _validate_json_string_leaf(item, field_name=f"{field_name}.item")
             continue
         raise ValueError(f"Unsupported value type in noticing {field_name}: {type(v).__name__}")
     return json.dumps(data, sort_keys=True)
@@ -145,6 +163,9 @@ class DigestRecord:
     notice_counts: dict[str, int]
     built_at: str
     fold_version: int = CURRENT_FOLD_VERSION
+    #: False when the week's start predates the rebuild's input lookback (partial slice);
+    #: partial slices use INSERT OR IGNORE so they never clobber a previously complete snapshot.
+    complete_window: bool = True
 
 
 def initialize_noticing_schema(conn: sqlite3.Connection) -> None:
@@ -327,7 +348,7 @@ def persist_noticing_rebuild(
             )
         )
 
-    validated_digests: list[tuple[Any, ...]] = []
+    validated_digests: list[tuple[tuple[Any, ...], bool]] = []
     for d in digests:
         validate_ident(d.namespace, field_name="namespace")
         validate_subject(d.subject)
@@ -340,16 +361,19 @@ def persist_noticing_rebuild(
         validate_timestamp(d.built_at, field_name="built_at")
         validated_digests.append(
             (
-                d.namespace,
-                d.subject,
-                d.signal,
-                d.week_start,
-                d.kind,
-                normal_json,
-                float(d.n_eff),
-                counts_json,
-                d.built_at,
-                int(d.fold_version),
+                (
+                    d.namespace,
+                    d.subject,
+                    d.signal,
+                    d.week_start,
+                    d.kind,
+                    normal_json,
+                    float(d.n_eff),
+                    counts_json,
+                    d.built_at,
+                    int(d.fold_version),
+                ),
+                bool(d.complete_window),
             )
         )
 
@@ -361,8 +385,10 @@ def persist_noticing_rebuild(
     digests_written = 0
     try:
         conn.execute("BEGIN IMMEDIATE")
-        # Only replace baselines with fold_version <= current fold_version (never clobber newer schema).
+        # Replace baselines and habituation state with fold_version <= current fold_version so
+        # expired alarms are reconciled while rows from a newer fold_version are never clobbered.
         conn.execute("DELETE FROM noticing_baselines WHERE fold_version <= ?", (int(fold_version),))
+        conn.execute("DELETE FROM noticing_state WHERE fold_version <= ?", (int(fold_version),))
         for row in validated_baselines:
             cur = conn.execute(
                 """
@@ -419,24 +445,35 @@ def persist_noticing_rebuild(
             )
             notices_inserted += cur.rowcount
 
-        for row in validated_digests:
-            cur = conn.execute(
-                """
-                INSERT INTO noticing_digests (
-                    namespace, subject, signal, week_start, kind, normal_json,
-                    n_eff, notice_counts_json, built_at, fold_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(namespace, subject, signal, week_start) DO UPDATE SET
-                    kind = excluded.kind,
-                    normal_json = excluded.normal_json,
-                    n_eff = excluded.n_eff,
-                    notice_counts_json = excluded.notice_counts_json,
-                    built_at = excluded.built_at,
-                    fold_version = excluded.fold_version
-                WHERE excluded.fold_version >= noticing_digests.fold_version
-                """,
-                row,
-            )
+        for row, complete_window in validated_digests:
+            if complete_window:
+                cur = conn.execute(
+                    """
+                    INSERT INTO noticing_digests (
+                        namespace, subject, signal, week_start, kind, normal_json,
+                        n_eff, notice_counts_json, built_at, fold_version
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(namespace, subject, signal, week_start) DO UPDATE SET
+                        kind = excluded.kind,
+                        normal_json = excluded.normal_json,
+                        n_eff = excluded.n_eff,
+                        notice_counts_json = excluded.notice_counts_json,
+                        built_at = excluded.built_at,
+                        fold_version = excluded.fold_version
+                    WHERE excluded.fold_version >= noticing_digests.fold_version
+                    """,
+                    row,
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO noticing_digests (
+                        namespace, subject, signal, week_start, kind, normal_json,
+                        n_eff, notice_counts_json, built_at, fold_version
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    row,
+                )
             digests_written += cur.rowcount
 
         conn.execute("COMMIT")
