@@ -6,6 +6,16 @@
   `~/.claude/hooks/project-index.json` with a single temp "shop" entry.
 - `tests/test_project_index_isolation.py`: fails if the fixture is removed.
 
+## 2026-11-29 - Docs-only PRs skip the online and cross-platform test runs
+
+- `.github/scripts/pr_scope.sh`: decides whether a PR is docs-only (every changed file under
+  `docs/` or `.agent/`, or a top-level `*.md`). Pushes, manual runs, an empty diff and any error
+  run everything.
+- `.github/workflows/tests.yml`: `online-tests` and both `offline-tests (<os>, <py>)` jobs gate
+  their steps on it, so their required checks still report. `lint` and the Ubuntu
+  `offline-tests` job always run, since that job holds the tests that read real docs.
+- `tests/test_ci_pr_scope.py`: pins the docs-only rules against real merge commits.
+
 ## 2026-11-28 - v0.3.21: Lean coding-agent loopback profile (MENHIR_LOOPBACK_PROFILE=lean), opt-in source-memory session window, and the Wave 1 fixes
 
 - `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.3.21. No dependency changes in this commit.
