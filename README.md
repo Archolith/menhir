@@ -901,6 +901,26 @@ docker compose -f docker-compose.test.yml down -v
 Online tests run destructive, unscoped graph queries. Never point them at a database that
 contains data you want to keep.
 
+### CI and merging
+
+Every pull request runs lint, the offline suite on Ubuntu with Python 3.12, the same suite on
+Windows (Python 3.12) and Ubuntu (Python 3.13), and the graph-backed online tests. The stdio E2E
+campaign runs on `release/*` pull requests, nightly, and by hand. All required checks must pass
+before a merge; the full run takes about 9 minutes, with the Windows job the slowest.
+
+A docs-only pull request finishes sooner. When every changed file is under `docs/` or `.agent/`,
+or is a top-level `*.md`, the online and other-platform jobs skip their test steps and report
+success. Lint and the Ubuntu offline suite still run, because several offline tests read the
+real docs. Anything else, including a nested `.md` file or a workflow change, runs everything.
+The rule lives in `.github/scripts/pr_scope.sh`.
+
+Auto-merge is enabled. For a small change, queue the merge when you open the pull request instead
+of waiting for CI; GitHub merges it once every required check passes, and a new push cancels it:
+
+```bash
+gh pr merge <number> --auto --merge --match-head-commit "$(git rev-parse HEAD)"
+```
+
 ## Project layout
 
 ```text

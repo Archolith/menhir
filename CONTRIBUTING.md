@@ -26,8 +26,10 @@ running a local Neo4j.
 
 ## Tests
 
-CI runs these jobs on every pull request (`.github/workflows/tests.yml`). Run the ones that
-cover your change before you push.
+CI runs these jobs on pull requests (`.github/workflows/tests.yml`); stdio E2E runs only on
+`release/*` pull requests, nightly and by hand, and docs-only pull requests skip the online and
+other-platform test steps (see [README.md](README.md#ci-and-merging)). Run the jobs that cover
+your change before you push.
 
 | Job | Command |
 |---|---|
