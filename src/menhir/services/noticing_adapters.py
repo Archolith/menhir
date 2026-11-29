@@ -31,18 +31,23 @@ from menhir.domain.noticing import (
 #: Revision fields excluded from noticing (mirrors LIFECYCLE_FIELDS).
 _EXCLUDED_REVISION_FIELDS = frozenset({"scope"})
 
-#: Namespace prefixes used by ephemeral eval/benchmark/sprint runs.
+#: Namespace prefixes used by ephemeral eval/benchmark/sprint/e2e runs.
 _EPHEMERAL_NAMESPACE_PREFIXES: tuple[str, ...] = (
     "sprint_",
     "lme_",
     "bench_",
     "eval_",
     "smoke_",
+    "e2e_",
+    "e2e-",
 )
 
 
 def _is_ephemeral_namespace(ns: str) -> bool:
-    return ns.startswith(_EPHEMERAL_NAMESPACE_PREFIXES)
+    if ns.startswith(_EPHEMERAL_NAMESPACE_PREFIXES):
+        return True
+    # Match numbered e2e test namespaces such as e2e12_#, e2e13s_#.
+    return len(ns) >= 4 and ns.startswith("e2e") and ns[3].isdigit()
 
 
 def _normalize_ci_label(raw: str | None) -> str | None:

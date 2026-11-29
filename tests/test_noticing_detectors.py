@@ -133,7 +133,7 @@ def test_repeat_ignores_nominal_metadata_signals() -> None:
                     subject="llm/chat/extract/gpt_4o/openai/run=live",
                     signal="service_tier",
                     kind=ValueKind.CATEGORY,
-                    value="default",
+                    value="flex",
                     at=_t(5, i),
                     namespace="_deployment",
                     evidence_ref=("llm_usage_events", f"tier{i}"),

@@ -286,6 +286,19 @@ def detect_rate(
     return None
 
 
+#: Routine/non-incident (signal, value) pairs that should not emit `novel` notices.
+NOVEL_EXCLUDED_VALUES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("conclusion", "cancelled"),
+        ("service_tier", "default"),
+    }
+)
+
+
+def _step_category_novel_excluded(signal: str, value: str) -> bool:
+    return (signal, value) in NOVEL_EXCLUDED_VALUES
+
+
 def detect_burst(
     normal: OccurrenceNormal,
     recent_hour: Sequence[tuple[datetime, tuple[str, str]]],
@@ -836,10 +849,10 @@ class NoticingEngine:
         hist = self._cat_history.setdefault(skey, deque(maxlen=MAX_HISTORY_PER_KEY))
         notices: list[Notice] = []
 
-        # Novel detector (not used for repeat-only read-time streams).
+        # Novel detector (not used for repeat-only streams or routine non-incident values).
         if not repeat_only:
             normal = fold_category([(t_i, v_i) for t_i, v_i, _ in hist], at, self.half_life_days, ever_seen=ever)
-            cand = detect_novel(normal, obs)
+            cand = None if _step_category_novel_excluded(obs.signal, value) else detect_novel(normal, obs)
             ever.add(value)
             if cand is not None and self._is_scoring(at):
                 nid = make_notice_id(

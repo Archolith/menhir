@@ -315,3 +315,55 @@ def test_configured_ci_and_test_logs_feed_both_settings_and_rebuild(
     subjects = {b["subject"] for b in status["baselines"]}
     assert "ci/ctharvey_menhir/ci/lint" in subjects
     assert "test/menhir/smoke" in subjects
+
+
+def test_noise_tuning_suppresses_cancelled_default_tier_and_e2e_namespaces() -> None:
+    """Tuning: `conclusion=cancelled` and `service_tier=default` do not fire `novel`,
+    non-default service tiers still do, and `e2e*` namespaces are treated as ephemeral."""
+    from menhir.services.noticing_adapters import _is_ephemeral_namespace
+
+    assert _is_ephemeral_namespace("e2e12_#")
+    assert _is_ephemeral_namespace("e2e13s_#")
+    assert _is_ephemeral_namespace("e2e_smoke")
+    assert not _is_ephemeral_namespace("menhir")
+
+    engine = NoticingEngine()
+    t0 = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    n1 = engine.step(
+        Observation(
+            subject="ci/archolith_menhir/release/job1",
+            signal="conclusion",
+            kind=ValueKind.CATEGORY,
+            value="cancelled",
+            at=t0,
+            namespace="_deployment",
+            evidence_ref=("ci_runs", "1:1"),
+        )
+    )
+    assert [n for n in n1 if n.detector == "novel"] == []
+
+    n2 = engine.step(
+        Observation(
+            subject="llm/chat/completions/gpt/ep/run=live",
+            signal="service_tier",
+            kind=ValueKind.CATEGORY,
+            value="default",
+            at=t0 + timedelta(minutes=1),
+            namespace="_deployment",
+            evidence_ref=("llm_usage_events", "u1"),
+        )
+    )
+    assert [n for n in n2 if n.detector == "novel"] == []
+
+    n3 = engine.step(
+        Observation(
+            subject="llm/chat/completions/gpt/ep/run=live",
+            signal="service_tier",
+            kind=ValueKind.CATEGORY,
+            value="flex",
+            at=t0 + timedelta(minutes=2),
+            namespace="_deployment",
+            evidence_ref=("llm_usage_events", "u2"),
+        )
+    )
+    assert len([n for n in n3 if n.detector == "novel"]) == 1
