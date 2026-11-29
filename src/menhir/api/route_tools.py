@@ -36,6 +36,7 @@ REST_ROUTE_TOOLS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/memory/{uuid}/unflag"): "unflag_memory",
     ("GET", "/api/stats"): "get_memory_stats",
     ("GET", "/api/noticing/status"): "get_noticing_status",
+    ("POST", "/api/noticing/deliver"): "get_noticing_status",
     ("POST", "/api/phase3/run"): None,
     ("GET", "/api/phase3/status"): None,
     ("GET", "/api/views"): None,

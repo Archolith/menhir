@@ -192,17 +192,22 @@ class RecallContextMemoriesTool(BaseJsonTool):
         from menhir.services.noticing_delivery import (
             DeliveryContext,
             deliver_contextual_alert_lines_async,
+            resolve_delivery_session_id,
         )
 
         req_session = get_request_session()
-        delivery_session_id = (
+        fallback_session_id = (
             req_session.session_id
             if (req_session is not None and req_session.session_id)
             else normalized_reader_id
         )
+        delivery_session_id = resolve_delivery_session_id(
+            namespace=namespace,
+            fallback_session_id=str(fallback_session_id or ""),
+        )
         noticing_alerts = await deliver_contextual_alert_lines_async(
             DeliveryContext(
-                session_id=str(delivery_session_id or ""),
+                session_id=delivery_session_id,
                 surface="recall_context_memories",
                 namespace=namespace,
                 caller_pinned_namespace=get_pinned_namespace(),

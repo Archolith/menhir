@@ -252,6 +252,7 @@ def initialize_noticing_schema(conn: sqlite3.Connection) -> None:
             session_id TEXT NOT NULL,
             state_key TEXT NOT NULL,
             delivered_state TEXT NOT NULL,
+            onset_at TEXT NOT NULL DEFAULT '',
             magnitude REAL NOT NULL,
             last_notice_id TEXT,
             delivered_at TEXT NOT NULL,
@@ -259,6 +260,14 @@ def initialize_noticing_schema(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    # Migrate existing noticing_deliveries tables that predate the onset_at column.
+    deliv_cols = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(noticing_deliveries)").fetchall()
+    }
+    if "onset_at" not in deliv_cols:
+        conn.execute(
+            "ALTER TABLE noticing_deliveries ADD COLUMN onset_at TEXT NOT NULL DEFAULT ''"
+        )
 
 
 def persist_noticing_rebuild(
@@ -473,7 +482,11 @@ def persist_noticing_rebuild(
                         notice_counts_json = excluded.notice_counts_json,
                         built_at = excluded.built_at,
                         fold_version = excluded.fold_version
-                    WHERE excluded.fold_version >= noticing_digests.fold_version
+                    WHERE excluded.fold_version > noticing_digests.fold_version
+                       OR (
+                           excluded.fold_version = noticing_digests.fold_version
+                           AND excluded.n_eff >= noticing_digests.n_eff
+                       )
                     """,
                     row,
                 )

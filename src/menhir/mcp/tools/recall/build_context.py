@@ -127,11 +127,17 @@ class BuildContextTool(BaseTextTool):
         from menhir.services.noticing_delivery import (
             DeliveryContext,
             deliver_contextual_alert_lines_async,
+            resolve_delivery_session_id,
         )
 
+        delivery_session_id = resolve_delivery_session_id(
+            explicit_session_id=session_id,
+            namespace=namespace,
+            fallback_session_id=str(effective_session_id or ""),
+        )
         noticing_lines = await deliver_contextual_alert_lines_async(
             DeliveryContext(
-                session_id=str(effective_session_id or ""),
+                session_id=delivery_session_id,
                 surface="build_context",
                 namespace=namespace,
                 caller_pinned_namespace=get_pinned_namespace(),

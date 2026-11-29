@@ -483,28 +483,162 @@ def _extract_hook_file_paths(hook_input: dict) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
+def _active_host_session_path() -> str:
+    base = (os.environ.get("MENHIR_TURN_STASH_DIR") or "").strip()
+    if not base:
+        base = os.path.join(os.path.expanduser("~"), ".claude", "menhir-turns")
+    return os.path.join(base, "_active_host_session.json")
+
+
+def record_active_host_session(session_id: str, *, namespace: str = "") -> None:
+    """Record the host conversation ID locally so MCP commands share the hook's session."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return
+    path = _active_host_session_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        data: dict = {}
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    loaded = json.load(fh)
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
+        entry = {"session_id": sid, "updated_at": time.time()}
+        ns = (namespace or "").strip().lower()
+        if ns and ns != "default":
+            by_ns = data.get("by_namespace")
+            if not isinstance(by_ns, dict):
+                by_ns = {}
+            by_ns[ns] = entry
+            data["by_namespace"] = by_ns
+        data["latest"] = entry
+        tmp = f"{path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def resolve_noticing_deliver_url() -> str:
+    """Resolve the server ``/api/noticing/deliver`` URL from env config."""
+    explicit = (os.environ.get("MENHIR_NOTICING_DELIVER_URL") or "").strip()
+    if explicit:
+        return explicit
+    backend = (os.environ.get("MENHIR_BACKEND_URL") or "").strip().rstrip("/")
+    if backend:
+        return f"{backend}/api/noticing/deliver"
+    turns = resolve_url().strip()
+    if "/api/turn-evidence" in turns:
+        return turns.replace("/api/turn-evidence", "/api/noticing/deliver")
+    return f"{turns.rstrip('/')}/api/noticing/deliver"
+
+
+def _is_loopback_url(url: str) -> bool:
+    try:
+        from urllib.parse import urlparse
+
+        host = (urlparse(url).hostname or "").strip().lower()
+        return host in {"127.0.0.1", "localhost", "::1"}
+    except Exception:
+        return False
+
+
+def _post_noticing_deliver(payload: dict, *, url: str, timeout: float = 0.4) -> list[dict] | None:
+    """POST contextual alert delivery request to Menhir's server. Returns list or None on error."""
+    headers = {"Content-Type": "application/json"}
+    api_key = (os.environ.get("MENHIR_AGENT_KEY") or os.environ.get("MENHIR_API_KEY") or "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    ns = str(payload.get("namespace") or "").strip()
+    if ns:
+        headers["X-Menhir-Namespace"] = ns
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        alerts = body.get("alerts") if isinstance(body, dict) else None
+        return list(alerts) if isinstance(alerts, list) else []
+    except Exception:
+        return None
+
+
 def collect_hook_noticing_context(
     hook_input: dict,
     *,
     git_fn=git_probe,
     db_path=None,
     noticing_enabled: bool | None = None,
+    deliver_url: str | None = None,
+    http_timeout_s: float = 0.4,
+    lock_timeout_s: float | None = None,
 ) -> str | None:
     """Surface relevant P3 noticing alerts as prompt-hook context, strictly fail-open.
 
-    Uses the shared ``menhir.services.noticing_delivery`` engine so per-session dedup,
-    escalation, recovery, and caller-scoping are unified across commands and prompt hooks.
-    Stays silent (returns ``None``) when ``MENHIR_NOTICING_ENABLED`` is off, when the prompt
-    is unrelated/unscoped, or if Menhir's package/DB is unavailable.
+    Uses the shared Menhir server ``/api/noticing/deliver`` endpoint (or local
+    ``menhir.services.noticing_delivery`` only for loopback/explicit ``db_path``) and records
+    the host ``session_id`` so MCP commands and prompt hooks share one session identity and
+    one atomic delivery store.
     """
-    enabled = _env_truthy("MENHIR_NOTICING_ENABLED") if noticing_enabled is None else bool(noticing_enabled)
-    if not enabled:
-        return None
     session_id = str(hook_input.get("session_id") or "").strip()
-    if not session_id:
+    ns = infer_namespace(hook_input)
+    if ns == "default":
+        ns = ""
+    if session_id:
+        record_active_host_session(session_id, namespace=ns)
+
+    enabled = _env_truthy("MENHIR_NOTICING_ENABLED") if noticing_enabled is None else bool(noticing_enabled)
+    if not enabled or not session_id:
         return None
 
     try:
+        prompt = strip_harness_blocks(str(hook_input.get("prompt") or ""))
+        cwd = hook_input.get("cwd")
+        project_root = git_fn(["rev-parse", "--show-toplevel"], cwd) if cwd else None
+        repo_name = os.path.basename(project_root.rstrip("/\\")) if project_root else ""
+        repository = str(hook_input.get("repository") or repo_name or "").strip()
+        project = str(hook_input.get("project") or repo_name or "").strip()
+        file_paths = _extract_hook_file_paths(hook_input)
+        workspace = str(hook_input.get("workspace") or "").strip()
+        subject = str(hook_input.get("subject") or "").strip()
+        operation = str(hook_input.get("operation") or "").strip()
+
+        # When no explicit local DB path is given, call the Menhir server so remote backends
+        # share the server's alarms and atomic delivery table.
+        if db_path is None:
+            target_url = deliver_url or resolve_noticing_deliver_url()
+            remote_alerts = _post_noticing_deliver(
+                {
+                    "session_id": session_id,
+                    "surface": "prompt_hook",
+                    "namespace": ns,
+                    "workspace": workspace,
+                    "project": project,
+                    "repository": repository,
+                    "subject": subject,
+                    "operation": operation,
+                    "query": prompt,
+                    "file_paths": list(file_paths),
+                },
+                url=target_url,
+                timeout=http_timeout_s,
+            )
+            if remote_alerts is not None:
+                lines = [str(a["text"]) for a in remote_alerts if isinstance(a, dict) and a.get("text")]
+                return "\n".join(lines) if lines else None
+            # Non-loopback backend unreachable -> fail open; never read a stale local SQLite file.
+            if not _is_loopback_url(target_url):
+                return None
+
         try:
             from menhir.services.noticing_delivery import (
                 DeliveryContext,
@@ -519,28 +653,17 @@ def collect_hook_noticing_context(
                 deliver_contextual_alerts_sync,
             )
 
-        prompt = strip_harness_blocks(str(hook_input.get("prompt") or ""))
-        cwd = hook_input.get("cwd")
-        project_root = git_fn(["rev-parse", "--show-toplevel"], cwd) if cwd else None
-        repo_name = os.path.basename(project_root.rstrip("/\\")) if project_root else ""
-        repository = str(hook_input.get("repository") or repo_name or "").strip()
-        project = str(hook_input.get("project") or repo_name or "").strip()
-        file_paths = _extract_hook_file_paths(hook_input)
         pinned = (os.environ.get("MENHIR_PINNED_NAMESPACE") or "").strip() or None
-        ns = infer_namespace(hook_input)
-        if ns == "default":
-            ns = ""
-
         ctx = DeliveryContext(
             session_id=session_id,
             surface="prompt_hook",
             namespace=ns,
             caller_pinned_namespace=pinned,
-            workspace=str(hook_input.get("workspace") or "").strip(),
+            workspace=workspace,
             project=project,
             repository=repository,
-            subject=str(hook_input.get("subject") or "").strip(),
-            operation=str(hook_input.get("operation") or "").strip(),
+            subject=subject,
+            operation=operation,
             query=prompt,
             file_paths=file_paths,
         )
@@ -548,6 +671,7 @@ def collect_hook_noticing_context(
             ctx,
             db_path=db_path,
             noticing_enabled=True,
+            lock_timeout_s=lock_timeout_s,
         )
         lines = [str(a["text"]) for a in alerts if a.get("text")]
         return "\n".join(lines) if lines else None

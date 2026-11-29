@@ -373,6 +373,8 @@ async def test_build_context_and_prompt_hook_e2e_delivery(
     )
 
     # Surface 1: BuildContextTool delivers alert on first entry for session-e2e-1.
+    from types import SimpleNamespace
+
     from menhir.mcp.tools.recall.build_context import BuildContextTool
 
     tool = BuildContextTool()
@@ -385,6 +387,10 @@ async def test_build_context_and_prompt_hook_e2e_delivery(
         "truncated": False,
     }
     monkeypatch.setattr(tool, "get_backend", lambda: fake_backend)
+    monkeypatch.setattr(
+        "menhir.mcp.tools.recall.build_context.get_mcp_session",
+        lambda: SimpleNamespace(session_id="mcp-default-constant"),
+    )
     monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
 
     out1 = await tool.endpoint(
@@ -534,3 +540,213 @@ async def test_recall_context_memories_workspace_only_quiet_and_relevant_deliver
         )
     )
     assert "noticing_alerts" not in res_repeat
+
+
+def test_simultaneous_calls_emit_alert_at_most_once(tmp_path: Path) -> None:
+    """Two simultaneous deliveries for the same session must not both emit the same alert."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    db_path, _ci_jsonl, now = _build_ci_slowdown_fixture(tmp_path)
+    barrier = threading.Barrier(2)
+
+    def _worker(surface: str) -> list[dict[str, object]]:
+        barrier.wait(timeout=5.0)
+        return deliver_contextual_alerts_sync(
+            DeliveryContext(
+                session_id="sess-race-1",
+                surface=surface,
+                namespace="menhir",
+                query="CI pytest slowdown",
+            ),
+            db_path=db_path,
+            noticing_enabled=True,
+            now=now,
+            lock_timeout_s=1.0,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(_worker, "build_context")
+        f2 = pool.submit(_worker, "prompt_hook")
+        r1, r2 = f1.result(), f2.result()
+
+    assert len(r1) + len(r2) == 1
+
+
+def test_expired_incident_never_emits_older_cleared_notice(tmp_path: Path) -> None:
+    """An expired incident must stay silent even when an older cleared notice exists for the same key."""
+    db_path, _ci_jsonl, now = _build_ci_slowdown_fixture(tmp_path)
+
+    # Deliver the active alarm (incident #2) in sess-expire.
+    active = deliver_contextual_alerts_sync(
+        DeliveryContext(
+            session_id="sess-expire",
+            surface="build_context",
+            namespace="menhir",
+            query="CI pytest slowdown",
+        ),
+        db_path=db_path,
+        noticing_enabled=True,
+        now=now,
+    )
+    assert len(active) == 1
+    row_ns = active[0]["namespace"]
+    row_subj = active[0]["subject"]
+    row_sig = active[0]["signal"]
+    row_det = active[0]["detector"]
+    state_key = active[0]["state_key"]
+
+    # Insert an older cleared notice from 4 days earlier AND remove the active state (simulating expiry).
+    older_onset = (now - timedelta(days=4, hours=2)).isoformat()
+    older_noticed = (now - timedelta(days=4)).isoformat()
+    with contextlib.closing(connect_telemetry_db(db_path)) as conn:
+        initialize_noticing_schema(conn)
+        conn.execute(
+            """
+            INSERT INTO noticing_notices (
+                notice_id, namespace, subject, signal, detector, kind,
+                onset_at, noticed_at, observed_json, expected_json,
+                evidence_json, after_event, state, promoted_episode_uuid, promoted_at
+            ) VALUES (?, ?, ?, ?, ?, 'cleared', ?, ?, '{}', '{}', '[]', NULL, 'OPEN', NULL, NULL)
+            """,
+            ("old_cleared_4d", row_ns, row_subj, row_sig, row_det, older_onset, older_noticed),
+        )
+        conn.execute("DELETE FROM noticing_state WHERE key = ?", (state_key,))
+        conn.commit()
+
+    # Must NOT emit the 4-day-old recovery; must expire silently.
+    after_expire = deliver_contextual_alerts_sync(
+        DeliveryContext(
+            session_id="sess-expire",
+            surface="build_context",
+            namespace="menhir",
+            query="CI pytest slowdown",
+        ),
+        db_path=db_path,
+        noticing_enabled=True,
+        now=now + timedelta(hours=1),
+    )
+    assert after_expire == []
+
+
+def test_locked_db_fails_open_within_short_lock_budget(tmp_path: Path) -> None:
+    """A held SQLite write lock must fail open promptly instead of stalling for 5.5s."""
+    import sqlite3
+    import time
+
+    db_path, _ci_jsonl, now = _build_ci_slowdown_fixture(tmp_path)
+    blocker = sqlite3.connect(db_path, isolation_level=None)
+    try:
+        blocker.execute("BEGIN EXCLUSIVE")
+        t0 = time.monotonic()
+        alerts = deliver_contextual_alerts_sync(
+            DeliveryContext(
+                session_id="sess-locked",
+                surface="prompt_hook",
+                namespace="menhir",
+                query="CI pytest slowdown",
+            ),
+            db_path=db_path,
+            noticing_enabled=True,
+            now=now,
+            lock_timeout_s=0.15,
+        )
+        elapsed = time.monotonic() - t0
+    finally:
+        blocker.execute("ROLLBACK")
+        blocker.close()
+
+    assert alerts == []
+    assert elapsed < 1.0
+
+
+@pytest.mark.asyncio
+async def test_hook_and_build_context_share_host_session_without_explicit_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Prompt hook records host session_id; build_context picks it up automatically without manual ID."""
+    db_path, _ci_jsonl, _now = _build_ci_slowdown_fixture(tmp_path)
+    stash_dir = tmp_path / "stash"
+    monkeypatch.setenv("MENHIR_TURN_STASH_DIR", str(stash_dir))
+    monkeypatch.setenv("MENHIR_NOTICING_ENABLED", "true")
+    monkeypatch.setenv("MENHIR_TURN_EVIDENCE_ENABLED", "false")
+    monkeypatch.delenv("MENHIR_BACKEND_URL", raising=False)
+    monkeypatch.setattr(
+        "menhir.services.noticing_delivery.default_telemetry_db_path",
+        lambda: db_path,
+    )
+
+    hooks_dir = str(Path(__file__).resolve().parents[1] / "scripts" / "hooks")
+    if hooks_dir not in sys.path:
+        sys.path.insert(0, hooks_dir)
+    import menhir_turn_evidence_common as hook_common
+
+    # Simulate remote backend unreachable -> non-loopback must fail open without touching local SQLite.
+    monkeypatch.setenv("MENHIR_NOTICING_DELIVER_URL", "https://remote-menhir.invalid/api/noticing/deliver")
+    monkeypatch.setattr(hook_common, "_post_noticing_deliver", lambda *a, **kw: None)
+    remote_ctx = hook_common.collect_hook_noticing_context(
+        {
+            "session_id": "host-conv-remote",
+            "prompt": "why is menhir CI pytest slow?",
+            "cwd": "C:/repos/menhir",
+        },
+        git_fn=lambda args, cwd: "C:/repos/menhir" if "--show-toplevel" in args else None,
+        noticing_enabled=True,
+    )
+    assert remote_ctx is None
+
+    # Local loopback fallback: hook fires first for host-conv-shared, then build_context (with NO
+    # explicit session_id) resolves the same host-conv-shared ID and stays quiet!
+    monkeypatch.delenv("MENHIR_NOTICING_DELIVER_URL", raising=False)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        io.StringIO(
+            json.dumps(
+                {
+                    "session_id": "host-conv-shared",
+                    "prompt": "why is menhir CI pytest slow?",
+                    "cwd": "C:/repos/menhir",
+                    "hook_event_name": "UserPromptSubmit",
+                }
+            )
+        ),
+    )
+    rc = hook_common.run_cli(
+        [],
+        source_kind="test",
+        source_client="claude_code",
+        hook_version="1.0",
+        triage_version="1.0",
+        git_fn=lambda args, cwd: "C:/repos/menhir" if "--show-toplevel" in args else None,
+    )
+    assert rc == 0
+    hook_out = json.loads(capsys.readouterr().out)
+    assert "NOTICING ALERT" in hook_out["hookSpecificOutput"]["additionalContext"]
+
+    from types import SimpleNamespace
+
+    from menhir.mcp.tools.recall.build_context import BuildContextTool
+
+    tool = BuildContextTool()
+    fake_backend = AsyncMock()
+    fake_backend.build_context.return_value = {
+        "context": "Recalled memory body",
+        "memory_count": 1,
+        "token_estimate": 42,
+        "estimation_mode": "chars",
+        "truncated": False,
+    }
+    monkeypatch.setattr(tool, "get_backend", lambda: fake_backend)
+    monkeypatch.setattr(
+        "menhir.mcp.tools.recall.build_context.get_mcp_session",
+        lambda: SimpleNamespace(session_id="mcp-default-constant"),
+    )
+    monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
+
+    # Note: session_id is NOT passed manually (defaults to None)!
+    out = await tool.endpoint(
+        query="investigate menhir CI pytest slowdown",
+        namespace="menhir",
+    )
+    assert "NOTICING ALERT" not in out

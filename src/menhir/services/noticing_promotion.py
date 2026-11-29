@@ -43,6 +43,10 @@ FOLLOWUP_KINDS: frozenset[str] = frozenset({"cleared", "adapted"})
 _ACCEPTED_INGEST_STATUSES: frozenset[str] = frozenset(
     {"queued", "ok", "accepted", "idempotent_replay", "stored", "completed", "pending"}
 )
+#: Failure/rejection states on replayed or nested ingest payloads.
+_FAILED_INGEST_STATUSES: frozenset[str] = frozenset(
+    {"failed", "error", "rejected", "dead", "cancelled", "canceled", "dropped"}
+)
 
 
 def _source_from_subject(subject: str) -> str:
@@ -77,6 +81,13 @@ def _extract_accepted_episode_id(result: Any) -> str | None:
     if raw_status is not None:
         status_str = str(raw_status).strip().lower()
         if status_str not in _ACCEPTED_INGEST_STATUSES:
+            return None
+    # Reject idempotent replays of previously failed episodes or payloads carrying an error.
+    if bool(result.get("failed")) or bool(result.get("error")):
+        return None
+    for nested_key in ("episode_status", "task_status", "ingest_status", "replay_status", "state"):
+        nested_val = result.get(nested_key)
+        if nested_val is not None and str(nested_val).strip().lower() in _FAILED_INGEST_STATUSES:
             return None
     for key in ("episode_id", "episode_uuid", "uuid"):
         val = result.get(key)
@@ -210,6 +221,30 @@ def _find_promoted_parent_alarm(
     return dict(row) if row is not None else None
 
 
+def _has_pending_parent_alarm(
+    conn: sqlite3.Connection, notice_row: dict[str, Any]
+) -> bool:
+    """Return True if a parent alarm for this follow-up is still OPEN or PROMOTING."""
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM noticing_notices
+        WHERE namespace = ? AND subject = ? AND signal = ? AND detector = ?
+          AND onset_at = ? AND state IN ('OPEN', 'PROMOTING')
+          AND kind NOT IN ('cleared', 'adapted')
+        LIMIT 1
+        """,
+        (
+            notice_row["namespace"],
+            notice_row["subject"],
+            notice_row["signal"],
+            notice_row["detector"],
+            notice_row["onset_at"],
+        ),
+    ).fetchone()
+    return row is not None
+
+
 def promote_open_notices(
     conn: sqlite3.Connection,
     *,
@@ -262,6 +297,10 @@ def promote_open_notices(
         if kind in FOLLOWUP_KINDS:
             parent = _find_promoted_parent_alarm(conn, item)
             if parent is None:
+                if _has_pending_parent_alarm(conn, item):
+                    # Parent alarm is still OPEN/PROMOTING (e.g. awaiting retry): keep follow-up
+                    # OPEN instead of permanently skipping it.
+                    continue
                 conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
                 conn.commit()
                 skipped += 1
@@ -365,6 +404,8 @@ async def promote_open_notices_async(
             if kind in FOLLOWUP_KINDS:
                 parent = _find_promoted_parent_alarm(conn, item)
                 if parent is None:
+                    if _has_pending_parent_alarm(conn, item):
+                        continue
                     conn.execute("UPDATE noticing_notices SET state = 'SKIPPED' WHERE notice_id = ?", (notice_id,))
                     conn.commit()
                     skipped += 1

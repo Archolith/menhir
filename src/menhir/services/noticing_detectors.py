@@ -607,7 +607,7 @@ class NoticingEngine:
         self._occ_history: dict[tuple[str, str, str], deque[tuple[datetime, tuple[str, str]]]] = {}
         self._repeat_fired: dict[tuple[str, str, str, str], set[int]] = {}
         self._active_hours_by_domain: dict[str, set[datetime]] = {}
-        self._domain_hour_evidence: dict[str, dict[datetime, list[tuple[str, str]]]] = {}
+        self._domain_ns_hour_evidence: dict[tuple[str, str], dict[datetime, list[tuple[str, str]]]] = {}
         self._last_hour_checked: datetime | None = None
 
         # Coverage diagnostics: keys where a detector skipped due to insufficient history.
@@ -659,7 +659,9 @@ class NoticingEngine:
 
         domain = self._activity_domain(obs.subject)
         self._active_hours_by_domain.setdefault(domain, set()).add(cur_hour)
-        hour_refs = self._domain_hour_evidence.setdefault(domain, {}).setdefault(cur_hour, [])
+        hour_refs = self._domain_ns_hour_evidence.setdefault((domain, obs.namespace), {}).setdefault(
+            cur_hour, []
+        )
         if len(hour_refs) < 5 and obs.evidence_ref not in hour_refs:
             hour_refs.append(obs.evidence_ref)
 
@@ -1007,12 +1009,16 @@ class NoticingEngine:
             if normal.active_hours < 72:
                 continue
             obs_3h = sum(1 for t_i, _ in hist if hour_bucket(t_i) in recent_3_hours)
-            ev_map = self._domain_hour_evidence.get(domain, {})
+            ev_map = self._domain_ns_hour_evidence.get((domain, ns), {})
             activity_refs: list[tuple[str, str]] = []
             for h_ts in recent_3_list:
                 for ref in ev_map.get(h_ts, ()):
                     if ref not in activity_refs:
                         activity_refs.append(ref)
+            # Never attach cross-namespace refs: if this namespace had no activity in the 3h
+            # window, fall back to the stream's own most recent same-namespace evidence ref.
+            if not activity_refs and hist:
+                activity_refs.append(hist[-1][1])
             cand = detect_stopped(
                 normal,
                 obs_3h,

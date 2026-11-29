@@ -145,6 +145,11 @@ _SETTINGS = (
 
 _ENV_ONLY = (
     ('MENHIR_CONSOLE_SCHEME', None, 'runtime', 'Console color scheme; absent chooses by terminal/background.'),
+    ('MENHIR_NOTICING_LOCK_TIMEOUT_S', None, 'telemetry', 'Short SQLite lock budget in seconds for P3 contextual alert delivery; absent uses 0.25.'),
+    ('MENHIR_NOTICING_CI_LOG', None, 'telemetry', 'Optional JSONL path of GitHub CI job runs for noticing recent status readings.'),
+    ('MENHIR_NOTICING_TEST_LOG', None, 'telemetry', 'Optional JSONL path of local pytest runs for noticing recent status readings.'),
+    ('MENHIR_SESSION_ID', None, 'runtime', 'Optional explicit conversation session ID shared across hooks and MCP commands.'),
+    ('MENHIR_TURN_STASH_DIR', None, 'runtime', 'Optional directory for turn-evidence and active host-session stash files.'),
     ('MENHIR_LOG_DIR', None, 'telemetry', 'Log directory override; absent uses runtime log location.'),
     ('MENHIR_SNAPSHOT_RECEIVE_MODE', None, 'runtime', 'Snapshot receive mode; absent resolves to off.'),
     ('MENHIR_INGEST_ALLOWED_ROOTS', '', 'runtime', 'Allowed ingest roots; empty refuses every non-operator ingest.'),

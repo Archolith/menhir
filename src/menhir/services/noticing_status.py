@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import sqlite3
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
@@ -14,12 +15,28 @@ from menhir.domain.noticing import Observation, Outcome, ValueKind, ensure_utc
 from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
 from menhir.infrastructure.telemetry.tool_usage_query import _readonly_uri
 from menhir.services.noticing_adapters import (
+    iter_ci_runs,
     iter_failures,
     iter_llm_usage,
     iter_mcp_events,
     iter_revisions,
+    iter_test_runs,
 )
 from menhir.services.noticing_baseline import weighted_median
+
+
+def _resolve_ci_log_path(explicit: Path | None) -> Path | None:
+    if explicit is not None:
+        return Path(explicit)
+    raw = (os.environ.get("MENHIR_NOTICING_CI_LOG") or "").strip()
+    return Path(raw) if raw else None
+
+
+def _resolve_test_log_path(explicit: Path | None) -> Path | None:
+    if explicit is not None:
+        return Path(explicit)
+    raw = (os.environ.get("MENHIR_NOTICING_TEST_LOG") or "").strip()
+    return Path(raw) if raw else None
 
 
 def _summarize_recent_observations(
@@ -28,6 +45,8 @@ def _summarize_recent_observations(
     now: datetime,
     effective_ns: str | None,
     subject_prefix: str,
+    ci_log: Path | None = None,
+    test_log: Path | None = None,
 ) -> dict[tuple[str, str, str], dict[str, Any]]:
     """Query the last 1 hour of source observations and summarize per (namespace, subject, signal)."""
     since = now - timedelta(hours=1)
@@ -43,6 +62,10 @@ def _summarize_recent_observations(
                 list(iter_revisions(conn, since, now)),
             ]
         )
+        if ci_log is not None and ci_log.exists():
+            streams.append(list(iter_ci_runs(ci_log, since, now)))
+        if test_log is not None and test_log.exists():
+            streams.append(list(iter_test_runs(test_log, since, now)))
 
     grouped: dict[tuple[str, str, str], list[Observation]] = defaultdict(list)
     for stream in streams:
@@ -93,6 +116,8 @@ def get_noticing_status_sync(
     noticing_enabled: bool = True,
     now: datetime | None = None,
     limit: int = 50,
+    ci_log: Path | None = None,
+    test_log: Path | None = None,
 ) -> dict[str, Any]:
     """Return current baselines (with last-1h recent values), open alarms (with evidence counts),
     and recently cleared notices.
@@ -141,11 +166,15 @@ def get_noticing_status_sync(
                 "recently_cleared": [],
             }
 
+        resolved_ci_log = _resolve_ci_log_path(ci_log)
+        resolved_test_log = _resolve_test_log_path(test_log)
         recent_map = _summarize_recent_observations(
             conn,
             now=ref_now,
             effective_ns=effective_ns,
             subject_prefix=subject_prefix,
+            ci_log=resolved_ci_log,
+            test_log=resolved_test_log,
         )
 
         # Baselines
