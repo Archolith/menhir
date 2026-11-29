@@ -1,3 +1,15 @@
+## 2026-11-29 - A conformance check for separately installed projection extensions (#725)
+
+- `examples/projection_conformance.py`: `verify_scoped_erasure` lets an extension author check,
+  against a disposable graph, that two namespaces with the same record ID stay separate, that an
+  update creates View history, and that erasure removes the record from current and historical
+  Views while other records survive.
+- `examples/pyproject.toml`, `examples/README.md`: the decision timeline example installs as its
+  own package (`menhir-decision-timeline-example`), with instructions for running the check.
+- `tests/test_decision_timeline_extension.py`: runs the check through Menhir's HTTP app from the
+  source tree and, when the example is installed, from the installed package, then restarts and
+  confirms the results persist.
+
 ## 2026-11-29 - Tests never overwrite the real project-index.json
 
 - `tests/conftest.py`: an autouse `isolated_project_index` fixture points
