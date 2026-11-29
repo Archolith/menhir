@@ -493,6 +493,7 @@ class ProjectScanner:
             root, file_entries, stack_roots, result.import_sources_unread
         )
         from menhir.infrastructure.polyglot_treesitter import (
+            build_symbol_index,
             extract_polyglot_call_edges,
             extract_polyglot_imports,
             extract_polyglot_symbols,
@@ -543,6 +544,7 @@ class ProjectScanner:
                     tl_lookup[(sym.file_path, sym.name)] = path
                 elif sym.kind == "method":
                     method_lookup[(sym.file_path, sym.parent, sym.name)] = path
+            poly_index = build_symbol_index(tl_lookup, method_lookup)
             imports_by_src: dict[str, set[str]] = {}
             for imp_edge in result.imports:
                 imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
@@ -572,6 +574,7 @@ class ProjectScanner:
                             tl_lookup,
                             method_lookup,
                             imported_files=imports_by_src.get(fe.rel_path),
+                            symbol_index=poly_index,
                         )
                     )
 

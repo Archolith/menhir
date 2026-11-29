@@ -355,3 +355,174 @@ static int ext4_write_inode(struct ext4_handle *h) {
     call_pairs = {(c.caller_path, c.callee_path) for c in result.call_edges}
     assert ("fs/ext4/inode.c::ext4_write_inode", "fs/ext4/ext4_jbd2.c::ext4_journal_start") in call_pairs
 
+
+
+# --- Precision: counterexamples from real repos (#1077 review A/B) ---------------------------
+# Each test below is a false edge the first version produced on a real repository. The rule they
+# pin: `obj.method()` resolves only when obj's type is known; a method name alone never decides.
+
+
+def _calls(scan) -> set[tuple[str, str]]:
+    return {(c.caller_path, c.callee_path) for c in scan.call_edges}
+
+
+def test_kotlin_untyped_receiver_is_not_the_callers_own_method(tmp_path: Path) -> None:
+    # react-native ReadableMapBuffer: `buffer.getDouble(...)` is java.nio.ByteBuffer, but was
+    # attributed to the class's own `getDouble`.
+    (tmp_path / "build.gradle.kts").write_text("// gradle\n", encoding="utf-8")
+    kt = tmp_path / "src" / "main" / "kotlin" / "demo"
+    kt.mkdir(parents=True)
+    (kt / "MapBuffer.kt").write_text(
+        "package demo\n\n"
+        "class MapBuffer(private val buffer: java.nio.ByteBuffer) {\n"
+        "    fun readDouble(pos: Int): Double {\n"
+        "        return buffer.getDouble(pos)\n"
+        "    }\n"
+        "    fun getDouble(key: Int): Double = readDouble(key)\n"
+        "    fun twice(key: Int): Double = this.getDouble(key) + getDouble(key)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    calls = _calls(ProjectScanner().scan(tmp_path, name="kt-recv"))
+
+    base = "src/main/kotlin/demo/MapBuffer.kt::MapBuffer"
+    assert (f"{base}.readDouble", f"{base}.getDouble") not in calls
+    # Calls on this object still resolve, explicit and implicit.
+    assert (f"{base}.twice", f"{base}.getDouble") in calls
+    assert (f"{base}.getDouble", f"{base}.readDouble") in calls
+
+
+def test_go_struct_field_receiver_resolves_by_declared_type(tmp_path: Path) -> None:
+    # sage-wiki: `s.searcher.Search(...)` with `searcher *hybrid.Searcher` went to
+    # vectors.Store.Search, the first imported method named Search.
+    (tmp_path / "go.mod").write_text("module example.com/demo\n\ngo 1.22\n", encoding="utf-8")
+    for pkg, typ in (("vectors", "Store"), ("hybrid", "Searcher")):
+        (tmp_path / pkg).mkdir()
+        (tmp_path / pkg / f"{pkg}.go").write_text(
+            f"package {pkg}\n\n"
+            f"type {typ} struct{{}}\n\n"
+            f"func (x *{typ}) Search(q string) int {{ return len(q) }}\n",
+            encoding="utf-8",
+        )
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "server.go").write_text(
+        "package web\n\n"
+        'import (\n    "example.com/demo/hybrid"\n    "example.com/demo/vectors"\n)\n\n'
+        "type Server struct {\n"
+        "    searcher *hybrid.Searcher\n"
+        "    store    *vectors.Store\n"
+        "    remote   *http.Client\n"
+        "}\n\n"
+        "func (s *Server) handleSearch(q string) int {\n"
+        "    return s.searcher.Search(q) + s.count()\n"
+        "}\n\n"
+        "func (s *Server) proxy(q string) int {\n"
+        "    return s.remote.Search(q)\n"
+        "}\n\n"
+        "func (s *Server) count() int { return 0 }\n",
+        encoding="utf-8",
+    )
+
+    calls = _calls(ProjectScanner().scan(tmp_path, name="go-recv"))
+
+    caller = "web/server.go::Server.handleSearch"
+    assert (caller, "hybrid/hybrid.go::Searcher.Search") in calls
+    assert (caller, "vectors/vectors.go::Store.Search") not in calls
+    # `s.count()` calls a method on the receiver variable `s`.
+    assert (caller, "web/server.go::Server.count") in calls
+    # `s.remote` is an *http.Client, outside the project: no edge although two imported types
+    # define Search. Deterministic, unlike the case above: the old resolver always linked one.
+    assert not {callee for c, callee in calls if c == "web/server.go::Server.proxy"}
+
+
+def test_cpp_qualified_call_resolves_to_the_named_class(tmp_path: Path) -> None:
+    # react-native JNI OnLoad: `CatalystInstanceImpl::registerNatives()` went to whichever
+    # included class defined a `registerNatives` first.
+    (tmp_path / "CMakeLists.txt").write_text("project(demo)\n", encoding="utf-8")
+    for cls in ("Catalyst", "Inspector"):
+        (tmp_path / f"{cls}.hpp").write_text(
+            f"class {cls} {{\n public:\n  static void registerNatives() {{}}\n}};\n",
+            encoding="utf-8",
+        )
+    (tmp_path / "OnLoad.cpp").write_text(
+        '#include "Catalyst.hpp"\n#include "Inspector.hpp"\n\n'
+        "int JNI_OnLoad() {\n  Catalyst::registerNatives();\n  return 0;\n}\n"
+        "int Vendor_OnLoad() {\n  jni::registerNatives();\n  return 0;\n}\n",
+        encoding="utf-8",
+    )
+
+    calls = _calls(ProjectScanner().scan(tmp_path, name="cpp-qual"))
+
+    assert ("OnLoad.cpp::JNI_OnLoad", "Catalyst.hpp::Catalyst.registerNatives") in calls
+    assert ("OnLoad.cpp::JNI_OnLoad", "Inspector.hpp::Inspector.registerNatives") not in calls
+    # A namespace outside the project resolves to nothing, not to a same-named method.
+    # Deterministic: the old resolver always linked one of the two classes.
+    assert not {callee for c, callee in calls if c == "OnLoad.cpp::Vendor_OnLoad"}
+
+
+def test_ambiguous_untyped_method_call_gets_no_edge(tmp_path: Path) -> None:
+    (tmp_path / "pom.xml").write_text("<project></project>\n", encoding="utf-8")
+    j = tmp_path / "src" / "main" / "java" / "demo"
+    j.mkdir(parents=True)
+    for cls in ("Cache", "Store"):
+        (j / f"{cls}.java").write_text(
+            f"package demo;\n\npublic class {cls} {{\n    public int get(int k) {{ return k; }}\n}}\n",
+            encoding="utf-8",
+        )
+    (j / "Reader.java").write_text(
+        "package demo;\n\nimport demo.Cache;\nimport demo.Store;\n\n"
+        "public class Reader {\n"
+        "    public int read(java.util.function.Supplier<Object> src) {\n"
+        "        var thing = src.get();\n"
+        "        return thing.get(1);\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    calls = _calls(ProjectScanner().scan(tmp_path, name="java-ambig"))
+
+    callees = {callee for caller, callee in calls if caller.startswith("src/main/java/demo/Reader.java")}
+    assert callees == set()
+
+
+def test_minified_javascript_is_not_indexed(tmp_path: Path) -> None:
+    # menhir's own explorer/static/cytoscape.min.js yielded 60 single-letter symbols.
+    (tmp_path / "package.json").write_text('{"name": "demo"}\n', encoding="utf-8")
+    static = tmp_path / "static"
+    static.mkdir()
+    body = "".join(f"function f{i}(a){{return a+{i}}}" for i in range(2000))
+    (static / "vendor.min.js").write_text(body + "\n", encoding="utf-8")
+    (static / "bundle.js").write_text(body + "\n", encoding="utf-8")  # minified, ordinary name
+    (static / "app.js").write_text("function start() { return 1; }\n", encoding="utf-8")
+
+    scan = ProjectScanner().scan(tmp_path, name="js-min")
+
+    files_with_symbols = {s.file_path for s in scan.symbols}
+    assert files_with_symbols == {"static/app.js"}
+
+
+def test_java_static_import_call_resolves(tmp_path: Path) -> None:
+    # yawn.rip: `import static ...RepositoryUtils.toContainsLike;` then a bare `toContainsLike(x)`.
+    (tmp_path / "pom.xml").write_text("<project></project>\n", encoding="utf-8")
+    j = tmp_path / "src" / "main" / "java" / "demo"
+    j.mkdir(parents=True)
+    (j / "RepositoryUtils.java").write_text(
+        "package demo;\n\npublic final class RepositoryUtils {\n"
+        "    public static String toContainsLike(String s) { return s; }\n}\n",
+        encoding="utf-8",
+    )
+    (j / "SaleRepository.java").write_text(
+        "package demo;\n\nimport static demo.RepositoryUtils.toContainsLike;\n\n"
+        "public class SaleRepository {\n"
+        "    public String count(String name) { return toContainsLike(name); }\n}\n",
+        encoding="utf-8",
+    )
+
+    calls = _calls(ProjectScanner().scan(tmp_path, name="java-static"))
+
+    assert (
+        "src/main/java/demo/SaleRepository.java::SaleRepository.count",
+        "src/main/java/demo/RepositoryUtils.java::RepositoryUtils.toContainsLike",
+    ) in calls
