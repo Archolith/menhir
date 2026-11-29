@@ -558,7 +558,11 @@ class _InstrumentedEndpoint:
                 )
             else:
                 result = await self._inner.create(*args, **kwargs)
-        except Exception as exc:
+        except BaseException as exc:
+            # BaseException because asyncio.CancelledError is one: a call cancelled in flight
+            # (siblings of an aborting episode) otherwise emits no terminal event, so the
+            # per-job reservation taken at "started" has no matching usage row. Safe during
+            # cancellation: the budget callback reserves only on "started", and we re-raise.
             fail_llm_usage_call(handle, exc)
             raise
         complete_llm_usage_call(handle, result=result)
