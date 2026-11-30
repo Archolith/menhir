@@ -339,6 +339,21 @@ def _quiesce_telemetry_writer(isolated_telemetry_db):
 
 
 @pytest.fixture(autouse=True)
+def isolated_project_index(tmp_path, monkeypatch):
+    """Point the structure watcher's project index at a temp file for EVERY test.
+
+    ``refresh_structure_graphs`` rewrites ``_PROJECT_INDEX_PATH`` (the operator's real
+    ~/.claude/hooks/project-index.json, fixed at import) with whatever projects it scanned;
+    test_beacon_provider's watcher test once replaced it with a single temp "shop" entry.
+    """
+    from menhir.services import scheduler_tasks
+
+    index = tmp_path / "project-index.json"
+    monkeypatch.setattr(scheduler_tasks, "_PROJECT_INDEX_PATH", index)
+    yield index
+
+
+@pytest.fixture(autouse=True)
 def isolated_telemetry_db(tmp_path, monkeypatch):
     """Point the telemetry sidecar at a temp DB for EVERY test.
 

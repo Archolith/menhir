@@ -355,7 +355,7 @@ class MemorySettings:
     personal_memory_consolidation_disable_reasoning: bool = False
     # Dedicated chat model for the consolidation extractor ONLY (empty = use the global chat provider
     # model). gpt-4o-mini @ k=3 recovers known-good measures where gpt-4.1-nano abstains (see
-    # .agent/plans/phase3-extractor-matrix-results.md); set this rather than the global model so
+    # .agent/archive/plans/phase3-extractor-matrix-results.md); set this rather than the global model so
     # Graphiti enrichment stays on the cheaper model.
     personal_memory_consolidation_chat_model: str = ""
     #: Raw JSON object merged into the personal-memory chat request's extra_body (e.g. a local

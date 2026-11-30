@@ -88,13 +88,6 @@ class TimelineResult:
     time_basis: str = "recorded"
 
 
-def _namespace_key(namespace: str | None) -> str:
-    """The `ns` cursor key binding a cursor to one silo (or all silos when unscoped)."""
-    from menhir.domain.namespace import namespace_to_group_ids
-
-    return "|".join(namespace_to_group_ids(namespace) or ["*"])
-
-
 def encode_cursor(
     key: tuple[str, str | None, str],
     direction: str,

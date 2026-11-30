@@ -1,7 +1,7 @@
 """ArtifactRepository — direct Neo4j reads/writes for L4 institutional artifacts.
 
 The menhir-side store for the L4 slice (bench spec: archolith_bench/l4; plan:
-.agent/plans/l4-artifact-loop-v0.md). An artifact is an :Entity node carrying
+.agent/archive/plans/l4-artifact-loop-v0.md). An artifact is an :Entity node carrying
 artifact_* fields, written directly via Cypher exactly like the CANDIDATE review tier
 and TEMPORAL nodes — bypassing the Graphiti enrichment pipeline. It reuses the existing
 scope machinery rather than inventing a parallel one:

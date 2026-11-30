@@ -1,7 +1,7 @@
 """ArtifactService — R9-lite single-writer facade for L4 institutional artifacts.
 
 The menhir-side projection of the bench ArtifactMutator (archolith_bench/l4/mutator.py;
-plan .agent/plans/l4-artifact-loop-v0.md). It is the one place application/agent code
+plan .agent/archive/plans/l4-artifact-loop-v0.md). It is the one place application/agent code
 goes through to write an artifact, so the L4 invariants are enforced in exactly one spot:
 
   capture(...)  — applies the create-time trust policy (domain.artifacts.decide_status):

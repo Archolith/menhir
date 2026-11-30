@@ -7,6 +7,8 @@ import logging
 CREDENTIAL_VERIFIED = "verified"
 CREDENTIAL_REJECTED = "rejected"
 CREDENTIAL_UNVERIFIED = "unverified"
+#: No key configured at all -- distinct from a key the provider refused (#193).
+CREDENTIAL_MISSING = "missing"
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +19,7 @@ def check_openai_provider_configuration(
     chat_model: str,
     embed_model: str,
     credential_status: str | None = None,
+    require_chat_model: bool = False,
 ) -> bool:
     """Validate cloud OpenAI provider configuration.
 
@@ -28,6 +31,9 @@ def check_openai_provider_configuration(
 
     if not api_key.strip():
         logger.error("OpenAI provider is configured but OPENAI_API_KEY is missing.")
+        return False
+    if require_chat_model and not chat_model.strip():
+        logger.error("OpenAI provider is configured for extraction but OPENAI_CHAT_MODEL is blank.")
         return False
     if not chat_model.strip() and not embed_model.strip():
         logger.error("OpenAI provider is configured but no chat or embedding model is set.")

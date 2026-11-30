@@ -6,7 +6,7 @@ candidate and returns an OracleResult (evidence, never final truth); it does not
 thread-safe and deterministic by construction.
 
 This is the interface half (R4). The cheap oracles (R6) and the one-pass combiner (R7) build
-on it. Mirrors `docs/research/oracle-amplified-retrieval.md` and the bench prototype
+on it. Mirrors `docs/research/retrieval/oracle-amplified-retrieval.md` and the bench prototype
 (`archolith_bench/oracle/models.py`), minus the bench-only fixture objects.
 
 The R4 guarantee — *oracles are read-only* — is enforced structurally: a CandidateMemory's

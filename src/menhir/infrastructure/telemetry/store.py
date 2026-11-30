@@ -369,7 +369,7 @@ class McpTelemetryStore(
                     """
                 )
                 # Durable Extraction Lab experiments (Recall Labs Phase 0 extension --
-                # see .agent/plans/menhir-belief-supersession-code-mapped-plan.md). Mirrors
+                # see .agent/archive/plans/menhir-belief-supersession-code-mapped-plan.md). Mirrors
                 # recall_lab_runs' shape; arms_json carries gold-score summaries instead of
                 # retrieval-hit summaries.
                 conn.execute(

@@ -67,10 +67,6 @@ def _valid_identity_token(value: object) -> bool:
     return isinstance(value, str) and _IDENTITY_TOKEN_RE.fullmatch(value) is not None
 
 
-def _safe_text(value: object, fallback: str) -> str:
-    return value if isinstance(value, str) and value.strip() else fallback
-
-
 def _safe_hash(value: object) -> str:
     return value if _valid_hash(value) else _ZERO_HASH
 

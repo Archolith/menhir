@@ -56,10 +56,10 @@ def _diag(msg: str) -> None:
 @asynccontextmanager
 async def _mcp_lifespan(app: FastMCP[object]) -> AsyncIterator[dict[str, object]]:
     if not backend_client_mode_enabled():
-        _diag("FATAL: menhir_BACKEND_URL is not set.")
-        _diag("Start `menhir serve` and set menhir_BACKEND_URL in .env")
+        _diag("FATAL: MENHIR_BACKEND_URL is not set.")
+        _diag("Start `menhir serve` and set MENHIR_BACKEND_URL in .env")
         raise RuntimeError(
-            "MCP stdio now requires menhir_BACKEND_URL. "
+            "MCP stdio now requires MENHIR_BACKEND_URL. "
             "Start `menhir serve` and point stdio MCP at that backend."
         )
 

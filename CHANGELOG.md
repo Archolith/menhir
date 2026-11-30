@@ -1,3 +1,33 @@
+## 2026-11-29 - A conformance check for separately installed projection extensions (#725)
+
+- `examples/projection_conformance.py`: `verify_scoped_erasure` lets an extension author check,
+  against a disposable graph, that two namespaces with the same record ID stay separate, that an
+  update creates View history, and that erasure removes the record from current and historical
+  Views while other records survive.
+- `examples/pyproject.toml`, `examples/README.md`: the decision timeline example installs as its
+  own package (`menhir-decision-timeline-example`), with instructions for running the check.
+- `tests/test_decision_timeline_extension.py`: runs the check through Menhir's HTTP app from the
+  source tree and, when the example is installed, from the installed package, then restarts and
+  confirms the results persist.
+
+## 2026-11-29 - Tests never overwrite the real project-index.json
+
+- `tests/conftest.py`: an autouse `isolated_project_index` fixture points
+  `scheduler_tasks._PROJECT_INDEX_PATH` at a temp file for every test. `test_beacon_provider`'s
+  watcher test called `refresh_structure_graphs` unredirected and replaced the operator's
+  `~/.claude/hooks/project-index.json` with a single temp "shop" entry.
+- `tests/test_project_index_isolation.py`: fails if the fixture is removed.
+
+## 2026-11-29 - Docs-only PRs skip the online and cross-platform test runs
+
+- `.github/scripts/pr_scope.sh`: decides whether a PR is docs-only (every changed file under
+  `docs/` or `.agent/`, or a top-level `*.md`). Pushes, manual runs, an empty diff and any error
+  run everything.
+- `.github/workflows/tests.yml`: `online-tests` and both `offline-tests (<os>, <py>)` jobs gate
+  their steps on it, so their required checks still report. `lint` and the Ubuntu
+  `offline-tests` job always run, since that job holds the tests that read real docs.
+- `tests/test_ci_pr_scope.py`: pins the docs-only rules against real merge commits.
+
 ## 2026-11-28 - v0.3.21: Lean coding-agent loopback profile (MENHIR_LOOPBACK_PROFILE=lean), opt-in source-memory session window, and the Wave 1 fixes
 
 - `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.3.21. No dependency changes in this commit.

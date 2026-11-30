@@ -113,9 +113,12 @@ def tier_report(capabilities: object, settings: object) -> list[TierLine]:
     cloud_note = {
         "verified": " (openai: key verified via GET /v1/models)",
         "rejected": " (openai: key REJECTED)",
+        "missing": " (openai: OPENAI_API_KEY is empty)",
         "unverified": " (openai: key present; could not reach api.openai.com to verify)",
     }.get(credential, "")
-    if llm.kind is ProviderKind.OPENAI and credential == "rejected":
+    if llm.kind is ProviderKind.OPENAI and credential == "missing":
+        llm_hint = "OPENAI_API_KEY is empty -- set it"
+    elif llm.kind is ProviderKind.OPENAI and credential == "rejected":
         llm_hint = "OPENAI_API_KEY was rejected with 401/403 -- set a valid key"
     elif llm.kind is ProviderKind.OPENAI:
         llm_hint = "OPENAI_API_KEY, OPENAI_CHAT_MODEL"
@@ -123,7 +126,9 @@ def tier_report(capabilities: object, settings: object) -> list[TierLine]:
         llm_hint = "LOCAL_LLM_BASE_URL must answer GET /v1/models and list LOCAL_LLM_CHAT_MODEL"
     else:
         llm_hint = "GRAPHITI_LLM_PROVIDER must be local or openai"
-    if embed.kind is ProviderKind.OPENAI and credential == "rejected":
+    if embed.kind is ProviderKind.OPENAI and credential == "missing":
+        embed_hint = "OPENAI_API_KEY is empty -- set it"
+    elif embed.kind is ProviderKind.OPENAI and credential == "rejected":
         embed_hint = "OPENAI_API_KEY was rejected with 401/403 -- set a valid key"
     elif embed.kind is ProviderKind.OPENAI:
         embed_hint = "OPENAI_API_KEY, OPENAI_EMBED_MODEL"

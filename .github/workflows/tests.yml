@@ -154,6 +154,9 @@ jobs:
           "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
                   echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
+      # Runs on every PR, docs-only ones included: this is the job that holds the tests reading
+      # real docs (test_docs_tool_references, test_canonical_self_contract_docs, ...). Do not gate it
+      # on .github/scripts/pr_scope.sh.
       - name: Run offline tests
         working-directory: menhir
         run: pytest -v -m "not timing" -n auto --dist loadfile
@@ -196,8 +199,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: menhir
+          fetch-depth: 2
+
+      # Docs-only PRs skip this job's work: steps are gated rather than the whole job, because a
+      # matrix job skipped by a job-level `if` may not report its expanded check names, and those
+      # are required checks. The Ubuntu offline-tests job always runs the docs-reading tests.
+      - name: Decide test scope
+        id: scope
+        working-directory: menhir
+        run: bash .github/scripts/pr_scope.sh
 
       - name: Set up Python
+        if: steps.scope.outputs.code == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -205,11 +218,13 @@ jobs:
           cache-dependency-path: menhir/pyproject.toml
 
       - name: Install dependencies
+        if: steps.scope.outputs.code == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
 
       - name: Install isolated Beacon integration dependency
+        if: steps.scope.outputs.code == 'true'
         run: |
           python -m venv "$RUNNER_TEMP/beacon-env"
           if [ "$RUNNER_OS" = "Windows" ]; then
@@ -221,11 +236,13 @@ jobs:
           echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
 
       - name: Run offline tests
+        if: steps.scope.outputs.code == 'true'
         working-directory: menhir
         run: pytest -v -m "not timing" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
+        if: steps.scope.outputs.code == 'true'
         working-directory: menhir
         run: pytest -v -m timing
 
@@ -259,23 +276,36 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: menhir
+          fetch-depth: 2
+
+      # Docs-only PRs skip this job's work (see offline-tests-platforms); no online test reads
+      # real docs.
+      - name: Decide test scope
+        id: scope
+        working-directory: menhir
+        run: bash .github/scripts/pr_scope.sh
 
       - name: Set up Python
+        if: steps.scope.outputs.code == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: menhir/pyproject.toml
 
+      # ./menhir/examples installs the decision timeline as its own non-editable package, so the
+      # [installed] variant of test_decision_timeline_scope_conformance runs here instead of skipping.
       - name: Install dependencies
+        if: steps.scope.outputs.code == 'true'
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+          pip install -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout
 
       # Existing graph-backed Beacon tests use the same isolated revision as the
       # offline job. Beacon-specific release acceptance is deferred with #120;
       # the active Graphiti E2E-6 runs in the separate stdio job below.
       - name: Install isolated Beacon integration dependency
+        if: steps.scope.outputs.code == 'true'
         run: |
           python -m venv "$RUNNER_TEMP/beacon-env"
           "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
@@ -285,6 +315,7 @@ jobs:
       # container would leave this job GREEN while running nothing at all. Prove connectivity
       # before pytest, so a skip can never be caused by an unreachable database.
       - name: Verify test Neo4j is reachable
+        if: steps.scope.outputs.code == 'true'
         working-directory: menhir
         run: |
           python - <<'PY'
@@ -310,6 +341,7 @@ jobs:
       #
       # Verified locally against a stock neo4j:5-community: 127 passed, 20 skipped, 0 failed.
       - name: Run online tests (graph-backed)
+        if: steps.scope.outputs.code == 'true'
         working-directory: menhir
         env:
           MENHIR_TEST_NEO4J_URI: bolt://localhost:7688

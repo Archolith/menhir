@@ -121,16 +121,6 @@ def collect_git_evidence(repo: Path, *, from_commit: str | None = None) -> GitEv
     )
 
 
-def renames_in_commit(repo: Path, commit: str) -> tuple[GitRename, ...]:
-    """Renames Git recognizes inside one commit. Used by the one-time repair."""
-    if not _is_valid_commit_cursor(commit):
-        return ()
-    diff = _run_git(
-        repo, ["show", "--name-status", "-M", "--format=", "--end-of-options", commit]
-    )
-    return tuple(parse_rename_status(diff or ""))
-
-
 _COMMIT_CURSOR_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 

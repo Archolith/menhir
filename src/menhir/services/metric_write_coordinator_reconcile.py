@@ -179,7 +179,6 @@ class MetricReconcileMixin:
         key = diag["view_key"]
         expected_after = diag["expected_after"]
         expected_before = diag["expected_before"]
-        observed_fp = diag["observed_fp"]
 
         # (2) Already applied by a previous attempt that crashed before COMMITTED. The receipt
         # pointer proves THIS op produced it, so replaying is a no-op, not a conflict.

@@ -276,7 +276,7 @@ class ArtifactReconciliationService:
                     )
                 )
 
-        for declared_uuid, group in sorted(by_uuid.items()):
+        for _declared_uuid, group in sorted(by_uuid.items()):
             if len(group) > 1:
                 for entry in group:
                     findings.append(

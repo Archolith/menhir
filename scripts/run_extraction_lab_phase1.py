@@ -1,5 +1,5 @@
 """Phase 1 runner: the 8-condition prompt ablation from
-.agent/plans/menhir-extraction-prompt-recency-recall-research.md, executed via the
+.agent/archive/plans/menhir-extraction-prompt-recency-recall-research.md, executed via the
 extraction_lab harness built for Phase 0.
 
 Usage:

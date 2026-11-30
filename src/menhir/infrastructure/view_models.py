@@ -832,11 +832,6 @@ def normalize_history_entry(entry: Any, *, index: int | None = None) -> dict[str
     }
 
 
-def _history_entry_to_dict(entry: Any) -> dict[str, Any]:
-    """Backward-compatible alias for the shared HistoryEntry normalizer."""
-    return normalize_history_entry(entry)
-
-
 # =============================================================================================
 # ViewRepository — owns the SHARED shape; dispatches per-kind work to a ViewKind.
 # =============================================================================================
