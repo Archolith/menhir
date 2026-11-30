@@ -64,12 +64,32 @@ class _ReceiptGraph(_ScalarGraph):
 
 
 def _episodes(rows, *, cut: int | None = None):
-    eps = []
+    """The scheduler builder's shape: cut, skip under 8 characters, keep the first duplicate."""
+    eps, seen = [], set()
     for row in rows:
+        body = str(row.get("content") or "").strip()[:cut]
+        key = (body, str(row.get("valid_at") or ""))
+        if len(body) < 8 or key in seen:
+            continue
+        seen.add(key)
         ep = _Ep(str(row["uuid"]))
-        ep.content = f"[2026-07-01] {str(row.get('content') or '').strip()[:cut]}"
+        ep.content = f"[2026-07-01] {body}"
         eps.append(ep)
     return eps
+
+
+_CONFIG = dict(perceiver_version="v1.1", batch_size=10)
+
+
+def _receipt(turn_id: str) -> dict[str, str]:
+    from menhir.services.scalar_consolidation import evaluation_inputs_sha256
+
+    digest = evaluation_inputs_sha256(
+        ScalarConsolidationConfig(**_CONFIG, evaluation_receipts_enabled=True),
+        k=3,
+        threshold=2 / 3,
+    )
+    return {"turn_id": turn_id, "recorded_at": _NOW, "inputs_sha256": digest}
 
 
 def _run(
@@ -108,11 +128,7 @@ def _run(
         threshold=2 / 3,
         call_budget=None,
         embed=None,
-        config=ScalarConsolidationConfig(
-            perceiver_version="v1.1",
-            batch_size=10,
-            evaluation_receipts_enabled=enabled,
-        ),
+        config=ScalarConsolidationConfig(**_CONFIG, evaluation_receipts_enabled=enabled),
     )
     return calls
 
@@ -124,7 +140,7 @@ def test_runner_receipts_only_clean_advanceable_turns(monkeypatch):
     assert calls[0]["report_clean_turns"] is True
     (advance,) = graph.advance_kwargs
     # t2 was not read in full; t3 has no cursor position, so the cursor never passed it.
-    assert advance["evaluated"] == [{"turn_id": "t1", "recorded_at": _NOW}]
+    assert advance["evaluated"] == [_receipt("t1")]
 
 
 @pytest.mark.unit
@@ -135,7 +151,55 @@ def test_runner_never_receipts_a_turn_the_builder_cut(monkeypatch):
     # only its prefix.
     _run(monkeypatch, graph, enabled=True, clean=["t1", "t2"], cut=20)
     (advance,) = graph.advance_kwargs
-    assert advance["evaluated"] == [{"turn_id": "t1", "recorded_at": _NOW}]
+    assert advance["evaluated"] == [_receipt("t1")]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("clean", "expected"),
+    [(["t1"], ["t1", "t2"]), ([], [])],
+    ids=["representative-read", "representative-unread"],
+)
+def test_a_dropped_duplicate_is_receipted_only_through_a_read_representative(
+    monkeypatch, clean, expected
+):
+    graph = _ReceiptGraph()
+    graph.pages[0][1]["content"] = "  turn one "  # same text and time as t1
+    graph.pages[0].append(
+        {"uuid": "t4", "valid_at": _NOW, "cursor_at": _NOW, "content": "ok"}
+    )
+    _run(monkeypatch, graph, enabled=True, clean=clean)
+    (advance,) = graph.advance_kwargs
+    # t4 is too short for the builder: never perceived, never receipted.
+    assert advance.get("evaluated", []) == [_receipt(t) for t in expected]
+
+
+@pytest.mark.unit
+def test_inputs_digest_moves_with_each_extraction_setting():
+    from dataclasses import replace
+
+    from menhir.services.scalar_consolidation import evaluation_inputs_sha256
+
+    base = ScalarConsolidationConfig(**_CONFIG)
+    digest = evaluation_inputs_sha256(base, k=3, threshold=2 / 3)
+    variants = [
+        evaluation_inputs_sha256(replace(base, **change), k=3, threshold=2 / 3)
+        for change in (
+            {"perceiver_version": "v1.2"},
+            {"approximate_enabled": True},
+            {"reconcile_attribute": False},
+            {"reconcile_scope": False},
+            {"reconcile_subject": False},
+            {"canonical_self": True},
+            {"embed_version": "e2"},
+        )
+    ] + [
+        evaluation_inputs_sha256(base, k=5, threshold=2 / 3),
+        evaluation_inputs_sha256(base, k=3, threshold=1.0),
+    ]
+    assert digest not in variants and len(set(variants)) == len(variants)
+    # Operational settings do not change what extraction reads.
+    assert evaluation_inputs_sha256(replace(base, batch_size=99), k=3, threshold=2 / 3) == digest
 
 
 @pytest.mark.unit
@@ -214,7 +278,8 @@ def live_repo(test_neo4j_repo):
 @pytest.mark.online
 def test_receipt_stamps_only_the_scoped_turn_and_moves_the_cursor(live_repo):
     repo, (ns_a, ns_b) = live_repo
-    at = datetime(2026, 7, 1, tzinfo=timezone.utc).isoformat()
+    # Nanosecond precision, as stored turns carry it.
+    at = "2026-07-01T00:00:00.123456789Z"
     later = datetime(2026, 7, 2, tzinfo=timezone.utc).isoformat()
     # The same turn id in another namespace, and a same-namespace turn at another position.
     repo.execute(
@@ -232,27 +297,35 @@ def test_receipt_stamps_only_the_scoped_turn_and_moves_the_cursor(live_repo):
             ]
         },
     )
+    # The runner passes the page query's own `toString(t.recorded_at)`; use exactly that form.
+    (page,) = repo.execute(
+        "MATCH (t:TurnEvidence {turn_key: $key}) RETURN toString(t.recorded_at) AS cursor_at",
+        params={"key": f"{ns_a}:t1"},
+    )
     PersonalMemoryRepository(repo).advance_scalar_cursor(
         ns_a,
-        cursor_at=at,
+        cursor_at=page["cursor_at"],
         cursor_uuid="t1",
         perceiver_version="v1.1",
-        at=at,
-        evaluated=[{"turn_id": "t1", "recorded_at": at}],
+        at=datetime(2026, 7, 1, tzinfo=timezone.utc).isoformat(),
+        evaluated=[
+            {"turn_id": "t1", "recorded_at": page["cursor_at"], "inputs_sha256": "d" * 64}
+        ],
     )
     rows = repo.execute(
         """
         MATCH (t:TurnEvidence) WHERE t.namespace IN $ns
         RETURN t.turn_key AS key, t.scalar_evaluated_perceiver_version AS pv,
-               t.scalar_evaluated_receipt_version AS rv
+               t.scalar_evaluated_receipt_version AS rv,
+               t.scalar_evaluated_inputs_sha256 AS inputs
         """,
         params={"ns": [ns_a, ns_b]},
     )
-    stamped = {row["key"]: (row["pv"], row["rv"]) for row in rows}
+    stamped = {row["key"]: (row["pv"], row["rv"], row["inputs"]) for row in rows}
     assert stamped == {
-        f"{ns_a}:t1": ("v1.1", SCALAR_EVALUATION_RECEIPT_VERSION),
-        f"{ns_b}:t1": (None, None),
-        f"{ns_a}:t1b": (None, None),
+        f"{ns_a}:t1": ("v1.1", SCALAR_EVALUATION_RECEIPT_VERSION, "d" * 64),
+        f"{ns_b}:t1": (None, None, None),
+        f"{ns_a}:t1b": (None, None, None),
     }
     (cursor,) = repo.execute(
         "MATCH (w:ScalarConsolidationWatermark {group_id: $ns}) RETURN w.cursor_uuid AS cu",

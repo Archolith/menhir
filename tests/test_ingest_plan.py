@@ -451,6 +451,78 @@ def test_export_bad_environment_is_a_clean_error(tmp_path, manifests, monkeypatc
     assert isinstance(result.exception, SystemExit)
 
 
+def _fake_export(monkeypatch, coverage):
+    """Stub the graph read; returns the kwargs the export passed to it."""
+    from types import SimpleNamespace
+
+    import menhir.infrastructure.ingest_receipt_inventory as inventory_module
+    import menhir.infrastructure.neo4j as neo4j_module
+    from menhir.config import MemorySettings
+    from menhir.domain.ingest_manifest import ReceiptInventory
+    from menhir.infrastructure.providers import ProviderConfig
+
+    seen: dict = {}
+
+    class _Graph:
+        def __init__(self, **_):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def read(graph, namespaces, **kwargs):
+        seen.update(kwargs)
+        inventory = ReceiptInventory(
+            source_capture_version=1,
+            embedding_input_version=1,
+            graphiti_receipt_schema_version=1,
+            by_namespace=dict.fromkeys(namespaces),
+        )
+        return inventory, coverage
+
+    settings = SimpleNamespace(neo4j_database="neo4j", neo4j_user="u", neo4j_password="p")
+    monkeypatch.setattr(MemorySettings, "from_env", staticmethod(lambda: settings))
+    monkeypatch.setattr(
+        ProviderConfig,
+        "for_graphiti_embedder",
+        staticmethod(lambda _s: SimpleNamespace(embed_model=" m-1 ")),
+    )
+    monkeypatch.setattr(neo4j_module, "Neo4jRepository", _Graph)
+    monkeypatch.setattr(inventory_module, "read_snapshot_receipts", read)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("version", "outcomes"),
+    [("1", {"complete": 2}), ("9", {"stale": 2})],
+    ids=["matching-version", "contract-declares-another-version"],
+)
+def test_export_marks_receipts_stale_when_the_contract_version_differs(
+    tmp_path, manifests, monkeypatch, version, outcomes
+):
+    from menhir.domain.ingest_manifest import Coverage
+
+    _, target = manifests
+    target["stages"]["embeddings"]["version"] = version
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps(target), encoding="utf-8")
+    coverage = Coverage(
+        unit="episode", expected=2, outcomes={"complete": 2}, basis="observed_snapshot"
+    )
+    seen = _fake_export(monkeypatch, coverage)
+    result = CliRunner().invoke(
+        app, ["ingest-export", str(contract), "bolt://127.0.0.1:7687"]
+    )
+    assert result.exit_code == 0, result.output
+    exported = json.loads(result.stdout)["stages"]["embeddings"]["coverage"]
+    assert exported["outcomes"] == outcomes and exported["expected"] == 2
+    # The export reads coverage against the embedder recall uses, normalized.
+    assert seen["embedding_model"] == "m-1"
+
+
 @pytest.mark.parametrize("version", ['"1"', "1.0", "null"])
 def test_native_schema_version_must_be_the_integer_one(tmp_path, manifests, version):
     source, _ = manifests

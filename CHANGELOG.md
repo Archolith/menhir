@@ -54,14 +54,17 @@
   turns every scalar sample read in full, in the statement that advances the scalar cursor.
   Review fixes (2026-11-30): a vector counts as complete only for the configured embedder model
   (coverage is withheld when it is unresolved), and a turn the episode builder cut is never
-  stamped.
+  stamped. The receipt also digests the extraction settings, dropped exact duplicates are stamped
+  through the copy that was read, and the export re-reads the erasure fence after its scans.
 - Release compatibility gate (2026-11-29): `ingest-plan` checks stage and graph schema version
   changes against registered compatibility decisions and blocks unregistered ones. Declared stage
   versions are tested against the last release baseline. Unregistered embeddings or projections
   version changes, which used to suggest `reembed`/`rebuild`, now block. Review fixes
   (2026-11-30): a registered decision no longer hides an input change, upstream work or a Graphiti
   build change; the heaviest required action wins, and a stage is contained only when its own
-  migration is the sole cause of work.
+  migration is the sole cause of work. `ingest-plan` blocks a target stage whose version differs
+  from this build's. The release baseline moved to `tests/fixtures/ingest-stage-baseline.json`,
+  and fingerprint tests pin the source capture and scalar projection behind their versions.
 - Hardening (2026-11-29): embedding repair and the backfill script record the same vector
   receipt as the worker; the exporter keys namespaces like the erasure fence. Manifests reject
   whitespace-padded values, target coverage and loosely typed legacy fields, and CLI errors no

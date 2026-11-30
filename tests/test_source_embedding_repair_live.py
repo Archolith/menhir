@@ -386,3 +386,26 @@ def test_snapshot_coverage_counts_only_the_expected_models_vectors(test_neo4j_re
     assert not coverage.usable
     # No resolved embedder: no unit can be called complete.
     assert _coverage(graph, ["default"], model=None) is None
+
+
+def test_snapshot_coverage_keys_namespaces_like_the_erasure_fence(test_neo4j_repo: Any) -> None:
+    # '' and missing are the default silo, as the fence keys them; other namespaces stay out.
+    graph = test_neo4j_repo
+    for uuid in ("ns-default", "ns-blank", "ns-missing", "ns-other"):
+        _episode(graph, uuid, "READY", content=f"text {uuid}")
+    graph.execute(
+        """
+        MATCH (b:Episodic {uuid: 'ns-blank'}), (m:Episodic {uuid: 'ns-missing'}),
+              (o:Episodic {uuid: 'ns-other'})
+        SET b.namespace = '', b.group_id = '', o.namespace = 'other', o.group_id = 'other'
+        REMOVE m.namespace, m.group_id
+        """
+    )
+    assert _coverage(graph, ["default"]).expected == 3
+    assert _coverage(graph, ["other"]).expected == 1
+    # Erasing the default silo withholds coverage for all three spellings.
+    graph.execute(
+        "MERGE (f:EvidenceNamespaceFence {namespace_key: 'default'}) "
+        "SET f.erasing_ops = ['erase-in-flight']"
+    )
+    assert _coverage(graph, ["default"]) is None

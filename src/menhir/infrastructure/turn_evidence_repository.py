@@ -72,8 +72,12 @@ SCALAR_EVALUATION_RECEIPT_VERSION = 1
 
 
 def evaluation_receipt_cypher() -> str:
-    """Appended after ``advance_keys_cypher``: stamp the page's fully read turns in the same
-    statement that moves the cursor, so a receipt never exists without the advance."""
+    """Appended after ``advance_keys_cypher``: stamp the page's fully read turns in the cursor
+    statement, so both commit or neither does. The cursor may already sit past the page (a
+    concurrent pass); the stamp still records an evaluation that happened.
+
+    ``inputs_sha256`` digests the extraction settings beyond the perceiver version, so a
+    settings-only change is visible to a reader."""
     return f"""
     WITH count(*) AS _advanced
     CALL () {{
@@ -81,6 +85,7 @@ def evaluation_receipt_cypher() -> str:
         MATCH (t:TurnEvidence {{turn_id: e.turn_id}})
         WHERE {_TE_IN_KEYS} AND t.recorded_at = datetime(e.recorded_at)
         SET t.scalar_evaluated_perceiver_version = $pv,
+            t.scalar_evaluated_inputs_sha256 = e.inputs_sha256,
             t.scalar_evaluated_receipt_version = $evaluation_receipt_version,
             t.scalar_evaluated_at = datetime($at)
     }}

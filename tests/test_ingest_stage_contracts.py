@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -17,11 +19,14 @@ from menhir.domain.ingest_compat import (
 from menhir.domain.ingest_manifest import DEPENDENCIES, Snapshot, Stage, plan
 from menhir.services.ingest_stage_contracts import (
     DECLARED_STAGE_VERSIONS,
-    LAST_RELEASE_STAGE_VERSIONS,
     REGISTRY,
 )
 
 STAGES = tuple(DEPENDENCIES)
+_BASELINE = json.loads(
+    (Path(__file__).parent / "fixtures" / "ingest-stage-baseline.json").read_text("utf-8")
+)
+LAST_RELEASE_STAGE_VERSIONS: dict[str, str] = _BASELINE["stages"]
 
 
 def test_every_declared_version_change_has_a_registered_decision():
@@ -177,18 +182,29 @@ def test_containment_never_covers_a_simultaneous_input_change():
     assert _actions(report)["consolidation"] == "model_replay"
 
 
-def test_unsupported_decision_blocks_even_without_propagation():
+def test_unsupported_decision_blocks_the_stage_and_dependents():
     source, target = _snapshots()
     report = plan(
         source,
         _bump(target, "embeddings", version="2"),
-        CompatibilityRegistry(
-            (_decision(decision="unsupported", migration=None, propagates=False),)
-        ),
+        CompatibilityRegistry((_decision(decision="unsupported", migration=None),)),
     )
     actions = _actions(report)
     assert actions["embeddings"] == "blocked"
     assert actions["consolidation"] == "blocked"
+
+
+@pytest.mark.parametrize("decision", ["unsupported", "compatible"])
+def test_only_a_migration_can_be_contained(decision):
+    with pytest.raises(ValueError, match="no migration to contain"):
+        _decision(decision=decision, migration=None, propagates=False)
+
+
+def test_registry_holds_an_immutable_copy_of_its_entries():
+    entries = [_decision()]
+    registry = CompatibilityRegistry(entries)
+    entries.append(_decision(reason="duplicate added later"))
+    assert registry.entries == (_decision(),)
 
 
 def test_compatible_decision_still_requires_the_reuse_checks():
@@ -327,12 +343,30 @@ def test_registered_migration_never_absorbs_an_input_change():
     assert set(_actions(plan(source, target, registry)).values()) == {"blocked"}
 
 
-def test_compatible_decision_with_an_input_change_is_never_contained():
+def test_a_stale_target_version_is_blocked_against_the_build():
+    # The operator copied an old manifest as the target: versions match the source, but this
+    # build writes version 2, so the plan cannot describe its work.
     source, target = _snapshots()
+    report = plan(source, target, REGISTRY, declared={"embeddings": "2"})
+    entry = report["stages"]["embeddings"]
+    assert entry["action"] == "blocked"
+    assert "this build writes 2" in entry["reason"]
+    assert _actions(report)["consolidation"] == _actions(report)["projections"] == "blocked"
+    assert _actions(report)["source"] == "preserve"
+
+
+def test_matching_declared_versions_plan_normally():
+    source, target = _snapshots()
+    report = plan(source, target, REGISTRY, declared=DECLARED_STAGE_VERSIONS)
+    assert set(_actions(report).values()) == {"preserve"}
+
+
+def test_a_compatible_graph_schema_decision_is_reported():
+    source, target = _snapshots()
+    changed = target.model_copy(update={"graph_schema_version": "2"})
     registry = CompatibilityRegistry(
-        (_decision(decision="compatible", migration=None, propagates=False),)
+        (CompatibilityDecision("graph_schema", "1", "2", "compatible", "adr", "index"),)
     )
-    report = plan(
-        source, _bump(target, "embeddings", version="2", inputs_sha256="c" * 64), registry
-    )
-    assert _actions(report)["consolidation"] == "model_replay"
+    report = plan(source, changed, registry)
+    assert report["graph_schema"] == {"decision": "compatible", "evidence": "adr"}
+    assert "graph_schema" not in plan(source, target, registry)

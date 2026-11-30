@@ -121,22 +121,33 @@ cannot establish its contract.
 embedding repair would embed (`source_embedding_population_cypher`, shared with the listing).
 Each unit is counted once:
 
-- `complete`: a vector with a current, time-bound receipt.
+- `complete`: a vector from the configured embedder model with a current, time-bound receipt.
 - `failed`: the repair's failure threshold is reached.
 - `unknown`: still in the pipeline, or a vector with no receipt.
-- `stale`: everything else (missing vector, older receipt, receipt invalidated by a later
-  writer).
+- `stale`: everything else (a vector from another model whatever its receipt, missing vector,
+  older receipt, receipt invalidated by a later writer). A missing vector stays `stale` rather than a new outcome, because a new outcome would
+  change the manifest schema and neither label is usable.
 
-An erasing namespace withholds the whole stage's coverage, so it stays unknown. When the
-contract's `embeddings` version differs from this build's declared version, every unit is
-reported `stale`. The `basis` label does not change what the planner accepts.
+The expected model is the embedder recall uses (`ProviderConfig.for_graphiti_embedder`), so run
+the export with the same embedder settings as the snapshot's runtime. An unresolved model
+withholds coverage. An erasing namespace withholds the whole stage's coverage, so it stays
+unknown. The fence is read before and after the scans, which narrows but does not close the race
+on a live database: use a frozen restore. When the contract's `embeddings` version differs from
+this build's declared version, every unit is reported `stale`. The `basis` label does not change
+what the planner accepts.
+
+`ingest-plan` blocks a target stage whose version differs from what this build declares
+(`DECLARED_STAGE_VERSIONS`), so a copied old manifest cannot plan `preserve` for work this build
+would redo.
 
 Projection coverage is not exported. The T5 scalar lifecycle (`ScalarStateProjectionMaterializer`)
 is not constructed by any runtime, so a realization audit would report unknown on every real
 snapshot. Consolidation and admission stay census-only.
 Optional consolidation receipt: `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`
-(default off) stamps fully read user turns in the cursor-advance statement. The planner does
-not read it yet.
+(default off) stamps fully read user turns in the cursor-advance statement, with a digest of the
+extraction settings (`scalar_evaluated_inputs_sha256`). A turn the builder cut is not stamped;
+an exact duplicate it dropped is stamped through the copy it read; turns under 8 characters are
+never perceived and never stamped. The planner does not read it yet.
 
 The optional `receipt_inventory` section records the recognized source and embedding input versions
 and counts per namespace. It separates existing vectors from vectors with a recognized receipt.

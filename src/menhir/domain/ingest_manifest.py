@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -296,16 +297,31 @@ def plan(
     source: Snapshot | LegacySnapshot,
     target: Snapshot,
     registry: CompatibilityRegistry | None = None,
+    declared: Mapping[Stage, str] | None = None,
 ) -> dict[str, object]:
     """Classify candidate work at generation scope without approving a migration.
 
     With a registry, a stage or graph schema version change needs a registered decision or the
     stage is blocked. Without one, a version change only suggests a candidate action.
+    ``declared`` holds the versions this build writes; a target that names another version for
+    such a stage is blocked, because the plan would describe work this build cannot do.
     """
     actions: dict[Stage, Action] = {}
     contained: set[Stage] = set()
     stages: dict[Stage, dict[str, str]] = {}
     for stage, dependencies in DEPENDENCIES.items():
+        wanted = target.stages.get(stage)
+        if declared is not None and stage in declared and wanted is not None:
+            if wanted.version != declared[stage]:
+                actions[stage] = "blocked"
+                stages[stage] = {
+                    "action": "blocked",
+                    "reason": (
+                        f"target declares version {wanted.version} but this build writes "
+                        f"{declared[stage]}"
+                    ),
+                }
+                continue
         action, reason, entry = _classify(
             source, target, stage, dependencies, actions, registry, contained
         )
@@ -313,8 +329,22 @@ def plan(
         stages[stage] = {"action": action, "reason": reason}
         if entry is not None:
             stages[stage].update(decision=entry.decision, evidence=entry.evidence)
+    report: dict[str, object] = {"target_generation": target.generation}
+    if (
+        registry is not None
+        and isinstance(source, Snapshot)
+        and source.graph_schema_version != target.graph_schema_version
+    ):
+        schema = registry.lookup(
+            "graph_schema", source.graph_schema_version, target.graph_schema_version
+        )
+        if schema is not None:
+            report["graph_schema"] = {
+                "decision": schema.decision,
+                "evidence": schema.evidence,
+            }
     return {
-        "target_generation": target.generation,
+        **report,
         "stages": stages,
         "stage_counts": {
             action: sum(value == action for value in actions.values())

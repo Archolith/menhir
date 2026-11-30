@@ -125,7 +125,13 @@ def read_snapshot_receipts(
                 AS embedding_outcomes
         }}
         UNWIND scopes AS scope
-        RETURN scope.namespace AS namespace, scope.erasure_active AS erasure_active,
+        // Read committed gives no snapshot: an erasure sealed during the scans is only visible
+        // now. Withhold if either read saw it. A frozen restore remains the documented input.
+        WITH scope, observed, embedding_outcomes, scope.erasure_active OR EXISTS {{
+            MATCH (f:EvidenceNamespaceFence {{namespace_key: scope.namespace}})
+            WHERE coalesce(size(f.erasing_ops), 0) > 0
+        }} AS erasure_active
+        RETURN scope.namespace AS namespace, erasure_active,
                head([row IN observed WHERE row.namespace = scope.namespace | row.counts]) AS counts,
                [row IN embedding_outcomes WHERE row.namespace = scope.namespace
                 | [row.outcome, row.units]] AS embedding_outcomes

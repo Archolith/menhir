@@ -1,6 +1,7 @@
 """Declared ingestion stage contract versions and their registered compatibility decisions.
 
-Release gate (ADR 0011, D4): when a declared version moves away from the last-release baseline,
+Release gate (ADR 0011, D4): when a declared version moves away from the last-release baseline
+(``tests/fixtures/ingest-stage-baseline.json``, kept apart so one edit cannot move both),
 ``tests/test_ingest_stage_contracts.py`` fails until ``REGISTRY`` holds a reviewed decision for
 that transition. Release automation does not enforce this; see ``docs/runbooks/release.md``.
 """
@@ -19,14 +20,6 @@ DECLARED_STAGE_VERSIONS: dict[Stage, str] = {
     "source": str(QUEUE_SOURCE_CAPTURE_VERSION),
     "embeddings": str(SOURCE_EMBEDDING_INPUT_VERSION),
     "projections": str(SCALAR_STATE_PROJECTION.version),
-}
-
-#: The release the baseline was taken from, and the versions it shipped.
-LAST_RELEASE = "0.3.21"
-LAST_RELEASE_STAGE_VERSIONS: dict[Stage, str] = {
-    "source": "1",
-    "embeddings": "1",
-    "projections": "1",
 }
 
 #: Reviewed decisions. Add an entry, with its evidence, whenever a declared version changes.

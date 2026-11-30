@@ -70,6 +70,8 @@ class CompatibilityDecision:
             "unsupported",
         }:
             raise ValueError("graph schema decisions are compatible or unsupported")
+        if not self.propagates and self.decision not in _MIGRATING:
+            raise ValueError(f"a {self.decision} decision has no migration to contain")
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,8 @@ class CompatibilityRegistry:
     )
 
     def __post_init__(self) -> None:
+        # A caller's list could change after the duplicate check; hold an immutable copy.
+        object.__setattr__(self, "entries", tuple(self.entries))
         index: dict[tuple[str, str, str], CompatibilityDecision] = {}
         for entry in self.entries:
             key = (entry.subject, entry.from_version, entry.to_version)
