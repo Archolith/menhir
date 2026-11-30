@@ -136,6 +136,23 @@ def dry_run(
     }
 
 
+def _remaining(repo: Any, namespaces: list[str], model: str, targets: list[str]) -> int:
+    remaining = 0
+    for start in range(0, len(targets), 1000):
+        remaining += len(repo.list_episodes_needing_reembed(
+            namespaces, model=model, uuids=targets[start:start + 1000], limit=1000
+        ))
+    return remaining
+
+
+def _reapplied_message(approval_sha256: str, remaining: int) -> str:
+    return (
+        f"run {approval_sha256[:12]} is APPLIED in this journal, but {remaining} approved "
+        "target(s) still need work in this graph (a re-restored or changed snapshot); "
+        "pass a new --journal-db to apply it again"
+    )
+
+
 @dataclass
 class ApplyReport:
     manifest_sha256: str
@@ -192,6 +209,10 @@ async def apply(
     )
     report = ApplyReport(manifest_sha256=approval_sha256)
     if run.get("state") == "APPLIED":
+        # The journal is not proof: a re-restored copy keeps the store identity and the SHA.
+        remaining = _remaining(repo, namespaces, model, targets)
+        if remaining:
+            raise ApplyRefused(_reapplied_message(approval_sha256, remaining))
         report.state, report.remaining = "APPLIED", 0
         return report
 
@@ -244,11 +265,7 @@ async def apply(
         return report
 
     # Done only when a recount over every approved target finds nothing left to do.
-    remaining = 0
-    for start in range(0, len(targets), 1000):
-        remaining += len(repo.list_episodes_needing_reembed(
-            namespaces, model=model, uuids=targets[start:start + 1000], limit=1000
-        ))
+    remaining = _remaining(repo, namespaces, model, targets)
     report.remaining = remaining
     report.excluded_namespaces = sorted(excluded)
     complete = remaining == 0 and not excluded

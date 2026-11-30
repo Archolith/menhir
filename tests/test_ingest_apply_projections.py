@@ -297,6 +297,17 @@ def test_apply_when_already_applied_does_nothing_more(env: Env) -> None:
     assert len(env.service.calls) == calls
 
 
+def test_an_applied_journal_over_a_re_restored_graph_is_refused(env: Env) -> None:
+    # Same snapshot identity and SHA, but the receipts are gone (a fresh copy).
+    sha = env.dry()["manifest_sha256"]
+    assert env.apply(sha).state == "APPLIED"
+    env.repairs.receipts.clear()
+    calls = len(env.service.calls)
+    with pytest.raises(proj.ApplyRefused, match="--journal-db"):
+        env.apply(sha, owner="owner-2")
+    assert len(env.service.calls) == calls
+
+
 def test_zero_targets_is_applied_with_zero_rebuilds(tmp_path: Path) -> None:
     env = Env(tmp_path, [], ["a"])
     report = env.dry()

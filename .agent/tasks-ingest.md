@@ -189,7 +189,9 @@ menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embed
   the approved targets, the snapshot and scope digest, and the counts. Calls are counted before
   each is made, under a 300 s token lease. A crashed run can be resumed once the lease lapses. A
   crash between counting a call and its write can repeat that one call. A run is APPLIED only
-  when a recount finds no approved target still needing work.
+  when a recount finds no approved target still needing work. Re-running an APPLIED run
+  recounts too: if work is back (a re-restored copy keeps the store identity, so the SHA
+  matches), it is refused; pass a new `--journal-db` to apply it again. Both stages do this.
 - Exit codes: 0 applied or dry run, 3 incomplete (budget, failures or erasure; resume), 2
   refused, 1 cannot reach the snapshot.
 

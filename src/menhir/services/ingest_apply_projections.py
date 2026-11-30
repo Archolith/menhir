@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore, LeaseLost
-from menhir.services.ingest_apply import ApplyRefused, _digest, check_scope
+from menhir.services.ingest_apply import ApplyRefused, _digest, _reapplied_message, check_scope
 
 MANIFEST_KIND = "menhir-ingest-apply/1"
 STAGE = "projections"
@@ -150,6 +150,10 @@ class ProjectionReport:
         return dict(self.__dict__)
 
 
+def _all_complete(counts: dict[str, int], targets: list[str]) -> bool:
+    return counts.get("complete", 0) == len(targets) and sum(counts.values()) == len(targets)
+
+
 def apply(
     repairs: Any,
     scope_repo: Any,
@@ -192,6 +196,12 @@ def apply(
     )
     report = ProjectionReport(manifest_sha256=approval_sha256)
     if run.get("state") == "APPLIED":
+        # The journal is not proof: a re-restored copy keeps the store identity and the SHA.
+        counts = repairs.receipt_status_counts(approval_sha256)
+        if not _all_complete(counts, targets):
+            raise ApplyRefused(
+                _reapplied_message(approval_sha256, len(targets) - counts.get("complete", 0))
+            )
         report.state, report.remaining = "APPLIED", 0
         return report
 
@@ -249,11 +259,7 @@ def apply(
     report.receipt_status = dict(sorted(counts.items()))
     report.remaining = len(targets) - counts.get("complete", 0)
     report.excluded_namespaces = sorted(excluded)
-    complete = (
-        counts.get("complete", 0) == len(targets)
-        and sum(counts.values()) == len(targets)
-        and not excluded
-    )
+    complete = _all_complete(counts, targets) and not excluded
     try:
         store.finish(approval_sha256, owner_token, complete=complete)
     except LeaseLost:

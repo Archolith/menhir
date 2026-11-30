@@ -405,6 +405,22 @@ def test_apply_on_an_applied_run_does_nothing(store: IngestApplyRunStore) -> Non
     assert embed.texts == []
 
 
+def test_an_applied_journal_over_a_re_restored_graph_is_refused(
+    store: IngestApplyRunStore,
+) -> None:
+    # Same snapshot identity and SHA, but the vectors are missing again (a fresh copy).
+    repo = FakeRepo()
+    _seed(repo, 2)
+    sha = _approve(repo, ["a"])
+    assert _apply(repo, store, sha, Embedder()).state == "APPLIED"
+    for e in repo.eps.values():
+        e["vec"], e["receipt"] = None, False
+    embed = Embedder()
+    with pytest.raises(ApplyRefused, match="--journal-db"):
+        _apply(repo, store, sha, embed, owner="B")
+    assert embed.texts == []
+
+
 def test_zero_targets_makes_no_calls_and_is_applied(store: IngestApplyRunStore) -> None:
     repo = FakeRepo()
     repo.add("u-1", model=MODEL, receipt=True, vec=[1.0], at="T0")
