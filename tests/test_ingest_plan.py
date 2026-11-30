@@ -94,17 +94,18 @@ def test_noop_preserves_successful_empty_and_ignores_unrelated_build(
                 "projections": "rebuild",
             },
         ),
+        # The CLI plans with the built-in registry, which has no decision for 1 -> 2.
         (
             "embeddings",
             "version",
             "2",
             {
-                "embeddings": "reembed",
-                "consolidation": "model_replay",
-                "projections": "rebuild",
+                "embeddings": "blocked",
+                "consolidation": "blocked",
+                "projections": "blocked",
             },
         ),
-        ("projections", "version", "2", {"projections": "rebuild"}),
+        ("projections", "version", "2", {"projections": "blocked"}),
         (
             "consolidation",
             "enabled",

@@ -48,6 +48,16 @@ or disabled dependency blocks its enabled downstream stages. Dataset, namespace,
 changes block reuse, as does a source receipt inventory that withheld a namespace during an
 active erasure. Coverage with `expected: 0` never counts as complete. Model-call estimates stay unknown whenever work is proposed or blocked.
 
+`ingest-plan` checks version changes against the registered compatibility decisions in
+`menhir.services.ingest_stage_contracts` (`CompatibilityRegistry`, `domain/ingest_compat.py`). A stage
+or graph schema version change with no decision blocks that stage and its dependents. A
+`compatible` decision still requires matching inputs and coverage. A migrating decision sets the
+action and is reported with its evidence. `propagates=False` keeps dependents from being forced into
+work, but only when the inputs are unchanged. Graphiti version changes stay blocked. Calling
+`plan()` without a registry keeps the older behavior, where a version change only suggests
+candidate work. For adding a decision when a stage version changes, see the release checklist in
+`docs/runbooks/release.md`.
+
 The preserved pilot uses `1.0.0-adr0011-baseline`. Its aggregate counts and validation result
 are reported as legacy observations. Use that file as the source. It contains no portable proof of
 per-stage compatibility.

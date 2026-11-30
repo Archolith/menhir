@@ -40,7 +40,9 @@ def ingest_plan(
             desired = load_target(target)
         except (OSError, ValueError, RecursionError) as error:
             _invalid_manifest("target", error)
-        report["compatibility"] = plan(snapshot, desired)
+        from menhir.services.ingest_stage_contracts import REGISTRY
+
+        report["compatibility"] = plan(snapshot, desired, REGISTRY)
     typer.echo(json.dumps(report, indent=2))
 
 

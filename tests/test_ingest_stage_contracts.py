@@ -1,0 +1,236 @@
+"""Release compatibility gate and registered-decision planning for ADR 0011 (D4)."""
+
+from __future__ import annotations
+
+import copy
+from typing import get_args
+
+import pytest
+
+from menhir.domain.ingest_compat import (
+    DECISION_ACTION,
+    CompatibilityDecision,
+    CompatibilityRegistry,
+    Decision,
+    Subject,
+)
+from menhir.domain.ingest_manifest import DEPENDENCIES, Snapshot, Stage, plan
+from menhir.services.ingest_stage_contracts import (
+    DECLARED_STAGE_VERSIONS,
+    LAST_RELEASE_STAGE_VERSIONS,
+    REGISTRY,
+)
+
+STAGES = tuple(DEPENDENCIES)
+
+
+def test_every_declared_version_change_has_a_registered_decision():
+    assert set(DECLARED_STAGE_VERSIONS) == set(LAST_RELEASE_STAGE_VERSIONS)
+    missing = [
+        (stage, LAST_RELEASE_STAGE_VERSIONS[stage], version)
+        for stage, version in DECLARED_STAGE_VERSIONS.items()
+        if version != LAST_RELEASE_STAGE_VERSIONS[stage]
+        and REGISTRY.lookup(stage, LAST_RELEASE_STAGE_VERSIONS[stage], version) is None
+    ]
+    assert not missing, (
+        "declared stage versions moved without a registered compatibility decision: "
+        f"{missing}; add one to menhir.services.ingest_stage_contracts.DECISIONS"
+    )
+
+
+def test_subjects_are_the_stages_plus_the_graph_schema():
+    assert set(get_args(Subject)) == set(STAGES) | {"graph_schema"}
+    assert set(DECISION_ACTION) == set(get_args(Decision))
+
+
+def _decision(**overrides) -> CompatibilityDecision:
+    values = dict(
+        subject="embeddings",
+        from_version="1",
+        to_version="2",
+        decision="reembed",
+        evidence="tests/test_source_embedding_input_version.py",
+        reason="input text changed",
+        migration="ingest-apply --stage embeddings",
+    )
+    values.update(overrides)
+    return CompatibilityDecision(**values)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"subject": "graph"},
+        {"decision": "maybe"},
+        {"to_version": "1"},
+        {"evidence": "  "},
+        {"reason": ""},
+        {"migration": None},
+        {"decision": "compatible"},
+        {"subject": "graph_schema", "decision": "reembed"},
+    ],
+)
+def test_invalid_decisions_are_rejected(overrides):
+    with pytest.raises(ValueError):
+        _decision(**overrides)
+
+
+def test_duplicate_decisions_are_rejected():
+    with pytest.raises(ValueError, match="duplicate"):
+        CompatibilityRegistry((_decision(), _decision(reason="again")))
+
+
+def _snapshots() -> tuple[Snapshot, Snapshot]:
+    stages = {
+        name: {
+            "version": "1",
+            "inputs_sha256": "b" * 64,
+            "coverage": {
+                "unit": "episode",
+                "expected": 2,
+                "outcomes": {"complete": 2},
+            },
+        }
+        for name in STAGES
+    }
+    source = {
+        "manifest_schema_version": 1,
+        "generation": "source",
+        "dataset_sha256": "a" * 64,
+        "namespaces": ["pilot-a"],
+        "menhir_version": "s",
+        "graphiti_version": "0.31.2.post3",
+        "graph_schema_version": "1",
+        "stages": stages,
+    }
+    target = copy.deepcopy(source)
+    target["generation"] = "target"
+    for record in target["stages"].values():
+        del record["coverage"]
+    return Snapshot.model_validate(source), Snapshot.model_validate(target)
+
+
+def _bump(target: Snapshot, stage: Stage, **fields) -> Snapshot:
+    stages = dict(target.stages)
+    stages[stage] = stages[stage].model_copy(update=fields)
+    return target.model_copy(update={"stages": stages})
+
+
+def _actions(report) -> dict[str, str]:
+    return {name: entry["action"] for name, entry in report["stages"].items()}
+
+
+def test_without_a_registry_a_version_change_suggests_work():
+    source, target = _snapshots()
+    report = plan(source, _bump(target, "embeddings", version="2"))
+    assert _actions(report)["embeddings"] == "reembed"
+    assert _actions(report)["projections"] == "rebuild"
+
+
+def test_unregistered_version_change_blocks_the_stage_and_dependents():
+    source, target = _snapshots()
+    report = plan(
+        source, _bump(target, "embeddings", version="2"), CompatibilityRegistry()
+    )
+    actions = _actions(report)
+    assert actions["embeddings"] == "blocked"
+    assert "no registered" in report["stages"]["embeddings"]["reason"] or (
+        "without a registered" in report["stages"]["embeddings"]["reason"]
+    )
+    assert actions["consolidation"] == actions["projections"] == "blocked"
+    assert actions["source"] == actions["graphiti"] == "preserve"
+
+
+def test_registered_decision_drives_the_action_and_is_reported():
+    source, target = _snapshots()
+    report = plan(
+        source,
+        _bump(target, "embeddings", version="2"),
+        CompatibilityRegistry((_decision(),)),
+    )
+    entry = report["stages"]["embeddings"]
+    assert entry["action"] == "reembed"
+    assert entry["decision"] == "reembed"
+    assert entry["evidence"] == "tests/test_source_embedding_input_version.py"
+    assert _actions(report)["consolidation"] == "model_replay"
+
+
+def test_non_propagating_decision_contains_the_work():
+    source, target = _snapshots()
+    report = plan(
+        source,
+        _bump(target, "embeddings", version="2"),
+        CompatibilityRegistry((_decision(propagates=False),)),
+    )
+    actions = _actions(report)
+    assert actions["embeddings"] == "reembed"
+    assert actions["consolidation"] == actions["projections"] == "preserve"
+
+
+def test_containment_never_covers_a_simultaneous_input_change():
+    source, target = _snapshots()
+    report = plan(
+        source,
+        _bump(target, "embeddings", version="2", inputs_sha256="c" * 64),
+        CompatibilityRegistry((_decision(propagates=False),)),
+    )
+    assert _actions(report)["consolidation"] == "model_replay"
+
+
+def test_unsupported_decision_blocks_even_without_propagation():
+    source, target = _snapshots()
+    report = plan(
+        source,
+        _bump(target, "embeddings", version="2"),
+        CompatibilityRegistry(
+            (_decision(decision="unsupported", migration=None, propagates=False),)
+        ),
+    )
+    actions = _actions(report)
+    assert actions["embeddings"] == "blocked"
+    assert actions["consolidation"] == "blocked"
+
+
+def test_compatible_decision_still_requires_the_reuse_checks():
+    source, target = _snapshots()
+    registry = CompatibilityRegistry(
+        (_decision(decision="compatible", migration=None),)
+    )
+    report = plan(source, _bump(target, "embeddings", version="2"), registry)
+    assert _actions(report)["embeddings"] == "preserve"
+    report = plan(
+        source,
+        _bump(target, "embeddings", version="2", inputs_sha256="c" * 64),
+        registry,
+    )
+    assert _actions(report)["embeddings"] == "reembed"
+
+
+def test_graph_schema_change_needs_a_compatible_decision():
+    source, target = _snapshots()
+    changed = target.model_copy(update={"graph_schema_version": "2"})
+    assert set(_actions(plan(source, changed, CompatibilityRegistry())).values()) == {
+        "blocked"
+    }
+    unsupported = CompatibilityRegistry(
+        (
+            CompatibilityDecision(
+                "graph_schema", "1", "2", "unsupported", "adr", "drops a label"
+            ),
+        )
+    )
+    assert set(_actions(plan(source, changed, unsupported)).values()) == {"blocked"}
+    compatible = CompatibilityRegistry(
+        (
+            CompatibilityDecision(
+                "graph_schema", "1", "2", "compatible", "adr", "additive index"
+            ),
+        )
+    )
+    assert set(_actions(plan(source, changed, compatible)).values()) == {"preserve"}
+
+
+def test_graphiti_version_change_stays_blocked_with_a_registry():
+    source, target = _snapshots()
+    changed = target.model_copy(update={"graphiti_version": "0.32.0"})
+    assert _actions(plan(source, changed, REGISTRY))["graphiti"] == "blocked"

@@ -47,6 +47,10 @@
   release that replaces the vector no longer inherits the old receipt. The planner blocks reuse
   when coverage records zero evaluated units or when the receipt inventory withheld a namespace
   during an active erasure.
+- Release compatibility gate (2026-11-29): `ingest-plan` checks stage and graph schema version
+  changes against registered compatibility decisions and blocks unregistered ones. Declared stage
+  versions are tested against the last release baseline. Unregistered embeddings or projections
+  version changes, which used to suggest `reembed`/`rebuild`, now block.
 - Hardening (2026-11-29): embedding repair and the backfill script record the same vector
   receipt as the worker; the exporter keys namespaces like the erasure fence. Manifests reject
   whitespace-padded values, target coverage and loosely typed legacy fields, and CLI errors no

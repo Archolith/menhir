@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -14,6 +14,9 @@ from pydantic import (
     TypeAdapter,
     model_validator,
 )
+
+if TYPE_CHECKING:
+    from menhir.domain.ingest_compat import CompatibilityDecision, CompatibilityRegistry
 
 Stage = Literal[
     "source", "graphiti", "admission", "embeddings", "consolidation", "projections"
@@ -286,14 +289,27 @@ def _coverage_report(record: StageRecord | None) -> str | dict[str, object]:
     return record.coverage.model_dump() if record.coverage is not None else "unknown"
 
 
-def plan(source: Snapshot | LegacySnapshot, target: Snapshot) -> dict[str, object]:
-    """Classify candidate work at generation scope without approving a migration."""
+def plan(
+    source: Snapshot | LegacySnapshot,
+    target: Snapshot,
+    registry: CompatibilityRegistry | None = None,
+) -> dict[str, object]:
+    """Classify candidate work at generation scope without approving a migration.
+
+    With a registry, a stage or graph schema version change needs a registered decision or the
+    stage is blocked. Without one, a version change only suggests a candidate action.
+    """
     actions: dict[Stage, Action] = {}
+    contained: set[Stage] = set()
     stages: dict[Stage, dict[str, str]] = {}
     for stage, dependencies in DEPENDENCIES.items():
-        action, reason = _classify(source, target, stage, dependencies, actions)
+        action, reason, entry = _classify(
+            source, target, stage, dependencies, actions, registry, contained
+        )
         actions[stage] = action
         stages[stage] = {"action": action, "reason": reason}
+        if entry is not None:
+            stages[stage].update(decision=entry.decision, evidence=entry.evidence)
     return {
         "target_generation": target.generation,
         "stages": stages,
@@ -323,54 +339,102 @@ def _classify(
     stage: Stage,
     dependencies: tuple[Stage, ...],
     actions: dict[Stage, Action],
-) -> tuple[Action, str]:
+    registry: CompatibilityRegistry | None,
+    contained: set[Stage],
+) -> tuple[Action, str, CompatibilityDecision | None]:
     wanted = target.stages.get(stage)
     if wanted is None:
-        return "blocked", "target stage contract is unknown"
+        return "blocked", "target stage contract is unknown", None
     if isinstance(source, LegacySnapshot):
-        return "blocked", "legacy inventory lacks versioned stage receipts"
+        return "blocked", "legacy inventory lacks versioned stage receipts", None
     if source.dataset_sha256 != target.dataset_sha256 or set(source.namespaces) != set(
         target.namespaces
     ):
-        return "blocked", "dataset digest or namespace scope changed"
+        return "blocked", "dataset digest or namespace scope changed", None
     if source.graph_schema_version != target.graph_schema_version:
-        return (
-            "blocked",
-            "graph schema changed without a registered compatibility decision",
+        schema = (
+            registry.lookup(
+                "graph_schema", source.graph_schema_version, target.graph_schema_version
+            )
+            if registry is not None
+            else None
         )
+        if schema is None:
+            return (
+                "blocked",
+                "graph schema changed without a registered compatibility decision",
+                None,
+            )
+        if schema.decision != "compatible":
+            return "blocked", f"graph schema change is {schema.decision}", schema
     if source.receipt_inventory is not None and any(
         counts is None for counts in source.receipt_inventory.by_namespace.values()
     ):
         return (
             "blocked",
             "an active erasure withheld a namespace's receipt inventory",
+            None,
         )
     if not wanted.enabled:
-        return "disabled", "stage is disabled in the target"
+        return "disabled", "stage is disabled in the target", None
     if any(
         actions[dependency] in {"blocked", "disabled"} for dependency in dependencies
     ):
-        return "blocked", "an upstream stage is blocked or disabled"
+        return "blocked", "an upstream stage is blocked or disabled", None
     current = source.stages.get(stage)
     if current is None or not current.enabled or current.coverage is None:
-        return "blocked", "source stage coverage is unknown or disabled"
+        return "blocked", "source stage coverage is unknown or disabled", None
     if current.coverage.expected == 0:
-        return "blocked", "source stage coverage records no evaluated units"
+        return "blocked", "source stage coverage records no evaluated units", None
     if not current.coverage.usable:
-        return "blocked", "source stage coverage is incomplete"
-    if (current.version, current.inputs_sha256) != (
-        wanted.version,
-        wanted.inputs_sha256,
-    ):
-        return CHANGED_ACTION[stage], "semantic version or external inputs changed"
+        return "blocked", "source stage coverage is incomplete", None
+    entry = None
+    if registry is None:
+        if (current.version, current.inputs_sha256) != (
+            wanted.version,
+            wanted.inputs_sha256,
+        ):
+            return (
+                CHANGED_ACTION[stage],
+                "semantic version or external inputs changed",
+                None,
+            )
+    else:
+        if current.version != wanted.version:
+            entry = registry.lookup(stage, current.version, wanted.version)
+            if entry is None:
+                return (
+                    "blocked",
+                    "stage version changed without a registered compatibility decision",
+                    None,
+                )
+            from menhir.domain.ingest_compat import DECISION_ACTION
+
+            action = DECISION_ACTION[entry.decision]
+            if action is not None:
+                # Containment covers only the reviewed migration, never an input change.
+                if (
+                    not entry.propagates
+                    and action != "blocked"
+                    and current.inputs_sha256 == wanted.inputs_sha256
+                ):
+                    contained.add(stage)
+                return action, f"registered {entry.decision}: {entry.reason}", entry
+        if current.inputs_sha256 != wanted.inputs_sha256:
+            return CHANGED_ACTION[stage], "external inputs changed", entry
     if stage == "graphiti" and source.graphiti_version != target.graphiti_version:
         return (
             "blocked",
             "Graphiti version changed without a stage compatibility decision",
+            entry,
         )
-    if any(actions[dependency] != "preserve" for dependency in dependencies):
-        return CHANGED_ACTION[stage], "an upstream stage requires work"
+    if any(
+        actions[dependency] != "preserve" and dependency not in contained
+        for dependency in dependencies
+    ):
+        return CHANGED_ACTION[stage], "an upstream stage requires work", entry
     return (
         "preserve",
         "matching contract, inputs, upstream stages, and recorded coverage",
+        entry,
     )
