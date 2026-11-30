@@ -42,6 +42,11 @@
 
 ## 2026-11-27 - Read-only versioned ingest planning (#469)
 
+- Review fixes (2026-11-29): a source-memory vector receipt carries the vector's write time, and
+  the exporter credits it only while that matches `content_embedding_at`, so a pre-receipt
+  release that replaces the vector no longer inherits the old receipt. The planner blocks reuse
+  when coverage records zero evaluated units or when the receipt inventory withheld a namespace
+  during an active erasure.
 - Fenced Graphiti publication records whether replay capture is unavailable or extraction
   collapsed. Snapshot exports count visible, same-namespace markers without claiming replay coverage.
 - Added the typed Graphiti replay receipt and generated JSON Schema. Offline reuse checks require

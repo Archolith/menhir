@@ -263,6 +263,53 @@ def test_planner_rejects_receipt_inventory_outside_declared_scope(tmp_path, mani
     assert result.exit_code == 2
 
 
+def test_coverage_with_no_evaluated_units_never_supports_reuse(tmp_path, manifests):
+    source, target = manifests
+    source["stages"]["graphiti"]["coverage"] = {
+        "unit": "episode",
+        "expected": 0,
+        "outcomes": {},
+    }
+    result = _run(tmp_path, source, target)
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)["compatibility"]
+    assert report["stages"]["graphiti"] == {
+        "action": "blocked",
+        "reason": "source stage coverage records no evaluated units",
+    }
+    assert report["stages"]["source"]["action"] == "preserve"
+    assert report["stage_counts"]["blocked"] == 5
+    assert report["estimated_migration_cost"] == "unknown"
+
+
+def test_namespace_withheld_by_an_active_erasure_blocks_reuse(tmp_path, manifests):
+    source, target = manifests
+    counts = {
+        "queue_episodes": 2,
+        "ready_episodes": 2,
+        "failed_episodes": 0,
+        "queue_source_receipts": 2,
+        "source_memory_vectors": 2,
+        "source_memory_vector_receipts": 2,
+    }
+    source["receipt_inventory"] = {
+        "source_capture_version": 1,
+        "embedding_input_version": 1,
+        "by_namespace": {"pilot-a": counts, "pilot-b": None},
+    }
+    result = _run(tmp_path, source, target)
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)["compatibility"]
+    assert report["stage_counts"]["blocked"] == 6
+    assert {stage["reason"] for stage in report["stages"].values()} == {
+        "an active erasure withheld a namespace's receipt inventory"
+    }
+
+    source["receipt_inventory"]["by_namespace"]["pilot-b"] = counts
+    result = _run(tmp_path, source, target)
+    assert json.loads(result.stdout)["compatibility"]["stage_counts"]["preserve"] == 6
+
+
 @pytest.mark.online
 def test_export_round_trips_recorded_runtime_receipts(
     tmp_path, manifests, test_neo4j_repo

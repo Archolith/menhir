@@ -45,7 +45,8 @@ coverage object includes a work `unit`, the `expected` count and `outcomes` coun
 `blocked`. Target contracts can omit coverage because they describe the intended state.
 The planner groups Graphiti extraction, resolution, and temporal writes as one stage. A blocked
 or disabled dependency blocks its enabled downstream stages. Dataset, namespace, or graph schema
-changes block reuse. Model-call estimates stay unknown whenever work is proposed or blocked.
+changes block reuse, as does a source receipt inventory that withheld a namespace during an
+active erasure. Coverage with `expected: 0` never counts as complete. Model-call estimates stay unknown whenever work is proposed or blocked.
 
 The preserved pilot uses `1.0.0-adr0011-baseline`. Its aggregate counts and validation result
 are reported as legacy observations. Use that file as the source. It contains no portable proof of
@@ -64,9 +65,11 @@ writer with no input receipt, and erasure. Graphiti's coupled stage and the othe
 stages still require a separate compatibility and retention decision.
 
 In the graph, queue creation stamps `ingest_source_capture_version` on the scrubbed source.
-The worker stamps `ingest_embedding_input_version` and `ingest_embedding_input_sha256` when it
-stores a new source-memory vector. The vector, existing model label and write time stay on
-the same node. Under the namespace erasure fence, the write requires the episode to hold the
+The worker stamps `ingest_embedding_input_version`, `ingest_embedding_input_sha256` and
+`ingest_embedding_input_at` when it stores a new source-memory vector. The vector, existing model
+label and write time stay on the same node. `ingest_embedding_input_at` holds the same value as
+`content_embedding_at`. A process older than the receipts replaces the vector and its write time
+without touching the receipt, so the exporter credits a receipt only while the two times match. Under the namespace erasure fence, the write requires the episode to hold the
 same content read before the model call. Erasure removes the receipts with the artifacts.
 An unreceipted maintenance write clears any previous vector receipt. A skipped stage, a
 failed embedding, or a legacy vector is never credited as observed by this writer.

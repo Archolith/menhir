@@ -62,7 +62,8 @@ class Coverage(ManifestModel):
 
     @property
     def usable(self) -> bool:
-        return (
+        # Zero evaluated units proves nothing about the stage, so it never supports reuse.
+        return self.expected > 0 and (
             self.outcomes.get("complete", 0) + self.outcomes.get("no_output", 0)
             == self.expected
         )
@@ -314,6 +315,13 @@ def _classify(
             "blocked",
             "graph schema changed without a registered compatibility decision",
         )
+    if source.receipt_inventory is not None and any(
+        counts is None for counts in source.receipt_inventory.by_namespace.values()
+    ):
+        return (
+            "blocked",
+            "an active erasure withheld a namespace's receipt inventory",
+        )
     if any(
         actions[dependency] in {"blocked", "disabled"} for dependency in dependencies
     ):
@@ -321,6 +329,8 @@ def _classify(
     current = source.stages.get(stage)
     if current is None or not current.enabled or current.coverage is None:
         return "blocked", "source stage coverage is unknown or disabled"
+    if current.coverage.expected == 0:
+        return "blocked", "source stage coverage records no evaluated units"
     if not current.coverage.usable:
         return "blocked", "source stage coverage is incomplete"
     if (current.version, current.inputs_sha256) != (
