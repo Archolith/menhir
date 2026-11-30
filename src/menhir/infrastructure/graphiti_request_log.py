@@ -9,6 +9,11 @@ copy the context, so they append to the same log; another episode's call binds i
 concurrent episodes never mix. Only successful requests are recorded: their messages already
 carry any retry prompt, and a failed attempt produced nothing the extraction used. Embedding
 requests are not covered.
+
+The anchored-time resolver and attach check run inside ``add_episode`` on the raw client, so
+they record through ``record_chat_request``. A cache hit records the request that produced the
+cached answer. Their failures do change the extraction (it proceeds without the answer), so a
+timeout or error marks the log incomplete.
 """
 
 from __future__ import annotations
@@ -23,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 #: Bumped when the digest inputs change, so old and new fingerprints never compare equal.
-GRAPHITI_REQUEST_DIGEST_VERSION = "1"
+GRAPHITI_REQUEST_DIGEST_VERSION = "2"
 
 _ACTIVE: ContextVar[GraphitiRequestLog | None] = ContextVar(
     "menhir_graphiti_request_log", default=None
@@ -126,3 +131,29 @@ def capture_graphiti_requests(log: GraphitiRequestLog) -> Iterator[GraphitiReque
 
 def active_request_log() -> GraphitiRequestLog | None:
     return _ACTIVE.get()
+
+
+def record_chat_request(
+    *, prompt_name: str, model: str | None, request: dict[str, Any], base_url: Any
+) -> None:
+    """Record a chat request made outside the Graphiti client (before profile shaping)."""
+    log = _ACTIVE.get()
+    if log is None:
+        return
+    try:
+        digest = _sha256({
+            "v": GRAPHITI_REQUEST_DIGEST_VERSION,
+            "request": request,
+            "base_url": str(base_url or ""),
+        })
+    except Exception:  # noqa: BLE001 - a fingerprint failure must never fail the call
+        log.mark_incomplete()
+        return
+    log.record(prompt_name=prompt_name, model=model, digest=digest)
+
+
+def mark_active_incomplete() -> None:
+    """A request inside the bound call failed in a way the extraction depends on."""
+    log = _ACTIVE.get()
+    if log is not None:
+        log.mark_incomplete()

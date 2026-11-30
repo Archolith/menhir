@@ -20,6 +20,10 @@ from typing import Any, Mapping
 from menhir.infrastructure.anchored_time import PROMPT_VERSION, build_messages, parse_items
 from menhir.infrastructure.graphiti_llm_adapter import _provider_extra_body
 from menhir.infrastructure.observability import LlmUsageControlSignal
+from menhir.infrastructure.graphiti_request_log import (
+    mark_active_incomplete,
+    record_chat_request,
+)
 from menhir.infrastructure.openai_calls import (
     acreate_chat_completion,
     await_with_backoff_aware_timeout,
@@ -79,6 +83,11 @@ class AnchoredTimeResolver:
         self._cache_size = max(0, int(cache_size))
         self._cache: OrderedDict[str, tuple[dict[int, dict], int]] = OrderedDict()
 
+    def _record(self, request: dict[str, Any]) -> None:
+        record_chat_request(
+            prompt_name="anchored_time", model=self.model, request=request, base_url=self._base_url
+        )
+
     def _key(self, turn: str, speech_date: date, facts: list[str]) -> str:
         payload = json.dumps(
             [PROMPT_VERSION, self.model, speech_date.isoformat(), turn, list(facts)],
@@ -88,15 +97,16 @@ class AnchoredTimeResolver:
 
     async def resolve(self, turn: str, speech_date: date, facts: list[str]) -> ResolverOutcome:
         key = self._key(turn, speech_date, facts)
-        hit = self._cache.get(key)
-        if hit is not None:
-            self._cache.move_to_end(key)
-            items, missing = hit
-            return ResolverOutcome("ok", items=_copy_items(items), missing_events=missing, cached=True)
         request = build_request(self.model, turn, speech_date, facts)
         extra = {**_provider_extra_body(self.model, self._base_url), **self._extra_body}
         if extra:
             request["extra_body"] = extra
+        hit = self._cache.get(key)
+        if hit is not None:
+            self._cache.move_to_end(key)
+            self._record(request)
+            items, missing = hit
+            return ResolverOutcome("ok", items=_copy_items(items), missing_events=missing, cached=True)
         started = time.monotonic()
         try:
             # Backoff sleeps pause this deadline and the enclosing add_episode one (nested clocks
@@ -111,15 +121,19 @@ class AnchoredTimeResolver:
                 timeout_s=self._timeout_s,
             )
         except TimeoutError:
+            mark_active_incomplete()
             return ResolverOutcome("timeout", latency_s=time.monotonic() - started)
         except LlmUsageControlSignal as exc:
+            mark_active_incomplete()
             return ResolverOutcome(
                 "budget", latency_s=time.monotonic() - started, error_class=type(exc).__name__
             )
         except Exception as exc:  # provider/network error; never blocks ingest
+            mark_active_incomplete()
             return ResolverOutcome(
                 "error", latency_s=time.monotonic() - started, error_class=type(exc).__name__
             )
+        self._record(request)
         latency = time.monotonic() - started
         content = _content_of(response)
         if not content.strip():

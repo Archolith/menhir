@@ -264,9 +264,14 @@ The same statement also writes dependency fingerprints on the twin (digests only
   model, parameters, response schema and any retry prompt. Only successful requests count. The
   combined digest is over the sorted request digests, so it says which requests were made, not
   in what order. Embedding requests are not covered.
-- `ingest_graphiti_request_digest_version`: the version of the digest inputs.
+- The anchored-time resolver and attach check, which call the raw client inside `add_episode`,
+  are recorded too: the request dict before profile shaping, plus the base URL. A cache hit
+  records the request behind the cached answer.
+- `ingest_graphiti_request_digest_version`: the version of the digest inputs (2 since the
+  anchored-time calls were added; version 1 logs omitted them).
 
-The request fields are null when no log was bound or a request could not be fingerprinted.
+The request fields are null when no log was bound, a request could not be fingerprinted, or an
+anchored-time call timed out or failed (the extraction then ran without its answer).
 Rollback discards them with the twin. The erasure tombstone removes them.
 
 Still open: the candidate universe seen by resolution, including candidates that were never

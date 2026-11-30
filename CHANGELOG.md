@@ -10,6 +10,11 @@
   sorted before.
 - `enrichment_steps.py` binds the log around the call; `memory_queries.py` erasure tombstones
   drop the new fields.
+- The anchored-time resolver and attach check record into the same log (cache hits included);
+  their timeouts and errors mark it incomplete. Digest version 2.
+- `ingest-apply` recounts before trusting an APPLIED journal, and refuses when a re-restored
+  copy needs the work again. Re-embeds go through `openai_calls`. Six read queries no longer opt
+  into re-execution (CF-158 ratchet).
 - Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
   still not captured, so the ingest hold stays.
 
