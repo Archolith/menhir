@@ -917,7 +917,6 @@ class EpisodeLifecycleRepository:
                 "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
             },
             timeout_s=60.0,
-            safe_to_reexecute=True,
         )
         return list(rows)
 
@@ -939,7 +938,6 @@ class EpisodeLifecycleRepository:
             """,
             params={"namespaces": list(namespaces)},
             timeout_s=60.0,
-            safe_to_reexecute=True,
         )
         return {
             str(row["namespace"]): {

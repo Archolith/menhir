@@ -52,7 +52,6 @@ def snapshot_identity(graph: Any, *, generation: str, dataset_sha256: str, datab
     """The declared snapshot plus the store's own id, so a different graph cannot resume a run."""
     rows = graph.execute(
         "CALL db.info() YIELD id, creationDate RETURN id, toString(creationDate) AS created",
-        safe_to_reexecute=True,
     )
     if not rows:
         raise ApplyRefused("could not read the snapshot store identity (db.info)")

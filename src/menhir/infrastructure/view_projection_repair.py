@@ -217,7 +217,6 @@ class ViewProjectionRepairRepository:
             """,
             params={"namespaces": [str(n).strip() or "default" for n in namespaces]},
             timeout_s=120.0,
-            safe_to_reexecute=True,
         )
         return [
             {"namespace": str(r["namespace"]), "subject_uuid": str(r["subject_uuid"])}
@@ -286,7 +285,6 @@ class ViewProjectionRepairRepository:
             RETURN coalesce(r.status, '') AS status, count(r) AS n
             """,
             params={"operation_id": operation_id},
-            safe_to_reexecute=True,
         )
         return {str(r["status"]): int(r["n"]) for r in rows}
 

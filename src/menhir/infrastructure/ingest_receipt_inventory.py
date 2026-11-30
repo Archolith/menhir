@@ -137,7 +137,6 @@ def read_snapshot_receipts(
             "embedding_model": embedding_model,
         },
         timeout_s=60.0,
-        safe_to_reexecute=True,
     )
     by_namespace: dict[str, NamespaceReceiptCounts | None] = {}
     outcomes: dict[Outcome, int] = {}
