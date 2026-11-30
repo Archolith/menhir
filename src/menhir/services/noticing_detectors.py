@@ -426,6 +426,30 @@ def detect_repeat(
     )
 
 
+_COLLAPSIBLE_KINDS = frozenset({"novel", "repeat"})
+
+
+def collapse_shared_ci_evidence(notices: Sequence[Notice]) -> list[Notice]:
+    """Drop CI matrix siblings: novel/repeat notices resting on exactly the same runs.
+
+    Matrix legs of one job (e.g. two OS images) fail in the same runs and would otherwise raise
+    one notice each. Kept: the lexicographically first subject, so the choice is data-deterministic.
+    Order of the surviving notices is preserved.
+    """
+    best: dict[tuple, Notice] = {}
+    keyed: list[tuple[Notice, tuple | None]] = []
+    for n in notices:
+        key: tuple | None = None
+        if n.kind in _COLLAPSIBLE_KINDS and n.evidence and all(src == "ci_runs" for src, _ in n.evidence):
+            runs = frozenset(ref_id.split(":", 1)[0] for _, ref_id in n.evidence)
+            key = (n.namespace, n.kind, n.detector, n.signal, str(n.observed.get("value")), runs)
+            prev = best.get(key)
+            if prev is None or n.subject < prev.subject:
+                best[key] = n
+        keyed.append((n, key))
+    return [n for n, key in keyed if key is None or best[key] is n]
+
+
 @dataclass
 class HabituationEntry:
     state: str = "NORMAL"  # NORMAL | ALERTED | ADAPTED

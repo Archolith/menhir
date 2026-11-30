@@ -243,3 +243,47 @@ def test_ci_branch_conclusion_is_repeat_only(tmp_path: Path) -> None:
     main = [o for o in cats if "/b/" not in o.subject]
     assert branch and all(o.context.get("repeat_only") == "1" for o in branch)
     assert main and all("repeat_only" not in o.context for o in main)
+
+
+def _notice(subject: str, kind: str, evidence: list[tuple[str, str]], value: str = "failure"):
+    from datetime import UTC, datetime
+
+    from menhir.domain.noticing import Notice
+
+    at = datetime(2026, 11, 28, tzinfo=UTC)
+    return Notice(
+        notice_id=f"{subject}|{kind}",
+        kind=kind,
+        subject=subject,
+        signal="conclusion",
+        namespace="_deployment",
+        detector=kind,
+        onset_at=at,
+        noticed_at=at,
+        observed={"value": value} if kind == "novel" else {"count_7d": 3, "threshold": 3},
+        expected={},
+        evidence=evidence,
+    )
+
+
+def test_collapse_drops_matrix_siblings_on_same_runs() -> None:
+    from menhir.services.noticing_detectors import collapse_shared_ci_evidence
+
+    a = _notice("ci/r/w/dry_run_26", "repeat", [("ci_runs", "1:10"), ("ci_runs", "2:20")])
+    b = _notice("ci/r/w/dry_run_24", "repeat", [("ci_runs", "1:11"), ("ci_runs", "2:21")])
+    other_runs = _notice("ci/r/w/unit", "repeat", [("ci_runs", "1:12"), ("ci_runs", "3:30")])
+    shift = _notice("ci/r/w/lint", "shift_up", [("ci_runs", "1:13"), ("ci_runs", "2:22")])
+    non_ci = _notice("tool/x", "repeat", [("mcp_events", "1"), ("mcp_events", "2")])
+    out = collapse_shared_ci_evidence([a, b, other_runs, shift, non_ci])
+    assert [n.subject for n in out] == ["ci/r/w/dry_run_24", "ci/r/w/unit", "ci/r/w/lint", "tool/x"]
+    # Deterministic regardless of input order.
+    assert [n.subject for n in collapse_shared_ci_evidence([b, a])] == ["ci/r/w/dry_run_24"]
+
+
+def test_collapse_keeps_novel_with_different_values() -> None:
+    from menhir.services.noticing_detectors import collapse_shared_ci_evidence
+
+    a = _notice("ci/r/w/a", "novel", [("ci_runs", "1:10")], value="failure")
+    b = _notice("ci/r/w/b", "novel", [("ci_runs", "1:11")], value="timed_out")
+    assert len(collapse_shared_ci_evidence([a, b])) == 2
+

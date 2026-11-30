@@ -44,6 +44,7 @@ from menhir.services.noticing_adapters import (
 from menhir.services.noticing_detectors import (
     DetectorMode,
     NoticingEngine,
+    collapse_shared_ci_evidence,
 )
 
 ALL_SOURCES = ("llm", "failures", "revisions", "mcp", "lifecycle", "ci", "tests")
@@ -149,6 +150,7 @@ def run_replay(
     for obs in all_obs:
         notices.extend(engine.step(obs))
     notices.extend(engine.finish(ref_until))
+    notices = collapse_shared_ci_evidence(notices)
     return notices, stats, engine, score_since, ref_until
 
 

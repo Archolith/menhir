@@ -59,7 +59,7 @@ from menhir.services.noticing_baseline import (
     fold_outcome,
     hour_bucket,
 )
-from menhir.services.noticing_detectors import DetectorMode, NoticingEngine
+from menhir.services.noticing_detectors import DetectorMode, NoticingEngine, collapse_shared_ci_evidence
 
 
 #: Sentinel default meaning "read the log path from the environment"; an explicit ``None`` disables
@@ -254,6 +254,7 @@ def rebuild_noticing_sync(
                 continue
             grouped[(obs.namespace, obs.subject, obs.signal, obs.kind)].append(obs)
         notices.extend(engine.finish(ref_now))
+        notices = collapse_shared_ci_evidence(notices)
 
         # Filter out notices emitted solely for read-time repeat_only streams.
         persisted_notices = [n for n in notices if not n.subject.startswith("revision/") or n.subject.count("/") <= 1]
