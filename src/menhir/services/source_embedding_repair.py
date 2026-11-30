@@ -25,12 +25,11 @@ import asyncio
 import uuid
 import logging
 from collections.abc import Awaitable, Callable
-from hashlib import sha256
 from typing import Any
 
-from menhir.domain.secret_scrub import embed_input_text
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.telemetry import record_failure_event
+from menhir.services.source_embedding_write import EmbedFailed, embed_and_write
 
 logger = logging.getLogger(__name__)
 
@@ -99,14 +98,12 @@ async def repair_source_embeddings(
                 skipped += 1
                 continue
             calls += 1
-            # Redact like the ingest step, before truncation; ``content`` stays the stored value
-            # the write is conditioned on.
-            embed_text = embed_input_text(content)
             try:
-                embedding = await await_with_backoff_aware_timeout(
-                    embed(embed_text), timeout_s=EMBED_TIMEOUT_S
+                outcome = await embed_and_write(
+                    graph_adapter, row, embed=embed, model=model_name(), timeout_s=EMBED_TIMEOUT_S
                 )
-            except Exception as exc:  # timeout or embedder error: count it, keep going
+            except EmbedFailed as failure:  # timeout or embedder error: count it, keep going
+                exc = failure.cause
                 failed += 1
                 errored.append(str(row["uuid"]))
                 error_class[str(row["uuid"])] = exc.__class__.__name__
@@ -120,20 +117,10 @@ async def repair_source_embeddings(
                     break
                 continue
             consecutive_failures = 0
-            if not embedding:
+            if outcome == "empty":
                 skipped += 1
                 empty.append(str(row["uuid"]))
-                continue
-            ok = await asyncio.to_thread(
-                graph_adapter.set_episode_content_embedding,
-                str(row["uuid"]),
-                embedding,
-                model_name(),
-                expected_content=content,
-                # Same preparation as the ingest step, so the same receipt applies.
-                embedding_input_sha256=sha256(embed_text.encode("utf-8")).hexdigest(),
-            )
-            if ok:
+            elif outcome == "written":
                 written += 1
             else:  # content changed, node erased, or an evidence projection
                 skipped += 1

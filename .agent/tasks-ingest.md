@@ -156,6 +156,43 @@ has counts of zero. The query checks receipt shape; it does not rehash the conte
 provider revision, dataset membership, or historical graph state. Graphiti replay capture is
 still required before resuming benchmark ingests.
 
+For an LME benchmark snapshot set `GRAPHITI_EMBED_PROVIDER=openai`. The default environment
+resolves no embedder model, so every unit reports `unknown`.
+
+### Re-embed a restored snapshot (`ingest-apply`)
+
+For benchmarks and offline use only. It has no MCP tool and no scheduler job. It is a
+stage-local repair: each in-scope vector is brought to the episode's current stored content and
+gets a receipt bound to that content. It makes no claim about upstream stages, so it does not
+need the planner to approve them. The planner still blocks `embeddings` on a real export, because
+source coverage is unknown there. Treat the result as repair, not reuse.
+
+```bash
+menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embeddings \
+  --namespace ns-a --namespace ns-b                          # dry run: targets + manifest SHA
+menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embeddings \
+  --namespace ns-a --namespace ns-b --apply --approval-sha <sha> \
+  --max-embed-calls 20000 --offline-snapshot
+```
+
+- Targets are settled (READY/FAILED) episodes in scope whose vector is missing, receipt-less,
+  stale, or from another model. Erased, marked and evidence-projection episodes are excluded.
+- The dry run writes nothing and calls no embedder. Its SHA covers the snapshot identity
+  (`db.info()` id and creation date), the namespaces, the model, the embedding input version and
+  the target uuids. `--apply` refuses unless the live listing reproduces that SHA. On a resume,
+  the run journal must already hold the SHA.
+- The command refuses to start on a namespace that is erasing or still has PENDING/ENRICHING
+  episodes. If erasure starts mid-run, that namespace is excluded and the run ends INCOMPLETE.
+  Each write re-checks the erasure fence, the content (CAS) and the listed vector timestamp, so a
+  concurrent edit or writer is refused rather than overwritten.
+- The journal is `ingest_apply_runs` in the telemetry DB (`--journal-db` overrides it). It holds
+  the approved targets, the snapshot and scope digest, and the counts. Calls are counted before
+  each is made, under a 300 s token lease. A crashed run can be resumed once the lease lapses. A
+  crash between counting a call and its write can repeat that one call. A run is APPLIED only
+  when a recount finds no approved target still needing work.
+- Exit codes: 0 applied or dry run, 3 incomplete (budget, failures or erasure; resume), 2
+  refused, 1 cannot reach the snapshot. `--stage projections` is refused in this build.
+
 ### Define the Graphiti replay receipt
 
 Keep the coupled extraction and resolution stage as one compatibility unit. The versioned

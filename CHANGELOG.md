@@ -1,3 +1,18 @@
+## 2026-11-30 - `menhir ingest-apply`: approved stage-local re-embed of a restored snapshot (#469)
+
+- `cli/ingest_apply.py`, `services/ingest_apply.py`: dry run prints the targets and a manifest
+  SHA (snapshot identity, scope, model, input version, target uuids); `--apply` needs that SHA,
+  an embed-call budget and `--offline-snapshot`. Refuses erasing or in-flight namespaces;
+  excludes a namespace whose erasure starts mid-run. APPLIED only after a recount finds nothing
+  left. Benchmark/offline only.
+- `infrastructure/ingest_apply_runs.py`: `ingest_apply_runs` journal with an owner-token lease;
+  calls are counted before they are made, and a resume must match the approved snapshot, scope
+  and model.
+- `episode_lifecycle.py`: `list_episodes_needing_reembed`, `reembed_scope_state`, and an optional
+  vector-timestamp CAS (`expected_embedding_at`) on `set_episode_content_embedding`.
+- `services/source_embedding_write.py`: one embed-and-write path shared by the scheduler repair,
+  the backfill script and ingest-apply.
+
 ## 2026-11-29 - A conformance check for separately installed projection extensions (#725)
 
 - `examples/projection_conformance.py`: `verify_scoped_erasure` lets an extension author check,

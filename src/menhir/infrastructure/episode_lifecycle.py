@@ -74,6 +74,20 @@ def source_embedding_population_cypher() -> tuple[str, ...]:
         default_recall_visibility_cypher("n", include_retired=True),
     )
 
+
+#: A vector carries a current receipt only when the receipt was written with this vector.
+#: Required because a pre-receipt writer can replace the vector and leave the old receipt.
+#: Shared by snapshot coverage and the re-embed listing. Binds ``$embedding_version``.
+VECTOR_RECEIPT_CURRENT_CYPHER = (
+    "n.ingest_embedding_input_version = $embedding_version"
+    " AND toStringOrNull(n.ingest_embedding_input_sha256) =~ '^[0-9a-f]{64}$'"
+    " AND n.ingest_embedding_input_at IS NOT NULL"
+    " AND n.ingest_embedding_input_at = n.content_embedding_at"
+)
+
+#: Sentinel: the caller did not condition the write on the vector it observed.
+UNCHECKED = object()
+
 _PENDING_EPISODE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,}")
 
 #: Context-window errors an OPERATOR can clear without the payload changing -- local
@@ -363,8 +377,13 @@ class EpisodeLifecycleRepository:
         *,
         expected_content: str | None = None,
         embedding_input_sha256: str | None = None,
+        expected_embedding_at: Any = UNCHECKED,
     ) -> bool:
         """Stamp a content embedding onto Menhir's own `:Episodic` queue node.
+
+        ``expected_embedding_at`` (``toString`` of the listed ``content_embedding_at``, or None for
+        no vector) makes the write conditional on the vector being the one the caller listed, so a
+        replacement written by another process after listing is never overwritten.
 
         The evidence-projection guard in the WHERE clause is the backstop: evidence
         projections are an entity source, not memory (ADR 0001), and must never be
@@ -388,6 +407,9 @@ class EpisodeLifecycleRepository:
               AND {EPISODE_NOT_ERASED}
               AND {EPISODE_NOT_MARKED}
               AND ($expected_content IS NULL OR n.content = $expected_content)
+              AND ($check_embedding_at = false
+                   OR coalesce(toString(n.content_embedding_at), '')
+                      = coalesce($expected_embedding_at, ''))
             WITH n, datetime() AS embedded_at
             SET n.content_embedding = $embedding,
                 n.content_embedding_model = $model,
@@ -405,6 +427,10 @@ class EpisodeLifecycleRepository:
                 "embedding": embedding,
                 "model": model,
                 "expected_content": expected_content,
+                "check_embedding_at": expected_embedding_at is not UNCHECKED,
+                "expected_embedding_at": (
+                    None if expected_embedding_at is UNCHECKED else expected_embedding_at
+                ),
                 "embedding_input_version": (
                     SOURCE_EMBEDDING_INPUT_VERSION
                     if expected_content is not None and embedding_input_sha256 is not None
@@ -847,6 +873,81 @@ class EpisodeLifecycleRepository:
             params=params,
         )
         return list(rows)
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None = None,
+        after_uuid: str | None = None,
+        limit: int = 500,
+    ) -> list[dict[str, object]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair).
+
+        Current means a vector from ``model`` with a current receipt, the same test snapshot
+        coverage counts as complete. Scope is keyed like the erasure fence. ``uuids`` restricts
+        the listing to an approved target set. Each row carries ``content_embedding_at`` so the
+        write can be conditioned on the vector that was listed.
+        """
+        if not model:
+            raise ValueError("a re-embed listing needs a resolved embedder model")
+        rows = self.neo4j.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(source_embedding_population_cypher())}
+              AND {fence_key_cypher("n")} IN $namespaces
+              AND n.processing_state IN ['READY', 'FAILED']
+              AND ($uuids IS NULL OR n.uuid IN $uuids)
+              AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
+              AND NOT (coalesce(size(n.content_embedding), 0) > 0
+                       AND coalesce(n.content_embedding_model, '') = $model
+                       AND {VECTOR_RECEIPT_CURRENT_CYPHER})
+            RETURN n.uuid AS uuid, n.content AS content, {fence_key_cypher("n")} AS namespace,
+                   toString(n.content_embedding_at) AS content_embedding_at
+            ORDER BY n.uuid
+            LIMIT $limit
+            """,
+            params={
+                "namespaces": list(namespaces),
+                "model": model,
+                "uuids": list(uuids) if uuids is not None else None,
+                "after_uuid": after_uuid,
+                "limit": max(1, min(int(limit), 1000)),
+                "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
+            },
+            timeout_s=60.0,
+            safe_to_reexecute=True,
+        )
+        return list(rows)
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        rows = self.neo4j.execute(
+            f"""
+            UNWIND $namespaces AS namespace
+            OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: namespace}})
+            WITH namespace, coalesce(size(f.erasing_ops), 0) AS erasing
+            CALL (namespace) {{
+                MATCH (n:Episodic)
+                WHERE {menhir_queue_episode_cypher()}
+                  AND n.processing_state IN ['PENDING', 'ENRICHING']
+                  AND {fence_key_cypher("n")} = namespace
+                RETURN count(n) AS in_flight
+            }}
+            RETURN namespace, erasing, in_flight
+            """,
+            params={"namespaces": list(namespaces)},
+            timeout_s=60.0,
+            safe_to_reexecute=True,
+        )
+        return {
+            str(row["namespace"]): {
+                "erasing": int(row["erasing"]),
+                "in_flight": int(row["in_flight"]),
+            }
+            for row in rows
+        }
 
     def create_evidence_projection(
         self, *, turn_evidence_uuid: str, projection_uuid: str, name: str,

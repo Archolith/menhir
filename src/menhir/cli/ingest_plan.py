@@ -23,6 +23,28 @@ from menhir.domain.ingest_manifest import (
 )
 
 
+def require_direct_bolt_uri(snapshot_uri: str) -> None:
+    """A snapshot is named by an explicit Bolt URI, never the configured default."""
+    try:
+        uri = urlsplit(snapshot_uri)
+        valid = (
+            uri.scheme in {"bolt", "bolt+s", "bolt+ssc"}
+            and uri.hostname
+            and uri.port
+            and uri.username is None
+            and uri.path in {"", "/"}
+            and not uri.query
+            and not uri.fragment
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise typer.BadParameter(
+            "use a direct Bolt URI with an explicit port and separate credentials",
+            param_hint="snapshot_uri",
+        )
+
+
 def ingest_plan(
     source: Annotated[Path, typer.Argument(help="Local source snapshot manifest.")],
     target: Annotated[
@@ -62,24 +84,7 @@ def ingest_export(
         declared = load_export_contract(contract)
     except (OSError, ValueError, RecursionError) as error:
         _invalid_manifest("contract", error)
-    try:
-        uri = urlsplit(snapshot_uri)
-        valid = (
-            uri.scheme in {"bolt", "bolt+s", "bolt+ssc"}
-            and uri.hostname
-            and uri.port
-            and uri.username is None
-            and uri.path in {"", "/"}
-            and not uri.query
-            and not uri.fragment
-        )
-    except ValueError:
-        valid = False
-    if not valid:
-        raise typer.BadParameter(
-            "use a direct Bolt URI with an explicit port and separate credentials",
-            param_hint="snapshot_uri",
-        )
+    require_direct_bolt_uri(snapshot_uri)
 
     try:
         from neo4j.exceptions import DriverError, Neo4jError

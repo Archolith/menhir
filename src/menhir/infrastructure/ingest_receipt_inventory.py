@@ -14,19 +14,11 @@ from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
 from menhir.infrastructure.episode_lifecycle import (
     QUEUE_SOURCE_CAPTURE_VERSION,
+    VECTOR_RECEIPT_CURRENT_CYPHER as _VECTOR_RECEIPT_CURRENT,
     source_embedding_population_cypher,
 )
 from menhir.infrastructure.erasure_fence import fence_key_cypher, marker_absent_cypher
 from menhir.infrastructure.neo4j import Neo4jRepository
-
-# A vector carries a current receipt only when the receipt was written with this vector.
-# Required because a pre-receipt writer can replace the vector and leave the old receipt.
-_VECTOR_RECEIPT_CURRENT = (
-    "n.ingest_embedding_input_version = $embedding_version"
-    " AND toStringOrNull(n.ingest_embedding_input_sha256) =~ '^[0-9a-f]{64}$'"
-    " AND n.ingest_embedding_input_at IS NOT NULL"
-    " AND n.ingest_embedding_input_at = n.content_embedding_at"
-)
 
 
 def read_receipt_inventory(
