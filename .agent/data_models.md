@@ -320,7 +320,7 @@ Episode nodes are provenance anchors created by each ingestion call. Label: `Epi
 | `created_at` | timestamp | When the episode node was written |
 | `content` | string | Original episode text |
 | `ingest_source_capture_version` | integer or null | ADR 0011 version of the scrubbed queue source artifact. Written only with initial queue creation. Legacy rows and evidence projections may lack this field. |
-| `ingest_embedding_input_version` / `ingest_embedding_input_sha256` | integer / string or null | Version and SHA-256 of the exact redacted, bounded text passed to the source-memory embedder. Stored on the same write as the vector and model label, and cleared when an unreceipted writer replaces the vector. Erasure removes these fields with the source artifact. |
+| `ingest_embedding_input_version` / `ingest_embedding_input_sha256` / `ingest_embedding_input_at` | integer / string / datetime or null | Version and SHA-256 of the exact redacted, bounded text passed to the source-memory embedder, plus the vector's write time. Stored on the same write as the vector and model label, and cleared when an unreceipted writer replaces the vector. A receipt counts only while `ingest_embedding_input_at` equals `content_embedding_at`, so a pre-receipt writer that replaces the vector invalidates it. Erasure removes these fields with the source artifact. |
 | `processing_state` | string | `PENDING`, `ENRICHING`, `READY`, `FAILED` |
 | `processing_stage` | string | Coarse stage label (`queued`, `graphiti_extracting`, `stamping`, `rehydrating`, `finalizing`, etc.) |
 | `processing_substage` | string | Finer-grained live marker inside a coarse stage (`lease_acquired`, `awaiting_graphiti_response`, `llm_activity_observed`, `graphiti_response_received`, etc.) |

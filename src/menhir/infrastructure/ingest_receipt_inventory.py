@@ -55,6 +55,10 @@ def read_receipt_inventory(
                 count(CASE WHEN has_vector AND n.content IS NOT NULL
                             AND n.ingest_embedding_input_version = $embedding_version
                             AND toStringOrNull(n.ingest_embedding_input_sha256) =~ '^[0-9a-f]{{64}}$'
+                            // Required because a pre-receipt writer can replace the vector
+                            // and leave the old receipt in place.
+                            AND n.ingest_embedding_input_at IS NOT NULL
+                            AND n.ingest_embedding_input_at = n.content_embedding_at
                            THEN 1 END) AS source_memory_vector_receipts,
                 count(CASE WHEN graphiti_captures = ['unavailable'] THEN 1 END) AS graphiti_replay_unavailable,
                 count(CASE WHEN graphiti_captures = ['failed'] THEN 1 END) AS graphiti_replay_failed

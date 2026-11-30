@@ -65,6 +65,69 @@ def test_write_is_refused_when_content_no_longer_matches(test_neo4j_repo: Any) -
     assert _stamp(graph, "c-1") == ([1.0], "m-1")
 
 
+def test_pre_receipt_vector_writer_invalidates_the_receipt(test_neo4j_repo: Any) -> None:
+    from menhir.infrastructure.ingest_receipt_inventory import read_receipt_inventory
+
+    graph = test_neo4j_repo
+    _episode(graph, "old-writer", "READY", content="receipted text")
+    repo = EpisodeRepository(graph)
+    assert repo.set_episode_content_embedding(
+        "old-writer", [1.0, 0.0], "m-1",
+        expected_content="receipted text",
+        embedding_input_sha256=sha256(b"receipted text").hexdigest(),
+    )
+    row = graph.execute(
+        "MATCH (n:Episodic {uuid: 'old-writer'}) "
+        "RETURN n.ingest_embedding_input_at = n.content_embedding_at AS bound"
+    )[0]
+    assert row["bound"] is True
+
+    def counts() -> Any:
+        return read_receipt_inventory(graph, ["default"]).by_namespace["default"]
+
+    assert counts().source_memory_vector_receipts == 1
+    # The SET that a Menhir release older than the receipts runs: it replaces the vector
+    # and its write time and leaves the receipt fields alone.
+    graph.execute(
+        "MATCH (n:Episodic {uuid: 'old-writer'}) "
+        "SET n.content_embedding = [0.0, 1.0], n.content_embedding_model = 'old-model', "
+        "n.content_embedding_at = datetime()"
+    )
+    stale = counts()
+    assert stale.source_memory_vectors == 1
+    assert stale.source_memory_vector_receipts == 0
+
+
+def test_embedding_write_is_refused_while_its_namespace_is_erasing(
+    test_neo4j_repo: Any,
+) -> None:
+    graph = test_neo4j_repo
+    _episode(graph, "fenced", "READY", content="fenced text")
+    repo = EpisodeRepository(graph)
+
+    def write() -> bool:
+        return repo.set_episode_content_embedding(
+            "fenced", [1.0, 0.0], "m-1",
+            expected_content="fenced text",
+            embedding_input_sha256=sha256(b"fenced text").hexdigest(),
+        )
+
+    # The episode is neither marked nor erased, so only the fence's erasing_ops refuses it.
+    graph.execute(
+        "MERGE (f:EvidenceNamespaceFence {namespace_key: 'default'}) "
+        "ON CREATE SET f.generation = 0, f.created_at = datetime(), f.erasure_epoch = 0 "
+        "SET f.erasing_ops = ['erase-in-flight']"
+    )
+    assert write() is False
+    assert _stamp(graph, "fenced") == (None, None)
+
+    graph.execute(
+        "MATCH (f:EvidenceNamespaceFence {namespace_key: 'default'}) SET f.erasing_ops = []"
+    )
+    assert write() is True
+    assert _stamp(graph, "fenced") == ([1.0, 0.0], "m-1")
+
+
 def test_worker_receipts_follow_artifact_writes_and_erasure(test_neo4j_repo: Any) -> None:
     graph = test_neo4j_repo
     adapter = MemoryGraphAdapter(graph)

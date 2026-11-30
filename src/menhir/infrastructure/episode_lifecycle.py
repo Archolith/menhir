@@ -351,7 +351,9 @@ class EpisodeLifecycleRepository:
         while the node still holds exactly that content, so a vector computed from text read
         earlier is never stamped onto changed text. A worker-supplied prepared-input digest
         is recorded with the vector only when that comparison is present. A replacement
-        without a digest removes the preceding vector's receipt.
+        without a digest removes the preceding vector's receipt. The receipt carries the
+        vector's write time, so a pre-receipt writer that replaces the vector without
+        touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
         rows = self.neo4j.execute(
             f"""
@@ -365,11 +367,14 @@ class EpisodeLifecycleRepository:
               AND {EPISODE_NOT_ERASED}
               AND {EPISODE_NOT_MARKED}
               AND ($expected_content IS NULL OR n.content = $expected_content)
+            WITH n, datetime() AS embedded_at
             SET n.content_embedding = $embedding,
                 n.content_embedding_model = $model,
-                n.content_embedding_at = datetime(),
+                n.content_embedding_at = embedded_at,
                 n.ingest_embedding_input_version = $embedding_input_version,
-                n.ingest_embedding_input_sha256 = $embedding_input_sha256
+                n.ingest_embedding_input_sha256 = $embedding_input_sha256,
+                n.ingest_embedding_input_at = CASE
+                    WHEN $embedding_input_version IS NULL THEN null ELSE embedded_at END
             REMOVE n.source_embedding_failures, n.source_embedding_last_failed_at
             RETURN n.uuid AS uuid
             """,
