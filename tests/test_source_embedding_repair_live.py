@@ -98,6 +98,24 @@ def test_pre_receipt_vector_writer_invalidates_the_receipt(test_neo4j_repo: Any)
     assert stale.source_memory_vector_receipts == 0
 
 
+def test_exporter_keys_namespaces_like_the_erasure_fence(test_neo4j_repo: Any) -> None:
+    from menhir.infrastructure.ingest_receipt_inventory import read_receipt_inventory
+
+    graph = test_neo4j_repo
+    _episode(graph, "padded", "READY", content="padded text")
+    graph.execute("MATCH (n:Episodic {uuid: 'padded'}) SET n.namespace = '  spaced  '")
+    counted = read_receipt_inventory(graph, ["spaced"]).by_namespace["spaced"]
+    assert counted is not None and counted.queue_episodes == 1
+
+    # The fence keys the same episode as 'spaced', so an erase there withholds it.
+    graph.execute(
+        "MERGE (f:EvidenceNamespaceFence {namespace_key: 'spaced'}) "
+        "ON CREATE SET f.generation = 0, f.created_at = datetime(), f.erasure_epoch = 0 "
+        "SET f.erasing_ops = ['erase-in-flight']"
+    )
+    assert read_receipt_inventory(graph, ["spaced"]).by_namespace["spaced"] is None
+
+
 def test_embedding_write_is_refused_while_its_namespace_is_erasing(
     test_neo4j_repo: Any,
 ) -> None:

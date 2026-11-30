@@ -43,7 +43,8 @@ class _Repo:
                 and (not ready_only or r["state"] == "READY")
                 and (after_uuid is None or r["uuid"] > after_uuid)][:limit]
 
-    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None):
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
         self.expected_contents[uuid] = expected_content
         if uuid in self.stale:
             next(row for row in self.rows if row["uuid"] == uuid)["content"] = "changed after listing"

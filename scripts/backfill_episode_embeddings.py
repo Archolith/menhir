@@ -35,6 +35,7 @@ import argparse
 import asyncio
 import os
 import sys
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -156,8 +157,12 @@ async def _run(args: argparse.Namespace) -> int:
                 embedding = fitted
                 # The bounded text is the model input; the full listed value is the conditional
                 # write premise, so a change after listing cannot stamp a stale vector.
-                if repo.set_episode_content_embedding(
-                    str(row["uuid"]), embedding, embed_model, expected_content=listed_content
+                # Off the event loop: the write takes a namespace fence lock.
+                if await asyncio.to_thread(
+                    repo.set_episode_content_embedding,
+                    str(row["uuid"]), embedding, embed_model,
+                    expected_content=listed_content,
+                    embedding_input_sha256=sha256(content.encode("utf-8")).hexdigest(),
                 ):
                     written += 1
                 else:

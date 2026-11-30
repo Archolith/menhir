@@ -5,11 +5,10 @@ from __future__ import annotations
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.graphiti_replay_receipt import GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION
 from menhir.domain.ingest_manifest import NamespaceReceiptCounts, ReceiptInventory
-from menhir.domain.namespace import DEFAULT_NAMESPACE
 from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
 from menhir.infrastructure.episode_lifecycle import QUEUE_SOURCE_CAPTURE_VERSION
-from menhir.infrastructure.erasure_fence import marker_absent_cypher
+from menhir.infrastructure.erasure_fence import fence_key_cypher, marker_absent_cypher
 from menhir.infrastructure.neo4j import Neo4jRepository
 
 
@@ -32,14 +31,13 @@ def read_receipt_inventory(
               AND n.processing_state IS NOT NULL
               AND NOT coalesce(n.is_evidence_projection, false)
               AND {EPISODE_NOT_ERASED}
-            WITH n, coalesce(n.namespace, n.group_id, '') AS stored_namespace
-            WITH n, CASE stored_namespace WHEN '' THEN $default_namespace ELSE stored_namespace END AS namespace
+            // Same key mapping as the erasure fence, so counts and withholding agree.
+            WITH n, {fence_key_cypher("n")} AS namespace
             WHERE namespace IN open_namespaces AND {EPISODE_NOT_MARKED}
             WITH namespace, n, coalesce(size(n.content_embedding), 0) > 0 AS has_vector,
                 COLLECT {{
                     MATCH (g:Episodic {{uuid: n.resolved_episode_uuid, menhir_memory_uuid: n.uuid}})
-                    WITH g, coalesce(g.namespace, g.group_id, '') AS twin_namespace
-                    WHERE (CASE twin_namespace WHEN '' THEN $default_namespace ELSE twin_namespace END) = namespace
+                    WITH g WHERE {fence_key_cypher("g")} = namespace
                       AND g.erased_at IS NULL AND coalesce(g.processing_substage, '') <> 'deleted_by_user'
                       AND {marker_absent_cypher("g")}
                       AND g.ingest_graphiti_receipt_schema_version = $graphiti_receipt_schema_version
@@ -79,7 +77,6 @@ def read_receipt_inventory(
         """,
         params={
             "namespaces": namespaces,
-            "default_namespace": DEFAULT_NAMESPACE,
             "source_version": QUEUE_SOURCE_CAPTURE_VERSION,
             "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
             "graphiti_receipt_schema_version": GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,

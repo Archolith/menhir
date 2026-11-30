@@ -25,6 +25,7 @@ import asyncio
 import uuid
 import logging
 from collections.abc import Awaitable, Callable
+from hashlib import sha256
 from typing import Any
 
 from menhir.domain.secret_scrub import embed_input_text
@@ -129,6 +130,8 @@ async def repair_source_embeddings(
                 embedding,
                 model_name(),
                 expected_content=content,
+                # Same preparation as the ingest step, so the same receipt applies.
+                embedding_input_sha256=sha256(embed_text.encode("utf-8")).hexdigest(),
             )
             if ok:
                 written += 1

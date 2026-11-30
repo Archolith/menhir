@@ -40,7 +40,8 @@ class _Graph:
             self.failures[u] = self.failures.get(u, 0) + 1
         return {u: self.failures[u] for u in uuids if limit is not None and self.failures[u] >= limit}
 
-    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None):
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
         if uuid not in self.contents:
             return False
         if expected_content is not None and self.contents[uuid] != expected_content:
