@@ -784,7 +784,7 @@ open a public issue for a security report.
 
 ## Selected MCP tools
 
-Menhir registers 62 tools. These are the main entry points; clients can discover the full
+Menhir registers 70 tools. These are the main entry points; clients can discover the full
 set through the MCP gateway.
 
 ### Store and retain memory
