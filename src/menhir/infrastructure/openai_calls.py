@@ -6,7 +6,8 @@
 - Backoff retries throttling 429s only (``openai_rate_limit``).
 
 ``acreate_chat_completion`` / ``create_chat_completion`` do both for code that builds a request;
-``create_embedding`` adds backoff to an embeddings call (no shaping applies to embeddings).
+``create_embedding`` / ``acreate_embedding`` add backoff to an embeddings call (no shaping
+applies to embeddings).
 ``ResilientChatClient`` wraps a client so its ``chat.completions.create`` does the same, for
 code that only accepts a client (Graphiti's reranker). Run the enclosing operation under
 ``await_with_backoff_aware_timeout`` so backoff sleeps don't count against its deadline.
@@ -27,6 +28,7 @@ from menhir.infrastructure.openai_request_policy import apply_openai_request_pol
 __all__ = [
     "ResilientChatClient",
     "acreate_chat_completion",
+    "acreate_embedding",
     "await_with_backoff_aware_timeout",
     "create_chat_completion",
     "create_embedding",
@@ -72,6 +74,14 @@ def create_embedding(
     """``create(**request)`` for an embeddings endpoint, with 429 backoff."""
     kwargs = dict(request)
     return call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+
+
+async def acreate_embedding(
+    create: Callable[..., Awaitable[Any]], request: Mapping[str, Any], *, label: str
+) -> Any:
+    """Async ``create_embedding``."""
+    kwargs = dict(request)
+    return await acall_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
 
 
 class ResilientChatClient:

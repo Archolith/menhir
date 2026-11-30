@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from menhir.domain.secret_scrub import embed_input_text
 from menhir.infrastructure.episode_lifecycle import UNCHECKED
+from menhir.infrastructure.openai_calls import acreate_embedding
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 
 #: written: the vector and receipt landed. refused: the write premise no longer held (content
@@ -93,7 +94,9 @@ def resolve_openai_embedder(settings: Any) -> tuple[Any, str]:
 
 
 async def openai_embed_text(client: Any, *, model: str, text: str) -> list[float]:
-    response = await client.embeddings.create(model=model, input=[text])
+    response = await acreate_embedding(
+        client.embeddings.create, {"model": model, "input": [text]}, label="source_embed"
+    )
     data = sorted(getattr(response, "data", []), key=lambda item: int(getattr(item, "index", 0)))
     return [float(v) for v in getattr(data[0], "embedding")]
 
