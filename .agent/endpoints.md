@@ -156,9 +156,14 @@ Behaviors that surprise callers:
   defense in depth, and it stops small models from spending prompt budget on — and
   mis-selecting from — tools they cannot invoke. An **empty** tier (local stdio trust,
   CT-002; or no-auth loopback) is deliberately **not** filtered, matching the invocation gate.
-  Note the gateway's `always_visible` pinning in `mcp/server.py` does **not** apply here: the
-  remote surface uses the MCP SDK's `FastMCP` (`mcp.server.fastmcp`), which has no
-  tool-transform hook, whereas the gateway uses the separate `fastmcp` v2 package.
+  The remote surface uses the MCP SDK's `FastMCP` (`mcp.server.fastmcp`), which has no
+  tool-transform hook, so the gateway's pinning in `mcp/server.py` is reimplemented here as
+  **tool-search mode**: `tools/list` returns the pinned tools (`ALWAYS_VISIBLE_TOOLS`) plus
+  `search_tools` and `call_tool`. Off by default; on per request with the
+  `X-Menhir-Tool-Search: 1` header or `?tool_search=1`, or server-wide with
+  `MENHIR_REMOTE_TOOL_SEARCH=1` (header, then query, then env). Search and `call_tool` run over
+  the same tier- and allowlist-filtered catalog as `tools/list`, and `BaseTool.execute` still
+  gates the call. Direct `tools/call` of an unlisted but permitted tool keeps working.
 
 ### Production client policy (OAuth)
 

@@ -163,6 +163,8 @@ _ENV_ONLY = (
     ('MENHIR_FRONTIER_TRACE', '', 'frontier', 'Optional retrieval diagnostics; empty is disabled.'),
     ('MENHIR_TELEMETRY_BUSY_TIMEOUT_S', '5', 'telemetry', 'SQLite busy timeout in seconds; raw absent default is 5.'),
     ('MENHIR_MCP_TIMEOUT', '120', 'runtime', 'MCP timeout in seconds; raw absent default is 120.'),
+    ('MENHIR_REMOTE_TOOL_SEARCH', None, 'runtime',
+        'Remote MCP lists the pinned tools plus search_tools and call_tool; absent is off. The X-Menhir-Tool-Search header or ?tool_search= wins per request.'),
     ('MENHIR_RECALL_COMPACT', '', 'frontier', 'Compact recall output, also asks for at most 5 source memories cut to 1000 chars each (an explicit source_memory_limit keeps its count); suggested for chat clients; empty keeps full output.'),
     ('MENHIR_OPENAI_SERVICE_TIER', '', 'runtime',
         'OpenAI service tier on the OpenAI endpoint (e.g. flex); empty sends no tier.'),
