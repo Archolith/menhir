@@ -87,10 +87,16 @@ def ingest_export(
             read_snapshot_receipts,
         )
         from menhir.infrastructure.neo4j import Neo4jRepository
+        from menhir.infrastructure.providers import ProviderConfig
+        from menhir.services.embedding_identity import comparable_model
         from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
         from menhir.services.source_embedding_repair import MAX_EPISODE_FAILURES
 
         settings = MemorySettings.from_env()
+        # The embedder recall uses; unresolved leaves coverage unknown.
+        embedding_model = comparable_model(
+            ProviderConfig.for_graphiti_embedder(settings).embed_model
+        )
     except (ImportError, OSError, ValueError) as error:
         typer.echo(
             f"Could not configure snapshot export ({type(error).__name__}).",
@@ -105,7 +111,10 @@ def ingest_export(
             password=settings.neo4j_password,
         ) as graph:
             inventory, embedding_coverage = read_snapshot_receipts(
-                graph, declared.namespaces, max_embedding_failures=MAX_EPISODE_FAILURES
+                graph,
+                declared.namespaces,
+                max_embedding_failures=MAX_EPISODE_FAILURES,
+                embedding_model=embedding_model,
             )
     except (DriverError, Neo4jError, OSError, ValueError) as error:
         typer.echo(

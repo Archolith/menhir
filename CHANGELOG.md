@@ -52,10 +52,16 @@
   population predicates the embedding listing now shares. Coverage gains a `basis` label. A
   default-off setting, `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`, stamps user
   turns every scalar sample read in full, in the statement that advances the scalar cursor.
+  Review fixes (2026-11-30): a vector counts as complete only for the configured embedder model
+  (coverage is withheld when it is unresolved), and a turn the episode builder cut is never
+  stamped.
 - Release compatibility gate (2026-11-29): `ingest-plan` checks stage and graph schema version
   changes against registered compatibility decisions and blocks unregistered ones. Declared stage
   versions are tested against the last release baseline. Unregistered embeddings or projections
-  version changes, which used to suggest `reembed`/`rebuild`, now block.
+  version changes, which used to suggest `reembed`/`rebuild`, now block. Review fixes
+  (2026-11-30): a registered decision no longer hides an input change, upstream work or a Graphiti
+  build change; the heaviest required action wins, and a stage is contained only when its own
+  migration is the sole cause of work.
 - Hardening (2026-11-29): embedding repair and the backfill script record the same vector
   receipt as the worker; the exporter keys namespaces like the erasure fence. Manifests reject
   whitespace-padded values, target coverage and loosely typed legacy fields, and CLI errors no

@@ -52,9 +52,9 @@ class _ReceiptGraph(_ScalarGraph):
         super().__init__(prior=[])
         self.pages = [
             [
-                {"uuid": "t1", "valid_at": _NOW, "cursor_at": _NOW},
-                {"uuid": "t2", "valid_at": _NOW, "cursor_at": _NOW},
-                {"uuid": "t3", "valid_at": _NOW, "cursor_at": ""},
+                {"uuid": "t1", "valid_at": _NOW, "cursor_at": _NOW, "content": "turn one"},
+                {"uuid": "t2", "valid_at": _NOW, "cursor_at": _NOW, "content": "turn two"},
+                {"uuid": "t3", "valid_at": _NOW, "cursor_at": "", "content": "turn three"},
             ]
         ]
         self.advance_kwargs: list[dict] = []
@@ -63,7 +63,18 @@ class _ReceiptGraph(_ScalarGraph):
         self.advance_kwargs.append(kwargs)
 
 
-def _run(monkeypatch, graph, *, enabled: bool, clean: list[str]) -> list[dict]:
+def _episodes(rows, *, cut: int | None = None):
+    eps = []
+    for row in rows:
+        ep = _Ep(str(row["uuid"]))
+        ep.content = f"[2026-07-01] {str(row.get('content') or '').strip()[:cut]}"
+        eps.append(ep)
+    return eps
+
+
+def _run(
+    monkeypatch, graph, *, enabled: bool, clean: list[str], cut: int | None = None
+) -> list[dict]:
     import menhir.services.typed_scalar_perception as tsp
 
     calls: list[dict] = []
@@ -92,7 +103,7 @@ def _run(monkeypatch, graph, *, enabled: bool, clean: list[str]) -> list[dict]:
         scalar_targets=["ns"],
         namespaces=None,
         counting_llm=_Llm(),
-        build_episodes=lambda rows: [_Ep(str(r["uuid"])) for r in rows],
+        build_episodes=lambda rows: _episodes(rows, cut=cut),
         k=3,
         threshold=2 / 3,
         call_budget=None,
@@ -114,6 +125,29 @@ def test_runner_receipts_only_clean_advanceable_turns(monkeypatch):
     (advance,) = graph.advance_kwargs
     # t2 was not read in full; t3 has no cursor position, so the cursor never passed it.
     assert advance["evaluated"] == [{"turn_id": "t1", "recorded_at": _NOW}]
+
+
+@pytest.mark.unit
+def test_runner_never_receipts_a_turn_the_builder_cut(monkeypatch):
+    graph = _ReceiptGraph()
+    graph.pages[0][1]["content"] = "turn two " + "x" * 50
+    # The builder keeps 20 characters: t1 fits whole, t2 is cut, so a clean pass over t2 read
+    # only its prefix.
+    _run(monkeypatch, graph, enabled=True, clean=["t1", "t2"], cut=20)
+    (advance,) = graph.advance_kwargs
+    assert advance["evaluated"] == [{"turn_id": "t1", "recorded_at": _NOW}]
+
+
+@pytest.mark.unit
+def test_whole_turn_check_rejects_a_2000_character_cut():
+    from menhir.services.scalar_consolidation import _perceived_whole_turn
+
+    row = {"uuid": "t", "content": "  " + "y" * 2500 + " "}
+    cut = {"t": "[2026-07-01] " + ("y" * 2500)[:2000]}
+    whole = {"t": "[2026-07-01] " + "y" * 2500}
+    assert not _perceived_whole_turn(row, cut)
+    assert _perceived_whole_turn(row, whole)
+    assert not _perceived_whole_turn({"uuid": "t", "content": ""}, whole)
 
 
 @pytest.mark.unit

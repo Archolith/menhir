@@ -229,6 +229,10 @@ def run_scalar_consolidation(
                     break
                 scalar_evidence_rows += len(rows)
                 episodes = build_episodes(rows)
+                perceived = {
+                    str(getattr(e, "uuid", "") or ""): str(getattr(e, "content", "") or "")
+                    for e in episodes
+                }
                 reversion_owed: set[str] = set()
                 clean_turns: set[str] = set()
                 if episodes:
@@ -299,11 +303,13 @@ def run_scalar_consolidation(
                     break
                 cursor = advanceable[-1]
                 # Only turns every sample read in full: a truncated pass is a lost sample, not
-                # evidence that the turn has no output.
+                # evidence that the turn has no output. The perceived text must also hold the
+                # whole turn, because the episode builder may cut long turns.
                 evaluated = [
                     {"turn_id": str(row["uuid"]), "recorded_at": str(row["cursor_at"])}
                     for row in advanceable
                     if str(row.get("uuid") or "") in clean_turns
+                    and _perceived_whole_turn(row, perceived)
                 ]
                 graph_adapter.advance_scalar_cursor(
                     namespace,
@@ -417,6 +423,13 @@ def run_scalar_consolidation(
         "scalar_orphans_repaired": scalar_orphans_repaired,
         "scalar_orphans_unresolved": scalar_orphans_unresolved,
     }
+
+
+def _perceived_whole_turn(row: dict[str, Any], perceived: dict[str, str]) -> bool:
+    """True when the text perceived for this turn contains all of it, not a cut prefix."""
+    body = str(row.get("content") or "").strip()
+    text = perceived.get(str(row.get("uuid") or ""))
+    return bool(body) and text is not None and text.endswith(body)
 
 
 def _retire_prior_scalar_version(

@@ -38,12 +38,16 @@ def read_receipt_inventory(
 
 
 def read_snapshot_receipts(
-    graph: Neo4jRepository, namespaces: list[str], *, max_embedding_failures: int
+    graph: Neo4jRepository,
+    namespaces: list[str],
+    *,
+    max_embedding_failures: int,
+    embedding_model: str | None = None,
 ) -> tuple[ReceiptInventory, Coverage | None]:
     """Read the receipt inventory and source-memory vector coverage in one statement.
 
-    Coverage is ``None`` when an active erasure withheld any namespace: its units cannot be
-    counted, so the stage stays unknown.
+    Coverage is ``None`` when an active erasure withheld any namespace, or when
+    ``embedding_model`` is unresolved: a vector is complete only for the expected model.
     """
     rows = graph.execute(
         f"""
@@ -102,7 +106,12 @@ def read_snapshot_receipts(
             WHERE namespace IN open_namespaces
             WITH namespace, coalesce(size(n.content_embedding), 0) > 0 AS has_vector, n
             WITH namespace, CASE
-                WHEN has_vector AND {_VECTOR_RECEIPT_CURRENT} THEN 'complete'
+                // A vector from another model needs re-embedding, whatever its receipt says.
+                WHEN has_vector AND {_VECTOR_RECEIPT_CURRENT}
+                    AND coalesce(n.content_embedding_model, '') = $embedding_model
+                    THEN 'complete'
+                WHEN has_vector AND coalesce(n.content_embedding_model, '') <> $embedding_model
+                    THEN 'stale'
                 WHEN coalesce(n.source_embedding_failures, 0) >= $max_embedding_failures
                     THEN 'failed'
                 // Still in the pipeline, or a vector written before receipts existed.
@@ -127,6 +136,7 @@ def read_snapshot_receipts(
             "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
             "graphiti_receipt_schema_version": GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
             "max_embedding_failures": max_embedding_failures,
+            "embedding_model": embedding_model,
         },
         timeout_s=60.0,
         safe_to_reexecute=True,
@@ -153,7 +163,7 @@ def read_snapshot_receipts(
         graphiti_receipt_schema_version=GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
         by_namespace={namespace: by_namespace[namespace] for namespace in namespaces},
     )
-    if any(counts is None for counts in by_namespace.values()):
+    if embedding_model is None or any(counts is None for counts in by_namespace.values()):
         return inventory, None
     coverage = Coverage(
         unit="episode",

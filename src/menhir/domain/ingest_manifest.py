@@ -391,7 +391,6 @@ def _classify(
         return "blocked", "source stage coverage records no evaluated units", None
     if not current.coverage.usable:
         return "blocked", "source stage coverage is incomplete", None
-    entry = None
     if registry is None:
         if (current.version, current.inputs_sha256) != (
             wanted.version,
@@ -402,42 +401,91 @@ def _classify(
                 "semantic version or external inputs changed",
                 None,
             )
-    else:
-        if current.version != wanted.version:
-            entry = registry.lookup(stage, current.version, wanted.version)
-            if entry is None:
-                return (
-                    "blocked",
-                    "stage version changed without a registered compatibility decision",
-                    None,
-                )
-            from menhir.domain.ingest_compat import DECISION_ACTION
-
-            action = DECISION_ACTION[entry.decision]
-            if action is not None:
-                # Containment covers only the reviewed migration, never an input change.
-                if (
-                    not entry.propagates
-                    and action != "blocked"
-                    and current.inputs_sha256 == wanted.inputs_sha256
-                ):
-                    contained.add(stage)
-                return action, f"registered {entry.decision}: {entry.reason}", entry
-        if current.inputs_sha256 != wanted.inputs_sha256:
-            return CHANGED_ACTION[stage], "external inputs changed", entry
-    if stage == "graphiti" and source.graphiti_version != target.graphiti_version:
+        if stage == "graphiti" and source.graphiti_version != target.graphiti_version:
+            return (
+                "blocked",
+                "Graphiti version changed without a stage compatibility decision",
+                None,
+            )
+        if _upstream_requires_work(dependencies, actions, contained):
+            return CHANGED_ACTION[stage], "an upstream stage requires work", None
         return (
-            "blocked",
-            "Graphiti version changed without a stage compatibility decision",
-            entry,
+            "preserve",
+            "matching contract, inputs, upstream stages, and recorded coverage",
+            None,
         )
-    if any(
+    return _classify_registered(
+        source, target, stage, current, wanted, dependencies, actions, registry, contained
+    )
+
+
+# Heavier work subsumes lighter work when several causes apply to one stage.
+_ACTION_WEIGHT: dict[Action, int] = {
+    "preserve": 0,
+    "transform": 1,
+    "rebuild": 2,
+    "reembed": 3,
+    "model_replay": 4,
+    "blocked": 5,
+}
+
+
+def _upstream_requires_work(
+    dependencies: tuple[Stage, ...], actions: dict[Stage, Action], contained: set[Stage]
+) -> bool:
+    return any(
         actions[dependency] != "preserve" and dependency not in contained
         for dependency in dependencies
-    ):
-        return CHANGED_ACTION[stage], "an upstream stage requires work", entry
-    return (
-        "preserve",
-        "matching contract, inputs, upstream stages, and recorded coverage",
-        entry,
     )
+
+
+def _classify_registered(
+    source: Snapshot,
+    target: Snapshot,
+    stage: Stage,
+    current: StageRecord,
+    wanted: StageRecord,
+    dependencies: tuple[Stage, ...],
+    actions: dict[Stage, Action],
+    registry: CompatibilityRegistry,
+    contained: set[Stage],
+) -> tuple[Action, str, CompatibilityDecision | None]:
+    """Every cause of work is weighed; a registered decision never hides another cause."""
+    from menhir.domain.ingest_compat import DECISION_ACTION
+
+    entry = None
+    causes: list[tuple[Action, str]] = []
+    if current.version != wanted.version:
+        entry = registry.lookup(stage, current.version, wanted.version)
+        if entry is None:
+            return (
+                "blocked",
+                "stage version changed without a registered compatibility decision",
+                None,
+            )
+        decided = DECISION_ACTION[entry.decision]
+        if decided is not None:
+            causes.append((decided, f"registered {entry.decision}: {entry.reason}"))
+    # A stage decision covers the stage contract, not the Graphiti build that feeds it.
+    if stage == "graphiti" and source.graphiti_version != target.graphiti_version:
+        return "blocked", "Graphiti build changed; no decision covers a build change", entry
+    if current.inputs_sha256 != wanted.inputs_sha256:
+        causes.append((CHANGED_ACTION[stage], "external inputs changed"))
+    if _upstream_requires_work(dependencies, actions, contained):
+        causes.append((CHANGED_ACTION[stage], "an upstream stage requires work"))
+    if not causes:
+        return (
+            "preserve",
+            "matching contract, inputs, upstream stages, and recorded coverage",
+            entry,
+        )
+    action = max((cause[0] for cause in causes), key=_ACTION_WEIGHT.__getitem__)
+    # Contained only when the reviewed migration is the sole reason this stage has work.
+    decision_only = (
+        entry is not None
+        and DECISION_ACTION[entry.decision] is not None
+        and len(causes) == 1
+    )
+    if decision_only and not entry.propagates and action != "blocked":
+        contained.add(stage)
+    return action, "; ".join(reason for _, reason in causes), entry

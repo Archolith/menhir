@@ -310,10 +310,12 @@ def test_record_failures_returns_episodes_at_or_past_the_limit(test_neo4j_repo: 
     assert repo.record_source_embedding_failures(["x-b"]) == {}  # no limit: nothing reported
 
 
-def _coverage(graph: Any, namespaces: list[str]) -> Any:
+def _coverage(graph: Any, namespaces: list[str], model: str | None = "m-1") -> Any:
     from menhir.infrastructure.ingest_receipt_inventory import read_snapshot_receipts
 
-    return read_snapshot_receipts(graph, namespaces, max_embedding_failures=3)[1]
+    return read_snapshot_receipts(
+        graph, namespaces, max_embedding_failures=3, embedding_model=model
+    )[1]
 
 
 def test_snapshot_coverage_classifies_each_source_vector(test_neo4j_repo: Any) -> None:
@@ -364,3 +366,23 @@ def test_snapshot_coverage_is_withheld_while_any_namespace_is_erasing(
         "SET f.erasing_ops = ['erase-in-flight']"
     )
     assert _coverage(graph, ["default", "quiet"]) is None
+
+
+def test_snapshot_coverage_counts_only_the_expected_models_vectors(test_neo4j_repo: Any) -> None:
+    # A half-migrated snapshot: both vectors carry current receipts, one from the old model.
+    graph = test_neo4j_repo
+    repo = EpisodeRepository(graph)
+    for uuid, model in (("mm-new", "m-2"), ("mm-old", "m-1"), ("mm-legacy", "m-1")):
+        _episode(graph, uuid, "READY", content=f"text {uuid}")
+        if uuid == "mm-legacy":
+            assert repo.set_episode_content_embedding(uuid, [1.0], model)
+            continue
+        assert repo.set_episode_content_embedding(
+            uuid, [1.0], model, expected_content=f"text {uuid}",
+            embedding_input_sha256=sha256(f"text {uuid}".encode()).hexdigest(),
+        )
+    coverage = _coverage(graph, ["default"], model="m-2")
+    assert coverage.outcomes == {"complete": 1, "stale": 2}
+    assert not coverage.usable
+    # No resolved embedder: no unit can be called complete.
+    assert _coverage(graph, ["default"], model=None) is None

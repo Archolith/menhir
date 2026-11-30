@@ -234,3 +234,105 @@ def test_graphiti_version_change_stays_blocked_with_a_registry():
     source, target = _snapshots()
     changed = target.model_copy(update={"graphiti_version": "0.32.0"})
     assert _actions(plan(source, changed, REGISTRY))["graphiti"] == "blocked"
+
+
+_CONTAINED_CONSOLIDATION = _decision(
+    subject="consolidation",
+    decision="targeted_model_replay",
+    migration="replay consolidation",
+    propagates=False,
+)
+
+
+@pytest.mark.parametrize(
+    "embeddings",
+    [{"version": "2"}, {"inputs_sha256": "c" * 64}],
+    ids=["registered-reembed", "inputs-change"],
+)
+def test_containment_never_hides_work_forced_from_upstream(embeddings):
+    # Consolidation's own migration is contained, but embeddings also changed, so
+    # consolidation output changes for that reason too and projections must rebuild.
+    source, target = _snapshots()
+    target = _bump(_bump(target, "embeddings", **embeddings), "consolidation", version="2")
+    report = plan(
+        source, target, CompatibilityRegistry((_decision(), _CONTAINED_CONSOLIDATION))
+    )
+    actions = _actions(report)
+    assert actions["embeddings"] == "reembed"
+    assert actions["consolidation"] == "model_replay"
+    assert actions["projections"] == "rebuild"
+
+
+def test_contained_migration_alone_still_contains():
+    source, target = _snapshots()
+    report = plan(
+        source,
+        _bump(target, "consolidation", version="2"),
+        CompatibilityRegistry((_CONTAINED_CONSOLIDATION,)),
+    )
+    assert _actions(report)["projections"] == "preserve"
+
+
+def test_registered_graphiti_decision_never_covers_a_build_change():
+    source, target = _snapshots()
+    changed = _bump(target, "graphiti", version="2").model_copy(
+        update={"graphiti_version": "0.32.0"}
+    )
+    registry = CompatibilityRegistry(
+        (
+            _decision(
+                subject="graphiti",
+                decision="deterministic_migration",
+                migration="rename property",
+                propagates=False,
+            ),
+        )
+    )
+    actions = _actions(plan(source, changed, registry))
+    assert actions["graphiti"] == "blocked"
+    assert actions["admission"] == actions["embeddings"] == actions["projections"] == "blocked"
+
+
+def test_registered_migration_never_lightens_upstream_forced_work():
+    source, target = _snapshots()
+    target = _bump(
+        _bump(target, "consolidation", inputs_sha256="c" * 64), "projections", version="2"
+    )
+    registry = CompatibilityRegistry(
+        (
+            _decision(
+                subject="projections",
+                decision="deterministic_migration",
+                migration="rename field",
+            ),
+        )
+    )
+    entry = plan(source, target, registry)["stages"]["projections"]
+    assert entry["action"] == "rebuild"
+    assert "upstream" in entry["reason"] and "registered" in entry["reason"]
+
+
+def test_registered_migration_never_absorbs_an_input_change():
+    source, target = _snapshots()
+    target = _bump(target, "source", version="2", inputs_sha256="c" * 64)
+    registry = CompatibilityRegistry(
+        (
+            _decision(
+                subject="source",
+                decision="deterministic_migration",
+                migration="rewrite capture",
+            ),
+        )
+    )
+    assert set(_actions(plan(source, target, registry)).values()) == {"blocked"}
+
+
+def test_compatible_decision_with_an_input_change_is_never_contained():
+    source, target = _snapshots()
+    registry = CompatibilityRegistry(
+        (_decision(decision="compatible", migration=None, propagates=False),)
+    )
+    report = plan(
+        source, _bump(target, "embeddings", version="2", inputs_sha256="c" * 64), registry
+    )
+    assert _actions(report)["consolidation"] == "model_replay"
