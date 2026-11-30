@@ -191,7 +191,25 @@ menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embed
   crash between counting a call and its write can repeat that one call. A run is APPLIED only
   when a recount finds no approved target still needing work.
 - Exit codes: 0 applied or dry run, 3 incomplete (budget, failures or erasure; resume), 2
-  refused, 1 cannot reach the snapshot. `--stage projections` is refused in this build.
+  refused, 1 cannot reach the snapshot.
+
+`--stage projections` rebuilds scalar Views (scalar_state, plus scalar_history when enabled).
+It needs `--as-of` (an ISO time with an offset) and, with `--apply`, `--max-rebuilds` instead
+of `--max-embed-calls`. It makes no model calls.
+
+- Targets are (kind, namespace, subject) for every in-scope subject with a typed assertion or a
+  current scalar View. The SHA also covers `--as-of` and the fold settings: counting, count
+  match and scalar history, read from the environment.
+- Work runs through the existing `ViewProjectionRepair` queue. There is one receipt per target,
+  keyed by the SHA. The run claims only its own receipts, and the rebuild is evaluated at the
+  pinned `as_of`. A receipt completes only while its lease is held and the namespace fence
+  generation is unchanged. The run is APPLIED when every approved receipt is complete. It stops
+  after two passes in a row with no completions.
+- Counter, timeline and admission_audit Views are not rebuilt.
+- Not fenced: the scalar View writer does not check the erasure fence. A rebuild racing an
+  erasure could write a View from assertions that are being erased. Scope is re-read before
+  every pass, but `--offline-snapshot` (no runtime attached, so no erasure) is what makes the
+  run safe.
 
 ### Define the Graphiti replay receipt
 

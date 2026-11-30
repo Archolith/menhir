@@ -1,3 +1,16 @@
+## 2026-11-30 - `menhir ingest-apply --stage projections`: approved scalar View rebuild (#469)
+
+- `services/ingest_apply_projections.py`: the dry run lists (kind, namespace, subject) targets and
+  a manifest SHA over the snapshot, scope, pinned `--as-of`, fold settings and targets. Apply
+  produces one `ViewProjectionRepair` receipt per target, keyed by the SHA, and drives the
+  existing repair pass with `--max-rebuilds`. It is APPLIED when every approved receipt is
+  complete. Model calls: none.
+- `view_projection_repair.py` (infrastructure): subject listing, an idempotent receipt producer,
+  status counts, and an optional `operation_id` filter on `claim_pending`.
+- `view_projection_repair.py` (service): `run_pending` gains optional `operation_id` and `as_of`.
+  The scheduler path is unchanged.
+- `ingest_apply_runs.py`: `record_batch`.
+
 ## 2026-11-30 - `menhir ingest-apply`: approved stage-local re-embed of a restored snapshot (#469)
 
 - `cli/ingest_apply.py`, `services/ingest_apply.py`: dry run prints the targets and a manifest

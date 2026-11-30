@@ -177,6 +177,26 @@ class IngestApplyRunStore:
             raise ValueError(f"unknown outcome {outcome!r}")
         self._update(manifest_sha256, owner_token, f"{outcome} = {outcome} + 1")
 
+    def record_batch(
+        self, manifest_sha256: str, owner_token: str, *, calls: int, **outcomes: int
+    ) -> None:
+        """Add one pass's counts at once, renewing the lease; LeaseLost otherwise.
+
+        The projections stage records after each pass: a rebuild calls no model, so there is
+        no spend to count ahead of the call.
+        """
+        unknown = set(outcomes) - _COUNTERS
+        if unknown:
+            raise ValueError(f"unknown outcome {sorted(unknown)!r}")
+        names = ["embed_calls", *sorted(outcomes)]
+        values = (int(calls), *(int(outcomes[n]) for n in sorted(outcomes)))
+        self._update(
+            manifest_sha256,
+            owner_token,
+            ", ".join(f"{n} = {n} + ?" for n in names),
+            values,
+        )
+
     def finish(self, manifest_sha256: str, owner_token: str, *, complete: bool) -> None:
         state = "APPLIED" if complete else "INCOMPLETE"
         now = _iso(_now())

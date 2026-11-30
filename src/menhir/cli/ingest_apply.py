@@ -1,6 +1,7 @@
 """``menhir ingest-apply``: approved, budgeted stage work on a restored snapshot (ADR 0011).
 
-Benchmark and offline use only. There is no MCP tool and no scheduler job for it.
+Benchmark and offline use only. There is no MCP tool and no scheduler job for it. Stages:
+``embeddings`` re-embeds source memories; ``projections`` rebuilds scalar Views.
 """
 
 from __future__ import annotations
@@ -37,7 +38,14 @@ def ingest_apply(
         str | None, typer.Option(help="The manifest SHA the dry run printed.")
     ] = None,
     max_embed_calls: Annotated[
-        int | None, typer.Option(help="Embed calls this invocation may make.")
+        int | None, typer.Option(help="Embeddings: embed calls this invocation may make.")
+    ] = None,
+    max_rebuilds: Annotated[
+        int | None, typer.Option(help="Projections: View rebuilds this invocation may run.")
+    ] = None,
+    as_of: Annotated[
+        str | None,
+        typer.Option(help="Projections: pinned evaluation time, ISO with an offset."),
     ] = None,
     offline_snapshot: Annotated[
         bool,
@@ -50,13 +58,10 @@ def ingest_apply(
         Path | None, typer.Option(help="Run journal database (defaults to the telemetry DB).")
     ] = None,
 ) -> None:
-    """Re-embed in-scope source memories to their current content, after approval."""
+    """Re-embed source memories, or rebuild scalar Views, on a restored snapshot after approval."""
     from menhir.domain.ingest_manifest import Snapshot, load_snapshot, load_target
     from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
 
-    if stage != "embeddings":
-        typer.echo("Only --stage embeddings is supported by this build.", err=True)
-        raise typer.Exit(2)
     require_direct_bolt_uri(snapshot_uri)
     try:
         exported = load_snapshot(source)
@@ -77,27 +82,47 @@ def ingest_apply(
         raise typer.BadParameter(
             "every --namespace must be in the snapshot's declared scope", param_hint="namespace"
         )
-    record = desired.stages.get("embeddings")
+    record = desired.stages.get(stage)
     if record is None or not record.enabled:
-        raise typer.BadParameter("the target does not enable embeddings", param_hint="target")
-    if record.version != DECLARED_STAGE_VERSIONS["embeddings"]:
+        raise typer.BadParameter(f"the target does not enable {stage}", param_hint="target")
+    if record.version != DECLARED_STAGE_VERSIONS[stage]:
         raise typer.BadParameter(
-            f"the target declares embeddings version {record.version}; this build writes "
-            f"{DECLARED_STAGE_VERSIONS['embeddings']}",
+            f"the target declares {stage} version {record.version}; this build writes "
+            f"{DECLARED_STAGE_VERSIONS[stage]}",
             param_hint="target",
         )
+    if stage == "projections" and as_of is None:
+        raise typer.BadParameter("--stage projections needs --as-of", param_hint="as_of")
     if apply_:
+        budget = (
+            ("--max-embed-calls", max_embed_calls)
+            if stage == "embeddings"
+            else ("--max-rebuilds", max_rebuilds)
+        )
         missing = [
             flag
             for flag, value in (
                 ("--approval-sha", approval_sha),
-                ("--max-embed-calls", max_embed_calls),
+                budget,
                 ("--offline-snapshot", offline_snapshot or None),
             )
             if value is None
         ]
         if missing:
             raise typer.BadParameter(f"--apply needs {', '.join(missing)}")
+    if stage == "projections":
+        raise typer.Exit(
+            _run_projections(
+                exported=exported,
+                snapshot_uri=snapshot_uri,
+                scope=scope,
+                apply_=apply_,
+                approval_sha=approval_sha,
+                max_rebuilds=max_rebuilds,
+                as_of=str(as_of),
+                journal_db=journal_db,
+            )
+        )
     code = _run(
         exported=exported,
         snapshot_uri=snapshot_uri,
@@ -183,6 +208,97 @@ def _run(
             typer.echo(json.dumps(result.as_dict(), indent=2))
             return 0 if result.state == "APPLIED" else 3
     except (service.ApplyRefused, IngestApplyRunError) as refused:
+        typer.echo(f"Refused: {refused}", err=True)
+        return 2
+    except (DriverError, Neo4jError, OSError) as error:
+        typer.echo(f"Could not reach the snapshot ({type(error).__name__}).", err=True)
+        return 1
+
+
+def _run_projections(
+    *,
+    exported,
+    snapshot_uri: str,
+    scope: list[str],
+    apply_: bool,
+    approval_sha: str | None,
+    max_rebuilds: int | None,
+    as_of: str,
+    journal_db: Path | None,
+) -> int:
+    from neo4j.exceptions import DriverError, Neo4jError
+
+    from menhir.config import MemorySettings
+    from menhir.core.bootstrap import build_graph_adapter
+    from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
+    from menhir.infrastructure.neo4j import Neo4jRepository
+    from menhir.infrastructure.view_projection_repair import ViewProjectionRepairRepository
+    from menhir.services import ingest_apply as embeddings
+    from menhir.services import ingest_apply_projections as service
+    from menhir.services.view_projection_repair import ViewProjectionRepairService
+
+    settings = MemorySettings.from_env()
+    try:
+        pinned = service.pinned_as_of(as_of)
+        with Neo4jRepository(
+            uri=snapshot_uri,
+            database=settings.neo4j_database,
+            user=settings.neo4j_user,
+            password=settings.neo4j_password,
+        ) as graph:
+            adapter = build_graph_adapter(graph, settings)
+            history = bool(getattr(settings, "personal_memory_scalar_history_enabled", False))
+            fold = service.fold_settings(
+                counting_enabled=adapter.counting_enabled,
+                count_match=adapter.counting_match_enabled,
+                scalar_history=history,
+            )
+            repairs = ViewProjectionRepairRepository(graph)
+            scope_repo = EpisodeRepository(graph)
+            snapshot = embeddings.snapshot_identity(
+                graph,
+                generation=exported.generation,
+                dataset_sha256=exported.dataset_sha256,
+                database=settings.neo4j_database,
+            )
+            if not apply_:
+                report = service.dry_run(
+                    repairs, scope_repo, snapshot=snapshot, namespaces=scope,
+                    as_of=pinned, settings=fold,
+                )
+                typer.echo(json.dumps(report, indent=2))
+                return 0
+            store = (
+                IngestApplyRunStore(db_path=journal_db) if journal_db else IngestApplyRunStore()
+            )
+            runner = ViewProjectionRepairService(
+                repairs,
+                scalar_rebuilder=adapter.scalar_state_service(scalar_history_enabled=history),
+            )
+
+            def progress(report) -> None:
+                print(
+                    f"ingest-apply: rebuilds {report.rebuilds}, complete {report.complete}, "
+                    f"failed {report.failed}, lost {report.lost_claim}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            result = service.apply(
+                repairs, scope_repo, store, runner,
+                approval_sha256=str(approval_sha),
+                snapshot=snapshot,
+                namespaces=scope,
+                as_of=pinned,
+                settings=fold,
+                max_rebuilds=int(max_rebuilds or 0),
+                owner_token=f"ingest-apply:{uuid.uuid4().hex}",
+                progress=progress,
+            )
+            typer.echo(json.dumps(result.as_dict(), indent=2))
+            return 0 if result.state == "APPLIED" else 3
+    except (embeddings.ApplyRefused, IngestApplyRunError) as refused:
         typer.echo(f"Refused: {refused}", err=True)
         return 2
     except (DriverError, Neo4jError, OSError) as error:
