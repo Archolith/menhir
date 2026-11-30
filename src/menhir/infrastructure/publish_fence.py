@@ -29,6 +29,11 @@ from typing import Any
 from uuid import uuid4
 
 from menhir.domain.graphiti_replay_receipt import GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION, BlockedOutcome
+from menhir.infrastructure.graphiti_request_log import (
+    GRAPHITI_REQUEST_DIGEST_VERSION,
+    GraphitiRequestLog,
+    causal_prefix_sha256,
+)
 from menhir.infrastructure.erasure_fence import (
     fence_key_cypher,
     fence_lock_cypher,
@@ -144,17 +149,24 @@ LINK_CYPHER = (
     "q.resolved_policy_empty_reason = $policy_empty_reason, "
     "q.resolved_self_bound = $self_bound, "
     "g.ingest_graphiti_receipt_schema_version = $replay_schema_version, "
-    "g.ingest_graphiti_replay_outcome = $replay_outcome "
+    "g.ingest_graphiti_replay_outcome = $replay_outcome, "
+    # Dependency fingerprints (#469). Null removes the property: no log, or an incomplete one.
+    "g.ingest_graphiti_request_digest_version = $request_digest_version, "
+    "g.ingest_graphiti_causal_prefix_sha256 = $causal_prefix_sha256, "
+    "g.ingest_graphiti_request_count = $request_count, "
+    "g.ingest_graphiti_requests_sha256 = $requests_sha256, "
+    "g.ingest_graphiti_request_models = $request_models "
     "RETURN count(g) AS linked"
 )
 
 READ_CONTEXT_EPISODES_CYPHER = (
     "MATCH (g:Episodic {uuid: $episode_uuid}) "
-    "UNWIND $targets AS target_uuid "
-    "MATCH (p:Episodic {uuid: target_uuid}) WHERE p.uuid <> g.uuid "
+    "UNWIND $targets AS target "
+    "MATCH (p:Episodic {uuid: target.uuid}) WHERE p.uuid <> g.uuid "
     "MERGE (g)-[r:READ_CONTEXT {kind: 'previous_episode'}]->(p) "
     "ON CREATE SET r.created_at = datetime() "
-    "SET r.inferred = false "
+    # position: the order Graphiti presented the prior episodes in (#469).
+    "SET r.inferred = false, r.position = target.position "
     "RETURN count(r) AS written"
 )
 
@@ -281,8 +293,10 @@ class MenhirPublishFence:
         after_write_extras: Sequence[AfterWriteExtra] = (),
         repair_turn_ids_provider: Callable[[], Iterable[str]] | None = None,
         extraction_outcome_provider: ExtractionOutcomeProvider | None = None,
+        request_log: GraphitiRequestLog | None = None,
     ) -> None:
         self.claim = claim
+        self.request_log = request_log
         self.gate = gate
         self.after_write_extras = tuple(after_write_extras)
         self.repair_turn_ids_provider = repair_turn_ids_provider
@@ -296,6 +310,7 @@ class MenhirPublishFence:
             after_write_extras=(*self.after_write_extras, *extras),
             repair_turn_ids_provider=self.repair_turn_ids_provider,
             extraction_outcome_provider=self.extraction_outcome_provider,
+            request_log=self.request_log,
         )
 
     async def before_write(
@@ -342,11 +357,12 @@ class MenhirPublishFence:
                 **outcome,
                 "replay_schema_version": GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
                 "replay_outcome": capture.outcome,
+                **_dependency_fingerprints(previous_episode_uuids, self.request_log),
             },
         )
         if not linked or not int(linked[0].get("linked") or 0):
             raise PublishFenced("link_target_missing")
-        previous = sorted({str(u) for u in previous_episode_uuids if u})
+        previous = _ordered_targets(previous_episode_uuids)
         if previous:
             await _tx_run(
                 tx,
@@ -386,6 +402,34 @@ class MenhirPublishFence:
             "policy_empty_reason": got.get("policy_empty_reason"),
             "self_bound": bool(got.get("self_bound")),
         }
+
+
+def _ordered_targets(previous_episode_uuids: Sequence[str]) -> list[dict[str, Any]]:
+    """Prior episodes in presentation order, first occurrence wins, with their position."""
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for raw in previous_episode_uuids:
+        uuid = str(raw or "")
+        if uuid and uuid not in seen:
+            seen.add(uuid)
+            out.append({"uuid": uuid, "position": len(out)})
+    return out
+
+
+def _dependency_fingerprints(
+    previous_episode_uuids: Sequence[str], log: GraphitiRequestLog | None
+) -> dict[str, Any]:
+    """Link-statement params for the twin's dependency fingerprints (#469)."""
+    summary = log.summary() if log is not None else None
+    return {
+        "request_digest_version": GRAPHITI_REQUEST_DIGEST_VERSION,
+        "causal_prefix_sha256": causal_prefix_sha256(
+            [str(u) for u in previous_episode_uuids if u]
+        ),
+        "request_count": summary["request_count"] if summary else None,
+        "requests_sha256": summary["requests_sha256"] if summary else None,
+        "request_models": summary["models"] if summary else None,
+    }
 
 
 # --------------------------------------------------------------------------- G-fenced

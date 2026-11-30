@@ -45,6 +45,10 @@ from menhir.infrastructure.evidence_publication_intents import (
     PublicationDispatchSuppressed,
 )
 from menhir.infrastructure.episode_lifecycle import twin_link_completed
+from menhir.infrastructure.graphiti_request_log import (
+    GraphitiRequestLog,
+    capture_graphiti_requests,
+)
 from menhir.infrastructure.publish_fence import (
     LINK_OUTCOME_COLLAPSED,
     LINK_OUTCOME_EMPTY,
@@ -1845,6 +1849,8 @@ async def add_episode_with_timeout(
         inferred_bind_mode=inferred_bind_mode,
     )
     fence_kwargs: dict[str, Any] = {}
+    # #469: fingerprints of this call's chat requests, written with the twin by the fence.
+    request_log = GraphitiRequestLog()
     if claim_fence is not None:
         # Built here so the repair-turn provider closes over the live receipt: the extraction
         # fills ``receipt.repair_turn_ids`` and the fence reads it in ``after_write``.
@@ -1859,6 +1865,7 @@ async def add_episode_with_timeout(
                 extraction_outcome_provider=lambda nodes, edges: link_extraction_outcome(
                     receipt, outcome_key, persisted=bool(nodes or edges)
                 ),
+                request_log=request_log,
             ),
         }
     try:
@@ -1872,19 +1879,21 @@ async def add_episode_with_timeout(
                 "timeout_s": timeout_s,
             },
         )
-        result = await await_with_backoff_aware_timeout(
-            graphiti_client.add_episode(
-                name=name,
-                episode_body=episode_body,
-                source_description=source_description,
-                reference_time=reference_time,
-                episode_uuid=episode_uuid,
-                attempt=attempt,
-                group_id=group_id,
-                **fence_kwargs,
-            ),
-            timeout_s=timeout_s,
-        )
+        # Bound before the timeout wrapper creates its task: a task copies the context then.
+        with capture_graphiti_requests(request_log):
+            result = await await_with_backoff_aware_timeout(
+                graphiti_client.add_episode(
+                    name=name,
+                    episode_body=episode_body,
+                    source_description=source_description,
+                    reference_time=reference_time,
+                    episode_uuid=episode_uuid,
+                    attempt=attempt,
+                    group_id=group_id,
+                    **fence_kwargs,
+                ),
+                timeout_s=timeout_s,
+            )
     except asyncio.TimeoutError as exc:
         # stamp_and_finalize will not run for this episode; drop the receipt so a reused
         # worker task cannot carry stale extraction state into the next episode.

@@ -38,7 +38,7 @@ except ImportError as exc:
 from graphiti_core.llm_client.client import get_extraction_language_instruction
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.errors import OutputTruncatedError
-from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
+from graphiti_core.llm_client.openai_generic_client import DEFAULT_MODEL, OpenAIGenericClient
 from graphiti_core.llm_client.request_guard import (
     RequestGuard,
 )
@@ -47,6 +47,7 @@ from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction
 from graphiti_core.prompts.models import Message
 
 from menhir.infrastructure.graphiti_extraction_policy import get_extraction_receipt
+from menhir.infrastructure.graphiti_request_log import active_request_log, request_digest
 from menhir.infrastructure.graphiti_helpers import (
     _build_graphiti_failure_details,
     _normalize_graphiti_json_payload,
@@ -490,6 +491,37 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
             },
         }
 
+    def _record_request(
+        self,
+        messages: list[Any],
+        response_model: type[Any] | None,
+        max_tokens: int | None,
+        model_size: Any,
+        prompt_name: str | None,
+    ) -> None:
+        """Fingerprint one successful request into the episode's log, when one is bound."""
+        log = active_request_log()
+        if log is None:
+            return
+        # Same resolution as the fork's request path: no per-call override is passed here.
+        model = self.model or DEFAULT_MODEL
+        try:
+            digest = request_digest(
+                messages=messages,
+                model=model,
+                prompt_name=prompt_name,
+                max_tokens=max_tokens,
+                model_size=model_size,
+                temperature=getattr(self, "temperature", None),
+                structured_output_mode=getattr(self, "structured_output_mode", None),
+                response_schema=self._build_response_format(response_model),
+            )
+        except Exception:  # noqa: BLE001 - evidence only; must not turn into an LLM retry
+            logger.warning("Graphiti request fingerprint failed; marking the log incomplete")
+            log.mark_incomplete()
+            return
+        log.record(prompt_name=prompt_name, model=model, digest=digest)
+
     async def generate_response(
         self,
         messages: list[Any],
@@ -537,6 +569,9 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
                         model_size=model_size,
                         group_id=group_id,
                         prompt_name=prompt_name,
+                    )
+                    self._record_request(
+                        messages, response_model, effective_max_tokens, model_size, prompt_name
                     )
                     # This normalizer rewrites generic keys such as ``type`` and
                     # ``entity``. Apply it only to extraction envelopes; typed

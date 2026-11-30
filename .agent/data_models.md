@@ -357,6 +357,11 @@ observation reference to source identity, causal position, and effective depende
 schema defines an offline contract. The linked Graphiti twin may store
 `ingest_graphiti_receipt_schema_version` (integer) and `ingest_graphiti_replay_outcome` (`failed`
 or `unavailable`). These fields record the fenced publish outcome for replay planning.
+The twin also stores digests of its dependencies: `ingest_graphiti_causal_prefix_sha256`,
+`ingest_graphiti_request_count`, `ingest_graphiti_requests_sha256`,
+`ingest_graphiti_request_models` and `ingest_graphiti_request_digest_version`. The request
+fields are null when capture was incomplete. Its `READ_CONTEXT {kind: 'previous_episode'}`
+edges carry `position`, the order Graphiti presented them in.
 A full replay receipt and observation artifact need their own retention design.
 
 Enrichment records `(:Episodic)-[:RETENTION_SOURCE]->(:Entity)` from the Menhir source episode

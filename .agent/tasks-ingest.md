@@ -253,10 +253,24 @@ validated observation. The marker carries no artifact reference and supplies no 
 Rollback discards it with the twin. The exporter counts markers only on matching, visible twins
 within the same namespace, and the erasure cascade removes them from retained tombstones.
 
-Graphiti's existing `READ_CONTEXT` links identify prior inputs as a set. They do not preserve
-their presentation order, the effective model requests, or the candidate universe seen by
-resolution, including candidates that were never selected. Those remain open capture work, as
-does retention of an accepted observation. Keep the ingest hold in place.
+The same statement also writes dependency fingerprints on the twin (digests only, no text):
+
+- `ingest_graphiti_causal_prefix_sha256`: the prior episodes in the order Graphiti presented
+  them. `READ_CONTEXT {kind: 'previous_episode'}` edges carry that order as `position`.
+- `ingest_graphiti_request_count`, `ingest_graphiti_requests_sha256` and
+  `ingest_graphiti_request_models`: the chat requests that call made, exactly as sent, including
+  model, parameters, response schema and any retry prompt. Only successful requests count. The
+  combined digest is over the sorted request digests, so it says which requests were made, not
+  in what order. Embedding requests are not covered.
+- `ingest_graphiti_request_digest_version`: the version of the digest inputs.
+
+The request fields are null when no log was bound or a request could not be fingerprinted.
+Rollback discards them with the twin. The erasure tombstone removes them.
+
+Still open: the candidate universe seen by resolution, including candidates that were never
+selected, and retention of an accepted observation. Capturing the first needs a change to the
+Graphiti fork; the second needs a new erasure-classified content store. Until both exist, every
+receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
 
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)

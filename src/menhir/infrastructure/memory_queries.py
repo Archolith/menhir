@@ -2892,7 +2892,12 @@ class MemoryQueryRepository:
                            n.ingest_source_capture_version, n.ingest_embedding_input_version,
                            n.ingest_embedding_input_sha256, n.ingest_embedding_input_at,
                            n.ingest_graphiti_receipt_schema_version,
-                           n.ingest_graphiti_replay_outcome
+                           n.ingest_graphiti_replay_outcome,
+                           n.ingest_graphiti_request_digest_version,
+                           n.ingest_graphiti_causal_prefix_sha256,
+                           n.ingest_graphiti_request_count,
+                           n.ingest_graphiti_requests_sha256,
+                           n.ingest_graphiti_request_models
                     RETURN 1 AS touched
                     UNION
                     WITH n, late_twin, keep_tombstone

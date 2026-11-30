@@ -1,3 +1,18 @@
+## 2026-11-30 - Graphiti dependency fingerprints on the published twin (#469)
+
+- `infrastructure/graphiti_request_log.py`: a per-`add_episode` log, bound through a context
+  variable, of digests of the chat requests Graphiti makes. Also a digest of the ordered causal
+  prefix. Digests only.
+- `graphiti_llm_adapter.py`: each successful request is fingerprinted as sent. A fingerprint
+  failure marks the log incomplete and never triggers an LLM retry.
+- `publish_fence.py`: the link statement writes the causal-prefix and request fingerprints on the
+  twin, and `READ_CONTEXT` previous-episode edges keep Graphiti's order as `position`. They were
+  sorted before.
+- `enrichment_steps.py` binds the log around the call; `memory_queries.py` erasure tombstones
+  drop the new fields.
+- Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
+  still not captured, so the ingest hold stays.
+
 ## 2026-11-30 - `menhir ingest-apply --stage projections`: approved scalar View rebuild (#469)
 
 - `services/ingest_apply_projections.py`: the dry run lists (kind, namespace, subject) targets and
