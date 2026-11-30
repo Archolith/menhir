@@ -22,7 +22,10 @@ Action = Literal[
     "preserve", "transform", "rebuild", "reembed", "model_replay", "blocked", "disabled"
 ]
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# Reject, never strip: " 1 " is a different value from "1" and must not alias it.
+NonEmpty = Annotated[
+    str, StringConstraints(min_length=1, pattern=r"^\S(?:[\s\S]*\S)?$")
+]
 Count = Annotated[int, Field(ge=0)]
 Outcome = Literal["complete", "no_output", "unknown", "stale", "failed", "blocked"]
 
@@ -47,6 +50,12 @@ LEGACY_VERSION = "1.0.0-adr0011-baseline"
 
 class ManifestModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class LegacyModel(BaseModel):
+    # Type checking is strict, but unknown keys stay allowed: the preserved pilot file
+    # may carry metadata that must not break the census.
+    model_config = ConfigDict(strict=True)
 
 
 class Coverage(ManifestModel):
@@ -143,17 +152,15 @@ class Snapshot(ManifestModel):
         return self
 
 
-class LegacyDataset(BaseModel):
+class LegacyDataset(LegacyModel):
     """Aggregate counts recorded by the restored LongMemEval-S pilot."""
 
     fixture_sha256: Digest
-    namespaces: list[NonEmpty]
+    namespaces: list[NonEmpty] = Field(min_length=1)
     turn_count: Count
 
 
-class LegacyCoverage(BaseModel):
-    model_config = ConfigDict(strict=True)
-
+class LegacyCoverage(LegacyModel):
     turn_evidence_nodes: Count
     episodes_failed_remaining: Count
     typed_assertions: Count
@@ -162,9 +169,7 @@ class LegacyCoverage(BaseModel):
     validate_run_verdict: Literal["PASS", "FAIL"]
 
 
-class LegacyEmbeddings(BaseModel):
-    model_config = ConfigDict(strict=True)
-
+class LegacyEmbeddings(LegacyModel):
     episodes_with_content_embedding: Count
     episodes_total: Count
     entities_with_name_embedding: Count
@@ -173,15 +178,15 @@ class LegacyEmbeddings(BaseModel):
     relates_to_total: Count
 
 
-class LegacyInventory(BaseModel):
+class LegacyInventory(LegacyModel):
     embeddings: LegacyEmbeddings
 
 
-class LegacyGraphSnapshot(BaseModel):
+class LegacyGraphSnapshot(LegacyModel):
     named_docker_volume: NonEmpty
 
 
-class LegacySnapshot(BaseModel):
+class LegacySnapshot(LegacyModel):
     manifest_schema_version: Literal["1.0.0-adr0011-baseline"]
     dataset: LegacyDataset
     processing_coverage: LegacyCoverage
@@ -200,7 +205,27 @@ def load_snapshot(path: Path) -> Snapshot | LegacySnapshot:
 
 
 def load_target(path: Path) -> Snapshot:
+    target = Snapshot.model_validate(_read_manifest(path))
+    if any(record.coverage is not None for record in target.stages.values()):
+        raise ValueError("target manifest stages must not declare coverage")
+    return target
+
+
+def load_export_contract(path: Path) -> Snapshot:
+    # The exporter discards declared stages, so a source manifest is an acceptable contract.
     return Snapshot.model_validate(_read_manifest(path))
+
+
+def declared_field_names() -> frozenset[str]:
+    """Field names declared by the manifest models, safe to echo in error locations."""
+
+    def walk(cls: type[BaseModel]) -> set[str]:
+        names = set(cls.model_fields)
+        for sub in cls.__subclasses__():
+            names |= walk(sub)
+        return names
+
+    return frozenset(walk(ManifestModel) | walk(LegacyModel))
 
 
 def _read_manifest(path: Path) -> object:
@@ -302,8 +327,6 @@ def _classify(
     wanted = target.stages.get(stage)
     if wanted is None:
         return "blocked", "target stage contract is unknown"
-    if not wanted.enabled:
-        return "disabled", "stage is disabled in the target"
     if isinstance(source, LegacySnapshot):
         return "blocked", "legacy inventory lacks versioned stage receipts"
     if source.dataset_sha256 != target.dataset_sha256 or set(source.namespaces) != set(
@@ -322,6 +345,8 @@ def _classify(
             "blocked",
             "an active erasure withheld a namespace's receipt inventory",
         )
+    if not wanted.enabled:
+        return "disabled", "stage is disabled in the target"
     if any(
         actions[dependency] in {"blocked", "disabled"} for dependency in dependencies
     ):

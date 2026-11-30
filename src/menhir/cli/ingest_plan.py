@@ -4,13 +4,23 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, NoReturn, get_args
 from urllib.parse import urlsplit
 
 import typer
 from pydantic import ValidationError
 
-from menhir.domain.ingest_manifest import census, load_snapshot, load_target, plan
+from menhir.domain.ingest_manifest import (
+    LEGACY_VERSION,
+    Outcome,
+    Stage,
+    census,
+    declared_field_names,
+    load_export_contract,
+    load_snapshot,
+    load_target,
+    plan,
+)
 
 
 def ingest_plan(
@@ -22,13 +32,13 @@ def ingest_plan(
     """Report saved stage coverage and dry-run compatibility. No graph or model calls."""
     try:
         snapshot = load_snapshot(source)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         _invalid_manifest("source", error)
     report: dict[str, object] = {"dry_run": True, "source": census(snapshot)}
     if target is not None:
         try:
             desired = load_target(target)
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, RecursionError) as error:
             _invalid_manifest("target", error)
         report["compatibility"] = plan(snapshot, desired)
     typer.echo(json.dumps(report, indent=2))
@@ -45,8 +55,8 @@ def ingest_export(
 ) -> None:
     """Export aggregate runtime receipt counts as a planner-compatible JSON manifest."""
     try:
-        declared = load_target(contract)
-    except (OSError, ValueError) as error:
+        declared = load_export_contract(contract)
+    except (OSError, ValueError, RecursionError) as error:
         _invalid_manifest("contract", error)
     try:
         uri = urlsplit(snapshot_uri)
@@ -67,13 +77,22 @@ def ingest_export(
             param_hint="snapshot_uri",
         )
 
-    from neo4j.exceptions import DriverError, Neo4jError
+    try:
+        from neo4j.exceptions import DriverError, Neo4jError
 
-    from menhir.config import MemorySettings
-    from menhir.infrastructure.ingest_receipt_inventory import read_receipt_inventory
-    from menhir.infrastructure.neo4j import Neo4jRepository
+        from menhir.config import MemorySettings
+        from menhir.infrastructure.ingest_receipt_inventory import (
+            read_receipt_inventory,
+        )
+        from menhir.infrastructure.neo4j import Neo4jRepository
 
-    settings = MemorySettings.from_env()
+        settings = MemorySettings.from_env()
+    except (ImportError, OSError, ValueError) as error:
+        typer.echo(
+            f"Could not configure snapshot export ({type(error).__name__}).",
+            err=True,
+        )
+        raise typer.Exit(1) from None
     try:
         with Neo4jRepository(
             uri=snapshot_uri,
@@ -97,7 +116,23 @@ def ingest_export(
     typer.echo(exported.model_dump_json(indent=2))
 
 
-def _invalid_manifest(role: str, error: OSError | ValueError) -> NoReturn:
+def _safe_location(loc: tuple[int | str, ...]) -> str:
+    # Dict keys and unknown field names are caller-supplied. Keep only declared names.
+    known = (
+        declared_field_names()
+        | set(get_args(Stage))
+        | set(get_args(Outcome))
+        | {LEGACY_VERSION, "[key]"}
+    )
+    return ".".join(
+        str(part) if isinstance(part, int) or part in known else "<key>"
+        for part in loc
+    )
+
+
+def _invalid_manifest(
+    role: str, error: OSError | ValueError | RecursionError
+) -> NoReturn:
     if isinstance(error, ValidationError):
         # A manifest may contain local metadata. Report the invalid location without echoing
         # the supplied values into terminal logs.
@@ -105,10 +140,10 @@ def _invalid_manifest(role: str, error: OSError | ValueError) -> NoReturn:
             include_input=False, include_context=False, include_url=False
         )
         detail = "; ".join(
-            f"{'.'.join(map(str, issue['loc'])) or 'manifest'} ({issue['type']})"
+            f"{_safe_location(issue['loc']) or 'manifest'} ({issue['type']})"
             for issue in errors
         )
-    elif isinstance(error, (json.JSONDecodeError, UnicodeError)):
+    elif isinstance(error, (json.JSONDecodeError, UnicodeError, RecursionError)):
         detail = "manifest must be valid JSON"
     elif isinstance(error, OSError):
         detail = error.strerror or type(error).__name__

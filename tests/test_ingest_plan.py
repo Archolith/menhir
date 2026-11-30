@@ -310,6 +310,183 @@ def test_namespace_withheld_by_an_active_erasure_blocks_reuse(tmp_path, manifest
     assert json.loads(result.stdout)["compatibility"]["stage_counts"]["preserve"] == 6
 
 
+def _legacy():
+    return {
+        "manifest_schema_version": "1.0.0-adr0011-baseline",
+        "dataset": {
+            "fixture_sha256": "a" * 64,
+            "namespaces": ["pilot-a", "pilot-b"],
+            "turn_count": 2,
+        },
+        "graph_snapshot": {"named_docker_volume": "frozen"},
+        "processing_coverage": {
+            "turn_evidence_nodes": 2,
+            "typed_assertions": 3,
+            "scalar_views": 2,
+            "scalar_history_views": 2,
+            "episodes_failed_remaining": 1,
+            "validate_run_verdict": "FAIL",
+        },
+        "graph_schema_and_inventory": {
+            "embeddings": {
+                "episodes_with_content_embedding": 2,
+                "episodes_total": 4,
+                "entities_with_name_embedding": 2,
+                "entities_total": 3,
+                "relates_to_with_fact_embedding": 3,
+                "relates_to_total": 3,
+            }
+        },
+    }
+
+
+def test_whitespace_padded_strings_are_rejected_not_stripped(tmp_path, manifests):
+    source, _ = manifests
+    source["generation"] = " source "
+    result = _run(tmp_path, source)
+    assert result.exit_code == 2
+    assert "generation" in result.output
+
+
+def test_all_disabled_target_with_changed_dataset_is_blocked(tmp_path, manifests):
+    source, target = manifests
+    target["dataset_sha256"] = "f" * 64
+    for record in target["stages"].values():
+        record["enabled"] = False
+    result = _run(tmp_path, source, target)
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)["compatibility"]
+    assert report["stage_counts"]["blocked"] == 6
+    assert report["estimated_migration_cost"] == "unknown"
+
+
+def test_all_disabled_target_with_legacy_source_is_blocked(tmp_path, manifests):
+    _, target = manifests
+    for record in target["stages"].values():
+        record["enabled"] = False
+    result = _run(tmp_path, _legacy(), target)
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)["compatibility"]
+    assert report["stage_counts"]["blocked"] == 6
+    assert report["estimated_migration_cost"] == "unknown"
+
+
+def test_target_manifest_rejects_declared_coverage(tmp_path, manifests):
+    source, target = manifests
+    target["stages"]["graphiti"]["coverage"] = source["stages"]["graphiti"]["coverage"]
+    result = _run(tmp_path, source, target)
+    assert result.exit_code == 2
+    assert "coverage" in result.output
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d["dataset"].update(turn_count="5"),
+        lambda d: d["dataset"].update(turn_count=True),
+        lambda d: d["dataset"].update(namespaces=[]),
+        lambda d: d["dataset"].update(namespaces="pilot-a"),
+        lambda d: d["graph_snapshot"].update(named_docker_volume=5),
+        lambda d: d["graph_schema_and_inventory"].update(embeddings="x"),
+    ],
+)
+def test_legacy_manifest_is_strictly_typed(tmp_path, mutate):
+    legacy = _legacy()
+    mutate(legacy)
+    result = _run(tmp_path, legacy)
+    assert result.exit_code == 2
+
+
+def test_legacy_manifest_still_allows_unknown_metadata_keys(tmp_path):
+    legacy = _legacy()
+    legacy["extra_metadata"] = {"note": "kept"}
+    legacy["dataset"]["note"] = "kept"
+    result = _run(tmp_path, legacy)
+    assert result.exit_code == 0, result.output
+
+
+def test_cli_errors_do_not_echo_supplied_keys_or_extra_field_names(
+    tmp_path, manifests
+):
+    source, _ = manifests
+    source["stages"]["secret-stage-key"] = source["stages"]["graphiti"]
+    source["stages"]["graphiti"]["secret_extra_field"] = 1
+    result = _run(tmp_path, source)
+    assert result.exit_code == 2
+    assert "secret-stage-key" not in result.output
+    assert "secret_extra_field" not in result.output
+    assert "stages" in result.output and "graphiti" in result.output
+    assert "<key>" in result.output
+
+
+def test_deeply_nested_manifest_exits_cleanly(tmp_path):
+    path = tmp_path / "deep.json"
+    path.write_text(
+        '{"manifest_schema_version": 1, "x": ' + "[" * 100000 + "]" * 100000 + "}",
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(app, ["ingest-plan", str(path)])
+    assert result.exit_code == 2
+    assert "valid JSON" in result.output
+    assert not isinstance(result.exception, RecursionError)
+
+
+def test_export_bad_environment_is_a_clean_error(tmp_path, manifests, monkeypatch):
+    _, target = manifests
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps(target), encoding="utf-8")
+    from menhir.config import MemorySettings
+
+    def boom():
+        raise ValueError("secret-env-value")
+
+    monkeypatch.setattr(MemorySettings, "from_env", staticmethod(boom))
+    result = CliRunner().invoke(
+        app, ["ingest-export", str(contract), "bolt://127.0.0.1:7687"]
+    )
+    assert result.exit_code == 1
+    assert "secret-env-value" not in result.output
+    assert "Could not configure" in result.output
+    assert isinstance(result.exception, SystemExit)
+
+
+@pytest.mark.parametrize("version", ['"1"', "1.0", "null"])
+def test_native_schema_version_must_be_the_integer_one(tmp_path, manifests, version):
+    source, _ = manifests
+    text = json.dumps(source).replace(
+        '"manifest_schema_version": 1', f'"manifest_schema_version": {version}'
+    )
+    path = tmp_path / "manifest.json"
+    path.write_text(text, encoding="utf-8")
+    result = CliRunner().invoke(app, ["ingest-plan", str(path)])
+    assert result.exit_code == 2
+
+
+@pytest.mark.parametrize("value", [True, -1, 1.5, "2"])
+def test_coverage_counts_must_be_non_negative_integers(tmp_path, manifests, value):
+    source, _ = manifests
+    source["stages"]["graphiti"]["coverage"]["outcomes"] = {"complete": value}
+    source["stages"]["graphiti"]["coverage"]["expected"] = value
+    result = _run(tmp_path, source)
+    assert result.exit_code == 2
+
+
+@pytest.mark.parametrize("value", [True, -1, 1.5])
+def test_coverage_expected_must_be_a_non_negative_integer(tmp_path, manifests, value):
+    source, _ = manifests
+    source["stages"]["graphiti"]["coverage"]["expected"] = value
+    result = _run(tmp_path, source)
+    assert result.exit_code == 2
+
+
+def test_malformed_json_is_a_clean_error(tmp_path):
+    path = tmp_path / "manifest.json"
+    path.write_text('{"manifest_schema_version": 1,', encoding="utf-8")
+    result = CliRunner().invoke(app, ["ingest-plan", str(path)])
+    assert result.exit_code == 2
+    assert "valid JSON" in result.output
+
+
 @pytest.mark.online
 def test_export_round_trips_recorded_runtime_receipts(
     tmp_path, manifests, test_neo4j_repo

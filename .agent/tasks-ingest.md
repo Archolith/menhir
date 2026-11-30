@@ -42,7 +42,7 @@ Record `enabled: false` separately from evaluated coverage.
 Source coverage is scoped to that stage, generation, contract and input digest. A reportable
 coverage object includes a work `unit`, the `expected` count and `outcomes` counts that sum to
 `expected`. Count each unit once as `complete`, `no_output`, `unknown`, `stale`, `failed`, or
-`blocked`. Target contracts can omit coverage because they describe the intended state.
+`blocked`. Target contracts must omit coverage because they describe the intended state; the planner rejects a target that declares it.
 The planner groups Graphiti extraction, resolution, and temporal writes as one stage. A blocked
 or disabled dependency blocks its enabled downstream stages. Dataset, namespace, or graph schema
 changes block reuse, as does a source receipt inventory that withheld a namespace during an
@@ -69,10 +69,14 @@ The worker stamps `ingest_embedding_input_version`, `ingest_embedding_input_sha2
 `ingest_embedding_input_at` when it stores a new source-memory vector. The vector, existing model
 label and write time stay on the same node. `ingest_embedding_input_at` holds the same value as
 `content_embedding_at`. A process older than the receipts replaces the vector and its write time
-without touching the receipt, so the exporter credits a receipt only while the two times match. Under the namespace erasure fence, the write requires the episode to hold the
-same content read before the model call. Erasure removes the receipts with the artifacts.
-An unreceipted maintenance write clears any previous vector receipt. A skipped stage, a
-failed embedding, or a legacy vector is never credited as observed by this writer.
+without touching the receipt, so the exporter credits a receipt only while the two times match.
+Under the namespace erasure fence, the write requires the episode to hold the same content read
+before the model call. Erasure removes the receipts with the artifacts. Embedding repair and
+`scripts/backfill_episode_embeddings.py` prepare text the same way and record the same receipt.
+An unreceipted write clears any previous vector receipt. A skipped stage, a failed embedding,
+or a legacy vector is never credited as observed. `tests/test_source_embedding_input_version.py`
+pins the preparation to `SOURCE_EMBEDDING_INPUT_VERSION`; a preparation change fails it until
+the version is bumped.
 
 The embedding receipt proves which preparation version and input produced the recorded vector.
 A model label alone does not establish provider revision or replay compatibility. These fields
@@ -131,15 +135,15 @@ from the worktree using the installed source package:
 python -c 'import json; from menhir.domain.graphiti_replay_receipt import GraphitiReplayReceipt; print(json.dumps(GraphitiReplayReceipt.model_json_schema(), indent=2, sort_keys=True))' > docs/graphiti-replay-receipt.schema.json
 ```
 
-The receipt holds opaque references and fingerprints. Store no raw prompt, candidate list,
+The receipt holds opaque references and fingerprints. Identifier fields accept at most 128 characters with no whitespace, path separator, `=`, quote, bracket, brace or comma. Store no raw prompt, candidate list,
 observation payload, credential, or file path in it. Fingerprint the actual request inputs,
 including evaluation time when it affects semantics, and the ordered causal prefix.
 Fingerprint the candidate universe, including when candidate search returns nothing.
 Missing proof makes the receipt unavailable for reuse.
 
 `load_graphiti_observation` checks independent current source and dependency state before lookup
-and checks it again before returning a validated payload. Its caller supplies the typed adapter
-registered for the current observation schema and a namespace-scoped artifact lookup. This is
+and checks it again before returning a validated payload. Its caller supplies a mapping of typed adapters keyed by observation schema id and a namespace-scoped artifact lookup.
+A missing adapter for the current schema, or any failure of the state or artifact lookup, blocks reuse before a payload is returned. This is
 an offline comparison. A future writer must still use the runtime publication fence and apply
 current admission and erasure rules before making a derived result visible.
 

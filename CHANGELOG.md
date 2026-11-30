@@ -47,6 +47,11 @@
   release that replaces the vector no longer inherits the old receipt. The planner blocks reuse
   when coverage records zero evaluated units or when the receipt inventory withheld a namespace
   during an active erasure.
+- Hardening (2026-11-29): embedding repair and the backfill script record the same vector
+  receipt as the worker; the exporter keys namespaces like the erasure fence. Manifests reject
+  whitespace-padded values, target coverage and loosely typed legacy fields, and CLI errors no
+  longer echo supplied keys. Replay receipts bound identifier fields, look up the observation
+  adapter by schema id, and report lookup failures as blocked.
 - Fenced Graphiti publication records whether replay capture is unavailable or extraction
   collapsed. Snapshot exports count visible, same-namespace markers without claiming replay coverage.
 - Added the typed Graphiti replay receipt and generated JSON Schema. Offline reuse checks require

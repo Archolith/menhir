@@ -22,7 +22,9 @@
       "additionalProperties": false,
       "properties": {
         "graphiti_build": {
+          "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
           "title": "Graphiti Build",
           "type": "string"
         },
@@ -33,7 +35,9 @@
         },
         "model_identities": {
           "items": {
+            "maxLength": 128,
             "minLength": 1,
+            "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
             "type": "string"
           },
           "minItems": 1,
@@ -46,7 +50,9 @@
           "type": "string"
         },
         "stage_contract_version": {
+          "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
           "title": "Stage Contract Version",
           "type": "string"
         }
@@ -65,7 +71,9 @@
       "additionalProperties": false,
       "properties": {
         "schema_id": {
+          "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
           "title": "Schema Id",
           "type": "string"
         },
@@ -86,7 +94,9 @@
       "additionalProperties": false,
       "properties": {
         "candidate_scope": {
+          "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
           "title": "Candidate Scope",
           "type": "string"
         },
@@ -124,17 +134,23 @@
           "type": "integer"
         },
         "causal_scope": {
+          "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
           "title": "Causal Scope",
           "type": "string"
         },
         "episode_id": {
+          "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
           "title": "Episode Id",
           "type": "string"
         },
         "namespace": {
+          "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
           "title": "Namespace",
           "type": "string"
         },
@@ -189,7 +205,9 @@
       "$ref": "#/$defs/GraphitiReplayContract"
     },
     "menhir_build": {
+      "maxLength": 128,
       "minLength": 1,
+      "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
       "title": "Menhir Build",
       "type": "string"
     },
