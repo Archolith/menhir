@@ -262,13 +262,13 @@ def test_ci_runs_and_test_runs_adapters_and_snapshot_extractor(tmp_path: Path) -
     ci_file.write_text("\n".join(json.dumps(r) for r in extracted) + "\n", encoding="utf-8")
     ci_obs = list(iter_ci_runs(ci_file))
     assert any(
-        o.subject == "ci/archolith_menhir/tests/offline_tests"
+        o.subject.startswith("ci/archolith_menhir/tests/offline_tests/b/")  # PR runs key per branch token
         and o.signal == "duration_ms"
         and o.value == 150_000.0
         for o in ci_obs
     )
     assert any(
-        o.subject == "ci/archolith_menhir/tests/lint"
+        o.subject.startswith("ci/archolith_menhir/tests/lint/b/")  # PR runs key per branch token
         and o.signal == "conclusion"
         and o.value == "timed_out"
         for o in ci_obs

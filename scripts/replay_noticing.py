@@ -33,6 +33,7 @@ from menhir.services.noticing_adapters import (
     AdapterStats,
     iter_ci_runs,
     iter_failures,
+    iter_lifecycle_events,
     iter_llm_usage,
     iter_mcp_events,
     iter_restart_markers,
@@ -45,7 +46,7 @@ from menhir.services.noticing_detectors import (
     NoticingEngine,
 )
 
-ALL_SOURCES = ("llm", "failures", "revisions", "mcp", "ci", "tests")
+ALL_SOURCES = ("llm", "failures", "revisions", "mcp", "lifecycle", "ci", "tests")
 
 #: Follow-up notice kinds that are excluded from precision scoring.
 _UNSCORED_KINDS = frozenset({"adapted", "cleared"})
@@ -63,6 +64,7 @@ def _source_from_subject(subject: str) -> str:
         "ingest": "failures",
         "revision": "revisions",
         "tool": "mcp",
+        "runtime": "lifecycle",
         "ci": "ci",
         "test": "tests",
     }
@@ -91,7 +93,7 @@ def run_replay(
     # Load observations first; if `until` is not pinned, derive it from the max timestamp in the data.
     buffered_streams: list[list[Observation]] = []
 
-    if db_path is not None and db_path.exists() and (selected & {"llm", "failures", "revisions", "mcp"}):
+    if db_path is not None and db_path.exists() and (selected & {"llm", "failures", "revisions", "mcp", "lifecycle"}):
         with contextlib.closing(sqlite3.connect(_readonly_uri(db_path), uri=True)) as conn:
             restart_markers = iter_restart_markers(conn, None, ref_until)
             if "llm" in selected:
@@ -115,6 +117,10 @@ def run_replay(
                         )
                     )
                 )
+
+    if "lifecycle" in selected and db_path is not None and db_path.exists():
+        with contextlib.closing(sqlite3.connect(_readonly_uri(db_path), uri=True)) as conn:
+            buffered_streams.append(list(iter_lifecycle_events(conn, None, ref_until, stats=stats)))
 
     if ci_log is not None and ci_log.exists() and "ci" in selected:
         buffered_streams.append(list(iter_ci_runs(ci_log, None, ref_until, stats=stats)))

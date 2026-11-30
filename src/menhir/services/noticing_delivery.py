@@ -213,7 +213,7 @@ def is_alarm_relevant(subject: str, signal: str, ctx: DeliveryContext) -> bool:
             return True
         return op in work_terms
 
-    if prefix in {"llm", "ingest", "revision"} and len(parts) >= 2:
+    if prefix in {"llm", "ingest", "revision", "runtime"} and len(parts) >= 2:
         op = parts[2] if (prefix == "llm" and len(parts) >= 3) else parts[1]
         if ctx.operation.strip().lower() == op:
             return True

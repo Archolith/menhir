@@ -49,6 +49,7 @@ _EPHEMERAL_NAMESPACE_PREFIXES: tuple[str, ...] = (
     "smoke_",
     "e2e_",
     "e2e-",
+    "sprint-",
 )
 
 #: Raw namespace shape accepted from ``mcp_events`` (never normalized).
@@ -678,7 +679,7 @@ def _mcp_row(
     stats: AdapterStats | None,
 ) -> list[Observation]:
     source = "mcp"
-    row_id, started_at, duration_ms, operation, success, stage, row_ns, client_name = row
+    row_id, started_at, duration_ms, operation, success, stage, row_ns, client_name, refused = row
     at = _row_time(started_at, since, until, stats, source)
     if at is None:
         return []
@@ -753,8 +754,11 @@ def _mcp_row(
                 )
             )
     else:
-        # Denied calls are auth rejections, not failures of the tool's work.
-        if stage_tok != "denied":
+        # Denied calls and tool refusals are policy rejections, not failures of the tool's work.
+        is_refused = _as_int(refused) == 1
+        if is_refused:
+            _skip(stats, source, "refused")
+        if stage_tok != "denied" and not is_refused:
             emitted.append(
                 Observation(
                     subject=subject,
@@ -832,6 +836,9 @@ def iter_mcp_events(
         "stage" if "stage" in cols else "NULL AS stage",
         "namespace" if "namespace" in cols else "NULL AS namespace",
         "client_name" if "client_name" in cols else "NULL AS client_name",
+        "CASE WHEN error = 'McpToolRefusal' THEN 1 ELSE 0 END AS refused"
+        if "error" in cols
+        else "0 AS refused",
     ]
     clauses, params = _window_sql("started_at", since, until)
     if "kind" in cols:
@@ -844,6 +851,108 @@ def iter_mcp_events(
     for row in _select_rows(conn, sql, params, stats, source):
         try:
             emitted = _mcp_row(row, since, until, namespace, include_bench, stats)
+        except (TypeError, ValueError, OverflowError):
+            _skip(stats, source, "bad_row")
+            continue
+        yield from emitted
+
+
+_LIFECYCLE_PAIRS: tuple[tuple[str, str], ...] = (
+    ("runtime_init", "new_session"),
+    ("runtime_init", "preflight"),
+    ("circuit_breaker", "closed->open"),
+    ("ingest_worker", "add_episode_timeout_wrapper"),
+    ("ingest_worker", "episode_ready"),
+    ("ingest_worker", "episode_failed"),
+)
+
+
+def _lifecycle_row(
+    row: tuple,
+    since: datetime | None,
+    until: datetime | None,
+    stats: AdapterStats | None,
+) -> list[Observation]:
+    source = "lifecycle"
+    row_id, recorded_at, phase, event, status = row
+    at = _row_time(recorded_at, since, until, stats, source)
+    if at is None:
+        return []
+    if stats is not None:
+        stats.inc_row(source)
+
+    ref = ("lifecycle_events", _key_part(row_id))
+    st = str(status).strip().lower() if status is not None else ""
+    emitted: list[Observation] = []
+
+    def _obs(subject: str, signal: str, kind: ValueKind, value: Any) -> None:
+        emitted.append(
+            Observation(
+                subject=subject,
+                signal=signal,
+                kind=kind,
+                value=value,
+                at=at,
+                namespace=_DEPLOYMENT_NAMESPACE,
+                evidence_ref=ref,
+            )
+        )
+
+    if phase == "runtime_init" and event == "new_session" and st == "completed":
+        _obs("runtime/startup", "occurrence", ValueKind.OCCURRENCE, None)
+    elif phase == "runtime_init" and event == "preflight" and st == "degraded":
+        _obs("runtime/preflight_degraded", "occurrence", ValueKind.OCCURRENCE, None)
+    elif phase == "circuit_breaker" and event == "closed->open":
+        _obs("runtime/breaker_open", "occurrence", ValueKind.OCCURRENCE, None)
+    elif phase == "ingest_worker" and event == "add_episode_timeout_wrapper":
+        if st == "completed":
+            _obs("ingest/add_episode", "outcome", ValueKind.OUTCOME, Outcome.OK)
+        elif st in {"failed", "timeout"}:
+            _obs("ingest/add_episode", "outcome", ValueKind.OUTCOME, Outcome.FAIL)
+            _obs("ingest/add_episode", "status", ValueKind.CATEGORY, st)
+    elif phase == "ingest_worker" and event == "episode_ready" and st == "completed":
+        _obs("ingest/episode", "outcome", ValueKind.OUTCOME, Outcome.OK)
+    elif phase == "ingest_worker" and event == "episode_failed" and st == "failed":
+        _obs("ingest/episode", "outcome", ValueKind.OUTCOME, Outcome.FAIL)
+
+    if not emitted:
+        _skip(stats, source, "ignored")
+        return []
+    if stats is not None:
+        stats.inc_obs(source, len(emitted))
+    return emitted
+
+
+def iter_lifecycle_events(
+    conn: sqlite3.Connection,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    *,
+    stats: AdapterStats | None = None,
+) -> Iterator[Observation]:
+    """Yield Observations from ``lifecycle_events`` (never reads ``details_json``)."""
+    source = "lifecycle"
+    try:
+        cols = _table_columns(conn, "lifecycle_events")
+    except sqlite3.Error:
+        cols = set()
+    if not cols or not {"id", "recorded_at", "phase", "event", "status"}.issubset(cols):
+        if stats is not None:
+            stats.missing_tables.append("lifecycle_events")
+        return
+
+    clauses, params = _window_sql("recorded_at", since, until)
+    pair_sql = " OR ".join("(phase = ? AND event = ?)" for _ in _LIFECYCLE_PAIRS)
+    clauses.append(f"({pair_sql})")
+    for phase, event in _LIFECYCLE_PAIRS:
+        params.extend([phase, event])
+    sql = (
+        "SELECT id, recorded_at, phase, event, status FROM lifecycle_events "
+        f"WHERE {' AND '.join(clauses)} ORDER BY {_ts_expr('recorded_at')} ASC, id ASC"
+    )
+    for row in _select_rows(conn, sql, params, stats, source):
+        try:
+            emitted = _lifecycle_row(row, since, until, stats)
         except (TypeError, ValueError, OverflowError):
             _skip(stats, source, "bad_row")
             continue
@@ -949,7 +1058,16 @@ def _ci_row(at: datetime, rec: dict, stats: AdapterStats | None) -> list[Observa
             stats.inc_drop(source)
         return []
 
-    subject = f"ci/{repo_tok}/{wf_tok}/{job_tok}"
+    base_subject = f"ci/{repo_tok}/{wf_tok}/{job_tok}"
+    subject = base_subject
+    branch_token = rec.get("branch_token")
+    if (
+        isinstance(branch_token, str)
+        and branch_token.strip()
+        and normalize_token(rec.get("branch_kind")) != "main"
+    ):
+        branch_tok = _key_part(branch_token)
+        subject = f"{base_subject}/b/{branch_tok}"
     run_id = _key_part(rec.get("run_id", "0"), 31)
     job_id = _key_part(rec.get("job_id", "0"), 31)
     ref = ("ci_runs", f"{run_id}:{job_id}")
@@ -960,6 +1078,8 @@ def _ci_row(at: datetime, rec: dict, stats: AdapterStats | None) -> list[Observa
     bk_tok = normalize_token(rec.get("branch_kind"))
     if bk_tok:
         ctx["branch_kind"] = bk_tok
+    # A new PR branch's first failure is routine; only a branch that keeps failing (repeat) is notable.
+    cat_ctx = {**ctx, "repeat_only": "1"} if subject != base_subject else ctx
 
     conclusion = normalize_token(rec.get("conclusion") or "unknown") or "unknown"
     duration = _finite(rec.get("duration_ms"))
@@ -1012,7 +1132,7 @@ def _ci_row(at: datetime, rec: dict, stats: AdapterStats | None) -> list[Observa
                 value=conclusion,
                 at=at,
                 namespace=_DEPLOYMENT_NAMESPACE,
-                context=ctx,
+                context=cat_ctx,
                 evidence_ref=ref,
             )
         )
@@ -1023,6 +1143,21 @@ def _ci_row(at: datetime, rec: dict, stats: AdapterStats | None) -> list[Observa
                 signal="conclusion",
                 kind=ValueKind.CATEGORY,
                 value=conclusion,
+                at=at,
+                namespace=_DEPLOYMENT_NAMESPACE,
+                context=cat_ctx,
+                evidence_ref=ref,
+            )
+        )
+
+    attempt = _as_int(rec.get("run_attempt"))
+    if conclusion == "success" and attempt is not None and attempt > 1:
+        emitted.append(
+            Observation(
+                subject=f"{base_subject}/flake",
+                signal="flake",
+                kind=ValueKind.OCCURRENCE,
+                value=None,
                 at=at,
                 namespace=_DEPLOYMENT_NAMESPACE,
                 context=ctx,

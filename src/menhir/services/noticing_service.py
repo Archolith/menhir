@@ -41,6 +41,7 @@ from menhir.infrastructure.telemetry.noticing_store import (
 from menhir.services.noticing_adapters import (
     iter_ci_runs,
     iter_failures,
+    iter_lifecycle_events,
     iter_llm_usage,
     iter_mcp_events,
     iter_restart_markers,
@@ -208,6 +209,7 @@ def rebuild_noticing_sync(
                 list(iter_failures(conn, since, ref_now)),
                 list(iter_revisions(conn, since, ref_now)),
                 list(iter_mcp_events(conn, since, ref_now, include_bench=include_bench)),
+                list(iter_lifecycle_events(conn, since, ref_now)),
             ]
             conn.execute("COMMIT")
         except Exception:

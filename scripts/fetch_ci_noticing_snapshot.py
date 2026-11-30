@@ -9,6 +9,7 @@ raw branch names, or log output).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -42,6 +43,23 @@ def _branch_kind(head_branch: str | None, event: str | None) -> str:
     if head_branch in {"main", "master"}:
         return "main"
     return "other"
+
+
+def _branch_token(head_branch: Any) -> str | None:
+    """Opaque per-branch key; the raw branch name never enters the snapshot."""
+    if not isinstance(head_branch, str) or not head_branch.strip():
+        return None
+    return hashlib.sha256(head_branch.strip().encode("utf-8")).hexdigest()[:16]
+
+
+def _attempt(job_attempt: Any, run_attempt: Any) -> int:
+    for raw in (job_attempt, run_attempt):
+        try:
+            if raw is not None and int(raw) >= 1:
+                return int(raw)
+        except (TypeError, ValueError):
+            continue
+    return 1
 
 
 def _gh_api_json(endpoint: str) -> Any:
@@ -96,6 +114,8 @@ def extract_job_records(
                 "conclusion": str(job.get("conclusion") or "unknown"),
                 "event": event,
                 "branch_kind": bkind,
+                "branch_token": _branch_token(run.get("head_branch")),
+                "run_attempt": _attempt(job.get("run_attempt"), run.get("run_attempt")),
             }
         )
     return records
