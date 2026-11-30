@@ -47,6 +47,11 @@
   release that replaces the vector no longer inherits the old receipt. The planner blocks reuse
   when coverage records zero evaluated units or when the receipt inventory withheld a namespace
   during an active erasure.
+- Coverage evidence (2026-11-29): `ingest-export` reports observed source-memory vector coverage
+  (complete, stale, unknown or failed per episode, withheld during an erasure). It uses the
+  population predicates the embedding listing now shares. Coverage gains a `basis` label. A
+  default-off setting, `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`, stamps user
+  turns every scalar sample read in full, in the statement that advances the scalar cursor.
 - Release compatibility gate (2026-11-29): `ingest-plan` checks stage and graph schema version
   changes against registered compatibility decisions and blocks unregistered ones. Declared stage
   versions are tested against the last release baseline. Unregistered embeddings or projections

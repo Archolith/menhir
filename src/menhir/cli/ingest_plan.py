@@ -84,9 +84,11 @@ def ingest_export(
 
         from menhir.config import MemorySettings
         from menhir.infrastructure.ingest_receipt_inventory import (
-            read_receipt_inventory,
+            read_snapshot_receipts,
         )
         from menhir.infrastructure.neo4j import Neo4jRepository
+        from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
+        from menhir.services.source_embedding_repair import MAX_EPISODE_FAILURES
 
         settings = MemorySettings.from_env()
     except (ImportError, OSError, ValueError) as error:
@@ -102,7 +104,9 @@ def ingest_export(
             user=settings.neo4j_user,
             password=settings.neo4j_password,
         ) as graph:
-            inventory = read_receipt_inventory(graph, declared.namespaces)
+            inventory, embedding_coverage = read_snapshot_receipts(
+                graph, declared.namespaces, max_embedding_failures=MAX_EPISODE_FAILURES
+            )
     except (DriverError, Neo4jError, OSError, ValueError) as error:
         typer.echo(
             f"Could not read snapshot receipt inventory ({type(error).__name__}).",
@@ -110,10 +114,26 @@ def ingest_export(
         )
         raise typer.Exit(1) from None
 
-    # The contract carries operator declarations. The inventory was observed, but neither
-    # matching identifiers nor valid artifact counts prove a stage's coverage or dependencies.
+    # The contract carries operator declarations. Only the source-memory vector stage has an
+    # observed per-unit receipt; every other declared stage is dropped, because matching
+    # identifiers or artifact counts do not prove its coverage.
+    stages = {}
+    record = declared.stages.get("embeddings")
+    if record is not None:
+        coverage = None if not record.enabled else embedding_coverage
+        if (
+            coverage is not None
+            and record.version != DECLARED_STAGE_VERSIONS["embeddings"]
+        ):
+            # The receipts speak to this build's version, not the one the contract declares.
+            coverage = coverage.model_copy(
+                update={
+                    "outcomes": {"stale": coverage.expected} if coverage.expected else {}
+                }
+            )
+        stages["embeddings"] = record.model_copy(update={"coverage": coverage})
     exported = declared.model_copy(
-        update={"stages": {}, "receipt_inventory": inventory}
+        update={"stages": stages, "receipt_inventory": inventory}
     )
     typer.echo(exported.model_dump_json(indent=2))
 

@@ -67,6 +67,36 @@ def advance_keys_cypher(carry: str = "") -> str:
         w.perceiver_version = $pv, w.last_run_at = datetime($at)
 """
 
+#: Version of the scalar evaluation receipt on :TurnEvidence (ADR 0011 consolidation stage).
+SCALAR_EVALUATION_RECEIPT_VERSION = 1
+
+
+def evaluation_receipt_cypher() -> str:
+    """Appended after ``advance_keys_cypher``: stamp the page's fully read turns in the same
+    statement that moves the cursor, so a receipt never exists without the advance."""
+    return f"""
+    WITH count(*) AS _advanced
+    CALL () {{
+        UNWIND $evaluated AS e
+        MATCH (t:TurnEvidence {{turn_id: e.turn_id}})
+        WHERE {_TE_IN_KEYS} AND t.recorded_at = datetime(e.recorded_at)
+        SET t.scalar_evaluated_perceiver_version = $pv,
+            t.scalar_evaluated_receipt_version = $evaluation_receipt_version,
+            t.scalar_evaluated_at = datetime($at)
+    }}
+"""
+
+
+def evaluation_receipt_params(
+    namespace: str, evaluated: list[dict[str, str]]
+) -> dict[str, Any]:
+    return {
+        "evaluated": evaluated,
+        "evaluation_receipt_version": SCALAR_EVALUATION_RECEIPT_VERSION,
+        **tenant_scope_params(stamped_namespace(namespace)),
+    }
+
+
 # Only rows the scalar lane has finished, judged against the scalar cursor of the row's own spelling.
 _SCALAR_GATE = """
     MATCH (s:ScalarConsolidationWatermark {group_id: ck})

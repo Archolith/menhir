@@ -563,7 +563,15 @@ def test_export_round_trips_recorded_runtime_receipts(
     assert graph.execute(graph_state) == before
     assert text not in result.stdout and digest not in result.stdout
     snapshot = json.loads(result.stdout)
-    assert snapshot["stages"] == {}
+    # Only the observed vector stage is kept, and an erasing namespace withholds its coverage.
+    assert snapshot["stages"] == {
+        "embeddings": {
+            "version": "1",
+            "inputs_sha256": "b" * 64,
+            "enabled": True,
+            "coverage": None,
+        }
+    }
     inventory = snapshot["receipt_inventory"]["by_namespace"]
     assert inventory["pilot-a"] == {
         "queue_episodes": 2,

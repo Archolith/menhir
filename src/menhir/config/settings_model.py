@@ -415,6 +415,8 @@ class MemorySettings:
     # value) instead of dropping it. Default on since #562 (o500 hedge-subset A/B: 22/26 -> 24/26,
     # no losses); changes the scalar perception prompt.
     personal_memory_scalar_approximate_enabled: bool = True
+    # ADR 0011 consolidation evaluation receipt on fully read user turns (default off).
+    personal_memory_scalar_evaluation_receipts_enabled: bool = False
     personal_memory_counting_enabled: bool = True
     personal_memory_counting_perceiver_version: str = "v1"
     personal_memory_counting_lease_seconds: int = 900
@@ -951,6 +953,10 @@ class MemorySettings:
             personal_memory_scalar_approximate_enabled=parse_bool_env(_getenv(
                 "MENHIR_PERSONAL_MEMORY_SCALAR_APPROXIMATE_ENABLED",
                 default=str(cls.personal_memory_scalar_approximate_enabled),
+            )),
+            personal_memory_scalar_evaluation_receipts_enabled=parse_bool_env(_getenv(
+                "MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED",
+                default=str(cls.personal_memory_scalar_evaluation_receipts_enabled),
             )),
             personal_memory_counting_enabled=parse_bool_env(_getenv(
                 "MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED",

@@ -308,3 +308,59 @@ def test_record_failures_returns_episodes_at_or_past_the_limit(test_neo4j_repo: 
     assert repo.record_source_embedding_failures(["x-under"], 3) == {}
     assert repo.record_source_embedding_failures(["x-a"], 3) == {"x-a": 4}  # after cooldown
     assert repo.record_source_embedding_failures(["x-b"]) == {}  # no limit: nothing reported
+
+
+def _coverage(graph: Any, namespaces: list[str]) -> Any:
+    from menhir.infrastructure.ingest_receipt_inventory import read_snapshot_receipts
+
+    return read_snapshot_receipts(graph, namespaces, max_embedding_failures=3)[1]
+
+
+def test_snapshot_coverage_classifies_each_source_vector(test_neo4j_repo: Any) -> None:
+    graph = test_neo4j_repo
+    repo = EpisodeRepository(graph)
+    for uuid, state in (
+        ("v-complete", "READY"), ("v-legacy", "READY"), ("v-replaced", "READY"),
+        ("v-missing", "FAILED"), ("v-pending", "PENDING"), ("v-failed", "READY"),
+        ("v-blank", "READY"), ("v-projection", "READY"),
+    ):
+        _episode(graph, uuid, state, content=f"text {uuid}")
+    for uuid in ("v-complete", "v-replaced"):
+        assert repo.set_episode_content_embedding(
+            uuid, [1.0, 0.0], "m-1", expected_content=f"text {uuid}",
+            embedding_input_sha256=sha256(f"text {uuid}".encode()).hexdigest(),
+        )
+    assert repo.set_episode_content_embedding("v-legacy", [1.0, 0.0], "m-1")
+    graph.execute(
+        """
+        MATCH (r:Episodic {uuid: 'v-replaced'}), (f:Episodic {uuid: 'v-failed'}),
+              (b:Episodic {uuid: 'v-blank'}), (p:Episodic {uuid: 'v-projection'})
+        SET r.content_embedding = [0.0, 1.0], r.content_embedding_at = datetime(),
+            f.source_embedding_failures = 3, b.content = '   ', p.is_evidence_projection = true
+        """
+    )
+    coverage = _coverage(graph, ["default"])
+    # Blank content and evidence projections are outside the population the repair embeds.
+    assert coverage.expected == 6
+    assert coverage.outcomes == {"complete": 1, "unknown": 2, "stale": 2, "failed": 1}
+    assert coverage.basis == "observed_snapshot"
+    assert not coverage.usable
+
+
+def test_snapshot_coverage_is_withheld_while_any_namespace_is_erasing(
+    test_neo4j_repo: Any,
+) -> None:
+    graph = test_neo4j_repo
+    repo = EpisodeRepository(graph)
+    _episode(graph, "w-1", "READY", content="withheld text")
+    assert repo.set_episode_content_embedding(
+        "w-1", [1.0], "m-1", expected_content="withheld text",
+        embedding_input_sha256=sha256(b"withheld text").hexdigest(),
+    )
+    full = _coverage(graph, ["default", "quiet"])
+    assert full.outcomes == {"complete": 1} and full.usable
+    graph.execute(
+        "MERGE (f:EvidenceNamespaceFence {namespace_key: 'quiet'}) "
+        "SET f.erasing_ops = ['erase-in-flight']"
+    )
+    assert _coverage(graph, ["default", "quiet"]) is None

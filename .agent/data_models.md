@@ -487,6 +487,7 @@ are stored; boring prompts are dropped and never reach Menhir.
 | `occurred_at` | timestamp or null | Optional source/world time supplied by replay and import producers. Live hooks omit it. The fold uses this as `valid_at` when present |
 | `recorded_at` | timestamp | Server receive time. Always present and used for dirty discovery and consolidation cursor ordering; it is the `valid_at` fallback when `occurred_at` is absent |
 | `metadata` | string | JSON-serialized producer metadata (Neo4j can't store nested maps) |
+| `scalar_evaluated_perceiver_version` / `scalar_evaluated_receipt_version` / `scalar_evaluated_at` | string / integer / datetime | ADR 0011 consolidation evaluation receipt, written only with `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`. It is written in the statement that advances the scalar cursor, and only on turns every extraction sample read in full. A truncated or dropped sample leaves the turn unstamped. It records evaluation, not output, and is not yet counted as coverage. It holds structural fields only and is deleted with the node |
 
 Written via `POST /api/turn-evidence` (agent tier) -> `MemoryGraphAdapter.record_turn_evidence` ->
 `TurnEvidenceRepository` (`infrastructure/turn_evidence_repository.py`). Phase 3 consumption:

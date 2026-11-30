@@ -68,6 +68,7 @@ class ScalarConsolidationGraph(Protocol):
         cursor_uuid: str,
         perceiver_version: str,
         at: str,
+        evaluated: list[dict[str, str]] | None = None,
     ) -> None: ...
 
     def retire_counters_superseded_by_scalar(self, *, namespace: str) -> int: ...
@@ -118,6 +119,8 @@ class ScalarConsolidationConfig:
     scalar_history_enabled: bool = False
     # #519: relabel a hedged single number as `approximate` instead of dropping it (default off).
     approximate_enabled: bool = False
+    # ADR 0011: stamp fully read turns in the cursor-advance statement (default off).
+    evaluation_receipts_enabled: bool = False
 
 
 async def select_scalar_targets(
@@ -227,6 +230,7 @@ def run_scalar_consolidation(
                 scalar_evidence_rows += len(rows)
                 episodes = build_episodes(rows)
                 reversion_owed: set[str] = set()
+                clean_turns: set[str] = set()
                 if episodes:
                     reference_by_uuid = {
                         str(row["uuid"]): (str(row.get("valid_at") or "") or None)
@@ -253,7 +257,10 @@ def run_scalar_consolidation(
                         approximate=config.approximate_enabled,
                         # Rebuild once after the retire, so no View holds old and new together.
                         **({"defer_rebuild": True} if prior else {}),
+                        **({"report_clean_turns": True}
+                           if config.evaluation_receipts_enabled else {}),
                     )
+                    clean_turns = set(perception.get("clean_turns") or ())
                     scalar_states_written += int(perception.get("bound", 0))
                     scalar_advisory += int(perception.get("advisory", 0))
                     scalar_decisions += int(perception.get("decisions", 0) or 0)
@@ -291,12 +298,20 @@ def run_scalar_consolidation(
                     )
                     break
                 cursor = advanceable[-1]
+                # Only turns every sample read in full: a truncated pass is a lost sample, not
+                # evidence that the turn has no output.
+                evaluated = [
+                    {"turn_id": str(row["uuid"]), "recorded_at": str(row["cursor_at"])}
+                    for row in advanceable
+                    if str(row.get("uuid") or "") in clean_turns
+                ]
                 graph_adapter.advance_scalar_cursor(
                     namespace,
                     cursor_at=str(cursor["cursor_at"]),
                     cursor_uuid=str(cursor.get("uuid") or ""),
                     perceiver_version=config.perceiver_version,
                     at=datetime.now(timezone.utc).isoformat(),
+                    **({"evaluated": evaluated} if evaluated else {}),
                 )
                 if len(rows) < config.batch_size:
                     break

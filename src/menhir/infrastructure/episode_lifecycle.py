@@ -53,6 +53,27 @@ SOURCE_EMBEDDING_FAILURE_COOLDOWN = "P7D"
 #: Version of the scrubbed queue episode as a source artifact (ADR 0011).
 QUEUE_SOURCE_CAPTURE_VERSION = 1
 
+
+def source_embedding_population_cypher() -> tuple[str, ...]:
+    """Predicates over ``n`` for the episodes that should carry a source-memory vector.
+
+    Shared by the embedding listing and the snapshot coverage read, so coverage counts exactly the
+    population the repair would ever embed. Tenancy is left to the caller.
+    """
+    return (
+        "(n:Episodic)",
+        "trim(coalesce(n.content, '')) <> ''",
+        menhir_queue_episode_cypher("n"),
+        "n.processing_state IS NOT NULL",
+        EPISODE_NOT_ERASED,
+        # Never send erase-sealed text to the embedder (the write would be refused anyway).
+        EPISODE_NOT_MARKED,
+        non_structural_memory_cypher("n"),
+        # A retired episode still needs its embedding, because recall_history and timeline
+        # query anchoring are vector searches over it.
+        default_recall_visibility_cypher("n", include_retired=True),
+    )
+
 _PENDING_EPISODE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,}")
 
 #: Context-window errors an OPERATOR can clear without the payload changing -- local
@@ -795,24 +816,14 @@ class EpisodeLifecycleRepository:
         """
         safe_limit = max(1, min(limit, 500))
         where = [
-            "(n:Episodic)",
+            *source_embedding_population_cypher(),
             "(n.content_embedding IS NULL OR ($model IS NOT NULL"
             " AND coalesce(n.content_embedding_model, '') <> $model))",
-            "trim(coalesce(n.content, '')) <> ''",
             "($after_uuid IS NULL OR n.uuid > $after_uuid)",
-            menhir_queue_episode_cypher("n"),
-            "n.processing_state IS NOT NULL",
-            EPISODE_NOT_ERASED,
-            # Never send erase-sealed text to the embedder (the write would be refused anyway).
-            EPISODE_NOT_MARKED,
             "($ready_only = false OR n.processing_state = 'READY')",
             "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
             "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
             " OR n.source_embedding_last_failed_at < datetime() - duration($failure_cooldown))",
-            non_structural_memory_cypher("n"),
-            # Maintenance listing: a retired episode still needs its embedding, because
-            # recall_history and timeline query anchoring are vector searches over it.
-            default_recall_visibility_cypher("n", include_retired=True),
         ]
         params: dict[str, Any] = {
             "limit": safe_limit,

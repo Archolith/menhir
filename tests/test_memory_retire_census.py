@@ -55,8 +55,8 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_MQ, _MQR + "search_episode_embeddings", VISIBILITY): "DELEGATE",
     (_I + "memory_graph_adapter.py", "MemoryGraphAdapter.search_episode_embeddings", SEARCH): "DELEGATE",
     # --- MAINTENANCE: embedding backfill must cover retired episodes so history can find them ----
-    (_EL, "EpisodeLifecycleRepository.list_episodes_missing_content_embedding", VISIBILITY):
-        "MAINTENANCE",
+    # The listing and the ingest-export coverage read share this population predicate.
+    (_EL, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
     (_MQ, _MQR + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
     (_MQ, _MQR + "timeline_anchor", VISIBILITY): "HISTORICAL",

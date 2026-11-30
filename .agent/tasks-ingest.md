@@ -97,7 +97,8 @@ do not satisfy coverage for Graphiti extraction, resolution, or downstream write
 The exporter reads an explicitly named snapshot database and scans the namespaces listed in a
 native manifest. It emits planner-compatible JSON with aggregate counts from that snapshot.
 The operator supplies the dataset, generation, and producing versions. The query cannot
-establish dataset membership or causal dependencies, so the export leaves stage coverage unknown.
+establish dataset membership or causal dependencies, so stage coverage stays unknown, except for
+source-memory vectors (below).
 
 Use one read statement to count visible queue artifacts and their recognized receipts without
 exporting episode text, digests, or vector values. Exclude Graphiti twins, evidence projections,
@@ -112,8 +113,30 @@ menhir ingest-plan SOURCE.json TARGET.json
 Point the Bolt URI at a frozen restore. Set the snapshot credentials and database through
 `NEO4J_USER`, `NEO4J_PASSWORD`, and `NEO4J_DATABASE` in the environment.
 The exporter never connects to the configured default URI. The contract uses the native manifest
-format above. Its declared scope and versions appear in the export, and `stages` is emptied
-because the graph inventory cannot establish the declared stage contracts.
+format above. Its declared scope and versions appear in the export. Only `embeddings` is kept
+from the declared `stages`. Every other declared stage is dropped, because the graph inventory
+cannot establish its contract.
+
+`embeddings` carries observed coverage (`basis: observed_snapshot`) over the population the
+embedding repair would embed (`source_embedding_population_cypher`, shared with the listing).
+Each unit is counted once:
+
+- `complete`: a vector with a current, time-bound receipt.
+- `failed`: the repair's failure threshold is reached.
+- `unknown`: still in the pipeline, or a vector with no receipt.
+- `stale`: everything else (missing vector, older receipt, receipt invalidated by a later
+  writer).
+
+An erasing namespace withholds the whole stage's coverage, so it stays unknown. When the
+contract's `embeddings` version differs from this build's declared version, every unit is
+reported `stale`. The `basis` label does not change what the planner accepts.
+
+Projection coverage is not exported. The T5 scalar lifecycle (`ScalarStateProjectionMaterializer`)
+is not constructed by any runtime, so a realization audit would report unknown on every real
+snapshot. Consolidation and admission stay census-only.
+Optional consolidation receipt: `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`
+(default off) stamps fully read user turns in the cursor-advance statement. The planner does
+not read it yet.
 
 The optional `receipt_inventory` section records the recognized source and embedding input versions
 and counts per namespace. It separates existing vectors from vectors with a recognized receipt.

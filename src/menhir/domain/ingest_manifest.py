@@ -65,6 +65,9 @@ class Coverage(ManifestModel):
     unit: NonEmpty
     expected: Count
     outcomes: dict[Outcome, Count]
+    # Labels where the counts came from. Observed counts still rest on the declared dataset
+    # digest and namespace scope, so neither basis changes what the planner accepts.
+    basis: Literal["observed_snapshot", "operator_declared"] = "operator_declared"
 
     @model_validator(mode="after")
     def check_total(self) -> Coverage:

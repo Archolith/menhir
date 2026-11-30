@@ -1977,7 +1977,7 @@ class MemoryGraphAdapter:
 
     def advance_scalar_cursor(
         self, namespace: str, *, cursor_at: str, cursor_uuid: str,
-        perceiver_version: str, at: str
+        perceiver_version: str, at: str, evaluated: list[dict[str, str]] | None = None,
     ) -> None:
         """Advance the namespace's scalar cursor to the last processed episode's monotonic
         work-discovery key `cursor_at` (C.4.3, NOT world-time). Called only after a batch actually
@@ -1987,7 +1987,8 @@ class MemoryGraphAdapter:
         queries read, so load and advance stay consistent."""
         self._personal_memory.advance_scalar_cursor(
             namespace, cursor_at=cursor_at, cursor_uuid=cursor_uuid,
-            perceiver_version=perceiver_version, at=at)
+            perceiver_version=perceiver_version, at=at,
+            **({"evaluated": evaluated} if evaluated else {}))
 
     def evidence_exists(self) -> bool:
         """Whether any user :TurnEvidence exists (scalar visibility gate only; counter discovery
