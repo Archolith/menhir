@@ -39,6 +39,9 @@ from menhir.infrastructure.telemetry.llm_usage_store import (
     TelemetryLLMUsageStoreMixin,
     initialize_llm_usage_schema,
 )
+from menhir.infrastructure.telemetry.noticing_store import (
+    initialize_noticing_schema,
+)
 from menhir.infrastructure.telemetry.operator_warnings_store import (
     TelemetryOperatorWarningsMixin,
     initialize_operator_warnings_schema,
@@ -198,6 +201,7 @@ class McpTelemetryStore(
                 )
                 initialize_llm_usage_schema(conn)
                 initialize_operator_warnings_schema(conn)
+                initialize_noticing_schema(conn)
                 initialize_lifecycle_schema(conn)
                 initialize_recall_query_log_schema(conn)
                 conn.execute(

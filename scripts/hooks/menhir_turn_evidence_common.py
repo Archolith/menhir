@@ -26,6 +26,8 @@ Config (env), consistent across producers:
   MENHIR_TURN_HOOK_LOG            optional failure-log path; else <home>/.claude/menhir-turn-hook.log
   MENHIR_TURN_EVIDENCE_ENABLED    set to a falsey value (0/false/no/off) to disable capture (fail-open)
   MENHIR_TURN_EVIDENCE_DRY_RUN    set truthy to force dry-run (triage only, never POST)
+  MENHIR_NOTICING_DELIVER_URL     optional http(s) URL for contextual alerts; else derived from
+                                  MENHIR_BACKEND_URL or MENHIR_TURNS_URL. Other schemes are ignored.
 """
 
 from __future__ import annotations
@@ -36,7 +38,9 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
 
 DEFAULT_URL = "http://127.0.0.1:8100/api/turn-evidence"
@@ -458,6 +462,188 @@ def format_health(*, source_client: str, source_kind: str, hook_version: str, tr
     return "\n".join(lines)
 
 
+def _extract_hook_file_paths(hook_input: dict) -> tuple[str, ...]:
+    """Extract optional file-path metadata (e.g., from Hook Center or host event payloads)."""
+    found: list[str] = []
+    for key in ("file_paths", "files", "active_files"):
+        raw = hook_input.get(key)
+        if isinstance(raw, (list, tuple)):
+            found.extend(str(item) for item in raw if item)
+    for key in ("file_path", "active_file"):
+        raw = hook_input.get(key)
+        if isinstance(raw, str) and raw.strip():
+            found.append(raw.strip())
+    for nested_key in ("hook_center", "metadata", "context"):
+        nested = hook_input.get(nested_key)
+        if isinstance(nested, dict):
+            for key in ("file_paths", "files", "active_files"):
+                raw = nested.get(key)
+                if isinstance(raw, (list, tuple)):
+                    found.extend(str(item) for item in raw if item)
+            for key in ("file_path", "active_file"):
+                raw = nested.get(key)
+                if isinstance(raw, str) and raw.strip():
+                    found.append(raw.strip())
+    return tuple(dict.fromkeys(found))
+
+
+def resolve_noticing_deliver_url() -> str:
+    """Resolve the server ``/api/noticing/deliver`` URL from env config."""
+    explicit = (os.environ.get("MENHIR_NOTICING_DELIVER_URL") or "").strip()
+    # The agent token is sent to this URL: accept only http(s) with a host (N17).
+    try:
+        parsed = urllib.parse.urlsplit(explicit) if explicit else None
+        valid = parsed is not None and parsed.scheme in ("http", "https") and bool(parsed.hostname)
+    except ValueError:
+        valid = False
+    if valid:
+        return explicit
+    backend = (os.environ.get("MENHIR_BACKEND_URL") or "").strip().rstrip("/")
+    if backend:
+        return f"{backend}/api/noticing/deliver"
+    turns = resolve_url().strip()
+    if "/api/turn-evidence" in turns:
+        return turns.replace("/api/turn-evidence", "/api/noticing/deliver")
+    return f"{turns.rstrip('/')}/api/noticing/deliver"
+
+
+_NOTICING_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
+_NOTICING_SPLIT_RE = re.compile(r"[^a-z0-9_-]+")
+_NOTICING_MAX_TOKENS = 40
+_NOTICING_MAX_ALERTS = 3
+_NOTICING_MAX_ALERT_CHARS = 300
+
+
+def _noticing_query_tokens(prompt: str) -> str:
+    """At most 40 space-joined lowercase identifier tokens from the prompt; never the raw text."""
+    tokens: list[str] = []
+    for part in _NOTICING_SPLIT_RE.split((prompt or "").lower()):
+        if _NOTICING_TOKEN_RE.match(part):
+            tokens.append(part)
+            if len(tokens) >= _NOTICING_MAX_TOKENS:
+                break
+    return " ".join(tokens)
+
+
+def _sanitize_alert_text(text: str) -> str:
+    """Single line, printable ASCII, bounded length."""
+    out = "".join(ch if " " <= ch <= "~" else " " for ch in str(text))
+    out = " ".join(out.split())
+    return out[:_NOTICING_MAX_ALERT_CHARS]
+
+
+def _post_noticing_deliver(payload: dict, *, url: str, timeout: float = 0.4) -> list[dict] | None:
+    """POST contextual alert delivery request to Menhir's server. Returns list or None on error."""
+    headers = {"Content-Type": "application/json"}
+    api_key = (os.environ.get("MENHIR_AGENT_KEY") or "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        alerts = body.get("alerts") if isinstance(body, dict) else None
+        return list(alerts) if isinstance(alerts, list) else []
+    except Exception:
+        return None
+
+
+def collect_hook_noticing_context(
+    hook_input: dict,
+    *,
+    git_fn=git_probe,
+    noticing_enabled: bool | None = None,
+    deliver_url: str | None = None,
+    http_timeout_s: float = 0.4,
+) -> str | None:
+    """Surface relevant P3 noticing alerts as prompt-hook context, strictly fail-open.
+
+    Calls the Menhir server ``/api/noticing/deliver`` endpoint only. There is no local fallback:
+    any failure yields no alert. One wall-clock deadline (``http_timeout_s``) covers the git probe
+    and the POST. The prompt is sent as identifier tokens only, never as raw text.
+    """
+    deadline = time.monotonic() + http_timeout_s
+    session_id = str(hook_input.get("session_id") or "").strip()
+    ns = infer_namespace(hook_input)
+    if ns == "default":
+        ns = ""
+
+    enabled = _env_truthy("MENHIR_NOTICING_ENABLED") if noticing_enabled is None else bool(noticing_enabled)
+    if not enabled or not session_id or not capture_enabled():
+        return None
+
+    try:
+        prompt = strip_harness_blocks(str(hook_input.get("prompt") or ""))
+        cwd = hook_input.get("cwd")
+        explicit_repo = str(hook_input.get("repository") or "").strip()
+        explicit_project = str(hook_input.get("project") or "").strip()
+        repo_name = ""
+        if cwd and not (explicit_repo and explicit_project) and deadline - time.monotonic() >= 0.2:
+            box: list[str | None] = []
+
+            def _probe() -> None:
+                try:
+                    box.append(git_fn(["rev-parse", "--show-toplevel"], cwd))
+                except Exception:
+                    box.append(None)
+
+            worker = threading.Thread(target=_probe, daemon=True)
+            worker.start()
+            worker.join(max(0.0, deadline - time.monotonic() - 0.1))
+            project_root = box[0] if box else None
+            repo_name = os.path.basename(project_root.rstrip("/\\")) if project_root else ""
+        repository = explicit_repo or repo_name
+        project = explicit_project or repo_name
+        workspace = str(hook_input.get("workspace") or "").strip()
+        subject = str(hook_input.get("subject") or "").strip()
+        operation = str(hook_input.get("operation") or "").strip()
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.05:
+            return None
+        remote_alerts = _post_noticing_deliver(
+            {
+                "session_id": session_id,
+                "surface": "prompt_hook",
+                "namespace": ns,
+                "workspace": workspace,
+                "project": project,
+                "repository": repository,
+                "subject": subject,
+                "operation": operation,
+                "query": _noticing_query_tokens(prompt),
+                "file_paths": [],
+            },
+            url=deliver_url or resolve_noticing_deliver_url(),
+            timeout=remaining,
+        )
+        if not remote_alerts:
+            return None
+        lines: list[str] = []
+        for alert in remote_alerts:
+            if not isinstance(alert, dict) or not alert.get("text"):
+                continue
+            line = _sanitize_alert_text(alert["text"])
+            if line:
+                lines.append(line)
+            if len(lines) >= _NOTICING_MAX_ALERTS:
+                break
+        if not lines:
+            return None
+        lines.append(
+            f"Noticing session: {_sanitize_alert_text(session_id)} "
+            "(pass session_id to build_context to avoid repeats)"
+        )
+        return "\n".join(lines)
+    except Exception:
+        return None
+
+
 def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_version: str,
             triage_version: str, git_fn, default_event: str | None = None,
             normalize=None) -> int:
@@ -478,6 +664,23 @@ def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_versi
     if "--dry-run" in argv or _env_truthy("MENHIR_TURN_EVIDENCE_DRY_RUN"):
         print(format_dry_run(hook_input, source_client=source_client, triage_version=triage_version))
         return 0
+
+    # OpenCode's plugin discards the producer's stdout, so a delivered alert would be claimed but
+    # never shown; do not request delivery for that host.
+    noticing_ctx = (None if source_client == "opencode"
+                    else collect_hook_noticing_context(hook_input, git_fn=git_fn))
+    if noticing_ctx:
+        event_name = str(hook_input.get("hook_event_name") or default_event or "UserPromptSubmit")
+        print(
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": event_name,
+                        "additionalContext": noticing_ctx,
+                    }
+                }
+            )
+        )
 
     if not capture_enabled():
         return 0  # explicitly disabled -> fail-open no-op

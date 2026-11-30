@@ -11,15 +11,17 @@ import asyncio
 import json
 import logging
 import os
+from collections.abc import Awaitable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 from uuid import uuid4
 
 from menhir.infrastructure import consolidation_audit as _audit
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP, twin_link_completed
 from menhir.infrastructure.episode_repository import is_recoverable_context_window_error
 from menhir.infrastructure.memory_queries import STALE_PENDING_CONFLICT_SECONDS
+from menhir.infrastructure.neo4j import SagaOwnershipRevoked
 from menhir.infrastructure.telemetry import record_failure_event
 from menhir.services.enrichment_failures import (
     classify_enrichment_failure,
@@ -516,6 +518,62 @@ async def sync_verifiers_job(
         "changed": changed,
         "beliefs_flagged": flagged,
     }
+
+
+# ---------------------------------------------------------------------------
+# Job: rebuild noticing baselines, state, notices, and weekly digests (P1)
+# ---------------------------------------------------------------------------
+
+_NOTICING_LOG_UNSET: Any = object()
+
+
+async def rebuild_noticing(
+    *,
+    db_path: Path | None = None,
+    ci_log: Path | None = _NOTICING_LOG_UNSET,
+    test_log: Path | None = _NOTICING_LOG_UNSET,
+    require_lease: Callable[[], None] | None = None,
+    promotion_enabled: bool = False,
+    promotion_sources: Iterable[str] = (),
+    promotion_detectors: Iterable[str] = (),
+    queue_episode: Callable[..., Awaitable[dict[str, Any]]] | None = None,
+) -> dict[str, object]:
+    """Rebuild P1 noticing tables from sidecar logs on a worker thread (no Neo4j/LLM).
+
+    Omitted ``ci_log`` / ``test_log`` read the environment; an explicit ``None`` disables the source.
+    After a successful rebuild, when ``promotion_enabled`` and a ``queue_episode`` callable are
+    given, open notices are promoted. Promotion failures are logged and never fail the rebuild.
+    """
+    from menhir.services.noticing_service import rebuild_noticing_sync
+
+    log_kwargs: dict[str, Any] = {}
+    if ci_log is not _NOTICING_LOG_UNSET:
+        log_kwargs["ci_log"] = ci_log
+    if test_log is not _NOTICING_LOG_UNSET:
+        log_kwargs["test_log"] = test_log
+    result: dict[str, object] = await asyncio.to_thread(
+        rebuild_noticing_sync, db_path, require_lease=require_lease, **log_kwargs
+    )
+    if promotion_enabled and queue_episode is not None:
+        try:
+            from menhir.services.noticing_promotion import promote_open_notices_async
+
+            result["promotion"] = await promote_open_notices_async(
+                db_path,
+                queue_episode=queue_episode,
+                allowed_sources=list(promotion_sources),
+                allowed_detectors=list(promotion_detectors),
+                store_only=True,
+                require_lease=require_lease,
+            )
+        except SagaOwnershipRevoked:
+            raise
+        except Exception:
+            # A lost lease must surface as lease loss, not a logged promotion failure (N5).
+            if require_lease is not None:
+                require_lease()
+            logger.warning("noticing promotion failed after rebuild", exc_info=True)
+    return result
 
 
 # ---------------------------------------------------------------------------

@@ -26,6 +26,7 @@ async def recall_context_memories(
     namespace: str = "",
     workspace: str = "",
     include_warden_status: bool = False,
+    session_id: str | None = None,
 ) -> str:
     """Read non-flagged startup context memories (recent + relevant).
 
@@ -41,6 +42,7 @@ async def recall_context_memories(
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
         workspace: Registered key selecting general + workspace bootstrap pins.
         include_warden_status: Detailed checks for the ranked relevant lane only (default false); recent bootstrap rows are outside those checks.
+        session_id: Optional conversation ID supplied by the prompt hook to share noticing alerts.
 
     Returns:
         Context bundle with relevant and recent non-flagged memories.
@@ -55,6 +57,7 @@ async def recall_context_memories(
         namespace=namespace,
         workspace=workspace,
         include_warden_status=include_warden_status,
+        session_id=session_id,
     )
 
 
@@ -79,6 +82,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
         namespace: str = "",
         workspace: str = "",
         include_warden_status: bool = False,
+        session_id: str | None = None,
     ) -> str:
         """Read non-flagged startup context memories (recent + relevant)."""
         normalized_reader_id = _normalize_reader_id(reader_id)
@@ -190,6 +194,30 @@ class RecallContextMemoriesTool(BaseJsonTool):
         if not relevant_rows and not non_flagged_recent:
             # #671: an empty result under a namespace that holds nothing is not "no history".
             ns_note = await namespace_note(backend, namespace)
+        # Noticing delivery runs last and entirely fail-open: nothing after a claim can raise.
+        noticing_alerts: list[str] = []
+        try:
+            from menhir.config import MemorySettings
+            from menhir.mcp.contracts import get_pinned_namespace
+            from menhir.services.noticing_delivery import (
+                DeliveryContext,
+                deliver_contextual_alert_lines_async,
+                resolve_delivery_session_id,
+            )
+
+            noticing_alerts = await deliver_contextual_alert_lines_async(
+                DeliveryContext(
+                    session_id=resolve_delivery_session_id(session_id),
+                    surface="recall_context_memories",
+                    namespace=namespace,
+                    caller_pinned_namespace=get_pinned_namespace(),
+                    workspace=workspace,
+                    query=query_text,
+                ),
+                noticing_enabled=MemorySettings.from_env().noticing_enabled,
+            )
+        except Exception:
+            noticing_alerts = []
         return self.render_recall_json(
             {
                 "reader_id": normalized_reader_id,
@@ -209,6 +237,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
                 "recent": [_compact_memory_item(row, tag="recent") for row in non_flagged_recent],
                 "stale_todo_warning": stale_warning or None,
                 **({"operator_warnings": operator_warnings} if operator_warnings else {}),
+                **({"noticing_alerts": noticing_alerts} if noticing_alerts else {}),
                 **({"namespace_note": ns_note} if ns_note else {}),
             },
             log_context={"namespace": namespace or None, "limit": limit},

@@ -91,6 +91,9 @@ def pytest_configure(config: pytest.Config) -> None:
     import os
 
     from tests._full_suite_guard import MESSAGE, is_full_local_run
+    from tests._noticing_timing_hook import maybe_register_timing_plugin
+
+    maybe_register_timing_plugin(config)
 
     if is_full_local_run(
         config.args,

@@ -1061,6 +1061,91 @@ async def unflag_memory(request: Request, uuid: str) -> UnflagResponse:
     return UnflagResponse(uuid=uuid, unflagged=unflagged)
 
 
+@router.get("/noticing/status")
+async def noticing_status(
+    request: Request,
+    subject_prefix: str = "",
+    namespace: str = "",
+) -> dict[str, Any]:
+    """Return current P3 noticing baselines, open alarms, and recently cleared notices."""
+    import asyncio
+
+    from menhir.mcp import contracts
+    from menhir.services.noticing_status import get_noticing_status_sync
+
+    _require_tier("readonly")
+    runtime_ctx = _require_runtime_context(request)
+    built = getattr(runtime_ctx, "built", None)
+    settings = getattr(built, "settings", None) if built is not None else None
+    if settings is None:
+        settings = getattr(runtime_ctx, "settings", None)
+    enabled = bool(getattr(settings, "noticing_enabled", False)) if settings is not None else False
+    pinned_ns = contracts.get_pinned_namespace()
+    # Unpinned callers: query param takes precedence over header; pinned callers always use pin.
+    resolved_namespace = _resolve_namespace(request, namespace.strip() or None)
+    return await asyncio.to_thread(
+        get_noticing_status_sync,
+        subject_prefix=subject_prefix,
+        namespace=resolved_namespace or "",
+        caller_pinned_namespace=pinned_ns,
+        noticing_enabled=enabled,
+    )
+
+
+@router.post("/noticing/deliver")
+async def noticing_deliver(request: Request) -> dict[str, Any]:
+    """Evaluate and atomically claim P3 contextual alerts for a command or prompt hook."""
+    import asyncio
+
+    from menhir.mcp import contracts
+    from menhir.services.noticing_delivery import (
+        DeliveryContext,
+        deliver_contextual_alerts_sync,
+    )
+
+    _require_tier("agent")
+    runtime_ctx = _require_runtime_context(request)
+    built = getattr(runtime_ctx, "built", None)
+    settings = getattr(built, "settings", None) if built is not None else None
+    if settings is None:
+        settings = getattr(runtime_ctx, "settings", None)
+    enabled = bool(getattr(settings, "noticing_enabled", False)) if settings is not None else False
+    if not enabled:
+        return {"enabled": False, "alerts": []}
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+
+    pinned_ns = contracts.get_pinned_namespace()
+    resolved_namespace = _resolve_namespace(request, str(body.get("namespace") or "").strip() or None)
+    raw_paths = body.get("file_paths") or ()
+    file_paths = tuple(str(p) for p in raw_paths if p) if isinstance(raw_paths, list) else ()
+
+    ctx = DeliveryContext(
+        session_id=str(body.get("session_id") or "").strip(),
+        surface=str(body.get("surface") or "api").strip() or "api",
+        namespace=resolved_namespace or "",
+        caller_pinned_namespace=pinned_ns,
+        workspace=str(body.get("workspace") or "").strip(),
+        project=str(body.get("project") or "").strip(),
+        repository=str(body.get("repository") or "").strip(),
+        subject=str(body.get("subject") or "").strip(),
+        operation=str(body.get("operation") or "").strip(),
+        query=str(body.get("query") or "").strip(),
+        file_paths=file_paths,
+    )
+    alerts = await asyncio.to_thread(
+        deliver_contextual_alerts_sync,
+        ctx,
+        noticing_enabled=True,
+    )
+    return {"enabled": True, "alerts": alerts}
+
+
 @router.get("/stats", response_model=StatsResponse)
 async def stats(
     request: Request,

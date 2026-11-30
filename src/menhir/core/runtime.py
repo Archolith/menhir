@@ -444,6 +444,25 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
             logger.warning(
                 "personal-memory consolidation or scalar state enabled but no sync chat provider; job disabled")
 
+    async def _noticing_queue_episode(text: str, **kwargs: Any) -> dict[str, Any]:
+        # Same ingest call as the in-process backend's queue_episode (P2 noticing promotion).
+        from menhir.core.backend_shared import _to_jsonable
+
+        session = new_session(kwargs.pop("user_id"), session_id=kwargs.pop("session_id"))
+        source = kwargs.pop("source", "mcp")
+        store_only = bool(kwargs.pop("store_only", False))
+        queue_kwargs = {k: v for k, v in kwargs.items() if v is not None}
+        if store_only:
+            queue_kwargs["store_only"] = True
+        result = await built.ingest_service.queue_episode_for_enrichment(  # type: ignore[attr-defined]
+            text, session, source, **queue_kwargs
+        )
+        return _to_jsonable(result)
+
+    def _csv(name: str) -> tuple[str, ...]:
+        raw = getattr(settings, name, "") or ""
+        return tuple(p.strip().lower() for p in str(raw).split(",") if p.strip())
+
     scheduler = MaintenanceScheduler(
         ingest_service=built.ingest_service,
         graph_adapter=built.graph_adapter,
@@ -462,6 +481,14 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         structure_watcher_interval_s=getattr(settings, "structure_watcher_interval_s", 1800.0),
         structure_watcher_enabled=getattr(settings, "structure_watcher_enabled", True),
         experience_counter_enabled=getattr(settings, "experience_counter_enabled", True),
+        noticing_enabled=getattr(settings, "noticing_enabled", False),
+        noticing_interval_s=getattr(settings, "noticing_interval_s", 900.0),
+        noticing_ci_log=getattr(settings, "noticing_ci_log", None),
+        noticing_test_log=getattr(settings, "noticing_test_log", None),
+        noticing_promotion_enabled=bool(getattr(settings, "noticing_promotion_enabled", False)),
+        noticing_promotion_sources=_csv("noticing_promotion_sources"),
+        noticing_promotion_detectors=_csv("noticing_promotion_detectors"),
+        noticing_queue_episode=_noticing_queue_episode,
         experience_embed=(
             make_view_embedder(
                 settings, **({"breaker": embed_breaker} if embed_breaker is not None else {}))

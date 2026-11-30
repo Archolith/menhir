@@ -4,6 +4,14 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-11-29 - Noticing Memory MVP, default off (#1100)
+
+- Add the noticing engine (replay, persisted baselines and weekly digests, deterministic promotion, `get_noticing_status`, contextual alerts in `build_context`, `recall_context_memories` and the prompt hook). Everything stays off unless `MENHIR_NOTICING_ENABLED=true`. Automatic promotion also needs `MENHIR_NOTICING_PROMOTION_ENABLED=true` and non-empty source and detector allowlists.
+- Tool catalog 5 adds `get_noticing_status` to the operate profile. Policies pinned to catalogs 1-4 do not receive it.
+- Noticing keys rows by the raw recorded namespace and compares pins by exact equality. Pinned callers never see deployment-wide rows.
+- A rebuild persists only notices detected since the previous rebuild, so reruns over unchanged data add nothing. The lease is rechecked before commit.
+- The prompt hook has no local SQLite fallback. It sends identifier tokens instead of the raw prompt, and the deliver route requires the agent tier.
+
 ## 2026-11-27 - Check separately installed projection extensions (#725)
 
 - Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.

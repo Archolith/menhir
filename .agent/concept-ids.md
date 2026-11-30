@@ -79,6 +79,7 @@ Use this file only after that when you need an exact id or owner.
 | `mcp.tool.add_memory_and_track` | `endpoints.md` |
 | `mcp.tool.build_context` | `endpoints.md` |
 | `mcp.tool.get_memory_stats` | `endpoints.md` |
+| `mcp.tool.get_noticing_status` | `endpoints.md` |
 | `mcp.tool.recover_orphans` | `endpoints.md` |
 | `mcp.tool.force_reenrich` | `endpoints.md` |
 | `mcp.tool.force_release_enrichment_lease` | `endpoints.md` |

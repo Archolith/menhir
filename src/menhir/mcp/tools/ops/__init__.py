@@ -32,6 +32,7 @@ from .supersede_artifact import SupersedeArtifactTool
 from .relocate_artifact_source import RelocateArtifactSourceTool
 from .transition_artifact import TransitionArtifactTool
 from .get_memory_stats import GetMemoryStatsTool
+from .get_noticing_status import GetNoticingStatusTool
 from .get_beacon_evidence import GetBeaconEvidenceTool
 from .get_provenance import GetProvenanceTool
 from .list_enrichment_queue import ListEnrichmentQueueTool
@@ -62,6 +63,7 @@ OPS_TOOLS = [
     AcknowledgeWarningTool,
     RecoverOrphansTool,
     GetMemoryStatsTool,
+    GetNoticingStatusTool,
     ViewEntropyTool,
     AddTodoTool,
     ListTodosTool,

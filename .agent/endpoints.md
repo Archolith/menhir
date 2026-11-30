@@ -1052,6 +1052,15 @@ Return operational health summary for the memory system.
 - Returns 6 sections: ingestion rate, recall latency (p50/p95), failure summary, enrichment queue depth, circuit breaker state, and lifecycle summary.
 - The enrichment p95 is graded against `MENHIR_ENRICHMENT_P95_TARGET_SECONDS` (default 120; `0` turns the grade off). 120 s comes from the Phase 2b enrichment SLO (CHANGELOG 2026-03-29: "95% of episodes READY within 120s", a spot-check on the live Neo4j + llama.cpp stack in `post-v1-todo.md`); it isn't derived from a measured baseline and assumes no particular model or provider. Set it to your own measured p95 plus headroom.
 
+### `get_noticing_status`
+Concept id: `mcp.tool.get_noticing_status`
+Required tier: `readonly`
+
+Return current noticing baselines, open alarms, and recently cleared notices. Read-only; profile `operate`.
+- **`subject_prefix`** (str, optional): Only readings whose subject starts with this prefix.
+- **`namespace`** (str, optional): Silo to report on. A namespace-pinned caller sees only its own namespace and never deployment-wide rows.
+- Disabled unless `MENHIR_NOTICING_ENABLED` is set; the call then reports noticing as disabled.
+
 ### `view_entropy`
 Concept id: `mcp.tool.view_entropy`
 
