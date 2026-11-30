@@ -1054,7 +1054,7 @@ def test_foreign_fold_versions_invisible_and_untouched_by_rebuild(tmp_path: Path
 
     def ingest(**kw: Any) -> dict[str, str]:
         calls.append(kw)
-        return {"status": "queued", "episode_id": f"ep-{len(calls)}"}
+        return {"status": "queued", "episode_id": f"00000000-0000-4000-8000-{len(calls):012d}"}
 
     with contextlib.closing(sqlite3.connect(db)) as conn:
         promote_open_notices(

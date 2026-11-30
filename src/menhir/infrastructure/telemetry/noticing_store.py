@@ -277,7 +277,8 @@ def initialize_noticing_schema(conn: sqlite3.Connection) -> None:
             promoted_at TEXT,
             fold_version INTEGER NOT NULL DEFAULT 1,
             promotion_namespace TEXT,
-            promotion_error_code TEXT
+            promotion_error_code TEXT,
+            promotion_attempts INTEGER NOT NULL DEFAULT 0
         )
         """
     )
@@ -285,6 +286,7 @@ def initialize_noticing_schema(conn: sqlite3.Connection) -> None:
         ("fold_version", "INTEGER NOT NULL DEFAULT 1"),
         ("promotion_namespace", "TEXT"),
         ("promotion_error_code", "TEXT"),
+        ("promotion_attempts", "INTEGER NOT NULL DEFAULT 0"),
     ):
         notice_cols = {
             str(row[1]) for row in conn.execute("PRAGMA table_info(noticing_notices)").fetchall()

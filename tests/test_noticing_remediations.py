@@ -135,7 +135,7 @@ def test_promotion_rejects_failed_replay_and_preserves_recovery_on_retry(tmp_pat
 
         def _ok_ingest(**kw: object) -> dict[str, str]:
             calls.append(str(kw["idempotency_key"]))
-            return {"status": "queued", "episode_id": f"ep_{len(calls)}"}
+            return {"status": "queued", "episode_id": f"00000000-0000-4000-8000-{len(calls):012d}"}
 
         res2 = promote_open_notices(
             conn,

@@ -36,7 +36,8 @@ REST_ROUTE_TOOLS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/memory/{uuid}/unflag"): "unflag_memory",
     ("GET", "/api/stats"): "get_memory_stats",
     ("GET", "/api/noticing/status"): "get_noticing_status",
-    ("POST", "/api/noticing/deliver"): "get_noticing_status",
+    # Contextual-alert delivery writes claims as part of the context tools; see ANY_OF_ROUTE_TOOLS.
+    ("POST", "/api/noticing/deliver"): "build_context",
     ("POST", "/api/phase3/run"): None,
     ("GET", "/api/phase3/status"): None,
     ("GET", "/api/views"): None,
@@ -45,6 +46,12 @@ REST_ROUTE_TOOLS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/admin/clients"): "mint_client",
     ("GET", "/api/admin/clients"): "list_clients",
     ("POST", "/api/admin/clients/{client_id}/revoke"): "revoke_client",
+}
+
+#: Routes serving several tools: allowed when the allowlist covers any of them. Delivery is part
+#: of both context tools, and is not part of the read-only status tool (it writes claims, N7).
+ANY_OF_ROUTE_TOOLS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("POST", "/api/noticing/deliver"): ("build_context", "recall_context_memories"),
 }
 
 #: Always allowed: liveness probes carry no data.
@@ -80,6 +87,14 @@ async def enforce_route_tool_allowlist(request: Request) -> None:
     path = getattr(route, "path", None) or request.url.path
     key = (request.method.upper(), path)
     if key in EXEMPT_ROUTES or path == INTERNAL_DISPATCH_PATH:
+        return
+    any_of = ANY_OF_ROUTE_TOOLS.get(key)
+    if any_of is not None:
+        if not any(contracts.tool_allowed_for_request(t) for t in any_of):
+            raise HTTPException(
+                status_code=403,
+                detail=f"`{key[0]} {path}`: this client's tool allowlist includes none of {list(any_of)}",
+            )
         return
     tool = REST_ROUTE_TOOLS.get(key)
     if tool is None:

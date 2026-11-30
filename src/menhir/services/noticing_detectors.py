@@ -434,14 +434,14 @@ class HabituationEntry:
     last_notice_at: datetime | None = None
     magnitude: float = 0.0
     obs_since_onset: int = 0
+    #: Escalations emitted in this episode; keys escalation ids so they never depend on check time.
+    escalations: int = 0
     clear_streak: int = 0
     cooldown_until: datetime | None = None
     baseline_reset_at: datetime | None = None
     alerted_expected: dict[str, Any] = field(default_factory=dict)
     #: Hour window of the last candidate or counted clear window (clears count windows, not observations).
     last_window: datetime | None = None
-    #: Snapshot used to build a ``cleared`` notice when ``finish`` flushes a pending clear.
-    pending: dict[str, Any] | None = None
 
 
 class HabituationState:
@@ -481,16 +481,6 @@ class HabituationState:
         now_utc = ensure_utc(now)
         ent.clear_streak = 0
         ent.last_window = hour_bucket(now_utc)
-        ent.pending = {
-            "namespace": namespace,
-            "subject": subject,
-            "signal": signal,
-            "detector": candidate.detector,
-            "alert_key": candidate.alert_key,
-            "observed": dict(candidate.observed),
-            "expected": dict(candidate.expected),
-            "evidence": list(candidate.evidence),
-        }
 
         if ent.state == "NORMAL":
             if ent.cooldown_until is not None and now_utc < ent.cooldown_until:
@@ -509,6 +499,7 @@ class HabituationState:
             ent.last_notice_at = now_utc
             ent.magnitude = candidate.magnitude
             ent.obs_since_onset = 1
+            ent.escalations = 0
             ent.alerted_expected = dict(candidate.expected)
             return [
                 Notice(
@@ -532,13 +523,15 @@ class HabituationState:
             notices: list[Notice] = []
             # Re-emit only if magnitude escalated >= 2x the alerted magnitude.
             if ent.magnitude > 0.0 and candidate.magnitude >= 2.0 * ent.magnitude:
+                ent.escalations += 1
+                assert ent.onset_at is not None
                 nid = make_notice_id(
                     namespace=namespace,
                     subject=subject,
                     signal=signal,
                     detector=candidate.detector,
-                    alert_key=f"{candidate.alert_key}:escalated",
-                    onset_at=now_utc,
+                    alert_key=f"{candidate.alert_key}:escalated:{ent.escalations}",
+                    onset_at=ent.onset_at,
                 )
                 ent.last_notice_id = nid
                 ent.last_notice_at = now_utc
@@ -571,7 +564,7 @@ class HabituationState:
                     signal=signal,
                     detector=candidate.detector,
                     alert_key=f"{candidate.alert_key}:adapted",
-                    onset_at=now_utc,
+                    onset_at=ent.onset_at,
                 )
                 ent.last_notice_id = nid
                 ent.last_notice_at = now_utc
@@ -616,20 +609,11 @@ class HabituationState:
             return []
         now_utc = ensure_utc(now)
         window = hour_bucket(now_utc)
-        ent.pending = {
-            "namespace": namespace,
-            "subject": subject,
-            "signal": signal,
-            "detector": detector,
-            "alert_key": alert_key,
-            "observed": dict(observed),
-            "expected": dict(expected),
-            "evidence": list(evidence),
-        }
         if force:
             ent.clear_streak = CLEAR_CONSECUTIVE_WINDOWS
         elif ent.last_window is None or window > ent.last_window:
-            # One count per consecutive scoring window (hour), not per observation.
+            # One count per OBSERVED quiet window (hour). Hours with no data are not evidence of
+            # recovery: counting them made sparse or daytime-only streams flap (round-2 R1).
             ent.clear_streak += 1
             ent.last_window = window
         if ent.clear_streak < CLEAR_CONSECUTIVE_WINDOWS:
@@ -646,42 +630,6 @@ class HabituationState:
             expected=expected,
             evidence=evidence,
         )
-
-    def flush_clears(self, now: datetime) -> list[Notice]:
-        """Emit ``cleared`` for keys whose quiet windows have elapsed by ``now`` (end of replay)."""
-        now_utc = ensure_utc(now)
-        now_window = hour_bucket(now_utc)
-        notices: list[Notice] = []
-        for key in sorted(self.entries):
-            ent = self.entries[key]
-            pend = ent.pending
-            if ent.state == "NORMAL" or pend is None or ent.last_window is None:
-                continue
-            # `stopped` clears only when the stream returns.
-            if pend["detector"] == "stopped":
-                continue
-            idle = max(0, int((now_window - ent.last_window).total_seconds() // 3600))
-            if ent.clear_streak + idle < CLEAR_CONSECUTIVE_WINDOWS:
-                continue
-            # Stamp the clear at the hour the quiet threshold was crossed, never at `now`: a
-            # rebuild re-runs this replay at a moving clock and must reproduce the same notice id.
-            remaining = max(0, CLEAR_CONSECUTIVE_WINDOWS - ent.clear_streak)
-            clear_at = min(ent.last_window + timedelta(hours=remaining), now_utc)
-            notices.extend(
-                self._finish_clear(
-                    ent,
-                    namespace=pend["namespace"],
-                    subject=pend["subject"],
-                    signal=pend["signal"],
-                    detector=pend["detector"],
-                    alert_key=pend["alert_key"],
-                    now_utc=clear_at,
-                    observed=pend["observed"],
-                    expected=pend["expected"],
-                    evidence=pend["evidence"],
-                )
-            )
-        return notices
 
     def _finish_clear(
         self,
@@ -878,9 +826,11 @@ class NoticingEngine:
         ref = ensure_utc(t)
         if not self._is_scoring(ref):
             return []
-        notices = self._check_stopped_all(ref, include_current_hour=True)
-        notices.extend(self.habituation.flush_clears(ref))
-        return notices
+        # Completed hours only, like the hourly step: an alarm raised on a partial hour could be
+        # undone by a return later that hour, leaving a notice no later rebuild clears (R4).
+        # No end-of-replay clears: a clear needs observed normal windows, so every replay
+        # reaches it at the same observation regardless of where it stops (N2).
+        return self._check_stopped_all(ref, include_current_hour=False)
 
     def _step_number(
         self,
@@ -1270,7 +1220,9 @@ class NoticingEngine:
             gap_start = gap_hours[0]
             inter = self._occ_interarrival.get(skey)
             median_inter_h = _median(list(inter)) if inter else 0.0
-            wall_gap_h = (ensure_utc(t) - last_at).total_seconds() / 3600.0
+            # Measured to the start of the hour, never the check time: `finish` (rebuild clock) and
+            # the hourly step (first observation of the hour) must decide identically (R3-1).
+            wall_gap_h = (cur_hour - last_at).total_seconds() / 3600.0
             if wall_gap_h < 4.0 * median_inter_h:
                 continue
             stopped_hkey = f"{ns}|{subject}|{signal}|stopped|stopped"
@@ -1285,10 +1237,12 @@ class NoticingEngine:
                 for ref in ev_map.get(h_ts, ()):
                     if ref not in activity_refs:
                         activity_refs.append(ref)
+            # Onset is the first silent active hour (data), never the check time: `finish` runs at
+            # the rebuild clock and the next rebuild catches the same gap at an hourly step (N1).
             cand = detect_stopped(
                 normal,
                 0,
-                t,
+                gap_start,
                 deployment_active=deployment_active,
                 evidence=activity_refs,
                 gap_active_hours=len(gap_hours),
@@ -1302,8 +1256,8 @@ class NoticingEngine:
                         subject=subject,
                         signal=signal,
                         candidate=cand,
-                        now=t,
-                        after_event=self._after_event(t, subject=subject),
+                        now=cur_hour,
+                        after_event=self._after_event(gap_start, subject=subject),
                     )
                 )
         return notices

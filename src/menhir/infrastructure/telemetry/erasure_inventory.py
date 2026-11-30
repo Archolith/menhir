@@ -628,6 +628,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("noticing_notices", "promoted_at"),
         ("noticing_notices", "promotion_namespace"),
         ("noticing_notices", "promotion_error_code"),
+        ("noticing_notices", "promotion_attempts"),
         ("noticing_digests", "namespace"),
         ("noticing_digests", "subject"),
         ("noticing_digests", "signal"),

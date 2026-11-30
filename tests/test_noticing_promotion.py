@@ -133,16 +133,16 @@ def test_promote_open_notices_allowlist_failed_ingest_and_followups(tmp_path: Pa
         # Empty allowlist fails closed (nothing promoted or skipped).
         empty_res = promote_open_notices(
             conn,
-            ingest_fn=lambda **kw: {"status": "queued", "episode_id": "ep-0"},
+            ingest_fn=lambda **kw: {"status": "queued", "episode_id": "00000000-0000-4000-8000-000000000000"},
             allowed_sources=(),
             allowed_detectors=("shift",),
         )
         assert empty_res == {"promoted": 0, "skipped": 0, "failed": 0}
 
-        # Failed ingest MUST leave notice in PROMOTING (retryable), never PROMOTED.
+        # Unacknowledged ingest (no episode id) MUST leave notice in PROMOTING (retryable), never PROMOTED.
         fail_res = promote_open_notices(
             conn,
-            ingest_fn=lambda **kw: {"status": "failed", "episode_id": None},
+            ingest_fn=lambda **kw: {"status": "queued", "episode_id": None},
             allowed_sources=("ci",),
             allowed_detectors=("shift",),
         )
@@ -161,7 +161,7 @@ def test_promote_open_notices_allowlist_failed_ingest_and_followups(tmp_path: Pa
 
         def accepted_ingest(**kwargs: Any) -> dict[str, str]:
             calls.append(kwargs)
-            return {"status": "queued", "episode_id": f"ep-{len(calls)}"}
+            return {"status": "queued", "episode_id": f"00000000-0000-4000-8000-{len(calls):012d}"}
 
         res = promote_open_notices(
             conn,
@@ -194,7 +194,7 @@ def test_promote_open_notices_async_runtime_integration(tmp_path: Path) -> None:
 
     async def fake_queue_episode(text: str, **kwargs: Any) -> dict[str, Any]:
         async_calls.append((text, kwargs))
-        return {"status": "queued", "episode_id": "ep-async-1"}
+        return {"status": "queued", "episode_id": "00000000-0000-4000-8000-000000000001"}
 
     res = asyncio.run(
         promote_open_notices_async(

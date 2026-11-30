@@ -47,7 +47,7 @@ class FakeIngest:
         key = (kw["namespace"], kw["idempotency_key"])
         replay = key in self.episodes
         if not replay:
-            self.episodes[key] = f"ep-{len(self.episodes) + 1}"
+            self.episodes[key] = f"00000000-0000-4000-8000-{len(self.episodes) + 1:012d}"
         if self.hook is not None:
             hook, self.hook = self.hook, None
             hook()

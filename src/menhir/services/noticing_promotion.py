@@ -27,12 +27,14 @@ import json
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from menhir.domain.ingest import IdempotencyKeyConflict
-from menhir.domain.noticing import ensure_utc
+from menhir.domain.noticing import ensure_utc, parse_timestamp
+from menhir.domain.secret_scrub import SecretRefused
+from menhir.infrastructure.neo4j import SagaOwnershipRevoked
 from menhir.infrastructure.telemetry.helpers import (
     connect_telemetry_db,
     default_telemetry_db_path,
@@ -40,12 +42,22 @@ from menhir.infrastructure.telemetry.helpers import (
 from menhir.infrastructure.telemetry.noticing_store import (
     CURRENT_FOLD_VERSION,
     initialize_noticing_schema,
+    validate_episode_uuid,
+    validate_notice_state,
+    validate_promoted_at,
+    validate_promotion_error_code,
+    validate_promotion_namespace,
 )
 
 logger = logging.getLogger(__name__)
 
 #: Default namespace for deployment-wide notices (owner decision 2026-11-22 #6).
 DEPLOYMENT_EXPERIENCE_NAMESPACE = "agent-experience"
+
+#: Ingest attempts (unacknowledged, failed or transient-error) before a notice becomes FAILED.
+MAX_PROMOTION_ATTEMPTS = 5
+#: ...and only once the notice is at least this old, so an outage cannot exhaust it.
+MIN_PROMOTION_RETRY_AGE = timedelta(hours=24)
 
 #: Constant ``source`` passed to ingest by both variants so the request digest is stable.
 PROMOTION_INGEST_SOURCE = "noticing"
@@ -175,6 +187,11 @@ def _outcome_from_result(result: Any) -> tuple[str, str | None]:
 def _outcome_from_exception(exc: BaseException) -> tuple[str, str | None]:
     if isinstance(exc, IdempotencyKeyConflict):
         return ("failed", "idempotency_conflict")
+    if isinstance(exc, SecretRefused):
+        return ("failed", "secret_refused")
+    if isinstance(exc, (ValueError, TypeError)):
+        # Validation errors are deterministic for this payload; a retry cannot succeed.
+        return ("failed", "ingest_invalid")
     # Transient ingest errors stay PROMOTING: the stored namespace and idempotency key
     # make the retry land on the same single episode.
     return ("retry", None)
@@ -319,6 +336,9 @@ def _find_parent_alarm(conn: sqlite3.Connection, notice_row: dict[str, Any]) -> 
 
 def _set_terminal(conn: sqlite3.Connection, notice_id: str, state: str, code: str | None = None) -> bool:
     """Move an OPEN/PROMOTING notice to SKIPPED or FAILED; never touches PROMOTED."""
+    # NON_CONTENT columns (erasure inventory): only identifier-shaped values may land here.
+    validate_notice_state(state)
+    validate_promotion_error_code(code)
     cur = conn.execute(
         """
         UPDATE noticing_notices
@@ -386,9 +406,17 @@ def _prepare_notice(
                 item, episode_namespace_lookup=episode_namespace_lookup
             )
         text = render_notice_memory_text(item, parent_notice_id=parent_notice_id)
+    except SagaOwnershipRevoked:
+        raise
     except Exception:
         logger.warning("noticing promotion render failed for notice_id=%s", notice_id, exc_info=True)
         _set_terminal(conn, notice_id, "FAILED", "render_failed")
+        return {"action": "failed"}
+
+    try:
+        validate_promotion_namespace(target_ns)
+    except ValueError:
+        _set_terminal(conn, notice_id, "FAILED", "namespace_invalid")
         return {"action": "failed"}
 
     if item["state"] == "OPEN":
@@ -429,20 +457,53 @@ def _finish_notice(
     """Apply an ingest outcome with compare-and-set guards. Returns a counter key."""
     kind, value = outcome
     if kind == "promoted":
+        promoted_at = ensure_utc(ref_now).isoformat()
+        try:
+            validate_episode_uuid(value)
+            validate_promoted_at(promoted_at)
+        except ValueError:
+            # The ack is not identifier-shaped; never store it. FAILED (not retry) because the
+            # same ack would come back on every idempotent replay.
+            _set_terminal(conn, notice_id, "FAILED", "ack_invalid")
+            return "failed"
         cur = conn.execute(
             """
             UPDATE noticing_notices
             SET state = 'PROMOTED', promoted_episode_uuid = ?, promoted_at = ?
             WHERE notice_id = ? AND state = 'PROMOTING'
             """,
-            (value, ref_now.isoformat(), notice_id),
+            (value, promoted_at, notice_id),
         )
         conn.commit()
         return "promoted" if cur.rowcount == 1 else "noop"
     if kind == "failed":
         _set_terminal(conn, notice_id, "FAILED", value)
         return "failed"
-    # Unacknowledged ingest: leave PROMOTING so the notice is retried on the next pass.
+    # Unacknowledged or failed ingest: the in-process intake returns status=failed for transient
+    # errors too, so retry, but only MAX_PROMOTION_ATTEMPTS times; an endless PROMOTING row
+    # would also defer its follow-ups forever (N3, round-2 R2).
+    cur = conn.execute(
+        """
+        UPDATE noticing_notices
+        SET promotion_attempts = promotion_attempts + 1
+        WHERE notice_id = ? AND state = 'PROMOTING'
+        """,
+        (notice_id,),
+    )
+    conn.commit()
+    if cur.rowcount != 1:
+        return "noop"
+    row = conn.execute(
+        "SELECT promotion_attempts, noticed_at FROM noticing_notices WHERE notice_id = ?", (notice_id,)
+    ).fetchone()
+    # Count AND age: passes run every 15 minutes, so a count alone turns a ~1h outage into
+    # permanent loss (round-3 R3-2).
+    if (
+        row is not None
+        and int(row[0]) >= MAX_PROMOTION_ATTEMPTS
+        and ensure_utc(ref_now) - ensure_utc(parse_timestamp(str(row[1]))) >= MIN_PROMOTION_RETRY_AGE
+    ):
+        _set_terminal(conn, notice_id, "FAILED", "retry_exhausted")
     return "failed"
 
 
@@ -462,6 +523,7 @@ def promote_open_notices(
     episode_namespace_lookup: Callable[[str, str], str | None] | None = None,
     store_only: bool = True,
     now: datetime | None = None,
+    require_lease: Callable[[], None] | None = None,
 ) -> dict[str, int]:
     """Promote eligible ``OPEN`` / ``PROMOTING`` notices into Menhir memories.
 
@@ -479,6 +541,9 @@ def promote_open_notices(
     counts = {"promoted": 0, "skipped": 0, "failed": 0}
 
     for item in _load_candidates(conn):
+        # Lease loss must abort the pass, never be counted as a per-notice failure (N5).
+        if require_lease is not None:
+            require_lease()
         notice_id = str(item["notice_id"])
         try:
             plan = _prepare_notice(
@@ -502,10 +567,14 @@ def promote_open_notices(
                     idempotency_key=f"notice:{notice_id}",
                 )
                 outcome = _outcome_from_result(result)
+            except SagaOwnershipRevoked:
+                raise
             except Exception as exc:
                 logger.warning("noticing promotion failed for notice_id=%s", notice_id, exc_info=True)
                 outcome = _outcome_from_exception(exc)
             _tally(counts, _finish_notice(conn, notice_id, outcome, ref_now))
+        except SagaOwnershipRevoked:
+            raise
         except Exception:
             logger.warning("noticing promotion errored for notice_id=%s", notice_id, exc_info=True)
             counts["failed"] += 1
@@ -531,6 +600,7 @@ async def promote_open_notices_async(
     episode_namespace_lookup: Callable[[str, str], str | None] | None = None,
     store_only: bool = True,
     now: datetime | None = None,
+    require_lease: Callable[[], None] | None = None,
 ) -> dict[str, int]:
     """Async runtime entry point wired to ``backend.queue_episode`` with caller identity.
 
@@ -547,6 +617,9 @@ async def promote_open_notices_async(
 
     candidates = await asyncio.to_thread(_in_db, target_db, _load_candidates)
     for item in candidates:
+        # Lease loss must abort the pass, never be counted as a per-notice failure (N5).
+        if require_lease is not None:
+            require_lease()
         notice_id = str(item["notice_id"])
         try:
             plan = await asyncio.to_thread(
@@ -574,11 +647,15 @@ async def promote_open_notices_async(
                     store_only=store_only,
                 )
                 outcome = _outcome_from_result(result)
+            except SagaOwnershipRevoked:
+                raise
             except Exception as exc:
                 logger.warning("noticing async promotion failed for notice_id=%s", notice_id, exc_info=True)
                 outcome = _outcome_from_exception(exc)
             key = await asyncio.to_thread(_in_db, target_db, _finish_notice, notice_id, outcome, ref_now)
             _tally(counts, key)
+        except SagaOwnershipRevoked:
+            raise
         except Exception:
             logger.warning("noticing async promotion errored for notice_id=%s", notice_id, exc_info=True)
             counts["failed"] += 1

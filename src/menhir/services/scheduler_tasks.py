@@ -21,6 +21,7 @@ from menhir.infrastructure import consolidation_audit as _audit
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP, twin_link_completed
 from menhir.infrastructure.episode_repository import is_recoverable_context_window_error
 from menhir.infrastructure.memory_queries import STALE_PENDING_CONFLICT_SECONDS
+from menhir.infrastructure.neo4j import SagaOwnershipRevoked
 from menhir.infrastructure.telemetry import record_failure_event
 from menhir.services.enrichment_failures import (
     classify_enrichment_failure,
@@ -563,8 +564,14 @@ async def rebuild_noticing(
                 allowed_sources=list(promotion_sources),
                 allowed_detectors=list(promotion_detectors),
                 store_only=True,
+                require_lease=require_lease,
             )
+        except SagaOwnershipRevoked:
+            raise
         except Exception:
+            # A lost lease must surface as lease loss, not a logged promotion failure (N5).
+            if require_lease is not None:
+                require_lease()
             logger.warning("noticing promotion failed after rebuild", exc_info=True)
     return result
 

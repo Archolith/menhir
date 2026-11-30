@@ -26,6 +26,8 @@ Config (env), consistent across producers:
   MENHIR_TURN_HOOK_LOG            optional failure-log path; else <home>/.claude/menhir-turn-hook.log
   MENHIR_TURN_EVIDENCE_ENABLED    set to a falsey value (0/false/no/off) to disable capture (fail-open)
   MENHIR_TURN_EVIDENCE_DRY_RUN    set truthy to force dry-run (triage only, never POST)
+  MENHIR_NOTICING_DELIVER_URL     optional http(s) URL for contextual alerts; else derived from
+                                  MENHIR_BACKEND_URL or MENHIR_TURNS_URL. Other schemes are ignored.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 DEFAULT_URL = "http://127.0.0.1:8100/api/turn-evidence"
@@ -487,7 +490,13 @@ def _extract_hook_file_paths(hook_input: dict) -> tuple[str, ...]:
 def resolve_noticing_deliver_url() -> str:
     """Resolve the server ``/api/noticing/deliver`` URL from env config."""
     explicit = (os.environ.get("MENHIR_NOTICING_DELIVER_URL") or "").strip()
-    if explicit:
+    # The agent token is sent to this URL: accept only http(s) with a host (N17).
+    try:
+        parsed = urllib.parse.urlsplit(explicit) if explicit else None
+        valid = parsed is not None and parsed.scheme in ("http", "https") and bool(parsed.hostname)
+    except ValueError:
+        valid = False
+    if valid:
         return explicit
     backend = (os.environ.get("MENHIR_BACKEND_URL") or "").strip().rstrip("/")
     if backend:

@@ -7,6 +7,7 @@ P0 and P1 stay equivalent by construction. Makes zero Neo4j or LLM calls.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import sqlite3
 from collections import defaultdict
@@ -34,6 +35,7 @@ from menhir.infrastructure.telemetry.noticing_store import (
     StateRecord,
     initialize_noticing_schema,
     persist_noticing_rebuild,
+    validate_state_key,
     week_start_utc,
 )
 from menhir.services.noticing_adapters import (
@@ -61,12 +63,16 @@ from menhir.services.noticing_detectors import DetectorMode, NoticingEngine
 
 #: Sentinel default meaning "read the log path from the environment"; an explicit ``None`` disables
 #: that source.
+logger = logging.getLogger(__name__)
+
 _READ_ENV: Any = object()
 
 #: Overlap behind the previous successful rebuild so late-arriving rows are still scored.
 _SCORE_OVERLAP = timedelta(hours=2)
 #: Warm-up at the start of the window during which observations only evolve state.
 _WARMUP = timedelta(days=4)
+#: A stored built_at further ahead of the wall clock than this is a clock anomaly (N8).
+_FUTURE_SKEW = timedelta(minutes=5)
 
 
 def _source_cutoffs_from_observations(observations: list[Observation]) -> dict[str, Any]:
@@ -185,6 +191,17 @@ def rebuild_noticing_sync(
                 (int(fold_version),),
             ).fetchone()
             previous_built = parse_timestamp(prev_row[0]) if prev_row and prev_row[0] else None
+            future_dated = previous_built is not None and ensure_utc(previous_built) > (
+                datetime.now(UTC) + _FUTURE_SKEW
+            )
+            if future_dated:
+                # A rebuild under a fast clock stamped built_at ahead of real time. Trusting it would
+                # block every later rebuild (stale_snapshot) and drop their notices (N8).
+                logger.warning(
+                    "noticing rebuild: stored built_at %s is ahead of the wall clock; replacing it",
+                    ensure_utc(previous_built).isoformat(),
+                )
+                previous_built = None
             restart_markers = iter_restart_markers(conn, since, ref_now)
             streams: list[list[Observation]] = [
                 list(iter_llm_usage(conn, since, ref_now, include_bench=include_bench)),
@@ -238,6 +255,9 @@ def rebuild_noticing_sync(
 
         # Filter out notices emitted solely for read-time repeat_only streams.
         persisted_notices = [n for n in notices if not n.subject.startswith("revision/") or n.subject.count("/") <= 1]
+        # Digests count every notice in the replayed window (ids are data-deterministic), not just
+        # this run's new rows: the digest upsert replaces the week's counts (N11).
+        window_notices = list({n.notice_id: n for n in persisted_notices}.values())
         if persist_since is not None:
             # Late-arriving rows older than the previous rebuild are not re-noticed (accepted).
             persisted_notices = [n for n in persisted_notices if ensure_utc(n.noticed_at) >= persist_since]
@@ -271,7 +291,15 @@ def rebuild_noticing_sync(
             )
 
         states: list[StateRecord] = []
+        skipped_states = 0
         for key, ent in sorted(engine.habituation.entries.items()):
+            try:
+                validate_state_key(key)
+            except ValueError:
+                # One over-long key (e.g. a 128-char namespace) must not abort the rebuild (N9).
+                logger.warning("noticing rebuild: skipping habituation state with an invalid key")
+                skipped_states += 1
+                continue
             parts = key.split("|")
             alert_key = parts[-1] if parts else "unknown"
             states.append(
@@ -295,7 +323,7 @@ def rebuild_noticing_sync(
         notice_counts_by_week: dict[tuple[str, str, str, datetime], dict[str, int]] = defaultdict(
             lambda: defaultdict(int)
         )
-        for n in persisted_notices:
+        for n in window_notices:
             wk = week_start_utc(n.noticed_at)
             notice_counts_by_week[(n.namespace, n.subject, n.signal, wk)][n.detector] += 1
 
@@ -329,7 +357,8 @@ def rebuild_noticing_sync(
                         notice_counts=counts,
                         built_at=built_iso,
                         fold_version=fold_version,
-                        complete_window=(wk >= since),
+                        # Notices exist only from score_since: an earlier week's counts are partial (R3).
+                        complete_window=(wk >= score_since),
                     )
                 )
 
@@ -341,12 +370,15 @@ def rebuild_noticing_sync(
             digests=digests,
             fold_version=fold_version,
             require_lease=require_lease,
-            snapshot_built_at=ref_now,
+            snapshot_built_at=None if future_dated else ref_now,
         )
+        if counts.get("stale_snapshot"):
+            logger.warning("noticing rebuild skipped: a newer snapshot is already stored (built_at > %s)", built_iso)
 
     return {
         "observations": len(all_obs),
         "notices_total": len(persisted_notices),
         "fold_version": fold_version,
+        "states_skipped": skipped_states,
         **counts,
     }
