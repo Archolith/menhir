@@ -459,7 +459,11 @@ def test_pending_episode_has_exactly_one_production_writer():
             if rel == "menhir/infrastructure/memory_graph_adapter.py":
                 continue
             callers.add(rel)
-    assert callers == {"menhir/services/ingest_intake.py"}, (
+    # #469 replay seeding is the one other writer. Its contract: it copies, verbatim, a queue
+    # node the gated intake already wrote in a source store whose snapshot identity
+    # `ingest-replay` checks; it runs only into a separate, empty replay target, never the store
+    # it reads. It persists no caller-supplied source.
+    assert callers == {"menhir/services/ingest_intake.py", "menhir/services/graphiti_replay.py"}, (
         f"unexpected pending-episode writers: {sorted(callers)}"
     )
 

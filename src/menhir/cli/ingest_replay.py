@@ -16,15 +16,16 @@ from typing import Annotated, Any
 import typer
 
 from menhir.cli.ingest_plan import _invalid_manifest, require_direct_bolt_uri
+from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
 _SOURCE_LIST = (
-    "MATCH (t:Episodic) WHERE coalesce(t.namespace, t.group_id) = $ns "
+    f"MATCH (t:Episodic) WHERE {tenant_scope_cypher('t')} "
     "AND t.ingest_graphiti_publish_seq IS NOT NULL "
     "OPTIONAL MATCH (q:Episodic) WHERE q.resolved_episode_uuid = t.uuid "
     "RETURN t AS twin, q AS queue ORDER BY t.ingest_graphiti_publish_seq"
 )
 _ERASED = (
-    "MATCH (t:Episodic) WHERE coalesce(t.namespace, t.group_id) = $ns "
+    f"MATCH (t:Episodic) WHERE {tenant_scope_cypher('t')} "
     "AND t.processing_substage = 'deleted_by_user' RETURN count(t) AS n"
 )
 _TARGET_EMPTY = "MATCH (n) RETURN count(n) AS n"
@@ -62,14 +63,14 @@ def semantic_rows(graph: Any, namespace: str) -> dict[str, list[str]]:
         }
 
     nodes = graph.execute(
-        "MATCH (n) WHERE coalesce(n.group_id, n.namespace) = $ns "
+        f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
         "RETURN labels(n) AS labels, properties(n) AS node",
-        params={"ns": namespace},
+        params=tenant_scope_params(namespace),
     )
     edges = graph.execute(
-        "MATCH (a)-[r]->(b) WHERE coalesce(a.group_id, a.namespace) = $ns "
+        f"MATCH (a)-[r]->(b) WHERE {tenant_scope_cypher('a')} "
         "RETURN type(r) AS type, a.uuid AS a, b.uuid AS b, properties(r) AS rel",
-        params={"ns": namespace},
+        params=tenant_scope_params(namespace),
     )
     return {
         "nodes": sorted(
@@ -188,9 +189,9 @@ def _run(
             sources: dict[str, svc.SourceEpisode] = {}
             entries: list[svc.PlanEntry] = []
             for ns in scope:
-                rows = src.execute(_SOURCE_LIST, params={"ns": ns})
+                rows = src.execute(_SOURCE_LIST, params=tenant_scope_params(ns))
                 svc.refuse_reference_source([{k: v for k, v in dict(r["twin"]).items()} for r in rows])
-                erased = int(src.execute(_ERASED, params={"ns": ns})[0]["n"])
+                erased = int(src.execute(_ERASED, params=tenant_scope_params(ns))[0]["n"])
                 seqs = [int(dict(r["twin"])["ingest_graphiti_publish_seq"]) for r in rows]
                 gaps = svc.check_gaps(seqs, set())
                 if len(gaps) > erased:

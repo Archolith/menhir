@@ -337,7 +337,9 @@ def test_the_cli_is_registered() -> None:
 
     from menhir.cli import app
 
-    result = CliRunner().invoke(app, ["ingest-replay", "--help"])
+    result = CliRunner().invoke(
+        app, ["ingest-replay", "--help"], env={"NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "400"}
+    )
     assert result.exit_code == 0 and "--approval-sha" in result.output
 
 
