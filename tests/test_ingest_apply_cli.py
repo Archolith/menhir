@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,6 +30,7 @@ DIMENSION = 1536
 URI = "bolt://127.0.0.1:7687"
 NAMESPACES = ["pilot-a", "pilot-b"]
 _REAL_DRY_RUN = service.dry_run
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _stage(version: str, inputs: str = "b" * 64) -> dict[str, Any]:
@@ -118,7 +120,16 @@ def _invoke(env: SimpleNamespace, source: dict, target: dict, *extra: str):
     args = ["ingest-apply", str(src), str(tgt), URI, "--namespace", NAMESPACES[0], *extra]
     if "--stage" not in extra:
         args += ["--stage", "embeddings"]
-    return CliRunner().invoke(app, args)
+    # CI forces rich colour, which splits flag names with escape codes; a wide plain terminal
+    # keeps each message on one line.
+    result = CliRunner().invoke(
+        app, args, env={"NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "400"}
+    )
+    return SimpleNamespace(
+        exit_code=result.exit_code,
+        output=_ANSI.sub("", result.output),
+        stdout=_ANSI.sub("", result.stdout),
+    )
 
 
 def test_apply_without_its_flags_is_refused_before_opening_the_graph(env) -> None:
