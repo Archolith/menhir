@@ -1,3 +1,21 @@
+## 2026-12-01 - Embedding and chat attempt fingerprints (#469 replay foundation, Phase 1)
+
+- `graphiti_request_log.py`: chat entries carry an attempt ordinal and an outcome (`ok`,
+  `invalid_response`); the combined digest is a sorted set over `(digest, ordinal)`. An attempt
+  that ended without a response leaves the log incomplete unless an identical request follows.
+  Digest version 4.
+- Embeddings are fingerprinted at one choke point, `BreakerGuardedEmbedder.create` /
+  `create_batch` (cache and network returns, vectors after the dimension cut);
+  `embed_query` records only on its fallback branch. The twin gains
+  `ingest_graphiti_embed_status`, `ingest_graphiti_embed_inputs_sha256` and
+  `ingest_graphiti_embed_vectors_sha256`; the erasure tombstone drops them.
+- The adapter retry loop and `OpenAIStyleChatBackend.create_chat_completion` (fact repair, merge
+  judge, rehydration) record every attempt that returned a response.
+- The ingest worker binds one request log around the whole extraction job, so post-publish
+  calls are recorded. The anchored-time resolver and attach check skip their cache when a log is bound
+  (two existing tests updated for that).
+- Receipts stay `failed` or `unavailable`; nothing here is replayed yet.
+
 ## 2026-12-01 - v0.3.22: Fresh PyPI installs can call the model again (openai bounded below 3, #1108); polyglot Tree-sitter scanner for TS/JS, Kotlin/Java, Go, Rust and C/C++ (#1077); versioned ingest manifests and ingest-apply (#469)
 
 - `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.3.22. No dependency changes in this commit.

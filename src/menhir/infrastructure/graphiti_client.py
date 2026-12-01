@@ -89,6 +89,14 @@ from menhir.infrastructure.graphiti_extraction_policy import (  # noqa: E402
     MenhirEdgeExpiryHook,
     MenhirExtractionHook,
 )
+from menhir.infrastructure.graphiti_request_log import (  # noqa: E402
+    EMBED_SOURCE_CACHE,
+    EMBED_SOURCE_NETWORK,
+    active_request_log,
+    mark_embed_incomplete_active,
+    record_embedding,
+    record_embedding_failure,
+)
 from menhir.infrastructure.graphiti_llm_adapter import (  # noqa: E402
     MenhirOpenAIGenericClient,
     _ProviderExtrasAsyncClient,
@@ -308,22 +316,80 @@ class BreakerGuardedEmbedder(EmbedderClient):  # type: ignore[misc,valid-type]
 
     async def create(self, input_data: Any) -> list[float]:
         # Mirrors OpenAIEmbedder.create: the first input's vector.
-        cached = self._cached([input_data] if isinstance(input_data, str) else input_data)
+        texts = [input_data] if isinstance(input_data, str) else input_data
+        cached = self._cached(texts)
         if cached is not None:
+            _record_embeds(self.inner, texts, cached[:1], EMBED_SOURCE_CACHE, first_only=True)
             return cached[0]
-        return await self._guarded(lambda: self.inner.create(input_data))
+        try:
+            vector = await self._guarded(lambda: self.inner.create(input_data))
+        except Exception:
+            _record_embed_failure(self.inner, texts)
+            raise
+        _record_embeds(self.inner, texts, [vector], EMBED_SOURCE_NETWORK, first_only=True)
+        return vector
 
     async def create_batch(self, input_data_list: list[str]) -> list[list[float]]:
         cached = self._cached(input_data_list)
         if cached is not None:
+            _record_embeds(self.inner, input_data_list, cached, EMBED_SOURCE_CACHE)
             return cached
         # add_episode embeds two batches at once: one may be the half-open probe, and the other
         # waits for its outcome rather than failing the episode after its LLM spend (#640).
         # Batches come only from ingest; recall and search embed through create(), which keeps
         # refusing at once so they fall back to keyword search without waiting.
-        return await self._guarded(
-            lambda: self.inner.create_batch(input_data_list), wait_for_probe_s=EMBED_PROBE_WAIT_S
-        )
+        try:
+            vectors = await self._guarded(
+                lambda: self.inner.create_batch(input_data_list),
+                wait_for_probe_s=EMBED_PROBE_WAIT_S,
+            )
+        except Exception:
+            _record_embed_failure(self.inner, input_data_list)
+            raise
+        _record_embeds(self.inner, input_data_list, vectors, EMBED_SOURCE_NETWORK)
+        return vectors
+
+
+def _embed_identity(embedder: Any) -> tuple[str, int | None, str]:
+    config = getattr(embedder, "config", None)
+    return (
+        str(getattr(config, "embedding_model", "") or ""),
+        getattr(config, "embedding_dim", None),
+        str(getattr(config, "base_url", "") or ""),
+    )
+
+
+def _record_embeds(
+    embedder: Any, texts: Any, vectors: Any, source: str, *, first_only: bool = False
+) -> None:
+    """The one embedding record (#469): inputs with their vectors after the dimension cut.
+
+    ``first_only`` is ``create``, which embeds a list but returns only the first vector: the
+    other inputs cannot be fingerprinted, so a longer list makes the embedding log incomplete.
+    """
+    if active_request_log() is None:
+        return
+    if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts) or not texts:
+        mark_embed_incomplete_active()
+        return
+    if first_only and len(texts) > 1:
+        mark_embed_incomplete_active()
+        texts = texts[:1]
+    model, dimensions, base_url = _embed_identity(embedder)
+    record_embedding(
+        model=model, dimensions=dimensions, base_url=base_url,
+        inputs=texts, vectors=vectors, source=source,
+    )
+
+
+def _record_embed_failure(embedder: Any, texts: Any) -> None:
+    if active_request_log() is None:
+        return
+    if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts) or not texts:
+        mark_embed_incomplete_active()
+        return
+    model, dimensions, base_url = _embed_identity(embedder)
+    record_embedding_failure(model=model, dimensions=dimensions, base_url=base_url, inputs=texts)
 
 
 def sync_client_breakers(
@@ -954,6 +1020,7 @@ class GraphitiClient:
             )
             tag_breaker_origin(refused, self._embed_breaker.name)
             raise refused
+        self._note_embedder_bypass()
         child_task_id = f"{(episode_uuid or name).replace('-', '')[:8]}:graphiti:add-episode:{int(perf_counter() * 1000)}"
         request_started = perf_counter()
         logger.debug("Graphiti add_episode request begin name=%s", name)
@@ -1035,10 +1102,23 @@ class GraphitiClient:
             # Cache first, then the breaker: the same path Graphiti's own embeds take.
             vector = await guarded.create(query)
         else:
-            vector = await self._embed_breaker.call(
-                lambda: self.embedder_ref.create(query)
-            )
+            # The normal branch records inside ``guarded.create``; only this one records here.
+            try:
+                vector = await self._embed_breaker.call(
+                    lambda: self.embedder_ref.create(query)
+                )
+            except Exception:
+                _record_embed_failure(self.embedder_ref, [query])
+                raise
+            _record_embeds(self.embedder_ref, [query], [vector], EMBED_SOURCE_NETWORK)
         return [float(value) for value in vector]
+
+    def _note_embedder_bypass(self) -> None:
+        """Mark the bound log's embeddings incomplete when Graphiti's embedder skips the choke point."""
+        if active_request_log() is not None and not isinstance(
+            getattr(self.client, "embedder", None), BreakerGuardedEmbedder
+        ):
+            mark_embed_incomplete_active()
 
     def _embed_unavailable(self, exc: BaseException) -> str | None:
         """Why the embed breaker stopped this call, or None if the failure is something else.
