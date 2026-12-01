@@ -444,7 +444,7 @@ jobs:
           MENHIR_E2E_STRICT: "1"
           MENHIR_E2E_NEO4J_URI: bolt://127.0.0.1:7690
           # Pinned so the evidence upload below can find it. Left unset, the campaign
-          # writes under pytest's basetemp (/tmp/pytest-of-runner/...), outside the
+          # writes under pytest's basetemp (/tmp/menhir-pytest/pytest-of-runner/...), outside the
           # checkout, and the first green run uploaded an empty artifact without saying so.
           MENHIR_E2E_WORK_ROOT: ${{ github.workspace }}/menhir/.e2e-work
         run: |
