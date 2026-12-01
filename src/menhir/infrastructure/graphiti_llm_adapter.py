@@ -47,6 +47,12 @@ from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction
 from graphiti_core.prompts.models import Message
 
 from menhir.infrastructure.graphiti_extraction_policy import get_extraction_receipt
+from menhir.infrastructure.graphiti_request_log import (
+    SentRequest,
+    capture_sent_request,
+    record_failed_attempt,
+    record_sent_request,
+)
 from menhir.infrastructure.graphiti_helpers import (
     _build_graphiti_failure_details,
     _normalize_graphiti_json_payload,
@@ -73,6 +79,18 @@ _LOCAL_MODEL_MAX_RETRIES = 3
 #: Char-offset threshold for treating a JSONDecodeError as output truncation
 #: rather than malformed output.
 _TRUNCATION_CHAR_THRESHOLD = 500
+
+
+def _record_failed_attempt(
+    prompt_name: str | None, slot: SentRequest, *, got_response: bool
+) -> None:
+    """Evidence only (#469): never raises, so it cannot change the retry path."""
+    try:
+        record_failed_attempt(
+            prompt_name=str(prompt_name or ""), slot=slot, got_response=got_response
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("request log: failed attempt not recorded", exc_info=True)
 
 
 def _looks_like_truncation(exc: Exception) -> bool:
@@ -529,15 +547,20 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
         op_token = set_llm_operation_label(prompt_name)
         try:
             while retry_count <= _LOCAL_MODEL_MAX_RETRIES:
+                attempt_recorded = False
                 try:
-                    response = await self._generate_response(
-                        messages,
-                        response_model,
-                        max_tokens=effective_max_tokens,
-                        model_size=model_size,
-                        group_id=group_id,
-                        prompt_name=prompt_name,
-                    )
+                    with capture_sent_request() as sent:
+                        response = await self._generate_response(
+                            messages,
+                            response_model,
+                            max_tokens=effective_max_tokens,
+                            model_size=model_size,
+                            group_id=group_id,
+                            prompt_name=prompt_name,
+                        )
+                    # Evidence only: never raises, so it cannot turn into an LLM retry.
+                    record_sent_request(prompt_name=str(prompt_name or ""), slot=sent)
+                    attempt_recorded = True
                     # This normalizer rewrites generic keys such as ``type`` and
                     # ``entity``. Apply it only to extraction envelopes; typed
                     # attribute models may use those keys literally.
@@ -548,23 +571,34 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
                         return _normalize_graphiti_json_payload(response)
                     return response
                 except RateLimitError:
+                    _record_failed_attempt(prompt_name, sent, got_response=False)
                     raise
                 except GraphitiRequestTooLargeError:
                     # Retrying cannot help: the retry prompt only makes the payload larger.
+                    _record_failed_attempt(prompt_name, sent, got_response=False)
                     raise
                 except (
                     _openai.APITimeoutError,
                     _openai.APIConnectionError,
                     _openai.InternalServerError,
                 ):
+                    _record_failed_attempt(prompt_name, sent, got_response=False)
                     raise
                 except Exception as exc:
                     if find_quota_exhaustion(exc) is not None:
                         # Billing state (402 etc.): a retry cannot help and would burn provider calls.
+                        _record_failed_attempt(prompt_name, sent, got_response=False)
                         raise
                     if is_transient_payment_refusal(exc):
                         # Throttling: the rate-limit backoff around this call waits and retries.
+                        _record_failed_attempt(prompt_name, sent, got_response=False)
                         raise
+                    if not attempt_recorded:
+                        # An HTTP error status has no response to replay; anything else came
+                        # back from the provider and failed validation.
+                        _record_failed_attempt(
+                            prompt_name, sent, got_response=not isinstance(exc, _openai.APIError)
+                        )
                     last_error = exc
                     if retry_count >= _LOCAL_MODEL_MAX_RETRIES:
                         logger.error(

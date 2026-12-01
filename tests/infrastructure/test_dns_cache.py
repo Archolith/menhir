@@ -279,6 +279,19 @@ def test_remote_openai_client_keeps_sdk_defaults_and_uses_the_cache() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.asyncio
+async def test_remote_openai_client_can_send_a_request_through_the_cache_transport() -> None:
+    """#1108: openai 3.x builds an httpx2 client, and this httpx transport fails an isinstance
+    assert on every request before any network I/O. A refused connection proves the request got
+    through the transport; the AssertionError is the regression."""
+    http_client = observability._build_http_client("https://api.openai.com/v1")  # noqa: SLF001
+
+    async with http_client:
+        with pytest.raises(httpx.TransportError):
+            await http_client.get("http://127.0.0.1:9/v1/models", timeout=5.0)
+
+
+@pytest.mark.unit
 def test_every_built_client_shares_one_resolver_cache() -> None:
     a = observability.build_async_openai_client(base_url="https://api.openai.com/v1", api_key="k", settings=MemorySettings())
     b = observability.build_async_openai_client(base_url="http://localhost:1234/v1", api_key="k", settings=MemorySettings())

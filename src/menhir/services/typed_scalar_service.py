@@ -147,8 +147,12 @@ class TypedScalarPerceptionService:
         counting_match: bool = False,
         defer_rebuild: bool = False,
         approximate: bool = False,
+        report_clean_turns: bool = False,
     ) -> dict[str, Any]:
         """Perceive typed scalars from `episodes` and durably persist the committed, bound ones.
+
+        `report_clean_turns` adds `clean_turns`: the episode uuids every sample read in full, the
+        only turns where an empty result is evidence of no output (ADR 0011 evaluation receipt).
 
         `counting_v2` (counting lane only, unit 3a.9) selects the verb-anchored occurrence guard and
         the per-attribute claim split; it is forwarded only when True, so every other caller is
@@ -199,12 +203,13 @@ class TypedScalarPerceptionService:
         v2_kwargs: dict[str, Any] = {"counting_v2": True} if counting_v2 else {}
         approximate_kwargs: dict[str, Any] = {"approximate": True} if approximate else {}
         # Per sample, the episode indexes it did not fully read (None = the whole sample); only
-        # collected for the counting re-version (defer_rebuild).
+        # collected for the counting re-version (defer_rebuild) or an evaluation receipt.
         unclean: list[set[int | None]] = []
+        track_unclean = defer_rebuild or report_clean_turns
 
         def _extract_once() -> list[TypedScalarProposal]:
             extra: dict[str, Any] = {}
-            if defer_rebuild:
+            if track_unclean:
                 marks: set[int | None] = set()
                 unclean.append(marks)
                 extra["on_unclean"] = marks.add
@@ -282,13 +287,15 @@ class TypedScalarPerceptionService:
         )
         out["decisions"] = len(decisions)
         out["committed"] = sum(1 for d in decisions if d.committed)
+        # Turns every sample read in full: only there is "no sample proposed anything" evidence.
+        uuids = [str(getattr(e, "uuid", "") or "") for e in episodes]
+        clean = set(uuids) if samples and len(unclean) == len(samples) else set()
+        for marks in unclean:
+            clean = set() if None in marks else clean - {
+                uuids[i] for i in marks if i is not None and 0 <= i < len(uuids)}
+        if report_clean_turns:
+            out["clean_turns"] = sorted(clean - {""})
         if defer_rebuild:
-            # Turns every sample read in full: only there is "no sample proposed anything" evidence.
-            uuids = [str(getattr(e, "uuid", "") or "") for e in episodes]
-            clean = set(uuids) if samples and len(unclean) == len(samples) else set()
-            for marks in unclean:
-                clean = set() if None in marks else clean - {
-                    uuids[i] for i in marks if i is not None and 0 <= i < len(uuids)}
             out["spans"] = {
                 "clean_turns": sorted(clean - {""}),
                 "proposed": [(p.episode_uuid, p.span_start, p.span_end)

@@ -41,7 +41,8 @@ class _Graph:
     def record_source_embedding_failures(self, uuids, limit=None):
         return {}
 
-    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None):
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
         self.expected[uuid] = expected_content
         if self.contents.get(uuid) != expected_content:
             return False
@@ -72,7 +73,8 @@ class _Repo:
         return self.graph.list_episodes_missing_content_embedding(
             namespace, limit, after_uuid=after_uuid)
 
-    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None):
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
         return self.graph.set_episode_content_embedding(
             uuid, embedding, model, expected_content=expected_content)
 
@@ -114,6 +116,57 @@ def test_backfill_truncates_oversized_vectors_like_graphiti(monkeypatch) -> None
 
     _run_backfill(monkeypatch, repo, embed, dim=4)
     assert repo.graph.written == {"a": [0.0, 1.0, 2.0, 3.0]}
+
+
+class _ReceiptGraph(_Graph):
+    def __init__(self, contents: dict[str, str]) -> None:
+        super().__init__(contents)
+        self.digests: dict[str, str | None] = {}
+
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
+        self.digests[uuid] = embedding_input_sha256
+        return super().set_episode_content_embedding(
+            uuid, embedding, model, expected_content=expected_content)
+
+
+def _prepared_digest(stored: str) -> str:
+    from hashlib import sha256
+
+    from menhir.domain.secret_scrub import embed_input_text
+
+    return sha256(embed_input_text(stored).encode("utf-8")).hexdigest()
+
+
+def test_service_repair_receipts_the_prepared_input() -> None:
+    graph = _ReceiptGraph({"a": STORED})
+
+    async def embed(text: str) -> list[float]:
+        return [1.0]
+
+    asyncio.run(repair_source_embeddings(graph, embed=embed, model_name=lambda: "m"))
+    assert graph.digests == {"a": _prepared_digest(STORED)}
+
+
+class _ReceiptRepo(_Repo):
+    def __init__(self, contents: dict[str, str]) -> None:
+        self.graph = _ReceiptGraph(contents)
+
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
+        return self.graph.set_episode_content_embedding(
+            uuid, embedding, model, expected_content=expected_content,
+            embedding_input_sha256=embedding_input_sha256)
+
+
+def test_backfill_receipts_the_prepared_input(monkeypatch) -> None:
+    repo = _ReceiptRepo({"a": STORED})
+
+    async def embed(client, *, model, text):
+        return [0.0] * 4
+
+    assert _run_backfill(monkeypatch, repo, embed) == 0
+    assert repo.graph.digests == {"a": _prepared_digest(STORED)}
 
 
 def test_backfill_refuses_a_short_vector(monkeypatch, capsys) -> None:

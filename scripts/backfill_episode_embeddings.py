@@ -50,6 +50,11 @@ from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.observability import build_async_openai_client
 from menhir.infrastructure.providers import ProviderConfig
 from menhir.services.embedding_identity import comparable_model
+from menhir.services.source_embedding_write import (
+    EmbedFailed,
+    embed_and_write,
+    openai_embed_text,
+)
 
 
 def _load_settings() -> Any:
@@ -80,9 +85,7 @@ def _resolve_embedder(settings: Any) -> tuple[Any, str]:
 
 
 async def _embed_text(client: Any, *, model: str, text: str) -> list[float]:
-    response = await client.embeddings.create(model=model, input=[text])
-    data = sorted(getattr(response, "data", []), key=lambda item: int(getattr(item, "index", 0)))
-    return [float(v) for v in getattr(data[0], "embedding")]
+    return await openai_embed_text(client, model=model, text=text)
 
 
 def _eligible_content(row: dict[str, Any]) -> tuple[str, str] | None:
@@ -146,20 +149,26 @@ async def _run(args: argparse.Namespace) -> int:
                         preview_count += 1
                     written += 1
                     continue
-                embedding = await _embed_text(client, model=embed_model, text=content)
                 # Same cut as the service's Graphiti embedder; recall ignores any other size.
-                fitted = fit_embedding_dimension(embedding, embed_dim)
-                if fitted is None:
-                    wrong_dimension += 1
-                    skipped += 1
-                    continue
-                embedding = fitted
+                async def embed(text: str) -> list[float] | None:
+                    return fit_embedding_dimension(
+                        await _embed_text(client, model=embed_model, text=text), embed_dim
+                    )
+
                 # The bounded text is the model input; the full listed value is the conditional
                 # write premise, so a change after listing cannot stamp a stale vector.
-                if repo.set_episode_content_embedding(
-                    str(row["uuid"]), embedding, embed_model, expected_content=listed_content
-                ):
+                try:
+                    outcome = await embed_and_write(
+                        repo, {"uuid": row["uuid"], "content": listed_content},
+                        embed=embed, model=embed_model,
+                    )
+                except EmbedFailed as failure:  # unchanged: an embedder error stops the script
+                    raise failure.cause from None
+                if outcome == "written":
                     written += 1
+                elif outcome == "empty":  # only a short vector is refused as empty here
+                    wrong_dimension += 1
+                    skipped += 1
                 else:
                     skipped += 1
         if args.dry_run:

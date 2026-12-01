@@ -53,6 +53,10 @@ from menhir.services.enrichment_steps import (
     finalize_from_link,
     run_preflight_rejection,
 )
+from menhir.infrastructure.graphiti_request_log import (
+    GraphitiRequestLog,
+    capture_graphiti_requests,
+)
 from menhir.infrastructure.publish_fence import (
     ClaimFence,
     FenceLost,
@@ -299,7 +303,10 @@ class IngestWorkerMixin:
                     await embed_episode_content(ctx)
                     if await self._try_verbatim_skip(episode_uuid, claimed):
                         return
-                    await run_graphiti_extraction(ctx, finalize_under_gate=True)
+                    # #469 D0 (b): one request log for the whole extraction job, gate to READY,
+                    # so post-publish calls (fact repair, judges, rehydration) are in it too.
+                    with capture_graphiti_requests(GraphitiRequestLog()):
+                        await run_graphiti_extraction(ctx, finalize_under_gate=True)
             except TimeoutError as timeout_exc:
                 if not deadline.expired():
                     raise

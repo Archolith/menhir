@@ -96,6 +96,7 @@ class SchedulerGraphAdapter(Protocol):
     def set_episode_content_embedding(
         self, episode_uuid: str, embedding: list[float], model: str, *,
         expected_content: str | None = None,
+        embedding_input_sha256: str | None = None,
     ) -> bool:
         ...
 

@@ -103,6 +103,20 @@ image build. An existing GitHub release is left alone. The run stops and asks fo
 if PyPI holds a different set of files than the build produced, or if the image tag names another
 digest.
 
+## Ingestion stage compatibility
+
+Before you cut a release that changes an ingestion stage contract (`QUEUE_SOURCE_CAPTURE_VERSION`,
+`SOURCE_EMBEDDING_INPUT_VERSION`, or the scalar projection definition version), add a reviewed
+`CompatibilityDecision` to `DECISIONS` in `src/menhir/services/ingest_stage_contracts.py`. Each
+decision names the from and to versions, the decision, the evidence and, for a migrating
+decision, the migration. `tests/test_ingest_stage_contracts.py` fails while a declared version
+differs from the baseline in `tests/fixtures/ingest-stage-baseline.json` and has no decision.
+After the release, move the baseline's `release` and versions forward in a commit of their own.
+Never edit the baseline in the same change as a version bump: that silences the check. Fingerprint
+tests pin the behaviour behind each declared version, so a behaviour change without a bump also
+fails. `scripts/release.py` does not run this check. It is
+enforced only by the offline test job, so a release cut without green CI can skip it.
+
 ## What the gate checks
 
 | check     | mirrors                                   |

@@ -33,7 +33,8 @@ class _Repo:
         return [{"uuid": u, "content": f"text {u}"} for u in self.uuids
                 if u not in self.written and (after_uuid is None or u > after_uuid)][:limit]
 
-    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None):
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
         self.written.add(uuid)
         return True
 

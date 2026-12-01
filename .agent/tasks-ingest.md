@@ -4,6 +4,320 @@ Use this file when the work is about how memories enter the system, move through
 
 ## Common Tasks
 
+### Plan a versioned ingest migration ([ADR 0011](https://github.com/Archolith/menhir/pull/1040))
+
+Slice 1 of [#469](https://github.com/Archolith/menhir/issues/469) delivers a file-only operator
+command. It reads a local snapshot manifest, reports the coverage the manifest can substantiate,
+and optionally compares it with a target contract. The preserved LongMemEval-S pilot supplies
+legacy aggregate evidence. Missing stage receipts stay unknown, including for READY episodes.
+
+The planner uses source identity and namespace, a semantic version and input digest for each stage,
+and upstream dependencies to classify potential work. A version change suggests a candidate action
+for review. Reuse requires recorded complete coverage and compatible upstream inputs. Keep the
+coupled Graphiti path as one unit until its replay seams are proven. The planner has no apply path,
+graph schema change, or live ingest gate.
+
+Verify with synthetic manifests covering compatible, changed, disabled, incomplete, and unknown
+stages, then run the CLI against the preserved pilot without contacting Neo4j or a model.
+
+```bash
+menhir ingest-plan SOURCE.json
+menhir ingest-plan SOURCE.json TARGET.json
+```
+
+Both forms emit JSON. A successful command exit means the report was generated. Check
+`compatibility.stage_counts.blocked` and each stage's reason before acting on the report.
+The command never opens inventory paths referenced by the manifest.
+
+Native manifests use integer `manifest_schema_version: 1` and require `generation`,
+`dataset_sha256`, `namespaces`, the producing `menhir_version` and `graphiti_version`,
+`graph_schema_version`, and a `stages` object. See the schema in
+[`ingest_manifest.py`](../src/menhir/domain/ingest_manifest.py).
+Each stage declares `version` (the semantic contract) and `inputs_sha256` (the digest of applicable
+external inputs, such as effective settings, prompt versions, ordering, evaluation time, and the
+revision of any relevant candidate universe). An omitted stage or digest without supporting
+evidence should never be inferred from a build ID. Omit the whole stage if the contract is unknown.
+Record `enabled: false` separately from evaluated coverage.
+
+Source coverage is scoped to that stage, generation, contract and input digest. A reportable
+coverage object includes a work `unit`, the `expected` count and `outcomes` counts that sum to
+`expected`. Count each unit once as `complete`, `no_output`, `unknown`, `stale`, `failed`, or
+`blocked`. Target contracts must omit coverage because they describe the intended state; the planner rejects a target that declares it.
+The planner groups Graphiti extraction, resolution, and temporal writes as one stage. A blocked
+or disabled dependency blocks its enabled downstream stages. Dataset, namespace, or graph schema
+changes block reuse, as does a source receipt inventory that withheld a namespace during an
+active erasure. Coverage with `expected: 0` never counts as complete. Model-call estimates stay unknown whenever work is proposed or blocked.
+
+`ingest-plan` checks version changes against the registered compatibility decisions in
+`menhir.services.ingest_stage_contracts` (`CompatibilityRegistry`, `domain/ingest_compat.py`). A stage
+or graph schema version change with no decision blocks that stage and its dependents. A
+`compatible` decision still requires matching inputs and coverage. A migrating decision sets the
+action and is reported with its evidence. `propagates=False` keeps dependents from being forced into
+work, but only when the inputs are unchanged. Graphiti version changes stay blocked. Calling
+`plan()` without a registry keeps the older behavior, where a version change only suggests
+candidate work. For adding a decision when a stage version changes, see the release checklist in
+`docs/runbooks/release.md`.
+
+The preserved pilot uses `1.0.0-adr0011-baseline`. Its aggregate counts and validation result
+are reported as legacy observations. Use that file as the source. It contains no portable proof of
+per-stage compatibility.
+
+### Capture receipts during ingest
+
+The first runtime boundaries are queue-node creation and the worker's source-memory embedding
+write. Keep receipts on the existing episode. Write each receipt in the same graph statement as
+its artifact so retries and conditional-write failures cannot create a receipt on its own.
+Reuse the scrubbed episode and stored vector as the retained artifacts. This boundary needs no
+second copy of text, prompt, response, or vector.
+
+Test duplicate submission, failed embeddings, a content change before the write, a maintenance
+writer with no input receipt, and erasure. Graphiti's coupled stage and the other downstream
+stages still require a separate compatibility and retention decision.
+
+In the graph, queue creation stamps `ingest_source_capture_version` on the scrubbed source.
+The worker stamps `ingest_embedding_input_version`, `ingest_embedding_input_sha256` and
+`ingest_embedding_input_at` when it stores a new source-memory vector. The vector, existing model
+label and write time stay on the same node. `ingest_embedding_input_at` holds the same value as
+`content_embedding_at`. A process older than the receipts replaces the vector and its write time
+without touching the receipt, so the exporter credits a receipt only while the two times match.
+Under the namespace erasure fence, the write requires the episode to hold the same content read
+before the model call. Erasure removes the receipts with the artifacts. Embedding repair and
+`scripts/backfill_episode_embeddings.py` prepare text the same way and record the same receipt.
+An unreceipted write clears any previous vector receipt. A skipped stage, a failed embedding,
+or a legacy vector is never credited as observed. `tests/test_source_embedding_input_version.py`
+pins the preparation to `SOURCE_EMBEDDING_INPUT_VERSION`; a preparation change fails it until
+the version is bumped.
+
+The embedding receipt proves which preparation version and input produced the recorded vector.
+A model label alone does not establish provider revision or replay compatibility. These fields
+do not satisfy coverage for Graphiti extraction, resolution, or downstream writers.
+
+### Export runtime receipt counts
+
+The exporter reads an explicitly named snapshot database and scans the namespaces listed in a
+native manifest. It emits planner-compatible JSON with aggregate counts from that snapshot.
+The operator supplies the dataset, generation, and producing versions. The query cannot
+establish dataset membership or causal dependencies, so stage coverage stays unknown, except for
+source-memory vectors (below).
+
+Use one read statement to count visible queue artifacts and their recognized receipts without
+exporting episode text, digests, or vector values. Exclude Graphiti twins, evidence projections,
+and erased or marked episodes. Withhold counts from any namespace with an active erasure fence.
+Verify those boundaries, an empty namespace, and the planner round trip on disposable Neo4j.
+
+```bash
+menhir ingest-export CONTRACT.json bolt://127.0.0.1:17690 > SOURCE.json
+menhir ingest-plan SOURCE.json TARGET.json
+```
+
+Point the Bolt URI at a frozen restore. Set the snapshot credentials and database through
+`NEO4J_USER`, `NEO4J_PASSWORD`, and `NEO4J_DATABASE` in the environment.
+The exporter never connects to the configured default URI. The contract uses the native manifest
+format above. Its declared scope and versions appear in the export. Only `embeddings` is kept
+from the declared `stages`. Every other declared stage is dropped, because the graph inventory
+cannot establish its contract.
+
+`embeddings` carries observed coverage (`basis: observed_snapshot`) over the population the
+embedding repair would embed (`source_embedding_population_cypher`, shared with the listing).
+Each unit is counted once:
+
+- `complete`: a vector from the configured embedder model with a current, time-bound receipt.
+- `failed`: the repair's failure threshold is reached.
+- `unknown`: still in the pipeline, or a vector with no receipt.
+- `stale`: everything else (a vector from another model whatever its receipt, missing vector,
+  older receipt, receipt invalidated by a later writer). A missing vector stays `stale` rather than a new outcome, because a new outcome would
+  change the manifest schema and neither label is usable.
+
+The expected model is the embedder recall uses (`ProviderConfig.for_graphiti_embedder`), so run
+the export with the same embedder settings as the snapshot's runtime. An unresolved model
+withholds coverage. An erasing namespace withholds the whole stage's coverage, so it stays
+unknown. The fence is read before and after the scans, which narrows but does not close the race
+on a live database: use a frozen restore. When the contract's `embeddings` version differs from
+this build's declared version, every unit is reported `stale`. The `basis` label does not change
+what the planner accepts.
+
+`ingest-plan` blocks a target stage whose version differs from what this build declares
+(`DECLARED_STAGE_VERSIONS`), so a copied old manifest cannot plan `preserve` for work this build
+would redo.
+
+Projection coverage is not exported. The T5 scalar lifecycle (`ScalarStateProjectionMaterializer`)
+is not constructed by any runtime, so a realization audit would report unknown on every real
+snapshot. Consolidation and admission stay census-only.
+Optional consolidation receipt: `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`
+(default off) stamps fully read user turns in the cursor-advance statement, with a digest of the
+extraction settings (`scalar_evaluated_inputs_sha256`). A turn the builder cut is not stamped;
+an exact duplicate it dropped is stamped through the copy it read; turns under 8 characters are
+never perceived and never stamped. The planner does not read it yet.
+
+The optional `receipt_inventory` section records the recognized source and embedding input versions
+and counts per namespace. It separates existing vectors from vectors with a recognized receipt.
+A namespace withheld because of an active erase is represented by `null`. An empty namespace
+has counts of zero. The query checks receipt shape; it does not rehash the content or validate
+provider revision, dataset membership, or historical graph state. Graphiti replay capture is
+still required before resuming benchmark ingests.
+
+For an LME benchmark snapshot set `GRAPHITI_EMBED_PROVIDER=openai`. The default environment
+resolves no embedder model, so every unit reports `unknown`.
+
+### Re-embed a restored snapshot (`ingest-apply`)
+
+For benchmarks and offline use only. It has no MCP tool and no scheduler job. It is a
+stage-local repair: each in-scope vector is brought to the episode's current stored content and
+gets a receipt bound to that content. It makes no claim about upstream stages, so it does not
+need the planner to approve them. The planner still blocks `embeddings` on a real export, because
+source coverage is unknown there. Treat the result as repair, not reuse.
+
+```bash
+menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embeddings \
+  --namespace ns-a --namespace ns-b                          # dry run: targets + manifest SHA
+menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embeddings \
+  --namespace ns-a --namespace ns-b --apply --approval-sha <sha> \
+  --max-embed-calls 20000 --offline-snapshot
+```
+
+- Targets are settled (READY/FAILED) episodes in scope whose vector is missing, receipt-less,
+  stale, or from another model. Erased, marked and evidence-projection episodes are excluded.
+- The dry run writes nothing and calls no embedder. Its SHA covers the snapshot identity
+  (`db.info()` id and creation date), the namespaces, the model, the embedding input version, the
+  embedding dimension and the target uuids. `--apply` refuses unless the live listing reproduces
+  that SHA. On a resume, the run journal must already hold the SHA, and the snapshot, scope,
+  input version and dimension must match the approved run.
+- The target approves the embedder: its embeddings `inputs_sha256` must equal the digest of the
+  resolved model, input version and dimension. Both the dry run and `--apply` refuse otherwise,
+  and the refusal prints the expected digest.
+- `ingest-export` records the graph's `store_id`. Both stages refuse a graph whose id differs
+  from the source manifest's. Older manifests without `store_id` are not checked.
+- A run that fails with an unexpected error (a graph error, Ctrl-C) is left INCOMPLETE and
+  unleased, so it can be resumed at once.
+- The command refuses to start on a namespace that is erasing or still has PENDING/ENRICHING
+  episodes. If erasure starts mid-run, that namespace is excluded and the run ends INCOMPLETE.
+  Each write re-checks the erasure fence, the content (CAS) and the listed vector timestamp, so a
+  concurrent edit or writer is refused rather than overwritten.
+- The journal is `ingest_apply_runs` in the telemetry DB (`--journal-db` overrides it). It holds
+  the approved targets, the snapshot and scope digest, and the counts. Inputs are sent in one
+  embeddings request per page (up to 200 inputs and 600,000 characters). `--max-embed-calls`
+  and `embed_calls` count inputs, not requests, and a request's inputs are counted before it is
+  sent, under a 300 s token lease. A failed request is retried one input at a time; the retries
+  count again against the budget. A crashed run can be resumed once the lease lapses. A crash
+  between counting a request and its writes can repeat that request. The lease is also
+  renewed on every page, during the final recount and while receipts are produced, so a long
+  run with few calls keeps it. A run is APPLIED only
+  when a recount finds no approved target still needing work. Re-running an APPLIED run
+  recounts too: if work is back (a re-restored copy keeps the store identity, so the SHA
+  matches), it is refused; pass a new `--journal-db` to apply it again. Both stages do this.
+- Exit codes: 0 applied or dry run, 3 incomplete (budget, failures or erasure; resume), 2
+  refused, 1 cannot reach the snapshot.
+
+`--stage projections` rebuilds scalar Views (scalar_state, plus scalar_history when enabled).
+It needs `--as-of` (an ISO time with an offset) and, with `--apply`, `--max-rebuilds` instead
+of `--max-embed-calls`. It makes no model calls.
+
+- Targets are (kind, namespace, subject) for every in-scope subject with a typed assertion or a
+  current scalar View. The SHA also covers `--as-of` and the fold settings: counting, count
+  match and scalar history, read from the environment.
+- Work runs through the existing `ViewProjectionRepair` queue. There is one receipt per target,
+  keyed by the SHA. The run claims only its own receipts, and no other claimer takes them: a
+  claim without an operation id (the consolidation scheduler) skips `INGEST_APPLY_SCALAR_REBUILD`
+  receipts. The rebuild is evaluated at the pinned `as_of`. A receipt completes only while its lease is held and the namespace fence
+  generation is unchanged. The SHA and a resume also bind the projections stage version. The run
+  is APPLIED when every approved receipt is complete. A resume refuses if receipts the run
+  already produced are gone (an erasure purge deletes them in its scope); re-run the dry run.
+  An INCOMPLETE run names why it stopped: `receipts_leased` when another owner's receipt
+  leases are still live, `not_rebuilt` when receipts were left failed or terminal. It stops
+  after two passes in a row with no completions.
+- Counter, timeline and admission_audit Views are not rebuilt.
+- Not fenced: the scalar View writer does not check the erasure fence. A rebuild racing an
+  erasure could write a View from assertions that are being erased. Scope is re-read before
+  every pass, but `--offline-snapshot` (no runtime attached, so no erasure) is what makes the
+  run safe.
+
+### Define the Graphiti replay receipt
+
+Keep the coupled extraction and resolution stage as one compatibility unit. The versioned
+receipt identifies the source episode and causal position, the producer and effective model
+and prompt contracts, and the fingerprints for the effective input, causal prefix and candidate
+universe. A replayable outcome points to a permitted observation by schema identifier and content
+digest. A valid empty outcome still needs an observation. Failed and unavailable outcomes cannot
+carry replay artifacts.
+
+Keep the JSON Schema generated from the typed model. Verify reuse with synthetic observations,
+changed dependencies, invalid artifacts, and erased evidence. This step specifies the contract
+and verifies offline eligibility. The runtime can record its capture outcome once the existing
+publish fence proves a linked Graphiti twin. Keep that marker separate from a full replay receipt.
+Preserve the erasure and rollback behavior of the same graph transaction.
+
+The [generated JSON Schema](../docs/graphiti-replay-receipt.schema.json) is checked against
+[`GraphitiReplayReceipt`](../src/menhir/domain/graphiti_replay_receipt.py) in tests. Regenerate it
+from the worktree using the installed source package:
+
+```bash
+python -c 'import json; from menhir.domain.graphiti_replay_receipt import GraphitiReplayReceipt; print(json.dumps(GraphitiReplayReceipt.model_json_schema(), indent=2, sort_keys=True))' > docs/graphiti-replay-receipt.schema.json
+```
+
+The receipt holds opaque references and fingerprints. Identifier fields accept at most 128 characters with no whitespace, path separator, `=`, quote, bracket, brace or comma. Store no raw prompt, candidate list,
+observation payload, credential, or file path in it. Fingerprint the actual request inputs,
+including evaluation time when it affects semantics, and the ordered causal prefix.
+Fingerprint the candidate universe, including when candidate search returns nothing.
+Missing proof makes the receipt unavailable for reuse.
+
+`load_graphiti_observation` checks independent current source and dependency state before lookup
+and checks it again before returning a validated payload. Its caller supplies a mapping of typed adapters keyed by observation schema id and a namespace-scoped artifact lookup.
+A missing adapter for the current schema, or any failure of the state or artifact lookup, blocks reuse before a payload is returned. This is
+an offline comparison. A future writer must still use the runtime publication fence and apply
+current admission and erasure rules before making a derived result visible.
+
+The Graphiti publish transaction writes a schema-versioned capture marker on the linked twin.
+A collapsed extraction records `failed`. Other fenced publications, including empty results,
+record `unavailable` until the runtime can substantiate the replay dependencies and retain a
+validated observation. The marker carries no artifact reference and supplies no stage coverage.
+Rollback discards it with the twin. The exporter counts markers only on matching, visible twins
+within the same namespace, and the erasure cascade removes them from retained tombstones.
+
+The same statement also writes dependency fingerprints on the twin (digests only, no text):
+
+- `ingest_graphiti_causal_prefix_sha256`: the prior episodes in the order Graphiti presented
+  them. `READ_CONTEXT {kind: 'previous_episode'}` edges carry that order as `position`.
+- `ingest_graphiti_request_count`, `ingest_graphiti_requests_sha256` and
+  `ingest_graphiti_request_models`: the chat requests whose results the call used. Each digest
+  is of the request exactly as handed to the provider (after model-profile shaping, with
+  provider extras and service tier) plus the endpoint: `openai_calls` notes the shaped kwargs
+  for the caller to digest once the call succeeds. Every attempt that returned a response is an
+  entry with an ordinal (earlier entries with the same digest) and an outcome, `ok` or
+  `invalid_response`; a retry's failure text is also in the retry prompt, so it is part of
+  that attempt's digest. An attempt that ended without a
+  response (timeout, connection or HTTP error) leaves the log `incomplete` unless an identical
+  request is recorded later. The combined digest is over the sorted `(digest, ordinal)` pairs,
+  so it says which requests were made, not in what order. `OpenAIStyleChatBackend` (fact repair,
+  merge judge, rehydration in `llm.py`) records the same way. The ingest worker binds the log around the
+  whole extraction job, so those post-publish calls are in it; the twin fields are
+  written at publish, so they hold what had been recorded by then.
+- Embeddings: `BreakerGuardedEmbedder.create` / `create_batch` is the one choke point. It records
+  every input as `(model, dimensions, base_url, sha256(input), source network|cache,
+  sha256(float32 vector after the dimension cut))`, so a cache hit and a miss digest the same and
+  batching does not matter. `GraphitiClient.embed_query` records only on its fallback branch. A
+  failed embed, an embedder that is not the guarded one, or a `create` with a list of several
+  inputs (only the first vector comes back) leaves `ingest_graphiti_embed_status` `incomplete`.
+  `ingest_graphiti_embed_inputs_sha256` and `ingest_graphiti_embed_vectors_sha256` are over the
+  sorted entries (`source` left out).
+  `not_captured` when no log was bound.
+- The anchored-time resolver and attach check, which call the raw client inside `add_episode`,
+  are recorded the same way. With a log bound they skip their LRU cache, so every call is a real
+  request with its own digest.
+- `ingest_graphiti_request_log_status`: `complete` (the request fields hold; a count of 0
+  means no request was made), `incomplete` (a request succeeded with nothing noted, could not
+  be digested, or an anchored-time call timed out or failed, so the extraction ran without its
+  answer; request fields null), or `not_captured` (no log was bound; request fields null).
+- `ingest_graphiti_request_digest_version`: the version of the digest inputs. Version 4 adds the
+  `(digest, ordinal)` set and embedding fingerprints; 3 digested the request as sent; 1 and 2
+  digested selected fields before shaping. Versions do not compare.
+
+Rollback discards them with the twin. The erasure tombstone removes them.
+
+Still open: the candidate universe seen by resolution, including candidates that were never
+selected, and retention of an accepted observation. Capturing the first needs a change to the
+Graphiti fork; the second needs a new erasure-classified content store. Until both exist, every
+receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
+
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)
 - the four-stage coverage matrix (`assertion_emitted` / `subject_bound` / `view_materialized` /

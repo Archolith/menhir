@@ -93,6 +93,12 @@ def _init_migration_batches(db: Path) -> None:
     MigrationBatchStore(db_path=db)._ensure_ready()
 
 
+def _init_ingest_apply_runs(db: Path) -> None:
+    from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore
+
+    IngestApplyRunStore(db_path=db)._ensure_ready()
+
+
 def _init_scheduler_leases(db: Path) -> None:
     from menhir.services.scheduler_lease import SchedulerLeaseStore
 
@@ -135,6 +141,7 @@ INITIALIZERS = [
     # metric_receipts (also warmed by metric_write_coordinator_saga).
     ("MetricReceiptStore._ensure_ready", _init_metric_receipts),
     ("MigrationBatchStore._ensure_ready", _init_migration_batches),
+    ("IngestApplyRunStore._ensure_ready", _init_ingest_apply_runs),
     # scheduler_leases uses connect_telemetry_db with the default telemetry path.
     ("SchedulerLeaseStore._ensure_ready", _init_scheduler_leases),
     # erasure_residue_waiver: created lazily by the operator waiver action.

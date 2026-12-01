@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "archolith-menhir"
-version = "0.3.21"
+version = "0.3.22"
 description = "Provenance, governed context, and code-impact analysis for coding agents."
 readme = "README.md"
 maintainers = [{ name = "Archolith", email = "contact@archolith.dev" }]
@@ -19,6 +19,9 @@ dependencies = [
     "detect-secrets==1.5.0",
     "fastapi>=0.115,<1",
     "httpx>=0.27",
+    # openai 3.x builds httpx2 clients, which reject the httpx CachingDNSTransport in
+    # infrastructure/observability.py on every request (#1108). Lift with an httpx2 transport.
+    "openai>=2.45,<3",
     "jinja2>=3.1,<4",
     # PyPI release, not the git URL it replaced: 0.2.0 is the same code as commit 0a7c300
     # (the wheel and that tree hash identically across all 17 modules). Upgrading past
