@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -172,6 +173,12 @@ async def _new_fork(*, name, episode_body, source_description, reference_time, g
     return None
 
 
+async def _preserve_fork(*, name, episode_body, source_description, reference_time, group_id="",
+                         new_episode_uuid=None, publish_fence=None, resolution_trace=None,
+                         uuid_seed=None, prompt_attributes="all", uuid_seed_preserve=None):
+    return None
+
+
 async def _old_fork(*, name, episode_body, source_description, reference_time, group_id="",
                     new_episode_uuid=None, publish_fence=None):
     return None
@@ -211,21 +218,75 @@ def test_no_twin_uuid_means_no_seed_and_an_incomplete_capture():
     assert capture.summary()["incomplete_reasons"] == ["no_twin_uuid_for_seed"]
 
 
-@pytest.mark.parametrize(
-    "receipt",
-    [
-        SimpleNamespace(self_subject_endpoint=object(), inferred_subject_endpoint=None,
-                        self_bind_mode="off", self_identity=None),
-        SimpleNamespace(self_subject_endpoint=None, inferred_subject_endpoint=object(),
-                        self_bind_mode="off", self_identity=None),
-    ],
-)
-def test_a_possible_self_bind_runs_unseeded_and_marks_the_capture(receipt):
+_SELF_BIND_RECEIPTS = [
+    SimpleNamespace(self_subject_endpoint=SimpleNamespace(namespace="alice"),
+                    inferred_subject_endpoint=None, self_bind_mode="off", self_identity=None),
+    SimpleNamespace(self_subject_endpoint=None,
+                    inferred_subject_endpoint=SimpleNamespace(namespace="alice"),
+                    self_bind_mode="off", self_identity=None),
+]
+
+
+@pytest.mark.parametrize("receipt", _SELF_BIND_RECEIPTS)
+def test_a_possible_self_bind_on_a_fork_without_preserve_runs_unseeded(receipt):
     capture = CandidateCapture()
     with capture_candidates(capture):
         kwargs = _kwargs(_client(_new_fork), "twin-1", receipt)
     assert "uuid_seed" not in kwargs and kwargs["resolution_trace"] is capture
     assert capture.summary()["incomplete_reasons"] == ["uuid_seed_conflicts_with_self_bind"]
+
+
+@pytest.mark.parametrize("receipt", _SELF_BIND_RECEIPTS)
+def test_a_possible_self_bind_is_seeded_and_keeps_the_reserved_self_uuids(receipt):
+    from menhir.domain.self_identity import (
+        inferred_self_uuid_for_namespace,
+        self_uuid_for_namespace,
+    )
+
+    capture = CandidateCapture()
+    with capture_candidates(capture):
+        kwargs = _kwargs(_client(_preserve_fork), "twin-1", receipt)
+    assert kwargs["uuid_seed"] == "twin-1"
+    assert kwargs["uuid_seed_preserve"] == {
+        self_uuid_for_namespace("alice"),
+        inferred_self_uuid_for_namespace("alice"),
+    }
+    assert capture.summary()["status"] == CANDIDATE_COMPLETE
+
+
+def test_no_endpoint_passes_no_preserve_set():
+    capture = CandidateCapture()
+    with capture_candidates(capture):
+        kwargs = _kwargs(_client(_preserve_fork), "twin-1")
+    assert kwargs["uuid_seed"] == "twin-1" and "uuid_seed_preserve" not in kwargs
+
+
+def test_the_fork_reseed_keeps_a_bound_self_node_and_its_edges():
+    """The installed fork's reseed with Menhir's reserved set leaves the bound node where the
+    pre-resolution hook looks for it, and the other uuids where an unbound run puts them."""
+    seeded_uuids = pytest.importorskip("graphiti_core.seeded_uuids")
+    if "preserve" not in inspect.signature(seeded_uuids.reseed_extraction).parameters:
+        pytest.skip("installed fork has no reseed preserve")
+    from graphiti_core.edges import EntityEdge
+    from graphiti_core.nodes import EntityNode
+    from menhir.domain.self_identity import self_uuid_for_namespace
+    from menhir.infrastructure.graphiti_client import _self_bind_reserved_uuids
+
+    me = self_uuid_for_namespace("alice")
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    nodes = [EntityNode(name=n, group_id="g") for n in ("A", "me", "C")]
+    nodes[1].uuid = me  # what the bind did during extraction
+    edges = [EntityEdge(group_id="g", source_node_uuid=me, target_node_uuid=nodes[2].uuid,
+                        name="R", fact="f", created_at=now)]
+    index_map = {n.uuid: [0] for n in nodes}
+    seeded_uuids.reseed_extraction(
+        "twin-1", nodes, edges, index_map, preserve=_self_bind_reserved_uuids(_SELF_BIND_RECEIPTS[0])
+    )
+    assert [n.uuid for n in nodes] == [
+        seeded_uuids.seeded_uuid("twin-1", "node", 0), me, seeded_uuids.seeded_uuid("twin-1", "node", 2)
+    ]
+    assert (edges[0].source_node_uuid, edges[0].target_node_uuid) == (me, nodes[2].uuid)
+    assert me in index_map
 
 
 def test_an_enforce_mode_trusted_user_turn_without_an_endpoint_is_still_seeded():

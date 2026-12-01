@@ -335,19 +335,23 @@ the installed fork accepts it, so the extraction prompt carries only declared at
   (no query change). A missing reference time or a relationless-repair episode without a
   recorded time (the wall-clock fallbacks) does too.
 - Fork seams: `resolution_trace` is passed when the installed fork accepts it, otherwise the
-  capture is `not_captured`. `uuid_seed=<twin uuid>` is passed when capture is on (D5), except
-  when the receipt carries a declared self-subject endpoint or an inferred endpoint: only those
-  let the bind put a reserved uuid on an extracted node, and the fork's reseed rewrites every
-  extracted uuid, so that call runs unseeded and is `incomplete`
-  (`uuid_seed_conflicts_with_self_bind`). A trusted user turn without an endpoint (the enforce
-  default) is seeded. Phase 0 counted 28 self-marked nodes, so the unseeded case is rare. The anchored-time report is re-keyed to
-  the reseeded edge uuids before `decide_edge_expiry` and the persist step read it.
+  capture is `not_captured`. `uuid_seed=<twin uuid>` is passed when capture is on (D5). When the
+  receipt carries a declared self-subject endpoint or an inferred endpoint, the bind may put the
+  namespace's canonical or inferred self uuid on an extracted node (ADR 0010); both go in
+  `uuid_seed_preserve` (fork `0.32.1.post4`), so the reseed keeps that node's uuid, uses up its
+  index, and seeds the rest. A fork without that parameter would overwrite the reserved uuid, so
+  there the call runs unseeded and is `incomplete` (`uuid_seed_conflicts_with_self_bind`). The
+  earlier "rare" estimate counted self-marked nodes, not episodes: D8 had 1 self-bound episode in
+  12. The anchored-time report is re-keyed to the reseeded edge uuids before
+  `decide_edge_expiry` and the persist step read it.
 - Twin fields, written by `MenhirPublishFence.after_write` under the existing namespace fence
   lock: `ingest_graphiti_publish_seq` (per-namespace, strictly increasing; a rollback also undoes
   the counter; a twin that already has one keeps it), `ingest_graphiti_candidate_status`
-  (`complete`, `incomplete`, `not_captured`) and `ingest_graphiti_universe_sha256` (set only
+  (`complete`, `incomplete`, `not_captured`), `ingest_graphiti_candidate_incomplete_reasons`
+  (the sorted code-defined reason slugs when `incomplete`, else null; removed on erasure) and
+  `ingest_graphiti_universe_sha256` (set only
   when `complete`). The twin digest holds what had been read by publish; reads after it
-  (correlation) are in the capture object only. The erasure tombstone removes all three.
+  (correlation) are in the capture object only. The erasure tombstone removes all four.
 - Extraction stage contract: production declares `graphiti` version 1. Under capture the contract
   is version 2 (`GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION`, compatible with 1), recorded on
   replay receipts; production moves to 2 after the hold lift.

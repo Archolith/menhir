@@ -125,18 +125,28 @@ from menhir.infrastructure.telemetry import record_lifecycle_event  # noqa: E402
 __all__ = ["GraphitiClient"]
 
 
-def _self_bind_may_reserve_uuid(receipt: Any) -> bool:
-    """True when the extraction hook may put a reserved self uuid in the extracted nodes (#469 D5).
+def _self_bind_reserved_uuids(receipt: Any) -> frozenset[str]:
+    """The reserved self uuids the extraction hook may put on an extracted node (#469 D5).
 
     Only a declared self-subject endpoint or an inferred endpoint lets the bind rewrite a node
-    uuid (``proves_self_subject``); a trusted-turn identity alone never does, so it stays seeded.
+    uuid (``proves_self_subject``); a trusted-turn identity alone never does. The bind assigns
+    only the namespace's canonical or inferred self uuid (ADR 0010), both derived by the shared
+    domain functions, so these are the uuids the seeded reseed must leave in place.
     """
     if receipt is None:
-        return False
-    return (
-        getattr(receipt, "self_subject_endpoint", None) is not None
-        or getattr(receipt, "inferred_subject_endpoint", None) is not None
+        return frozenset()
+    from menhir.domain.self_identity import (
+        inferred_self_uuid_for_namespace,
+        self_uuid_for_namespace,
     )
+
+    reserved: set[str] = set()
+    for name in ("self_subject_endpoint", "inferred_subject_endpoint"):
+        endpoint = getattr(receipt, name, None)
+        if endpoint is not None:
+            reserved.add(self_uuid_for_namespace(endpoint.namespace))
+            reserved.add(inferred_self_uuid_for_namespace(endpoint.namespace))
+    return frozenset(reserved)
 
 
 @contextlib.contextmanager
@@ -976,10 +986,12 @@ class GraphitiClient:
         """#469 kwargs the installed native ``add_episode`` accepts.
 
         Nothing without a candidate capture: replay capture is bench-only for now. With one bound:
-        ``prompt_attributes='declared'`` (D9), the capture as ``resolution_trace`` (an old fork leaves it ``not_captured``) and ``uuid_seed`` set to
-        the twin uuid (D5), unless the self bind could put a reserved uuid in the extraction: the
-        fork's reseed replaces every extracted node uuid, which the bind and the pre-resolution
-        hook match by uuid, so that call runs unseeded and its capture is incomplete.
+        ``prompt_attributes='declared'`` (D9), the capture as ``resolution_trace`` (an old fork
+        leaves it ``not_captured``) and ``uuid_seed`` set to the twin uuid (D5). When the self bind
+        could put a reserved uuid in the extraction, the reserved uuids go in
+        ``uuid_seed_preserve`` so the reseed keeps them (the pre-resolution hook matches the bound
+        node by that uuid). A fork without that parameter would replace them, so that call runs
+        unseeded and its capture is incomplete.
         """
         try:
             params = inspect.signature(self.client.add_episode).parameters
@@ -1004,10 +1016,14 @@ class GraphitiClient:
             capture.mark_incomplete("fork_without_uuid_seed")
         elif new_episode_uuid is None:
             capture.mark_incomplete("no_twin_uuid_for_seed")
-        elif _self_bind_may_reserve_uuid(receipt):
-            capture.mark_incomplete("uuid_seed_conflicts_with_self_bind")
         else:
-            kwargs["uuid_seed"] = new_episode_uuid
+            reserved = _self_bind_reserved_uuids(receipt)
+            if reserved and not accepts("uuid_seed_preserve"):
+                capture.mark_incomplete("uuid_seed_conflicts_with_self_bind")
+            else:
+                kwargs["uuid_seed"] = new_episode_uuid
+                if reserved:
+                    kwargs["uuid_seed_preserve"] = reserved
         return kwargs
 
     def _anchored_time_extra(

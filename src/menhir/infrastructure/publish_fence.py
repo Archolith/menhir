@@ -183,7 +183,8 @@ PUBLISH_SEQ_CYPHER = (
     "SET f.publish_seq = CASE WHEN seq > coalesce(f.publish_seq, 0) THEN seq ELSE f.publish_seq END, "
     "g.ingest_graphiti_publish_seq = seq, "
     "g.ingest_graphiti_candidate_status = $candidate_status, "
-    "g.ingest_graphiti_universe_sha256 = $universe_sha256 "
+    "g.ingest_graphiti_universe_sha256 = $universe_sha256, "
+    "g.ingest_graphiti_candidate_incomplete_reasons = $incomplete_reasons "
     "RETURN seq"
 )
 
@@ -425,6 +426,8 @@ class MenhirPublishFence:
                     "namespace_key": self.claim.namespace_key,
                     "candidate_status": universe["status"],
                     "universe_sha256": universe["universe_sha256"],
+                    # Code-defined reason slugs, never content; null unless incomplete.
+                    "incomplete_reasons": universe["incomplete_reasons"] or None,
                 },
             )
             if not seq_rows:

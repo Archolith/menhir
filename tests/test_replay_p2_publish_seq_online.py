@@ -30,6 +30,7 @@ FIELDS = (
     "ingest_graphiti_publish_seq",
     "ingest_graphiti_candidate_status",
     "ingest_graphiti_universe_sha256",
+    "ingest_graphiti_candidate_incomplete_reasons",
 )
 _RETURN = ", ".join(f"g.{f} AS {f}" for f in FIELDS)
 
@@ -80,6 +81,7 @@ def test_publish_stamps_seq_status_and_universe(test_neo4j_repo, seed) -> None:
         "ingest_graphiti_publish_seq": 1,
         "ingest_graphiti_candidate_status": CANDIDATE_COMPLETE,
         "ingest_graphiti_universe_sha256": summary["universe_sha256"],
+        "ingest_graphiti_candidate_incomplete_reasons": None,
     }
     assert _namespace_seq(test_neo4j_repo, seed) == 1
 
@@ -87,11 +89,14 @@ def test_publish_stamps_seq_status_and_universe(test_neo4j_repo, seed) -> None:
 def test_an_incomplete_capture_stamps_the_status_without_a_digest(test_neo4j_repo, seed) -> None:
     capture = _capture()
     capture.mark_incomplete("view_node_in_pool")
+    capture.mark_incomplete("no_reference_time")
     _drive(test_neo4j_repo, _fence(seed, capture), seed, [])
     assert _row(test_neo4j_repo, seed) == {
         "ingest_graphiti_publish_seq": 1,
         "ingest_graphiti_candidate_status": CANDIDATE_INCOMPLETE,
         "ingest_graphiti_universe_sha256": None,
+        # Persisted so an unavailable replay can be diagnosed from data (#469).
+        "ingest_graphiti_candidate_incomplete_reasons": ["no_reference_time", "view_node_in_pool"],
     }
 
 
@@ -171,23 +176,37 @@ def test_rolled_back_publish_writes_nothing_and_does_not_burn_a_seq(test_neo4j_r
     assert _row(test_neo4j_repo, other)["ingest_graphiti_publish_seq"] == 1
 
 
-def test_erasure_tombstone_removes_the_new_fields(test_neo4j_repo, seed) -> None:
-    _drive(test_neo4j_repo, _fence(seed, _capture()), seed, [])
-    before = _row(test_neo4j_repo, seed)
-    assert all(before[f] is not None for f in FIELDS)
-    test_neo4j_repo.execute(
+def _erase_and_read(repo: Any, s: Seed) -> dict[str, Any]:
+    repo.execute(
         "MATCH (g:Episodic {uuid: $t}) SET g.processing_state = 'PENDING', "
         "g.ingest_graphiti_replay_outcome = 'unavailable'",
-        params={"t": seed.twin},
+        params={"t": s.twin},
     )
-    MemoryQueryRepository(test_neo4j_repo).delete_memory_with_scalar_cascade(
-        seed.twin, operation_id=f"{seed.tag}-erase", scope_namespace=seed.ns
+    MemoryQueryRepository(repo).delete_memory_with_scalar_cascade(
+        s.twin, operation_id=f"{s.tag}-erase", scope_namespace=s.ns
     )
-    rows = test_neo4j_repo.execute(
+    rows = repo.execute(
         f"MATCH (g:Episodic {{uuid: $t}}) RETURN g.processing_substage AS stage, {_RETURN}",
-        params={"t": seed.twin},
+        params={"t": s.twin},
     )
     assert len(rows) == 1  # the tombstone is kept
     row = dict(rows[0])
     assert row.pop("stage") == "deleted_by_user"
-    assert row == dict.fromkeys(FIELDS)
+    return row
+
+
+def test_erasure_tombstone_removes_the_new_fields(test_neo4j_repo, seed) -> None:
+    _drive(test_neo4j_repo, _fence(seed, _capture()), seed, [])
+    before = _row(test_neo4j_repo, seed)
+    assert all(before[f] is not None for f in FIELDS[:3])
+    assert _erase_and_read(test_neo4j_repo, seed) == dict.fromkeys(FIELDS)
+
+
+def test_erasure_tombstone_removes_the_incomplete_reasons(test_neo4j_repo, seed) -> None:
+    capture = _capture()
+    capture.mark_incomplete("no_reference_time")
+    _drive(test_neo4j_repo, _fence(seed, capture), seed, [])
+    assert _row(test_neo4j_repo, seed)["ingest_graphiti_candidate_incomplete_reasons"] == [
+        "no_reference_time"
+    ]
+    assert _erase_and_read(test_neo4j_repo, seed) == dict.fromkeys(FIELDS)
