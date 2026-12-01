@@ -338,7 +338,7 @@ the installed fork accepts it, so the extraction prompt carries only declared at
   capture is `not_captured`. `uuid_seed=<twin uuid>` is passed when capture is on (D5). When the
   receipt carries a declared self-subject endpoint or an inferred endpoint, the bind may put the
   namespace's canonical or inferred self uuid on an extracted node (ADR 0010); both go in
-  `uuid_seed_preserve` (fork `0.32.1.post4`), so the reseed keeps that node's uuid, uses up its
+  `uuid_seed_preserve` (Archolith/graphiti#41), so the reseed keeps that node's uuid, uses up its
   index, and seeds the rest. A fork without that parameter would overwrite the reserved uuid, so
   there the call runs unseeded and is `incomplete` (`uuid_seed_conflicts_with_self_bind`). The
   earlier "rare" estimate counted self-marked nodes, not episodes: D8 had 1 self-bound episode in
