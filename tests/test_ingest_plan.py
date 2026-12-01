@@ -664,6 +664,9 @@ def test_export_round_trips_recorded_runtime_receipts(
         "source_memory_vector_receipts": 1,
         "graphiti_replay_unavailable": 1,
         "graphiti_replay_failed": 1,
+        # No replay store in this sidecar: unknown, not zero (#469 Phase 3).
+        "graphiti_observations": None,
+        "graphiti_replay_vectors": None,
     }
     assert inventory["default"]["queue_episodes"] == 2
     assert inventory["empty"]["queue_episodes"] == 0

@@ -264,6 +264,25 @@ def test_observation_counts(db: Path) -> None:
     assert store.observation_counts([NS, "empty"], db_path=db) == {NS: (1, 1), "empty": (0, 0)}
 
 
+def test_export_counts_come_only_from_an_explicit_sidecar(db: Path) -> None:
+    """The process's own telemetry DB belongs to another store; only --sidecar is counted."""
+    from menhir.cli.ingest_plan import _with_observation_counts
+    from menhir.domain.ingest_manifest import NamespaceReceiptCounts, ReceiptInventory
+
+    store.stage(_obs(), _subjects("ep-1"), [_vec()], 0, db_path=db)
+    zero = dict(queue_episodes=1, ready_episodes=1, failed_episodes=0, queue_source_receipts=1,
+                source_memory_vectors=0, source_memory_vector_receipts=0)
+    inventory = ReceiptInventory(
+        source_capture_version=1, embedding_input_version=1,
+        by_namespace={NS: NamespaceReceiptCounts(**zero), "sealed": None},
+    )
+    unknown = _with_observation_counts(inventory, None).by_namespace[NS]
+    assert (unknown.graphiti_observations, unknown.graphiti_replay_vectors) == (None, None)
+    counted = _with_observation_counts(inventory, db).by_namespace
+    assert (counted[NS].graphiti_observations, counted[NS].graphiti_replay_vectors) == (1, 1)
+    assert counted["sealed"] is None
+
+
 # --- retention and the builder -------------------------------------------------------------------
 
 
