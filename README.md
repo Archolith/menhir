@@ -383,7 +383,7 @@ requirement that the URL be local. OpenRouter, for example:
 menhir up --compose-neo4j --provider local     # writes the block, then edit .env:
 #   LOCAL_LLM_BASE_URL=https://openrouter.ai/api/v1
 #   LOCAL_LLM_API_KEY=sk-or-...
-#   LOCAL_LLM_CHAT_MODEL=openai/gpt-4o-mini
+#   LOCAL_LLM_CHAT_MODEL=openai/gpt-6-luna
 #   LOCAL_LLM_EMBED_MODEL=openai/text-embedding-3-small
 ```
 
@@ -567,9 +567,12 @@ Expect `ready entities_linked=2` (or more) on stderr from the write, the sentenc
 results, a node count from the dry run, and the same count deleted.
 
 `ready entities_linked=0` means enrichment succeeded but the model extracted nothing recallable.
-**Use at least a `gpt-4o-mini`-class extraction model.** In a small manual check on OpenRouter,
-`openai/gpt-4o-mini` extracted entities from all 5 test sentences, while `openai/gpt-4.1-nano`
-often returned none for the same sentences and is not a reliable floor. The same check is available over MCP with `add_memory`,
+**Use `gpt-6-luna` for extraction**, the `openai` provider's default (`openai/gpt-6-luna` on
+OpenRouter). On OpenAI itself, set `MENHIR_OPENAI_SERVICE_TIER=flex` to run it on the Flex tier
+at a lower price; Flex can queue, so Menhir gives those requests a longer timeout
+(`MENHIR_OPENAI_FLEX_TIMEOUT_S`, default 900 s) and retries Flex capacity errors. Small models are
+not a reliable floor: in a small manual check on OpenRouter, `openai/gpt-4.1-nano` often returned
+no entities for the test sentences. The same check is available over MCP with `add_memory`,
 `recall_memories`, and `delete_namespace`.
 
 ### Step by step, and working from a checkout
