@@ -82,6 +82,13 @@ COPIERS: tuple[CopierEntry, ...] = (
         "persist_anchored_time_in_tx runs inside the fenced publish tx; persist_anchored_time "
         "outside the tx is reachable only when claim_fence is None (0 production constructors)",
     ),
+    CopierEntry(
+        _S + "graphiti_replay", "seed_target",
+        "queue-node content and TurnEvidence of a source episode", Gate.EXEMPT,
+        "bench-only replay seeding into a disposable target graph (refuses the source URI and "
+        "needs the bench gate); the source erase markers are checked at plan time and the target "
+        "is never a production store (#469 Phase 4b)",
+    ),
     # ------------------------------------------------------------------ R2 / P5 violators
     CopierEntry(
         _I + "episode_maintenance", "EpisodeMaintenanceRepository.create_raw_capture_entity",

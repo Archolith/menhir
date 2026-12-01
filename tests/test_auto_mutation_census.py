@@ -152,6 +152,8 @@ CLASSIFIED = {
     _I + "view_write_repository.py::ViewWriteRepositoryMixin._replace_fact_provenance":
         ("derived", "view provenance rewrite"),
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
+    "services/graphiti_replay.py::seed_target":
+        ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
 }
 
 _DELETE_RE = re.compile(r"DETACH\s+DELETE|(?<![A-Za-z_])DELETE\s+(?!FROM\b)[a-z_(]")

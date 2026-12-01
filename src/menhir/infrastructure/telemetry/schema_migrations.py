@@ -439,6 +439,23 @@ def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_graphiti_replay_subjects_obs "
         "ON graphiti_replay_subjects (observation_sha256)"
     )
+    # #469 4b: structural replay outcomes (ids, a label and a reason code; never content).
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS graphiti_replay_outcomes (
+            run_id       TEXT NOT NULL,
+            namespace    TEXT NOT NULL,
+            queue_uuid   TEXT NOT NULL,
+            twin_uuid    TEXT,
+            seq          INTEGER,
+            outcome      TEXT NOT NULL,
+            reason       TEXT,
+            started_at   TEXT NOT NULL,
+            completed_at TEXT,
+            PRIMARY KEY (run_id, queue_uuid)
+        )
+        """
+    )
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS erasure_namespace_floor (

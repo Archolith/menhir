@@ -193,6 +193,9 @@ CONTEXT_TWIN_FIELDS = (
     "prompt_bundle_sha256",
     "menhir_build",
     "candidate_scope",
+    # Reference receipts only (a replay target): the source store and twin the digest points at.
+    "observation_store_id",
+    "replayed_from",
 )
 #: Written only when the receipt is reusable (null otherwise).
 REUSABLE_TWIN_FIELDS = (

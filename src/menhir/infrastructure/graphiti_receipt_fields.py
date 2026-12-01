@@ -115,6 +115,20 @@ def output_sha256(
     })
 
 
+def reusable_outcome(
+    node_uuids: Sequence[str], edge_uuids: Sequence[str], nodes_touched: int, edges_touched: int
+) -> str:
+    """The receipt outcome of a reusable job: ``no_output`` when it wrote nothing, else ``complete``."""
+    wrote = node_uuids or edge_uuids or nodes_touched or edges_touched
+    return "complete" if wrote else "no_output"
+
+
+def finalize_universe_sha256(capture: CandidateCapture) -> str:
+    """Digest of the finalize section of a capture (shared by the receipt and verification point 2)."""
+    items = capture.keyed_items("finalize")
+    return _sha256({"v": CANDIDATE_DIGEST_VERSION, "section": "finalize", "items": items})
+
+
 def build_receipt_fields(
     *,
     outcome: str,
@@ -129,10 +143,7 @@ def build_receipt_fields(
     ``unavailable_reason``. A reusable receipt has no reason and an observation digest."""
     summary = log.summary() if log is not None else {"models": None}
     models = [identifier(m) for m in (summary.get("models") or [])] or ["no_model_calls"]
-    finalize = None
-    if capture is not None:
-        items = capture.keyed_items("finalize")
-        finalize = _sha256({"v": CANDIDATE_DIGEST_VERSION, "section": "finalize", "items": items})
+    finalize = finalize_universe_sha256(capture) if capture is not None else None
     if unavailable_reason is None and not observation_sha256:
         unavailable_reason = "observation_not_staged"
     return {
@@ -171,5 +182,6 @@ __all__ = [
     "effective_inputs_sha256",
     "identifier",
     "output_sha256",
+    "reusable_outcome",
     "source_revision_sha256",
 ]

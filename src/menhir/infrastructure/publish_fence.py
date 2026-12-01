@@ -34,6 +34,7 @@ from menhir.domain.graphiti_replay_receipt import (
     BlockedOutcome,
 )
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture
+from menhir.infrastructure.graphiti_replay_serving import active_replay_context
 from menhir.infrastructure.graphiti_request_log import (
     GRAPHITI_REQUEST_DIGEST_VERSION,
     LOG_NOT_CAPTURED,
@@ -402,8 +403,20 @@ class MenhirPublishFence:
         )
         if not linked or not int(linked[0].get("linked") or 0):
             raise PublishFenced("link_target_missing")
+        if self.candidate_capture is None and active_replay_context() is not None:
+            # A replay without a capture cannot run point 1, so it must not publish.
+            raise active_replay_context().note_divergence("candidates", "replay_without_capture")
         if self.candidate_capture is not None:
             universe = self.candidate_capture.summary()
+            replay = active_replay_context()
+            if replay is not None:
+                # Verification point 1, where the source stamped its digest; a raise rolls back.
+                from menhir.infrastructure.graphiti_receipt_fields import CANDIDATE_SCOPE
+
+                replay.check_universe(
+                    "add_episode", universe["universe_sha256"], CANDIDATE_SCOPE,
+                    causal_prefix_sha256(previous_episode_uuids),
+                )
             seq_rows = await _tx_run(
                 tx,
                 PUBLISH_SEQ_CYPHER,

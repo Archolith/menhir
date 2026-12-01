@@ -666,6 +666,16 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_subjects", "observation_sha256"),
         ("graphiti_replay_subjects", "role"),
         ("erasure_namespace_floor", "namespace"),
+        # graphiti_replay_outcomes: structural replay results (ids, outcome label, reason code).
+        ("graphiti_replay_outcomes", "run_id"),
+        ("graphiti_replay_outcomes", "namespace"),
+        ("graphiti_replay_outcomes", "queue_uuid"),
+        ("graphiti_replay_outcomes", "twin_uuid"),
+        ("graphiti_replay_outcomes", "seq"),
+        ("graphiti_replay_outcomes", "outcome"),
+        ("graphiti_replay_outcomes", "reason"),
+        ("graphiti_replay_outcomes", "started_at"),
+        ("graphiti_replay_outcomes", "completed_at"),
     }
 )
 

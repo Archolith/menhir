@@ -32,6 +32,7 @@ from menhir.domain.graphiti_observation import (
 )
 from menhir.infrastructure.erasure_fence import warn_if_on_event_loop
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture
+from menhir.infrastructure.graphiti_replay_serving import active_replay_context
 from menhir.infrastructure.graphiti_request_log import GraphitiRequestLog
 from menhir.infrastructure.publish_fence import PublishFenced
 from menhir.infrastructure.telemetry import connect_telemetry_db, default_telemetry_db_path
@@ -185,6 +186,9 @@ def stage(
     non-NULL blob. Otherwise everything, index rows included, is rolled back.
     """
     warn_if_on_event_loop("graphiti_observation_store.stage")
+    ctx = active_replay_context()
+    if ctx is not None:  # a replay writes no observation rows anywhere
+        raise ctx.miss("stage")
     digest = observation.digest()
     namespace = observation.namespace
     blob = observation.compressed_bytes()
@@ -452,6 +456,53 @@ def upsert_namespace_floor(conn: sqlite3.Connection, namespace: str, epoch: int)
     )
 
 
+def read_readonly(
+    namespace: str, twin_uuid: str | None, digest: str, *, db_path: Path | str
+) -> tuple[bytes, dict[str, bytes]] | None:
+    """``read`` plus the observation's vectors, on a ``mode=ro`` connection that never migrates.
+
+    None when the file, row, payload or any digest check is unavailable.
+    """
+    path = Path(db_path)
+    if not path.exists():
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT payload, twin_uuid FROM graphiti_observations "
+            "WHERE observation_sha256 = ? AND namespace = ?",
+            (digest, namespace),
+        ).fetchone()
+        vec_rows = conn.execute(
+            "SELECT input_sha256, vector FROM graphiti_replay_vectors "
+            "WHERE observation_sha256 = ? AND vector IS NOT NULL",
+            (digest,),
+        ).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+    if row is None or row[0] is None:
+        return None
+    if row[1] is not None and twin_uuid is not None and str(row[1]) != str(twin_uuid):
+        return None
+    import hashlib
+
+    decoder = zlib.decompressobj()
+    try:
+        data = decoder.decompress(bytes(row[0]), MAX_DECOMPRESSED_BYTES + 1)
+    except zlib.error:
+        return None
+    if len(data) > MAX_DECOMPRESSED_BYTES or decoder.unconsumed_tail:
+        return None
+    if hashlib.sha256(data).hexdigest() != digest:
+        return None
+    return data, {str(r[0]): bytes(r[1]) for r in vec_rows}
+
+
 def observation_counts(
     namespaces: Iterable[str], *, db_path: Path | str | None = None
 ) -> dict[str, tuple[int, int]] | None:
@@ -502,6 +553,7 @@ __all__ = [
     "observation_counts",
     "purged_digests",
     "read",
+    "read_readonly",
     "stage",
     "sweep",
     "upsert_namespace_floor",

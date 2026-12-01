@@ -1472,6 +1472,7 @@ class EpisodeLifecycleRepository:
         context_retry_attempts: int | None = None,
         worker_id: str,
         lease_seconds: int,
+        reserved_twin_uuid: str | None = None,
     ) -> dict[str, Any] | None:
         precheck_query = (
             Cypher()
@@ -1619,7 +1620,8 @@ class EpisodeLifecycleRepository:
         rows = self.neo4j.execute(
             claim_query,
             params={
-                "reserved_twin_uuid": str(uuid.uuid4()),
+                # A replay (#469 4b) reuses the source twin uuid; every other claim mints one.
+                "reserved_twin_uuid": reserved_twin_uuid or str(uuid.uuid4()),
                 "episode_uuid": episode_uuid,
                 "max_attempts": max_attempts,
                 "context_retry_attempts": context_cap,

@@ -15,7 +15,7 @@ from typing import Any, Awaitable, Callable, TypeVar
 
 import httpx
 
-from menhir.infrastructure.graphiti_replay_serving import ReplayMiss
+from menhir.infrastructure.graphiti_replay_serving import ReplayDiverged, ReplayMiss
 from menhir.infrastructure.openai_rate_limit import (
     QUOTA_REASON_CODE,
     ProviderQuotaExhaustedError,
@@ -559,8 +559,8 @@ class CircuitBreaker:
             if quota_error is not None and quota_error is not exc:
                 raise quota_error
             raise
-        except ReplayMiss:
-            # A replay miss says nothing about backend health: free the probe slot, keep the
+        except (ReplayMiss, ReplayDiverged):
+            # A replay miss or divergence says nothing about backend health: free the probe slot, keep the
             # state, count no failure. The next caller may probe again.
             if is_probe:
                 self._end_probe()

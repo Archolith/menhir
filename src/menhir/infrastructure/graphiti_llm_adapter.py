@@ -180,6 +180,9 @@ async def _probe_endpoint_context_window(endpoint: str) -> int | None:
     """
     parts = urlsplit(endpoint)
     root = f"{parts.scheme}://{parts.netloc}"
+    from menhir.infrastructure.graphiti_replay_serving import trip_network
+
+    trip_network("context_probe")  # replay verify: nothing may leave the process
     try:
         import httpx
 

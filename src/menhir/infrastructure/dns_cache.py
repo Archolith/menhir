@@ -216,3 +216,9 @@ class CachingDNSTransport(httpx.AsyncHTTPTransport):
             if not hasattr(pool, "_network_backend"):
                 raise RuntimeError("httpcore.AsyncConnectionPool has no _network_backend; update dns_cache")
             pool._network_backend = backend if backend is not None else shared_resolver_backend()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        from menhir.infrastructure.graphiti_replay_serving import trip_network
+
+        trip_network("http")  # replay verify: no async client may send a request
+        return await super().handle_async_request(request)
