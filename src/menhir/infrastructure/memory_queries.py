@@ -2904,7 +2904,22 @@ class MemoryQueryRepository:
                            n.ingest_graphiti_embed_vectors_sha256,
                            n.ingest_graphiti_publish_seq,
                            n.ingest_graphiti_candidate_status,
-                           n.ingest_graphiti_universe_sha256
+                           n.ingest_graphiti_universe_sha256,
+                           n.ingest_graphiti_pending_capture_id,
+                           n.ingest_graphiti_replay_reason,
+                           n.ingest_graphiti_observation_sha256,
+                           n.ingest_graphiti_observation_schema_id,
+                           n.ingest_graphiti_effective_inputs_sha256,
+                           n.ingest_graphiti_finalize_universe_sha256,
+                           n.ingest_graphiti_source_revision_sha256,
+                           n.ingest_graphiti_stage_contract_version,
+                           n.ingest_graphiti_graphiti_build,
+                           n.ingest_graphiti_model_identities,
+                           n.ingest_graphiti_model_contract_sha256,
+                           n.ingest_graphiti_prompt_bundle_sha256,
+                           n.ingest_graphiti_menhir_build,
+                           n.ingest_graphiti_candidate_scope,
+                           n.ingest_graphiti_output_sha256
                     RETURN 1 AS touched
                     UNION
                     WITH n, late_twin, keep_tombstone

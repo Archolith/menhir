@@ -58,6 +58,13 @@ from menhir.infrastructure.graphiti_request_log import (
     active_request_log,
     capture_graphiti_requests,
 )
+from menhir.infrastructure import graphiti_observation_store as observation_store
+from menhir.infrastructure.graphiti_observation_store import ObservationIncomplete, build_observation
+from menhir.infrastructure.graphiti_receipt_fields import (
+    build_receipt_fields,
+    capture_unavailable_reason,
+    output_sha256,
+)
 from menhir.infrastructure.publish_fence import (
     LINK_OUTCOME_COLLAPSED,
     LINK_OUTCOME_EMPTY,
@@ -831,6 +838,9 @@ async def run_graphiti_extraction(
             state="completed",
             episode_uuid=ctx.episode_uuid,
         )
+        if replay_capture is not None:
+            # The add_episode part of the unit is over; later reads belong to finalization.
+            replay_capture.begin_finalize()
         if finalize_under_gate:
             await stamp_and_finalize(ctx, graphiti_result)
     return graphiti_result
@@ -1190,6 +1200,107 @@ def _fence_check(ctx: EnrichmentContext) -> None:
         check_fence(ctx.graph_adapter.neo4j, ctx.claim_fence, ctx.gate_fence)
 
 
+def _repair_turn_ids(receipt: Any) -> tuple[str, ...]:
+    return tuple(str(t) for t in (getattr(receipt, "repair_turn_ids", None) or ()))
+
+
+async def _mark_ready(
+    ctx: EnrichmentContext,
+    *,
+    resolved_episode_uuid: str,
+    nodes_touched: int,
+    edges_touched: int,
+    node_uuids: list[str],
+    edge_uuids: list[str],
+    repair_turn_ids: tuple[str, ...] = (),
+    from_link: bool = False,
+    policy_empty_reason: str | None = None,
+) -> bool:
+    """READY write. Capture off: the unchanged ``mark_episode_ready`` call.
+
+    Capture on (#469 D0 b): stage the observation first (off the loop), then write READY and the
+    twin receipt in one fenced transaction. A fenced READY raises ``FenceLost``; ``not_owner``
+    returns False so the caller runs its existing skip path. A staged row whose READY did not
+    commit is deleted, best effort.
+    """
+    reason_kwargs = {"policy_empty_reason": policy_empty_reason} if policy_empty_reason is not None else {}
+    if not (
+        getattr(ctx, "claim_fence", None) is not None
+        and getattr(ctx, "gate_fence", None) is not None
+        and replay_capture_enabled(ctx)
+    ):
+        return ctx.graph_adapter.mark_episode_ready(
+            ctx.episode_uuid,
+            worker_id=ctx.worker_id,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            claim_started_at=ctx.claimed.get("processing_started_at"),
+            **reason_kwargs,
+        )
+
+    capture = None if from_link else active_candidate_capture()
+    log = None if from_link else active_request_log()
+    namespace = ctx.claim_fence.namespace_key
+    reason = capture_unavailable_reason(log, capture)
+    digest: str | None = None
+    if reason is None:
+        try:
+            observation, vectors, subjects = build_observation(
+                log, capture, namespace=namespace, source_episode_uuid=ctx.episode_uuid,
+                capture_id=capture.capture_id, repair_turn_ids=repair_turn_ids,
+            )
+            digest = await asyncio.to_thread(
+                observation_store.stage, observation, subjects, vectors, ctx.gate_fence.epoch,
+                twin_uuid=resolved_episode_uuid, queue_uuid=ctx.episode_uuid,
+            )
+        except ObservationIncomplete:
+            reason = "observation_incomplete"
+    fields = build_receipt_fields(
+        outcome="reusable",
+        unavailable_reason=reason,
+        observation_sha256=digest,
+        claimed=ctx.claimed,
+        log=log,
+        capture=capture,
+        output_sha=output_sha256(
+            node_uuids, edge_uuids, nodes_touched, edges_touched, policy_empty_reason
+        ),
+    )
+    committed = False
+    try:
+        result = await asyncio.to_thread(
+            ctx.graph_adapter.mark_episode_ready_with_receipt,
+            ctx.episode_uuid,
+            worker_id=ctx.worker_id,
+            claim_started_at=ctx.claimed.get("processing_started_at"),
+            twin_uuid=resolved_episode_uuid,
+            namespace=namespace,
+            gate_epoch=ctx.gate_fence.epoch,
+            capture_id=capture.capture_id if capture is not None else None,
+            receipt_fields=fields,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            policy_empty_reason=policy_empty_reason,
+        )
+        committed = result == "ready"
+    finally:
+        if digest is not None and not committed:
+            try:
+                await asyncio.to_thread(observation_store.delete, digest)
+            except Exception:  # noqa: BLE001 - the sweep reclaims it
+                logger.debug("staged observation delete failed digest=%s", digest, exc_info=True)
+    if committed and digest is not None:
+        try:
+            await asyncio.to_thread(
+                observation_store.add_subjects, namespace, digest, [*node_uuids, *edge_uuids]
+            )
+        except Exception:  # noqa: BLE001 - best effort; the source subject already covers the text
+            logger.debug("observation subject index failed digest=%s", digest, exc_info=True)
+    return committed
+
+
 async def stamp_and_finalize(
     ctx: EnrichmentContext,
     graphiti_result: Any,
@@ -1353,15 +1464,16 @@ async def stamp_and_finalize(
         )
         # Durable label on the READY row (the log line above is not): lets audits find these and
         # keeps reset_zero_extraction_episodes from requeueing a decided outcome.
-        reason_kwargs = {"policy_empty_reason": empty_reason} if empty_reason is not None else {}
-        marked_ready = ctx.graph_adapter.mark_episode_ready(
-            ctx.episode_uuid,
-            worker_id=ctx.worker_id,
+        marked_ready = await _mark_ready(
+            ctx,
             resolved_episode_uuid=resolved_episode_uuid,
             nodes_touched=0,
             edges_touched=0,
-            claim_started_at=ctx.claimed.get("processing_started_at"),
-            **reason_kwargs,
+            node_uuids=[],
+            edge_uuids=[],
+            repair_turn_ids=_repair_turn_ids(receipt),
+            from_link=from_link,
+            policy_empty_reason=empty_reason,
         )
         if not marked_ready:
             logger.info(
@@ -1621,13 +1733,15 @@ async def stamp_and_finalize(
             ctx.episode_uuid,
             ctx.worker_id,
         )
-    marked_ready = ctx.graph_adapter.mark_episode_ready(
-        ctx.episode_uuid,
-        worker_id=ctx.worker_id,
+    marked_ready = await _mark_ready(
+        ctx,
         resolved_episode_uuid=resolved_episode_uuid,
         nodes_touched=stamped.nodes_touched,
         edges_touched=stamped.edges_touched,
-        claim_started_at=ctx.claimed.get("processing_started_at"),
+        node_uuids=node_uuids,
+        edge_uuids=edge_uuids,
+        repair_turn_ids=_repair_turn_ids(receipt),
+        from_link=from_link,
     )
     if not marked_ready:
         logger.info(

@@ -1,3 +1,20 @@
+## 2026-12-01 - Replay receipt capture side (#469 replay foundation, Phase 4a)
+
+- With capture on, the publish writes `BlockedOutcome(unavailable, pending_finalize)` plus the
+  capture id on the twin; the READY write (`mark_episode_ready_with_receipt`, one fenced
+  transaction via `run_fenced_call`, returns `ready | not_owner`, a fenced one raises `FenceLost`)
+  turns it into a reusable receipt only when the capture id matches and the capture and request
+  log are complete. A twin finalized under another claim is `unavailable: finalize_interrupted`.
+- `stamp_and_finalize` builds and stages the observation off the loop before READY, deletes the
+  staged row when READY did not commit, and indexes the written uuids afterwards. The conflict
+  cooldown answer is recorded on the capture. Capture off still calls `mark_episode_ready`.
+- `receipt_from_twin`, `authorize_observation` and `verify_candidate_universe` (the split of
+  `load_graphiti_observation`); optional additive receipt fields keep the schema at version 1;
+  `docs/graphiti-replay-receipt.schema.json` regenerated.
+- `ReplayMiss(BaseException)` in `graphiti_replay_serving.py`: the worker releases the claim as
+  failed (`replay_miss`) and keeps running; the circuit breaker frees a half-open probe without
+  counting a failure. Nothing raises it yet (Phase 4b).
+
 ## 2026-12-01 - Replay stays bench-only (#469 replay foundation)
 
 - `prompt_attributes='declared'` (D9) is passed only under replay capture; production prompts
@@ -10,7 +27,7 @@
 
 ## 2026-12-01 - Observation retention store and erasure (#469 replay foundation, Phase 3)
 
-- New `graphiti_observation_store.py` and `domain/graphiti_observation.py` (`graphiti-observation/1`):
+- New `graphiti_observation_store.py` and `domain/graphiti_observation.py` (`graphiti-observation.1`):
   `stage` (one sqlite transaction, read back, `StageRefused` routes as a publish fence), `read`
   (hash check, 64 MiB cap, twin bound), `delete`, `drop_purged`, `sweep`, and a pure
   `build_observation` that refuses (`ObservationIncomplete`) when a body or vector was not kept.

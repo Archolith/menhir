@@ -233,6 +233,39 @@ def stage(
     return digest
 
 
+def add_subjects(
+    namespace: str,
+    digest: str,
+    subject_uuids: Iterable[str],
+    *,
+    role: str = "written",
+    db_path: Path | str | None = None,
+) -> int:
+    """Index uuids the committed job wrote against its observation. ``INSERT OR IGNORE``.
+
+    Not needed for privacy (the source subject already covers the episode's text); it lets an
+    erase of a written node reach the observation. Returns the rows asked for.
+    """
+    warn_if_on_event_loop("graphiti_observation_store.add_subjects")
+    rows = [(namespace, str(u), digest, role) for u in dict.fromkeys(subject_uuids) if u]
+    if not rows:
+        return 0
+    conn = _connect(db_path)
+    try:
+        conn.executemany(
+            "INSERT OR IGNORE INTO graphiti_replay_subjects "
+            "(namespace, subject_uuid, observation_sha256, role) VALUES (?, ?, ?, ?)",
+            rows,
+        )
+        conn.commit()
+        return len(rows)
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def read(
     namespace: str,
     twin_uuid: str | None,
@@ -462,6 +495,7 @@ __all__ = [
     "ObservationVector",
     "STAGE_REFUSED",
     "StageRefused",
+    "add_subjects",
     "build_observation",
     "delete",
     "drop_purged",

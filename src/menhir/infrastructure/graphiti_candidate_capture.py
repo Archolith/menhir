@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import uuid
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
@@ -155,6 +156,9 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     _uuids: list[tuple[str, str]] = field(default_factory=list)
     #: Index into ``_entries`` where the finalization section starts (None: all ``add_episode``).
     _finalize_from: int | None = None
+    #: Stable random id of this capture; the publish writes it to the twin, the READY write
+    #: checks it, so a finalization under another claim never makes a reusable receipt.
+    capture_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # -- recording -----------------------------------------------------------------------------

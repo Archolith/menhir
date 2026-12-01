@@ -10,6 +10,21 @@
           ],
           "title": "Outcome",
           "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
         }
       },
       "required": [
@@ -114,6 +129,19 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Effective Inputs Sha256",
           "type": "string"
+        },
+        "finalize_universe_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finalize Universe Sha256"
         }
       },
       "required": [
@@ -186,6 +214,19 @@
           ],
           "title": "Outcome",
           "type": "string"
+        },
+        "output_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Sha256"
         }
       },
       "required": [

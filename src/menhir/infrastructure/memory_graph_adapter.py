@@ -646,6 +646,38 @@ class MemoryGraphAdapter:
             **extra,
         )
 
+    def mark_episode_ready_with_receipt(
+        self,
+        episode_uuid: str,
+        *,
+        worker_id: str,
+        claim_started_at: Any,
+        twin_uuid: str,
+        namespace: str,
+        gate_epoch: int,
+        capture_id: str | None,
+        receipt_fields: dict[str, Any],
+        resolved_episode_uuid: str,
+        nodes_touched: int,
+        edges_touched: int,
+        policy_empty_reason: str | None = None,
+    ) -> str:
+        """``"ready"`` or ``"not_owner"``; raises ``FenceLost`` when an erase intervened."""
+        return self._episodes.mark_episode_ready_with_receipt(
+            episode_uuid,
+            worker_id=worker_id,
+            claim_started_at=claim_started_at,
+            twin_uuid=twin_uuid,
+            namespace=namespace,
+            gate_epoch=gate_epoch,
+            capture_id=capture_id,
+            receipt_fields=receipt_fields,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            policy_empty_reason=policy_empty_reason,
+        )
+
     def mark_episode_failed(
         self,
         episode_uuid: str,
