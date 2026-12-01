@@ -58,6 +58,10 @@ from menhir.infrastructure.self_binding import (
     bind_inferred_self,
 )
 from menhir.infrastructure.edge_containment import prune_contained_edges
+from menhir.infrastructure.graphiti_candidate_capture import (
+    active_candidate_capture,
+    mark_capture_incomplete,
+)
 from menhir.infrastructure.graphiti_helpers import SYNTHETIC_FACT_PREFIX
 from menhir.infrastructure.model_profiles import ModelProfile, resolve_model_profile
 
@@ -522,7 +526,29 @@ def owned_anchored_time_report(receipt: Any | None, owner: str | None) -> Any | 
         report = getattr(receipt, "anchored_time", None) if receipt is not None else None
     if report is None or getattr(report, "owner", None) != owner:
         return None
+    _follow_uuid_reseed(report)
     return report
+
+
+def _follow_uuid_reseed(report: Any) -> None:
+    """Re-key the report's results to the edges' current uuids (#469 D5). Idempotent.
+
+    ``uuid_seed`` makes the fork replace every extracted edge uuid in place after the extraction
+    hook returned; without this the results keep the old uuids, ``decide_edge_expiry`` finds no
+    classification and the persist step drops every contract row.
+    """
+    import dataclasses
+
+    refs = getattr(report, "_edge_refs", None)
+    if not refs:
+        return
+    current = {old: str(getattr(edge, "uuid", "") or "") for old, edge in refs}
+    if all(old == new for old, new in current.items()):
+        return
+    report.results = tuple(
+        dataclasses.replace(r, edge_uuid=current.get(r.edge_uuid, r.edge_uuid)) for r in report.results
+    )
+    report._edge_refs = [(current[old], edge) for old, edge in refs]
 
 
 def get_extraction_receipt() -> CombinedExtractionReceipt | None:
@@ -1395,6 +1421,13 @@ def _relationless_repair_previous_episodes(
     episodes = episode if isinstance(episode, list) else [episode]
     primary_episode = episodes[0]
     now = utc_now()
+    if active_candidate_capture() is not None:
+        # #469: under capture the wall clock is a hidden input; use the episode's recorded time.
+        recorded = getattr(primary_episode, "valid_at", None) or getattr(primary_episode, "created_at", None)
+        if recorded is None:
+            mark_capture_incomplete("clock_utc_now_in_relationless_repair")
+        else:
+            now = recorded
     valid_at = getattr(primary_episode, "valid_at", None) or now
     created_at = getattr(primary_episode, "created_at", None) or valid_at
     repair_context_episodes = [
@@ -2120,6 +2153,10 @@ async def _apply_anchored_time(
         # (upstream).
         report.planning_errors = sum(r.reason == "planning_error" for r in results)
         report.results = tuple(r for r in results if r.reason != "planning_error")
+        # #469 D5: the fork's uuid_seed reseed rewrites these edges' uuids in place right after
+        # extraction; the results are keyed by the uuids read above, so keep the objects and re-key
+        # (``_follow_uuid_reseed``) when the report is read.
+        report._edge_refs = [(str(getattr(edge, "uuid", "") or ""), edge) for edge in edges]  # type: ignore[attr-defined]
         report.overridden = sum(r.written for r in results)
         report.kept_inside_window = sum(r.reason == "graphiti_inside_window" for r in results)
         report.plan_not_written = sum(r.reason == "plan" for r in results)

@@ -28,6 +28,7 @@ import logging
 from typing import Any, TYPE_CHECKING
 
 from menhir.infrastructure.correlation_queries import CorrelationRepository
+from menhir.infrastructure.graphiti_candidate_capture import report_read
 from menhir.infrastructure.telemetry import record_mcp_event
 
 from menhir.services import auto_mutation_policy as amp
@@ -166,6 +167,7 @@ class CorrelationService(CorrelationChecksMixin):
         contradiction, and a judge "no" still returns ``conflict`` in every mode.
         """
         similarity = rrf_score  # downstream names/telemetry keys stay `similarity` (unchanged)
+        report_read("correlation_hit", f"{source_uuid}:{target_uuid}", [float(rrf_score)])
         action = self._route(similarity)
         if action == "none":
             return "none", None
@@ -254,11 +256,13 @@ class CorrelationService(CorrelationChecksMixin):
                 self._repo.fetch_pair_name_embeddings, source_uuid, target_uuid,
             )
             cosine = pair_cosine(vec_a, vec_b)
+            report_read("correlation_pair_cosine", f"{source_uuid}:{target_uuid}", [cosine])
             if cosine is None or not cosine < self._similarity_floor:
                 return False
             metadata = await asyncio.to_thread(
                 self._repo.fetch_entity_merge_metadata, [source_uuid, target_uuid],
             )
+            report_read("correlation_merge_metadata", f"{source_uuid}:{target_uuid}", list(metadata or []))
             scopes = {str(m.get("uuid")): str(m.get("scope") or "") for m in metadata or []}
             if {source_uuid, target_uuid} - scopes.keys() or "PROMOTED" in scopes.values():
                 return False
@@ -304,11 +308,13 @@ class CorrelationService(CorrelationChecksMixin):
             shared = await asyncio.to_thread(
                 self._repo.check_co_mention_veto, source_uuid, target_uuid,
             )
+            report_read("correlation_co_mention", f"{source_uuid}:{target_uuid}", [bool(shared)])
             if not shared:
                 return False
             metadata = await asyncio.to_thread(
                 self._repo.fetch_entity_merge_metadata, [source_uuid, target_uuid],
             )
+            report_read("correlation_merge_metadata", f"{source_uuid}:{target_uuid}", list(metadata or []))
             names = {str(m.get("uuid")): m.get("name") for m in metadata or []}
             if any(str(m.get("scope") or "") == "PROMOTED" for m in metadata or []):
                 return False  # operator-curated ground truth is never silently dropped (SSOT-08)
@@ -371,12 +377,17 @@ class CorrelationService(CorrelationChecksMixin):
 
         Returns ``(metadata, ineligible_node_veto, co_mention_veto, anchor_project_veto)``.
         """
-        return (
+        reads = (
             self._repo.fetch_entity_merge_metadata([survivor_uuid, absorbed_uuid]),
             self._repo.check_ineligible_node_veto(survivor_uuid, absorbed_uuid),
             self._repo.check_co_mention_veto(survivor_uuid, absorbed_uuid),
             self._repo.check_anchor_project_veto(survivor_uuid, absorbed_uuid),
         )
+        report_read(
+            "correlation_merge_veto_inputs", f"{survivor_uuid}:{absorbed_uuid}",
+            [list(reads[0] or []), bool(reads[1]), bool(reads[2]), bool(reads[3])],
+        )
+        return reads
 
     async def _handle_merge_proposal(
         self,

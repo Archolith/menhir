@@ -1,0 +1,297 @@
+"""Candidate-universe capture for one Graphiti replay unit (#469, Phase 2).
+
+A replay needs to know what each resolution step could see: the candidate pools Graphiti read
+(node pools, edge duplicate and invalidation pools, exact-name and endpoint lookups, context
+episodes) and the reads Menhir's own hooks and the correlation step made around them.
+
+Only digests are kept. Each candidate is fingerprinted when it is recorded, from the content that
+reaches a prompt or a decision (name, labels, summary, attributes for a node; name, fact, endpoints,
+validity times and attributes for an edge). Embeddings are excluded. Node uuids are excluded too, so
+two stores holding the same content compare equal; an edge digest carries its endpoint uuids, which
+are part of the decision. A pool keeps its order, and an empty pool is recorded.
+
+Items are keyed by ``(kind, key, ordinal)``. Concurrent resolution calls finish in any order, so the
+ordinal is assigned at summary time, over the entries of one ``(kind, key)`` sorted by content
+digest, and the universe digest is over the sorted entries: it fingerprints what was read, not when.
+
+D7: a View or structural-label node in any pool the filter hook sees marks the capture incomplete.
+The query is not changed.
+
+The capture is bound through a context variable. Tasks Graphiti spawns copy the context, so they
+append to the same capture; another replay unit binds its own.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import Any
+
+try:  # the installed fork may predate the trace seam
+    from graphiti_core.ingestion.change_set import ResolutionTrace as _TraceBase
+except ImportError:  # pragma: no cover - exercised only against an old fork
+
+    @dataclass
+    class _TraceBase:  # type: ignore[no-redef]
+        def record_context_episodes(self, episodes: list[Any]) -> None:
+            return None
+
+        def record_endpoint_lookup(self, requested_uuids: list[str], found: list[Any]) -> None:
+            return None
+
+        def record_name_lookup(self, names: list[str], group_ids: list[str], found: list[Any]) -> None:
+            return None
+
+        def record_node_candidates(self, node_uuid: str, candidates: list[Any]) -> None:
+            return None
+
+        def record_edge_candidates(
+            self, edge_uuid: str, duplicate_candidates: list[Any], invalidation_candidates: list[Any]
+        ) -> None:
+            return None
+
+
+#: Bumped when the digest inputs change, so old and new fingerprints never compare equal.
+CANDIDATE_DIGEST_VERSION = "1"
+
+#: Twin ``ingest_graphiti_candidate_status`` values.
+CANDIDATE_COMPLETE = "complete"
+CANDIDATE_INCOMPLETE = "incomplete"
+CANDIDATE_NOT_CAPTURED = "not_captured"
+
+_ACTIVE: ContextVar[CandidateCapture | None] = ContextVar("menhir_graphiti_candidate_capture", default=None)
+
+
+def _canonical(value: Any) -> Any:
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return dump(mode="json")
+    if isinstance(value, Mapping):
+        return {str(k): _canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted(_canonical(v) for v in value)
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def _sha256(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(_canonical(value), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def node_content_digest(node: Any) -> str:
+    """Digest of what a node shows a prompt or a decision. No uuid, no embedding."""
+    return _sha256({
+        "v": CANDIDATE_DIGEST_VERSION,
+        "k": "node",
+        "name": getattr(node, "name", None),
+        "labels": sorted(str(x) for x in (getattr(node, "labels", None) or [])),
+        "summary": getattr(node, "summary", None),
+        "attributes": getattr(node, "attributes", None) or {},
+        "group_id": getattr(node, "group_id", None),
+    })
+
+
+def edge_content_digest(edge: Any) -> str:
+    """Digest of what an edge shows a prompt or a decision. Endpoint uuids in, embedding out."""
+    return _sha256({
+        "v": CANDIDATE_DIGEST_VERSION,
+        "k": "edge",
+        "name": getattr(edge, "name", None),
+        "fact": getattr(edge, "fact", None),
+        "source": getattr(edge, "source_node_uuid", None),
+        "target": getattr(edge, "target_node_uuid", None),
+        "valid_at": getattr(edge, "valid_at", None),
+        "invalid_at": getattr(edge, "invalid_at", None),
+        "expired_at": getattr(edge, "expired_at", None),
+        "attributes": getattr(edge, "attributes", None) or {},
+        "group_id": getattr(edge, "group_id", None),
+    })
+
+
+def episode_content_digest(episode: Any) -> str:
+    return _sha256({
+        "v": CANDIDATE_DIGEST_VERSION,
+        "k": "episode",
+        "name": getattr(episode, "name", None),
+        "content": getattr(episode, "content", None),
+        "source": getattr(episode, "source", None),
+        "source_description": getattr(episode, "source_description", None),
+        "valid_at": getattr(episode, "valid_at", None),
+        "group_id": getattr(episode, "group_id", None),
+    })
+
+
+def _item_digest(item: Any) -> str:
+    if item is None or isinstance(item, (str, int, float, bool, bytes, Mapping, list, tuple)) or hasattr(
+        item, "isoformat"
+    ):
+        return _sha256({"v": CANDIDATE_DIGEST_VERSION, "k": "value", "value": item})
+    if hasattr(item, "fact") or hasattr(item, "source_node_uuid"):
+        return edge_content_digest(item)
+    if hasattr(item, "content") and hasattr(item, "source_description"):
+        return episode_content_digest(item)
+    return node_content_digest(item)
+
+
+@dataclass
+class CandidateCapture(_TraceBase):  # type: ignore[misc]
+    """The fork's ``ResolutionTrace`` plus per-candidate content digests taken at record time."""
+
+    _entries: list[tuple[str, str, tuple[tuple[str, ...], ...]]] = field(default_factory=list)
+    _reasons: list[str] = field(default_factory=list)
+    _not_captured: bool = False
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    # -- recording -----------------------------------------------------------------------------
+
+    def _add(self, kind: str, key: str, pools: Sequence[Iterable[Any]]) -> None:
+        try:
+            digests = tuple(tuple(_item_digest(item) for item in pool) for pool in pools)
+        except Exception:  # noqa: BLE001 - a fingerprint failure must never fail the call
+            self.mark_incomplete(f"digest_failed:{kind}")
+            return
+        with self._lock:
+            self._entries.append((kind, str(key), digests))
+
+    def record_read(self, kind: str, key: str, items: Iterable[Any] = ()) -> None:
+        """A read Menhir made (hook lookup, correlation search): its key and the items it returned."""
+        self._add(kind, key, [list(items)])
+
+    def mark_not_captured(self) -> None:
+        """The installed Graphiti cannot report its pools (no ``resolution_trace`` parameter)."""
+        with self._lock:
+            self._not_captured = True
+
+    def mark_incomplete(self, reason: str) -> None:
+        with self._lock:
+            if reason not in self._reasons:
+                self._reasons.append(reason)
+
+    def note_filtered(self, candidate: Any, excluded_reason: str) -> None:
+        """D7: the filter hook saw a View or structural node in a pool."""
+        if excluded_reason in ("view", "structural"):
+            self.mark_incomplete(f"{excluded_reason}_node_in_pool")
+
+    def record_context_episodes(self, episodes: list[Any]) -> None:
+        super().record_context_episodes(episodes)
+        self._add("context_episodes", "context", [list(episodes)])
+
+    def record_endpoint_lookup(self, requested_uuids: list[str], found: list[Any]) -> None:
+        super().record_endpoint_lookup(requested_uuids, found)
+        self._add("endpoint_lookup", _sha256(sorted(requested_uuids)), [list(found)])
+
+    def record_name_lookup(self, names: list[str], group_ids: list[str], found: list[Any]) -> None:
+        super().record_name_lookup(names, group_ids, found)
+        self._add("name_lookup", _sha256([sorted(names), sorted(group_ids)]), [list(found)])
+
+    def record_node_candidates(self, node_uuid: str, candidates: list[Any]) -> None:
+        super().record_node_candidates(node_uuid, candidates)
+        self._add("node_pool", node_uuid, [list(candidates)])
+
+    def record_edge_candidates(
+        self, edge_uuid: str, duplicate_candidates: list[Any], invalidation_candidates: list[Any]
+    ) -> None:
+        super().record_edge_candidates(edge_uuid, duplicate_candidates, invalidation_candidates)
+        self._add("edge_pools", edge_uuid, [list(duplicate_candidates), list(invalidation_candidates)])
+
+    # -- summary -------------------------------------------------------------------------------
+
+    def keyed_items(self) -> list[dict[str, Any]]:
+        """Entries as ``{kind, key, ordinal, pools}``, sorted; the ordinal counts within (kind, key)."""
+        with self._lock:
+            entries = list(self._entries)
+        entries.sort(key=lambda e: (e[0], e[1], _sha256(e[2])))
+        seen: dict[tuple[str, str], int] = {}
+        items: list[dict[str, Any]] = []
+        for kind, key, pools in entries:
+            ordinal = seen.get((kind, key), 0)
+            seen[(kind, key)] = ordinal + 1
+            items.append({"kind": kind, "key": key, "ordinal": ordinal, "pools": [list(p) for p in pools]})
+        return items
+
+    def summary(self) -> dict[str, Any]:
+        """Status, item count and universe digest. ``incomplete`` carries no digest."""
+        with self._lock:
+            reasons = list(self._reasons)
+            not_captured = self._not_captured
+        if not_captured:
+            return not_captured_summary()
+        if reasons:
+            return {
+                "status": CANDIDATE_INCOMPLETE,
+                "item_count": None,
+                "universe_sha256": None,
+                "incomplete_reasons": sorted(reasons),
+            }
+        items = self.keyed_items()
+        return {
+            "status": CANDIDATE_COMPLETE,
+            "item_count": len(items),
+            "universe_sha256": _sha256({"v": CANDIDATE_DIGEST_VERSION, "items": items}),
+            "incomplete_reasons": [],
+        }
+
+
+def not_captured_summary() -> dict[str, Any]:
+    return {
+        "status": CANDIDATE_NOT_CAPTURED,
+        "item_count": None,
+        "universe_sha256": None,
+        "incomplete_reasons": [],
+    }
+
+
+# -- binding and reporting ---------------------------------------------------------------------
+
+
+@contextmanager
+def capture_candidates(capture: CandidateCapture | None) -> Iterator[CandidateCapture | None]:
+    """Bind ``capture`` for the calls made inside this block (and tasks they spawn)."""
+    token = _ACTIVE.set(capture)
+    try:
+        yield capture
+    finally:
+        _ACTIVE.reset(token)
+
+
+@asynccontextmanager
+async def bound_candidate_capture(capture: CandidateCapture | None) -> AsyncIterator[CandidateCapture | None]:
+    """``async with`` form of ``capture_candidates``; ``None`` binds nothing."""
+    if capture is None:
+        yield None
+        return
+    with capture_candidates(capture):
+        yield capture
+
+
+def active_candidate_capture() -> CandidateCapture | None:
+    return _ACTIVE.get()
+
+
+def report_read(kind: str, key: str, items: Iterable[Any] = ()) -> None:
+    """Report a read to the bound capture. A no-op without one."""
+    capture = _ACTIVE.get()
+    if capture is not None:
+        capture.record_read(kind, key, items)
+
+
+def report_filtered(candidate: Any, excluded_reason: str) -> None:
+    capture = _ACTIVE.get()
+    if capture is not None:
+        capture.note_filtered(candidate, excluded_reason)
+
+
+def mark_capture_incomplete(reason: str) -> None:
+    capture = _ACTIVE.get()
+    if capture is not None:
+        capture.mark_incomplete(reason)

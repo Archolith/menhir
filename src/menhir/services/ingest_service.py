@@ -128,3 +128,5 @@ class IngestService(IngestQueueMixin, IngestWorkerMixin, IngestIntakeMixin):
     # Raw assistant turns are stored, never extracted. On by default since #168 freeze; kept as a
     # test seam via configure(assistant_turns_store_only=...).
     _assistant_turns_store_only: bool = field(default=True, init=False, repr=False)
+    # #469 replay capture from MemorySettings; None leaves the context to read the env var.
+    _graphiti_replay_capture: bool | None = field(default=None, init=False, repr=False)

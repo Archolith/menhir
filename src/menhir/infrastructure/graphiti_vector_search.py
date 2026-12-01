@@ -25,6 +25,7 @@ from graphiti_core.search.search_filters import (
 )
 from pydantic import PrivateAttr
 
+from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
 from menhir.infrastructure.vector_indexes import (
     ENTITY_NAME_EMBEDDING,
     RELATES_TO_FACT_EMBEDDING,
@@ -168,7 +169,8 @@ class MenhirSearchInterface(SearchInterface):
     ) -> list[Any]:
         stock = _StockDriverView(driver)
         status = None
-        if group_ids != [] and search_vector:
+        # #469 D4: the ANN result depends on k and index state, so a bound capture scans exactly.
+        if group_ids != [] and search_vector and active_candidate_capture() is None:
             status = await self._usable(driver, ENTITY_NAME_EMBEDDING, search_vector)
         if status is not None:
             filter_queries, filter_params = node_search_filter_query_constructor(search_filter, driver.provider)
@@ -182,7 +184,7 @@ class MenhirSearchInterface(SearchInterface):
                 + " WITH n, vector.similarity.cosine(n.name_embedding, $search_vector) AS score "
                 "WHERE score > $min_score RETURN "
                 + get_entity_node_return_query(driver.provider)
-                + ", score ORDER BY score DESC LIMIT $limit"
+                + ", score ORDER BY score DESC, n.uuid ASC LIMIT $limit"
             )
             records = await self._index_search(
                 driver, ENTITY_NAME_EMBEDDING, status, search_vector, query, filter_params, limit, min_score
@@ -208,7 +210,13 @@ class MenhirSearchInterface(SearchInterface):
         # Stock applies the endpoint arguments only when group_ids is set; keep that.
         endpoint_args = group_ids is not None and (source_node_uuid is not None or target_node_uuid is not None)
         status = None
-        if group_ids != [] and search_vector and not endpoint_args and not _edge_filter_is_selective(search_filter):
+        if (
+            group_ids != []
+            and search_vector
+            and not endpoint_args
+            and not _edge_filter_is_selective(search_filter)
+            and active_candidate_capture() is None
+        ):
             status = await self._usable(driver, RELATES_TO_FACT_EMBEDDING, search_vector)
         if status is not None:
             filter_queries, filter_params = edge_search_filter_query_constructor(search_filter, driver.provider)
@@ -223,7 +231,7 @@ class MenhirSearchInterface(SearchInterface):
                 + " WITH DISTINCT e, n, m, vector.similarity.cosine(e.fact_embedding, $search_vector) AS score "
                 "WHERE score > $min_score RETURN "
                 + get_entity_edge_return_query(driver.provider)
-                + ", score ORDER BY score DESC LIMIT $limit"
+                + ", score ORDER BY score DESC, e.uuid ASC LIMIT $limit"
             )
             records = await self._index_search(
                 driver, RELATES_TO_FACT_EMBEDDING, status, search_vector, query, filter_params, limit, min_score

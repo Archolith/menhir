@@ -275,6 +275,12 @@ class MemorySettings:
     # anchored speaker marker bind to the inferred self instead of forking "user"; set "off" to opt out.
     inferred_self_mode: str = "enforce"
 
+    # #469 replay capture: bind a candidate-universe capture around each ingest replay unit, scan
+    # exactly (no ANN) inside it, seed extracted uuids from the twin, and stamp the publish
+    # sequence, capture status and universe digest on the twin. Default off; with it off nothing
+    # changes except Graphiti's declared prompt attributes.
+    graphiti_replay_capture: bool = False
+
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
     # records world-end expiry (#168 freeze: folded in, one switch). Default on; set false to opt out.
@@ -900,6 +906,9 @@ class MemorySettings:
             ),
             canonical_self_binding_mode=_getenv("MENHIR_CANONICAL_SELF_BINDING_MODE", default=cls.canonical_self_binding_mode),
             inferred_self_mode=_getenv("MENHIR_INFERRED_SELF_MODE", default=cls.inferred_self_mode),
+            graphiti_replay_capture=parse_bool_env(
+                _getenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", default=str(cls.graphiti_replay_capture))
+            ),
             anchored_time_resolver_enabled=parse_bool_env(_getenv("MENHIR_ANCHORED_TIME_RESOLVER", default=str(cls.anchored_time_resolver_enabled))),
             anchored_time_resolver_model=(_getenv("MENHIR_ANCHORED_TIME_MODEL", default=cls.anchored_time_resolver_model) or "").strip(),
             anchored_time_resolver_timeout_s=_parse_float(

@@ -250,6 +250,7 @@ def build_memory_services(
         max_llm_calls_per_enrichment_job=settings.max_llm_calls_per_enrichment_job,
         ingest_concurrency=settings.ingest_concurrency,
         record_detailed_revisions=settings.record_detailed_revisions,
+        graphiti_replay_capture=bool(getattr(settings, "graphiti_replay_capture", False)),
         enrichment_enabled=(capabilities.enrichment_ready if capabilities is not None else True),
         enrichment_disabled_reason=(
             "Graphiti/LLM enrichment is unavailable in the current startup mode."

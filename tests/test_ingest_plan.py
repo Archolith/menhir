@@ -12,6 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from menhir.cli import app
+from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
 
 
 @pytest.fixture
@@ -50,8 +51,11 @@ def manifests():
         menhir_version="local-target",
         namespaces=["pilot-b", "pilot-a"],
     )
-    for record in target["stages"].values():
+    for name, record in target["stages"].items():
         del record["coverage"]
+        # A target names the versions this build writes; graphiti is 2 since #469 (compatible
+        # with the source's 1 through the registered decision).
+        record["version"] = DECLARED_STAGE_VERSIONS.get(name, record["version"])
     return source, target
 
 

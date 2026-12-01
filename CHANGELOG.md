@@ -1,3 +1,21 @@
+## 2026-12-01 - Candidate universe capture (#469 replay foundation, Phase 2, Menhir half)
+
+- New `graphiti_candidate_capture.py` (`CandidateCapture`, a `ResolutionTrace`): per-candidate
+  content digests at record time, ordinal keys, empty pools, hook reads, a View/structural guard
+  and a stable `universe_sha256`. Off by default: `MENHIR_GRAPHITI_REPLAY_CAPTURE`.
+- The publish fence writes `ingest_graphiti_publish_seq` (per-namespace, strictly increasing),
+  `ingest_graphiti_candidate_status` and `ingest_graphiti_universe_sha256` on the twin when
+  capture is on; the erasure tombstone drops them.
+- `add_episode` always passes `prompt_attributes='declared'` (two `test_graphiti_client.py`
+  expectations updated); with capture on it also passes `resolution_trace` and
+  `uuid_seed=<twin uuid>` when the installed fork accepts them (else `not_captured`). A call with
+  a declared or inferred self endpoint runs unseeded and is `incomplete`.
+- The correlation `search_scored` result list is captured in full (D0 (b)).
+- Exact vector scan under capture; `uuid` tie-break on the ANN `ORDER BY`.
+- Extraction stage contract `graphiti` version 2 (baseline fixture and compatibility registry).
+- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post3`, fork commit `7c938a59`
+  (candidate-universe seams). Pins, docs and release checks updated.
+
 ## 2026-12-01 - Embedding and chat attempt fingerprints (#469 replay foundation, Phase 1)
 
 - `graphiti_request_log.py`: chat entries carry an attempt ordinal and an outcome (`ok`,

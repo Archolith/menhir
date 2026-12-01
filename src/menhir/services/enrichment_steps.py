@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import traceback
 from dataclasses import dataclass, replace
@@ -45,6 +46,13 @@ from menhir.infrastructure.evidence_publication_intents import (
     PublicationDispatchSuppressed,
 )
 from menhir.infrastructure.episode_lifecycle import twin_link_completed
+from menhir.config.settings_helpers import parse_bool_env
+from menhir.infrastructure.graphiti_candidate_capture import (
+    CandidateCapture,
+    active_candidate_capture,
+    bound_candidate_capture,
+    mark_capture_incomplete,
+)
 from menhir.infrastructure.graphiti_request_log import (
     GraphitiRequestLog,
     active_request_log,
@@ -151,6 +159,15 @@ class EnrichmentContext:
     claim_fence: ClaimFence | None = None
     #: The namespace erasure epoch read right after gate entry; set by the gate-entering step.
     gate_fence: GateFence | None = None
+    #: #469 replay capture. ``None`` reads ``MENHIR_GRAPHITI_REPLAY_CAPTURE`` (default off).
+    graphiti_replay_capture: bool | None = None
+
+
+def replay_capture_enabled(ctx: EnrichmentContext) -> bool:
+    """Whether this episode's replay unit runs under a candidate-universe capture."""
+    if ctx.graphiti_replay_capture is not None:
+        return bool(ctx.graphiti_replay_capture)
+    return parse_bool_env(os.getenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", "false"))
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +265,9 @@ def coerce_reference_time(value: object | None) -> datetime:
             "Backdated history will supersede in the WRONG order.",
             value, type(value).__name__,
         )
+    # #469: under capture the wall clock is a hidden input. A claim with no recorded time
+    # (neither reference_time nor queued_at) is unavailable, so the capture cannot be complete.
+    mark_capture_incomplete("no_reference_time" if value is None else "reference_time_not_datetime")
     return datetime.now(timezone.utc)
 
 
@@ -606,7 +626,9 @@ async def run_graphiti_extraction(
         state="started",
         episode_uuid=ctx.episode_uuid,
     )
-    async with ctx.ingest_gate.acquire(group_id):
+    # #469 D0 (b): the replay unit is the whole job, gate to READY (stamp_and_finalize included).
+    replay_capture = CandidateCapture() if replay_capture_enabled(ctx) else None
+    async with ctx.ingest_gate.acquire(group_id), bound_candidate_capture(replay_capture):
         if ctx.claim_fence is not None:
             # G-publish needs the erasure epoch as seen at gate entry; the fence compares it again
             # inside the publish transaction. ctx is frozen, so the stamped copy is local.
@@ -1868,6 +1890,7 @@ async def add_episode_with_timeout(
                     receipt, outcome_key, persisted=bool(nodes or edges)
                 ),
                 request_log=request_log,
+                candidate_capture=active_candidate_capture(),
             ),
         }
     try:
