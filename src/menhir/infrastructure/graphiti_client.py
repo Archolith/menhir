@@ -90,6 +90,10 @@ from menhir.infrastructure.graphiti_extraction_policy import (  # noqa: E402
     MenhirEdgeExpiryHook,
     MenhirExtractionHook,
 )
+from menhir.infrastructure.graphiti_replay_serving import (  # noqa: E402
+    replay_context_bound,
+    serve_embeddings,
+)
 from menhir.infrastructure.graphiti_request_log import (  # noqa: E402
     EMBED_SOURCE_CACHE,
     EMBED_SOURCE_NETWORK,
@@ -316,8 +320,19 @@ class BreakerGuardedEmbedder(EmbedderClient):  # type: ignore[misc,valid-type]
             return await fn()
         return await self.breaker.call(fn, wait_for_probe_s=wait_for_probe_s)
 
+    def _served(self, texts: Any) -> list[list[float]] | None:
+        """Replay only: vectors from the bound observation by input sha, else None (not replaying)."""
+        if not replay_context_bound() or not isinstance(texts, list) or not texts:
+            return None
+        if not all(isinstance(text, str) for text in texts):
+            return None
+        dim = getattr(getattr(self.inner, "config", None), "embedding_dim", None)
+        return serve_embeddings(texts, dim)
+
     def _cached(self, texts: Any) -> list[list[float]] | None:
         """All vectors from the cache, cut to the embedder's dimension, or None on any miss."""
+        if replay_context_bound():
+            return None  # replay never reads the embedding cache
         if self.cache is None or not isinstance(texts, list) or not texts:
             return None
         if not all(isinstance(text, str) for text in texts):
@@ -332,6 +347,10 @@ class BreakerGuardedEmbedder(EmbedderClient):  # type: ignore[misc,valid-type]
     async def create(self, input_data: Any) -> list[float]:
         # Mirrors OpenAIEmbedder.create: the first input's vector.
         texts = [input_data] if isinstance(input_data, str) else input_data
+        served = self._served(texts)
+        if served is not None:
+            _record_embeds(self.inner, texts, served[:1], EMBED_SOURCE_NETWORK, first_only=True)
+            return served[0]
         cached = self._cached(texts)
         if cached is not None:
             _record_embeds(self.inner, texts, cached[:1], EMBED_SOURCE_CACHE, first_only=True)
@@ -345,6 +364,10 @@ class BreakerGuardedEmbedder(EmbedderClient):  # type: ignore[misc,valid-type]
         return vector
 
     async def create_batch(self, input_data_list: list[str]) -> list[list[float]]:
+        served = self._served(input_data_list)
+        if served is not None:
+            _record_embeds(self.inner, input_data_list, served, EMBED_SOURCE_NETWORK)
+            return served
         cached = self._cached(input_data_list)
         if cached is not None:
             _record_embeds(self.inner, input_data_list, cached, EMBED_SOURCE_CACHE)

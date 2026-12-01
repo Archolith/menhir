@@ -61,10 +61,14 @@ from menhir.infrastructure.graphiti_request_log import (
 from menhir.infrastructure import graphiti_observation_store as observation_store
 from menhir.infrastructure.graphiti_observation_store import ObservationIncomplete, build_observation
 from menhir.infrastructure.graphiti_receipt_fields import (
+    CANDIDATE_SCOPE,
     build_receipt_fields,
     capture_unavailable_reason,
+    finalize_universe_sha256,
     output_sha256,
+    reusable_outcome,
 )
+from menhir.infrastructure.graphiti_replay_serving import active_replay_context
 from menhir.infrastructure.publish_fence import (
     LINK_OUTCOME_COLLAPSED,
     LINK_OUTCOME_EMPTY,
@@ -1224,6 +1228,14 @@ async def _mark_ready(
     commit is deleted, best effort.
     """
     reason_kwargs = {"policy_empty_reason": policy_empty_reason} if policy_empty_reason is not None else {}
+    replay = active_replay_context()
+    if replay is not None and not (
+        getattr(ctx, "claim_fence", None) is not None
+        and getattr(ctx, "gate_fence", None) is not None
+        and replay_capture_enabled(ctx)
+    ):
+        # A replay without fences and a capture cannot run point 2, so it must not write READY.
+        raise replay.note_divergence("finalize_candidates", "replay_without_capture")
     if not (
         getattr(ctx, "claim_fence", None) is not None
         and getattr(ctx, "gate_fence", None) is not None
@@ -1243,6 +1255,13 @@ async def _mark_ready(
     log = None if from_link else active_request_log()
     namespace = ctx.claim_fence.namespace_key
     reason = capture_unavailable_reason(log, capture)
+    if replay is not None:
+        return await _mark_ready_replayed(
+            ctx, replay, reason=reason, capture=capture, log=log,
+            resolved_episode_uuid=resolved_episode_uuid, nodes_touched=nodes_touched,
+            edges_touched=edges_touched, node_uuids=node_uuids, edge_uuids=edge_uuids,
+            policy_empty_reason=policy_empty_reason,
+        )
     digest: str | None = None
     if reason is None:
         try:
@@ -1257,7 +1276,7 @@ async def _mark_ready(
         except ObservationIncomplete:
             reason = "observation_incomplete"
     fields = build_receipt_fields(
-        outcome="reusable",
+        outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
         unavailable_reason=reason,
         observation_sha256=digest,
         claimed=ctx.claimed,
@@ -1299,6 +1318,62 @@ async def _mark_ready(
         except Exception:  # noqa: BLE001 - best effort; the source subject already covers the text
             logger.debug("observation subject index failed digest=%s", digest, exc_info=True)
     return committed
+
+
+async def _mark_ready_replayed(
+    ctx: EnrichmentContext,
+    replay: Any,
+    *,
+    reason: str | None,
+    capture: Any,
+    log: Any,
+    resolved_episode_uuid: str,
+    nodes_touched: int,
+    edges_touched: int,
+    node_uuids: list[str],
+    edge_uuids: list[str],
+    policy_empty_reason: str | None,
+) -> bool:
+    """READY under a ReplayContext: verification point 2, then a REFERENCE receipt (no staging)."""
+    if reason is not None:
+        if reason.startswith("request_log"):
+            raise replay.note_divergence("chat_requests", reason)
+        if reason.startswith("embed_log"):
+            raise replay.note_divergence("embed_requests", reason)
+        raise replay.note_divergence("candidates", reason)
+    replay.check_universe(
+        "finalize", finalize_universe_sha256(capture), CANDIDATE_SCOPE, None
+    )
+    reference = replay.reference or {}
+    fields = build_receipt_fields(
+        outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+        unavailable_reason=None,
+        observation_sha256=reference.get("observation_sha256"),
+        claimed=ctx.claimed,
+        log=log,
+        capture=capture,
+        output_sha=output_sha256(
+            node_uuids, edge_uuids, nodes_touched, edges_touched, policy_empty_reason
+        ),
+    )
+    fields["observation_store_id"] = reference.get("store_id")
+    fields["replayed_from"] = reference.get("replayed_from")
+    result = await asyncio.to_thread(
+        ctx.graph_adapter.mark_episode_ready_with_receipt,
+        ctx.episode_uuid,
+        worker_id=ctx.worker_id,
+        claim_started_at=ctx.claimed.get("processing_started_at"),
+        twin_uuid=resolved_episode_uuid,
+        namespace=ctx.claim_fence.namespace_key,
+        gate_epoch=ctx.gate_fence.epoch,
+        capture_id=capture.capture_id,
+        receipt_fields=fields,
+        resolved_episode_uuid=resolved_episode_uuid,
+        nodes_touched=nodes_touched,
+        edges_touched=edges_touched,
+        policy_empty_reason=policy_empty_reason,
+    )
+    return result == "ready"
 
 
 async def stamp_and_finalize(

@@ -1,0 +1,401 @@
+"""Replay one captured Graphiti episode into an empty target and classify the result (#469 4b).
+
+The source store is only read (the sidecar through a ``mode=ro`` connection). The target runs the
+real worker job with a ``ReplayContext`` bound, so every model and embedding answer is served from
+the retained observation and nothing can reach a provider.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from pydantic import TypeAdapter
+
+from menhir.domain.graphiti_observation import OBSERVATION_SCHEMA_ID, GraphitiObservation
+from menhir.domain.graphiti_replay_receipt import (
+    BlockedOutcome,
+    GraphitiReplayContract,
+    GraphitiReplayReceipt,
+    PreExecutionState,
+    ReplayBlocked,
+    ReplaySource,
+    ReusableOutcome,
+    authorize_observation,
+    receipt_from_twin,
+)
+from menhir.infrastructure import graphiti_observation_store as observation_store
+from menhir.infrastructure.graphiti_receipt_fields import (
+    _prompt_bundle_sha256,
+    _stage_contract_version,
+    _version,
+    effective_inputs_sha256,
+    identifier,
+    source_revision_sha256,
+)
+from menhir.infrastructure.graphiti_replay_serving import (
+    ReplayContext,
+    ReplayDiverged,
+    ReplayMiss,
+    bound_replay_context,
+)
+
+UNCHANGED = "unchanged"
+DIFFERS = "differs"
+UNAVAILABLE = "unavailable"
+MISS = "miss"
+NOT_REACHED = "not_reached"
+
+_ADAPTERS = {OBSERVATION_SCHEMA_ID: TypeAdapter(GraphitiObservation)}
+
+#: ReplayBlocked message prefixes -> a ``differs`` reason.
+_DIFFERS = (
+    ("source identity", "source"),
+    ("Graphiti, model, or prompt contract", "contract"),
+    ("effective inputs", "inputs"),
+    ("causal prefix", "causal_prefix"),
+)
+
+
+@dataclass
+class ReplayResult:
+    outcome: str
+    reason: str | None = None
+    misses: int = 0
+    network_calls: int = 0
+
+    @property
+    def clean(self) -> bool:
+        return self.outcome == UNCHANGED and self.misses == 0 and self.network_calls == 0
+
+
+@dataclass
+class SourceEpisode:
+    """What the replay reads from the source: the queue node and the twin's receipt row."""
+
+    namespace: str
+    queue_uuid: str
+    twin_uuid: str
+    queue: Mapping[str, Any]  # create_pending_episode fields plus ``reference_time``
+    twin_row: Mapping[str, Any]  # ingest_graphiti_* props plus ``namespace`` and ``episode_id``
+    store_id: str = ""
+    seq: int | None = None
+    turn_evidence: tuple[Mapping[str, Any], ...] = ()  # the queue node's ADMITTED_ON turns
+    evidence_access: str = "allowed"
+    #: Re-read at every authorization (before and after the artifact read); wins over the field.
+    access: Callable[[], str] | None = None
+
+
+@dataclass
+class _Prepared:
+    receipt: GraphitiReplayReceipt
+    context: ReplayContext
+    observation_sha256: str
+    attempts: int = 0
+    notes: list[str] = field(default_factory=list)
+
+
+class ReplayRefused(RuntimeError):
+    """A dry run or apply the replay will not do."""
+
+
+@dataclass(frozen=True)
+class PlanEntry:
+    namespace: str
+    queue_uuid: str
+    twin_uuid: str
+    seq: int
+    observation_sha256: str | None
+
+
+def source_access_probe(source_graph: Any, queue_uuid: str, twin_uuid: str) -> Callable[[], str]:
+    """Live check of one source episode: ``erased`` once its twin or queue node is erased."""
+
+    def probe() -> str:
+        rows = source_graph.execute(
+            "OPTIONAL MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH (t:Episodic {uuid: $t}) "
+            "RETURN q.erased_at AS qe, q.processing_substage AS qs, t.erased_at AS te, "
+            "t.processing_substage AS ts, t.ingest_graphiti_publish_seq AS seq, t.uuid AS tu",
+            params={"q": queue_uuid, "t": twin_uuid},
+        )
+        row = dict(rows[0]) if rows else {}
+        if row.get("tu") is None or row.get("seq") is None:
+            return "erased"
+        if row.get("qe") or row.get("te") or "deleted_by_user" in (row.get("qs"), row.get("ts")):
+            return "erased"
+        return "allowed"
+
+    return probe
+
+
+def check_gaps(seqs: list[int], explained: set[int]) -> list[int]:
+    """Seqs missing between the first and last captured one that nothing explains.
+
+    The range below the first captured seq is the pre-capture range and is never a gap.
+    """
+    if not seqs:
+        return []
+    have = set(seqs)
+    return [s for s in range(min(have), max(have) + 1) if s not in have and s not in explained]
+
+
+def approval_sha(
+    *, store_id: str, scope: list[str], entries: list[PlanEntry], build: Mapping[str, str],
+    target_id: str,
+) -> str:
+    """The SHA the dry run prints and the apply must be given: it covers everything replayed."""
+    import hashlib
+    import json
+
+    body = {
+        "store_id": store_id,
+        "scope": sorted(scope),
+        "episodes": [
+            [e.namespace, e.queue_uuid, e.twin_uuid, e.seq, e.observation_sha256] for e in entries
+        ],
+        "build": dict(sorted(build.items())),
+        "target_id": target_id,
+    }
+    return hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def current_build() -> dict[str, str]:
+    """The build and capture-profile tuple a replay runs under."""
+    return {
+        "graphiti_build": identifier(_version("archolith-graphiti-core")),
+        "stage_contract_version": _stage_contract_version(),
+        "effective_inputs_sha256": effective_inputs_sha256(),
+        "prompt_bundle_sha256": _prompt_bundle_sha256(),
+    }
+
+
+def refuse_reference_source(twin_rows: list[Mapping[str, Any]]) -> None:
+    """A replay target's receipts are references; replaying from one is refused."""
+    for row in twin_rows:
+        if row.get("ingest_graphiti_replayed_from"):
+            raise ReplayRefused(
+                "the source is itself a replay target (its receipts are references to "
+                f"twin {row['ingest_graphiti_replayed_from']}); replay from the original source"
+            )
+
+
+async def apply_replay(
+    entries: list[PlanEntry],
+    *,
+    run_episode: Callable[[PlanEntry], Any],
+    target_has_twin: Callable[[str], bool],
+    record: Callable[[PlanEntry, str, str | None], None],
+    heartbeat: Callable[[], None],
+    semantic_digest_matches: Callable[[str], bool],
+) -> dict[str, Any]:
+    """Run ``entries`` (already in publish_seq order per namespace).
+
+    A namespace stops at its first non-``unchanged`` episode; later ones are ``not_reached``. An
+    episode whose twin is already committed in the target is skipped (resume). ``APPLIED`` only
+    when every episode is unchanged with 0 misses and 0 network calls and each namespace's
+    semantic digest equals the source's.
+    """
+    stopped: set[str] = set()
+    tally: dict[str, int] = {}
+    misses = network = 0
+    for entry in entries:
+        if entry.namespace in stopped:
+            record(entry, NOT_REACHED, None)
+            tally[NOT_REACHED] = tally.get(NOT_REACHED, 0) + 1
+            continue
+        if target_has_twin(entry.twin_uuid):
+            tally[UNCHANGED] = tally.get(UNCHANGED, 0) + 1
+            continue
+        heartbeat()
+        result = await run_episode(entry)
+        misses += result.misses
+        network += result.network_calls
+        record(entry, result.outcome, result.reason)
+        tally[result.outcome] = tally.get(result.outcome, 0) + 1
+        if not result.clean:
+            stopped.add(entry.namespace)
+    namespaces = sorted({e.namespace for e in entries})
+    clean = all(k == UNCHANGED for k in tally) and misses == 0 and network == 0
+    digests = clean and all(semantic_digest_matches(ns) for ns in namespaces)
+    return {
+        "state": "APPLIED" if digests else "INCOMPLETE",
+        "outcomes": tally,
+        "misses": misses,
+        "network_calls": network,
+        "semantic_digest_equal": bool(digests),
+    }
+
+
+def classify_blocked(message: str) -> tuple[str, str]:
+    """Map a ``ReplayBlocked`` message to (outcome, reason)."""
+    for prefix, reason in _DIFFERS:
+        if message.startswith(prefix):
+            return DIFFERS, reason
+    return UNAVAILABLE, message[:120]
+
+
+def _current_contract(receipt: GraphitiReplayReceipt) -> GraphitiReplayContract:
+    old = receipt.contract
+    return GraphitiReplayContract(
+        stage_contract_version=_stage_contract_version(),
+        graphiti_build=identifier(_version("archolith-graphiti-core")),
+        model_identities=old.model_identities,  # known only after a run; the digest covers them
+        model_contract_sha256=old.model_contract_sha256,
+        prompt_bundle_sha256=_prompt_bundle_sha256(),
+    )
+
+
+def prepare(
+    source: SourceEpisode, source_sidecar: Path | str, *, mode: str = "verify"
+) -> _Prepared:
+    """Authorize the observation (twice around the read) and build the ReplayContext.
+
+    Raises ``ReplayBlocked`` for anything that makes the observation unusable.
+    """
+    receipt = receipt_from_twin(source.twin_row)
+    result = receipt.result
+    if isinstance(result, BlockedOutcome):
+        raise ReplayBlocked(result.reason or f"receipt outcome is {result.outcome}")
+    assert isinstance(result, ReusableOutcome)
+    vectors: dict[str, bytes] = {}
+
+    def read_pre() -> PreExecutionState:
+        return PreExecutionState(
+            source=ReplaySource(
+                namespace=source.namespace,
+                episode_id=source.queue_uuid,
+                source_revision_sha256=source_revision_sha256(source.queue),
+                causal_scope=source.namespace,
+                causal_position=receipt.source.causal_position,
+            ),
+            contract=_current_contract(receipt),
+            effective_inputs_sha256=effective_inputs_sha256(),
+            causal_prefix_sha256=result.dependencies.causal_prefix_sha256,
+            observation_schema_id=OBSERVATION_SCHEMA_ID,
+            evidence_access=(source.access() if source.access else source.evidence_access),  # type: ignore[arg-type]
+        )
+
+    def read_artifact(_src: ReplaySource, ref: Any) -> bytes | None:
+        got = observation_store.read_readonly(
+            source.namespace, source.twin_uuid, ref.sha256, db_path=source_sidecar
+        )
+        if got is None:
+            return None
+        vectors.update(got[1])
+        return got[0]
+
+    observation = authorize_observation(receipt, read_pre, read_artifact, _ADAPTERS)
+    context = ReplayContext.from_observation(observation, vectors, mode=mode)
+    context.receipt = receipt
+    context.reference = {
+        "store_id": identifier(source.store_id or "unknown"),
+        "observation_sha256": result.observation.sha256,
+        "replayed_from": source.twin_uuid,
+    }
+    return _Prepared(receipt, context, result.observation.sha256, len(observation.chat_attempts))
+
+
+#: Queue-node fields beyond ``create_pending_episode``'s: the source vector and its receipt, the
+#: projection lineage, and ``queued_at`` (the source revision falls back to it).
+_CARRIED = (
+    "queued_at", "is_evidence_projection", "evidence_projection_of", "extraction_mode",
+    "content_embedding", "content_embedding_at", "content_embedding_model", "ingest_source_capture_version",
+    "ingest_embedding_input_version", "ingest_embedding_input_sha256", "ingest_embedding_input_at",
+)
+
+
+def seed_target(target_graph: Any, source: SourceEpisode) -> None:
+    """Copy the queue node into the (empty) target as PENDING."""
+    q = dict(source.queue)
+    # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
+    target_graph.neo4j.execute(
+        "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
+        params={"u": source.queue_uuid},
+    )
+    target_graph.create_pending_episode(
+        episode_uuid=source.queue_uuid,
+        name=q.get("name") or "",
+        content=q.get("content") or "",
+        session_id=q.get("session_id") or "",
+        user_id=q.get("user_id") or "",
+        source=q.get("source") or "",
+        source_confidence=float(q.get("source_confidence") or 0.0),
+        diff=q.get("diff"),
+        user_flagged=bool(q.get("user_flagged")),
+        bootstrap_scope=q.get("bootstrap_scope"),
+        namespace=source.namespace,
+        reference_time=q.get("reference_time"),
+        turn_role=q.get("turn_role"),
+    )
+    carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
+    if carried:
+        target_graph.neo4j.execute(
+            "MATCH (n:Episodic {uuid: $u}) SET n += $props",
+            params={"u": source.queue_uuid, "props": carried},
+        )
+    for turn in source.turn_evidence:
+        target_graph.neo4j.execute(
+            "MATCH (n:Episodic {uuid: $u}) MERGE (t:TurnEvidence {turn_id: $turn_id}) "
+            "SET t += $props MERGE (n)-[:ADMITTED_ON]->(t)",
+            params={"u": source.queue_uuid, "turn_id": turn["turn_id"], "props": dict(turn)},
+        )
+
+
+def _target_output_sha(
+    target_graph: Any, queue_uuid: str, twin_uuid: str
+) -> tuple[str | None, str | None]:
+    rows = target_graph.neo4j.execute(
+        "MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH (t:Episodic {uuid: $t}) "
+        "RETURN t.ingest_graphiti_output_sha256 AS out, q.processing_state AS state",
+        params={"q": queue_uuid, "t": twin_uuid},
+    )
+    if not rows:
+        return None, None
+    return rows[0].get("out"), rows[0].get("state")
+
+
+async def replay_episode(
+    source: SourceEpisode,
+    *,
+    worker: Any,
+    target_graph: Any,
+    source_sidecar: Path | str,
+    mode: str = "verify",
+    seed: Callable[[Any, SourceEpisode], None] = seed_target,
+) -> ReplayResult:
+    """Replay one episode through ``worker._process_pending_episode`` and classify the outcome."""
+    try:
+        prepared = prepare(source, source_sidecar, mode=mode)
+    except ReplayBlocked as exc:
+        outcome, reason = classify_blocked(str(exc))
+        return ReplayResult(outcome, reason)
+    ctx = prepared.context
+    seed(target_graph, source)
+    try:
+        with bound_replay_context(ctx):
+            await worker._process_pending_episode(source.queue_uuid)
+    except ReplayDiverged as exc:
+        await worker._release_replay_failure(source.queue_uuid, "replay_diverged")
+        return ReplayResult(DIFFERS, exc.outcome, ctx.misses, ctx.network_calls)
+    except ReplayMiss:
+        await worker._release_replay_failure(source.queue_uuid, "replay_miss")
+    if ctx.diverged is not None:
+        return ReplayResult(DIFFERS, ctx.diverged.outcome, ctx.misses, ctx.network_calls)
+    if ctx.misses or ctx.network_calls:  # sticky: a swallowed miss still fails the episode
+        reason = ctx.miss_reasons[0] if ctx.miss_reasons else "network"
+        return ReplayResult(MISS, reason, ctx.misses, ctx.network_calls)
+    served = sum(ctx.ordinals.values())
+    if served != prepared.attempts:
+        return ReplayResult(DIFFERS, "chat_requests")
+    if ctx.served_vectors != set(ctx.vectors):
+        return ReplayResult(DIFFERS, "embed_requests")
+    result = prepared.receipt.result
+    assert isinstance(result, ReusableOutcome)
+    out, state = _target_output_sha(target_graph, source.queue_uuid, source.twin_uuid)
+    if state != "READY" or out != result.output_sha256:
+        return ReplayResult(DIFFERS, "output")
+    return ReplayResult(UNCHANGED)

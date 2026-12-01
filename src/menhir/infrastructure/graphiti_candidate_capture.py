@@ -58,7 +58,8 @@ except ImportError:  # pragma: no cover - exercised only against an old fork
 
 
 #: Bumped when the digest inputs change, so old and new fingerprints never compare equal.
-CANDIDATE_DIGEST_VERSION = "1"
+#: 2 (#469 Phase 4b): wall-clock row stamps are reduced to null-ness.
+CANDIDATE_DIGEST_VERSION = "2"
 
 #: Twin ``ingest_graphiti_candidate_status`` values.
 CANDIDATE_COMPLETE = "complete"
@@ -68,12 +69,20 @@ CANDIDATE_NOT_CAPTURED = "not_captured"
 _ACTIVE: ContextVar[CandidateCapture | None] = ContextVar("menhir_graphiti_candidate_capture", default=None)
 
 
+#: Wall-clock stamps a read row carries (an entity's ``created_at``). They differ between a run and
+#: its replay by construction, so a digest over a row mapping keeps only whether each is set.
+_WALL_CLOCK_KEYS = frozenset({"created_at", "last_accessed"})
+
+
 def _canonical(value: Any) -> Any:
     dump = getattr(value, "model_dump", None)
     if callable(dump):
         return dump(mode="json")
     if isinstance(value, Mapping):
-        return {str(k): _canonical(v) for k, v in value.items()}
+        return {
+            str(k): (v is not None) if str(k) in _WALL_CLOCK_KEYS else _canonical(v)
+            for k, v in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return [_canonical(v) for v in value]
     if isinstance(value, (set, frozenset)):

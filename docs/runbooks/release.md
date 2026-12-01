@@ -117,6 +117,15 @@ tests pin the behaviour behind each declared version, so a behaviour change with
 fails. `scripts/release.py` does not run this check. It is
 enforced only by the offline test job, so a release cut without green CI can skip it.
 
+## Replay proof (bench only)
+
+1. Capture on the source (`MENHIR_GRAPHITI_REPLAY_CAPTURE=true`) and export the snapshot manifest.
+2. Start an EMPTY target Neo4j. Dry run: `menhir ingest-replay SOURCE.json SOURCE_BOLT TARGET_BOLT
+   --namespace NS`; it prints the approval SHA and refuses seq gaps and non-empty targets.
+3. Apply: add `--apply --approval-sha SHA --offline-snapshot --sidecar SOURCE_SIDECAR`. APPLIED means
+   every episode was `unchanged` with 0 misses and 0 network calls and the semantic digests match.
+   A crash resumes at the first episode with no committed target twin.
+
 ## What the gate checks
 
 | check     | mirrors                                   |

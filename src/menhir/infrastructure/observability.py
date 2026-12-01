@@ -17,6 +17,7 @@ from openai import AsyncOpenAI
 
 from menhir.config import MemorySettings
 from menhir.infrastructure.dns_cache import CachingDNSTransport
+from menhir.infrastructure.graphiti_replay_serving import replay_context_bound, trip_network
 from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     find_quota_exhaustion,
@@ -539,6 +540,7 @@ class _InstrumentedEndpoint:
         self._retry_rate_limits = retry_rate_limits
 
     async def create(self, *args: Any, **kwargs: Any) -> Any:
+        trip_network(self._endpoint)  # replay verify: nothing may leave the process
         model = kwargs.get("model")
         operation = (
             (_llm_operation_label.get() or self._endpoint)
@@ -594,7 +596,10 @@ class _CachingEmbeddingsEndpoint:
         # Extract input texts from the OpenAI embeddings contract
         input_val = kwargs.get("input") or (args[0] if args else None)
         # Cache keys describe default-size vectors only.
-        if input_val is None or self._cache is None or kwargs.get("dimensions") is not None:
+        if (
+            input_val is None or self._cache is None or kwargs.get("dimensions") is not None
+            or replay_context_bound()  # replay never reads or fills the embedding cache
+        ):
             return await self._inner.create(*args, **kwargs)
 
         # Normalize to list

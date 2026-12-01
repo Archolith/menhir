@@ -610,13 +610,16 @@ class MemoryGraphAdapter:
         context_retry_attempts: int | None = None,
         worker_id: str,
         lease_seconds: int,
+        reserved_twin_uuid: str | None = None,
     ) -> dict[str, Any] | None:
+        extra = {"reserved_twin_uuid": reserved_twin_uuid} if reserved_twin_uuid else {}
         return self._episodes.claim_pending_episode(
             episode_uuid,
             max_attempts=max_attempts,
             context_retry_attempts=context_retry_attempts,
             worker_id=worker_id,
             lease_seconds=lease_seconds,
+            **extra,
         )
 
     def mark_episode_ready(

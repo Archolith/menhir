@@ -58,7 +58,11 @@ from menhir.infrastructure.graphiti_request_log import (
     GraphitiRequestLog,
     capture_graphiti_requests,
 )
-from menhir.infrastructure.graphiti_replay_serving import ReplayMiss
+from menhir.infrastructure.graphiti_replay_serving import (
+    ReplayDiverged,
+    ReplayMiss,
+    active_replay_context,
+)
 from menhir.infrastructure.publish_fence import (
     ClaimFence,
     FenceLost,
@@ -124,21 +128,13 @@ class IngestWorkerMixin:
                 await self._process_pending_episode(episode_uuid)
             except asyncio.CancelledError:
                 raise
-            except ReplayMiss:
-                # A BaseException: release the claim as failed and keep the loop alive (#469).
-                logger.warning("Replay miss episode_id=%s; releasing the claim as failed", episode_uuid)
-                try:
-                    await asyncio.to_thread(
-                        self.graph_adapter.mark_episode_failed,
-                        episode_uuid,
-                        "replay_miss",
-                        worker_id=self._worker_id,
-                    )
-                except Exception:
-                    logger.exception(
-                        "Replay miss release failed episode_id=%s; lease recovery retries",
-                        episode_uuid,
-                    )
+            except (ReplayMiss, ReplayDiverged) as replay_exc:
+                # BaseExceptions: release the claim as failed and keep the loop alive (#469).
+                reason = (
+                    "replay_diverged" if isinstance(replay_exc, ReplayDiverged) else "replay_miss"
+                )
+                logger.warning("%s episode_id=%s; releasing the claim as failed", reason, episode_uuid)
+                await self._release_replay_failure(episode_uuid, reason)
             except (
                 Exception
             ):  # worker loop: log and continue to avoid killing the worker
@@ -149,6 +145,18 @@ class IngestWorkerMixin:
             finally:
                 self._queued_episode_ids.discard(episode_uuid)
                 queue.task_done()
+
+    async def _release_replay_failure(self, episode_uuid: str, reason: str) -> None:
+        """Mark a claim FAILED with a replay reason; lease recovery retries if this fails."""
+        try:
+            await asyncio.to_thread(
+                self.graph_adapter.mark_episode_failed,
+                episode_uuid,
+                reason,
+                worker_id=self._worker_id,
+            )
+        except Exception:
+            logger.exception("%s release failed episode_id=%s; lease recovery retries", reason, episode_uuid)
 
     async def _process_pending_episode(self, episode_uuid: str) -> None:
         # Single-process rule: only the scheduler-lease holder claims. The episode stays PENDING for
@@ -168,6 +176,12 @@ class IngestWorkerMixin:
             )
             return
         self._claim_gate_logged = False
+        replay = active_replay_context()  # a replay reuses the source twin uuid (D5 seeding)
+        replay_claim = (
+            {"reserved_twin_uuid": replay.reference["replayed_from"]}
+            if replay is not None and replay.reference
+            else {}
+        )
         claimed = await asyncio.to_thread(
             self.graph_adapter.claim_pending_episode,
             episode_uuid,
@@ -175,6 +189,7 @@ class IngestWorkerMixin:
             context_retry_attempts=self._context_window_retry_attempts,
             worker_id=self._worker_id,
             lease_seconds=self._enrichment_lease_seconds,
+            **replay_claim,
         )
         if claimed is None:
             record_lifecycle_event(

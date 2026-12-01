@@ -357,6 +357,19 @@ selected, and retention of an accepted observation. Capturing the first needs a 
 Graphiti fork; the second needs a new erasure-classified content store. Until both exist, every
 receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
 
+### Replay a captured episode (#469 Phase 4b)
+
+- Serving and tripwires: `infrastructure/graphiti_replay_serving.py` (`ReplayContext`, `serve_chat`,
+  `serve_embeddings`, `trip_network`). Verification points: `publish_fence.after_write` (point 1,
+  `differs: candidates`) and `enrichment_steps._mark_ready_replayed` (point 2,
+  `differs: finalize_candidates`).
+- Twin receipt fields (4a) plus, on a replay target only: `ingest_graphiti_observation_store_id` and
+  `ingest_graphiti_replayed_from` (the source twin). A source whose receipts are references is refused.
+- Service: `services/graphiti_replay.py` (`replay_episode`, `apply_replay`, `approval_sha`);
+  CLI: `menhir ingest-replay SOURCE.json SOURCE_BOLT TARGET_BOLT --namespace NS [--apply
+  --approval-sha SHA --offline-snapshot --sidecar PATH]`. Outcomes: `unchanged | differs | unavailable
+  | miss | not_reached`, stored in `graphiti_replay_outcomes`.
+
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)
 - the four-stage coverage matrix (`assertion_emitted` / `subject_bound` / `view_materialized` /

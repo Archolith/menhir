@@ -401,7 +401,7 @@ def test_the_setting_is_off_by_default_and_follows_the_environment(monkeypatch):
 
 
 def test_module_constants():
-    assert cc.CANDIDATE_DIGEST_VERSION == "1"
+    assert cc.CANDIDATE_DIGEST_VERSION == "2"
 
 
 @pytest.mark.parametrize("configured", [True, False])
