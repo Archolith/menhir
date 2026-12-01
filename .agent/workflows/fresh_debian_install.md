@@ -47,8 +47,9 @@ expected to fail; not yet run), `MENHIR_SPEC` (`archolith-menhir==0.3.21` or a w
 build), `READY_TIMEOUT` (default 900 s), `KEEP=1` to leave the containers for inspection.
 
 A full-smoke run against a paid gateway costs a few cents (one extraction plus one recall); keep
-it under the workspace's pre-approved spend ceiling and use a gpt-4o-mini-class model (the README
-says why).
+it under the workspace's pre-approved spend ceiling. Use `gpt-6-luna` on Flex: in the env file,
+`LOCAL_LLM_BASE_URL=https://api.openai.com/v1`, `LOCAL_LLM_CHAT_MODEL=gpt-6-luna`,
+`LOCAL_LLM_EMBED_MODEL=text-embedding-3-small` and `MENHIR_OPENAI_SERVICE_TIER=flex`.
 
 ## What it checks
 
@@ -71,6 +72,26 @@ The script exits non-zero on any FAIL, and also when it ends before the last ste
 `~/menhir-fresh-install/<run_id>/` on ubuntu-server. Containers and the socket volume are
 removed on exit unless `KEEP=1`.
 
+## Windows
+
+The same check runs on Windows in the Hyper-V VM ([`windows_test_vm.md`](windows_test_vm.md)), by
+hand from a reverted checkpoint, following the README in PowerShell:
+
+1. Run the README's `python -m pip install archolith-menhir` as written (Windows has no PEP 668
+   block). Record whether `python` resolved to python.org or the Store alias.
+2. Run `menhir up --compose-neo4j` in its own terminal and wait for ready. The step passes when
+   `/api/ready` reports `neo4j_ready` and `queue_writes_ready` (`Invoke-RestMethod` or `curl.exe`).
+3. Check `docker ps` shows `menhir-neo4j` running in Docker Desktop.
+4. Add the keys as the README says (its snippet is bash: run it in Git Bash, and note it if that
+   fails) and restart with `menhir up`.
+5. Do the write, recall, and namespace dry-run and delete from the README smoke test, with the
+   same pass marks as the table above.
+
+Log each step and its time in the run's evidence folder. Add the results below as `windows-vm`.
+
+The first-ten-minutes check ([`first_ten_minutes.md`](first_ten_minutes.md)) continues from here
+on both platforms.
+
 ## Results so far
 
 2026-11-30, archolith-menhir 0.3.21, `debian:trixie` (Python 3.13.5), no model:
@@ -80,3 +101,12 @@ removed on exit unless `KEEP=1`.
 - `readme`: fails at install with `python: command not found`, and `python3 -m pip install`
   is refused by PEP 668. This is a docs nit, not an install defect: users on these distros
   install into a venv.
+
+2026-12-01, same image and package, with a model (gpt-4o-mini, then gpt-6-luna on Flex): install,
+up, neo4j and restart PASS; **write FAIL** (`status=failed`) and recall FAIL. The fresh install
+resolves openai 3.61.0, whose `httpx2` client rejects Menhir's old-`httpx` DNS transport with an
+`AssertionError` on every chat and embedding call. Pinning `openai<3` in the container fixed it
+(write `ready`, 8.4 s). Details in `first_ten_minutes.md`.
+
+2026-12-01, the 0.3.22 candidate (openai bounded below 3, #1108) with gpt-6-luna on Flex: every
+step PASS, including write (`ready`, entities linked) and recall.
