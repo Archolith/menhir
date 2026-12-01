@@ -47,6 +47,7 @@ from menhir.infrastructure.evidence_publication_intents import (
 from menhir.infrastructure.episode_lifecycle import twin_link_completed
 from menhir.infrastructure.graphiti_request_log import (
     GraphitiRequestLog,
+    active_request_log,
     capture_graphiti_requests,
 )
 from menhir.infrastructure.publish_fence import (
@@ -1850,7 +1851,8 @@ async def add_episode_with_timeout(
     )
     fence_kwargs: dict[str, Any] = {}
     # #469: fingerprints of this call's chat requests, written with the twin by the fence.
-    request_log = GraphitiRequestLog()
+    # The job-level log when the worker bound one (run_graphiti_extraction); else a log for this call.
+    request_log = active_request_log() or GraphitiRequestLog()
     if claim_fence is not None:
         # Built here so the repair-turn provider closes over the live receipt: the extraction
         # fills ``receipt.repair_turn_ids`` and the fence reads it in ``after_write``.

@@ -281,17 +281,35 @@ The same statement also writes dependency fingerprints on the twin (digests only
   `ingest_graphiti_request_models`: the chat requests whose results the call used. Each digest
   is of the request exactly as handed to the provider (after model-profile shaping, with
   provider extras and service tier) plus the endpoint: `openai_calls` notes the shaped kwargs
-  for the caller to digest once the call succeeds. A retried attempt is not counted; its error
-  is in the retry prompt. The combined digest is over the sorted request digests, so it says
-  which requests were made, not in what order. Embedding requests are not covered.
+  for the caller to digest once the call succeeds. Every attempt that returned a response is an
+  entry with an ordinal (earlier entries with the same digest) and an outcome, `ok` or
+  `invalid_response`; a retry's failure text is also in the retry prompt, so it is part of
+  that attempt's digest. An attempt that ended without a
+  response (timeout, connection or HTTP error) leaves the log `incomplete` unless an identical
+  request is recorded later. The combined digest is over the sorted `(digest, ordinal)` pairs,
+  so it says which requests were made, not in what order. `OpenAIStyleChatBackend` (fact repair,
+  merge judge, rehydration in `llm.py`) records the same way. The ingest worker binds the log around the
+  whole extraction job, so those post-publish calls are in it; the twin fields are
+  written at publish, so they hold what had been recorded by then.
+- Embeddings: `BreakerGuardedEmbedder.create` / `create_batch` is the one choke point. It records
+  every input as `(model, dimensions, base_url, sha256(input), source network|cache,
+  sha256(float32 vector after the dimension cut))`, so a cache hit and a miss digest the same and
+  batching does not matter. `GraphitiClient.embed_query` records only on its fallback branch. A
+  failed embed, an embedder that is not the guarded one, or a `create` with a list of several
+  inputs (only the first vector comes back) leaves `ingest_graphiti_embed_status` `incomplete`.
+  `ingest_graphiti_embed_inputs_sha256` and `ingest_graphiti_embed_vectors_sha256` are over the
+  sorted entries (`source` left out).
+  `not_captured` when no log was bound.
 - The anchored-time resolver and attach check, which call the raw client inside `add_episode`,
-  are recorded the same way. A cache hit records the digest stored with the cached answer.
+  are recorded the same way. With a log bound they skip their LRU cache, so every call is a real
+  request with its own digest.
 - `ingest_graphiti_request_log_status`: `complete` (the request fields hold; a count of 0
   means no request was made), `incomplete` (a request succeeded with nothing noted, could not
   be digested, or an anchored-time call timed out or failed, so the extraction ran without its
   answer; request fields null), or `not_captured` (no log was bound; request fields null).
-- `ingest_graphiti_request_digest_version`: the version of the digest inputs. Version 3 digests
-  the request as sent; 1 and 2 digested selected fields before shaping and are not comparable.
+- `ingest_graphiti_request_digest_version`: the version of the digest inputs. Version 4 adds the
+  `(digest, ordinal)` set and embedding fingerprints; 3 digested the request as sent; 1 and 2
+  digested selected fields before shaping. Versions do not compare.
 
 Rollback discards them with the twin. The erasure tombstone removes them.
 

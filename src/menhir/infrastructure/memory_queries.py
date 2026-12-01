@@ -2898,7 +2898,10 @@ class MemoryQueryRepository:
                            n.ingest_graphiti_causal_prefix_sha256,
                            n.ingest_graphiti_request_count,
                            n.ingest_graphiti_requests_sha256,
-                           n.ingest_graphiti_request_models
+                           n.ingest_graphiti_request_models,
+                           n.ingest_graphiti_embed_status,
+                           n.ingest_graphiti_embed_inputs_sha256,
+                           n.ingest_graphiti_embed_vectors_sha256
                     RETURN 1 AS touched
                     UNION
                     WITH n, late_twin, keep_tombstone

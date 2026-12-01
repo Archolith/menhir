@@ -158,7 +158,10 @@ LINK_CYPHER = (
     "g.ingest_graphiti_causal_prefix_sha256 = $causal_prefix_sha256, "
     "g.ingest_graphiti_request_count = $request_count, "
     "g.ingest_graphiti_requests_sha256 = $requests_sha256, "
-    "g.ingest_graphiti_request_models = $request_models "
+    "g.ingest_graphiti_request_models = $request_models, "
+    "g.ingest_graphiti_embed_status = $embed_status, "
+    "g.ingest_graphiti_embed_inputs_sha256 = $embed_inputs_sha256, "
+    "g.ingest_graphiti_embed_vectors_sha256 = $embed_vectors_sha256 "
     "RETURN count(g) AS linked"
 )
 
@@ -433,6 +436,9 @@ def _dependency_fingerprints(
         "request_count": summary["request_count"] if summary else None,
         "requests_sha256": summary["requests_sha256"] if summary else None,
         "request_models": summary["models"] if summary else None,
+        "embed_status": summary["embed_status"] if summary else LOG_NOT_CAPTURED,
+        "embed_inputs_sha256": summary["embed_inputs_sha256"] if summary else None,
+        "embed_vectors_sha256": summary["embed_vectors_sha256"] if summary else None,
     }
 
 

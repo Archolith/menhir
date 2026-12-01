@@ -11,6 +11,12 @@ import threading
 from typing import Any, Protocol, runtime_checkable
 
 from menhir.config import MemorySettings
+from menhir.infrastructure.graphiti_request_log import (
+    active_request_log,
+    capture_sent_request,
+    record_failed_attempt,
+    record_sent_request,
+)
 from menhir.infrastructure.observability import (
     build_async_openai_client,
     complete_llm_usage_call,
@@ -313,16 +319,22 @@ class OpenAIStyleChatBackend:
             # 429s are retried here because the judges call with max_retries=0, and a None
             # verdict from a throttle reads as "model unavailable" and changes merge decisions.
             # Use the raw endpoint: this backend's handle is the only one, else the call is recorded twice.
-            response = await acreate_chat_completion(
-                getattr(client, "_inner", client).chat.completions.create,
-                request,
-                base_url=base_url,
-                label=operation,
-                sleep=self.dependencies.retry_sleep,
-            )
+            with capture_sent_request() as sent:
+                response = await acreate_chat_completion(
+                    getattr(client, "_inner", client).chat.completions.create,
+                    request,
+                    base_url=base_url,
+                    label=operation,
+                    sleep=self.dependencies.retry_sleep,
+                )
         except BaseException as exc:
+            if isinstance(exc, Exception) and active_request_log() is not None:
+                # No response came back: incomplete unless an identical resend follows (#469).
+                record_failed_attempt(prompt_name=operation, slot=sent, got_response=False)
             fail_llm_usage_call(handle, exc)
             raise
+        if active_request_log() is not None:
+            record_sent_request(prompt_name=operation, slot=sent)
         complete_llm_usage_call(handle, result=response)
         choices = response.choices or []
         if not choices:
