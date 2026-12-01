@@ -474,8 +474,34 @@ def test_replay_episode_classifies_diverged_as_differs_and_releases() -> None:
                                             source_sidecar="x", seed=lambda *a: None))
     finally:
         gr.prepare = real
-    assert (res.outcome, res.reason) == (DIFFERS, "candidates")
+    assert (res.outcome, res.reason) == (DIFFERS, "candidates: universe changed")
     assert released == [("q1", "replay_diverged")]
+
+
+def test_replay_episode_records_the_reason_of_a_bound_context_divergence() -> None:
+    from menhir.services import graphiti_replay as gr
+
+    ctx = ReplayContext()
+    ctx.note_divergence("candidates", "add_episode candidate universe changed")
+
+    class Worker:
+        async def _process_pending_episode(self, uuid: str) -> None:
+            return None
+
+        async def _release_replay_failure(self, uuid: str, reason: str) -> None:
+            return None
+
+    prepared = SimpleNamespace(context=ctx, attempts=0, receipt=None)
+    real = gr.prepare
+    gr.prepare = lambda *a, **k: prepared  # type: ignore[assignment]
+    try:
+        res = asyncio.run(gr.replay_episode(SimpleNamespace(queue_uuid="q1"), worker=Worker(),
+                                            target_graph=None, source_sidecar="x",  # type: ignore[arg-type]
+                                            seed=lambda *a: None))
+    finally:
+        gr.prepare = real
+    assert res.outcome == DIFFERS
+    assert "add_episode candidate universe changed" in (res.reason or "")
 
 
 def test_real_repair_edge_facts_does_not_swallow_a_replay_miss() -> None:
