@@ -23,7 +23,13 @@ from typing import Any
 
 from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore, LeaseLost
-from menhir.services.source_embedding_write import EmbedFailed, embed_and_write
+from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.services.source_embedding_write import (
+    EmbedFailed,
+    embed_and_write,
+    prepared_input,
+    write_embedding,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +42,26 @@ PAGE_SIZE = 200
 EMBED_TIMEOUT_S = 30.0
 #: Consecutive embedder failures that end a run (embedder down); a resume continues.
 MAX_CONSECUTIVE_FAILURES = 5
+#: Inputs per embeddings request (OpenAI allows 2048).
+BATCH_MAX_INPUTS = PAGE_SIZE
+#: Prepared-input characters per request, to stay under the provider's per-request token cap
+#: (OpenAI: 300k tokens); inputs are cut at 8,000 characters each.
+BATCH_MAX_CHARS = 600_000
+#: Bound on one batch request.
+BATCH_TIMEOUT_S = 120.0
+
+
+def take_batch(rows: list[dict[str, Any]], room: int) -> list[dict[str, Any]]:
+    """The leading rows for one request: within the budget left and both batch caps."""
+    chunk: list[dict[str, Any]] = []
+    chars = 0
+    for row in rows[: min(room, BATCH_MAX_INPUTS)]:
+        size = len(prepared_input(row))
+        if chunk and chars + size > BATCH_MAX_CHARS:
+            break
+        chunk.append(row)
+        chars += size
+    return chunk
 
 
 class ApplyRefused(RuntimeError):
@@ -221,7 +247,13 @@ async def apply(
     owner_token: str,
     progress: Callable[[ApplyReport], None] | None = None,
     dimension: int | None = None,
+    embed_batch: Callable[[list[str]], Awaitable[list[list[float] | None]]] | None = None,
 ) -> ApplyReport:
+    """Re-embed the approved targets. ``max_embed_calls`` counts inputs sent to the embedder.
+
+    With ``embed_batch``, each page's inputs go out in requests of up to ``BATCH_MAX_INPUTS``
+    (and ``BATCH_MAX_CHARS``); a failed request is retried one input at a time with ``embed``.
+    """
     if max_embed_calls < 0:
         raise ApplyRefused("--max-embed-calls must be zero or more")
     check_scope(repo, namespaces)
@@ -256,9 +288,64 @@ async def apply(
         report.state, report.remaining = "APPLIED", 0
         return report
 
+    consecutive = 0
+
+    def count(outcome: str) -> None:
+        setattr(report, outcome, getattr(report, outcome) + 1)
+        store.record_outcome(approval_sha256, owner_token, outcome)
+
+    async def embed_one(row: dict[str, Any]) -> None:
+        nonlocal consecutive
+        store.record_call(approval_sha256, owner_token)  # spend is journaled before the call
+        report.embed_calls += 1
+        try:
+            outcome = await embed_and_write(
+                repo, row, embed=embed, model=model, timeout_s=EMBED_TIMEOUT_S,
+                expected_embedding_at=row.get("content_embedding_at"),
+            )
+        except EmbedFailed as failure:
+            logger.warning("ingest-apply embed failed episode_id=%s: %s", row.get("uuid"), failure)
+            count("failed")
+            consecutive += 1
+            if consecutive >= MAX_CONSECUTIVE_FAILURES:
+                report.stopped = "embedder_failing"
+            return
+        consecutive = 0
+        count(outcome)
+
+    async def embed_chunk(chunk: list[dict[str, Any]]) -> None:
+        nonlocal consecutive
+        assert embed_batch is not None
+        texts = [prepared_input(row) for row in chunk]
+        store.record_calls(approval_sha256, owner_token, len(chunk))
+        report.embed_calls += len(chunk)
+        try:
+            vectors = await await_with_backoff_aware_timeout(
+                embed_batch(texts), timeout_s=BATCH_TIMEOUT_S
+            )
+            if len(vectors) != len(chunk):
+                raise RuntimeError(f"{len(vectors)} vectors for {len(chunk)} inputs")
+        except Exception as failure:  # noqa: BLE001 - retried one at a time below
+            # One bad input must not sink the page: retry each, under the same budget.
+            logger.warning("ingest-apply batch of %d failed, retrying singly: %s",
+                           len(chunk), failure)
+            for row in chunk:
+                if report.stopped:
+                    return
+                if report.embed_calls >= max_embed_calls:
+                    report.stopped = "call_budget"
+                    return
+                await embed_one(row)
+            return
+        consecutive = 0
+        for row, vector in zip(chunk, vectors):
+            count(await write_embedding(
+                repo, row, vector, model=model,
+                expected_embedding_at=row.get("content_embedding_at"),
+            ))
+
     try:
         excluded: set[str] = set()
-        consecutive = 0
         try:
             for start in range(0, len(targets), PAGE_SIZE):
                 if report.stopped:
@@ -275,30 +362,19 @@ async def apply(
                 rows = repo.list_episodes_needing_reembed(
                     live, model=model, uuids=targets[start:start + PAGE_SIZE], limit=PAGE_SIZE
                 )
-                for row in rows:
-                    if report.embed_calls >= max_embed_calls:
+                pending = list(rows)
+                while pending and not report.stopped:
+                    room = max_embed_calls - report.embed_calls
+                    if room <= 0:
                         report.stopped = "call_budget"
                         break
-                    store.record_call(approval_sha256, owner_token)
-                    report.embed_calls += 1
-                    try:
-                        outcome = await embed_and_write(
-                            repo, row, embed=embed, model=model, timeout_s=EMBED_TIMEOUT_S,
-                            expected_embedding_at=row.get("content_embedding_at"),
-                        )
-                    except EmbedFailed as failure:
-                        logger.warning("ingest-apply embed failed episode_id=%s: %s",
-                                       row.get("uuid"), failure)
-                        report.failed += 1
-                        store.record_outcome(approval_sha256, owner_token, "failed")
-                        consecutive += 1
-                        if consecutive >= MAX_CONSECUTIVE_FAILURES:
-                            report.stopped = "embedder_failing"
-                            break
+                    if embed_batch is None:
+                        chunk, pending = pending[:1], pending[1:]
+                        await embed_one(chunk[0])
                         continue
-                    consecutive = 0
-                    setattr(report, outcome, getattr(report, outcome) + 1)
-                    store.record_outcome(approval_sha256, owner_token, outcome)
+                    chunk = take_batch(pending, room)
+                    pending = pending[len(chunk):]
+                    await embed_chunk(chunk)
                 if progress is not None:
                     progress(report)
         except LeaseLost:

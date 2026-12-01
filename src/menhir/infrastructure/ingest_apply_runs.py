@@ -187,7 +187,15 @@ class IngestApplyRunStore:
 
     def record_call(self, manifest_sha256: str, owner_token: str) -> None:
         """Count one embed call before it is made, renewing the lease; LeaseLost otherwise."""
-        self._update(manifest_sha256, owner_token, "embed_calls = embed_calls + 1")
+        self.record_calls(manifest_sha256, owner_token, 1)
+
+    def record_calls(self, manifest_sha256: str, owner_token: str, count: int) -> None:
+        """Count ``count`` embed inputs before the request that sends them; LeaseLost otherwise."""
+        if count < 1:
+            raise ValueError("count must be positive")
+        self._update(
+            manifest_sha256, owner_token, "embed_calls = embed_calls + ?", (int(count),)
+        )
 
     def record_outcome(self, manifest_sha256: str, owner_token: str, outcome: str) -> None:
         if outcome not in _COUNTERS:

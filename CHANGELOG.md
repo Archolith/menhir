@@ -26,6 +26,9 @@
   `ingest_graphiti_request_log_status`, so zero requests, an incomplete log and no log differ.
 - `ingest-apply` renews its lease on pages without calls, during the recount and while
   producing receipts; a projections resume refuses when its receipts were purged.
+- `ingest-apply --stage embeddings` sends one embeddings request per page instead of one per
+  episode. The budget counts inputs and is journaled before each request; a failed request is
+  retried one input at a time; writes stay conditioned per episode.
 - Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
   still not captured, so the ingest hold stays.
 

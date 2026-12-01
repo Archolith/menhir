@@ -192,7 +192,7 @@ def _run(
                 )
                 typer.echo(json.dumps(report, indent=2))
                 return 0
-            embed = _openai_embedder(settings, model)
+            embed, embed_batch = _openai_embedder(settings, model)
             store = (
                 IngestApplyRunStore(db_path=journal_db) if journal_db else IngestApplyRunStore()
             )
@@ -218,6 +218,7 @@ def _run(
                     owner_token=f"ingest-apply:{uuid.uuid4().hex}",
                     progress=progress,
                     dimension=dimension,
+                    embed_batch=embed_batch,
                 )
             )
             typer.echo(json.dumps(result.as_dict(), indent=2))
@@ -362,8 +363,10 @@ def _openai_embedder(settings, model: str):
     from menhir.infrastructure.embedding_dimensions import configured_embedding_dimension
     from menhir.services.ingest_apply import ApplyRefused
     from menhir.services.source_embedding_write import (
+        fitted_batch_embedder,
         fitted_embedder,
         openai_embed_text,
+        openai_embed_texts,
         resolve_openai_embedder,
     )
 
@@ -378,4 +381,7 @@ def _openai_embedder(settings, model: str):
     async def embed_text(text: str) -> list[float]:
         return await openai_embed_text(client, model=embed_model, text=text)
 
-    return fitted_embedder(embed_text, dimension)
+    async def embed_texts(texts: list[str]) -> list[list[float]]:
+        return await openai_embed_texts(client, model=embed_model, texts=texts)
+
+    return fitted_embedder(embed_text, dimension), fitted_batch_embedder(embed_texts, dimension)

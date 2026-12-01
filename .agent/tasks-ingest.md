@@ -194,9 +194,12 @@ menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embed
   Each write re-checks the erasure fence, the content (CAS) and the listed vector timestamp, so a
   concurrent edit or writer is refused rather than overwritten.
 - The journal is `ingest_apply_runs` in the telemetry DB (`--journal-db` overrides it). It holds
-  the approved targets, the snapshot and scope digest, and the counts. Calls are counted before
-  each is made, under a 300 s token lease. A crashed run can be resumed once the lease lapses. A
-  crash between counting a call and its write can repeat that one call. The lease is also
+  the approved targets, the snapshot and scope digest, and the counts. Inputs are sent in one
+  embeddings request per page (up to 200 inputs and 600,000 characters). `--max-embed-calls`
+  and `embed_calls` count inputs, not requests, and a request's inputs are counted before it is
+  sent, under a 300 s token lease. A failed request is retried one input at a time; the retries
+  count again against the budget. A crashed run can be resumed once the lease lapses. A crash
+  between counting a request and its writes can repeat that request. The lease is also
   renewed on every page, during the final recount and while receipts are produced, so a long
   run with few calls keeps it. A run is APPLIED only
   when a recount finds no approved target still needing work. Re-running an APPLIED run

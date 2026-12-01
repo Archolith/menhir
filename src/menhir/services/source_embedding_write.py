@@ -44,9 +44,7 @@ async def embed_and_write(
 
     Embedder errors raise ``EmbedFailed``, so each caller keeps its own failure policy.
     """
-    content = str(row.get("content") or "")
-    # Redacted like the ingest step, before truncation; ``content`` stays the write premise.
-    text = embed_input_text(content)
+    text = prepared_input(row)
     try:
         call = embed(text)
         embedding = (
@@ -56,8 +54,29 @@ async def embed_and_write(
         )
     except Exception as exc:
         raise EmbedFailed(exc) from exc
+    return await write_embedding(
+        graph, row, embedding, model=model, expected_embedding_at=expected_embedding_at
+    )
+
+
+def prepared_input(row: dict[str, Any]) -> str:
+    """The text the embedder receives for ``row``: redacted like the ingest step, then cut."""
+    return embed_input_text(str(row.get("content") or ""))
+
+
+async def write_embedding(
+    graph: Any,
+    row: dict[str, Any],
+    embedding: list[float] | None,
+    *,
+    model: str,
+    expected_embedding_at: Any = UNCHECKED,
+) -> Outcome:
+    """Write a vector computed from ``prepared_input(row)``, conditioned on the content read."""
     if not embedding:
         return "empty"
+    content = str(row.get("content") or "")
+    text = embed_input_text(content)
     kwargs: dict[str, Any] = {
         "expected_content": content,
         "embedding_input_sha256": sha256(text.encode("utf-8")).hexdigest(),
@@ -99,6 +118,29 @@ async def openai_embed_text(client: Any, *, model: str, text: str) -> list[float
     )
     data = sorted(getattr(response, "data", []), key=lambda item: int(getattr(item, "index", 0)))
     return [float(v) for v in getattr(data[0], "embedding")]
+
+
+async def openai_embed_texts(client: Any, *, model: str, texts: list[str]) -> list[list[float]]:
+    """Embed several texts in one request; vectors come back in input order."""
+    response = await acreate_embedding(
+        client.embeddings.create, {"model": model, "input": list(texts)}, label="source_embed"
+    )
+    data = sorted(getattr(response, "data", []), key=lambda item: int(getattr(item, "index", 0)))
+    if len(data) != len(texts):
+        raise RuntimeError(f"embeddings response has {len(data)} vectors for {len(texts)} inputs")
+    return [[float(v) for v in getattr(item, "embedding")] for item in data]
+
+
+def fitted_batch_embedder(
+    embed_texts: Callable[[list[str]], Awaitable[list[list[float]]]], dimension: int | None
+) -> Callable[[list[str]], Awaitable[list[list[float] | None]]]:
+    """``fitted_embedder`` for a batch: each vector gets the dimension cut."""
+    from menhir.infrastructure.embedding_dimensions import fit_embedding_dimension
+
+    async def embed(texts: list[str]) -> list[list[float] | None]:
+        return [fit_embedding_dimension(v, dimension) for v in await embed_texts(texts)]
+
+    return embed
 
 
 def fitted_embedder(
