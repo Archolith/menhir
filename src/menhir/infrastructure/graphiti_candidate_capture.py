@@ -60,7 +60,8 @@ except ImportError:  # pragma: no cover - exercised only against an old fork
 #: Bumped when the digest inputs change, so old and new fingerprints never compare equal.
 #: 2 (#469 Phase 4b): wall-clock row stamps are reduced to null-ness.
 #: 3 (#469): conflict flagger ids and stamps are reduced to null-ness too.
-CANDIDATE_DIGEST_VERSION = "3"
+#: 4 (#469): ``expired_at`` (Graphiti stamps ``utc_now()`` when it invalidates an edge) too.
+CANDIDATE_DIGEST_VERSION = "4"
 
 #: Twin ``ingest_graphiti_candidate_status`` values.
 CANDIDATE_COMPLETE = "complete"
@@ -70,11 +71,13 @@ CANDIDATE_NOT_CAPTURED = "not_captured"
 _ACTIVE: ContextVar[CandidateCapture | None] = ContextVar("menhir_graphiti_candidate_capture", default=None)
 
 
-#: Presence-only: written by non-replayed bookkeeping with random or clock values (``created_at``;
-#: the conflict flagger's group id and stamps), so a digest keeps only whether each is set. Never
-#: read on the resolution decision path (guard test: test_presence_only_keys_are_not_read_by_the_policy).
+#: Presence-only: random or clock values (``created_at``; the conflict flagger's group id and stamps;
+#: the ``expired_at`` Graphiti sets to ``utc_now()`` on invalidation), so a digest keeps only whether
+#: each is set. Applies to every mapping, so also to the edge digest's own ``expired_at``. ``valid_at``
+#: and ``invalid_at`` come from model output and stay by value. Never read on the resolution
+#: decision path (guard test: test_presence_only_keys_are_not_read_by_the_policy).
 _PRESENCE_ONLY_KEYS = frozenset({
-    "created_at", "last_accessed",
+    "created_at", "last_accessed", "expired_at",
     "conflict_group_id", "conflict_created_at", "conflict_confirmed_at", "conflict_pending_since",
 })
 

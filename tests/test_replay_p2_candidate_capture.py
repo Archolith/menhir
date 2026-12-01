@@ -401,7 +401,7 @@ def test_the_setting_is_off_by_default_and_follows_the_environment(monkeypatch):
 
 
 def test_module_constants():
-    assert cc.CANDIDATE_DIGEST_VERSION == "3"
+    assert cc.CANDIDATE_DIGEST_VERSION == "4"
 
 
 _BOOKKEEPING = {
@@ -443,6 +443,22 @@ def test_conflict_bookkeeping_is_presence_only_on_edges_too():
     assert cc.edge_content_digest(a) == cc.edge_content_digest(b)
     assert cc.edge_content_digest(a) != cc.edge_content_digest(c)
     b.attributes["conflict_status"] = "unresolved"
+    assert cc.edge_content_digest(a) != cc.edge_content_digest(b)
+
+
+def test_edge_expiry_stamp_is_presence_only_but_world_times_are_not():
+    """D8: Graphiti stamps ``expired_at = utc_now()`` when it invalidates an edge, so a replay that
+    invalidates the same edge later must still match; ``valid_at``/``invalid_at`` come from the model."""
+    from datetime import UTC, datetime
+
+    a, b, live = _edge(), _edge(), _edge()
+    a.expired_at = datetime(2026, 12, 1, 20, 7, 55, tzinfo=UTC)
+    b.expired_at = datetime(2026, 12, 1, 20, 11, 4, tzinfo=UTC)
+    assert cc.edge_content_digest(a) == cc.edge_content_digest(b)
+    assert cc.edge_content_digest(a) != cc.edge_content_digest(live)
+    b.invalid_at = datetime(2020, 1, 1, tzinfo=UTC)
+    assert cc.edge_content_digest(a) != cc.edge_content_digest(b)
+    b.invalid_at, b.valid_at = a.invalid_at, datetime(2020, 1, 1, tzinfo=UTC)
     assert cc.edge_content_digest(a) != cc.edge_content_digest(b)
 
 
