@@ -1,3 +1,13 @@
+## 2026-12-01 - Fresh installs resolve a working openai client (#1108)
+
+- `pyproject.toml` declares `openai>=2.45,<3`. Nothing bounded it before, so `pip install
+  archolith-menhir` took openai 3.x, whose httpx2 client rejects the httpx `CachingDNSTransport`
+  with an `AssertionError` on every chat and embedding request. Found by the first-ten-minutes
+  run on the Debian harness; the lock and dev environments were on 2.45.0, so CI never saw it.
+- `tests/infrastructure/test_dns_cache.py` sends a request through the built client (fails on
+  openai 3.61 with the original assert); `tests/test_production_dependency_pins.py` checks the
+  bound.
+
 ## 2026-11-30 - Graphiti dependency fingerprints on the published twin (#469)
 
 - `infrastructure/graphiti_request_log.py`: a per-`add_episode` log, bound through a context
