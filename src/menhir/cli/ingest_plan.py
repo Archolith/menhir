@@ -132,6 +132,8 @@ def ingest_export(
         )
         raise typer.Exit(1) from None
 
+    inventory = _with_observation_counts(inventory)
+
     # The contract carries operator declarations. Only the source-memory vector stage has an
     # observed per-unit receipt; every other declared stage is dropped, because matching
     # identifiers or artifact counts do not prove its coverage.
@@ -154,6 +156,27 @@ def ingest_export(
         update={"stages": stages, "receipt_inventory": inventory, "store_id": store_id}
     )
     typer.echo(exported.model_dump_json(indent=2))
+
+
+def _with_observation_counts(inventory):  # type: ignore[no-untyped-def]
+    """Fill retained-observation counts for each non-withheld namespace; unreadable stays None."""
+    import sqlite3
+
+    from menhir.infrastructure.graphiti_observation_store import observation_counts
+
+    live = [ns for ns, counts in inventory.by_namespace.items() if counts is not None]
+    try:
+        found = observation_counts(live) if live else None
+    except (sqlite3.Error, OSError):
+        found = None
+    if not found:
+        return inventory
+    by_namespace = dict(inventory.by_namespace)
+    for ns, (obs, vec) in found.items():
+        by_namespace[ns] = by_namespace[ns].model_copy(
+            update={"graphiti_observations": obs, "graphiti_replay_vectors": vec}
+        )
+    return inventory.model_copy(update={"by_namespace": by_namespace})
 
 
 def _safe_location(loc: tuple[int | str, ...]) -> str:

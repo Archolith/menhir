@@ -109,6 +109,9 @@ class NamespaceReceiptCounts(ManifestModel):
     source_memory_vector_receipts: Count
     graphiti_replay_unavailable: Count | None = None
     graphiti_replay_failed: Count | None = None
+    # Retained observation payloads and vectors in the sidecar; None means unknown.
+    graphiti_observations: Count | None = None
+    graphiti_replay_vectors: Count | None = None
 
     @model_validator(mode="after")
     def check_totals(self) -> NamespaceReceiptCounts:

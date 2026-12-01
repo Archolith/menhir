@@ -382,7 +382,71 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
         )
 
     _ensure_forward_lineage_guards(conn)
+    ensure_replay_observation_schema(conn)
     ensure_erasure_denylist(conn)
 
 
-__all__ = ["ensure_lineage_columns"]
+def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
+    """Tables of the retained Graphiti observation store (#469, Phase 3).
+
+    ``payload`` and ``vector`` are nullable so the erasure purge can blank them. Vectors are keyed
+    by observation, never shared, so erasing one episode cannot touch another's rows. Created
+    before the denylist triggers, which read these tables.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS graphiti_observations (
+            observation_sha256 TEXT PRIMARY KEY,
+            namespace          TEXT NOT NULL,
+            queue_uuid         TEXT,
+            twin_uuid          TEXT,
+            schema_id          TEXT NOT NULL,
+            gate_epoch         INTEGER NOT NULL,
+            payload            BLOB,
+            created_at         TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_graphiti_observations_ns_created "
+        "ON graphiti_observations (namespace, created_at)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS graphiti_replay_vectors (
+            observation_sha256 TEXT NOT NULL,
+            input_sha256       TEXT NOT NULL,
+            namespace          TEXT NOT NULL,
+            model              TEXT NOT NULL,
+            dimensions         INTEGER NOT NULL,
+            vector             BLOB,
+            PRIMARY KEY (observation_sha256, input_sha256)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS graphiti_replay_subjects (
+            namespace          TEXT NOT NULL,
+            subject_uuid       TEXT NOT NULL,
+            observation_sha256 TEXT NOT NULL,
+            role               TEXT NOT NULL,
+            PRIMARY KEY (subject_uuid, observation_sha256)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_graphiti_replay_subjects_obs "
+        "ON graphiti_replay_subjects (observation_sha256)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS erasure_namespace_floor (
+            namespace TEXT PRIMARY KEY,
+            epoch     INTEGER NOT NULL
+        )
+        """
+    )
+
+
+__all__ = ["ensure_lineage_columns", "ensure_replay_observation_schema"]

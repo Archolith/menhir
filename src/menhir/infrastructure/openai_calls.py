@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from menhir.infrastructure.graphiti_request_log import note_sent_request
+from menhir.infrastructure.graphiti_request_log import note_sent_request, note_sent_response
 from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     await_with_backoff_aware_timeout,
@@ -54,7 +54,11 @@ async def acreate_chat_completion(
     """Shape ``request`` for its model and endpoint, then ``create(**request)`` with 429 backoff."""
     kwargs = _shaped(request, base_url, shape)
     note_sent_request(kwargs, base_url)  # fingerprint evidence (#469); a no-op unless captured
-    return await acall_with_rate_limit_backoff(lambda: create(**kwargs), label=label, sleep=sleep)
+    response = await acall_with_rate_limit_backoff(
+        lambda: create(**kwargs), label=label, sleep=sleep
+    )
+    note_sent_response(response)  # the raw completion, kept only by a retaining log
+    return response
 
 
 def create_chat_completion(
@@ -68,7 +72,9 @@ def create_chat_completion(
     """Sync ``acreate_chat_completion``."""
     kwargs = _shaped(request, base_url, shape)
     note_sent_request(kwargs, base_url)
-    return call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+    response = call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+    note_sent_response(response)
+    return response
 
 
 def create_embedding(

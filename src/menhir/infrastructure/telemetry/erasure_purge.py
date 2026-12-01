@@ -206,15 +206,36 @@ def _where_clause_for(
             entry.via_table and entry.via_key and entry.via_subject and entry.row_key
         ):
             return None
-        resolved_node = _in_values("node_uuid", subjects, present, False)
-        if resolved_node is None:
+        # The via clause: rows whose index entries name a subject in any of the entry's buckets.
+        via_parts: list[str] = []
+        via_params: list[str] = []
+        for bucket_key in entry.via_bucket:
+            resolved_bucket = _in_values(bucket_key, subjects, present, False)
+            if resolved_bucket is None:
+                continue
+            via_parts.append(f"{entry.via_subject} IN ({resolved_bucket[0]})")
+            via_params.extend(resolved_bucket[1])
+        via: tuple[str, list[str]] | None = None
+        if via_parts:
+            via = (
+                f"{entry.row_key} IN (SELECT {entry.via_key} FROM {entry.via_table} "
+                f"WHERE {' OR '.join(via_parts)})",
+                via_params,
+            )
+        if not entry.extra_key_columns:
+            return via
+        # Only entries that declare extra key columns also match by them (a namespace erase).
+        key_parts: list[str] = []
+        key_params: list[str] = []
+        for key_column in entry.extra_key_columns:
+            got = _in_values(key_column, subjects, present, False)
+            if got is not None:
+                key_parts.append(f"{key_column} IN ({got[0]})")
+                key_params.extend(got[1])
+        clauses = ([via[0]] if via else []) + key_parts
+        if not clauses:
             return None
-        sql, params = resolved_node
-        return (
-            f"{entry.row_key} IN (SELECT {entry.via_key} FROM {entry.via_table} "
-            f"WHERE {entry.via_subject} IN ({sql}))",
-            params,
-        )
+        return f"({' OR '.join(clauses)})", [*(via[1] if via else []), *key_params]
     resolved: list[tuple[str, str, list[str]]] = []
     for key_column in key_columns:
         got = _in_values(key_column, subjects, present, holders)
@@ -454,6 +475,9 @@ def count_unaddressable_content(
                 f"{populated} AND NOT EXISTS (SELECT 1 FROM {entry.via_table} "
                 f"WHERE {entry.via_table}.{entry.via_key} = {entry.table}.{entry.row_key})"
             )
+            for col in entry.extra_key_columns:
+                # A namespace key still lets a namespace erase reach the row.
+                where += f" AND ({col} IS NULL OR {col} = '')"
         else:
             # Stranded only when EVERY key column is empty. One populated key still lets some
             # subject set address the row, so it is reachable in principle and not counted here.
