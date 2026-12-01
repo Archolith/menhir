@@ -324,9 +324,13 @@ the enrichment queue, and the maintenance scheduler.
 | REST API | `http://127.0.0.1:8100/api` | Health, readiness, memory, and operator routes |
 | Explorer | `http://127.0.0.1:8100/explorer` | Browser-based graph inspection. Off by default; set `MENHIR_EXPLORER_ENABLED=true` |
 | Stdio bridge | `python -m menhir.mcp.server` | Trusted local bridge to a running backend |
+| Hermes Agent | [`integrations/hermes/menhir`](integrations/hermes/menhir/README.md) | Memory-provider plugin over the REST API; recall is automatic, writes need user approval |
 
 The stdio bridge does not create a second runtime. Set `MENHIR_BACKEND_URL` to the
 running HTTP backend before launching it.
+
+Step-by-step setup for Claude Code, Codex, OpenCode and Hermes Agent is on
+[archolith.dev](https://archolith.dev/mcp-memory-server.html).
 
 ## Quick start
 
