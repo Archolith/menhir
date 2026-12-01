@@ -92,6 +92,21 @@
 - `services/source_embedding_write.py`: one embed-and-write path shared by the scheduler repair,
   the backfill script and ingest-apply.
 
+## 2026-11-29 - Remote MCP can list 11 tools and find the rest with search_tools
+
+- `src/menhir/api/mcp_remote.py`: `TierFilteredFastMCP` gains tool-search mode. `tools/list`
+  returns the 9 pinned tools plus `search_tools` (BM25 over name, description and parameter
+  names, 10 compact results) and `call_tool`. The advertised catalog drops from about 70K to 16K
+  characters for an operator client. Off by default; a client opts in with the
+  `X-Menhir-Tool-Search: 1` header or `?tool_search=1`, or the server sets
+  `MENHIR_REMOTE_TOOL_SEARCH=1`. Search and `call_tool` see only the caller's tier- and
+  allowlist-filtered catalog, and the invocation gate still runs.
+- `tests/test_remote_tool_search.py`: readonly never lists, finds or runs a higher-tier tool;
+  `call_tool` refuses tools outside the allowlist and the synthetic names; the switch order;
+  the pinned list matches the stdio gateway.
+- `.env.example`, `.agent/endpoints.md`: document the switch.
+
+
 ## 2026-11-29 - A conformance check for separately installed projection extensions (#725)
 
 - `examples/projection_conformance.py`: `verify_scoped_erasure` lets an extension author check,
