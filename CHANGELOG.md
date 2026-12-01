@@ -1,3 +1,17 @@
+## 2026-12-01 - Self-bound episodes are seeded and replayable (#469)
+
+- Under replay capture, an episode whose receipt carries a self-subject or inferred endpoint is now
+  seeded too. The namespace's canonical and inferred self uuids go to the fork's new
+  `uuid_seed_preserve` (`archolith-graphiti-core==0.32.1.post4`), so the reseed keeps the bound
+  node's uuid and the pre-resolution hook still finds it (ADR 0010 unchanged: the reseed never
+  assigns a reserved uuid, it only leaves one in place). Before this the call ran unseeded and its
+  capture was `incomplete`, which made D8 episode 12 `unavailable`. On a fork without the parameter
+  the old fail-closed path stays. Production (capture off) is unchanged.
+- The twin records `ingest_graphiti_candidate_incomplete_reasons` (sorted reason slugs, null unless
+  `incomplete`); the erasure tombstone removes it.
+- Graphiti capture contract stays at version 2: it already defines seeded uuids under capture, and
+  no complete receipt can change, since these calls were `incomplete` before.
+
 ## 2026-12-01 - Replay digests keep only whether an edge expired (#469)
 
 - `expired_at` joins the presence-only keys, on edges and in node attributes. Graphiti stamps

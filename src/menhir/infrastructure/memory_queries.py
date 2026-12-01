@@ -2905,6 +2905,7 @@ class MemoryQueryRepository:
                            n.ingest_graphiti_publish_seq,
                            n.ingest_graphiti_candidate_status,
                            n.ingest_graphiti_universe_sha256,
+                           n.ingest_graphiti_candidate_incomplete_reasons,
                            n.ingest_graphiti_pending_capture_id,
                            n.ingest_graphiti_replay_reason,
                            n.ingest_graphiti_observation_sha256,

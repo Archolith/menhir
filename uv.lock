@@ -53,7 +53,7 @@ wheels = [
 
 [[package]]
 name = "archolith-graphiti-core"
-version = "0.32.1.post3"
+version = "0.32.1.post4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -66,9 +66,9 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c6/c5/c63b61cb63362a182a425ba7b6286907a23a863ec1a345d38844e7952cac/archolith_graphiti_core-0.32.1.post3.tar.gz", hash = "sha256:e637a5fd140ab182a4fc2fc081da0b22d57574e6892fe6b099bb083ddb538edd", size = 7539248, upload-time = "2026-12-01T06:11:13.45Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fa/13/27aacd774ed09546000b39d927d3e7b41ee8d52205b898c1fe82a83fb0fe/archolith_graphiti_core-0.32.1.post4.tar.gz", hash = "sha256:7c646538bcdec01b71e47e8d822bf69bcc34d53d123b2f2dcfa7e04bab472b6c", size = 7540018, upload-time = "2026-12-01T21:11:55.836Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/87/ef/a0e30dd6f88b6a97658400e3b5a3443ce0108a0520a630caa53ddb2d745d/archolith_graphiti_core-0.32.1.post3-py3-none-any.whl", hash = "sha256:512c733233a8a6ddd853765f77845193c917842123f151c382005bc586e0bac6", size = 528394, upload-time = "2026-12-01T06:11:11.693Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/5a/feae67a1a054569d88b9e5b99c5c31481b8101c289fd7c3d4a696a7f6637/archolith_graphiti_core-0.32.1.post4-py3-none-any.whl", hash = "sha256:ae3bfc87753d60301a6aba37484fa1ffe00bb9c82de400db8a5890d59abe5192", size = 528718, upload-time = "2026-12-01T21:11:53.976Z" },
 ]
 
 [[package]]
@@ -127,7 +127,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "archolith-graphiti-core", specifier = "==0.32.1.post3" },
+    { name = "archolith-graphiti-core", specifier = "==0.32.1.post4" },
     { name = "archolith-mcp-framework", specifier = "==0.2.0" },
     { name = "archolith-oauth", specifier = "==0.3.1" },
     { name = "detect-secrets", specifier = "==1.5.0" },
