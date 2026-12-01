@@ -28,7 +28,11 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-from menhir.domain.graphiti_replay_receipt import GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION, BlockedOutcome
+from menhir.domain.graphiti_replay_receipt import (
+    GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
+    PENDING_FINALIZE,
+    BlockedOutcome,
+)
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture
 from menhir.infrastructure.graphiti_request_log import (
     GRAPHITI_REQUEST_DIGEST_VERSION,
@@ -180,6 +184,16 @@ PUBLISH_SEQ_CYPHER = (
     "g.ingest_graphiti_candidate_status = $candidate_status, "
     "g.ingest_graphiti_universe_sha256 = $universe_sha256 "
     "RETURN seq"
+)
+
+#: Replay capture, D0 (b): the publish records a ``pending_finalize`` receipt and the id of the
+#: capture it ran under. Only the READY transaction can turn it into a reusable receipt.
+PENDING_FINALIZE_CYPHER = (
+    "MATCH (g:Episodic {uuid: $episode_uuid}) "
+    "SET g.ingest_graphiti_replay_outcome = $replay_outcome, "
+    "g.ingest_graphiti_replay_reason = $replay_reason, "
+    "g.ingest_graphiti_pending_capture_id = $capture_id "
+    "RETURN count(g) AS pending"
 )
 
 READ_CONTEXT_EPISODES_CYPHER = (
@@ -401,6 +415,22 @@ class MenhirPublishFence:
                 },
             )
             if not seq_rows:
+                raise PublishFenced("link_target_missing")
+            pending = BlockedOutcome(
+                outcome=capture.outcome,
+                reason=None if capture.outcome == "failed" else PENDING_FINALIZE,
+            )
+            pending_rows = await _tx_run(
+                tx,
+                PENDING_FINALIZE_CYPHER,
+                {
+                    "episode_uuid": episode_uuid,
+                    "replay_outcome": pending.outcome,
+                    "replay_reason": pending.reason,
+                    "capture_id": self.candidate_capture.capture_id,
+                },
+            )
+            if not pending_rows or not int(pending_rows[0].get("pending") or 0):
                 raise PublishFenced("link_target_missing")
         previous = _ordered_targets(previous_episode_uuids)
         if previous:

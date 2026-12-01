@@ -403,11 +403,21 @@ class LifecycleConsolidationMixin:
         """
         # Skip pairs that were already reviewed and suppressed
         try:
-            if await asyncio.to_thread(
+            suppressed = await asyncio.to_thread(
                 telemetry_store.is_pair_resolved,
                 uuid, other_uuid,
                 cooldown_days=self.settings.conflict_cooldown_days,
-            ):
+            )
+            # #469: the cooldown reads the wall clock, so a replay must be served this answer
+            # instead of recomputing it. Recorded as a decision on the job's capture, if any.
+            from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
+
+            capture = active_candidate_capture()
+            if capture is not None:
+                capture.record_read(
+                    "conflict_cooldown", "|".join(sorted((uuid, other_uuid))), [bool(suppressed)]
+                )
+            if suppressed:
                 return None
         except Exception:
             logger.debug("Suppression check failed for %s <-> %s", uuid, other_uuid, exc_info=True)

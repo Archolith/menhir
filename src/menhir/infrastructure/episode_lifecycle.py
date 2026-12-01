@@ -39,9 +39,59 @@ from menhir.infrastructure.erasure_fence import (
     warn_if_on_event_loop,
     marker_absent_for_param_cypher,
 )
-from menhir.infrastructure.publish_fence import LINK_COMPLETION_OUTCOMES
+from menhir.domain.graphiti_replay_receipt import (
+    CONTEXT_TWIN_FIELDS,
+    FINALIZE_INTERRUPTED,
+    REUSABLE_TWIN_FIELDS,
+    TWIN_PREFIX,
+)
+from menhir.infrastructure.publish_fence import (
+    LINK_COMPLETION_OUTCOMES,
+    ClaimFence,
+    FenceLost,
+    GateFence,
+    run_fenced_call,
+)
 
 logger = logging.getLogger(__name__)
+
+# READY with receipt (#469): the twin read, the queue update (the same SET as ``mark_episode_ready``)
+# and the twin receipt write. They run after the fence lock and re-check, in one transaction.
+READY_TWIN_READ_CYPHER = (
+    "MATCH (t:Episodic {uuid: $twin_uuid}) WHERE " + fence_key_cypher("t") + " = $namespace_key "
+    "RETURN t." + TWIN_PREFIX + "pending_capture_id AS pending_capture_id, "
+    + marker_absent_for_param_cypher("twin_uuid") + " AS no_marker"
+)
+READY_QUEUE_CYPHER = (
+    "MATCH (n:Episodic) WHERE n.uuid = $episode_uuid AND " + EPISODE_NOT_MARKED + " "
+    "AND n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id "
+    "AND n.processing_started_at IS NOT NULL "
+    "AND n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds "
+    "AND n.processing_started_at.nanosecond = datetime($claim_started_at).nanosecond "
+    "SET n.processing_state = 'READY', n.processing_stage = 'ready', "
+    "n.processing_substage = 'complete', n.processing_substage_started_at = datetime(), "
+    "n.processing_progress = 100.0, "
+    "n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5), "
+    "n.processing_completed_at = datetime(), n.processing_owner = null, "
+    "n.processing_lease_expires_at = null, n.processing_heartbeat_at = datetime(), "
+    "n.processing_error = null, n.processing_llm_active_task = null, "
+    "n.processing_llm_active_kind = null, n.processing_llm_active_model = null, "
+    "n.processing_llm_active_endpoint = null, "
+    "n.resolved_episode_uuid = $resolved_episode_uuid, "
+    "n.enriched_nodes_touched = $nodes_touched, n.enriched_edges_touched = $edges_touched, "
+    "n.policy_empty_reason = $policy_empty_reason "
+    "RETURN count(n) AS updated"
+)
+#: Queue-guard failures: the claim is no longer ours. Anything else is an erase.
+_NOT_OWNER_REASONS = frozenset(
+    {"queue_node_missing", "not_enriching", "owner_changed", "claim_instant_changed"}
+)
+
+
+def _ready_twin_cypher() -> str:
+    names = ("replay_outcome", "replay_reason", *CONTEXT_TWIN_FIELDS, *REUSABLE_TWIN_FIELDS)
+    sets = ", ".join(f"t.{TWIN_PREFIX}{name} = ${name}" for name in names)
+    return f"MATCH (t:Episodic {{uuid: $twin_uuid}}) SET {sets} RETURN count(t) AS written"
 
 #: Canonical name for the per-namespace self :Entity (matches the extraction prompt's "user" subject
 #: convention, so a materialized first-person View reads naturally).
@@ -1678,6 +1728,95 @@ class EpisodeLifecycleRepository:
             params["claim_started_at"] = claim_started_at
         rows = self.neo4j.execute(query, params=params)
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
+
+    def mark_episode_ready_with_receipt(
+        self,
+        episode_uuid: str,
+        *,
+        worker_id: str,
+        claim_started_at: Any,
+        twin_uuid: str,
+        namespace: str,
+        gate_epoch: int,
+        capture_id: str | None,
+        receipt_fields: dict[str, Any],
+        resolved_episode_uuid: str,
+        nodes_touched: int,
+        edges_touched: int,
+        policy_empty_reason: str | None = None,
+    ) -> str:
+        """READY plus the twin's receipt in one fenced transaction (#469, D0 (b)).
+
+        Runs sync: call it with ``asyncio.to_thread``. The transaction locks the namespace fence
+        first, then re-reads under the lock (epoch equals ``gate_epoch``, no active erasing_ops,
+        no marker on the queue node, queue guards as ``mark_episode_ready``), then checks the
+        twin (exists in ``namespace``, no marker), then writes. The receipt is reusable only when
+        the twin's ``pending_capture_id`` equals ``capture_id`` and ``receipt_fields`` carry no
+        ``unavailable_reason``; otherwise it is ``unavailable``. Returns ``"ready"`` or
+        ``"not_owner"`` (the claim is no longer ours; nothing written). Raises ``FenceLost`` when
+        an erase sealed the namespace or marked a node (nothing written).
+        """
+        claim = ClaimFence(
+            q_uuid=episode_uuid,
+            worker_id=worker_id,
+            claim_started_at=claim_started_at,
+            namespace_key=namespace,
+            reserved_twin_uuid=twin_uuid,
+        )
+        fields = dict(receipt_fields)
+
+        def write(ex: Any) -> str:
+            twin_rows = ex.execute(READY_TWIN_READ_CYPHER, {"twin_uuid": twin_uuid, "namespace_key": namespace})
+            if not twin_rows:
+                raise FenceLost("twin_missing")
+            twin = dict(twin_rows[0])
+            if not twin.get("no_marker"):
+                raise FenceLost("twin_erasure_marker")
+            reusable = (
+                capture_id is not None
+                and twin.get("pending_capture_id") == capture_id
+                and fields.get("unavailable_reason") is None
+                and bool(fields.get("observation_sha256"))
+            )
+            reason = None
+            if not reusable:
+                reason = (
+                    FINALIZE_INTERRUPTED
+                    if capture_id is None or twin.get("pending_capture_id") != capture_id
+                    else fields.get("unavailable_reason") or "observation_not_staged"
+                )
+            ready_rows = ex.execute(
+                READY_QUEUE_CYPHER,
+                {
+                    "episode_uuid": episode_uuid,
+                    "worker_id": worker_id,
+                    "claim_started_at": claim_started_at,
+                    "resolved_episode_uuid": resolved_episode_uuid,
+                    "nodes_touched": nodes_touched,
+                    "edges_touched": edges_touched,
+                    "policy_empty_reason": policy_empty_reason,
+                },
+            )
+            if not ready_rows or not int(dict(ready_rows[0]).get("updated") or 0):
+                raise FenceLost("not_enriching")
+            params: dict[str, Any] = {
+                "twin_uuid": twin_uuid,
+                "replay_outcome": fields.get("outcome") if reusable else "unavailable",
+                "replay_reason": reason,
+            }
+            for name in CONTEXT_TWIN_FIELDS:
+                params[name] = fields.get(name)
+            for name in REUSABLE_TWIN_FIELDS:
+                params[name] = fields.get(name) if reusable else None
+            ex.execute(_ready_twin_cypher(), params)
+            return "ready"
+
+        try:
+            return run_fenced_call(self.neo4j, claim, GateFence(epoch=int(gate_epoch)), write)
+        except FenceLost as exc:
+            if exc.reason in _NOT_OWNER_REASONS:
+                return "not_owner"
+            raise
 
     def mark_episode_verbatim_skipped(
         self, episode_uuid: str, *, worker_id: str, claim_started_at: object | None,

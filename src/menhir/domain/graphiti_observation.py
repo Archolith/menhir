@@ -1,4 +1,4 @@
-"""Retained Graphiti observation payload ``graphiti-observation/1`` (#469, Phase 3).
+"""Retained Graphiti observation payload ``graphiti-observation.1`` (#469, Phase 3).
 
 What a replay needs to serve one episode's model and embedding requests without the provider:
 the chat responses by request digest and ordinal, the embedding vector references by input
@@ -20,7 +20,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-OBSERVATION_SCHEMA_ID = "graphiti-observation/1"
+#: A receipt ``Identifier`` (no "/"): the payload, the sidecar row and the twin all carry it.
+OBSERVATION_SCHEMA_ID = "graphiti-observation.1"
 
 
 class _Model(BaseModel):
@@ -55,7 +56,7 @@ class ObservationCapture(_Model):
 
 
 class GraphitiObservation(_Model):
-    schema_id: Literal["graphiti-observation/1"] = OBSERVATION_SCHEMA_ID
+    schema_id: Literal["graphiti-observation.1"] = OBSERVATION_SCHEMA_ID
     namespace: str
     source_episode_uuid: str
     capture_id: str

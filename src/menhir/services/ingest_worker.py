@@ -58,6 +58,7 @@ from menhir.infrastructure.graphiti_request_log import (
     GraphitiRequestLog,
     capture_graphiti_requests,
 )
+from menhir.infrastructure.graphiti_replay_serving import ReplayMiss
 from menhir.infrastructure.publish_fence import (
     ClaimFence,
     FenceLost,
@@ -123,6 +124,21 @@ class IngestWorkerMixin:
                 await self._process_pending_episode(episode_uuid)
             except asyncio.CancelledError:
                 raise
+            except ReplayMiss:
+                # A BaseException: release the claim as failed and keep the loop alive (#469).
+                logger.warning("Replay miss episode_id=%s; releasing the claim as failed", episode_uuid)
+                try:
+                    await asyncio.to_thread(
+                        self.graph_adapter.mark_episode_failed,
+                        episode_uuid,
+                        "replay_miss",
+                        worker_id=self._worker_id,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Replay miss release failed episode_id=%s; lease recovery retries",
+                        episode_uuid,
+                    )
             except (
                 Exception
             ):  # worker loop: log and continue to avoid killing the worker
