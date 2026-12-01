@@ -6,9 +6,9 @@ checks. The `menhir_remember` proposal tool is **off by default**. No conversati
 assistant messages, tool outputs or automatic memory-file writes are mirrored into Menhir.
 
 This directory is a standalone **Hermes directory memory provider**. It does not change Menhir's
-server or require a Hermes fork. Requires a Hermes version supporting the
-[`MemoryProvider` plugin interface](https://hermes-agent.nousresearch.com/docs/developer-guide/memory-provider-plugin).
-The plugin has no third-party Python dependencies.
+server or require a Hermes fork. Requires Hermes 0.23.0 or later (the
+[`MemoryProvider` plugin interface](https://hermes-agent.nousresearch.com/docs/developer-guide/memory-provider-plugin)
+with provider-owned dashboard settings). The plugin has no third-party Python dependencies.
 
 ## Install
 
@@ -16,7 +16,14 @@ The plugin has no third-party Python dependencies.
    dependencies, and `menhir serve` starts the service (the default REST root is
    `http://127.0.0.1:8100/api`). The server must be running during Hermes use.
 
-2. From the **Menhir repository root**, copy the provider into your active Hermes profile:
+2. Install the provider into your active Hermes profile. If `menhir` is in your Hermes plugin
+   catalog (`hermes plugins search menhir`), install it from there:
+
+   ```bash
+   hermes plugins install menhir
+   ```
+
+   Otherwise, from the **Menhir repository root**, copy it in:
 
    ```bash
    mkdir -p "${HERMES_HOME:-$HOME/.hermes}/plugins"
