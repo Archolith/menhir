@@ -389,6 +389,19 @@ class ErasureCoordinator:
             return []
         return release_orphaned_erasing_ops(neo4j, self.journal)
 
+    def _raise_floors(self, namespace_keys: Any, epoch: int) -> None:
+        from menhir.infrastructure.graphiti_observation_store import upsert_namespace_floor
+
+        with self._connect() as conn:
+            try:
+                for key in namespace_keys:
+                    upsert_namespace_floor(conn, str(key), int(epoch))
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc):
+                    raise
+                return  # no replay store in this sidecar
+            conn.commit()
+
     def _erase_and_verify(
         self,
         *,
@@ -409,6 +422,9 @@ class ErasureCoordinator:
             if seal is not None:
                 result_seal = seal(op_id)
                 sealed = result_seal if isinstance(result_seal, SealResult) else None
+            if sealed is not None and purge.namespaces:
+                # Retained observations staged under an older epoch are refused from now on.
+                self._raise_floors(sealed.namespace_keys, sealed.sealed_epoch)
             closure: list[str] = []
             if sealed is not None:
                 closure = [u for u in sealed.closure_uuids if u not in purge.node_uuids]
@@ -539,6 +555,16 @@ class ErasureCoordinator:
                 "purged": result.rows_affected,
                 "residual": leftover,
             }
+
+        try:
+            # Residuals read zero: the NULL-payload observation rows and their index can go.
+            from menhir.infrastructure import graphiti_observation_store as _obs
+
+            with self._connect() as conn:
+                _obs.drop_purged(_obs.purged_digests(conn, op_purge), conn=conn)
+                conn.commit()
+        except Exception:  # noqa: BLE001
+            logger.warning("erasure %s: dropping purged observations failed", op_id, exc_info=True)
 
         try:
             with self._connect() as conn:
@@ -695,6 +721,14 @@ class ErasureCoordinator:
         # Still fenced: the row is PREPARED, so its participant locks (incl. fence_uuids) hold.
         derived["deletable"] = set(_request_fence_uuids(row))
         derived["caller_namespace"] = _request_caller_namespace(row)
+        fence_neo4j = self._fence_neo4j()
+        if namespaces and fence_neo4j is not None:
+            # The first attempt may have crashed before sealing: a floor at the current epoch.
+            from menhir.infrastructure.publish_fence import read_gate_fence
+
+            for ns in sorted(namespaces):
+                key = ns or "default"
+                self._raise_floors([key], read_gate_fence(fence_neo4j, key).epoch)
         with owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=owner_token):
             result = self._erase_and_verify(
                 op_id=op_id,

@@ -628,6 +628,10 @@ async def run_graphiti_extraction(
     )
     # #469 D0 (b): the replay unit is the whole job, gate to READY (stamp_and_finalize included).
     replay_capture = CandidateCapture() if replay_capture_enabled(ctx) else None
+    job_log = active_request_log()
+    if replay_capture is not None and job_log is not None:
+        # Keep response bodies and vectors for the retained observation (Phase 3).
+        job_log.retain_bodies = True
     async with ctx.ingest_gate.acquire(group_id), bound_candidate_capture(replay_capture):
         if ctx.claim_fence is not None:
             # G-publish needs the erasure epoch as seen at gate entry; the fence compares it again

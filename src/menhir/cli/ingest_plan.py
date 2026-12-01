@@ -78,6 +78,13 @@ def ingest_export(
     snapshot_uri: Annotated[
         str, typer.Argument(help="Explicit Bolt URI of the restored snapshot.")
     ],
+    sidecar: Annotated[
+        Path | None,
+        typer.Option(
+            help="The snapshot's telemetry sidecar, for retained-observation counts. "
+            "Without it those counts are unknown."
+        ),
+    ] = None,
 ) -> None:
     """Export aggregate runtime receipt counts as a planner-compatible JSON manifest."""
     try:
@@ -132,6 +139,8 @@ def ingest_export(
         )
         raise typer.Exit(1) from None
 
+    inventory = _with_observation_counts(inventory, sidecar)
+
     # The contract carries operator declarations. Only the source-memory vector stage has an
     # observed per-unit receipt; every other declared stage is dropped, because matching
     # identifiers or artifact counts do not prove its coverage.
@@ -154,6 +163,33 @@ def ingest_export(
         update={"stages": stages, "receipt_inventory": inventory, "store_id": store_id}
     )
     typer.echo(exported.model_dump_json(indent=2))
+
+
+def _with_observation_counts(inventory, sidecar: Path | None):  # type: ignore[no-untyped-def]
+    """Fill retained-observation counts for each non-withheld namespace from ``sidecar``.
+
+    Only an explicit sidecar is read: this process's default telemetry DB belongs to whatever
+    store it serves, not to the snapshot. No sidecar, or an unreadable one, stays None.
+    """
+    if sidecar is None:
+        return inventory
+    import sqlite3
+
+    from menhir.infrastructure.graphiti_observation_store import observation_counts
+
+    live = [ns for ns, counts in inventory.by_namespace.items() if counts is not None]
+    try:
+        found = observation_counts(live, db_path=sidecar) if live else None
+    except (sqlite3.Error, OSError):
+        found = None
+    if not found:
+        return inventory
+    by_namespace = dict(inventory.by_namespace)
+    for ns, (obs, vec) in found.items():
+        by_namespace[ns] = by_namespace[ns].model_copy(
+            update={"graphiti_observations": obs, "graphiti_replay_vectors": vec}
+        )
+    return inventory.model_copy(update={"by_namespace": by_namespace})
 
 
 def _safe_location(loc: tuple[int | str, ...]) -> str:

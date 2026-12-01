@@ -72,6 +72,13 @@ class ContentColumn:
     # Extra SQL predicate the purge (not the residual count) applies, so rows it must not
     # touch stay visible as residue and the erasure quarantines instead of claiming success.
     purge_filter: str | None = None
+    # INDEXED_SUBJECT only: key columns of the via table, each resolved to its subject bucket
+    # (``node_uuid`` -> node uuids, ``episode_uuid`` -> episode uuids). The default is the one
+    # bucket the journal index uses.
+    via_bucket: tuple[str, ...] = ("node_uuid",)
+    # INDEXED_SUBJECT only: columns of ``table`` itself ORed with the via clause (a namespace
+    # erase reaches the rows by key). Empty keeps ``key_columns`` out of the clause.
+    extra_key_columns: tuple[str, ...] = ()
 
 
 # Unresolved saga rows still need their snapshot to replay; never purge under them.
@@ -87,6 +94,13 @@ _PENDING_ACTIONS_NOTE = (
     "source_uuid), but legacy rows hold it; failure_reason is a fixed label today and was "
     "classified as possible exception text in R1. Addressed by the node or the source episode."
 )
+
+_REPLAY_NOTE = (
+    "Retained Graphiti observation (#469): model responses, vectors and candidate digests of one "
+    "episode attempt. Addressed through graphiti_replay_subjects (every uuid the attempt read) or "
+    "by namespace. The index rows are dropped after the purge is verified."
+)
+_REPLAY_VIA_BUCKET = ("node_uuid", "episode_uuid")
 
 CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
     ContentColumn(
@@ -356,6 +370,32 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         row_key="op_id",
         purge_filter=_GRAPH_OPS_TERMINAL,
     ),
+    ContentColumn(
+        table="graphiti_observations",
+        column="payload",
+        shape=ErasureShape.INDEXED_SUBJECT,
+        key_columns=("namespace",),
+        note=_REPLAY_NOTE,
+        via_table="graphiti_replay_subjects",
+        via_key="observation_sha256",
+        via_subject="subject_uuid",
+        row_key="observation_sha256",
+        via_bucket=_REPLAY_VIA_BUCKET,
+        extra_key_columns=("namespace",),
+    ),
+    ContentColumn(
+        table="graphiti_replay_vectors",
+        column="vector",
+        shape=ErasureShape.INDEXED_SUBJECT,
+        key_columns=("namespace",),
+        note=_REPLAY_NOTE,
+        via_table="graphiti_replay_subjects",
+        via_key="observation_sha256",
+        via_subject="subject_uuid",
+        row_key="observation_sha256",
+        via_bucket=_REPLAY_VIA_BUCKET,
+        extra_key_columns=("namespace",),
+    ),
 )
 
 
@@ -609,6 +649,23 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("erased_subject_denylist", "op_id"),
         # graph_operations.sidecar_compacted_at -- timestamp stamped by the compaction job
         ("graph_operations", "sidecar_compacted_at"),
+        # Retained Graphiti observations (#469): the payload and vector columns are classified
+        # above; the rest are digests, uuids, namespace keys, labels and timestamps.
+        ("graphiti_observations", "observation_sha256"),
+        ("graphiti_observations", "namespace"),
+        ("graphiti_observations", "queue_uuid"),
+        ("graphiti_observations", "twin_uuid"),
+        ("graphiti_observations", "schema_id"),
+        ("graphiti_observations", "created_at"),
+        ("graphiti_replay_vectors", "observation_sha256"),
+        ("graphiti_replay_vectors", "input_sha256"),
+        ("graphiti_replay_vectors", "namespace"),
+        ("graphiti_replay_vectors", "model"),
+        ("graphiti_replay_subjects", "namespace"),
+        ("graphiti_replay_subjects", "subject_uuid"),
+        ("graphiti_replay_subjects", "observation_sha256"),
+        ("graphiti_replay_subjects", "role"),
+        ("erasure_namespace_floor", "namespace"),
     }
 )
 
@@ -640,6 +697,11 @@ _JOURNAL_REASON = (
     "the erase's own updates. Purged explicitly after COMMITTED by the INDEXED_SUBJECT purge."
 )
 
+_REPLAY_TRIGGER_REASON = (
+    "indexed through graphiti_replay_subjects, not by a row uuid column: guarded by dedicated "
+    "BEFORE INSERT triggers (erasure_denylist.replay_trigger_statements), not the generated ones."
+)
+
 #: Content columns deliberately WITHOUT a denylist trigger, each with its reason. The denylist
 #: coverage test requires every CONTENT_COLUMNS entry to be either triggered or listed here.
 DENYLIST_EXCLUDED: dict[tuple[str, str], str] = {
@@ -655,6 +717,8 @@ DENYLIST_EXCLUDED: dict[tuple[str, str], str] = {
     ("recall_receipts", "reason"): _SESSION_REASON,
     ("graph_operations", "before_snapshot_json"): _JOURNAL_REASON,
     ("graph_operations", "last_error"): _JOURNAL_REASON,
+    ("graphiti_observations", "payload"): _REPLAY_TRIGGER_REASON,
+    ("graphiti_replay_vectors", "vector"): _REPLAY_TRIGGER_REASON,
 }
 
 

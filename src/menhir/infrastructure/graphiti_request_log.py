@@ -113,12 +113,24 @@ def causal_prefix_sha256(previous_episode_uuids: Sequence[str]) -> str:
     })
 
 
+def _response_json(response: Any) -> Any:
+    """The response as JSON data: a dict is kept as returned, an SDK object is dumped."""
+    try:
+        dump = getattr(response, "model_dump", None)
+        value = dump(mode="json") if callable(dump) else response
+        return json.loads(json.dumps(value, default=str))
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass
 class SentRequest:
     """The last request sent inside one ``capture_sent_request`` block."""
 
     request: dict[str, Any] | None = None
     base_url: Any = None
+    #: The raw completion ``openai_calls`` got back for ``request`` (#469 Phase 3 retention).
+    response: Any = None
 
     def digest(self) -> str | None:
         if self.request is None:
@@ -143,6 +155,14 @@ def note_sent_request(request: Mapping[str, Any], base_url: Any) -> None:
     if slot is not None:
         slot.request = dict(request)
         slot.base_url = base_url
+        slot.response = None
+
+
+def note_sent_response(response: Any) -> None:
+    """Called by ``openai_calls`` with the raw completion, before any caller parses it."""
+    slot = _SENT.get()
+    if slot is not None:
+        slot.response = response
 
 
 @dataclass
@@ -157,6 +177,11 @@ class GraphitiRequestLog:
     _embeds: list[tuple[str, int, str, str, str, str]] = field(default_factory=list)
     _embed_dangling: list[tuple[str, int, str, str]] = field(default_factory=list)
     _embed_incomplete: bool = False
+    #: Opt-in (#469 Phase 3): also keep each attempt's response JSON and each embedded vector, for
+    #: the retained observation. Off by default; off changes nothing about entries or summaries.
+    retain_bodies: bool = False
+    _responses: dict[tuple[str, int], Any] = field(default_factory=dict, repr=False)
+    _vectors: dict[str, tuple[str, int, bytes]] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def record(
@@ -166,13 +191,17 @@ class GraphitiRequestLog:
         model: str | None,
         digest: str,
         outcome: str = OUTCOME_OK,
+        response: Any = None,
     ) -> int:
         """Record one attempt that returned a response; returns its ordinal for ``digest``."""
+        body = _response_json(response) if self.retain_bodies and response is not None else None
         with self._lock:
             ordinal = self._ordinals.get(digest, 0)
             self._ordinals[digest] = ordinal + 1
             self._entries.append((str(prompt_name or ""), str(model or ""), digest))
             self._attempts.append((digest, ordinal, outcome))
+            if body is not None:
+                self._responses[(digest, ordinal)] = body
             if digest in self._dangling:
                 self._dangling.remove(digest)  # the identical resend answered it
             return ordinal
@@ -186,6 +215,32 @@ class GraphitiRequestLog:
         """``(digest, ordinal, outcome)`` of every recorded attempt, in arrival order."""
         with self._lock:
             return list(self._attempts)
+
+    def retained_attempts(self) -> list[dict[str, Any]]:
+        """Every attempt with its retained response JSON (None when not kept), sorted."""
+        with self._lock:
+            return [
+                {"request_sha256": d, "ordinal": o, "outcome": out,
+                 "response": self._responses.get((d, o))}
+                for d, o, out in sorted(self._attempts)
+            ]
+
+    def retained_embeds(self) -> list[dict[str, Any]]:
+        """One row per distinct input: ``input_sha256, model, dimensions, vector_sha256`` and the
+        retained float32 bytes (None when not kept), sorted by input digest."""
+        with self._lock:
+            rows = sorted(self._embeds)
+            kept = dict(self._vectors)
+        out: dict[str, dict[str, Any]] = {}
+        for model, dims, _base, input_sha, _source, vec_sha in rows:
+            if input_sha in out:
+                continue
+            blob = kept.get(input_sha)
+            out[input_sha] = {
+                "input_sha256": input_sha, "model": model, "dimensions": dims,
+                "vector_sha256": vec_sha, "vector": blob[2] if blob else None,
+            }
+        return [out[k] for k in sorted(out)]
 
     def mark_incomplete(self) -> None:
         """A request was made but could not be fingerprinted; the log proves nothing."""
@@ -210,9 +265,15 @@ class GraphitiRequestLog:
             (model, int(dimensions or 0), base_url, text_sha256(text), source, vector_sha256(vec))
             for text, vec in zip(inputs, vectors, strict=True)
         ]
+        packed = (
+            [struct.pack(f"<{len(v)}f", *(float(x) for x in v)) for v in vectors]
+            if self.retain_bodies else []
+        )
         with self._lock:
-            for row in rows:
+            for i, row in enumerate(rows):
                 self._embeds.append(row)
+                if packed:
+                    self._vectors.setdefault(row[3], (model, int(dimensions or 0), packed[i]))
                 key = row[:4]
                 if key in self._embed_dangling:
                     self._embed_dangling.remove(key)
@@ -288,7 +349,8 @@ def record_sent_request(
         return None
     model = (slot.request or {}).get("model")
     log.record(
-        prompt_name=prompt_name, model=str(model) if model else None, digest=digest, outcome=outcome
+        prompt_name=prompt_name, model=str(model) if model else None, digest=digest,
+        outcome=outcome, response=slot.response,
     )
     return digest
 

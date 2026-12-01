@@ -63,6 +63,10 @@ def _text_columns(db_path) -> frozenset[tuple[str, str]]:
 
 
 class TestErasureInventory:
+    def test_no_table_column_appears_twice(self):
+        pairs = [(e.table, e.column) for e in CONTENT_COLUMNS]
+        assert len(pairs) == len(set(pairs))
+
     def test_every_text_column_is_classified(self, tmp_path):
         db_path = tmp_path / "t.db"
         _build_sidecar(tmp_path)

@@ -150,18 +150,49 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     _entries: list[tuple[str, str, tuple[tuple[str, ...], ...]]] = field(default_factory=list)
     _reasons: list[str] = field(default_factory=list)
     _not_captured: bool = False
+    #: ``(role, uuid)`` of every record a read returned or asked for. Only the erasure subject
+    #: index uses it; no digest includes it.
+    _uuids: list[tuple[str, str]] = field(default_factory=list)
+    #: Index into ``_entries`` where the finalization section starts (None: all ``add_episode``).
+    _finalize_from: int | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # -- recording -----------------------------------------------------------------------------
 
-    def _add(self, kind: str, key: str, pools: Sequence[Iterable[Any]]) -> None:
+    def _add(
+        self,
+        kind: str,
+        key: str,
+        pools: Sequence[Iterable[Any]],
+        *,
+        role: str = "candidate",
+        extra_uuids: Iterable[tuple[str, str]] = (),
+    ) -> None:
         try:
             digests = tuple(tuple(_item_digest(item) for item in pool) for pool in pools)
         except Exception:  # noqa: BLE001 - a fingerprint failure must never fail the call
             self.mark_incomplete(f"digest_failed:{kind}")
             return
+        seen: list[tuple[str, str]] = list(extra_uuids)
+        for pool in pools:
+            for item in pool:
+                value = getattr(item, "uuid", None)
+                if isinstance(value, str) and value:
+                    seen.append((role, value))
         with self._lock:
             self._entries.append((kind, str(key), digests))
+            self._uuids.extend(seen)
+
+    def begin_finalize(self) -> None:
+        """Reads recorded from now on belong to the finalization section of the observation."""
+        with self._lock:
+            if self._finalize_from is None:
+                self._finalize_from = len(self._entries)
+
+    def read_uuids(self) -> list[tuple[str, str]]:
+        """Distinct ``(role, uuid)`` pairs the capture recorded a read of, sorted."""
+        with self._lock:
+            return sorted(set(self._uuids))
 
     def record_read(self, kind: str, key: str, items: Iterable[Any] = ()) -> None:
         """A read Menhir made (hook lookup, correlation search): its key and the items it returned."""
@@ -184,11 +215,14 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
 
     def record_context_episodes(self, episodes: list[Any]) -> None:
         super().record_context_episodes(episodes)
-        self._add("context_episodes", "context", [list(episodes)])
+        self._add("context_episodes", "context", [list(episodes)], role="context_episode")
 
     def record_endpoint_lookup(self, requested_uuids: list[str], found: list[Any]) -> None:
         super().record_endpoint_lookup(requested_uuids, found)
-        self._add("endpoint_lookup", _sha256(sorted(requested_uuids)), [list(found)])
+        self._add(
+            "endpoint_lookup", _sha256(sorted(requested_uuids)), [list(found)],
+            extra_uuids=[("lookup", str(u)) for u in requested_uuids],
+        )
 
     def record_name_lookup(self, names: list[str], group_ids: list[str], found: list[Any]) -> None:
         super().record_name_lookup(names, group_ids, found)
@@ -196,20 +230,34 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
 
     def record_node_candidates(self, node_uuid: str, candidates: list[Any]) -> None:
         super().record_node_candidates(node_uuid, candidates)
-        self._add("node_pool", node_uuid, [list(candidates)])
+        self._add(
+            "node_pool", node_uuid, [list(candidates)], extra_uuids=[("lookup", str(node_uuid))]
+        )
 
     def record_edge_candidates(
         self, edge_uuid: str, duplicate_candidates: list[Any], invalidation_candidates: list[Any]
     ) -> None:
         super().record_edge_candidates(edge_uuid, duplicate_candidates, invalidation_candidates)
-        self._add("edge_pools", edge_uuid, [list(duplicate_candidates), list(invalidation_candidates)])
+        self._add(
+            "edge_pools", edge_uuid, [list(duplicate_candidates), list(invalidation_candidates)],
+            extra_uuids=[("lookup", str(edge_uuid))],
+        )
 
     # -- summary -------------------------------------------------------------------------------
 
-    def keyed_items(self) -> list[dict[str, Any]]:
-        """Entries as ``{kind, key, ordinal, pools}``, sorted; the ordinal counts within (kind, key)."""
+    def keyed_items(self, section: str | None = None) -> list[dict[str, Any]]:
+        """Entries as ``{kind, key, ordinal, pools}``, sorted; the ordinal counts within (kind, key).
+
+        ``section`` (``add_episode`` or ``finalize``) keeps only that part of the reads; the
+        default is all of them, which is what the universe digest covers.
+        """
         with self._lock:
             entries = list(self._entries)
+            cut = self._finalize_from
+        if section == "add_episode" and cut is not None:
+            entries = entries[:cut]
+        elif section == "finalize":
+            entries = entries[cut:] if cut is not None else []
         entries.sort(key=lambda e: (e[0], e[1], _sha256(e[2])))
         seen: dict[tuple[str, str], int] = {}
         items: list[dict[str, Any]] = []

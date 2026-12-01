@@ -99,6 +99,44 @@ def trigger_statements(
     return out
 
 
+REPLAY_OBSERVATIONS = "graphiti_observations"
+REPLAY_VECTORS = "graphiti_replay_vectors"
+_REPLAY_TABLES = (
+    REPLAY_OBSERVATIONS, REPLAY_VECTORS, "graphiti_replay_subjects", "erasure_namespace_floor"
+)
+
+
+def replay_trigger_statements() -> list[tuple[str, str]]:
+    """``(name, CREATE TRIGGER sql)`` for the two retained-observation tables (#469, Phase 3).
+
+    The observation row is ignored when an index row of the same observation names a denylisted
+    uuid, or when its ``gate_epoch`` is below the namespace's erasure floor. A vector row is
+    ignored unless its parent payload exists and is not NULL (that row passed both checks in the
+    same transaction). ``stage()`` reads the rows back, so an ignore becomes ``StageRefused``.
+    """
+    obs = f"{TRIGGER_PREFIX}ins_{REPLAY_OBSERVATIONS}"
+    vec = f"{TRIGGER_PREFIX}ins_{REPLAY_VECTORS}"
+    return [
+        (
+            obs,
+            f"CREATE TRIGGER IF NOT EXISTS {obs} BEFORE INSERT ON {REPLAY_OBSERVATIONS} "
+            "WHEN EXISTS (SELECT 1 FROM graphiti_replay_subjects s "
+            "WHERE s.observation_sha256 = NEW.observation_sha256 "
+            f"AND s.subject_uuid IN (SELECT subject_value FROM {DENYLIST_TABLE})) "
+            "OR NEW.gate_epoch < COALESCE("
+            "(SELECT epoch FROM erasure_namespace_floor WHERE namespace = NEW.namespace), 0) "
+            "BEGIN SELECT RAISE(IGNORE); END",
+        ),
+        (
+            vec,
+            f"CREATE TRIGGER IF NOT EXISTS {vec} BEFORE INSERT ON {REPLAY_VECTORS} "
+            f"WHEN NOT EXISTS (SELECT 1 FROM {REPLAY_OBSERVATIONS} o "
+            "WHERE o.observation_sha256 = NEW.observation_sha256 AND o.payload IS NOT NULL) "
+            "BEGIN SELECT RAISE(IGNORE); END",
+        ),
+    ]
+
+
 def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
     """Create the denylist table, then the triggers for every content table that exists.
 
@@ -116,6 +154,9 @@ def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
         if not subjects or not contents:
             continue
         for _name, sql in trigger_statements(table, subjects, contents):
+            conn.execute(sql)
+    if all(_table_columns(conn, t) for t in _REPLAY_TABLES):
+        for _name, sql in replay_trigger_statements():
             conn.execute(sql)
 
 
@@ -145,5 +186,6 @@ __all__ = [
     "denylist_plan",
     "drop_erasure_denylist_triggers",
     "ensure_erasure_denylist",
+    "replay_trigger_statements",
     "trigger_statements",
 ]
