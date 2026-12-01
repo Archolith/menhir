@@ -37,8 +37,15 @@ _VOLATILE = (
 )
 
 
+#: Written to Graphiti output nodes by a stage outside the Graphiti replay unit, so a replay into an
+#: empty target cannot reproduce it. Each entry names its owner (ADR 0011: equivalence per stage).
+_OTHER_STAGE_KEYS: dict[str, str] = {
+    "scope": "lifecycle promotion (the bench promotes SESSION to PERSISTENT after the build)",
+}
+
+
 def semantic_digest(graph: Any, namespace: str) -> str:
-    """Digest of one namespace's nodes and edges: uuids direct, temporal values as null-ness."""
+    """Digest of the Graphiti stage's output in one namespace (see ``semantic_rows``)."""
     import hashlib
 
     return hashlib.sha256(
@@ -46,8 +53,25 @@ def semantic_digest(graph: Any, namespace: str) -> str:
     ).hexdigest()
 
 
+def _is_graphiti_output(labels: list[str], node: dict[str, Any]) -> bool:
+    """Entities and Graphiti's own episodes (the twins); Graphiti writes ``group_id`` on both.
+
+    Queue nodes, ``TurnEvidence`` and other Menhir nodes are the replay's inputs or belong to other
+    stages: the replay recreates only the queue nodes that reached Graphiti, with its own
+    source-capture fields, and never the ones whose extraction was skipped.
+    """
+    return node.get("group_id") is not None and ("Entity" in labels or "Episodic" in labels)
+
+
 def semantic_rows(graph: Any, namespace: str) -> dict[str, list[str]]:
-    """The sorted normalized node and edge lines ``semantic_digest`` hashes."""
+    """The sorted normalized node and edge lines ``semantic_digest`` hashes.
+
+    Scope is the Graphiti replay unit (#469 hold-lift criterion 2): entity and twin nodes and the
+    edges between them. uuids are compared directly; temporal values and the keys in
+    ``_PRESENCE_ONLY_KEYS`` (clock stamps, conflict-flagger ids) only as null-ness, as in the
+    candidate digest; ``_OTHER_STAGE_KEYS`` are left out.
+    """
+    from menhir.infrastructure.graphiti_candidate_capture import _PRESENCE_ONLY_KEYS
 
     def norm(value: Any) -> Any:
         if value is None or isinstance(value, (bool, int, float, str)):
@@ -56,22 +80,30 @@ def semantic_rows(graph: Any, namespace: str) -> dict[str, list[str]]:
             return [norm(v) for v in value]
         return "<set>"  # a temporal or other driver type: only that it is set
 
-    def props(node: Any) -> dict[str, Any]:
+    def props(item: Any) -> dict[str, Any]:
         return {
-            k: norm(v) for k, v in sorted(dict(node).items())
-            if not k.startswith(_VOLATILE) and k != "queued_at"
+            k: (v is not None) if k in _PRESENCE_ONLY_KEYS else norm(v)
+            for k, v in sorted(dict(item).items())
+            if not k.startswith(_VOLATILE) and k != "queued_at" and k not in _OTHER_STAGE_KEYS
         }
 
-    nodes = graph.execute(
-        f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
-        "RETURN labels(n) AS labels, properties(n) AS node",
-        params=tenant_scope_params(namespace),
-    )
-    edges = graph.execute(
-        f"MATCH (a)-[r]->(b) WHERE {tenant_scope_cypher('a')} "
-        "RETURN type(r) AS type, a.uuid AS a, b.uuid AS b, properties(r) AS rel",
-        params=tenant_scope_params(namespace),
-    )
+    nodes = [
+        r for r in graph.execute(
+            f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
+            "RETURN labels(n) AS labels, properties(n) AS node",
+            params=tenant_scope_params(namespace),
+        )
+        if _is_graphiti_output(r["labels"], dict(r["node"]))
+    ]
+    in_scope = {dict(r["node"]).get("uuid") for r in nodes} - {None}
+    edges = [
+        r for r in graph.execute(
+            f"MATCH (a)-[r]->(b) WHERE {tenant_scope_cypher('a')} "
+            "RETURN type(r) AS type, a.uuid AS a, b.uuid AS b, properties(r) AS rel",
+            params=tenant_scope_params(namespace),
+        )
+        if r["a"] in in_scope and r["b"] in in_scope
+    ]
     return {
         "nodes": sorted(
             json.dumps([sorted(r["labels"]), props(r["node"])], sort_keys=True, default=str)
