@@ -15,6 +15,7 @@ import pytest
 
 from menhir.infrastructure.anchored_time_attach_client import AnchoredTimeAttacher
 from menhir.infrastructure.anchored_time_resolver import AnchoredTimeResolver
+from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture, capture_candidates
 from menhir.infrastructure.graphiti_request_log import (
     LOG_COMPLETE,
     LOG_INCOMPLETE,
@@ -80,13 +81,25 @@ def test_a_successful_resolver_call_records_the_request_as_sent() -> None:
     assert summary["status"] == LOG_COMPLETE and summary["models"] == ["m"]
 
 
-def test_a_bound_log_skips_the_cache_and_records_the_same_digest() -> None:
-    # #469 Phase 1: a bound log never takes the cache path, so every call is a real request.
+def test_a_cache_hit_records_the_digest_of_the_request_behind_the_answer() -> None:
     completions = _Completions()
     resolver = _resolver(completions)
     first, second = GraphitiRequestLog(), GraphitiRequestLog()
     _resolve(resolver, first)
-    assert _resolve(resolver, second).cached is False
+    assert _resolve(resolver, second).cached is True
+    assert len(completions.sent) == 1
+    assert first.summary() == second.summary()
+    assert second.summary()["request_count"] == 1
+
+
+def test_replay_capture_skips_the_cache_and_records_the_same_digest() -> None:
+    # #469: under capture every call is a real request (bench only; production keeps the cache).
+    completions = _Completions()
+    resolver = _resolver(completions)
+    first, second = GraphitiRequestLog(), GraphitiRequestLog()
+    with capture_candidates(CandidateCapture()):
+        _resolve(resolver, first)
+        assert _resolve(resolver, second).cached is False
     assert len(completions.sent) == 2
     assert first.summary() == second.summary()
     assert second.summary()["request_count"] == 1
@@ -120,8 +133,7 @@ def test_the_attach_check_records_caches_and_fails_closed() -> None:
     assert ok._entries == [
         ("anchored_time_attach", "m", sent_request_digest(completions.sent[0], BASE))
     ]
-    # A bound log skips the cache (#469 Phase 1): the second call is a real request too.
-    assert len(completions.sent) == 2 and cached.summary() == ok.summary()
+    assert len(completions.sent) == 1 and cached.summary() == ok.summary()
 
     failed = GraphitiRequestLog()
     failed.record(prompt_name="extract", model="m", digest="d")

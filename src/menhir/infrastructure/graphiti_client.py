@@ -952,8 +952,8 @@ class GraphitiClient:
     def _replay_kwargs(self, new_episode_uuid: str | None, receipt: Any) -> dict[str, Any]:
         """#469 kwargs the installed native ``add_episode`` accepts.
 
-        ``prompt_attributes='declared'`` always (D9). With a candidate capture bound: the capture
-        as ``resolution_trace`` (an old fork leaves it ``not_captured``) and ``uuid_seed`` set to
+        Nothing without a candidate capture: replay capture is bench-only for now. With one bound:
+        ``prompt_attributes='declared'`` (D9), the capture as ``resolution_trace`` (an old fork leaves it ``not_captured``) and ``uuid_seed`` set to
         the twin uuid (D5), unless the self bind could put a reserved uuid in the extraction: the
         fork's reseed replaces every extracted node uuid, which the bind and the pre-resolution
         hook match by uuid, so that call runs unseeded and its capture is incomplete.
@@ -968,11 +968,11 @@ class GraphitiClient:
             return name in params or accepts_kwargs
 
         kwargs: dict[str, Any] = {}
-        if accepts("prompt_attributes"):
-            kwargs["prompt_attributes"] = "declared"
         capture = active_candidate_capture()
         if capture is None:
             return kwargs
+        if accepts("prompt_attributes"):
+            kwargs["prompt_attributes"] = "declared"
         if not accepts("resolution_trace"):
             capture.mark_not_captured()
             return kwargs

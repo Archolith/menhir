@@ -340,10 +340,37 @@ async def test_an_adapter_timeout_without_a_resend_is_incomplete() -> None:
 # --------------------------------------------------------------------------- job boundary
 
 
+async def test_without_replay_capture_the_worker_binds_no_job_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Replay is bench-only for now: production keeps add_episode's own per-call log.
+    from menhir.services import ingest_worker as iw
+    from tests.test_assistant_turn_store_only import _claim, _run, _recorder
+
+    monkeypatch.delenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", raising=False)
+    seen: dict[str, Any] = {}
+    rec = SimpleNamespace(order=[])
+    monkeypatch.setattr(iw, "EnrichmentContext", lambda **kw: SimpleNamespace(**kw))
+    for attr, name, result in (
+        ("embed_episode_content", "embed", None), ("finalize_from_link", "reconcile", False),
+        ("run_preflight_rejection", "preflight", False), ("handle_enrichment_failure", "failure", None),
+    ):
+        monkeypatch.setattr(iw, attr, _recorder(rec, name, result))
+
+    async def fake_extraction(ctx: Any, *, finalize_under_gate: bool) -> None:
+        seen["log"] = active_request_log()
+
+    monkeypatch.setattr(iw, "run_graphiti_extraction", fake_extraction)
+    await _run(_claim(turn_role="user"), policy=True)
+    assert "log" in seen and seen["log"] is None
+
+
 async def test_the_worker_binds_one_log_for_the_job_and_it_records_a_post_publish_llm_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from menhir.services import ingest_worker as iw
+
+    monkeypatch.setenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", "true")
     from tests.test_assistant_turn_store_only import _claim, _run, _recorder
 
     backend, sent = _backend(["1. Alice knows Bob"])

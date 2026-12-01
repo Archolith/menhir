@@ -51,6 +51,7 @@ from menhir.services.enrichment_steps import (
     handle_enrichment_failure,
     run_graphiti_extraction,
     finalize_from_link,
+    replay_capture_enabled,
     run_preflight_rejection,
 )
 from menhir.infrastructure.graphiti_request_log import (
@@ -304,9 +305,15 @@ class IngestWorkerMixin:
                     await embed_episode_content(ctx)
                     if await self._try_verbatim_skip(episode_uuid, claimed):
                         return
-                    # #469 D0 (b): one request log for the whole extraction job, gate to READY,
-                    # so post-publish calls (fact repair, judges, rehydration) are in it too.
-                    with capture_graphiti_requests(GraphitiRequestLog()):
+                    # #469 D0 (b): under replay capture (bench only for now), one request log for
+                    # the whole job, gate to READY, so post-publish calls are in it too. Without
+                    # capture, add_episode keeps its own per-call log.
+                    job_log = (
+                        capture_graphiti_requests(GraphitiRequestLog())
+                        if replay_capture_enabled(ctx)
+                        else contextlib.nullcontext()
+                    )
+                    with job_log:
                         await run_graphiti_extraction(ctx, finalize_under_gate=True)
             except TimeoutError as timeout_exc:
                 if not deadline.expired():
