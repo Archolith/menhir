@@ -401,7 +401,60 @@ def test_the_setting_is_off_by_default_and_follows_the_environment(monkeypatch):
 
 
 def test_module_constants():
-    assert cc.CANDIDATE_DIGEST_VERSION == "2"
+    assert cc.CANDIDATE_DIGEST_VERSION == "3"
+
+
+_BOOKKEEPING = {
+    "conflict_group_id": "g-1",
+    "conflict_created_at": "2026-01-01T00:00:00Z",
+    "conflict_pending_since": "2026-01-02T00:00:00Z",
+}
+
+
+def _flagged(**attrs: Any) -> EntityNode:
+    node = _node()
+    node.attributes = dict(attrs)
+    return node
+
+
+def test_conflict_bookkeeping_values_do_not_change_the_node_digest():
+    other = {
+        "conflict_group_id": "g-2",
+        "conflict_created_at": "2027-05-05T00:00:00Z",
+        "conflict_pending_since": "2027-05-06T00:00:00Z",
+    }
+    assert node_content_digest(_flagged(**_BOOKKEEPING)) == node_content_digest(_flagged(**other))
+
+
+def test_conflict_bookkeeping_presence_changes_the_node_digest():
+    assert node_content_digest(_flagged(**_BOOKKEEPING)) != node_content_digest(_flagged())
+
+
+def test_conflict_status_changes_the_node_digest():
+    a = _flagged(conflict_status="unresolved")
+    b = _flagged(conflict_status="pending_llm_review")
+    assert node_content_digest(a) != node_content_digest(b)
+
+
+def test_conflict_bookkeeping_is_presence_only_on_edges_too():
+    a, b, c = _edge(), _edge(), _edge()
+    a.attributes = dict(_BOOKKEEPING)
+    b.attributes = {**_BOOKKEEPING, "conflict_group_id": "g-other"}
+    assert cc.edge_content_digest(a) == cc.edge_content_digest(b)
+    assert cc.edge_content_digest(a) != cc.edge_content_digest(c)
+    b.attributes["conflict_status"] = "unresolved"
+    assert cc.edge_content_digest(a) != cc.edge_content_digest(b)
+
+
+def test_presence_only_keys_are_not_read_by_the_policy():
+    """A decision that reads one of these keys must revisit the presence-only reduction."""
+    from pathlib import Path
+
+    import menhir.infrastructure.graphiti_resolution_policy as policy
+
+    text = Path(policy.__file__).read_text(encoding="utf-8")
+    for key in cc._PRESENCE_ONLY_KEYS - {"created_at", "last_accessed"}:
+        assert f'"{key}"' not in text and f"'{key}'" not in text, key
 
 
 @pytest.mark.parametrize("configured", [True, False])

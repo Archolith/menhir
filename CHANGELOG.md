@@ -1,3 +1,13 @@
+## 2026-12-01 - Replay digests ignore conflict-flagger bookkeeping (#469)
+
+- The candidate digest now reduces `conflict_group_id`, `conflict_created_at`, `conflict_confirmed_at`
+  and `conflict_pending_since` to null-ness. The conflict flagger writes a random group id and
+  `datetime()` stamps during ingest, so a flagged candidate got a different digest on every run and the
+  replay diverged at verification point 1. `conflict_status` stays in the digest.
+- `CANDIDATE_DIGEST_VERSION` is 3, so earlier captures are refused rather than served.
+- A replay `differs` row now records `outcome: reason` (for example
+  `candidates: add_episode candidate universe changed`), not just the outcome.
+
 ## 2026-12-01 - Replay side: serve, verify, ingest-replay (#469 replay foundation, Phase 4b)
 
 - `ReplayContext` (ContextVar, mode `verify|pay`) in `graphiti_replay_serving.py`: chat is served by

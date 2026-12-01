@@ -238,6 +238,11 @@ def classify_blocked(message: str) -> tuple[str, str]:
     return UNAVAILABLE, message[:120]
 
 
+def _diverged_reason(exc: ReplayDiverged) -> str:
+    """``outcome: reason`` for a divergence, so a journal row says which check failed."""
+    return f"{exc.outcome}: {exc.reason}"[:120]
+
+
 def _current_contract(receipt: GraphitiReplayReceipt) -> GraphitiReplayContract:
     old = receipt.contract
     return GraphitiReplayContract(
@@ -380,11 +385,11 @@ async def replay_episode(
             await worker._process_pending_episode(source.queue_uuid)
     except ReplayDiverged as exc:
         await worker._release_replay_failure(source.queue_uuid, "replay_diverged")
-        return ReplayResult(DIFFERS, exc.outcome, ctx.misses, ctx.network_calls)
+        return ReplayResult(DIFFERS, _diverged_reason(exc), ctx.misses, ctx.network_calls)
     except ReplayMiss:
         await worker._release_replay_failure(source.queue_uuid, "replay_miss")
     if ctx.diverged is not None:
-        return ReplayResult(DIFFERS, ctx.diverged.outcome, ctx.misses, ctx.network_calls)
+        return ReplayResult(DIFFERS, _diverged_reason(ctx.diverged), ctx.misses, ctx.network_calls)
     if ctx.misses or ctx.network_calls:  # sticky: a swallowed miss still fails the episode
         reason = ctx.miss_reasons[0] if ctx.miss_reasons else "network"
         return ReplayResult(MISS, reason, ctx.misses, ctx.network_calls)

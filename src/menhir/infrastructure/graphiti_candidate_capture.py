@@ -59,7 +59,8 @@ except ImportError:  # pragma: no cover - exercised only against an old fork
 
 #: Bumped when the digest inputs change, so old and new fingerprints never compare equal.
 #: 2 (#469 Phase 4b): wall-clock row stamps are reduced to null-ness.
-CANDIDATE_DIGEST_VERSION = "2"
+#: 3 (#469): conflict flagger ids and stamps are reduced to null-ness too.
+CANDIDATE_DIGEST_VERSION = "3"
 
 #: Twin ``ingest_graphiti_candidate_status`` values.
 CANDIDATE_COMPLETE = "complete"
@@ -69,9 +70,13 @@ CANDIDATE_NOT_CAPTURED = "not_captured"
 _ACTIVE: ContextVar[CandidateCapture | None] = ContextVar("menhir_graphiti_candidate_capture", default=None)
 
 
-#: Wall-clock stamps a read row carries (an entity's ``created_at``). They differ between a run and
-#: its replay by construction, so a digest over a row mapping keeps only whether each is set.
-_WALL_CLOCK_KEYS = frozenset({"created_at", "last_accessed"})
+#: Presence-only: written by non-replayed bookkeeping with random or clock values (``created_at``;
+#: the conflict flagger's group id and stamps), so a digest keeps only whether each is set. Never
+#: read on the resolution decision path (guard test: test_presence_only_keys_are_not_read_by_the_policy).
+_PRESENCE_ONLY_KEYS = frozenset({
+    "created_at", "last_accessed",
+    "conflict_group_id", "conflict_created_at", "conflict_confirmed_at", "conflict_pending_since",
+})
 
 
 def _canonical(value: Any) -> Any:
@@ -80,7 +85,7 @@ def _canonical(value: Any) -> Any:
         return dump(mode="json")
     if isinstance(value, Mapping):
         return {
-            str(k): (v is not None) if str(k) in _WALL_CLOCK_KEYS else _canonical(v)
+            str(k): (v is not None) if str(k) in _PRESENCE_ONLY_KEYS else _canonical(v)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):

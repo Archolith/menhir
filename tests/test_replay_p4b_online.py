@@ -213,7 +213,7 @@ def test_a_flipped_candidate_summary_differs_and_publishes_nothing(env: Env) -> 
     assert env.replay(first).outcome == svc.UNCHANGED
     env.target.execute("MATCH (n:Entity) SET n.summary = n.summary + ' (changed)'")
     res = env.replay(second)
-    assert (res.outcome, res.reason) == (svc.DIFFERS, "candidates")
+    assert res.outcome == svc.DIFFERS and (res.reason or "").startswith("candidates")
     assert [t["uuid"] for t in env.twins()] == [first.twin_uuid]  # the second publish rolled back
     queue = env.target.execute(
         "MATCH (q:Episodic {uuid: $u}) RETURN q.processing_state AS s",

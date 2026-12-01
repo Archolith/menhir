@@ -4,6 +4,10 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-01 - Replay digest bookkeeping note (#469)
+
+- `tasks-ingest.md`: noted the presence-only digest keys, `CANDIDATE_DIGEST_VERSION` 3, and the `outcome: reason` form of a `differs` reason.
+
 ## 2026-11-27 - Check separately installed projection extensions (#725)
 
 - Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
