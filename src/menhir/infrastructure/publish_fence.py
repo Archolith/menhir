@@ -31,6 +31,7 @@ from uuid import uuid4
 from menhir.domain.graphiti_replay_receipt import GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION, BlockedOutcome
 from menhir.infrastructure.graphiti_request_log import (
     GRAPHITI_REQUEST_DIGEST_VERSION,
+    LOG_NOT_CAPTURED,
     GraphitiRequestLog,
     causal_prefix_sha256,
 )
@@ -150,8 +151,10 @@ LINK_CYPHER = (
     "q.resolved_self_bound = $self_bound, "
     "g.ingest_graphiti_receipt_schema_version = $replay_schema_version, "
     "g.ingest_graphiti_replay_outcome = $replay_outcome, "
-    # Dependency fingerprints (#469). Null removes the property: no log, or an incomplete one.
+    # Dependency fingerprints (#469). The status says whether the request fields can be trusted:
+    # complete (a count of 0 means none were made), incomplete or not_captured (fields null).
     "g.ingest_graphiti_request_digest_version = $request_digest_version, "
+    "g.ingest_graphiti_request_log_status = $request_log_status, "
     "g.ingest_graphiti_causal_prefix_sha256 = $causal_prefix_sha256, "
     "g.ingest_graphiti_request_count = $request_count, "
     "g.ingest_graphiti_requests_sha256 = $requests_sha256, "
@@ -423,6 +426,7 @@ def _dependency_fingerprints(
     summary = log.summary() if log is not None else None
     return {
         "request_digest_version": GRAPHITI_REQUEST_DIGEST_VERSION,
+        "request_log_status": summary["status"] if summary else LOG_NOT_CAPTURED,
         "causal_prefix_sha256": causal_prefix_sha256(
             [str(u) for u in previous_episode_uuids if u]
         ),

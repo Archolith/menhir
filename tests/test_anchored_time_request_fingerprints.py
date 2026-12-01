@@ -1,7 +1,8 @@
 """The anchored-time calls inside add_episode land in the Graphiti request log (#469, review F3).
 
 They use the raw client, not the Graphiti LLM client, so without this the twin's request count
-and digest would claim a complete log that is missing them.
+and digest would claim a complete log that is missing them. The digest is of the shaped request
+as sent (review F4); a cache hit records the digest stored with the cached answer.
 """
 from __future__ import annotations
 
@@ -15,10 +16,12 @@ import pytest
 from menhir.infrastructure.anchored_time_attach_client import AnchoredTimeAttacher
 from menhir.infrastructure.anchored_time_resolver import AnchoredTimeResolver
 from menhir.infrastructure.graphiti_request_log import (
+    LOG_COMPLETE,
+    LOG_INCOMPLETE,
     GraphitiRequestLog,
     capture_graphiti_requests,
     mark_active_incomplete,
-    record_chat_request,
+    sent_request_digest,
 )
 
 pytestmark = pytest.mark.unit
@@ -31,10 +34,11 @@ RESOLVED = json.dumps({"facts": [], "missing_events": []})
 
 class _Completions:
     def __init__(self, content: str = RESOLVED, *, raises: BaseException | None = None) -> None:
-        self.content, self.raises, self.calls = content, raises, 0
+        self.content, self.raises = content, raises
+        self.sent: list[dict] = []
 
     async def create(self, **kwargs):
-        self.calls += 1
+        self.sent.append(dict(kwargs))
         if self.raises is not None:
             raise self.raises
         return SimpleNamespace(
@@ -61,26 +65,30 @@ def _resolve(resolver: AnchoredTimeResolver, log: GraphitiRequestLog, facts=("f"
     return asyncio.run(run())
 
 
-def test_record_chat_request_is_a_no_op_without_a_bound_log() -> None:
-    record_chat_request(prompt_name="p", model="m", request={"a": 1}, base_url=BASE)
-    mark_active_incomplete()  # nothing bound: must not raise
+def test_mark_active_incomplete_is_a_no_op_without_a_bound_log() -> None:
+    mark_active_incomplete()
 
 
-def test_a_successful_resolver_call_is_recorded() -> None:
+def test_a_successful_resolver_call_records_the_request_as_sent() -> None:
+    completions = _Completions()
     log = GraphitiRequestLog()
-    assert _resolve(_resolver(_Completions()), log).status == "ok"
+    assert _resolve(_resolver(completions), log).status == "ok"
+    assert log._entries == [
+        ("anchored_time", "m", sent_request_digest(completions.sent[0], BASE))
+    ]
     summary = log.summary()
-    assert summary is not None and summary["request_count"] == 1 and summary["models"] == ["m"]
+    assert summary["status"] == LOG_COMPLETE and summary["models"] == ["m"]
 
 
-def test_a_cache_hit_records_the_request_that_produced_the_answer() -> None:
+def test_a_cache_hit_records_the_digest_of_the_request_behind_the_answer() -> None:
     completions = _Completions()
     resolver = _resolver(completions)
     first, second = GraphitiRequestLog(), GraphitiRequestLog()
     _resolve(resolver, first)
     assert _resolve(resolver, second).cached is True
-    assert completions.calls == 1
-    assert first.summary() == second.summary() and second.summary() is not None
+    assert len(completions.sent) == 1
+    assert first.summary() == second.summary()
+    assert second.summary()["request_count"] == 1
 
 
 def test_different_requests_digest_differently() -> None:
@@ -95,20 +103,25 @@ def test_a_failed_resolver_call_marks_the_log_incomplete() -> None:
     log.record(prompt_name="extract", model="m", digest="d")
     outcome = _resolve(_resolver(_Completions(raises=RuntimeError("down"))), log)
     assert outcome.status == "error"
-    assert log.summary() is None
+    assert log.summary()["status"] == LOG_INCOMPLETE
 
 
-def test_the_attach_check_records_and_fails_closed() -> None:
+def test_the_attach_check_records_caches_and_fails_closed() -> None:
     async def run(attacher: AnchoredTimeAttacher, log: GraphitiRequestLog):
         with capture_graphiti_requests(log):
             return await attacher.attach(TURN, DAY, ["f"])
 
-    ok = GraphitiRequestLog()
-    asyncio.run(run(_attacher(_Completions(json.dumps({"answers": []}))), ok))
-    summary = ok.summary()
-    assert summary is not None and summary["request_count"] == 1
+    completions = _Completions(json.dumps({"answers": []}))
+    attacher = _attacher(completions)
+    ok, cached = GraphitiRequestLog(), GraphitiRequestLog()
+    asyncio.run(run(attacher, ok))
+    asyncio.run(run(attacher, cached))
+    assert ok._entries == [
+        ("anchored_time_attach", "m", sent_request_digest(completions.sent[0], BASE))
+    ]
+    assert len(completions.sent) == 1 and cached.summary() == ok.summary()
 
     failed = GraphitiRequestLog()
     failed.record(prompt_name="extract", model="m", digest="d")
     asyncio.run(run(_attacher(_Completions(raises=RuntimeError("down"))), failed))
-    assert failed.summary() is None
+    assert failed.summary()["status"] == LOG_INCOMPLETE

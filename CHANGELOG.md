@@ -21,6 +21,9 @@
   check, refuses a target whose embeddings `inputs_sha256` does not approve the resolved
   embedder, and refuses a graph whose store id differs from the source manifest's (now written
   by `ingest-export`). An unexpected error leaves the run INCOMPLETE and unleased.
+- Request fingerprints digest the request as sent (after shaping, with extras, service tier and
+  the endpoint), captured in `openai_calls`; digest version 3. The twin gains
+  `ingest_graphiti_request_log_status`, so zero requests, an incomplete log and no log differ.
 - Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
   still not captured, so the ingest hold stays.
 

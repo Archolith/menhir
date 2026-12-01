@@ -6,14 +6,18 @@ universe and the accepted observation are still not captured.
 
 A log is bound to one ``add_episode`` call through a context variable. Tasks Graphiti spawns
 copy the context, so they append to the same log; another episode's call binds its own log, so
-concurrent episodes never mix. Only successful requests are recorded: their messages already
-carry any retry prompt, and a failed attempt produced nothing the extraction used. Embedding
-requests are not covered.
+concurrent episodes never mix.
 
-The anchored-time resolver and attach check run inside ``add_episode`` on the raw client, so
-they record through ``record_chat_request``. A cache hit records the request that produced the
-cached answer. Their failures do change the extraction (it proceeds without the answer), so a
-timeout or error marks the log incomplete.
+What is digested is the request as sent: ``openai_calls`` notes the shaped kwargs (model
+profile, provider extras, service tier) into the caller's ``capture_sent_request`` slot just
+before the provider call, and the caller digests them with the endpoint once the call succeeds.
+A success with nothing noted, or a digest failure, marks the log incomplete.
+
+Graphiti's own requests: only ones whose response was used count; a retried attempt's error is
+already in the retry prompt. The anchored-time resolver and attach check, which call the raw
+client inside ``add_episode``, record the same way; a cache hit records the digest stored with
+the cached answer. Their timeouts and errors mark the log incomplete, because the extraction
+then proceeds without the answer. Embedding requests are not covered.
 """
 
 from __future__ import annotations
@@ -21,57 +25,52 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
 #: Bumped when the digest inputs change, so old and new fingerprints never compare equal.
-GRAPHITI_REQUEST_DIGEST_VERSION = "2"
+#: 3: the shaped request as sent plus the endpoint (was selected fields before shaping).
+GRAPHITI_REQUEST_DIGEST_VERSION = "3"
+
+#: Twin ``ingest_graphiti_request_log_status`` values.
+LOG_COMPLETE = "complete"
+LOG_INCOMPLETE = "incomplete"
+LOG_NOT_CAPTURED = "not_captured"
 
 _ACTIVE: ContextVar[GraphitiRequestLog | None] = ContextVar(
     "menhir_graphiti_request_log", default=None
 )
+_SENT: ContextVar[SentRequest | None] = ContextVar("menhir_graphiti_sent_request", default=None)
+
+
+def _canonical(value: Any) -> Any:
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return dump(mode="json")
+    if isinstance(value, Mapping):
+        return {str(k): _canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
 
 
 def _sha256(value: object) -> str:
     return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        json.dumps(_canonical(value), sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
 
 
-def _message_parts(message: Any) -> dict[str, str]:
-    if isinstance(message, dict):
-        return {"role": str(message.get("role", "")), "content": str(message.get("content", ""))}
-    return {
-        "role": str(getattr(message, "role", "")),
-        "content": str(getattr(message, "content", "")),
-    }
-
-
-def request_digest(
-    *,
-    messages: Sequence[Any],
-    model: str | None,
-    prompt_name: str | None,
-    max_tokens: int | None,
-    model_size: Any,
-    temperature: Any,
-    structured_output_mode: str | None,
-    response_schema: dict[str, Any] | None,
-) -> str:
-    """Digest of one request exactly as sent."""
+def sent_request_digest(request: Mapping[str, Any], base_url: Any) -> str:
+    """Digest of one request exactly as handed to the provider, with its endpoint."""
     return _sha256({
         "v": GRAPHITI_REQUEST_DIGEST_VERSION,
-        "messages": [_message_parts(m) for m in messages],
-        "model": model,
-        "prompt_name": prompt_name,
-        "max_tokens": max_tokens,
-        "model_size": str(model_size) if model_size is not None else None,
-        "temperature": temperature,
-        "structured_output_mode": structured_output_mode,
-        "response_schema": response_schema,
+        "base_url": str(base_url or ""),
+        "request": dict(request),
     })
 
 
@@ -84,8 +83,40 @@ def causal_prefix_sha256(previous_episode_uuids: Sequence[str]) -> str:
 
 
 @dataclass
+class SentRequest:
+    """The last request sent inside one ``capture_sent_request`` block."""
+
+    request: dict[str, Any] | None = None
+    base_url: Any = None
+
+    def digest(self) -> str | None:
+        if self.request is None:
+            return None
+        return sent_request_digest(self.request, self.base_url)
+
+
+@contextmanager
+def capture_sent_request() -> Iterator[SentRequest]:
+    """Collect the shaped request ``openai_calls`` sends inside this block."""
+    slot = SentRequest()
+    token = _SENT.set(slot)
+    try:
+        yield slot
+    finally:
+        _SENT.reset(token)
+
+
+def note_sent_request(request: Mapping[str, Any], base_url: Any) -> None:
+    """Called by ``openai_calls`` with the shaped kwargs, just before the provider call."""
+    slot = _SENT.get()
+    if slot is not None:
+        slot.request = dict(request)
+        slot.base_url = base_url
+
+
+@dataclass
 class GraphitiRequestLog:
-    """The successful chat requests of one ``add_episode`` call."""
+    """The chat requests of one ``add_episode`` call whose results it used."""
 
     _entries: list[tuple[str, str, str]] = field(default_factory=list)
     _incomplete: bool = False
@@ -100,23 +131,53 @@ class GraphitiRequestLog:
         with self._lock:
             self._incomplete = True
 
-    def summary(self) -> dict[str, Any] | None:
-        """Count, combined digest and models, or None when nothing (or not everything) was
-        recorded.
+    def summary(self) -> dict[str, Any]:
+        """Status, count, combined digest and models.
 
-        Concurrent requests finish in any order, so the combined digest is over the sorted
-        entries: it fingerprints which requests were made, not when.
+        ``complete`` with a count of zero means no request was made. ``incomplete`` carries no
+        count or digest. Concurrent requests finish in any order, so the combined digest is over
+        the sorted entries: it fingerprints which requests were made, not when.
         """
         with self._lock:
             entries = sorted(self._entries)
             incomplete = self._incomplete
-        if not entries or incomplete:
-            return None
+        if incomplete:
+            return {"status": LOG_INCOMPLETE, "request_count": None,
+                    "requests_sha256": None, "models": None}
         return {
+            "status": LOG_COMPLETE,
             "request_count": len(entries),
             "requests_sha256": _sha256({"v": GRAPHITI_REQUEST_DIGEST_VERSION, "entries": entries}),
             "models": sorted({model for _, model, _ in entries if model}),
         }
+
+
+def record_sent_request(*, prompt_name: str, slot: SentRequest) -> str | None:
+    """Record ``slot``'s request in the bound log; returns its digest (None if not recorded)."""
+    log = _ACTIVE.get()
+    try:
+        digest = slot.digest()
+    except Exception:  # noqa: BLE001 - a fingerprint failure must never fail the call
+        digest = None
+    if log is None:
+        return digest
+    if digest is None:
+        log.mark_incomplete()
+        return None
+    model = (slot.request or {}).get("model")
+    log.record(prompt_name=prompt_name, model=str(model) if model else None, digest=digest)
+    return digest
+
+
+def record_digest(*, prompt_name: str, model: str | None, digest: str | None) -> None:
+    """Record an already-computed digest (a cache hit) in the bound log."""
+    log = _ACTIVE.get()
+    if log is None:
+        return
+    if digest is None:
+        log.mark_incomplete()
+        return
+    log.record(prompt_name=prompt_name, model=model, digest=digest)
 
 
 @contextmanager
@@ -131,25 +192,6 @@ def capture_graphiti_requests(log: GraphitiRequestLog) -> Iterator[GraphitiReque
 
 def active_request_log() -> GraphitiRequestLog | None:
     return _ACTIVE.get()
-
-
-def record_chat_request(
-    *, prompt_name: str, model: str | None, request: dict[str, Any], base_url: Any
-) -> None:
-    """Record a chat request made outside the Graphiti client (before profile shaping)."""
-    log = _ACTIVE.get()
-    if log is None:
-        return
-    try:
-        digest = _sha256({
-            "v": GRAPHITI_REQUEST_DIGEST_VERSION,
-            "request": request,
-            "base_url": str(base_url or ""),
-        })
-    except Exception:  # noqa: BLE001 - a fingerprint failure must never fail the call
-        log.mark_incomplete()
-        return
-    log.record(prompt_name=prompt_name, model=model, digest=digest)
 
 
 def mark_active_incomplete() -> None:

@@ -359,8 +359,9 @@ schema defines an offline contract. The linked Graphiti twin may store
 or `unavailable`). These fields record the fenced publish outcome for replay planning.
 The twin also stores digests of its dependencies: `ingest_graphiti_causal_prefix_sha256`,
 `ingest_graphiti_request_count`, `ingest_graphiti_requests_sha256`,
-`ingest_graphiti_request_models` and `ingest_graphiti_request_digest_version`. The request
-fields are null when capture was incomplete. Its `READ_CONTEXT {kind: 'previous_episode'}`
+`ingest_graphiti_request_models`, `ingest_graphiti_request_digest_version` and
+`ingest_graphiti_request_log_status` (`complete`, `incomplete` or `not_captured`). The request
+fields are null unless the status is `complete`; a complete log with no requests has count 0. Its `READ_CONTEXT {kind: 'previous_episode'}`
 edges carry `position`, the order Graphiti presented them in.
 A full replay receipt and observation artifact need their own retention design.
 

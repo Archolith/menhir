@@ -270,18 +270,21 @@ The same statement also writes dependency fingerprints on the twin (digests only
 - `ingest_graphiti_causal_prefix_sha256`: the prior episodes in the order Graphiti presented
   them. `READ_CONTEXT {kind: 'previous_episode'}` edges carry that order as `position`.
 - `ingest_graphiti_request_count`, `ingest_graphiti_requests_sha256` and
-  `ingest_graphiti_request_models`: the chat requests that call made, exactly as sent, including
-  model, parameters, response schema and any retry prompt. Only successful requests count. The
-  combined digest is over the sorted request digests, so it says which requests were made, not
-  in what order. Embedding requests are not covered.
+  `ingest_graphiti_request_models`: the chat requests whose results the call used. Each digest
+  is of the request exactly as handed to the provider (after model-profile shaping, with
+  provider extras and service tier) plus the endpoint: `openai_calls` notes the shaped kwargs
+  for the caller to digest once the call succeeds. A retried attempt is not counted; its error
+  is in the retry prompt. The combined digest is over the sorted request digests, so it says
+  which requests were made, not in what order. Embedding requests are not covered.
 - The anchored-time resolver and attach check, which call the raw client inside `add_episode`,
-  are recorded too: the request dict before profile shaping, plus the base URL. A cache hit
-  records the request behind the cached answer.
-- `ingest_graphiti_request_digest_version`: the version of the digest inputs (2 since the
-  anchored-time calls were added; version 1 logs omitted them).
+  are recorded the same way. A cache hit records the digest stored with the cached answer.
+- `ingest_graphiti_request_log_status`: `complete` (the request fields hold; a count of 0
+  means no request was made), `incomplete` (a request succeeded with nothing noted, could not
+  be digested, or an anchored-time call timed out or failed, so the extraction ran without its
+  answer; request fields null), or `not_captured` (no log was bound; request fields null).
+- `ingest_graphiti_request_digest_version`: the version of the digest inputs. Version 3 digests
+  the request as sent; 1 and 2 digested selected fields before shaping and are not comparable.
 
-The request fields are null when no log was bound, a request could not be fingerprinted, or an
-anchored-time call timed out or failed (the extraction then ran without its answer).
 Rollback discards them with the twin. The erasure tombstone removes them.
 
 Still open: the candidate universe seen by resolution, including candidates that were never

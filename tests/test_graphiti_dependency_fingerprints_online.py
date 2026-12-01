@@ -11,6 +11,9 @@ import pytest
 
 from menhir.infrastructure.graphiti_request_log import (
     GRAPHITI_REQUEST_DIGEST_VERSION,
+    LOG_COMPLETE,
+    LOG_INCOMPLETE,
+    LOG_NOT_CAPTURED,
     GraphitiRequestLog,
     causal_prefix_sha256,
 )
@@ -28,6 +31,7 @@ WORKER = "fp-worker"
 
 FIELDS = (
     "ingest_graphiti_request_digest_version",
+    "ingest_graphiti_request_log_status",
     "ingest_graphiti_causal_prefix_sha256",
     "ingest_graphiti_request_count",
     "ingest_graphiti_requests_sha256",
@@ -147,7 +151,7 @@ def _log_with_two() -> GraphitiRequestLog:
     return log
 
 
-def test_after_write_writes_all_five_fingerprints(test_neo4j_repo, seed) -> None:
+def test_after_write_writes_all_the_fingerprints(test_neo4j_repo, seed) -> None:
     log = _log_with_two()
     previous = [seed.prev[2], seed.prev[0], seed.prev[1]]
     _drive(test_neo4j_repo, _fence(seed, log), seed, previous)
@@ -155,6 +159,7 @@ def test_after_write_writes_all_five_fingerprints(test_neo4j_repo, seed) -> None
     summary = log.summary()
     assert row == {
         "ingest_graphiti_request_digest_version": GRAPHITI_REQUEST_DIGEST_VERSION,
+        "ingest_graphiti_request_log_status": LOG_COMPLETE,
         "ingest_graphiti_causal_prefix_sha256": causal_prefix_sha256(previous),
         "ingest_graphiti_request_count": 2,
         "ingest_graphiti_requests_sha256": summary["requests_sha256"],
@@ -183,6 +188,7 @@ def test_no_request_log_omits_request_fields_but_keeps_prefix(test_neo4j_repo, s
     _drive(test_neo4j_repo, _fence(seed, None), seed, previous)
     assert _twin_fields(test_neo4j_repo, seed) == {
         "ingest_graphiti_request_digest_version": GRAPHITI_REQUEST_DIGEST_VERSION,
+        "ingest_graphiti_request_log_status": LOG_NOT_CAPTURED,
         "ingest_graphiti_causal_prefix_sha256": causal_prefix_sha256(previous),
         "ingest_graphiti_request_count": None,
         "ingest_graphiti_requests_sha256": None,
@@ -195,8 +201,19 @@ def test_incomplete_log_omits_request_fields(test_neo4j_repo, seed) -> None:
     log.mark_incomplete()
     _drive(test_neo4j_repo, _fence(seed, log), seed, [])
     row = _twin_fields(test_neo4j_repo, seed)
+    assert row["ingest_graphiti_request_log_status"] == LOG_INCOMPLETE
     assert row["ingest_graphiti_request_count"] is None
     assert row["ingest_graphiti_requests_sha256"] is None
+
+
+def test_a_complete_log_with_no_requests_writes_a_zero_count(test_neo4j_repo, seed) -> None:
+    # Review F10: zero requests is recorded as zero, not as unknown.
+    _drive(test_neo4j_repo, _fence(seed, GraphitiRequestLog()), seed, [])
+    row = _twin_fields(test_neo4j_repo, seed)
+    assert row["ingest_graphiti_request_log_status"] == LOG_COMPLETE
+    assert row["ingest_graphiti_request_count"] == 0
+    assert row["ingest_graphiti_requests_sha256"] is not None
+    assert row["ingest_graphiti_request_models"] == []
 
 
 def test_empty_previous_still_writes_prefix_digest(test_neo4j_repo, seed) -> None:

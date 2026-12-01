@@ -8,72 +8,74 @@ from typing import Any
 
 import pytest
 
+from graphiti_core.prompts.models import Message
+
 from menhir.infrastructure.graphiti_request_log import (
+    LOG_COMPLETE,
+    LOG_INCOMPLETE,
     GraphitiRequestLog,
     active_request_log,
     capture_graphiti_requests,
+    capture_sent_request,
     causal_prefix_sha256,
-    request_digest,
+    note_sent_request,
+    sent_request_digest,
 )
 
 pytestmark = [pytest.mark.unit]
 
+BASE = "https://api.openai.com/v1"
 
-def _base() -> dict[str, Any]:
-    return {
-        "messages": [
-            {"role": "system", "content": "sys"},
-            {"role": "user", "content": "usr"},
-        ],
+
+def _request(**overrides: Any) -> dict[str, Any]:
+    request = {
         "model": "m1",
-        "prompt_name": "extract.nodes",
-        "max_tokens": 100,
-        "model_size": None,
-        "temperature": 0.0,
-        "structured_output_mode": "json_schema",
-        "response_schema": {"type": "json_object"},
+        "messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "usr"}],
+        "max_completion_tokens": 100,
+        "response_format": {"type": "json_object"},
+        "extra_body": {"thinking": {"type": "disabled"}},
+        "service_tier": "flex",
     }
+    request.update(overrides)
+    return request
 
 
-def _digest(**overrides: Any) -> str:
-    args = _base()
-    args.update(overrides)
-    return request_digest(**args)
-
-
-def test_request_digest_is_stable_for_equal_inputs() -> None:
-    assert _digest() == _digest()
-    # Equal but separately built containers.
-    assert _digest(messages=[dict(m) for m in _base()["messages"]]) == _digest()
+def test_sent_request_digest_is_stable_for_equal_requests() -> None:
+    assert sent_request_digest(_request(), BASE) == sent_request_digest(_request(), BASE)
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "usr2"}]},
-        {"messages": [{"role": "system", "content": "sys"}, {"role": "assistant", "content": "usr"}]},
-        {"messages": [{"role": "user", "content": "usr"}, {"role": "system", "content": "sys"}]},
-        {"messages": [{"role": "system", "content": "sys"}]},
+        {"messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "x"}]},
         {"model": "m2"},
-        {"prompt_name": "other"},
-        {"max_tokens": 101},
-        {"model_size": "small"},
-        {"temperature": 0.5},
-        {"structured_output_mode": "json_object"},
-        {"response_schema": {"type": "json_schema"}},
-        {"response_schema": None},
+        {"max_completion_tokens": 101},
+        {"response_format": None},
+        {"extra_body": None},
+        {"service_tier": None},
+        {"temperature": 0.0},
     ],
 )
-def test_request_digest_changes_with_each_input(overrides: dict[str, Any]) -> None:
-    assert _digest(**overrides) != _digest()
+def test_sent_request_digest_changes_with_any_sent_field(overrides: dict[str, Any]) -> None:
+    assert sent_request_digest(_request(**overrides), BASE) != sent_request_digest(_request(), BASE)
 
 
-def test_dict_and_object_messages_digest_equally() -> None:
-    objs = [
-        SimpleNamespace(role="system", content="sys"),
-        SimpleNamespace(role="user", content="usr"),
-    ]
-    assert _digest(messages=objs) == _digest()
+def test_sent_request_digest_binds_the_endpoint() -> None:
+    assert sent_request_digest(_request(), BASE) != sent_request_digest(_request(), "http://x/v1")
+
+
+def test_pydantic_and_odd_values_digest_deterministically() -> None:
+    message = Message(role="user", content="usr")
+    one = _request(messages=[message], timeout=SimpleNamespace)
+    assert sent_request_digest(one, BASE) == sent_request_digest(dict(one), BASE)
+
+
+def test_capture_sent_request_sees_what_is_noted_and_resets() -> None:
+    with capture_sent_request() as slot:
+        assert slot.digest() is None
+        note_sent_request(_request(), BASE)
+    assert slot.digest() == sent_request_digest(_request(), BASE)
+    note_sent_request(_request(), BASE)  # nothing bound: ignored
 
 
 def test_causal_prefix_is_order_sensitive_and_keeps_duplicates() -> None:
@@ -84,16 +86,21 @@ def test_causal_prefix_is_order_sensitive_and_keeps_duplicates() -> None:
     assert causal_prefix_sha256([]) != causal_prefix_sha256(["a"])
 
 
-def test_summary_none_when_empty() -> None:
-    assert GraphitiRequestLog().summary() is None
+def test_an_empty_complete_log_reports_zero_requests() -> None:
+    # Review F10: zero requests is a fact, distinct from an incomplete or absent log.
+    summary = GraphitiRequestLog().summary()
+    assert summary["status"] == LOG_COMPLETE and summary["request_count"] == 0
+    assert summary["requests_sha256"] is not None and summary["models"] == []
 
 
-def test_summary_none_after_mark_incomplete_even_with_entries() -> None:
+def test_mark_incomplete_voids_the_counts_even_with_entries() -> None:
     log = GraphitiRequestLog()
     log.record(prompt_name="p", model="m", digest="d1")
-    assert log.summary() is not None
+    assert log.summary()["status"] == LOG_COMPLETE
     log.mark_incomplete()
-    assert log.summary() is None
+    summary = log.summary()
+    assert summary["status"] == LOG_INCOMPLETE
+    assert summary["request_count"] is None and summary["requests_sha256"] is None
 
 
 def test_summary_is_order_independent_with_count_and_sorted_models() -> None:
@@ -104,7 +111,6 @@ def test_summary_is_order_independent_with_count_and_sorted_models() -> None:
     for p, m, d in reversed(entries):
         second.record(prompt_name=p, model=m, digest=d)
     s1, s2 = first.summary(), second.summary()
-    assert s1 is not None and s2 is not None
     assert s1["requests_sha256"] == s2["requests_sha256"]
     assert s1["request_count"] == 3
     assert s1["models"] == ["alpha", "zeta"]

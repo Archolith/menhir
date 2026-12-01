@@ -24,8 +24,10 @@ from menhir.infrastructure.anchored_time_resolver import _content_of
 from menhir.infrastructure.graphiti_llm_adapter import _provider_extra_body
 from menhir.infrastructure.observability import LlmUsageControlSignal
 from menhir.infrastructure.graphiti_request_log import (
+    capture_sent_request,
     mark_active_incomplete,
-    record_chat_request,
+    record_digest,
+    record_sent_request,
 )
 from menhir.infrastructure.openai_calls import (
     acreate_chat_completion,
@@ -33,6 +35,9 @@ from menhir.infrastructure.openai_calls import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: Prompt name in the Graphiti request log (#469).
+_PROMPT = "anchored_time_attach"
 
 MAX_COMPLETION_TOKENS = 3000
 
@@ -80,12 +85,7 @@ class AnchoredTimeAttacher:
         self.prompt_version = ATTACH_PROMPT_VERSION
         self._timeout_s = float(timeout_s)
         self._cache_size = max(0, int(cache_size))
-        self._cache: OrderedDict[str, dict[int, dict]] = OrderedDict()
-
-    def _record(self, request: dict[str, Any]) -> None:
-        record_chat_request(
-            prompt_name="anchored_time_attach", model=self.model, request=request, base_url=self._base_url
-        )
+        self._cache: OrderedDict[str, tuple[dict[int, dict], str | None]] = OrderedDict()
 
     def _key(self, turn: str, speech_date: date, facts: list[str]) -> str:
         payload = json.dumps(
@@ -96,26 +96,28 @@ class AnchoredTimeAttacher:
 
     async def attach(self, turn: str, speech_date: date, facts: list[str]) -> AttachOutcome:
         key = self._key(turn, speech_date, facts)
+        hit = self._cache.get(key)
+        if hit is not None:
+            self._cache.move_to_end(key)
+            answers, hit_digest = hit
+            record_digest(prompt_name=_PROMPT, model=self.model, digest=hit_digest)
+            return AttachOutcome("ok", answers=_copy_answers(answers), cached=True)
         request = build_request(self.model, turn, speech_date, facts)
         extra = {**_provider_extra_body(self.model, self._base_url), **self._extra_body}
         if extra:
             request["extra_body"] = extra
-        hit = self._cache.get(key)
-        if hit is not None:
-            self._cache.move_to_end(key)
-            self._record(request)
-            return AttachOutcome("ok", answers=_copy_answers(hit), cached=True)
         started = time.monotonic()
         try:
-            response = await await_with_backoff_aware_timeout(
-                acreate_chat_completion(
-                    self._client.chat.completions.create,
-                    request,
-                    base_url=self._base_url,
-                    label="anchored_time_attach",
-                ),
-                timeout_s=self._timeout_s,
-            )
+            with capture_sent_request() as sent:
+                response = await await_with_backoff_aware_timeout(
+                    acreate_chat_completion(
+                        self._client.chat.completions.create,
+                        request,
+                        base_url=self._base_url,
+                        label="anchored_time_attach",
+                    ),
+                    timeout_s=self._timeout_s,
+                )
         except TimeoutError:
             mark_active_incomplete()
             return AttachOutcome("timeout", latency_s=time.monotonic() - started)
@@ -129,7 +131,7 @@ class AnchoredTimeAttacher:
             return AttachOutcome(
                 "error", latency_s=time.monotonic() - started, error_class=type(exc).__name__
             )
-        self._record(request)
+        digest = record_sent_request(prompt_name=_PROMPT, slot=sent)
         latency = time.monotonic() - started
         content = _content_of(response)
         if not content.strip():
@@ -139,7 +141,7 @@ class AnchoredTimeAttacher:
         except (ValueError, TypeError, AttributeError, RecursionError):  # JSONDecodeError is a ValueError
             return AttachOutcome("parse_error", latency_s=latency)
         if self._cache_size:
-            self._cache[key] = _copy_answers(answers)
+            self._cache[key] = (_copy_answers(answers), digest)
             while len(self._cache) > self._cache_size:
                 self._cache.popitem(last=False)
         return AttachOutcome("ok", answers=answers, latency_s=latency)

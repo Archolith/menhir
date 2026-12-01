@@ -21,8 +21,10 @@ from menhir.infrastructure.anchored_time import PROMPT_VERSION, build_messages, 
 from menhir.infrastructure.graphiti_llm_adapter import _provider_extra_body
 from menhir.infrastructure.observability import LlmUsageControlSignal
 from menhir.infrastructure.graphiti_request_log import (
+    capture_sent_request,
     mark_active_incomplete,
-    record_chat_request,
+    record_digest,
+    record_sent_request,
 )
 from menhir.infrastructure.openai_calls import (
     acreate_chat_completion,
@@ -30,6 +32,9 @@ from menhir.infrastructure.openai_calls import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: Prompt name in the Graphiti request log (#469).
+_PROMPT = "anchored_time"
 
 MAX_COMPLETION_TOKENS = 3000
 
@@ -81,12 +86,7 @@ class AnchoredTimeResolver:
         self.model = model
         self._timeout_s = float(timeout_s)
         self._cache_size = max(0, int(cache_size))
-        self._cache: OrderedDict[str, tuple[dict[int, dict], int]] = OrderedDict()
-
-    def _record(self, request: dict[str, Any]) -> None:
-        record_chat_request(
-            prompt_name="anchored_time", model=self.model, request=request, base_url=self._base_url
-        )
+        self._cache: OrderedDict[str, tuple[dict[int, dict], int, str | None]] = OrderedDict()
 
     def _key(self, turn: str, speech_date: date, facts: list[str]) -> str:
         payload = json.dumps(
@@ -97,29 +97,30 @@ class AnchoredTimeResolver:
 
     async def resolve(self, turn: str, speech_date: date, facts: list[str]) -> ResolverOutcome:
         key = self._key(turn, speech_date, facts)
+        hit = self._cache.get(key)
+        if hit is not None:
+            self._cache.move_to_end(key)
+            items, missing, hit_digest = hit
+            record_digest(prompt_name=_PROMPT, model=self.model, digest=hit_digest)
+            return ResolverOutcome("ok", items=_copy_items(items), missing_events=missing, cached=True)
         request = build_request(self.model, turn, speech_date, facts)
         extra = {**_provider_extra_body(self.model, self._base_url), **self._extra_body}
         if extra:
             request["extra_body"] = extra
-        hit = self._cache.get(key)
-        if hit is not None:
-            self._cache.move_to_end(key)
-            self._record(request)
-            items, missing = hit
-            return ResolverOutcome("ok", items=_copy_items(items), missing_events=missing, cached=True)
         started = time.monotonic()
         try:
             # Backoff sleeps pause this deadline and the enclosing add_episode one (nested clocks
             # forward); test_nested_backoff_deadline covers the resolver-inside-add_episode case.
-            response = await await_with_backoff_aware_timeout(
-                acreate_chat_completion(
-                    self._client.chat.completions.create,
-                    request,
-                    base_url=self._base_url,
-                    label="anchored_time",
-                ),
-                timeout_s=self._timeout_s,
-            )
+            with capture_sent_request() as sent:
+                response = await await_with_backoff_aware_timeout(
+                    acreate_chat_completion(
+                        self._client.chat.completions.create,
+                        request,
+                        base_url=self._base_url,
+                        label="anchored_time",
+                    ),
+                    timeout_s=self._timeout_s,
+                )
         except TimeoutError:
             mark_active_incomplete()
             return ResolverOutcome("timeout", latency_s=time.monotonic() - started)
@@ -133,7 +134,7 @@ class AnchoredTimeResolver:
             return ResolverOutcome(
                 "error", latency_s=time.monotonic() - started, error_class=type(exc).__name__
             )
-        self._record(request)
+        digest = record_sent_request(prompt_name=_PROMPT, slot=sent)
         latency = time.monotonic() - started
         content = _content_of(response)
         if not content.strip():
@@ -143,7 +144,7 @@ class AnchoredTimeResolver:
         except (ValueError, TypeError, AttributeError, RecursionError):  # JSONDecodeError is a ValueError
             return ResolverOutcome("parse_error", latency_s=latency)
         if self._cache_size:
-            self._cache[key] = (_copy_items(items), len(missing))
+            self._cache[key] = (_copy_items(items), len(missing), digest)
             while len(self._cache) > self._cache_size:
                 self._cache.popitem(last=False)
         return ResolverOutcome("ok", items=items, missing_events=len(missing), latency_s=latency)
