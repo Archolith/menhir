@@ -620,3 +620,32 @@ def test_run_pending_forwards_operation_id_and_namespaces_only_when_given() -> N
     assert "operation_id" not in plain and "namespaces" not in plain
     assert with_op["operation_id"] == "op-1" and "namespaces" not in with_op
     assert with_both["operation_id"] == "op-2" and with_both["namespaces"] == ["a"]
+
+
+class _CapturingGraph:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    def execute(self, query: str, params: dict | None = None, **_: Any) -> list:
+        self.calls.append((query, dict(params or {})))
+        return []
+
+
+def test_an_unscoped_claim_excludes_operation_scoped_receipts() -> None:
+    # Review F2: the consolidation scheduler claims with no operation id.
+    from menhir.infrastructure.view_projection_repair import (
+        OPERATION_SCOPED_KINDS,
+        ViewProjectionRepairRepository,
+    )
+
+    graph = _CapturingGraph()
+    repo = ViewProjectionRepairRepository(graph)
+    repo.claim_pending(owner_id="scheduler", namespaces=["a"])
+    query, params = graph.calls[-1]
+    assert "NOT coalesce(r.operation_kind, '') IN $operation_scoped_kinds" in query
+    assert params["operation_scoped_kinds"] == list(OPERATION_SCOPED_KINDS)
+    assert "INGEST_APPLY_SCALAR_REBUILD" in OPERATION_SCOPED_KINDS
+
+    repo.claim_pending(owner_id="ingest", namespaces=["a"], operation_id="op")
+    query, params = graph.calls[-1]
+    assert "operation_scoped_kinds" not in query and params["operation_id"] == "op"

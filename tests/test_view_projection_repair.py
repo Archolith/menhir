@@ -77,7 +77,10 @@ def test_claim_is_locked_then_rechecks_eligibility_and_captures_fences() -> None
     assert "duration({seconds: $lease_seconds})" in query
     assert "r.attempt_count = coalesce(r.attempt_count, 0) + 1" in query
     assert "r.claimed_fence_generation = coalesce(f.generation, 0)" in query
-    assert params == {"owner_id": "worker-f", "limit": 3, "lease_seconds": 90}
+    assert params == {
+        "owner_id": "worker-f", "limit": 3, "lease_seconds": 90,
+        "operation_scoped_kinds": ["INGEST_APPLY_SCALAR_REBUILD"],
+    }
     assert kwargs.get("safe_to_reexecute", False) is False
     assert claims[0].predicate == "purchased"
     assert claims[0].fence_generation == 7

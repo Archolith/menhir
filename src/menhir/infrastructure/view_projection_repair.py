@@ -69,6 +69,13 @@ class ViewProjectionRepairClaim:
         )
 
 
+#: Receipts only their own operation may claim. The consolidation scheduler claims without an
+#: operation id; it must not rebuild an ingest-apply target at its own time and settings, which
+#: a resume would then count as done at the approved ``as_of``.
+INGEST_APPLY_SCALAR_REBUILD = "INGEST_APPLY_SCALAR_REBUILD"
+OPERATION_SCOPED_KINDS = (INGEST_APPLY_SCALAR_REBUILD,)
+
+
 class ViewProjectionRepairRepository:
     """Atomic graph operations for ``:ViewProjectionRepair`` work items."""
 
@@ -92,7 +99,8 @@ class ViewProjectionRepairRepository:
 
         ``namespaces`` limits the claim to receipts of those namespaces, so a consolidation pass
         rebuilds only the Views of the namespaces it owns for that pass. ``operation_id`` limits
-        it to one producer's receipts (``menhir ingest-apply`` claims only its own).
+        it to one producer's receipts (``menhir ingest-apply`` claims only its own). Without it,
+        receipts of ``OPERATION_SCOPED_KINDS`` are never claimed.
         """
         clean_owner = str(owner_id or "").strip()
         if not clean_owner:
@@ -117,6 +125,11 @@ class ViewProjectionRepairRepository:
         if operation_id is not None:
             namespace_filter += "\n              AND r.operation_id = $operation_id"
             params["operation_id"] = str(operation_id)
+        else:
+            namespace_filter += (
+                "\n              AND NOT coalesce(r.operation_kind, '') IN $operation_scoped_kinds"
+            )
+            params["operation_scoped_kinds"] = list(OPERATION_SCOPED_KINDS)
         rows = self._neo4j.execute(
             """
             // view_projection_repair:claim
@@ -242,7 +255,7 @@ class ViewProjectionRepairRepository:
                 UNWIND $rows AS row
                 MERGE (rr:ViewProjectionRepair {repair_key: row.repair_key})
                 ON CREATE SET rr.operation_id = $operation_id,
-                              rr.operation_kind = 'INGEST_APPLY_SCALAR_REBUILD',
+                              rr.operation_kind = $operation_kind,
                               rr.view_key = row.view_key,
                               rr.view_kind = row.kind,
                               rr.view_subtype = '',
@@ -262,6 +275,7 @@ class ViewProjectionRepairRepository:
                 """,
                 params={
                     "operation_id": operation_id,
+                    "operation_kind": INGEST_APPLY_SCALAR_REBUILD,
                     "rows": [
                         {
                             "repair_key": scalar_rebuild_repair_key(operation_id, t),

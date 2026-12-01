@@ -144,6 +144,27 @@ def test_claim_with_operation_id_only_takes_that_operations_receipts(test_neo4j_
     assert [c.subject_uuid for c in only_y] == ["y1"]
 
 
+def test_an_unscoped_claim_never_takes_ingest_apply_receipts(test_neo4j_repo: Any) -> None:
+    # The consolidation scheduler claims without an operation id (review F2).
+    graph = test_neo4j_repo
+    repo = ViewProjectionRepairRepository(graph)
+    ns, op = _ns(), f"op-{uuid4().hex}"
+    repo.produce_scalar_rebuild_receipts(operation_id=op, targets=_targets(ns, ["s1"]))
+    erasure_key = f"erase-{uuid4().hex}"
+    graph.execute(
+        "CREATE (:ViewProjectionRepair {repair_key: $k, operation_id: $k, "
+        "operation_kind: 'EVIDENCE_ERASURE', namespace: $ns, namespace_key: $ns, "
+        "view_uuid: $v, view_kind: 'scalar_state', status: 'pending'})",
+        params={"k": erasure_key, "ns": ns, "v": uuid4().hex},
+    )
+
+    claimed = repo.claim_pending(owner_id="scheduler", limit=10, namespaces=[ns])
+    assert [c.repair_key for c in claimed] == [erasure_key]
+    assert repo.receipt_status_counts(op) == {"pending": 1}
+    own = repo.claim_pending(owner_id="ingest", limit=10, namespaces=[ns], operation_id=op)
+    assert [c.subject_uuid for c in own] == ["s1"]
+
+
 def test_claim_complete_round_trip_and_fence_bump_blocks_completion(test_neo4j_repo: Any) -> None:
     graph = test_neo4j_repo
     repo = ViewProjectionRepairRepository(graph)

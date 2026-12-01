@@ -15,6 +15,8 @@
 - `ingest-apply` recounts before trusting an APPLIED journal, and refuses when a re-restored
   copy needs the work again. Re-embeds go through `openai_calls`. Six read queries no longer opt
   into re-execution (CF-158 ratchet).
+- View repair claims without an operation id (the consolidation scheduler) skip `ingest-apply`
+  receipts, so only the approving run rebuilds them at its pinned `as_of`.
 - Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
   still not captured, so the ingest hold stays.
 

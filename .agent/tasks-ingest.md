@@ -203,8 +203,9 @@ of `--max-embed-calls`. It makes no model calls.
   current scalar View. The SHA also covers `--as-of` and the fold settings: counting, count
   match and scalar history, read from the environment.
 - Work runs through the existing `ViewProjectionRepair` queue. There is one receipt per target,
-  keyed by the SHA. The run claims only its own receipts, and the rebuild is evaluated at the
-  pinned `as_of`. A receipt completes only while its lease is held and the namespace fence
+  keyed by the SHA. The run claims only its own receipts, and no other claimer takes them: a
+  claim without an operation id (the consolidation scheduler) skips `INGEST_APPLY_SCALAR_REBUILD`
+  receipts. The rebuild is evaluated at the pinned `as_of`. A receipt completes only while its lease is held and the namespace fence
   generation is unchanged. The run is APPLIED when every approved receipt is complete. It stops
   after two passes in a row with no completions.
 - Counter, timeline and admission_audit Views are not rebuilt.
