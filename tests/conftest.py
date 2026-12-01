@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -18,9 +19,10 @@ from menhir.infrastructure.memory_graph_adapter import is_context_window_error_t
 
 
 # Several tests need tmp_path to be outside the Git checkout so they can model
-# a directory that is not a repository. Keep the old location without changing
-# process-wide tempfile settings or replacing pytest's built-in tmp_path.
-_LOCAL_PYTEST_TEMP = Path.home() / ".codex" / "memories" / "pytest_tmp"
+# a directory that is not a repository. Use a Menhir-owned folder under the system
+# temp dir, not another tool's state dir (#1115), without changing process-wide
+# tempfile settings or replacing pytest's built-in tmp_path.
+_LOCAL_PYTEST_TEMP = Path(tempfile.gettempdir()) / "menhir-pytest"
 _LOCAL_PYTEST_TEMP.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(_LOCAL_PYTEST_TEMP))
 # Runtime init starts a background rerank model download when no model dir is set; tests must
