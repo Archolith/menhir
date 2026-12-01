@@ -75,6 +75,14 @@ def test_no_dependency_is_resolved_from_a_repository() -> None:
     assert vcs == [], f"dependencies resolved from a repository: {vcs}"
 
 
+def test_openai_is_bounded_below_the_httpx2_major() -> None:
+    """#1108: nothing else bounds openai, so a fresh install took 3.x and every model call
+    failed. Remove only together with an httpx2-compatible DNS transport."""
+
+    matching = [d.replace(" ", "") for d in _dependencies() if d.lower().startswith("openai")]
+    assert matching == ["openai>=2.45,<3"], f"openai must be declared as openai>=2.45,<3; found {matching}"
+
+
 def test_upstream_graphiti_distribution_is_not_installed_alongside_the_fork() -> None:
     lock = tomllib.loads((PROJECT_ROOT / "uv.lock").read_text(encoding="utf-8"))
     assert not any(package["name"] == "graphiti-core" for package in lock["package"])
