@@ -381,6 +381,20 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("migration_batches", "approved_at"),
         ("migration_batches", "applied_at"),
         ("migration_batches", "menhir_commit"),
+        # ingest_apply_runs: the ingest-apply journal holds digests, a stage and model name, the
+        # approved target uuid list, an owner token, counts and timestamps
+        # (ingest_apply_runs.py module docstring). No memory text.
+        ("ingest_apply_runs", "manifest_sha256"),
+        ("ingest_apply_runs", "snapshot_sha256"),
+        ("ingest_apply_runs", "stage"),
+        ("ingest_apply_runs", "model"),
+        ("ingest_apply_runs", "targets_json"),
+        ("ingest_apply_runs", "state"),
+        ("ingest_apply_runs", "owner_token"),
+        ("ingest_apply_runs", "lease_expires_at"),
+        ("ingest_apply_runs", "created_at"),
+        ("ingest_apply_runs", "updated_at"),
+        ("ingest_apply_runs", "completed_at"),
         # metric_receipts: fold receipts. grouping_json holds {operation, error_type} or
         # {node_uuid, field} (failure_counter_bridge.py, instability_counter_bridge.py);
         # source_row_ids_json holds integer row ids.

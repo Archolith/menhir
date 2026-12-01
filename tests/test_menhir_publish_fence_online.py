@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.publish_fence import (
     ClaimFence,
     FenceLost,
@@ -360,14 +361,54 @@ def test_happy_path_links_and_records_read_context(test_neo4j_repo, seed) -> Non
     assert seen == [{"episode_uuid": seed.twin, "edges": ["edge-1"]}]
     back = _one(
         test_neo4j_repo,
-        "MATCH (g:Episodic {uuid: $t}) RETURN g.menhir_memory_uuid AS m",
+        "MATCH (g:Episodic {uuid: $t}) RETURN g.menhir_memory_uuid AS m, "
+        "g.ingest_graphiti_receipt_schema_version AS version, g.ingest_graphiti_replay_outcome AS replay",
         t=seed.twin,
     )
-    assert back["m"] == seed.q
+    assert back == {"m": seed.q, "version": 1, "replay": "unavailable"}
     assert _read_context(test_neo4j_repo, seed) == [
         ("previous_episode", seed.previous, False),
         ("repair_turn", seed.turn, False),
     ]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize(
+    ("reported", "recorded"), [(None, "unavailable"), ("empty", "unavailable"), ("collapsed", "failed")]
+)
+def test_twin_capture_refuses_replay_for_empty_or_failed_publications(
+    test_neo4j_repo, seed, reported, recorded
+) -> None:
+    fence = _fence(seed, extraction_outcome_provider=lambda *_: {"outcome": reported})
+    _drive(test_neo4j_repo, fence, seed)
+    row = _one(
+        test_neo4j_repo,
+        "MATCH (q:Episodic {uuid: $q}), (g:Episodic {uuid: $t}) "
+        "RETURN q.resolved_extraction_outcome AS extraction, g.ingest_graphiti_replay_outcome AS replay",
+        q=seed.q,
+        t=seed.twin,
+    )
+    assert row == {"extraction": reported, "replay": recorded}
+
+
+@pytest.mark.online
+def test_erasure_scrubs_graphiti_capture_from_retained_tombstone(test_neo4j_repo, seed) -> None:
+    _drive(test_neo4j_repo, _fence(seed), seed)
+    # Older graphs can have queue-default state stamped on Graphiti twins.
+    test_neo4j_repo.execute(
+        "MATCH (g:Episodic {uuid: $t}) SET g.processing_state = 'PENDING'",
+        params={"t": seed.twin},
+    )
+    MemoryQueryRepository(test_neo4j_repo).delete_memory_with_scalar_cascade(
+        seed.twin, operation_id=f"{seed.tag}-erase", scope_namespace=seed.ns
+    )
+    row = _one(
+        test_neo4j_repo,
+        "MATCH (g:Episodic {uuid: $t}) RETURN g.processing_substage AS stage, "
+        "g.ingest_graphiti_receipt_schema_version AS version, g.ingest_graphiti_replay_outcome AS replay",
+        t=seed.twin,
+    )
+    assert row == {"stage": "deleted_by_user", "version": None, "replay": None}
 
 
 # ------------------------------------------------------------------ (b) each failed check
@@ -723,21 +764,31 @@ async def test_real_fork_bulk_writer_fenced_and_allowed(test_neo4j_repo, seed) -
         )["c"]
 
     try:
-        _apply_failure(test_neo4j_repo, seed, "marker")
+        await asyncio.to_thread(_apply_failure, test_neo4j_repo, seed, "marker")
         with pytest.raises(PublishFenced) as excinfo:
             await publish(_fence(seed))
         assert excinfo.value.reason == "erasure_marker"
-        assert _twin_count(test_neo4j_repo, seed) == 0
-        assert entity_count() == 0
+        assert await asyncio.to_thread(_twin_count, test_neo4j_repo, seed) == 0
+        assert await asyncio.to_thread(entity_count) == 0
 
-        test_neo4j_repo.execute(
-            "MATCH (m:ErasureMarker {subject_uuid: $q}) DELETE m", params={"q": seed.q}
+        await asyncio.to_thread(
+            test_neo4j_repo.execute,
+            "MATCH (m:ErasureMarker {subject_uuid: $q}) DELETE m",
+            params={"q": seed.q},
         )
         await publish(_fence(seed, repair_turn_ids_provider=lambda: [seed.turn]))
-        assert _twin_count(test_neo4j_repo, seed) == 1
-        assert entity_count() == 1
-        assert _q_row(test_neo4j_repo, seed)["resolved"] == seed.twin
-        assert _read_context(test_neo4j_repo, seed) == [
+        assert await asyncio.to_thread(_twin_count, test_neo4j_repo, seed) == 1
+        assert await asyncio.to_thread(entity_count) == 1
+        row = await asyncio.to_thread(_q_row, test_neo4j_repo, seed)
+        assert row["resolved"] == seed.twin
+        replay = await asyncio.to_thread(
+            _one,
+            test_neo4j_repo,
+            "MATCH (g:Episodic {uuid: $t}) RETURN g.ingest_graphiti_replay_outcome AS outcome",
+            t=seed.twin,
+        )
+        assert replay["outcome"] == "unavailable"
+        assert await asyncio.to_thread(_read_context, test_neo4j_repo, seed) == [
             ("previous_episode", seed.previous, False),
             ("repair_turn", seed.turn, False),
         ]

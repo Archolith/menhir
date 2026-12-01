@@ -457,10 +457,12 @@ class MemoryGraphAdapter:
     def set_episode_content_embedding(
         self, episode_uuid: str, embedding: list[float], model: str, *,
         expected_content: str | None = None,
+        embedding_input_sha256: str | None = None,
     ) -> bool:
         """See EpisodeLifecycleRepository.set_episode_content_embedding."""
         return self._episodes.set_episode_content_embedding(
-            episode_uuid, embedding, model, expected_content=expected_content
+            episode_uuid, embedding, model, expected_content=expected_content,
+            embedding_input_sha256=embedding_input_sha256,
         )
 
     def episodic_twin_uuids(self, node_uuid: str) -> list[str]:
@@ -1975,7 +1977,7 @@ class MemoryGraphAdapter:
 
     def advance_scalar_cursor(
         self, namespace: str, *, cursor_at: str, cursor_uuid: str,
-        perceiver_version: str, at: str
+        perceiver_version: str, at: str, evaluated: list[dict[str, str]] | None = None,
     ) -> None:
         """Advance the namespace's scalar cursor to the last processed episode's monotonic
         work-discovery key `cursor_at` (C.4.3, NOT world-time). Called only after a batch actually
@@ -1985,7 +1987,8 @@ class MemoryGraphAdapter:
         queries read, so load and advance stay consistent."""
         self._personal_memory.advance_scalar_cursor(
             namespace, cursor_at=cursor_at, cursor_uuid=cursor_uuid,
-            perceiver_version=perceiver_version, at=at)
+            perceiver_version=perceiver_version, at=at,
+            **({"evaluated": evaluated} if evaluated else {}))
 
     def evidence_exists(self) -> bool:
         """Whether any user :TurnEvidence exists (scalar visibility gate only; counter discovery

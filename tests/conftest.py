@@ -649,7 +649,8 @@ class StubMemoryGraphAdapter:
         return episode_uuid in self.episode_embeddings_written
 
     def set_episode_content_embedding(
-        self, episode_uuid: str, embedding: list[float], model: str
+        self, episode_uuid: str, embedding: list[float], model: str, *,
+        expected_content: str | None = None, embedding_input_sha256: str | None = None,
     ) -> bool:
         self.episode_embeddings_written[episode_uuid] = (embedding, model)
         return True

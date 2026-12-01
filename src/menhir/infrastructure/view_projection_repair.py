@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from menhir.domain.namespace import silo_key_cypher
 from menhir.infrastructure.neo4j import Neo4jRepository
 
 
@@ -68,6 +69,13 @@ class ViewProjectionRepairClaim:
         )
 
 
+#: Receipts only their own operation may claim. The consolidation scheduler claims without an
+#: operation id; it must not rebuild an ingest-apply target at its own time and settings, which
+#: a resume would then count as done at the approved ``as_of``.
+INGEST_APPLY_SCALAR_REBUILD = "INGEST_APPLY_SCALAR_REBUILD"
+OPERATION_SCOPED_KINDS = (INGEST_APPLY_SCALAR_REBUILD,)
+
+
 class ViewProjectionRepairRepository:
     """Atomic graph operations for ``:ViewProjectionRepair`` work items."""
 
@@ -81,6 +89,7 @@ class ViewProjectionRepairRepository:
         limit: int = 25,
         lease_seconds: int = 300,
         namespaces: list[str] | None = None,
+        operation_id: str | None = None,
     ) -> list[ViewProjectionRepairClaim]:
         """Atomically lease retryable receipts and return their fenced projection identities.
 
@@ -89,7 +98,9 @@ class ViewProjectionRepairRepository:
         remain absent.  The first claim migrates such a row into the approved state machine.
 
         ``namespaces`` limits the claim to receipts of those namespaces, so a consolidation pass
-        rebuilds only the Views of the namespaces it owns for that pass.
+        rebuilds only the Views of the namespaces it owns for that pass. ``operation_id`` limits
+        it to one producer's receipts (``menhir ingest-apply`` claims only its own). Without it,
+        receipts of ``OPERATION_SCOPED_KINDS`` are never claimed.
         """
         clean_owner = str(owner_id or "").strip()
         if not clean_owner:
@@ -111,6 +122,14 @@ class ViewProjectionRepairRepository:
                 " IN $namespaces"
             )
             params["namespaces"] = [str(n).strip() or "default" for n in namespaces]
+        if operation_id is not None:
+            namespace_filter += "\n              AND r.operation_id = $operation_id"
+            params["operation_id"] = str(operation_id)
+        else:
+            namespace_filter += (
+                "\n              AND NOT coalesce(r.operation_kind, '') IN $operation_scoped_kinds"
+            )
+            params["operation_scoped_kinds"] = list(OPERATION_SCOPED_KINDS)
         rows = self._neo4j.execute(
             """
             // view_projection_repair:claim
@@ -182,6 +201,106 @@ class ViewProjectionRepairRepository:
             params=params,
         )
         return [ViewProjectionRepairClaim.from_row(dict(row)) for row in rows]
+
+    def list_scalar_rebuild_subjects(self, namespaces: list[str]) -> list[dict[str, str]]:
+        """(namespace, subject_uuid) pairs in scope with a typed assertion or a current scalar View.
+
+        Over-inclusion is harmless (a rebuild with nothing to fold changes nothing); a subject
+        missing here would never be rebuilt, so both sources are read.
+        """
+        rows = self._neo4j.execute(
+            f"""
+            // view_projection_repair:list_scalar_subjects
+            CALL () {{
+                MATCH (a:TypedAssertion)
+                WHERE trim(coalesce(toString(a.subject_uuid), '')) <> ''
+                  AND {silo_key_cypher("a")} IN $namespaces
+                RETURN {silo_key_cypher("a")} AS namespace, a.subject_uuid AS subject_uuid
+                UNION
+                MATCH (v:Entity)
+                WHERE v.view_kind IN ['scalar_state', 'scalar_history']
+                  AND coalesce(v.view_current, v.qs_current, false)
+                  AND NOT coalesce(v.retired, false)
+                  AND trim(coalesce(toString(v.view_subject_uuid), '')) <> ''
+                  AND {silo_key_cypher("v")} IN $namespaces
+                RETURN {silo_key_cypher("v")} AS namespace, v.view_subject_uuid AS subject_uuid
+            }}
+            RETURN DISTINCT namespace, toString(subject_uuid) AS subject_uuid
+            ORDER BY namespace, subject_uuid
+            """,
+            params={"namespaces": [str(n).strip() or "default" for n in namespaces]},
+            timeout_s=120.0,
+        )
+        return [
+            {"namespace": str(r["namespace"]), "subject_uuid": str(r["subject_uuid"])}
+            for r in rows
+        ]
+
+    def produce_scalar_rebuild_receipts(
+        self, *, operation_id: str, targets: list[dict[str, str]]
+    ) -> int:
+        """Create one pending receipt per (kind, namespace, subject); existing ones are untouched.
+
+        The key embeds ``operation_id``, so a resumed run never re-opens a completed receipt and
+        never touches another producer's. ``view_key`` is synthetic: no real View carries it, so
+        ``complete`` checks only lease, token and fence generation for these receipts.
+        """
+        if not operation_id:
+            raise ValueError("operation_id must be non-blank")
+        created = 0
+        for start in range(0, len(targets), 500):
+            rows = self._neo4j.execute(
+                """
+                // view_projection_repair:produce_ingest_apply
+                UNWIND $rows AS row
+                MERGE (rr:ViewProjectionRepair {repair_key: row.repair_key})
+                ON CREATE SET rr.operation_id = $operation_id,
+                              rr.operation_kind = $operation_kind,
+                              rr.view_key = row.view_key,
+                              rr.view_kind = row.kind,
+                              rr.view_subtype = '',
+                              rr.namespace = row.namespace,
+                              rr.namespace_key = row.namespace,
+                              rr.subject_uuid = row.subject_uuid,
+                              rr.predicate = '',
+                              rr.domain = '',
+                              rr.source_family = 'ingest_apply',
+                              rr.reconstructible = true,
+                              rr.status = 'pending',
+                              rr.started_at = datetime(),
+                              rr.created_now = true
+                WITH rr, coalesce(rr.created_now, false) AS created
+                REMOVE rr.created_now
+                RETURN sum(CASE WHEN created THEN 1 ELSE 0 END) AS created
+                """,
+                params={
+                    "operation_id": operation_id,
+                    "operation_kind": INGEST_APPLY_SCALAR_REBUILD,
+                    "rows": [
+                        {
+                            "repair_key": scalar_rebuild_repair_key(operation_id, t),
+                            "view_key": f"ingest-apply:{t['kind']}:{t['subject_uuid']}",
+                            "kind": t["kind"],
+                            "namespace": t["namespace"],
+                            "subject_uuid": t["subject_uuid"],
+                        }
+                        for t in targets[start:start + 500]
+                    ],
+                },
+            )
+            created += int(rows[0]["created"]) if rows else 0
+        return created
+
+    def receipt_status_counts(self, operation_id: str) -> dict[str, int]:
+        rows = self._neo4j.execute(
+            """
+            // view_projection_repair:status_counts
+            MATCH (r:ViewProjectionRepair {operation_id: $operation_id})
+            RETURN coalesce(r.status, '') AS status, count(r) AS n
+            """,
+            params={"operation_id": operation_id},
+        )
+        return {str(r["status"]): int(r["n"]) for r in rows}
 
     def complete(self, claim: ViewProjectionRepairClaim) -> bool:
         """Complete a claim only while its lease, namespace fence, and identity remain current.
@@ -295,3 +414,10 @@ class ViewProjectionRepairRepository:
             "owner_id": claim.owner_id,
             "claim_token": claim.claim_token,
         }
+
+
+def scalar_rebuild_repair_key(operation_id: str, target: dict[str, str]) -> str:
+    """Receipt key for one ingest-apply scalar rebuild target."""
+    return "\x1f".join(
+        (operation_id, target["kind"], target["namespace"], target["subject_uuid"])
+    )

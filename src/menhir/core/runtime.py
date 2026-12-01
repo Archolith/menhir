@@ -494,6 +494,8 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         scalar_history_enabled=getattr(settings, "personal_memory_scalar_history_enabled", False),
         scalar_approximate_enabled=bool(
             getattr(settings, "personal_memory_scalar_approximate_enabled", True)),
+        scalar_evaluation_receipts_enabled=bool(getattr(
+            settings, "personal_memory_scalar_evaluation_receipts_enabled", False)),
     )
     try:
         await scheduler.start()

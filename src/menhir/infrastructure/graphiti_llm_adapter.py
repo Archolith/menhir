@@ -47,6 +47,10 @@ from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction
 from graphiti_core.prompts.models import Message
 
 from menhir.infrastructure.graphiti_extraction_policy import get_extraction_receipt
+from menhir.infrastructure.graphiti_request_log import (
+    capture_sent_request,
+    record_sent_request,
+)
 from menhir.infrastructure.graphiti_helpers import (
     _build_graphiti_failure_details,
     _normalize_graphiti_json_payload,
@@ -530,14 +534,17 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
         try:
             while retry_count <= _LOCAL_MODEL_MAX_RETRIES:
                 try:
-                    response = await self._generate_response(
-                        messages,
-                        response_model,
-                        max_tokens=effective_max_tokens,
-                        model_size=model_size,
-                        group_id=group_id,
-                        prompt_name=prompt_name,
-                    )
+                    with capture_sent_request() as sent:
+                        response = await self._generate_response(
+                            messages,
+                            response_model,
+                            max_tokens=effective_max_tokens,
+                            model_size=model_size,
+                            group_id=group_id,
+                            prompt_name=prompt_name,
+                        )
+                    # Evidence only: never raises, so it cannot turn into an LLM retry.
+                    record_sent_request(prompt_name=str(prompt_name or ""), slot=sent)
                     # This normalizer rewrites generic keys such as ``type`` and
                     # ``entity``. Apply it only to extraction envelopes; typed
                     # attribute models may use those keys literally.

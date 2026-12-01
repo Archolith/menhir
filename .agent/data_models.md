@@ -319,6 +319,8 @@ Episode nodes are provenance anchors created by each ingestion call. Label: `Epi
 | `bootstrap_scope` | string or null | Requested startup selector carried through enrichment only when `user_flagged=true`; null means retention-only. |
 | `created_at` | timestamp | When the episode node was written |
 | `content` | string | Original episode text |
+| `ingest_source_capture_version` | integer or null | ADR 0011 version of the scrubbed queue source artifact. Written only with initial queue creation. Legacy rows and evidence projections may lack this field. |
+| `ingest_embedding_input_version` / `ingest_embedding_input_sha256` / `ingest_embedding_input_at` | integer / string / datetime or null | Version and SHA-256 of the exact redacted, bounded text passed to the source-memory embedder, plus the vector's write time. Stored on the same write as the vector and model label, and cleared when an unreceipted writer replaces the vector. A receipt counts only while `ingest_embedding_input_at` equals `content_embedding_at`, so a pre-receipt writer that replaces the vector invalidates it. Erasure removes these fields with the source artifact. |
 | `processing_state` | string | `PENDING`, `ENRICHING`, `READY`, `FAILED` |
 | `processing_stage` | string | Coarse stage label (`queued`, `graphiti_extracting`, `stamping`, `rehydrating`, `finalizing`, etc.) |
 | `processing_substage` | string | Finer-grained live marker inside a coarse stage (`lease_acquired`, `awaiting_graphiti_response`, `llm_activity_observed`, `graphiti_response_received`, etc.) |
@@ -348,6 +350,20 @@ Episode nodes are provenance anchors created by each ingestion call. Label: `Epi
 | `diff` | string or null | Optional git diff attached at ingest time; appended to episode body during enrichment so Graphiti can reason about code changes |
 
 Episode nodes are included in graph traversal and provenance queries but excluded from default memory recall/ranking.
+
+The [Graphiti replay receipt](../docs/graphiti-replay-receipt.schema.json) is a separate
+versioned contract for the coupled extraction and resolution stage. It binds the generated
+observation reference to source identity, causal position, and effective dependencies. The
+schema defines an offline contract. The linked Graphiti twin may store
+`ingest_graphiti_receipt_schema_version` (integer) and `ingest_graphiti_replay_outcome` (`failed`
+or `unavailable`). These fields record the fenced publish outcome for replay planning.
+The twin also stores digests of its dependencies: `ingest_graphiti_causal_prefix_sha256`,
+`ingest_graphiti_request_count`, `ingest_graphiti_requests_sha256`,
+`ingest_graphiti_request_models`, `ingest_graphiti_request_digest_version` and
+`ingest_graphiti_request_log_status` (`complete`, `incomplete` or `not_captured`). The request
+fields are null unless the status is `complete`; a complete log with no requests has count 0. Its `READ_CONTEXT {kind: 'previous_episode'}`
+edges carry `position`, the order Graphiti presented them in.
+A full replay receipt and observation artifact need their own retention design.
 
 Enrichment records `(:Episodic)-[:RETENTION_SOURCE]->(:Entity)` from the Menhir source episode
 to each eligible extracted semantic entity, whether or not the source is currently flagged. A
@@ -477,6 +493,7 @@ are stored; boring prompts are dropped and never reach Menhir.
 | `occurred_at` | timestamp or null | Optional source/world time supplied by replay and import producers. Live hooks omit it. The fold uses this as `valid_at` when present |
 | `recorded_at` | timestamp | Server receive time. Always present and used for dirty discovery and consolidation cursor ordering; it is the `valid_at` fallback when `occurred_at` is absent |
 | `metadata` | string | JSON-serialized producer metadata (Neo4j can't store nested maps) |
+| `scalar_evaluated_perceiver_version` / `scalar_evaluated_inputs_sha256` / `scalar_evaluated_receipt_version` / `scalar_evaluated_at` | string / string / integer / datetime | ADR 0011 consolidation evaluation receipt, written only with `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`. It is written in the statement that advances the scalar cursor, and only on turns every extraction sample read in full, with the whole turn text. A truncated or dropped sample, or a turn the episode builder cut, leaves the turn unstamped; an exact duplicate the builder dropped is stamped through the copy it read. `scalar_evaluated_inputs_sha256` digests the extraction settings (k, threshold, approximate, reconcile flags, canonical self, embed version). It records evaluation, not output, and is not yet counted as coverage. It holds structural fields only and is deleted with the node |
 
 Written via `POST /api/turn-evidence` (agent tier) -> `MemoryGraphAdapter.record_turn_evidence` ->
 `TurnEvidenceRepository` (`infrastructure/turn_evidence_repository.py`). Phase 3 consumption:

@@ -17,7 +17,7 @@ from menhir.domain.namespace import (
 from menhir.domain.recall_visibility import default_recall_visibility_cypher, memory_retired_cypher
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
-from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION, ensure_scrubbed
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.structural_memory import non_structural_memory_cypher
@@ -49,6 +49,44 @@ _SELF_ENTITY_NAME = "user"
 
 #: An episode the source-embedding repair stopped listing (#921) is listed again after this long.
 SOURCE_EMBEDDING_FAILURE_COOLDOWN = "P7D"
+
+#: Version of the scrubbed queue episode as a source artifact (ADR 0011).
+QUEUE_SOURCE_CAPTURE_VERSION = 1
+
+
+def source_embedding_population_cypher() -> tuple[str, ...]:
+    """Predicates over ``n`` for the episodes that should carry a source-memory vector.
+
+    Shared by the embedding listing and the snapshot coverage read, so coverage counts exactly the
+    population the repair would ever embed. Tenancy is left to the caller.
+    """
+    return (
+        "(n:Episodic)",
+        "trim(coalesce(n.content, '')) <> ''",
+        menhir_queue_episode_cypher("n"),
+        "n.processing_state IS NOT NULL",
+        EPISODE_NOT_ERASED,
+        # Never send erase-sealed text to the embedder (the write would be refused anyway).
+        EPISODE_NOT_MARKED,
+        non_structural_memory_cypher("n"),
+        # A retired episode still needs its embedding, because recall_history and timeline
+        # query anchoring are vector searches over it.
+        default_recall_visibility_cypher("n", include_retired=True),
+    )
+
+
+#: A vector carries a current receipt only when the receipt was written with this vector.
+#: Required because a pre-receipt writer can replace the vector and leave the old receipt.
+#: Shared by snapshot coverage and the re-embed listing. Binds ``$embedding_version``.
+VECTOR_RECEIPT_CURRENT_CYPHER = (
+    "n.ingest_embedding_input_version = $embedding_version"
+    " AND toStringOrNull(n.ingest_embedding_input_sha256) =~ '^[0-9a-f]{64}$'"
+    " AND n.ingest_embedding_input_at IS NOT NULL"
+    " AND n.ingest_embedding_input_at = n.content_embedding_at"
+)
+
+#: Sentinel: the caller did not condition the write on the vector it observed.
+UNCHECKED = object()
 
 _PENDING_EPISODE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,}")
 
@@ -217,6 +255,7 @@ class EpisodeLifecycleRepository:
             "namespace": namespace,
             "reference_time": reference_time,
             "extraction_mode": extraction_mode,
+            "source_capture_version": QUEUE_SOURCE_CAPTURE_VERSION,
         }
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
@@ -265,6 +304,7 @@ class EpisodeLifecycleRepository:
                 n.enrichment_priority = 'P1',
                 n.enriched_nodes_touched = 0,
                 n.enriched_edges_touched = 0,
+                n.ingest_source_capture_version = $source_capture_version,
                 n.extraction_mode = $extraction_mode
             """
             + ingest_key_set,
@@ -336,32 +376,69 @@ class EpisodeLifecycleRepository:
         model: str,
         *,
         expected_content: str | None = None,
+        embedding_input_sha256: str | None = None,
+        expected_embedding_at: Any = UNCHECKED,
     ) -> bool:
         """Stamp a content embedding onto Menhir's own `:Episodic` queue node.
+
+        ``expected_embedding_at`` (``toString`` of the listed ``content_embedding_at``, or None for
+        no vector) makes the write conditional on the vector being the one the caller listed, so a
+        replacement written by another process after listing is never overwritten.
 
         The evidence-projection guard in the WHERE clause is the backstop: evidence
         projections are an entity source, not memory (ADR 0001), and must never be
         embedded into the source-memory lane. With ``expected_content``, the write happens only
         while the node still holds exactly that content, so a vector computed from text read
-        earlier is never stamped onto changed text. Returns whether a node was written.
+        earlier is never stamped onto changed text. A worker-supplied prepared-input digest
+        is recorded with the vector only when that comparison is present. A replacement
+        without a digest removes the preceding vector's receipt. The receipt carries the
+        vector's write time, so a pre-receipt writer that replaces the vector without
+        touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Episodic {{uuid: $uuid}})
+            WITH n
+            {fence_lock_cypher(fence_key_cypher("n"))}
+            WITH n, f
             WHERE NOT coalesce(n.is_evidence_projection, false)
+              AND {menhir_queue_episode_cypher()}
+              AND coalesce(size(f.erasing_ops), 0) = 0
+              AND {EPISODE_NOT_ERASED}
               AND {EPISODE_NOT_MARKED}
               AND ($expected_content IS NULL OR n.content = $expected_content)
+              AND ($check_embedding_at = false
+                   OR coalesce(toString(n.content_embedding_at), '')
+                      = coalesce($expected_embedding_at, ''))
+            WITH n, datetime() AS embedded_at
             SET n.content_embedding = $embedding,
                 n.content_embedding_model = $model,
-                n.content_embedding_at = datetime()
+                n.content_embedding_at = embedded_at,
+                n.ingest_embedding_input_version = $embedding_input_version,
+                n.ingest_embedding_input_sha256 = $embedding_input_sha256,
+                n.ingest_embedding_input_at = CASE
+                    WHEN $embedding_input_version IS NULL THEN null ELSE embedded_at END
             REMOVE n.source_embedding_failures, n.source_embedding_last_failed_at
             RETURN n.uuid AS uuid
             """,
             params={
                 "uuid": episode_uuid,
+                "fence_nonce": uuid.uuid4().hex,
                 "embedding": embedding,
                 "model": model,
                 "expected_content": expected_content,
+                "check_embedding_at": expected_embedding_at is not UNCHECKED,
+                "expected_embedding_at": (
+                    None if expected_embedding_at is UNCHECKED else expected_embedding_at
+                ),
+                "embedding_input_version": (
+                    SOURCE_EMBEDDING_INPUT_VERSION
+                    if expected_content is not None and embedding_input_sha256 is not None
+                    else None
+                ),
+                "embedding_input_sha256": (
+                    embedding_input_sha256 if expected_content is not None else None
+                ),
             },
         )
         return bool(rows)
@@ -765,24 +842,14 @@ class EpisodeLifecycleRepository:
         """
         safe_limit = max(1, min(limit, 500))
         where = [
-            "(n:Episodic)",
+            *source_embedding_population_cypher(),
             "(n.content_embedding IS NULL OR ($model IS NOT NULL"
             " AND coalesce(n.content_embedding_model, '') <> $model))",
-            "trim(coalesce(n.content, '')) <> ''",
             "($after_uuid IS NULL OR n.uuid > $after_uuid)",
-            menhir_queue_episode_cypher("n"),
-            "n.processing_state IS NOT NULL",
-            EPISODE_NOT_ERASED,
-            # Never send erase-sealed text to the embedder (the write would be refused anyway).
-            EPISODE_NOT_MARKED,
             "($ready_only = false OR n.processing_state = 'READY')",
             "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
             "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
             " OR n.source_embedding_last_failed_at < datetime() - duration($failure_cooldown))",
-            non_structural_memory_cypher("n"),
-            # Maintenance listing: a retired episode still needs its embedding, because
-            # recall_history and timeline query anchoring are vector searches over it.
-            default_recall_visibility_cypher("n", include_retired=True),
         ]
         params: dict[str, Any] = {
             "limit": safe_limit,
@@ -806,6 +873,79 @@ class EpisodeLifecycleRepository:
             params=params,
         )
         return list(rows)
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None = None,
+        after_uuid: str | None = None,
+        limit: int = 500,
+    ) -> list[dict[str, object]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair).
+
+        Current means a vector from ``model`` with a current receipt, the same test snapshot
+        coverage counts as complete. Scope is keyed like the erasure fence. ``uuids`` restricts
+        the listing to an approved target set. Each row carries ``content_embedding_at`` so the
+        write can be conditioned on the vector that was listed.
+        """
+        if not model:
+            raise ValueError("a re-embed listing needs a resolved embedder model")
+        rows = self.neo4j.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(source_embedding_population_cypher())}
+              AND {fence_key_cypher("n")} IN $namespaces
+              AND n.processing_state IN ['READY', 'FAILED']
+              AND ($uuids IS NULL OR n.uuid IN $uuids)
+              AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
+              AND NOT (coalesce(size(n.content_embedding), 0) > 0
+                       AND coalesce(n.content_embedding_model, '') = $model
+                       AND {VECTOR_RECEIPT_CURRENT_CYPHER})
+            RETURN n.uuid AS uuid, n.content AS content, {fence_key_cypher("n")} AS namespace,
+                   toString(n.content_embedding_at) AS content_embedding_at
+            ORDER BY n.uuid
+            LIMIT $limit
+            """,
+            params={
+                "namespaces": list(namespaces),
+                "model": model,
+                "uuids": list(uuids) if uuids is not None else None,
+                "after_uuid": after_uuid,
+                "limit": max(1, min(int(limit), 1000)),
+                "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
+            },
+            timeout_s=60.0,
+        )
+        return list(rows)
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        rows = self.neo4j.execute(
+            f"""
+            UNWIND $namespaces AS namespace
+            OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: namespace}})
+            WITH namespace, coalesce(size(f.erasing_ops), 0) AS erasing
+            CALL (namespace) {{
+                MATCH (n:Episodic)
+                WHERE {menhir_queue_episode_cypher()}
+                  AND n.processing_state IN ['PENDING', 'ENRICHING']
+                  AND {fence_key_cypher("n")} = namespace
+                RETURN count(n) AS in_flight
+            }}
+            RETURN namespace, erasing, in_flight
+            """,
+            params={"namespaces": list(namespaces)},
+            timeout_s=60.0,
+        )
+        return {
+            str(row["namespace"]): {
+                "erasing": int(row["erasing"]),
+                "in_flight": int(row["in_flight"]),
+            }
+            for row in rows
+        }
 
     def create_evidence_projection(
         self, *, turn_evidence_uuid: str, projection_uuid: str, name: str,

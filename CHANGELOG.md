@@ -1,3 +1,65 @@
+## 2026-11-30 - Graphiti dependency fingerprints on the published twin (#469)
+
+- `infrastructure/graphiti_request_log.py`: a per-`add_episode` log, bound through a context
+  variable, of digests of the chat requests Graphiti makes. Also a digest of the ordered causal
+  prefix. Digests only.
+- `graphiti_llm_adapter.py`: each successful request is fingerprinted as sent. A fingerprint
+  failure marks the log incomplete and never triggers an LLM retry.
+- `publish_fence.py`: the link statement writes the causal-prefix and request fingerprints on the
+  twin, and `READ_CONTEXT` previous-episode edges keep Graphiti's order as `position`. They were
+  sorted before.
+- `enrichment_steps.py` binds the log around the call; `memory_queries.py` erasure tombstones
+  drop the new fields.
+- The anchored-time resolver and attach check record into the same log (cache hits included);
+  their timeouts and errors mark it incomplete. Digest version 2.
+- `ingest-apply` recounts before trusting an APPLIED journal, and refuses when a re-restored
+  copy needs the work again. Re-embeds go through `openai_calls`. Six read queries no longer opt
+  into re-execution (CF-158 ratchet).
+- View repair claims without an operation id (the consolidation scheduler) skip `ingest-apply`
+  receipts, so only the approving run rebuilds them at its pinned `as_of`.
+- `ingest-apply` binds the embedding dimension and stage versions into the SHA and the resume
+  check, refuses a target whose embeddings `inputs_sha256` does not approve the resolved
+  embedder, and refuses a graph whose store id differs from the source manifest's (now written
+  by `ingest-export`). An unexpected error leaves the run INCOMPLETE and unleased.
+- Request fingerprints digest the request as sent (after shaping, with extras, service tier and
+  the endpoint), captured in `openai_calls`; digest version 3. The twin gains
+  `ingest_graphiti_request_log_status`, so zero requests, an incomplete log and no log differ.
+- `ingest-apply` renews its lease on pages without calls, during the recount and while
+  producing receipts; a projections resume refuses when its receipts were purged.
+- `ingest-apply --stage embeddings` sends one embeddings request per page instead of one per
+  episode. The budget counts inputs and is journaled before each request; a failed request is
+  retried one input at a time; writes stay conditioned per episode.
+- Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
+  still not captured, so the ingest hold stays.
+
+## 2026-11-30 - `menhir ingest-apply --stage projections`: approved scalar View rebuild (#469)
+
+- `services/ingest_apply_projections.py`: the dry run lists (kind, namespace, subject) targets and
+  a manifest SHA over the snapshot, scope, pinned `--as-of`, fold settings and targets. Apply
+  produces one `ViewProjectionRepair` receipt per target, keyed by the SHA, and drives the
+  existing repair pass with `--max-rebuilds`. It is APPLIED when every approved receipt is
+  complete. Model calls: none.
+- `view_projection_repair.py` (infrastructure): subject listing, an idempotent receipt producer,
+  status counts, and an optional `operation_id` filter on `claim_pending`.
+- `view_projection_repair.py` (service): `run_pending` gains optional `operation_id` and `as_of`.
+  The scheduler path is unchanged.
+- `ingest_apply_runs.py`: `record_batch`.
+
+## 2026-11-30 - `menhir ingest-apply`: approved stage-local re-embed of a restored snapshot (#469)
+
+- `cli/ingest_apply.py`, `services/ingest_apply.py`: dry run prints the targets and a manifest
+  SHA (snapshot identity, scope, model, input version, target uuids); `--apply` needs that SHA,
+  an embed-call budget and `--offline-snapshot`. Refuses erasing or in-flight namespaces;
+  excludes a namespace whose erasure starts mid-run. APPLIED only after a recount finds nothing
+  left. Benchmark/offline only.
+- `infrastructure/ingest_apply_runs.py`: `ingest_apply_runs` journal with an owner-token lease;
+  calls are counted before they are made, and a resume must match the approved snapshot, scope
+  and model.
+- `episode_lifecycle.py`: `list_episodes_needing_reembed`, `reembed_scope_state`, and an optional
+  vector-timestamp CAS (`expected_embedding_at`) on `set_episode_content_embedding`.
+- `services/source_embedding_write.py`: one embed-and-write path shared by the scheduler repair,
+  the backfill script and ingest-apply.
+
 ## 2026-11-29 - A conformance check for separately installed projection extensions (#725)
 
 - `examples/projection_conformance.py`: `verify_scoped_erasure` lets an extension author check,
@@ -39,6 +101,50 @@
   expand toward the populated side.
 - The operator guide and environment example describe the disabled-by-default setting, additive
   result count, and separate neighbor snippet cap.
+
+## 2026-11-27 - Read-only versioned ingest planning (#469)
+
+- Review fixes (2026-11-29): a source-memory vector receipt carries the vector's write time, and
+  the exporter credits it only while that matches `content_embedding_at`, so a pre-receipt
+  release that replaces the vector no longer inherits the old receipt. The planner blocks reuse
+  when coverage records zero evaluated units or when the receipt inventory withheld a namespace
+  during an active erasure.
+- Coverage evidence (2026-11-29): `ingest-export` reports observed source-memory vector coverage
+  (complete, stale, unknown or failed per episode, withheld during an erasure). It uses the
+  population predicates the embedding listing now shares. Coverage gains a `basis` label. A
+  default-off setting, `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`, stamps user
+  turns every scalar sample read in full, in the statement that advances the scalar cursor.
+  Review fixes (2026-11-30): a vector counts as complete only for the configured embedder model
+  (coverage is withheld when it is unresolved), and a turn the episode builder cut is never
+  stamped. The receipt also digests the extraction settings, dropped exact duplicates are stamped
+  through the copy that was read, and the export re-reads the erasure fence after its scans.
+- Release compatibility gate (2026-11-29): `ingest-plan` checks stage and graph schema version
+  changes against registered compatibility decisions and blocks unregistered ones. Declared stage
+  versions are tested against the last release baseline. Unregistered embeddings or projections
+  version changes, which used to suggest `reembed`/`rebuild`, now block. Review fixes
+  (2026-11-30): a registered decision no longer hides an input change, upstream work or a Graphiti
+  build change; the heaviest required action wins, and a stage is contained only when its own
+  migration is the sole cause of work. `ingest-plan` blocks a target stage whose version differs
+  from this build's. The release baseline moved to `tests/fixtures/ingest-stage-baseline.json`,
+  and fingerprint tests pin the source capture and scalar projection behind their versions.
+- Hardening (2026-11-29): embedding repair and the backfill script record the same vector
+  receipt as the worker; the exporter keys namespaces like the erasure fence. Manifests reject
+  whitespace-padded values, target coverage and loosely typed legacy fields, and CLI errors no
+  longer echo supplied keys. Replay receipts bound identifier fields, look up the observation
+  adapter by schema id, and report lookup failures as blocked.
+- Fenced Graphiti publication records whether replay capture is unavailable or extraction
+  collapsed. Snapshot exports count visible, same-namespace markers without claiming replay coverage.
+- Added the typed Graphiti replay receipt and generated JSON Schema. Offline reuse checks require
+  matching source, producer, and dependency evidence before releasing a validated observation.
+- `menhir ingest-export` emits a planner-compatible manifest with aggregate receipt counts from
+  explicitly scoped snapshot namespaces. It leaves stage compatibility unknown and withholds
+  counts from namespaces with an active erasure fence.
+- Queue creation records the source artifact version. The worker records the version and digest
+  of the text used for a source-memory vector on the same fenced write as the vector. Erasure
+  removes both receipts with the episode artifacts.
+- `menhir ingest-plan` reads a snapshot manifest and reports recorded coverage. Supply a target
+  contract to classify candidate reuse and migration work. The planner reports legacy coverage
+  gaps and leaves graph state untouched.
 
 ## 2026-11-27 - Wave 1 fixes (#1041-#1047)
 
