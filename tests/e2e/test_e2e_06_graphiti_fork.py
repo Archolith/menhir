@@ -46,7 +46,7 @@ CONTAINER_CRITERIA = [
     "release_container_exposes_same_fork_version_and_hooks",
 ]
 
-FORK_VERSION = "0.32.1.post2"
+FORK_VERSION = "0.32.1.post3"
 FORK_WHEEL_SHA256 = "e66afdd7a6d692c7c9bbd5f9b6911f00028eae1c19402c6e9002216ad36ac88f"
 EPISODE_ID = re.compile(r"episode_id:\s*([0-9a-f-]{36})")
 

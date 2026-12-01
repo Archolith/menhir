@@ -47,13 +47,13 @@ except ImportError as exc:
             raise
         raise ImportError(
             f"graphiti_core is broken or incomplete ({exc}). Menhir requires "
-            "archolith-graphiti-core==0.32.1.post2, which shares the graphiti_core package with "
+            "archolith-graphiti-core==0.32.1.post3, which shares the graphiti_core package with "
             "upstream graphiti-core. Use a fresh virtual environment or uninstall both "
             "graphiti-core distributions before reinstalling Menhir (see docs/post-install.md)."
         ) from exc
     raise ImportError(
         "graphiti_core is missing GraphitiRequestTooLargeError. Menhir requires "
-        "archolith-graphiti-core==0.32.1.post2; an older graphiti-core install may have "
+        "archolith-graphiti-core==0.32.1.post3; an older graphiti-core install may have "
         "overwritten the fork's shared graphiti_core files. Use a fresh virtual environment "
         "or uninstall both graphiti-core distributions before reinstalling Menhir "
         "(see docs/post-install.md)."
@@ -77,6 +77,7 @@ from menhir.infrastructure.providers import DEFAULT_REQUEST_TIMEOUT_S  # noqa: E
 EMBED_PROBE_WAIT_S = DEFAULT_REQUEST_TIMEOUT_S
 from menhir.infrastructure.embedding_cache import get_embedding_cache  # noqa: E402
 from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension  # noqa: E402
+from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture  # noqa: E402
 from menhir.infrastructure.graphiti_edge_invalidation import (  # noqa: E402
     InvalidationGuardState,
     guarded_preserved_edge_attributes_kwargs,
@@ -118,6 +119,20 @@ from menhir.infrastructure.providers import ProviderConfig, reset_client_cache  
 from menhir.infrastructure.telemetry import record_lifecycle_event  # noqa: E402
 
 __all__ = ["GraphitiClient"]
+
+
+def _self_bind_may_reserve_uuid(receipt: Any) -> bool:
+    """True when the extraction hook may put a reserved self uuid in the extracted nodes (#469 D5).
+
+    Only a declared self-subject endpoint or an inferred endpoint lets the bind rewrite a node
+    uuid (``proves_self_subject``); a trusted-turn identity alone never does, so it stays seeded.
+    """
+    if receipt is None:
+        return False
+    return (
+        getattr(receipt, "self_subject_endpoint", None) is not None
+        or getattr(receipt, "inferred_subject_endpoint", None) is not None
+    )
 
 
 @contextlib.contextmanager
@@ -213,7 +228,7 @@ def require_graphiti_fork_hooks(graphiti_cls: Any) -> None:
             "import package and may have replaced or shadowed archolith-graphiti-core, or the "
             "fork predates the publish fence. Fix: reinstall the fork in a clean virtual "
             "environment (uninstall graphiti-core and archolith-graphiti-core, then install "
-            "archolith-graphiti-core==0.32.1.post2)."
+            "archolith-graphiti-core==0.32.1.post3)."
         )
 
 
@@ -868,6 +883,7 @@ class GraphitiClient:
 
         native_publish_kwargs = self._native_publish_kwargs(new_episode_uuid, publish_fence)
         receipt = get_extraction_receipt()
+        native_publish_kwargs.update(self._replay_kwargs(new_episode_uuid, receipt))
         # Only a report this invocation produced may be persisted: a reused receipt can hold an
         # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
         # The per-call slot keeps this call's report even after a concurrent call replaces the
@@ -931,6 +947,44 @@ class GraphitiClient:
             kwargs["new_episode_uuid"] = new_episode_uuid
         if publish_fence is not None:
             kwargs["publish_fence"] = publish_fence
+        return kwargs
+
+    def _replay_kwargs(self, new_episode_uuid: str | None, receipt: Any) -> dict[str, Any]:
+        """#469 kwargs the installed native ``add_episode`` accepts.
+
+        ``prompt_attributes='declared'`` always (D9). With a candidate capture bound: the capture
+        as ``resolution_trace`` (an old fork leaves it ``not_captured``) and ``uuid_seed`` set to
+        the twin uuid (D5), unless the self bind could put a reserved uuid in the extraction: the
+        fork's reseed replaces every extracted node uuid, which the bind and the pre-resolution
+        hook match by uuid, so that call runs unseeded and its capture is incomplete.
+        """
+        try:
+            params = inspect.signature(self.client.add_episode).parameters
+        except (AttributeError, TypeError, ValueError):
+            params = {}
+        accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+        def accepts(name: str) -> bool:
+            return name in params or accepts_kwargs
+
+        kwargs: dict[str, Any] = {}
+        if accepts("prompt_attributes"):
+            kwargs["prompt_attributes"] = "declared"
+        capture = active_candidate_capture()
+        if capture is None:
+            return kwargs
+        if not accepts("resolution_trace"):
+            capture.mark_not_captured()
+            return kwargs
+        kwargs["resolution_trace"] = capture
+        if not accepts("uuid_seed"):
+            capture.mark_incomplete("fork_without_uuid_seed")
+        elif new_episode_uuid is None:
+            capture.mark_incomplete("no_twin_uuid_for_seed")
+        elif _self_bind_may_reserve_uuid(receipt):
+            capture.mark_incomplete("uuid_seed_conflicts_with_self_bind")
+        else:
+            kwargs["uuid_seed"] = new_episode_uuid
         return kwargs
 
     def _anchored_time_extra(

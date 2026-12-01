@@ -313,6 +313,41 @@ The same statement also writes dependency fingerprints on the twin (digests only
 
 Rollback discards them with the twin. The erasure tombstone removes them.
 
+### Candidate universe capture (#469 Phase 2)
+
+`MENHIR_GRAPHITI_REPLAY_CAPTURE` (default `false`; `MemorySettings.graphiti_replay_capture`, passed to the worker through `configure`) binds a `CandidateCapture`
+(`infrastructure/graphiti_candidate_capture.py`) around the whole extraction job (gate to READY).
+With it off nothing changes except that `add_episode` always passes `prompt_attributes='declared'`
+(D9) when the installed fork accepts it, so the extraction prompt carries only declared attributes.
+
+- What is recorded, as content digests taken at record time (name, labels, summary, attributes,
+  group; edges: name, fact, endpoints, times, attributes; never the uuid or the embedding): the
+  context episodes, the endpoint and name lookups, every node pool and edge pool Graphiti built
+  (post candidate filter), and the Menhir hook reads (canonical and inferred self lookup, stored
+  edge `said` and source, the full correlation `search_scored` list, correlation hit, cosine, co-mention and merge metadata). Empty pools
+  count. Items are keyed `(kind, key, ordinal)`; ordinals are assigned over the sorted content,
+  so concurrent arrival order does not matter. The pool order itself is part of each digest.
+- Under a bound capture the vector search uses the exact scan, never the ANN index (D4), and the
+  ANN queries break score ties by uuid.
+- Guard (D7): a View or structural node that reaches a pool marks the capture `incomplete`
+  (no query change). A missing reference time or a relationless-repair episode without a
+  recorded time (the wall-clock fallbacks) does too.
+- Fork seams: `resolution_trace` is passed when the installed fork accepts it, otherwise the
+  capture is `not_captured`. `uuid_seed=<twin uuid>` is passed when capture is on (D5), except
+  when the receipt carries a declared self-subject endpoint or an inferred endpoint: only those
+  let the bind put a reserved uuid on an extracted node, and the fork's reseed rewrites every
+  extracted uuid, so that call runs unseeded and is `incomplete`
+  (`uuid_seed_conflicts_with_self_bind`). A trusted user turn without an endpoint (the enforce
+  default) is seeded. Phase 0 counted 28 self-marked nodes, so the unseeded case is rare. The anchored-time report is re-keyed to
+  the reseeded edge uuids before `decide_edge_expiry` and the persist step read it.
+- Twin fields, written by `MenhirPublishFence.after_write` under the existing namespace fence
+  lock: `ingest_graphiti_publish_seq` (per-namespace, strictly increasing; a rollback also undoes
+  the counter; a twin that already has one keeps it), `ingest_graphiti_candidate_status`
+  (`complete`, `incomplete`, `not_captured`) and `ingest_graphiti_universe_sha256` (set only
+  when `complete`). The twin digest holds what had been read by publish; reads after it
+  (correlation) are in the capture object only. The erasure tombstone removes all three.
+- Extraction stage contract: `graphiti` declared version 2 (compatible with 1).
+
 Still open: the candidate universe seen by resolution, including candidates that were never
 selected, and retention of an accepted observation. Capturing the first needs a change to the
 Graphiti fork; the second needs a new erasure-classified content store. Until both exist, every

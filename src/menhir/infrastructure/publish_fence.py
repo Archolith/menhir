@@ -29,6 +29,7 @@ from typing import Any
 from uuid import uuid4
 
 from menhir.domain.graphiti_replay_receipt import GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION, BlockedOutcome
+from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture
 from menhir.infrastructure.graphiti_request_log import (
     GRAPHITI_REQUEST_DIGEST_VERSION,
     LOG_NOT_CAPTURED,
@@ -163,6 +164,22 @@ LINK_CYPHER = (
     "g.ingest_graphiti_embed_inputs_sha256 = $embed_inputs_sha256, "
     "g.ingest_graphiti_embed_vectors_sha256 = $embed_vectors_sha256 "
     "RETURN count(g) AS linked"
+)
+
+#: Replay capture (#469 Phase 2): assign the twin's ``publish_seq`` and stamp the candidate status
+#: and universe digest. Runs after ``LOCK_CYPHER`` in the same transaction, so the namespace fence
+#: node is write-locked and two publishes cannot read the same counter. Strictly increasing per
+#: namespace (a rollback also undoes the counter); a twin that already has a seq keeps it.
+PUBLISH_SEQ_CYPHER = (
+    "MATCH (g:Episodic {uuid: $episode_uuid}) "
+    "MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
+    "WITH f, g, g.ingest_graphiti_publish_seq AS kept, coalesce(f.publish_seq, 0) + 1 AS fresh "
+    "WITH f, g, coalesce(kept, fresh) AS seq "
+    "SET f.publish_seq = CASE WHEN seq > coalesce(f.publish_seq, 0) THEN seq ELSE f.publish_seq END, "
+    "g.ingest_graphiti_publish_seq = seq, "
+    "g.ingest_graphiti_candidate_status = $candidate_status, "
+    "g.ingest_graphiti_universe_sha256 = $universe_sha256 "
+    "RETURN seq"
 )
 
 READ_CONTEXT_EPISODES_CYPHER = (
@@ -300,9 +317,11 @@ class MenhirPublishFence:
         repair_turn_ids_provider: Callable[[], Iterable[str]] | None = None,
         extraction_outcome_provider: ExtractionOutcomeProvider | None = None,
         request_log: GraphitiRequestLog | None = None,
+        candidate_capture: CandidateCapture | None = None,
     ) -> None:
         self.claim = claim
         self.request_log = request_log
+        self.candidate_capture = candidate_capture
         self.gate = gate
         self.after_write_extras = tuple(after_write_extras)
         self.repair_turn_ids_provider = repair_turn_ids_provider
@@ -317,6 +336,7 @@ class MenhirPublishFence:
             repair_turn_ids_provider=self.repair_turn_ids_provider,
             extraction_outcome_provider=self.extraction_outcome_provider,
             request_log=self.request_log,
+            candidate_capture=self.candidate_capture,
         )
 
     async def before_write(
@@ -368,6 +388,20 @@ class MenhirPublishFence:
         )
         if not linked or not int(linked[0].get("linked") or 0):
             raise PublishFenced("link_target_missing")
+        if self.candidate_capture is not None:
+            universe = self.candidate_capture.summary()
+            seq_rows = await _tx_run(
+                tx,
+                PUBLISH_SEQ_CYPHER,
+                {
+                    "episode_uuid": episode_uuid,
+                    "namespace_key": self.claim.namespace_key,
+                    "candidate_status": universe["status"],
+                    "universe_sha256": universe["universe_sha256"],
+                },
+            )
+            if not seq_rows:
+                raise PublishFenced("link_target_missing")
         previous = _ordered_targets(previous_episode_uuids)
         if previous:
             await _tx_run(

@@ -13,6 +13,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from menhir.infrastructure.graph_operations_model import SagaWritesPausedError
+from menhir.infrastructure.graphiti_candidate_capture import report_read
 from menhir.infrastructure.observability import LlmUsageControlSignal
 from menhir.services.correlation_service_types import CorrelationBatchResult, CorrelationResult
 
@@ -75,6 +76,11 @@ async def scan_node(
         if errors is not None:
             errors.append(node_uuid)
         return CorrelationBatchResult(checked=1, skipped=1)
+    # #469 D0 (b): the whole result list, excluded hits and empty results included.
+    report_read(
+        "correlation_search", node_uuid,
+        [[str(u), str(n), float(s)] for u, n, s in similar],
+    )
 
     exclude = (exclude_uuids or set()) | {node_uuid}
     result = CorrelationBatchResult(checked=1)

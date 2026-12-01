@@ -828,6 +828,7 @@ async def test_add_episode_uses_episode_uuid_for_telemetry_only_not_graphiti_pay
             "source_description": "unit-test",
             "reference_time": datetime(2026, 3, 6, 12, 0, tzinfo=timezone.utc),
             "group_id": "",
+            "prompt_attributes": "declared",
         }
     ]
 
@@ -869,6 +870,7 @@ async def test_graphiti_client_delegates_episode_search_and_close() -> None:
             "source_description": "unit-test",
             "reference_time": reference_time,
             "group_id": "",
+            "prompt_attributes": "declared",
         }
     ]
     assert client.search_calls == [{"query": "first event", "kwargs": {"limit": 5}}]

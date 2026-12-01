@@ -80,6 +80,7 @@ class IngestQueueMixin:
         ingest_concurrency: int | None = None,
         source_memories_enabled: bool | None = None,
         assistant_turns_store_only: bool | None = None,
+        graphiti_replay_capture: bool | None = None,
     ) -> None:
         """Apply runtime configuration values derived from MemorySettings."""
         if graphiti_add_episode_timeout_s is not None:
@@ -121,6 +122,8 @@ class IngestQueueMixin:
             self._source_memories_enabled = bool(source_memories_enabled)
         if assistant_turns_store_only is not None:
             self._assistant_turns_store_only = bool(assistant_turns_store_only)
+        if graphiti_replay_capture is not None:
+            self._graphiti_replay_capture = bool(graphiti_replay_capture)
 
     def _gate(self) -> IngestGate:
         """The ingestion gate (bounded concurrency + per-namespace serialization)."""

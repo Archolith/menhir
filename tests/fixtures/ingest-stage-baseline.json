@@ -3,6 +3,7 @@
   "release": null,
   "stages": {
     "source": "1",
+    "graphiti": "1",
     "embeddings": "1",
     "projections": "1"
   }

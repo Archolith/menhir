@@ -357,6 +357,10 @@ def test_a_stale_target_version_is_blocked_against_the_build():
 
 def test_matching_declared_versions_plan_normally():
     source, target = _snapshots()
+    # The target of a new build carries the declared versions; graphiti moved 1 -> 2 (#469) under a
+    # registered compatible decision, so the work is still preserved.
+    for stage, version in DECLARED_STAGE_VERSIONS.items():
+        target = _bump(target, stage, version=version)
     report = plan(source, target, REGISTRY, declared=DECLARED_STAGE_VERSIONS)
     assert set(_actions(report).values()) == {"preserve"}
 

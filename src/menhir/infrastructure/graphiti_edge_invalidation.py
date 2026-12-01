@@ -41,6 +41,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.self_identity import GATE_APPROVED_HUMAN_SOURCES
+from menhir.infrastructure.graphiti_candidate_capture import report_read
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +211,7 @@ class MenhirEdgeInvalidationHook:
             _STORED_EDGE_SAID_CYPHER, uuid=edge_uuid, **tenant_scope_params(group_id)
         )
         said = _as_utc(records[0]["said"]) if records else None
+        report_read("stored_edge_said", f"{group_id}:{edge_uuid}", [said])
         if state is not None:
             state.stored_said[key] = said
         return said
@@ -239,6 +241,7 @@ class MenhirEdgeInvalidationHook:
         records = await self._lookup(_STORED_EDGE_SOURCE_CYPHER, uuid=edge_uuid)
         value = records[0]["source"] if records else None
         source = str(value) if value else None
+        report_read("stored_edge_source", edge_uuid, [source])
         if state is not None:
             state.stored_sources[edge_uuid] = source
         return source

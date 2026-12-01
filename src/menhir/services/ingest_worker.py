@@ -225,6 +225,7 @@ class IngestWorkerMixin:
                 canonical_self_binding_mode=self._canonical_self_binding_mode,
                 inferred_self_mode=self._inferred_self_mode,
                 source_memories_enabled=self._source_memories_enabled,
+                graphiti_replay_capture=getattr(self, "_graphiti_replay_capture", None),
                 get_queue_depth=self.get_queue_depth,
                 claim_fence=claim_fence,
             )
