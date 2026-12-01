@@ -14,9 +14,13 @@ from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.episode_lifecycle import QUEUE_SOURCE_CAPTURE_VERSION
 from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
 
-#: The Graphiti extraction contract. 2 (#469 Phase 2): extraction runs with declared prompt
-#: attributes (D9) and, under replay capture, with uuids seeded from the twin (D5).
-GRAPHITI_EXTRACTION_CONTRACT_VERSION = "2"
+#: The Graphiti extraction contract production runs. Replay capture is bench-only for now, so
+#: production keeps version 1 (stored attributes in prompts, unseeded uuids).
+GRAPHITI_EXTRACTION_CONTRACT_VERSION = "1"
+
+#: The contract under replay capture (#469): declared prompt attributes (D9) and uuids seeded
+#: from the twin (D5). Recorded on replay receipts; declared for production after the hold lift.
+GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION = "2"
 
 #: Stages whose contract version is a declared constant. Admission and consolidation have no
 #: versioned receipt yet, so the planner keeps them unknown.

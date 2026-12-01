@@ -181,8 +181,9 @@ def _kwargs(client: Any, uuid: str | None, receipt: Any = None) -> dict[str, Any
     return GraphitiClient._replay_kwargs(client, uuid, receipt)
 
 
-def test_capture_off_changes_only_the_prompt_attributes():
-    assert _kwargs(_client(_new_fork), "twin") == {"prompt_attributes": "declared"}
+def test_capture_off_passes_no_replay_kwargs():
+    # Replay is bench-only for now: without a capture, production prompts stay unchanged.
+    assert _kwargs(_client(_new_fork), "twin") == {}
     assert _kwargs(_client(_old_fork), "twin") == {}
 
 

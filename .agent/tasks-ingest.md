@@ -288,8 +288,9 @@ The same statement also writes dependency fingerprints on the twin (digests only
   response (timeout, connection or HTTP error) leaves the log `incomplete` unless an identical
   request is recorded later. The combined digest is over the sorted `(digest, ordinal)` pairs,
   so it says which requests were made, not in what order. `OpenAIStyleChatBackend` (fact repair,
-  merge judge, rehydration in `llm.py`) records the same way. The ingest worker binds the log around the
-  whole extraction job, so those post-publish calls are in it; the twin fields are
+  merge judge, rehydration in `llm.py`) records the same way. Under replay capture the ingest worker binds the log around the
+  whole extraction job, so those post-publish calls are in it; without capture each
+  `add_episode` call has its own log, as before #469. The twin fields are
   written at publish, so they hold what had been recorded by then.
 - Embeddings: `BreakerGuardedEmbedder.create` / `create_batch` is the one choke point. It records
   every input as `(model, dimensions, base_url, sha256(input), source network|cache,
@@ -317,8 +318,9 @@ Rollback discards them with the twin. The erasure tombstone removes them.
 
 `MENHIR_GRAPHITI_REPLAY_CAPTURE` (default `false`; `MemorySettings.graphiti_replay_capture`, passed to the worker through `configure`) binds a `CandidateCapture`
 (`infrastructure/graphiti_candidate_capture.py`) around the whole extraction job (gate to READY).
-With it off nothing changes except that `add_episode` always passes `prompt_attributes='declared'`
-(D9) when the installed fork accepts it, so the extraction prompt carries only declared attributes.
+Replay is bench-only for now: production leaves it off, and with it off extraction runs exactly
+as before #469. With it on, `add_episode` also passes `prompt_attributes='declared'` (D9) when
+the installed fork accepts it, so the extraction prompt carries only declared attributes.
 
 - What is recorded, as content digests taken at record time (name, labels, summary, attributes,
   group; edges: name, fact, endpoints, times, attributes; never the uuid or the embedding): the
@@ -346,7 +348,9 @@ With it off nothing changes except that `add_episode` always passes `prompt_attr
   (`complete`, `incomplete`, `not_captured`) and `ingest_graphiti_universe_sha256` (set only
   when `complete`). The twin digest holds what had been read by publish; reads after it
   (correlation) are in the capture object only. The erasure tombstone removes all three.
-- Extraction stage contract: `graphiti` declared version 2 (compatible with 1).
+- Extraction stage contract: production declares `graphiti` version 1. Under capture the contract
+  is version 2 (`GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION`, compatible with 1), recorded on
+  replay receipts; production moves to 2 after the hold lift.
 
 Still open: the candidate universe seen by resolution, including candidates that were never
 selected, and retention of an accepted observation. Capturing the first needs a change to the

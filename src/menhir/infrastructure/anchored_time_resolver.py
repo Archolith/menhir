@@ -18,10 +18,10 @@ import time
 from typing import Any, Mapping
 
 from menhir.infrastructure.anchored_time import PROMPT_VERSION, build_messages, parse_items
+from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
 from menhir.infrastructure.graphiti_llm_adapter import _provider_extra_body
 from menhir.infrastructure.observability import LlmUsageControlSignal
 from menhir.infrastructure.graphiti_request_log import (
-    active_request_log,
     capture_sent_request,
     mark_active_incomplete,
     record_digest,
@@ -98,8 +98,8 @@ class AnchoredTimeResolver:
 
     async def resolve(self, turn: str, speech_date: date, facts: list[str]) -> ResolverOutcome:
         key = self._key(turn, speech_date, facts)
-        # A bound log needs the request digest of every call, so it never takes the cache path.
-        hit = None if active_request_log() is not None else self._cache.get(key)
+        # Under replay capture every call needs its attempt recorded, so it skips the cache.
+        hit = None if active_candidate_capture() is not None else self._cache.get(key)
         if hit is not None:
             self._cache.move_to_end(key)
             items, missing, hit_digest = hit
