@@ -649,3 +649,33 @@ def test_an_unscoped_claim_excludes_operation_scoped_receipts() -> None:
     repo.claim_pending(owner_id="ingest", namespaces=["a"], operation_id="op")
     query, params = graph.calls[-1]
     assert "operation_scoped_kinds" not in query and params["operation_id"] == "op"
+
+
+def test_a_resume_under_another_stage_version_is_refused(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review F5: the projection contract version is bound into the manifest and the resume.
+    sha = env.dry()["manifest_sha256"]
+    env.apply(sha, max_rebuilds=1)
+    calls = len(env.service.calls)
+    monkeypatch.setitem(proj.DECLARED_STAGE_VERSIONS, "projections", "999")
+    with pytest.raises(IngestApplyRunError, match="different"):
+        env.apply(sha, owner="owner-2")
+    assert len(env.service.calls) == calls
+    assert env.dry()["manifest_sha256"] != sha
+
+
+def test_an_unexpected_error_mid_pass_releases_the_run(env: Env) -> None:
+    # Review F8: a run that errors is left INCOMPLETE and unleased, not APPLYING.
+    sha = env.dry()["manifest_sha256"]
+
+    def boom(_n: int) -> None:
+        raise RuntimeError("graph went away")
+
+    env.service.after_pass = boom
+    with pytest.raises(RuntimeError, match="graph went away"):
+        env.apply(sha)
+    row = env.store.get(sha)
+    assert row is not None and row["state"] == "INCOMPLETE" and row["owner_token"] is None
+    env.service.after_pass = None
+    assert env.apply(sha, owner="owner-2").state == "APPLIED"

@@ -78,7 +78,8 @@ def list_all_targets(repo: Any, namespaces: list[str], model: str) -> list[dict[
 
 
 def build_manifest(
-    *, snapshot: dict, namespaces: list[str], model: str, targets: list[str]
+    *, snapshot: dict, namespaces: list[str], model: str, targets: list[str],
+    dimension: int | None = None,
 ) -> dict[str, Any]:
     return {
         "kind": MANIFEST_KIND,
@@ -88,8 +89,38 @@ def build_manifest(
         "namespaces": sorted(set(namespaces)),
         "model": model,
         "embedding_input_version": SOURCE_EMBEDDING_INPUT_VERSION,
+        "embedding_dimension": dimension,
         "targets": sorted(set(targets)),
     }
+
+
+def run_identity(*, snapshot: dict, namespaces: list[str], dimension: int | None) -> str:
+    """What a resume must match besides the model: a build or config change refuses it."""
+    return _digest({
+        "snapshot": snapshot,
+        "namespaces": sorted(set(namespaces)),
+        "embedding_input_version": SOURCE_EMBEDDING_INPUT_VERSION,
+        "embedding_dimension": dimension,
+    })
+
+
+def embeddings_inputs_sha256(*, model: str, dimension: int) -> str:
+    """The embeddings stage ``inputs_sha256`` a target declares to approve this embedder."""
+    return _digest({
+        "stage": STAGE,
+        "model": model,
+        "embedding_input_version": SOURCE_EMBEDDING_INPUT_VERSION,
+        "embedding_dimension": int(dimension),
+    })
+
+
+def release_on_error(store: IngestApplyRunStore, approval_sha256: str, owner_token: str) -> None:
+    """Leave a run that failed unexpectedly INCOMPLETE and unleased, so it can be resumed now."""
+    try:
+        store.finish(approval_sha256, owner_token, complete=False)
+    except Exception:  # noqa: BLE001 - the original error is what the caller must see
+        logger.warning("ingest-apply: could not release run %s", approval_sha256[:12],
+                       exc_info=True)
 
 
 def manifest_sha256(manifest: dict[str, Any]) -> str:
@@ -111,14 +142,15 @@ def check_scope(repo: Any, namespaces: list[str]) -> dict[str, dict[str, int]]:
 
 
 def dry_run(
-    repo: Any, *, snapshot: dict, namespaces: list[str], model: str
+    repo: Any, *, snapshot: dict, namespaces: list[str], model: str,
+    dimension: int | None = None,
 ) -> dict[str, Any]:
     """List the targets and price the run. Writes nothing and calls no embedder."""
     state = repo.reembed_scope_state(namespaces)
     rows = list_all_targets(repo, namespaces, model)
     manifest = build_manifest(
         snapshot=snapshot, namespaces=namespaces, model=model,
-        targets=[str(r["uuid"]) for r in rows],
+        targets=[str(r["uuid"]) for r in rows], dimension=dimension,
     )
     by_namespace: dict[str, int] = {}
     for row in rows:
@@ -128,6 +160,7 @@ def dry_run(
         "stage": STAGE,
         "mode": MODE,
         "model": model,
+        "embedding_dimension": dimension,
         "manifest_sha256": manifest_sha256(manifest),
         "targets": len(rows),
         "targets_by_namespace": dict(sorted(by_namespace.items())),
@@ -182,18 +215,20 @@ async def apply(
     max_embed_calls: int,
     owner_token: str,
     progress: Callable[[ApplyReport], None] | None = None,
+    dimension: int | None = None,
 ) -> ApplyReport:
     if max_embed_calls < 0:
         raise ApplyRefused("--max-embed-calls must be zero or more")
     check_scope(repo, namespaces)
-    # The journal binds the scope too: a resume over fewer namespaces would recount less.
-    snapshot_sha = _digest({"snapshot": snapshot, "namespaces": sorted(set(namespaces))})
+    # The journal binds the scope too: a resume over fewer namespaces would recount less. It binds
+    # the input version and dimension as well, so a resume under another build or config refuses.
+    snapshot_sha = run_identity(snapshot=snapshot, namespaces=namespaces, dimension=dimension)
     existing = store.get(approval_sha256)
     if existing is None:
         rows = list_all_targets(repo, namespaces, model)
         manifest = build_manifest(
             snapshot=snapshot, namespaces=namespaces, model=model,
-            targets=[str(r["uuid"]) for r in rows],
+            targets=[str(r["uuid"]) for r in rows], dimension=dimension,
         )
         if manifest_sha256(manifest) != approval_sha256:
             raise ApplyRefused(
@@ -216,63 +251,70 @@ async def apply(
         report.state, report.remaining = "APPLIED", 0
         return report
 
-    excluded: set[str] = set()
-    consecutive = 0
     try:
-        for start in range(0, len(targets), PAGE_SIZE):
-            if report.stopped:
-                break
-            # The write re-checks the fence; this only avoids spending calls on a sealed scope.
-            state = repo.reembed_scope_state(namespaces)
-            excluded |= {ns for ns, s in state.items() if s["erasing"]}
-            live = [ns for ns in namespaces if ns not in excluded]
-            if not live:
-                report.stopped = "erasure"
-                break
-            rows = repo.list_episodes_needing_reembed(
-                live, model=model, uuids=targets[start:start + PAGE_SIZE], limit=PAGE_SIZE
-            )
-            for row in rows:
-                if report.embed_calls >= max_embed_calls:
-                    report.stopped = "call_budget"
+        excluded: set[str] = set()
+        consecutive = 0
+        try:
+            for start in range(0, len(targets), PAGE_SIZE):
+                if report.stopped:
                     break
-                store.record_call(approval_sha256, owner_token)
-                report.embed_calls += 1
-                try:
-                    outcome = await embed_and_write(
-                        repo, row, embed=embed, model=model, timeout_s=EMBED_TIMEOUT_S,
-                        expected_embedding_at=row.get("content_embedding_at"),
-                    )
-                except EmbedFailed as failure:
-                    logger.warning("ingest-apply embed failed episode_id=%s: %s",
-                                   row.get("uuid"), failure)
-                    report.failed += 1
-                    store.record_outcome(approval_sha256, owner_token, "failed")
-                    consecutive += 1
-                    if consecutive >= MAX_CONSECUTIVE_FAILURES:
-                        report.stopped = "embedder_failing"
+                # The write re-checks the fence; this only avoids spending calls on a sealed scope.
+                state = repo.reembed_scope_state(namespaces)
+                excluded |= {ns for ns, s in state.items() if s["erasing"]}
+                live = [ns for ns in namespaces if ns not in excluded]
+                if not live:
+                    report.stopped = "erasure"
+                    break
+                rows = repo.list_episodes_needing_reembed(
+                    live, model=model, uuids=targets[start:start + PAGE_SIZE], limit=PAGE_SIZE
+                )
+                for row in rows:
+                    if report.embed_calls >= max_embed_calls:
+                        report.stopped = "call_budget"
                         break
-                    continue
-                consecutive = 0
-                setattr(report, outcome, getattr(report, outcome) + 1)
-                store.record_outcome(approval_sha256, owner_token, outcome)
-            if progress is not None:
-                progress(report)
-    except LeaseLost:
-        # Another owner holds the run now; leave the journal to it.
-        report.stopped, report.state = "lease_lost", "LEASE_LOST"
-        report.excluded_namespaces = sorted(excluded)
-        return report
+                    store.record_call(approval_sha256, owner_token)
+                    report.embed_calls += 1
+                    try:
+                        outcome = await embed_and_write(
+                            repo, row, embed=embed, model=model, timeout_s=EMBED_TIMEOUT_S,
+                            expected_embedding_at=row.get("content_embedding_at"),
+                        )
+                    except EmbedFailed as failure:
+                        logger.warning("ingest-apply embed failed episode_id=%s: %s",
+                                       row.get("uuid"), failure)
+                        report.failed += 1
+                        store.record_outcome(approval_sha256, owner_token, "failed")
+                        consecutive += 1
+                        if consecutive >= MAX_CONSECUTIVE_FAILURES:
+                            report.stopped = "embedder_failing"
+                            break
+                        continue
+                    consecutive = 0
+                    setattr(report, outcome, getattr(report, outcome) + 1)
+                    store.record_outcome(approval_sha256, owner_token, outcome)
+                if progress is not None:
+                    progress(report)
+        except LeaseLost:
+            # Another owner holds the run now; leave the journal to it.
+            report.stopped, report.state = "lease_lost", "LEASE_LOST"
+            report.excluded_namespaces = sorted(excluded)
+            return report
 
-    # Done only when a recount over every approved target finds nothing left to do.
-    remaining = _remaining(repo, namespaces, model, targets)
-    report.remaining = remaining
-    report.excluded_namespaces = sorted(excluded)
-    complete = remaining == 0 and not excluded
-    try:
-        store.finish(approval_sha256, owner_token, complete=complete)
-    except LeaseLost:
-        report.stopped, report.state = report.stopped or "lease_lost", "LEASE_LOST"
+        # Done only when a recount over every approved target finds nothing left to do.
+        remaining = _remaining(repo, namespaces, model, targets)
+        report.remaining = remaining
+        report.excluded_namespaces = sorted(excluded)
+        complete = remaining == 0 and not excluded
+        try:
+            store.finish(approval_sha256, owner_token, complete=complete)
+        except LeaseLost:
+            report.stopped, report.state = report.stopped or "lease_lost", "LEASE_LOST"
+            return report
+        report.state = "APPLIED" if complete else "INCOMPLETE"
         return report
-    report.state = "APPLIED" if complete else "INCOMPLETE"
-    return report
+    except LeaseLost:
+        raise
+    except BaseException:
+        # Anything unexpected (a graph error mid-write, Ctrl-C): release now, then surface it.
+        release_on_error(store, approval_sha256, owner_token)
+        raise

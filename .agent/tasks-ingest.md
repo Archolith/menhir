@@ -178,9 +178,17 @@ menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embed
 - Targets are settled (READY/FAILED) episodes in scope whose vector is missing, receipt-less,
   stale, or from another model. Erased, marked and evidence-projection episodes are excluded.
 - The dry run writes nothing and calls no embedder. Its SHA covers the snapshot identity
-  (`db.info()` id and creation date), the namespaces, the model, the embedding input version and
-  the target uuids. `--apply` refuses unless the live listing reproduces that SHA. On a resume,
-  the run journal must already hold the SHA.
+  (`db.info()` id and creation date), the namespaces, the model, the embedding input version, the
+  embedding dimension and the target uuids. `--apply` refuses unless the live listing reproduces
+  that SHA. On a resume, the run journal must already hold the SHA, and the snapshot, scope,
+  input version and dimension must match the approved run.
+- The target approves the embedder: its embeddings `inputs_sha256` must equal the digest of the
+  resolved model, input version and dimension. Both the dry run and `--apply` refuse otherwise,
+  and the refusal prints the expected digest.
+- `ingest-export` records the graph's `store_id`. Both stages refuse a graph whose id differs
+  from the source manifest's. Older manifests without `store_id` are not checked.
+- A run that fails with an unexpected error (a graph error, Ctrl-C) is left INCOMPLETE and
+  unleased, so it can be resumed at once.
 - The command refuses to start on a namespace that is erasing or still has PENDING/ENRICHING
   episodes. If erasure starts mid-run, that namespace is excluded and the run ends INCOMPLETE.
   Each write re-checks the erasure fence, the content (CAS) and the listed vector timestamp, so a
@@ -206,7 +214,8 @@ of `--max-embed-calls`. It makes no model calls.
   keyed by the SHA. The run claims only its own receipts, and no other claimer takes them: a
   claim without an operation id (the consolidation scheduler) skips `INGEST_APPLY_SCALAR_REBUILD`
   receipts. The rebuild is evaluated at the pinned `as_of`. A receipt completes only while its lease is held and the namespace fence
-  generation is unchanged. The run is APPLIED when every approved receipt is complete. It stops
+  generation is unchanged. The SHA and a resume also bind the projections stage version. The run
+  is APPLIED when every approved receipt is complete. It stops
   after two passes in a row with no completions.
 - Counter, timeline and admission_audit Views are not rebuilt.
 - Not fenced: the scalar View writer does not check the erasure fence. A rebuild racing an

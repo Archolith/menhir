@@ -473,6 +473,10 @@ def _fake_export(monkeypatch, coverage):
         def __exit__(self, *_):
             return False
 
+        def execute(self, query, *_, **__):
+            assert "db.info()" in query
+            return [{"id": "store-1"}]
+
     def read(graph, namespaces, **kwargs):
         seen.update(kwargs)
         inventory = ReceiptInventory(
@@ -521,6 +525,8 @@ def test_export_marks_receipts_stale_when_the_contract_version_differs(
     assert exported["outcomes"] == outcomes and exported["expected"] == 2
     # The export reads coverage against the embedder recall uses, normalized.
     assert seen["embedding_model"] == "m-1"
+    # It records the store id, so ingest-apply can refuse another graph (review F7).
+    assert json.loads(result.stdout)["store_id"] == "store-1"
 
 
 @pytest.mark.parametrize("version", ['"1"', "1.0", "null"])

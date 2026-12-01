@@ -576,7 +576,7 @@ def test_lease_lost_mid_run_stops_calls_and_leaves_the_journal_to_the_new_owner(
     repo = FakeRepo()
     _seed(repo, 6)
     sha = _approve(repo, ["a"])
-    snapshot_sha = svc._digest({"snapshot": SNAP, "namespaces": ["a"]})
+    snapshot_sha = svc.run_identity(snapshot=SNAP, namespaces=["a"], dimension=None)
 
     def steal_on_second_call(n: int, _text: str) -> list[float] | None:
         if n == 2:
@@ -599,3 +599,97 @@ def test_lease_lost_mid_run_stops_calls_and_leaves_the_journal_to_the_new_owner(
     assert row is not None
     assert row["owner_token"] == "B" and row["state"] == "APPLYING"
     assert row["embed_calls"] == 2 and row["written"] == 1
+
+
+# --- review F5 / F7 / F8 ---------------------------------------------------------------------
+
+
+def _apply_dim(repo, store, sha, embed, *, dimension, owner="A", max_calls=1000):
+    return asyncio.run(
+        svc.apply(
+            repo, store, approval_sha256=sha, snapshot=SNAP, namespaces=["a"], model=MODEL,
+            embed=embed, max_embed_calls=max_calls, owner_token=owner, dimension=dimension,
+        )
+    )
+
+
+def test_the_manifest_sha_binds_the_embedding_dimension() -> None:
+    repo = FakeRepo()
+    _seed(repo, 2)
+    one = svc.dry_run(repo, snapshot=SNAP, namespaces=["a"], model=MODEL, dimension=1536)
+    two = svc.dry_run(repo, snapshot=SNAP, namespaces=["a"], model=MODEL, dimension=768)
+    assert one["manifest_sha256"] != two["manifest_sha256"]
+    assert one["embedding_dimension"] == 1536
+
+
+def test_a_resume_under_another_embedding_dimension_is_refused(
+    store: IngestApplyRunStore,
+) -> None:
+    repo = FakeRepo()
+    _seed(repo, 3)
+    sha = svc.dry_run(repo, snapshot=SNAP, namespaces=["a"], model=MODEL,
+                      dimension=1536)["manifest_sha256"]
+    assert _apply_dim(repo, store, sha, Embedder(), dimension=1536, max_calls=1).state \
+        == "INCOMPLETE"
+    embed = Embedder()
+    with pytest.raises(IngestApplyRunError, match="different"):
+        _apply_dim(repo, store, sha, embed, dimension=768, owner="B")
+    assert embed.texts == []
+
+
+def test_a_resume_under_another_input_version_is_refused(
+    store: IngestApplyRunStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = FakeRepo()
+    _seed(repo, 3)
+    sha = _approve(repo, ["a"])
+    _apply(repo, store, sha, Embedder(), max_calls=1)
+    monkeypatch.setattr(svc, "SOURCE_EMBEDDING_INPUT_VERSION", 999)
+    embed = Embedder()
+    with pytest.raises(IngestApplyRunError, match="different"):
+        _apply(repo, store, sha, embed, owner="B")
+    assert embed.texts == []
+
+
+def test_embeddings_inputs_digest_names_model_and_dimension() -> None:
+    base = svc.embeddings_inputs_sha256(model="m-1", dimension=1536)
+    assert base == svc.embeddings_inputs_sha256(model="m-1", dimension=1536)
+    assert base != svc.embeddings_inputs_sha256(model="m-2", dimension=1536)
+    assert base != svc.embeddings_inputs_sha256(model="m-1", dimension=768)
+
+
+def test_an_unexpected_error_mid_run_releases_the_run_for_resume(
+    store: IngestApplyRunStore,
+) -> None:
+    repo = FakeRepo()
+    _seed(repo, 3)
+    sha = _approve(repo, ["a"])
+
+    def boom(_uuid: str) -> None:
+        raise RuntimeError("graph went away")
+
+    repo.before_write = boom
+    with pytest.raises(RuntimeError, match="graph went away"):
+        _apply(repo, store, sha, Embedder())
+    row = store.get(sha)
+    assert row is not None and row["state"] == "INCOMPLETE" and row["owner_token"] is None
+    repo.before_write = None
+    assert _apply(repo, store, sha, Embedder(), owner="B").state == "APPLIED"
+
+
+def test_cli_refuses_a_target_that_does_not_approve_this_embedder() -> None:
+    from menhir.cli.ingest_apply import embedder_refusal
+
+    expected = svc.embeddings_inputs_sha256(model="m-1", dimension=1536)
+    assert embedder_refusal(expected, expected, model="m-1", dimension=1536) is None
+    reason = embedder_refusal("0" * 64, expected, model="m-1", dimension=1536)
+    assert reason is not None and expected in reason and "m-1" in reason
+
+
+def test_cli_refuses_a_source_manifest_from_another_store() -> None:
+    from menhir.cli.ingest_apply import store_refusal
+
+    assert store_refusal(None, "s-1") is None  # older manifests carry no store id
+    assert store_refusal("s-1", "s-1") is None
+    reason = store_refusal("s-1", "s-2")
+    assert reason is not None and "s-1" in reason and "s-2" in reason

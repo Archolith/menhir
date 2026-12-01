@@ -131,6 +131,7 @@ def ingest_apply(
         approval_sha=approval_sha,
         max_embed_calls=max_embed_calls,
         journal_db=journal_db,
+        declared_inputs=record.inputs_sha256,
     )
     raise typer.Exit(code)
 
@@ -144,10 +145,12 @@ def _run(
     approval_sha: str | None,
     max_embed_calls: int | None,
     journal_db: Path | None,
+    declared_inputs: str,
 ) -> int:
     from neo4j.exceptions import DriverError, Neo4jError
 
     from menhir.config import MemorySettings
+    from menhir.infrastructure.embedding_dimensions import configured_embedding_dimension
     from menhir.infrastructure.episode_repository import EpisodeRepository
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
     from menhir.infrastructure.neo4j import Neo4jRepository
@@ -159,6 +162,14 @@ def _run(
     model = comparable_model(ProviderConfig.for_graphiti_embedder(settings).embed_model)
     if model is None:
         typer.echo("The embedder model is unresolved; set the snapshot's embedder.", err=True)
+        return 2
+    dimension = configured_embedding_dimension(model)
+    refusal = embedder_refusal(
+        declared_inputs, service.embeddings_inputs_sha256(model=model, dimension=dimension),
+        model=model, dimension=dimension,
+    )
+    if refusal:
+        typer.echo(f"Refused: {refusal}", err=True)
         return 2
     try:
         with Neo4jRepository(
@@ -174,8 +185,11 @@ def _run(
                 dataset_sha256=exported.dataset_sha256,
                 database=settings.neo4j_database,
             )
+            _check_store(exported, snapshot, service.ApplyRefused)
             if not apply_:
-                report = service.dry_run(repo, snapshot=snapshot, namespaces=scope, model=model)
+                report = service.dry_run(
+                    repo, snapshot=snapshot, namespaces=scope, model=model, dimension=dimension
+                )
                 typer.echo(json.dumps(report, indent=2))
                 return 0
             embed = _openai_embedder(settings, model)
@@ -203,6 +217,7 @@ def _run(
                     max_embed_calls=int(max_embed_calls or 0),
                     owner_token=f"ingest-apply:{uuid.uuid4().hex}",
                     progress=progress,
+                    dimension=dimension,
                 )
             )
             typer.echo(json.dumps(result.as_dict(), indent=2))
@@ -211,7 +226,7 @@ def _run(
         typer.echo(f"Refused: {refused}", err=True)
         return 2
     except (DriverError, Neo4jError, OSError) as error:
-        typer.echo(f"Could not reach the snapshot ({type(error).__name__}).", err=True)
+        typer.echo(_graph_error_message(error), err=True)
         return 1
 
 
@@ -262,6 +277,7 @@ def _run_projections(
                 dataset_sha256=exported.dataset_sha256,
                 database=settings.neo4j_database,
             )
+            _check_store(exported, snapshot, embeddings.ApplyRefused)
             if not apply_:
                 report = service.dry_run(
                     repairs, scope_repo, snapshot=snapshot, namespaces=scope,
@@ -302,21 +318,61 @@ def _run_projections(
         typer.echo(f"Refused: {refused}", err=True)
         return 2
     except (DriverError, Neo4jError, OSError) as error:
-        typer.echo(f"Could not reach the snapshot ({type(error).__name__}).", err=True)
+        typer.echo(_graph_error_message(error), err=True)
         return 1
+
+
+def embedder_refusal(declared: str, expected: str, *, model: str, dimension: int) -> str | None:
+    """Why the target's embeddings inputs do not approve this environment's embedder, if not."""
+    if declared == expected:
+        return None
+    return (
+        f"the target's embeddings inputs_sha256 is {declared}, but this environment's embedder "
+        f"(model {model}, dimension {dimension}) is {expected}. Set the target's embeddings "
+        "inputs_sha256 to that value to approve this embedder, or fix the embedder settings"
+    )
+
+
+def store_refusal(declared_store_id: str | None, observed_store_id: str) -> str | None:
+    """Why the source manifest does not belong to the graph at the URI, if it does not."""
+    if declared_store_id is None or declared_store_id == observed_store_id:
+        return None
+    return (
+        f"the source manifest was exported from store {declared_store_id}, but the graph at "
+        f"the URI is store {observed_store_id}"
+    )
+
+
+def _check_store(exported, snapshot: dict, refused: type[Exception]) -> None:
+    reason = store_refusal(getattr(exported, "store_id", None), str(snapshot["store_id"]))
+    if reason:
+        raise refused(reason)
+
+
+def _graph_error_message(error: Exception) -> str:
+    from neo4j.exceptions import ServiceUnavailable
+
+    if isinstance(error, (ServiceUnavailable, OSError)):
+        return f"Could not reach the snapshot ({type(error).__name__})."
+    # A query failed mid-run; the run was released and can be resumed.
+    return f"Snapshot query failed ({type(error).__name__}); resume once it is fixed."
 
 
 def _openai_embedder(settings, model: str):
     from menhir.infrastructure.embedding_dimensions import configured_embedding_dimension
+    from menhir.services.ingest_apply import ApplyRefused
     from menhir.services.source_embedding_write import (
         fitted_embedder,
         openai_embed_text,
         resolve_openai_embedder,
     )
 
-    client, embed_model = resolve_openai_embedder(settings)
+    try:
+        client, embed_model = resolve_openai_embedder(settings)
+    except RuntimeError as error:
+        raise ApplyRefused(str(error)) from None
     if embed_model != model:
-        raise RuntimeError("the embed client resolved a different model than the listing")
+        raise ApplyRefused("the embed client resolved a different model than the listing")
     dimension = configured_embedding_dimension(embed_model)
 
     async def embed_text(text: str) -> list[float]:

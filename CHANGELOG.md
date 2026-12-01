@@ -17,6 +17,10 @@
   into re-execution (CF-158 ratchet).
 - View repair claims without an operation id (the consolidation scheduler) skip `ingest-apply`
   receipts, so only the approving run rebuilds them at its pinned `as_of`.
+- `ingest-apply` binds the embedding dimension and stage versions into the SHA and the resume
+  check, refuses a target whose embeddings `inputs_sha256` does not approve the resolved
+  embedder, and refuses a graph whose store id differs from the source manifest's (now written
+  by `ingest-export`). An unexpected error leaves the run INCOMPLETE and unleased.
 - Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
   still not captured, so the ingest hold stays.
 

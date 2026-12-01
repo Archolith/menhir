@@ -145,6 +145,9 @@ class Snapshot(ManifestModel):
     graph_schema_version: NonEmpty
     stages: dict[Stage, StageRecord]
     receipt_inventory: ReceiptInventory | None = None
+    # The Neo4j store id (``db.info()``) of the graph ``ingest-export`` read. ``ingest-apply``
+    # refuses a graph with another id, so one snapshot's manifest cannot drive another's run.
+    store_id: NonEmpty | None = None
 
     @model_validator(mode="after")
     def check_namespaces(self) -> Snapshot:

@@ -123,6 +123,8 @@ def ingest_export(
                 max_embedding_failures=MAX_EPISODE_FAILURES,
                 embedding_model=embedding_model,
             )
+            store_rows = graph.execute("CALL db.info() YIELD id RETURN id")
+            store_id = str(store_rows[0]["id"]) if store_rows else None
     except (DriverError, Neo4jError, OSError, ValueError) as error:
         typer.echo(
             f"Could not read snapshot receipt inventory ({type(error).__name__}).",
@@ -149,7 +151,7 @@ def ingest_export(
             )
         stages["embeddings"] = record.model_copy(update={"coverage": coverage})
     exported = declared.model_copy(
-        update={"stages": stages, "receipt_inventory": inventory}
+        update={"stages": stages, "receipt_inventory": inventory, "store_id": store_id}
     )
     typer.echo(exported.model_dump_json(indent=2))
 

@@ -24,7 +24,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore, LeaseLost
-from menhir.services.ingest_apply import ApplyRefused, _digest, _reapplied_message, check_scope
+from menhir.services.ingest_apply import (
+    ApplyRefused,
+    _digest,
+    _reapplied_message,
+    check_scope,
+    release_on_error,
+)
+from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
 
 MANIFEST_KIND = "menhir-ingest-apply/1"
 STAGE = "projections"
@@ -86,6 +93,7 @@ def build_manifest(
         "namespaces": sorted(set(namespaces)),
         "as_of": as_of.isoformat(),
         "settings": settings,
+        "stage_version": DECLARED_STAGE_VERSIONS[STAGE],
         "targets": sorted(set(targets)),
     }
 
@@ -97,6 +105,7 @@ def run_identity(*, snapshot: dict, namespaces: list[str], as_of: datetime, sett
         "namespaces": sorted(set(namespaces)),
         "as_of": as_of.isoformat(),
         "settings": settings,
+        "stage_version": DECLARED_STAGE_VERSIONS[STAGE],
     })
 
 
@@ -205,67 +214,74 @@ def apply(
         report.state, report.remaining = "APPLIED", 0
         return report
 
-    # Idempotent: a resume finds its receipts already present and creates none.
-    report.receipts_created = repairs.produce_scalar_rebuild_receipts(
-        operation_id=approval_sha256, targets=[parse_target(t) for t in targets]
-    )
-    excluded: set[str] = set()
-    idle = 0
     try:
-        while True:
-            if report.rebuilds >= max_rebuilds:
-                report.stopped = "rebuild_budget"
-                break
-            state = scope_repo.reembed_scope_state(namespaces)
-            excluded |= {ns for ns, s in state.items() if s["erasing"]}
-            live = [ns for ns in namespaces if ns not in excluded]
-            if not live:
-                report.stopped = "erasure"
-                break
-            summary = service.run_pending(
-                owner_id=owner_token,
-                limit=min(PASS_SIZE, max_rebuilds - report.rebuilds),
-                lease_seconds=LEASE_SECONDS,
-                namespaces=live,
-                operation_id=approval_sha256,
-                as_of=as_of,
-            )
-            claimed = int(summary["claimed"])
-            if claimed == 0:
-                break
-            report.rebuilds += claimed
-            report.complete += int(summary["complete"])
-            report.failed += int(summary["failed"])
-            report.terminal += int(summary["terminal_not_rebuildable"])
-            report.lost_claim += int(summary["lost_claim"])
-            store.record_batch(
-                approval_sha256, owner_token, calls=claimed,
-                written=int(summary["complete"]), failed=int(summary["failed"]),
-                empty=int(summary["terminal_not_rebuildable"]),
-                refused=int(summary["lost_claim"]),
-            )
-            if progress is not None:
-                progress(report)
-            idle = idle + 1 if int(summary["complete"]) == 0 else 0
-            if idle >= MAX_IDLE_PASSES:
-                report.stopped = "rebuild_failing"
-                break
-    except LeaseLost:
-        report.stopped, report.state = "lease_lost", "LEASE_LOST"
-        report.excluded_namespaces = sorted(excluded)
-        return report
+        # Idempotent: a resume finds its receipts already present and creates none.
+        report.receipts_created = repairs.produce_scalar_rebuild_receipts(
+            operation_id=approval_sha256, targets=[parse_target(t) for t in targets]
+        )
+        excluded: set[str] = set()
+        idle = 0
+        try:
+            while True:
+                if report.rebuilds >= max_rebuilds:
+                    report.stopped = "rebuild_budget"
+                    break
+                state = scope_repo.reembed_scope_state(namespaces)
+                excluded |= {ns for ns, s in state.items() if s["erasing"]}
+                live = [ns for ns in namespaces if ns not in excluded]
+                if not live:
+                    report.stopped = "erasure"
+                    break
+                summary = service.run_pending(
+                    owner_id=owner_token,
+                    limit=min(PASS_SIZE, max_rebuilds - report.rebuilds),
+                    lease_seconds=LEASE_SECONDS,
+                    namespaces=live,
+                    operation_id=approval_sha256,
+                    as_of=as_of,
+                )
+                claimed = int(summary["claimed"])
+                if claimed == 0:
+                    break
+                report.rebuilds += claimed
+                report.complete += int(summary["complete"])
+                report.failed += int(summary["failed"])
+                report.terminal += int(summary["terminal_not_rebuildable"])
+                report.lost_claim += int(summary["lost_claim"])
+                store.record_batch(
+                    approval_sha256, owner_token, calls=claimed,
+                    written=int(summary["complete"]), failed=int(summary["failed"]),
+                    empty=int(summary["terminal_not_rebuildable"]),
+                    refused=int(summary["lost_claim"]),
+                )
+                if progress is not None:
+                    progress(report)
+                idle = idle + 1 if int(summary["complete"]) == 0 else 0
+                if idle >= MAX_IDLE_PASSES:
+                    report.stopped = "rebuild_failing"
+                    break
+        except LeaseLost:
+            report.stopped, report.state = "lease_lost", "LEASE_LOST"
+            report.excluded_namespaces = sorted(excluded)
+            return report
 
-    counts = repairs.receipt_status_counts(approval_sha256)
-    report.receipt_status = dict(sorted(counts.items()))
-    report.remaining = len(targets) - counts.get("complete", 0)
-    report.excluded_namespaces = sorted(excluded)
-    complete = _all_complete(counts, targets) and not excluded
-    try:
-        store.finish(approval_sha256, owner_token, complete=complete)
-    except LeaseLost:
-        report.stopped, report.state = report.stopped or "lease_lost", "LEASE_LOST"
+        counts = repairs.receipt_status_counts(approval_sha256)
+        report.receipt_status = dict(sorted(counts.items()))
+        report.remaining = len(targets) - counts.get("complete", 0)
+        report.excluded_namespaces = sorted(excluded)
+        complete = _all_complete(counts, targets) and not excluded
+        try:
+            store.finish(approval_sha256, owner_token, complete=complete)
+        except LeaseLost:
+            report.stopped, report.state = report.stopped or "lease_lost", "LEASE_LOST"
+            return report
+        report.state = "APPLIED" if complete else "INCOMPLETE"
+        if complete and report.stopped == "rebuild_budget":
+            report.stopped = None  # the budget ran out exactly as the last target finished
         return report
-    report.state = "APPLIED" if complete else "INCOMPLETE"
-    if complete and report.stopped == "rebuild_budget":
-        report.stopped = None  # the budget ran out exactly as the last target finished
-    return report
+    except LeaseLost:
+        raise
+    except BaseException:
+        # Anything unexpected (a graph error mid-pass, Ctrl-C): release now, then surface it.
+        release_on_error(store, approval_sha256, owner_token)
+        raise
