@@ -693,3 +693,54 @@ def test_cli_refuses_a_source_manifest_from_another_store() -> None:
     assert store_refusal("s-1", "s-1") is None
     reason = store_refusal("s-1", "s-2")
     assert reason is not None and "s-1" in reason and "s-2" in reason
+
+
+def test_pages_and_recount_with_no_calls_keep_the_lease_alive(
+    store: IngestApplyRunStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review F6: a resume whose pages need no calls used to renew nothing until finish.
+    class Clock:
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        def __call__(self) -> datetime:
+            return self.now
+
+    clock = Clock()
+    monkeypatch.setattr(runs, "_now", clock)
+    repo = FakeRepo()
+    _seed(repo, svc.PAGE_SIZE * 3)
+    sha = _approve(repo, ["a"])
+    assert _apply(repo, store, sha, Embedder(), max_calls=0).state == "INCOMPLETE"
+    for e in repo.eps.values():  # another writer finished the work meanwhile
+        e.update(vec=[1.0], model=MODEL, receipt=True, at="T9")
+
+    def slow(_n: int) -> None:
+        clock.now += timedelta(seconds=store.lease_ttl_s * 0.6)
+
+    repo.on_scope = slow
+    embed = Embedder()
+    report = _apply(repo, store, sha, embed, owner="B")
+    assert embed.texts == []
+    assert report.state == "APPLIED", report
+
+
+def test_a_lease_lost_during_the_recount_is_not_applied(
+    store: IngestApplyRunStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = FakeRepo()
+    _seed(repo, 2)
+    sha = _approve(repo, ["a"])
+    real = store.heartbeat
+    beats = {"n": 0}
+
+    def flaky(manifest: str, owner: str) -> None:
+        beats["n"] += 1
+        if beats["n"] > 1:  # the first is the page's; then the recount's
+            raise runs.LeaseLost("gone")
+        real(manifest, owner)
+
+    monkeypatch.setattr(store, "heartbeat", flaky)
+    report = _apply(repo, store, sha, Embedder())
+    assert report.state == "LEASE_LOST"
+    row = store.get(sha)
+    assert row is not None and row["state"] != "APPLIED"

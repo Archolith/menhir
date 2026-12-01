@@ -40,6 +40,8 @@ MODE = "rebuild_scalar_views"
 PASS_SIZE = 50
 #: Receipt lease; one pass of scalar folds finishes well inside it.
 LEASE_SECONDS = 300
+#: Targets per receipt-producing statement; the lease is renewed between batches.
+RECEIPT_BATCH = 500
 #: Passes in a row that claim work but complete none before the run stops.
 MAX_IDLE_PASSES = 2
 _SEP = "\x1f"
@@ -214,11 +216,33 @@ def apply(
         report.state, report.remaining = "APPLIED", 0
         return report
 
+    def beat() -> None:
+        store.heartbeat(approval_sha256, owner_token)
+
     try:
+        if run.get("receipts_produced"):
+            # Receipts this run created are gone (an erasure purge deletes them in its scope).
+            # Recreating them would rebuild against a graph the approval no longer describes.
+            counts = repairs.receipt_status_counts(approval_sha256)
+            missing = len(targets) - sum(counts.values())
+            if missing > 0:
+                raise ApplyRefused(
+                    f"{missing} receipt(s) of run {approval_sha256[:12]} are gone from the "
+                    "graph (erased or purged since it started); re-run the dry run and approve "
+                    "its SHA"
+                )
         # Idempotent: a resume finds its receipts already present and creates none.
-        report.receipts_created = repairs.produce_scalar_rebuild_receipts(
-            operation_id=approval_sha256, targets=[parse_target(t) for t in targets]
-        )
+        parsed = [parse_target(t) for t in targets]
+        try:
+            for start in range(0, len(parsed), RECEIPT_BATCH):
+                beat()
+                report.receipts_created += repairs.produce_scalar_rebuild_receipts(
+                    operation_id=approval_sha256, targets=parsed[start:start + RECEIPT_BATCH]
+                )
+            store.mark_receipts_produced(approval_sha256, owner_token)
+        except LeaseLost:
+            report.stopped, report.state = "lease_lost", "LEASE_LOST"
+            return report
         excluded: set[str] = set()
         idle = 0
         try:
@@ -226,6 +250,7 @@ def apply(
                 if report.rebuilds >= max_rebuilds:
                     report.stopped = "rebuild_budget"
                     break
+                beat()  # the scope read and the pass itself must not outlive the lease
                 state = scope_repo.reembed_scope_state(namespaces)
                 excluded |= {ns for ns, s in state.items() if s["erasing"]}
                 live = [ns for ns in namespaces if ns not in excluded]
@@ -278,6 +303,10 @@ def apply(
         report.state = "APPLIED" if complete else "INCOMPLETE"
         if complete and report.stopped == "rebuild_budget":
             report.stopped = None  # the budget ran out exactly as the last target finished
+        elif not complete and report.stopped is None:
+            # Nothing claimable was left: another owner's live receipt leases (a crashed run's
+            # lapse within LEASE_SECONDS), or receipts left terminal or failed.
+            report.stopped = "receipts_leased" if counts.get("claimed") else "not_rebuilt"
         return report
     except LeaseLost:
         raise

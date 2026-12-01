@@ -196,7 +196,9 @@ menhir ingest-apply SOURCE.json TARGET.json bolt://127.0.0.1:17690 --stage embed
 - The journal is `ingest_apply_runs` in the telemetry DB (`--journal-db` overrides it). It holds
   the approved targets, the snapshot and scope digest, and the counts. Calls are counted before
   each is made, under a 300 s token lease. A crashed run can be resumed once the lease lapses. A
-  crash between counting a call and its write can repeat that one call. A run is APPLIED only
+  crash between counting a call and its write can repeat that one call. The lease is also
+  renewed on every page, during the final recount and while receipts are produced, so a long
+  run with few calls keeps it. A run is APPLIED only
   when a recount finds no approved target still needing work. Re-running an APPLIED run
   recounts too: if work is back (a re-restored copy keeps the store identity, so the SHA
   matches), it is refused; pass a new `--journal-db` to apply it again. Both stages do this.
@@ -215,7 +217,10 @@ of `--max-embed-calls`. It makes no model calls.
   claim without an operation id (the consolidation scheduler) skips `INGEST_APPLY_SCALAR_REBUILD`
   receipts. The rebuild is evaluated at the pinned `as_of`. A receipt completes only while its lease is held and the namespace fence
   generation is unchanged. The SHA and a resume also bind the projections stage version. The run
-  is APPLIED when every approved receipt is complete. It stops
+  is APPLIED when every approved receipt is complete. A resume refuses if receipts the run
+  already produced are gone (an erasure purge deletes them in its scope); re-run the dry run.
+  An INCOMPLETE run names why it stopped: `receipts_leased` when another owner's receipt
+  leases are still live, `not_rebuilt` when receipts were left failed or terminal. It stops
   after two passes in a row with no completions.
 - Counter, timeline and admission_audit Views are not rebuilt.
 - Not fenced: the scalar View writer does not check the erasure fence. A rebuild racing an

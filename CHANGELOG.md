@@ -24,6 +24,8 @@
 - Request fingerprints digest the request as sent (after shaping, with extras, service tier and
   the endpoint), captured in `openai_calls`; digest version 3. The twin gains
   `ingest_graphiti_request_log_status`, so zero requests, an incomplete log and no log differ.
+- `ingest-apply` renews its lease on pages without calls, during the recount and while
+  producing receipts; a projections resume refuses when its receipts were purged.
 - Receipts stay `failed` or `unavailable`: the candidate universe and observation retention are
   still not captured, so the ingest hold stays.
 

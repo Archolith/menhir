@@ -679,3 +679,43 @@ def test_an_unexpected_error_mid_pass_releases_the_run(env: Env) -> None:
     assert row is not None and row["state"] == "INCOMPLETE" and row["owner_token"] is None
     env.service.after_pass = None
     assert env.apply(sha, owner="owner-2").state == "APPLIED"
+
+
+def test_a_resume_refuses_when_the_runs_receipts_are_gone(env: Env) -> None:
+    # An erasure purge deletes receipts in its scope; recreating them would rebuild against
+    # a graph the approval no longer describes.
+    sha = env.dry()["manifest_sha256"]
+    assert env.apply(sha, max_rebuilds=1).state == "INCOMPLETE"
+    victim = next(iter(env.repairs.receipts))
+    del env.repairs.receipts[victim]
+    calls = len(env.service.calls)
+    with pytest.raises(proj.ApplyRefused, match="gone"):
+        env.apply(sha, owner="owner-2")
+    assert len(env.service.calls) == calls
+    row = env.store.get(sha)
+    assert row is not None and row["state"] == "INCOMPLETE" and row["owner_token"] is None
+
+
+def test_a_crash_before_receipts_were_produced_resumes_normally(env: Env) -> None:
+    sha = env.dry()["manifest_sha256"]
+    original = env.repairs.produce_scalar_rebuild_receipts
+
+    def crash(**_kw: Any) -> int:
+        raise RuntimeError("crashed before producing")
+
+    env.repairs.produce_scalar_rebuild_receipts = crash  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        env.apply(sha)
+    env.repairs.produce_scalar_rebuild_receipts = original  # type: ignore[method-assign]
+    assert env.apply(sha, owner="owner-2").state == "APPLIED"
+
+
+def test_receipts_held_by_another_owner_end_incomplete_with_a_reason(env: Env) -> None:
+    # Review F13: the run used to end INCOMPLETE with stopped null.
+    sha = env.dry()["manifest_sha256"]
+    env.apply(sha, max_rebuilds=1)
+    for receipt in env.repairs.receipts.values():
+        if receipt["status"] == "pending":
+            receipt["status"] = "claimed"  # a crashed owner's lease, still live
+    report = env.apply(sha, owner="owner-2")
+    assert report.state == "INCOMPLETE" and report.stopped == "receipts_leased"

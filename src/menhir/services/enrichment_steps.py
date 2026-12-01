@@ -1879,7 +1879,7 @@ async def add_episode_with_timeout(
                 "timeout_s": timeout_s,
             },
         )
-        # Bound before the timeout wrapper creates its task: a task copies the context then.
+        # Bound around the whole call: add_episode and any tasks Graphiti spawns see this log.
         with capture_graphiti_requests(request_log):
             result = await await_with_backoff_aware_timeout(
                 graphiti_client.add_episode(

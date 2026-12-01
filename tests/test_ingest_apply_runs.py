@@ -214,3 +214,53 @@ def test_incomplete_finish_releases_the_lease_and_a_later_begin_resumes(
     store.record_call(MANIFEST, "B")
     final = store.get(MANIFEST)
     assert final is not None and final["embed_calls"] == 2
+
+
+# --- review F6 and the receipts marker -------------------------------------------------------
+
+
+def test_heartbeat_renews_the_lease_and_counts_nothing(
+    store: IngestApplyRunStore, clock: Clock
+) -> None:
+    _begin(store, "A")
+    clock.advance(50)
+    store.heartbeat(MANIFEST, "A")
+    clock.advance(50)  # alive only because of the heartbeat
+    store.heartbeat(MANIFEST, "A")
+    row = store.get(MANIFEST)
+    assert row is not None and row["embed_calls"] == 0 and row["owner_token"] == "A"
+
+
+def test_heartbeat_after_the_lease_lapsed_raises(store: IngestApplyRunStore, clock: Clock) -> None:
+    _begin(store, "A")
+    clock.advance(61)
+    with pytest.raises(LeaseLost):
+        store.heartbeat(MANIFEST, "A")
+
+
+def test_receipts_marker_is_recorded_and_survives_a_resume(
+    store: IngestApplyRunStore, clock: Clock
+) -> None:
+    assert _begin(store, "A")["receipts_produced"] == 0
+    store.mark_receipts_produced(MANIFEST, "A")
+    store.finish(MANIFEST, "A", complete=False)
+    assert _begin(store, "B")["receipts_produced"] == 1
+
+
+def test_a_journal_made_before_the_marker_column_gains_it(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "CREATE TABLE ingest_apply_runs (manifest_sha256 TEXT PRIMARY KEY, "
+            "snapshot_sha256 TEXT NOT NULL, stage TEXT NOT NULL, model TEXT NOT NULL, "
+            "targets_json TEXT NOT NULL, state TEXT NOT NULL, owner_token TEXT, "
+            "lease_expires_at TEXT, embed_calls INTEGER NOT NULL DEFAULT 0, "
+            "written INTEGER NOT NULL DEFAULT 0, refused INTEGER NOT NULL DEFAULT 0, "
+            "empty INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, "
+            "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT)"
+        )
+    store = IngestApplyRunStore(db_path=path)
+    row = _begin(store, "A")
+    assert row["receipts_produced"] == 0

@@ -75,10 +75,19 @@ class IngestApplyRunStore:
                         failed            INTEGER NOT NULL DEFAULT 0,
                         created_at        TEXT NOT NULL,
                         updated_at        TEXT NOT NULL,
-                        completed_at      TEXT
+                        completed_at      TEXT,
+                        receipts_produced INTEGER NOT NULL DEFAULT 0
                     )
                     """
                 )
+                columns = {
+                    row[1] for row in conn.execute("PRAGMA table_info(ingest_apply_runs)")
+                }
+                if "receipts_produced" not in columns:  # journals created before the column
+                    conn.execute(
+                        "ALTER TABLE ingest_apply_runs "
+                        "ADD COLUMN receipts_produced INTEGER NOT NULL DEFAULT 0"
+                    )
                 conn.commit()
             self._initialized = True
 
@@ -167,6 +176,14 @@ class IngestApplyRunStore:
             )
             conn.commit()
         return self.get(manifest_sha256) or {}
+
+    def heartbeat(self, manifest_sha256: str, owner_token: str) -> None:
+        """Renew the lease during work that counts nothing (listing, recounts); LeaseLost if lost."""
+        self._update(manifest_sha256, owner_token, "embed_calls = embed_calls")
+
+    def mark_receipts_produced(self, manifest_sha256: str, owner_token: str) -> None:
+        """Record that the run's work receipts exist, so a resume can tell if they vanished."""
+        self._update(manifest_sha256, owner_token, "receipts_produced = 1")
 
     def record_call(self, manifest_sha256: str, owner_token: str) -> None:
         """Count one embed call before it is made, renewing the lease; LeaseLost otherwise."""

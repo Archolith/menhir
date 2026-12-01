@@ -169,9 +169,14 @@ def dry_run(
     }
 
 
-def _remaining(repo: Any, namespaces: list[str], model: str, targets: list[str]) -> int:
+def _remaining(
+    repo: Any, namespaces: list[str], model: str, targets: list[str],
+    beat: Callable[[], None] | None = None,
+) -> int:
     remaining = 0
     for start in range(0, len(targets), 1000):
+        if beat is not None:
+            beat()  # a long recount must not outlive the lease
         remaining += len(repo.list_episodes_needing_reembed(
             namespaces, model=model, uuids=targets[start:start + 1000], limit=1000
         ))
@@ -258,6 +263,8 @@ async def apply(
             for start in range(0, len(targets), PAGE_SIZE):
                 if report.stopped:
                     break
+                # Pages that need no calls renew nothing else; keep the lease alive here.
+                store.heartbeat(approval_sha256, owner_token)
                 # The write re-checks the fence; this only avoids spending calls on a sealed scope.
                 state = repo.reembed_scope_state(namespaces)
                 excluded |= {ns for ns, s in state.items() if s["erasing"]}
@@ -301,11 +308,14 @@ async def apply(
             return report
 
         # Done only when a recount over every approved target finds nothing left to do.
-        remaining = _remaining(repo, namespaces, model, targets)
-        report.remaining = remaining
         report.excluded_namespaces = sorted(excluded)
-        complete = remaining == 0 and not excluded
         try:
+            remaining = _remaining(
+                repo, namespaces, model, targets,
+                beat=lambda: store.heartbeat(approval_sha256, owner_token),
+            )
+            report.remaining = remaining
+            complete = remaining == 0 and not excluded
             store.finish(approval_sha256, owner_token, complete=complete)
         except LeaseLost:
             report.stopped, report.state = report.stopped or "lease_lost", "LEASE_LOST"
