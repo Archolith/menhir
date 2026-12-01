@@ -32,6 +32,7 @@ Start with one file:
   command to run before committing
 - MCP tool or resource selection -> `tasks-mcp.md`
 - backend startup, queue ops, and operator checks -> `workflows/operations_runbook.md`
+- does the README's PyPI install + `menhir up` work on a bare Debian box? -> `workflows/fresh_debian_install.md`
 - stdio/remote MCP connection setup -> `workflows/backend-first-mcp.md`
 - logging, request ids, and API errors -> `workflows/logging-and-troubleshooting.md`
 - who "the user" is, self-entity identity, or self forks -> `workflows/canonical-self-migration-runbook.md`
