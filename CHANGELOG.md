@@ -1,3 +1,7 @@
+## 2026-12-01 - v0.3.22: Fresh PyPI installs can call the model again (openai bounded below 3, #1108); polyglot Tree-sitter scanner for TS/JS, Kotlin/Java, Go, Rust and C/C++ (#1077); versioned ingest manifests and ingest-apply (#469)
+
+- `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.3.22. No dependency changes in this commit.
+
 ## 2026-12-01 - Fresh installs resolve a working openai client (#1108)
 
 - `pyproject.toml` declares `openai>=2.45,<3`. Nothing bounded it before, so `pip install
