@@ -374,8 +374,14 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   --approval-sha SHA --offline-snapshot --sidecar PATH]`. Outcomes: `unchanged | differs | unavailable
   | miss | not_reached`, stored in `graphiti_replay_outcomes`.
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
-  last_accessed, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness only;
-  `CANDIDATE_DIGEST_VERSION` 3. A `differs` reason is `outcome: reason`, truncated to 120.
+  last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
+  only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.
+- `semantic_digest_equal` (hold-lift criterion 2) compares the Graphiti replay unit only
+  (`semantic_rows` in `cli/ingest_replay.py`): nodes with `group_id` labelled `Entity` or
+  `Episodic` (entities and twins) and the edges between them. Queue nodes, `TurnEvidence`,
+  `ADMITTED_ON`/`RETENTION_SOURCE` and queue items whose extraction was skipped are inputs or other
+  stages' state. Keys in `_PRESENCE_ONLY_KEYS` compare as null-ness; `_OTHER_STAGE_KEYS` (`scope`,
+  set by lifecycle promotion) are left out, each with its owner.
 
 ### Measure whether an ingest/extraction change actually worked
 - read first: [workflows/scalar_state_measurement.md](workflows/scalar_state_measurement.md)
