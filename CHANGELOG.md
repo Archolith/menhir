@@ -1,3 +1,11 @@
+## 2026-12-01 - Replay digests keep only whether an edge expired (#469)
+
+- `expired_at` joins the presence-only keys, on edges and in node attributes. Graphiti stamps
+  `utc_now()` when it invalidates an edge, so a replay that invalidated the same edge a few minutes
+  later diverged at verification point 1 (D8 episode 8). Graphiti's decisions only test it for null.
+  `valid_at` and `invalid_at` come from model output and stay hashed by value.
+- `CANDIDATE_DIGEST_VERSION` is 4.
+
 ## 2026-12-01 - Replay digests ignore conflict-flagger bookkeeping (#469)
 
 - The candidate digest now reduces `conflict_group_id`, `conflict_created_at`, `conflict_confirmed_at`
