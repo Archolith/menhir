@@ -270,6 +270,62 @@ class TestBuildMemoryServicesCapabilities:
         assert names == expected
         assert queues == ([(graph, 30.0)] if registered else [])
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("prepare_fails", [False, True])
+    async def test_runtime_scheduler_prepares_definitions_before_any_lane_exists(
+        self, monkeypatch: pytest.MonkeyPatch, prepare_fails: bool,
+    ) -> None:
+        # #725: publication and the retained-work policy run before a worker is built, and a
+        # failure there (a semantic hash changed without a version bump) stops scheduler start.
+        from menhir.core import runtime as runtime_mod
+        from menhir.domain.projection_lifecycle import ProjectionLifecycleCorruptionError
+        from menhir.infrastructure import projection_lifecycle_repository
+        from menhir.services import projection_reconciliation, projection_upgrade
+        from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
+        from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
+
+        events = []
+        queue = object()
+
+        def prepare(seen_queue, registrations):
+            events.append(("prepare", seen_queue, tuple(registrations)))
+            if prepare_fails:
+                raise ProjectionLifecycleCorruptionError("hash changed without a version bump")
+            return ()
+
+        real_reconciler = projection_reconciliation.ProjectionReconciler
+
+        def reconciler(*args, **kwargs):
+            events.append(("worker",))
+            return real_reconciler(*args, **kwargs)
+
+        start = AsyncMock(side_effect=lambda *_a, **_kw: events.append(("start",)))
+        registration = ProjectionWorkerRegistration(
+            SCALAR_STATE_PROJECTION, lambda _tx, _token: "hash", semantic_hash="h1",
+        )
+        monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: object())
+        monkeypatch.setattr(
+            projection_lifecycle_repository, "ProjectionLifecycleRepository", lambda *_a, **_kw: queue,
+        )
+        monkeypatch.setattr(projection_upgrade, "prepare_projection_definitions", prepare)
+        monkeypatch.setattr(projection_reconciliation, "ProjectionReconciler", reconciler)
+        monkeypatch.setattr(runtime_mod._state, "scheduler", None)
+        monkeypatch.setattr(runtime_mod.MaintenanceScheduler, "start", start)
+        monkeypatch.setattr(runtime_mod.MaintenanceScheduler, "status_snapshot", lambda _self: {"running": True})
+
+        built = build_memory_services(
+            settings=MemorySettings(artifact_reconcile_mode="off", structure_watcher_enabled=False),
+            capabilities=_caps(graphiti_llm_ready=False, embedder_ready=False, reranker_ready=False),
+            projection_registrations=(registration,),
+        )
+        if prepare_fails:
+            with pytest.raises(ProjectionLifecycleCorruptionError):
+                await runtime_mod._start_scheduler(built)
+            assert events == [("prepare", queue, (registration,))]
+            return
+        await runtime_mod._start_scheduler(built)
+        assert events == [("prepare", queue, (registration,)), ("worker",), ("start",)]
+
     def test_read_only_build_rejects_projection_workers(self) -> None:
         from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
         from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION

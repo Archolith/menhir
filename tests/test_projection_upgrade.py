@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from datetime import date
 
 import pytest
@@ -216,3 +217,78 @@ def test_upgrade_resolves_retained_work_against_neo4j(test_neo4j_repo) -> None:
     (old,) = prepare_projection_definitions(queue, RuntimeExtensions((EXTENSION,)).projection_workers())
     assert (old.published, old.note) == (False, "older_than_shared")
     assert queue.retained_work(definition_id=V2.definition_id, below_version=2) == (held,)
+
+
+@pytest.mark.parametrize("answer", [["migrate"], {"migrate": True}, 1, ("migrate",), "Migrate", b"migrate"])
+def test_an_answer_of_the_wrong_type_fails_that_item_not_startup(answer) -> None:
+    queue = FakeQueue([_token("a", "x"), _token("b", "y")])
+    (report,) = prepare_projection_definitions(queue, (_registration(lambda _t: answer),))
+    assert (report.failed, report.migrated, report.retired) == (2, 0, 0)
+
+
+def test_a_newer_publication_stops_the_policy_for_the_rest() -> None:
+    asked = []
+
+    def policy(token):
+        asked.append(token.work_key)
+        return "migrate"
+
+    queue = FakeQueue(
+        [_token(key, "x") for key in "abcd"],
+        resolve_errors={"b": StaleProjectionDefinitionError("shared is now 3")},
+    )
+    (report,) = prepare_projection_definitions(queue, (_registration(policy),))
+    assert asked == ["a", "b"]
+    assert (report.migrated, report.concurrent, report.note) == (1, 1, "superseded_during_startup")
+
+
+def test_an_unreadable_retained_page_is_reported_and_the_next_definition_still_runs() -> None:
+    class Unreadable(FakeQueue):
+        def retained_work(self, *, definition_id, below_version, after_work_key="", limit=100):
+            if definition_id == V2.definition_id:
+                raise ProjectionLifecycleCorruptionError("malformed retained row")
+            return ()
+
+    other = replace(V2, definition_id="other.definition")
+    queue = Unreadable()
+    first, second = prepare_projection_definitions(queue, (_registration(), _registration(definition=other)))
+    assert (first.failed, first.note) == (1, "retained_read_failed")
+    assert (second.published, second.failed) == (True, 0)
+
+
+def test_an_unexpected_repository_error_stops_startup() -> None:
+    queue = FakeQueue([_token("a", "x")], resolve_errors={"a": RuntimeError("driver failure")})
+    with pytest.raises(RuntimeError, match="driver failure"):
+        prepare_projection_definitions(queue, (_registration(lambda _t: "migrate"),))
+
+
+def test_paging_skips_nothing_while_resolved_work_leaves_the_retained_set(monkeypatch) -> None:
+    class Draining(FakeQueue):
+        def _resolve(self, action, definition, token, reason):
+            super()._resolve(action, definition, token, reason)
+            self.retained = [t for t in self.retained if t.work_key != token.work_key]
+
+    monkeypatch.setattr("menhir.services.projection_upgrade._PAGE", 2)
+    queue = Draining([_token(key, "x") for key in "abcde"])
+    (report,) = prepare_projection_definitions(queue, (_registration(lambda _t: "retire"),))
+    assert report.retired == 5 and queue.retained == []
+
+
+class _AsyncCallable:
+    async def __call__(self, _token):
+        return "migrate"
+
+
+class _Owner:
+    async def decide(self, _token):
+        return "migrate"
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [_AsyncCallable(), _Owner().decide, partial(_Owner.decide, _Owner())],
+    ids=["async-call-object", "bound-async-method", "partial-of-async"],
+)
+def test_registration_refuses_every_shape_of_async_policy(policy) -> None:
+    with pytest.raises(TypeError, match="on_retained_work"):
+        RuntimeExtensions((replace(EXTENSION, on_retained_work=policy),))

@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 RETAINED_WORK_ACTIONS = frozenset({"migrate", "retire"})
 _PAGE = 100
+_SUPERSEDED = "superseded"
 
 
 class ProjectionUpgradeQueue(Protocol):
@@ -130,9 +131,18 @@ def _resolve_retained(queue: ProjectionUpgradeQueue, item: ProjectionWorkerRegis
             counts["failed"] += 1
             note = "retained_read_failed"
             break
+        superseded = False
         for token in page:
-            counts[_resolve_token(queue, item, token)] += 1
-        if len(page) < _PAGE:
+            outcome = _resolve_token(queue, item, token)
+            if outcome == _SUPERSEDED:
+                # A newer version is now shared-current: this host's version can no longer
+                # migrate or retire anything, so stop asking the policy about the rest.
+                counts["concurrent"] += 1
+                note = "superseded_during_startup"
+                superseded = True
+                break
+            counts[outcome] += 1
+        if superseded or len(page) < _PAGE:
             break
         after = page[-1].work_key
     return ProjectionUpgradeReport(
@@ -157,7 +167,9 @@ def _resolve_token(
         return "failed"
     if action is None:
         return "held"
-    if action not in RETAINED_WORK_ACTIONS:
+    # isinstance first: a list or dict answer is unhashable, and the membership test would raise
+    # TypeError out of scheduler start instead of leaving that one item for review.
+    if not isinstance(action, str) or action not in RETAINED_WORK_ACTIONS:
         logger.error(
             "Projection %s: on_retained_work returned %r for %s (expected 'migrate', 'retire' or None); "
             "leaving it pending for review",
@@ -171,8 +183,9 @@ def _resolve_token(
         return "concurrent"
     except StaleProjectionDefinitionError:
         logger.warning(
-            "Projection %s: a newer definition was published during startup; leaving %s for that host",
+            "Projection %s: a newer definition was published during startup; leaving %s and the "
+            "rest of this host's retained work for that host",
             token.definition_id, token.work_key,
         )
-        return "concurrent"
+        return _SUPERSEDED
     return action

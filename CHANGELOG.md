@@ -1,11 +1,11 @@
 ## 2026-12-02 - Extensions publish at startup and resolve work left at an older version (#725)
 
 - `src/menhir/extensions.py`: `ProjectionExtension` gains a required `semantic_hash` and an optional synchronous `on_retained_work(token) -> "migrate" | "retire" | None`.
-- `src/menhir/services/projection_upgrade.py` (new): when the scheduler starts, each extension's definition is published, then its policy is applied to pending work retained at older versions, before any projection lane runs. `None`, no policy, a policy error or an unknown answer leaves the work pending for review. A host older than the shared definition publishes and resolves nothing, so its lane idles. A changed hash without a version bump stops startup.
-- `ProjectionLifecycleRepository.retained_work`: pages retained generations by work key, so held work cannot hide the rest.
+- `src/menhir/services/projection_upgrade.py` (new): when the scheduler starts, each extension's definition is published, then its policy is applied to pending work retained at older versions, before any projection lane runs. `None`, no policy, a policy error or an answer that is not `"migrate"` or `"retire"` (of any type) leaves that item pending for review. When a newer version is published mid-run, the policy is not asked about the rest. A host older than the shared definition publishes and resolves nothing, so its lane idles. A changed hash without a version bump stops startup.
+- `ProjectionLifecycleRepository.retained_work`: pages retained generations by work key, so held work cannot hide the rest. A malformed retained row stops that definition's scan at the row, on every start, until it is repaired.
 - `src/menhir/core/runtime.py`: runs the preparation in a worker thread before the projection lanes are built.
-- `examples/decision_timeline.py`, `examples/README.md`: the example declares its hash; authoring notes for upgrades.
-- `tests/test_projection_upgrade.py`: policy outcomes, paging past held work, older host, hash change, field validation, and the whole path on Neo4j.
+- `examples/decision_timeline.py`, `examples/README.md`: the example declares its hash once, as `SEMANTIC_HASH`; authoring notes for upgrades, including keeping a previously published hash and that held work blocks writes to its target.
+- `tests/test_projection_upgrade.py`: policy outcomes, paging past held work, older host, hash change, field validation (every async policy shape), wrong-type answers, a newer publication mid-run, an unreadable page, paging while work drains, and on Neo4j work left at v1 migrated, retired or held, then drained by the v2 worker. `tests/test_degraded_startup.py`: scheduler start prepares definitions before any worker exists, and a preparation failure stops it.
 
 ## 2026-12-02 - Extensions declare the contract version they were built for (#725 D4)
 
