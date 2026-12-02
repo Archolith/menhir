@@ -382,6 +382,10 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   `differs: finalize_candidates`).
 - Twin receipt fields (4a) plus, on a replay target only: `ingest_graphiti_observation_store_id` and
   `ingest_graphiti_replayed_from` (the source twin). A source whose receipts are references is refused.
+  So is a source whose `ingest_graphiti_model_identities` name a model the replay's configuration
+  does not call (`refuse_model_mismatch`; the configured set is the Graphiti chat, reranker and
+  anchored-time models). Base URL is not on the receipt, so the same model on another endpoint
+  still stops at its first miss.
 - Service: `services/graphiti_replay.py` (`replay_episode`, `apply_replay`, `approval_sha`);
   CLI: `menhir ingest-replay SOURCE.json SOURCE_BOLT TARGET_BOLT --namespace NS [--apply
   --approval-sha SHA --offline-snapshot --sidecar PATH]`. Outcomes: `unchanged | differs | unavailable
