@@ -1,3 +1,9 @@
+## 2026-12-02 - archolith-menhir-client: a small async client for the core profile (#725)
+
+- `client/` (new distribution, `archolith-menhir-client` 0.1.0): `MenhirClient` over httpx for recall, context, flagged reads, provenance, `add_memory`, `query_structure` and todos, through `/api/internal/backend/{operation}`. Imports nothing from Menhir. README states the 0.x compatibility policy.
+- `tests/test_menhir_client_contract.py` (new): every client operation is dispatched by the server, accepts every argument the client sends and receives every argument it requires, with filled and empty calls; tiers stay readonly or agent; importing the client loads no server modules; online, the todo methods round-trip through the real HTTP runtime.
+- `client/tests/`: paths, identity headers, bodies and errors against a mock transport.
+
 ## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
 
 - `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.
@@ -112,39 +118,3 @@
 - Under replay capture the job's request log keeps each attempt's raw completion (taken at
   `openai_calls`, valid or not) and each embedded vector. Off by default.
 - `ingest-plan` receipt inventory: observation and vector counts per namespace.
-
-## 2026-12-01 - Candidate universe capture (#469 replay foundation, Phase 2, Menhir half)
-
-- New `graphiti_candidate_capture.py` (`CandidateCapture`, a `ResolutionTrace`): per-candidate
-  content digests at record time, ordinal keys, empty pools, hook reads, a View/structural guard
-  and a stable `universe_sha256`. Off by default: `MENHIR_GRAPHITI_REPLAY_CAPTURE`.
-- The publish fence writes `ingest_graphiti_publish_seq` (per-namespace, strictly increasing),
-  `ingest_graphiti_candidate_status` and `ingest_graphiti_universe_sha256` on the twin when
-  capture is on; the erasure tombstone drops them.
-- `add_episode` always passes `prompt_attributes='declared'` (two `test_graphiti_client.py`
-  expectations updated); with capture on it also passes `resolution_trace` and
-  `uuid_seed=<twin uuid>` when the installed fork accepts them (else `not_captured`). A call with
-  a declared or inferred self endpoint runs unseeded and is `incomplete`.
-- The correlation `search_scored` result list is captured in full (D0 (b)).
-- Exact vector scan under capture; `uuid` tie-break on the ANN `ORDER BY`.
-- Extraction stage contract `graphiti` version 2 (baseline fixture and compatibility registry).
-- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post3`, fork commit `7c938a59`
-  (candidate-universe seams). Pins, docs and release checks updated.
-
-## 2026-12-01 - Embedding and chat attempt fingerprints (#469 replay foundation, Phase 1)
-
-- `graphiti_request_log.py`: chat entries carry an attempt ordinal and an outcome (`ok`,
-  `invalid_response`); the combined digest is a sorted set over `(digest, ordinal)`. An attempt
-  that ended without a response leaves the log incomplete unless an identical request follows.
-  Digest version 4.
-- Embeddings are fingerprinted at one choke point, `BreakerGuardedEmbedder.create` /
-  `create_batch` (cache and network returns, vectors after the dimension cut);
-  `embed_query` records only on its fallback branch. The twin gains
-  `ingest_graphiti_embed_status`, `ingest_graphiti_embed_inputs_sha256` and
-  `ingest_graphiti_embed_vectors_sha256`; the erasure tombstone drops them.
-- The adapter retry loop and `OpenAIStyleChatBackend.create_chat_completion` (fact repair, merge
-  judge, rehydration) record every attempt that returned a response.
-- The ingest worker binds one request log around the whole extraction job, so post-publish
-  calls are recorded. The anchored-time resolver and attach check skip their cache when a log is bound
-  (two existing tests updated for that).
-- Receipts stay `failed` or `unavailable`; nothing here is replayed yet.
