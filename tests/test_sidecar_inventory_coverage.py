@@ -37,6 +37,10 @@ SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "menhir"
 OTHER_DB_TABLES: dict[str, str] = {
     "client_tokens": "api/client_token_store.py: ClientTokenStore(db_path) - API token DB, plain sqlite3.connect",
     "oauth_cimd_cache": "api/oauth_client_store.py: get_client_store().db_path - OAuth client store DB",
+    "graphiti_migrate_paid": (
+        "infrastructure/graphiti_migrate_paid_store.py: PaidAnswerStore(path) - a migration run's "
+        "own store (ingest-migrate --run-db), plain sqlite3.connect; drop_namespace on erasure"
+    ),
 }
 
 # (table, column) -> reason / R2 tag. Unclassified today; this list may only shrink.

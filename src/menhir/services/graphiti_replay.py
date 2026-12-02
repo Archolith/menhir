@@ -23,11 +23,13 @@ from menhir.domain.graphiti_replay_receipt import (
     ReplayBlocked,
     ReplaySource,
     ReusableOutcome,
+    authorize_migration,
     authorize_observation,
     receipt_from_twin,
 )
 from menhir.infrastructure import graphiti_observation_store as observation_store
 from menhir.infrastructure.graphiti_receipt_fields import (
+    MENHIR_VERSION,
     _prompt_bundle_sha256,
     _stage_contract_version,
     _version,
@@ -36,6 +38,8 @@ from menhir.infrastructure.graphiti_receipt_fields import (
     source_revision_sha256,
 )
 from menhir.infrastructure.graphiti_replay_serving import (
+    MODE_MIGRATE,
+    MigrationBudget,
     ReplayContext,
     ReplayDiverged,
     ReplayMiss,
@@ -89,12 +93,34 @@ class SourceEpisode:
 
 
 @dataclass
+class MigrationSetup:
+    """What a migrate-mode ``prepare`` needs beyond a replay's inputs (#469 version migration)."""
+
+    budget: MigrationBudget
+    #: ``config.result_settings.result_settings_sha256`` of the running configuration.
+    settings_sha256: str
+    #: The embedder's model and dimensions; a held vector of another model is refused (M8).
+    embedding_model: str
+    embedding_dimensions: int | None
+    #: ``configured_model_identities``: a source model outside it means the chat model changed.
+    model_identities: frozenset[str] = frozenset()
+    #: The namespace's state before this episode (the runner carries it between episodes).
+    source_identical: bool = True
+    #: ``(namespace, queue_uuid) -> paid-answer sink``. Without one a migration refuses to pay.
+    paid_sink: Callable[[str, str], Callable[[str, int, Any, float], None]] | None = None
+    #: ``(namespace, queue_uuid) -> answers an earlier attempt of this run paid for``.
+    paid_answers: Callable[[str, str], list[tuple[str, int, Any]]] | None = None
+
+
+@dataclass
 class _Prepared:
     receipt: GraphitiReplayReceipt
     context: ReplayContext
     observation_sha256: str
     attempts: int = 0
     notes: list[str] = field(default_factory=list)
+    #: Migrate: the contract fields that differ from the source's (empty: same code).
+    changed: tuple[str, ...] = ()
 
 
 class ReplayRefused(RuntimeError):
@@ -286,13 +312,63 @@ def _current_contract(receipt: GraphitiReplayReceipt) -> GraphitiReplayContract:
     )
 
 
+def _migration_changes(
+    source: SourceEpisode,
+    receipt: GraphitiReplayReceipt,
+    observation: GraphitiObservation,
+    setup: MigrationSetup,
+) -> list[str]:
+    """The migrate gate rows that need the twin row or the observation.
+
+    Refuses (``ReplayBlocked``) on another request digest version (the match keys cannot be
+    compared: rebuild the snapshot) and on a held vector of another embedding model or
+    dimensions (M8). Returns the pay-not-refuse differences: Menhir build, a source chat model
+    this configuration does not call, and the settings fingerprint (an empty one is unknown and
+    does not count as a change).
+    """
+    from menhir.infrastructure.graphiti_request_log import GRAPHITI_REQUEST_DIGEST_VERSION
+
+    held_version = source.twin_row.get("ingest_graphiti_request_digest_version")
+    if str(held_version) != GRAPHITI_REQUEST_DIGEST_VERSION:
+        raise ReplayBlocked(
+            f"request digest version changed ({held_version} -> {GRAPHITI_REQUEST_DIGEST_VERSION});"
+            " rebuild the snapshot"
+        )
+    for ref in observation.vectors:
+        dims_differ = setup.embedding_dimensions and int(ref.dimensions) != int(setup.embedding_dimensions)
+        if ref.model != setup.embedding_model or dims_differ:
+            raise ReplayBlocked(
+                f"embedding model changed ({ref.model}/{ref.dimensions} -> "
+                f"{setup.embedding_model}/{setup.embedding_dimensions}); a migration does not re-embed"
+            )
+    changed: list[str] = []
+    # The contract's model fields cannot show a change: ``_current_contract`` copies them, since
+    # the models are known only after a run. The configured set stands in for them here.
+    if receipt.menhir_build != identifier(MENHIR_VERSION):
+        changed.append("menhir_build")
+    held_models = set(receipt.contract.model_identities) - {"no_model_calls"}
+    if setup.model_identities and held_models - set(setup.model_identities):
+        changed.append("chat_model")
+    if observation.settings_sha256 and observation.settings_sha256 != setup.settings_sha256:
+        changed.append("settings_sha256")
+    return changed
+
+
 def prepare(
-    source: SourceEpisode, source_sidecar: Path | str, *, mode: str = "verify"
+    source: SourceEpisode,
+    source_sidecar: Path | str,
+    *,
+    mode: str = "verify",
+    migration: MigrationSetup | None = None,
 ) -> _Prepared:
     """Authorize the observation (twice around the read) and build the ReplayContext.
 
-    Raises ``ReplayBlocked`` for anything that makes the observation unusable.
+    ``migrate`` takes the migrate gate (``authorize_migration`` plus ``_migration_changes``) and
+    needs a ``MigrationSetup``. Raises ``ReplayBlocked`` for anything that makes the observation
+    unusable.
     """
+    if (mode == MODE_MIGRATE) != (migration is not None):
+        raise ValueError("migrate mode needs a MigrationSetup, and only migrate mode takes one")
     receipt = receipt_from_twin(source.twin_row)
     result = receipt.result
     if isinstance(result, BlockedOutcome):
@@ -325,15 +401,34 @@ def prepare(
         vectors.update(got[1])
         return got[0]
 
-    observation = authorize_observation(receipt, read_pre, read_artifact, _ADAPTERS)
+    changed: list[str] = []
+    if migration is not None:
+        observation, contract_changes = authorize_migration(
+            receipt, read_pre, read_artifact, _ADAPTERS
+        )
+        changed = [*contract_changes, *_migration_changes(source, receipt, observation, migration)]
+    else:
+        observation = authorize_observation(receipt, read_pre, read_artifact, _ADAPTERS)
     context = ReplayContext.from_observation(observation, vectors, mode=mode)
     context.receipt = receipt
+    if migration is not None:
+        key = (source.namespace, source.queue_uuid)
+        context.budget = migration.budget
+        context.code_changed = bool(changed)
+        context.source_identical = migration.source_identical
+        if migration.paid_answers is not None:
+            context.add_paid_answers(migration.paid_answers(*key))
+        if migration.paid_sink is not None:
+            context.paid_sink = migration.paid_sink(*key)
     context.reference = {
         "store_id": identifier(source.store_id or "unknown"),
         "observation_sha256": result.observation.sha256,
         "replayed_from": source.twin_uuid,
     }
-    return _Prepared(receipt, context, result.observation.sha256, len(observation.chat_attempts))
+    return _Prepared(
+        receipt, context, result.observation.sha256, len(observation.chat_attempts),
+        changed=tuple(changed),
+    )
 
 
 #: Queue-node fields beyond ``create_pending_episode``'s: the source vector and its receipt, the

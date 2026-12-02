@@ -91,8 +91,11 @@ from menhir.infrastructure.graphiti_extraction_policy import (  # noqa: E402
     MenhirExtractionHook,
 )
 from menhir.infrastructure.graphiti_replay_serving import (  # noqa: E402
+    active_replay_context,
+    charge_embedding_texts,
     replay_context_bound,
     serve_embeddings,
+    serve_embeddings_partial,
 )
 from menhir.infrastructure.graphiti_request_log import (  # noqa: E402
     EMBED_SOURCE_CACHE,
@@ -330,6 +333,43 @@ class BreakerGuardedEmbedder(EmbedderClient):  # type: ignore[misc,valid-type]
             return await fn()
         return await self.breaker.call(fn, wait_for_probe_s=wait_for_probe_s)
 
+    def _migrate_held(self, texts: Any) -> tuple[str, list[list[float] | None]] | None:
+        """Migrate only: ``(model, held vector or None per text)``; None when not migrating.
+
+        Inputs that are not a non-empty list of strings cannot be keyed or priced, so a
+        migration refuses them rather than paying outside the cap.
+        """
+        replay = active_replay_context()
+        if replay is None or not replay.migrate:
+            return None
+        if not isinstance(texts, list) or not texts or not all(isinstance(t, str) for t in texts):
+            raise replay.miss("embed:unkeyable_input")
+        model, dim, _base_url = _embed_identity(self.inner)
+        held = serve_embeddings_partial(texts, model, dim)
+        return None if held is None else (model, held)
+
+    async def _migrate_batch(self, texts: Any) -> list[list[float]] | None:
+        """Migrate only: serve the held vectors and pay for the rest, charged before sending."""
+        migrate = self._migrate_held(texts)
+        if migrate is None:
+            return None
+        model, vectors = migrate
+        missing = [i for i, vector in enumerate(vectors) if vector is None]
+        if missing:
+            gap = [texts[i] for i in missing]
+            charge_embedding_texts(model, gap)
+            try:
+                paid = await self._guarded(
+                    lambda: self.inner.create_batch(gap), wait_for_probe_s=EMBED_PROBE_WAIT_S
+                )
+            except Exception:
+                _record_embed_failure(self.inner, gap)
+                raise
+            for i, vector in zip(missing, paid, strict=True):
+                vectors[i] = vector
+        _record_embeds(self.inner, texts, vectors, EMBED_SOURCE_NETWORK)
+        return vectors  # type: ignore[return-value]
+
     def _served(self, texts: Any) -> list[list[float]] | None:
         """Replay only: vectors from the bound observation by input sha, else None (not replaying)."""
         if not replay_context_bound() or not isinstance(texts, list) or not texts:
@@ -357,6 +397,20 @@ class BreakerGuardedEmbedder(EmbedderClient):  # type: ignore[misc,valid-type]
     async def create(self, input_data: Any) -> list[float]:
         # Mirrors OpenAIEmbedder.create: the first input's vector.
         texts = [input_data] if isinstance(input_data, str) else input_data
+        migrate = self._migrate_held(texts)
+        if migrate is not None:
+            model, held = migrate
+            if held[0] is not None:
+                _record_embeds(self.inner, texts, held[:1], EMBED_SOURCE_NETWORK, first_only=True)
+                return held[0]
+            charge_embedding_texts(model, texts)  # every input is sent, so every input is paid
+            try:
+                vector = await self._guarded(lambda: self.inner.create(input_data))
+            except Exception:
+                _record_embed_failure(self.inner, texts)
+                raise
+            _record_embeds(self.inner, texts, [vector], EMBED_SOURCE_NETWORK, first_only=True)
+            return vector
         served = self._served(texts)
         if served is not None:
             _record_embeds(self.inner, texts, served[:1], EMBED_SOURCE_NETWORK, first_only=True)
@@ -374,6 +428,9 @@ class BreakerGuardedEmbedder(EmbedderClient):  # type: ignore[misc,valid-type]
         return vector
 
     async def create_batch(self, input_data_list: list[str]) -> list[list[float]]:
+        migrated = await self._migrate_batch(input_data_list)
+        if migrated is not None:
+            return migrated
         served = self._served(input_data_list)
         if served is not None:
             _record_embeds(self.inner, input_data_list, served, EMBED_SOURCE_NETWORK)

@@ -9,6 +9,7 @@ from typing import Any
 from menhir.config import MemorySettings
 from menhir.config.authority_gates import scalar_view_authority_effective
 from menhir.config.feature_flags import warn_retired_settings_set_false
+from menhir.config.result_settings import result_settings_sha256
 from menhir.core.runtime_preflight import RuntimeCapabilities
 from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter, Neo4jRepository
@@ -251,6 +252,7 @@ def build_memory_services(
         ingest_concurrency=settings.ingest_concurrency,
         record_detailed_revisions=settings.record_detailed_revisions,
         graphiti_replay_capture=bool(getattr(settings, "graphiti_replay_capture", False)),
+        result_settings_sha256=result_settings_sha256(settings),
         enrichment_enabled=(capabilities.enrichment_ready if capabilities is not None else True),
         enrichment_disabled_reason=(
             "Graphiti/LLM enrichment is unavailable in the current startup mode."

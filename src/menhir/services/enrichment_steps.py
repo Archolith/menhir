@@ -172,6 +172,9 @@ class EnrichmentContext:
     gate_fence: GateFence | None = None
     #: #469 replay capture. ``None`` reads ``MENHIR_GRAPHITI_REPLAY_CAPTURE`` (default off).
     graphiti_replay_capture: bool | None = None
+    #: #469 migration: fingerprint of the result-affecting settings (``config.result_settings``);
+    #: empty when the caller did not configure one.
+    result_settings_sha256: str = ""
 
 
 def replay_capture_enabled(ctx: EnrichmentContext) -> bool:
@@ -1268,6 +1271,7 @@ async def _mark_ready(
             observation, vectors, subjects = build_observation(
                 log, capture, namespace=namespace, source_episode_uuid=ctx.episode_uuid,
                 capture_id=capture.capture_id, repair_turn_ids=repair_turn_ids,
+                settings_sha256=getattr(ctx, "result_settings_sha256", ""),
             )
             digest = await asyncio.to_thread(
                 observation_store.stage, observation, subjects, vectors, ctx.gate_fence.epoch,

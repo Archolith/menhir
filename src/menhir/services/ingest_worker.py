@@ -258,6 +258,7 @@ class IngestWorkerMixin:
                 inferred_self_mode=self._inferred_self_mode,
                 source_memories_enabled=self._source_memories_enabled,
                 graphiti_replay_capture=getattr(self, "_graphiti_replay_capture", None),
+                result_settings_sha256=getattr(self, "_result_settings_sha256", ""),
                 get_queue_depth=self.get_queue_depth,
                 claim_fence=claim_fence,
             )
