@@ -550,3 +550,28 @@ async def test_a_failing_edge_count_sync_still_reports_schema_bootstrap():
     )
     assert result["schema"]["status"] == "ok"
     assert result["schema"]["skipped"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_offline_replay_skips_the_edge_count_recount():
+    """#469: a replay or migration must not write edge counts into its target. ``edge_count`` is
+    a node attribute Graphiti shows in candidates, so a resumed run would see what a fresh one
+    never does (a resumed migration's output then failed to replay)."""
+    from menhir.core.bootstrap import prepare_memory_runtime
+
+    result = await prepare_memory_runtime(
+        _artifacts_with_edge_sync(side_effect=AssertionError("must not recount")),
+        sync_edge_counts=False,
+    )
+
+    assert result["edge_count_sync"] == 0 and result["edge_count_sync_error"] is None
+
+
+def test_the_replay_cli_bootstraps_without_the_recount():
+    import importlib
+    import inspect
+
+    ingest_replay = importlib.import_module("menhir.cli.ingest_replay")
+    assert "prepare_memory_runtime(artifacts, sync_edge_counts=False)" in inspect.getsource(
+        ingest_replay._run
+    )

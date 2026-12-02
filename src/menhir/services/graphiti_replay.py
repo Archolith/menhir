@@ -7,7 +7,8 @@ the retained observation and nothing can reach a provider.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -372,13 +373,7 @@ def _migration_changes(
             f"request digest version changed ({held_version} -> {GRAPHITI_REQUEST_DIGEST_VERSION});"
             " rebuild the snapshot"
         )
-    for ref in observation.vectors:
-        dims_differ = setup.embedding_dimensions and int(ref.dimensions) != int(setup.embedding_dimensions)
-        if ref.model != setup.embedding_model or dims_differ:
-            raise ReplayBlocked(
-                f"embedding model changed ({ref.model}/{ref.dimensions} -> "
-                f"{setup.embedding_model}/{setup.embedding_dimensions}); a migration does not re-embed"
-            )
+    refuse_embedding_change(observation, setup.embedding_model, setup.embedding_dimensions)
     changed: list[str] = []
     # The contract's model fields cannot show a change: ``_current_contract`` copies them, since
     # the models are known only after a run. The configured set stands in for them here.
@@ -390,6 +385,19 @@ def _migration_changes(
     if observation.settings_sha256 and observation.settings_sha256 != setup.settings_sha256:
         changed.append("settings_sha256")
     return changed
+
+
+def refuse_embedding_change(
+    observation: GraphitiObservation, model: str, dimensions: int | None
+) -> None:
+    """M8: a held vector of another embedding model or dimensions refuses the migration."""
+    for ref in observation.vectors:
+        dims_differ = dimensions and int(ref.dimensions) != int(dimensions)
+        if ref.model != model or dims_differ:
+            raise ReplayBlocked(
+                f"embedding model changed ({ref.model}/{ref.dimensions} -> "
+                f"{model}/{dimensions}); a migration does not re-embed"
+            )
 
 
 def prepare(
@@ -516,6 +524,64 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
             "SET t += $props MERGE (n)-[:ADMITTED_ON]->(t)",
             params={"u": source.queue_uuid, "turn_id": turn["turn_id"], "props": dict(turn)},
         )
+
+
+def carry_verbatim(source_graph: Any, target_graph: Any, namespace: str) -> int:
+    """Copy ``namespace``'s verbatim-skipped queue nodes and their turns from source to target.
+
+    A verbatim-skipped node never reaches Graphiti, so migration does not replay it, but recall
+    serves it as a source memory. It costs nothing to carry: its content embedding stays valid
+    because migrate refuses an embedding change. A node is copied only once the projection it
+    was skipped for is READY in the target, so a stopped namespace carries only the nodes of
+    the episodes it migrated, and a resume carries the rest. Idempotent (MERGE by uuid and by
+    ``turn_id``). Also copies the namespace's turns that no episode admitted (store-only context
+    turns), which are evidence only. Returns the number of nodes copied or refreshed.
+    """
+    from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher
+
+    loose = [
+        r["turn"]
+        for r in source_graph.execute(
+            "MATCH (t:TurnEvidence {namespace: $ns}) WHERE NOT (t)<-[:ADMITTED_ON]-() "
+            "AND t.turn_id IS NOT NULL RETURN properties(t) AS turn",
+            params={"ns": namespace},
+        ) or []
+    ]
+    if loose:
+        target_graph.execute(
+            "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
+            params={"turns": loose},
+        )
+    rows = source_graph.execute(
+        f"MATCH (n:Episodic {{namespace: $ns}}) WHERE {verbatim_skipped_cypher('n')} "
+        "OPTIONAL MATCH (n)-[:ADMITTED_ON]->(t:TurnEvidence) "
+        "RETURN properties(n) AS node, [x IN collect(t) WHERE x IS NOT NULL | properties(x)] AS turns",
+        params={"ns": namespace},
+    ) or []
+    if not rows:
+        return len(loose)
+    ready = {
+        r["uuid"]
+        for r in target_graph.execute(
+            "UNWIND $us AS u MATCH (p:Episodic {uuid: u}) WHERE p.processing_state = 'READY' "
+            "RETURN p.uuid AS uuid",
+            params={"us": sorted({r["node"]["extraction_skipped_for"] for r in rows})},
+        ) or []
+    }
+    batch = [
+        {"node": r["node"], "turns": [t for t in r["turns"] if t.get("turn_id")]}
+        for r in rows
+        if r["node"].get("extraction_skipped_for") in ready
+    ]
+    if batch:
+        target_graph.execute(
+            "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
+            "WITH n, row UNWIND row.turns AS turn "
+            "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
+            "MERGE (n)-[:ADMITTED_ON]->(t)",
+            params={"rows": batch},
+        )
+    return len(batch) + len(loose)
 
 
 def _target_output_sha(
@@ -691,8 +757,19 @@ async def migrate_episode(
     return result
 
 
+def _undated(model: str) -> str:
+    from menhir.infrastructure.model_prices import strip_snapshot_suffix
+
+    return strip_snapshot_suffix(model)
+
+
 def estimate_migration(
-    sources: list[SourceEpisode], source_sidecar: Path | str
+    sources: list[SourceEpisode],
+    source_sidecar: Path | str,
+    *,
+    chat_models: Collection[str] = (),
+    embedding_model: str | None = None,
+    embedding_dimensions: int | None = None,
 ) -> dict[str, Any]:
     """Dry-run cost estimate from the snapshot's prompt fingerprints and recorded usage
     (``sources`` in publish order per namespace).
@@ -700,8 +777,13 @@ def estimate_migration(
     ``direct_usd``: the attempts whose prompt sources changed (what a change re-pays at least).
     ``cascade_ceiling_usd``: per namespace, every attempt from the first changed one on, through
     the namespace's later episodes (a change can alter every later request). Attempts with no
-    price or no recorded usage are counted in ``unpriced_attempts``. Only prompt changes are
-    seen: a chat-model, settings or Graphiti logic change re-pays more than ``direct_usd``. Reuse is still decided per request
+    price or no recorded usage are counted in ``unpriced_attempts``.
+
+    An attempt answered by a model outside ``chat_models`` (the models Graphiti's calls use; a
+    dated snapshot suffix is ignored) counts as direct (``changed_models``). ``recorded_models``
+    counts the models the provider answered with, so alias drift shows. A held vector of another embedding model refuses
+    (``ReplayRefused``) when ``embedding_model`` is given. Settings and Graphiti logic changes
+    are not seen here: they re-pay more than ``direct_usd``. Reuse is still decided per request
     at run time; these numbers only size the approval.
     """
     from menhir.infrastructure.graphiti_prompt_fingerprints import prompt_fingerprint
@@ -710,6 +792,9 @@ def estimate_migration(
     direct = ceiling = 0.0
     changed_attempts = total_attempts = unpriced = unreadable = 0
     changed_prompts: set[str] = set()
+    changed_models: set[str] = set()
+    recorded_models: Counter[str] = Counter()
+    wanted = {_undated(m) for m in chat_models if m}
     cascading: set[str] = set()
     for src in sources:
         sha = src.twin_row.get("ingest_graphiti_observation_sha256")
@@ -721,11 +806,25 @@ def estimate_migration(
             unreadable += 1
             continue
         observation = GraphitiObservation.model_validate_json(got[0])
+        if embedding_model is not None:
+            try:
+                refuse_embedding_change(observation, embedding_model, embedding_dimensions)
+            except ReplayBlocked as blocked:
+                raise ReplayRefused(str(blocked)) from blocked
         for attempt in observation.chat_attempts:
             total_attempts += 1
-            held = observation.prompt_fingerprints.get(attempt.prompt_name)
-            changed = not attempt.prompt_name or held != prompt_fingerprint(attempt.prompt_name)
             response = attempt.response if isinstance(attempt.response, dict) else {}
+            recorded = str(response.get("model") or "")
+            recorded_models[recorded or "(none)"] += 1
+            other_model = bool(wanted) and _undated(recorded) not in wanted
+            if other_model:
+                changed_models.add(recorded or "(none)")
+            held = observation.prompt_fingerprints.get(attempt.prompt_name)
+            changed = (
+                other_model
+                or not attempt.prompt_name
+                or held != prompt_fingerprint(attempt.prompt_name)
+            )
             try:
                 priced = chat_cost_usd(str(response.get("model") or ""), response.get("usage"))
             except UnknownModelPrice:
@@ -736,7 +835,8 @@ def estimate_migration(
             if changed:
                 changed_attempts += 1
                 direct += cost
-                changed_prompts.add(attempt.prompt_name or "(unnamed)")
+                if not other_model:
+                    changed_prompts.add(attempt.prompt_name or "(unnamed)")
                 cascading.add(src.namespace)
             if src.namespace in cascading:
                 ceiling += cost
@@ -744,6 +844,8 @@ def estimate_migration(
         "attempts": total_attempts,
         "changed_attempts": changed_attempts,
         "changed_prompts": sorted(changed_prompts),
+        "changed_models": sorted(changed_models),
+        "recorded_models": dict(sorted(recorded_models.items())),
         "direct_usd": round(direct, 6),
         "cascade_ceiling_usd": round(ceiling, 6),
         "unpriced_attempts": unpriced,
