@@ -121,6 +121,8 @@ CLASSIFIED = {
         ("derived", "derived-entity rebuild"),
     _I + "memory_queries.py::MemoryQueryRepository.apply_derived_rederive":
         ("derived", "derived data rebuild"),
+    _I + "projection_lifecycle_repository_writes.py::_ProjectionLifecycleWritesMixin.record_preparation_report":
+        ("derived", "prunes per-host upgrade status reports untouched for 30 days; no memory (#1154)"),
     _I + "reversion_repository.py::_RETIRE_SET": ("derived", "retires superseded projections"),
     _I + "scalar_view_repository.py::ScalarViewRepositoryMixin.draw_scalar_history_entries":
         ("derived", "scalar projection rebuild"),

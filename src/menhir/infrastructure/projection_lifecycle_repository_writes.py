@@ -6,7 +6,8 @@ moved verbatim from that module, which still defines and re-exports the composed
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from menhir.domain.projection import ProjectionDefinition, ProjectionTarget
 from menhir.domain.projection_lifecycle import (
@@ -29,6 +30,10 @@ from menhir.infrastructure.projection_lifecycle_repository_schema import (
     PROJECTION_LIFECYCLE_SCHEMA_QUERIES,
 )
 
+_REPORT_FIELDS = (
+    "installed_version", "published", "state", "migrated", "retired", "held", "concurrent", "failed", "note",
+)
+
 
 class _ProjectionLifecycleWritesMixin:
     """Publishing, dirtying, retiring, and reconciling projection work generations."""
@@ -38,6 +43,40 @@ class _ProjectionLifecycleWritesMixin:
 
         for query in PROJECTION_LIFECYCLE_SCHEMA_QUERIES:
             self._neo4j.execute(query)
+
+    def record_preparation_report(self, report: Mapping[str, Any], *, host: str) -> None:
+        """Store one host's latest publication/retained-work report for a definition (#1154).
+
+        One node per definition and host, read through ``preparation_reports`` and
+        ``menhir projections list``. A report that is not ``done`` never overwrites a ``done``
+        one at the same version, so a standby or restarted host does not erase a finished pass
+        it has not redone. Reports of the definition untouched for 30 days are removed.
+        """
+
+        definition_id = _require_nonblank("definition_id", str(report.get("definition_id") or ""))
+        host = _require_nonblank("host", host)
+        self._neo4j.execute(
+            """
+            MERGE (p:ProjectionPreparationReport {report_key:$report_key})
+            WITH p
+            WHERE p.state IS NULL OR $state = 'done' OR p.state <> 'done'
+               OR p.installed_version <> $installed_version
+            SET p.definition_id=$definition_id, p.host=$host,
+                p.installed_version=$installed_version, p.published=$published, p.state=$state,
+                p.migrated=$migrated, p.retired=$retired, p.held=$held,
+                p.concurrent=$concurrent, p.failed=$failed, p.note=$note, p.updated_at=datetime()
+            WITH count(p) AS written
+            MATCH (old:ProjectionPreparationReport {definition_id:$definition_id})
+            WHERE old.updated_at < datetime() - duration({days: 30})
+            DETACH DELETE old
+            """,
+            {
+                "report_key": f"{definition_id}\x1f{host}",
+                "definition_id": definition_id,
+                "host": host,
+                **{name: report.get(name) for name in _REPORT_FIELDS},
+            },
+        )
 
     @staticmethod
     def work_key(definition_id: str, target: ProjectionTarget) -> str:
@@ -214,7 +253,10 @@ class _ProjectionLifecycleWritesMixin:
                             w.created_at=datetime()
             WITH w, row, coalesce(w.review_generation=w.generation
                              AND w.review_definition_version=w.definition_version
-                             AND w.generation > coalesce(w.applied_generation,0), false) AS retained
+                             AND w.generation > coalesce(w.applied_generation,0)
+                             // A quarantined hold is corrupt, not reviewable: a new write
+                             // supersedes it, as it does any quarantined generation (#1146).
+                             AND NOT coalesce(w.quarantine_generation=w.generation, false), false) AS retained
             FOREACH (item IN CASE WHEN retained THEN [] ELSE [w] END |
               SET item.target_json=CASE
                     WHEN w.definition_id=$definition_id AND w.quarantine_generation=w.generation

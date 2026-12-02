@@ -41,7 +41,7 @@ Each role runs in its own process, with its own Neo4j driver.
   - Writers stay on their version until a write is refused and the fleet has moved on.
 - **Hosts** drain pending work the way a scheduler lane does.
   - They share no lease: every host reads the same pending list and commits through the repository's fence, as separate Menhir processes on separate machines would.
-  - v2 hosts run startup preparation with a retained-work policy, which:
+  - v2 hosts publish v2 and then, as Menhir's lanes do, run the retained-work pass in short slices between drain polls, recording each report for `menhir projections list`. The policy:
     - holds accounts ending in 7;
     - retires closed accounts;
     - returns a wrong-typed answer for accounts ending in 9;
@@ -57,7 +57,7 @@ Each role runs in its own process, with its own Neo4j driver.
 | --- | --- |
 | warmup | Writers and v1 hosts run. |
 | chaos | Every few seconds a host is killed with no cleanup, possibly mid-commit, and then restarted. Materializers fail and stall at random. One account gets a poison entry that its fold can never accept. |
-| upgrade | A rolling deploy under traffic. Some accounts close. All v1 hosts but one stop. Every v2 host prepares at once. Writers keep posting at v1 until the fleet moves on. The straggler is stopped last. |
+| upgrade | A rolling deploy under traffic. Some accounts close. All v1 hosts but one stop. Every v2 host publishes and starts its retained-work pass at once. Writers keep posting at v1 until the fleet moves on. The straggler is stopped last. |
 | operator | The real `menhir projections` CLI pages through held work. It migrates a third, retires a third (dry run, then `--apply`) and leaves a third, and it checks that a stale version and a stale generation are refused. |
 | drain | Writers stop and hosts drain until only intentionally stuck work is left. |
 | backlog | A separate definition gets a large retained backlog. Startup preparation is timed with no policy and with a migrate-everything policy, after a malformed row has been planted in the middle of it. |

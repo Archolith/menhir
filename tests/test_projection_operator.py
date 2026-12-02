@@ -27,6 +27,7 @@ from menhir.infrastructure.projection_lifecycle_repository import (
 )
 from menhir.services import projection_operator
 from menhir.services.projection_reconciliation import ProjectionReconciler
+from menhir.services.projection_upgrade import prepare_projection_definitions
 
 DEFINITION_ID = EXTENSION.definition.definition_id
 V2 = replace(EXTENSION.definition, version=2)
@@ -48,8 +49,11 @@ def _token(generation: int = 3) -> ProjectionWorkToken:
 class FakeQueue:
     """Held work keyed by work key, a shared-current version, and injectable errors."""
 
-    def __init__(self, token=None, error=None, *, current=2, tokens=None, read_error=None) -> None:
+    def __init__(self, token=None, error=None, *, current=2, tokens=None, read_error=None,
+                 reports=(), quarantined=()) -> None:
         self.tokens = {t.work_key: t for t in (tokens or ([token] if token else []))}
+        self.reports = tuple(reports)
+        self.quarantined = tuple(quarantined)
         self.error = error
         self.current = current
         self.read_error = read_error
@@ -61,6 +65,12 @@ class FakeQueue:
 
     def definition_current_version(self, definition_id):
         return self.current if definition_id == DEFINITION_ID else None
+
+    def preparation_reports(self, *, definition_id=None):
+        return self.reports
+
+    def quarantined_work(self, *, definition_id, after_work_key="", limit=100):
+        return tuple(row for row in self.quarantined if row["work_key"] > after_work_key)[:limit]
 
     def retained_work(self, *, definition_id, below_version, after_work_key="", limit=100):
         if self.read_error is not None:
@@ -158,10 +168,40 @@ def test_an_unreadable_held_page_is_a_refusal_not_a_traceback() -> None:
     assert result["ok"] is False and "malformed row" in result["error"]
 
 
+def _report(host, **changes):
+    return {"definition_id": DEFINITION_ID, "host": host, "installed_version": 2, "published": True,
+            "state": "done", "migrated": 4, "retired": 0, "held": 1, "concurrent": 0, "failed": 0, "note": "",
+            "updated_at": "2026-12-02T00:00:00Z", **changes}
+
+
+def test_list_shows_each_hosts_last_pass_and_flags_failures_and_notes() -> None:
+    reports = (_report("a"), _report("b", failed=8), _report("c", state="running", note="retained_read_failed"))
+    result = projection_operator.list_definitions(FakeQueue(reports=reports))
+    (summary,) = result["definitions"]
+    assert [row["host"] for row in summary["preparation"]] == ["a", "b", "c"]
+    assert result["attention"] == [
+        f"{DEFINITION_ID} on b (v2, done): failed=8",
+        f"{DEFINITION_ID} on c (v2, running): failed=0 note=retained_read_failed",
+    ]
+    assert projection_operator.list_definitions(FakeQueue(reports=(_report("a"),)))["attention"] == []
+    # Hosts at an older version are history: a superseded or outdated host is not a problem now.
+    old = (_report("old", installed_version=1, failed=3, note="superseded_during_startup"),)
+    assert projection_operator.list_definitions(FakeQueue(reports=old))["attention"] == []
+
+
+def test_quarantined_pages_in_work_key_order() -> None:
+    rows = tuple({"work_key": key, "generation": 1, "reason": "bad json"} for key in ("k1", "k2", "k3"))
+    queue = FakeQueue(quarantined=rows)
+    first = projection_operator.list_quarantined(queue, definition_id=DEFINITION_ID, limit=2)
+    assert [row["work_key"] for row in first["quarantined"]] == ["k1", "k2"] and first["next_after"] == "k2"
+    rest = projection_operator.list_quarantined(queue, definition_id=DEFINITION_ID, after="k2", limit=2)
+    assert [row["work_key"] for row in rest["quarantined"]] == ["k3"] and rest["next_after"] is None
+
+
 def test_projections_commands_are_registered() -> None:
     result = CliRunner().invoke(app, ["projections", "--help"])
     assert result.exit_code == 0
-    for command in ("list", "held", "migrate", "retire"):
+    for command in ("list", "held", "quarantined", "migrate", "retire"):
         assert command in result.output
 
 
@@ -260,7 +300,8 @@ def test_operator_lists_and_resolves_held_work_on_neo4j(test_neo4j_repo, monkeyp
     code, listed = run("list")
     assert code == 0
     (summary,) = [row for row in listed["definitions"] if row["definition_id"] == DEFINITION_ID]
-    assert summary == {"definition_id": DEFINITION_ID, "current_version": 2, "pending": 0, "held": 3, "quarantined": 0}
+    assert summary == {"definition_id": DEFINITION_ID, "current_version": 2, "pending": 0, "held": 3,
+                       "quarantined": 0, "preparation": []}
 
     code, held = run("held", "--definition", DEFINITION_ID)
     assert code == 0 and held["current_version"] == 2
@@ -311,3 +352,77 @@ def test_operator_lists_and_resolves_held_work_on_neo4j(test_neo4j_repo, monkeyp
                          "--current-version", "2", "--by", "alice")
     assert code == 1 and "at version 3, not 2" in moved_on["error"]
     assert queue.retained_token(hold["work_key"]).definition_version == 1  # unchanged
+
+
+@pytest.mark.online
+def test_a_malformed_held_row_is_quarantined_listed_and_healed_by_the_next_write_on_neo4j(
+    test_neo4j_repo, monkeypatch,
+) -> None:
+    # #1146: a malformed held row no longer stops `held` or the upgrade pass. It is quarantined,
+    # listed by `quarantined`, and a new write to its target replaces it. #1154: the pass
+    # report is stored per host and shown by `list`.
+    graph = test_neo4j_repo
+    queue = ProjectionLifecycleRepository(graph)
+    registry = RuntimeExtensions((replace(EXTENSION, definition=V2),))
+    timeline = DecisionTimeline(graph, registry.view_repository(graph))
+    timeline.initialize()
+    namespaces = [f"q-{i}" for i in range(5)]
+    for namespace in namespaces:
+        timeline.put(namespace=namespace, project="menhir",
+                     decision=Decision("one", date(2026, 12, 2), "Pending at v1", "#1146"))
+    queue.publish_definition(V2, semantic_hash="example-project-decisions-v2")
+    tokens = sorted(queue.retained_work(definition_id=DEFINITION_ID, below_version=2), key=lambda t: t.work_key)
+    keys = [token.work_key for token in tokens]
+    bad_key = keys[2]
+    graph.execute("MATCH (w:ProjectionWorkState {work_key:$key}) SET w.target_json = $bad",
+                  {"key": bad_key, "bad": "{not json"})
+    assert queue.retained_count(definition_id=DEFINITION_ID, below_version=2) == 5
+
+    _use(monkeypatch, queue)
+    runner = CliRunner()
+
+    def run(*args: str) -> tuple[int, dict]:
+        result = runner.invoke(app, ["projections", *args])
+        return result.exit_code, json.loads(result.output)
+
+    code, held = run("held", "--definition", DEFINITION_ID, "--limit", "2")
+    assert code == 0 and held["next_after"] == keys[1]
+    code, rest = run("held", "--definition", DEFINITION_ID, "--after", keys[1])
+    assert code == 0 and [row["work_key"] for row in rest["held"]] == keys[3:]
+    code, quarantined = run("quarantined", "--definition", DEFINITION_ID)
+    (row,) = quarantined["quarantined"]
+    assert code == 0 and row["work_key"] == bad_key and row["retained"] is True
+    assert "not valid JSON" in row["reason"] and row["target_json"] == "{not json"
+    assert queue.retained_count(definition_id=DEFINITION_ID, below_version=2) == 4
+
+    (registration,) = registry.projection_workers()
+    seen = []
+    (report,) = prepare_projection_definitions(
+        queue, (replace(registration, semantic_hash="example-project-decisions-v2",
+                        on_retained_work=lambda t: seen.append(t.work_key)),),
+    )
+    assert (report.held, report.failed, report.note) == (4, 0, "") and sorted(seen) == keys[:2] + keys[3:]
+    queue.record_preparation_report({**report.as_dict(), "failed": 2}, host="host-a")
+    queue.record_preparation_report(report.as_dict(), host="host-a")
+    # A standby or restarted host's `running` report does not erase that host's finished pass.
+    queue.record_preparation_report({**report.as_dict(), "state": "running", "held": 0}, host="host-a")
+    (kept,) = [row for row in queue.preparation_reports(definition_id=DEFINITION_ID) if row["host"] == "host-a"]
+    assert (kept["state"], kept["held"]) == ("done", 4)
+    graph.execute(
+        "CREATE (:ProjectionPreparationReport {report_key:'stale', definition_id:$id, host:'gone', "
+        "installed_version:2, state:'done', failed:9, note:'', updated_at: datetime() - duration({days: 31})})",
+        {"id": DEFINITION_ID},
+    )
+    queue.record_preparation_report({**report.as_dict(), "failed": 1, "note": "retained_read_failed"}, host="host-b")
+    code, listed = run("list")
+    (summary,) = [row for row in listed["definitions"] if row["definition_id"] == DEFINITION_ID]
+    assert summary["quarantined"] == 1
+    assert [(row["host"], row["failed"]) for row in summary["preparation"]] == [("host-a", 0), ("host-b", 1)]
+    assert listed["attention"] == [f"{DEFINITION_ID} on host-b (v2, done): failed=1 note=retained_read_failed"]
+
+    # The bad row's target is still a real target: a write at the current version supersedes
+    # the corrupt hold instead of being refused as held work.
+    queue.dirty_targets(V2, [tokens[2].target], reason="decision_changed")
+    assert queue.quarantined_work(definition_id=DEFINITION_ID) == ()
+    pending = queue.pending(definition_id=DEFINITION_ID, definition_version=2)
+    assert [token.work_key for token in pending] == [bad_key]

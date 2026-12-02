@@ -272,11 +272,13 @@ class TestBuildMemoryServicesCapabilities:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("prepare_fails", [False, True])
-    async def test_runtime_scheduler_prepares_definitions_before_any_lane_exists(
+    async def test_runtime_scheduler_publishes_definitions_before_any_lane_exists(
         self, monkeypatch: pytest.MonkeyPatch, prepare_fails: bool,
     ) -> None:
-        # #725: publication and the retained-work policy run before a worker is built, and a
-        # failure there (a semantic hash changed without a version bump) stops scheduler start.
+        # #725: publication runs before a worker is built, and a failure there (a semantic hash
+        # changed without a version bump) stops scheduler start. The retained-work policy does
+        # not run at start (#1145): an upgraded definition's lane gets a resolver for it, and
+        # every publication report is recorded for operators (#1154).
         from menhir.core import runtime as runtime_mod
         from menhir.domain.projection_lifecycle import ProjectionLifecycleCorruptionError
         from menhir.infrastructure import projection_lifecycle_repository
@@ -285,13 +287,23 @@ class TestBuildMemoryServicesCapabilities:
         from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
 
         events = []
-        queue = object()
+        recorded = []
 
-        def prepare(seen_queue, registrations):
-            events.append(("prepare", seen_queue, tuple(registrations)))
+        class Queue:
+            def record_preparation_report(self, report, *, host):
+                recorded.append((report["definition_id"], report["state"], host))
+
+        queue = Queue()
+
+        def publish(seen_queue, registrations):
+            events.append(("publish", seen_queue, tuple(registrations)))
             if prepare_fails:
                 raise ProjectionLifecycleCorruptionError("hash changed without a version bump")
-            return ()
+            return (
+                projection_upgrade.ProjectionUpgradeReport(
+                    SCALAR_STATE_PROJECTION.definition_id, 2, True, state=projection_upgrade.RUNNING,
+                ),
+            )
 
         real_reconciler = projection_reconciliation.ProjectionReconciler
 
@@ -307,7 +319,8 @@ class TestBuildMemoryServicesCapabilities:
         monkeypatch.setattr(
             projection_lifecycle_repository, "ProjectionLifecycleRepository", lambda *_a, **_kw: queue,
         )
-        monkeypatch.setattr(projection_upgrade, "prepare_projection_definitions", prepare)
+        monkeypatch.setattr(projection_upgrade, "publish_projection_definitions", publish)
+        monkeypatch.setattr(runtime_mod.socket, "gethostname", lambda: "host-a")
         monkeypatch.setattr(projection_reconciliation, "ProjectionReconciler", reconciler)
         monkeypatch.setattr(runtime_mod._state, "scheduler", None)
         monkeypatch.setattr(runtime_mod.MaintenanceScheduler, "start", start)
@@ -321,10 +334,13 @@ class TestBuildMemoryServicesCapabilities:
         if prepare_fails:
             with pytest.raises(ProjectionLifecycleCorruptionError):
                 await runtime_mod._start_scheduler(built)
-            assert events == [("prepare", queue, (registration,))]
+            assert events == [("publish", queue, (registration,))] and recorded == []
             return
-        await runtime_mod._start_scheduler(built)
-        assert events == [("prepare", queue, (registration,)), ("worker",), ("start",)]
+        scheduler = await runtime_mod._start_scheduler(built)
+        assert events == [("publish", queue, (registration,)), ("worker",), ("start",)]
+        assert recorded == [(SCALAR_STATE_PROJECTION.definition_id, "running", "host-a")]
+        (resolver,) = scheduler.projection_retained
+        assert (resolver.definition_id, resolver.done) == (SCALAR_STATE_PROJECTION.definition_id, False)
 
     def test_read_only_build_rejects_projection_workers(self) -> None:
         from menhir.services.projection_reconciliation import ProjectionWorkerRegistration

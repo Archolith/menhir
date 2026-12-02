@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from dataclasses import replace
-from functools import partial
 from datetime import date
+from functools import partial
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,11 +24,21 @@ from menhir.extensions import RuntimeExtensions
 from menhir.infrastructure.projection_lifecycle_repository import (
     ProjectionLifecycleRepository,
 )
+from menhir.services.maintenance_scheduler import MaintenanceScheduler
 from menhir.services.projection_reconciliation import (
     ProjectionReconciler,
     ProjectionWorkerRegistration,
 )
-from menhir.services.projection_upgrade import prepare_projection_definitions
+from menhir.services.projection_upgrade import (
+    DONE,
+    RUNNING,
+    STOPPED,
+    ProjectionUpgradeReport,
+    RetainedWorkResolver,
+    prepare_projection_definitions,
+    publish_projection_definitions,
+)
+from menhir.services.scheduler_lease import SchedulerLeaseStore
 
 V2 = replace(EXTENSION.definition, version=2)
 
@@ -62,6 +75,10 @@ class FakeQueue:
         self.calls.append(("retained", below_version, after_work_key))
         rest = [t for t in self.retained if t.work_key > after_work_key]
         return tuple(sorted(rest, key=lambda t: t.work_key)[:limit])
+
+    def retained_count(self, *, definition_id, below_version):
+        self.calls.append(("count", below_version))
+        return len(self.retained)
 
     def _resolve(self, action, definition, token, reason):
         self.calls.append((action, token.work_key, reason))
@@ -109,10 +126,11 @@ def test_policy_choices_are_applied_and_counted() -> None:
     assert queue.calls[:2] == [("activate",), ("publish", 2, "hash-v2")]
 
 
-def test_without_a_policy_all_retained_work_is_held() -> None:
+def test_without_a_policy_all_retained_work_is_held_after_one_count() -> None:
     queue = FakeQueue([_token("a", "x"), _token("b", "y")])
     (report,) = prepare_projection_definitions(queue, (_registration(None),))
-    assert (report.held, report.migrated, report.retired) == (2, 0, 0)
+    assert (report.held, report.migrated, report.retired, report.state) == (2, 0, 0, DONE)
+    assert [call[0] for call in queue.calls] == ["activate", "publish", "count"]
 
 
 def test_paging_reaches_work_behind_a_full_page_of_held_items(monkeypatch) -> None:
@@ -251,15 +269,23 @@ def test_an_unreadable_retained_page_is_reported_and_the_next_definition_still_r
 
     other = replace(V2, definition_id="other.definition")
     queue = Unreadable()
-    first, second = prepare_projection_definitions(queue, (_registration(), _registration(definition=other)))
+    first, second = prepare_projection_definitions(
+        queue, (_registration(lambda _t: "migrate"), _registration(lambda _t: "migrate", definition=other)),
+    )
     assert (first.failed, first.note) == (1, "retained_read_failed")
     assert (second.published, second.failed) == (True, 0)
 
 
-def test_an_unexpected_repository_error_stops_startup() -> None:
-    queue = FakeQueue([_token("a", "x")], resolve_errors={"a": RuntimeError("driver failure")})
+def test_an_unexpected_repository_error_propagates_and_the_next_run_retries_that_item() -> None:
+    queue = FakeQueue([_token("a", "x"), _token("b", "x")], resolve_errors={"a": RuntimeError("driver failure")})
+    resolver = RetainedWorkResolver(queue, _registration(lambda _t: "migrate"))
     with pytest.raises(RuntimeError, match="driver failure"):
-        prepare_projection_definitions(queue, (_registration(lambda _t: "migrate"),))
+        resolver.run()
+    assert resolver.report.state == RUNNING
+    queue.resolve_errors = {}
+    report = resolver.run()
+    assert (report.migrated, report.state) == (2, DONE)
+    assert [call[1] for call in queue.calls if call[0] == "migrate"] == ["a", "a", "b"]
 
 
 def test_paging_skips_nothing_while_resolved_work_leaves_the_retained_set(monkeypatch) -> None:
@@ -292,3 +318,170 @@ class _Owner:
 def test_registration_refuses_every_shape_of_async_policy(policy) -> None:
     with pytest.raises(TypeError, match="on_retained_work"):
         RuntimeExtensions((replace(EXTENSION, on_retained_work=policy),))
+
+
+# --- #1145: publication at startup, the retained-work pass in resumable slices ---------------
+
+
+def test_publication_resolves_nothing_and_marks_upgrades_as_running() -> None:
+    v1 = _registration(definition=EXTENSION.definition)
+    older = replace(V2, definition_id="older.definition")
+
+    class Mixed(FakeQueue):
+        def publish_definition(self, definition, *, semantic_hash):
+            super().publish_definition(definition, semantic_hash=semantic_hash)
+            if definition.definition_id == older.definition_id:
+                raise StaleProjectionDefinitionError("shared is 3")
+
+    queue = Mixed([_token("a", "x")])
+    upgraded, first, stale = publish_projection_definitions(
+        queue, (_registration(lambda _t: "migrate"), v1, _registration(definition=older)),
+    )
+    assert (upgraded.state, upgraded.published) == (RUNNING, True)
+    assert (first.state, first.published) == (DONE, True)
+    assert (stale.state, stale.published, stale.note) == (DONE, False, "older_than_shared")
+    assert not any(call[0] in {"retained", "count", "migrate", "retire"} for call in queue.calls)
+
+
+def test_a_spent_budget_pauses_after_each_item_and_the_next_run_resumes_without_asking_again(monkeypatch) -> None:
+    monkeypatch.setattr("menhir.services.projection_upgrade._PAGE", 2)
+    asked: list[str] = []
+
+    def policy(token):
+        asked.append(token.work_key)
+        return None
+
+    queue = FakeQueue([_token(key, "x") for key in "abcde"])
+    resolver = RetainedWorkResolver(queue, _registration(policy))
+    states = []
+    while not resolver.done:
+        states.append(resolver.run(budget_s=0).state)
+    assert states == [RUNNING] * 5 + [DONE]
+    assert asked == list("abcde") and resolver.report.held == 5
+    assert resolver.run() is resolver.report and asked == list("abcde")
+
+
+def test_progress_is_reported_after_every_full_page_and_at_the_end(monkeypatch) -> None:
+    monkeypatch.setattr("menhir.services.projection_upgrade._PAGE", 2)
+    progress: list[ProjectionUpgradeReport] = []
+    queue = FakeQueue([_token(key, "x") for key in "abcde"])
+    RetainedWorkResolver(queue, _registration(lambda _t: None), on_progress=progress.append).run()
+    assert [(report.state, report.held) for report in progress] == [(RUNNING, 2), (RUNNING, 4), (DONE, 5)]
+
+
+def test_an_unreadable_page_is_retried_and_the_pass_continues() -> None:
+    class Flaky(FakeQueue):
+        failures = 2
+
+        def retained_work(self, **kwargs):
+            if self.failures:
+                self.failures -= 1
+                raise ProjectionLifecycleCorruptionError("scan budget exhausted")
+            return super().retained_work(**kwargs)
+
+    queue = Flaky([_token("a", "x")])
+    report = RetainedWorkResolver(queue, _registration(lambda _t: "migrate")).run()
+    assert (report.migrated, report.failed, report.note, report.state) == (1, 0, "", DONE)
+
+
+def test_a_run_while_another_is_running_does_nothing() -> None:
+    queue = FakeQueue([_token(key, "x") for key in "ab"])
+    inner = []
+
+    def policy(token):
+        inner.append(resolver.run())  # as a second lane thread would, mid-item
+        return "migrate"
+
+    resolver = RetainedWorkResolver(queue, _registration(policy))
+    report = resolver.run()
+    assert report.migrated == 2 and all(r.state == RUNNING for r in inner) and len(inner) == 2
+
+
+def test_should_stop_pauses_between_items_and_the_pass_resumes_at_the_next_item() -> None:
+    queue = FakeQueue([_token(key, "x") for key in "abc"])
+    resolver = RetainedWorkResolver(queue, _registration(lambda _t: "migrate"))
+    answers = iter([False, True])
+    stopped = resolver.run(should_stop=lambda: next(answers, False))
+    assert (stopped.state, stopped.migrated) == (STOPPED, 1)
+    done = resolver.run()
+    assert (done.state, done.migrated) == (DONE, 3)
+    assert [call[1] for call in queue.calls if call[0] == "migrate"] == ["a", "b", "c"]
+
+
+def test_a_failing_progress_callback_never_stops_the_pass(caplog) -> None:
+    def broken(_report):
+        raise RuntimeError("neo4j down")
+
+    queue = FakeQueue([_token("a", "x")])
+    report = RetainedWorkResolver(queue, _registration(lambda _t: "retire"), on_progress=broken).run()
+    assert (report.retired, report.state) == (1, DONE)
+    assert "could not record retained-work progress" in caplog.text
+
+
+def test_a_version_one_resolver_is_done_before_it_runs() -> None:
+    queue = FakeQueue([_token("a", "x")])
+    resolver = RetainedWorkResolver(queue, _registration(lambda _t: "migrate", definition=EXTENSION.definition))
+    assert resolver.done and resolver.run().state == DONE and queue.calls == []
+
+
+def test_report_as_dict_carries_every_field() -> None:
+    report = ProjectionUpgradeReport("d", 2, True, migrated=1, retired=2, held=3, concurrent=4, failed=5,
+                                     note="n", state=STOPPED)
+    assert report.as_dict() == {
+        "definition_id": "d", "installed_version": 2, "published": True, "state": STOPPED, "migrated": 1,
+        "retired": 2, "held": 3, "concurrent": 4, "failed": 5, "note": "n",
+    }
+
+
+# --- the lane runs the pass in the background (#1145) ----------------------------------------
+
+
+def _lane_scheduler(tmp_path, queue, *, resolvers, workers=None):
+    workers = workers if workers is not None else (ProjectionReconciler(queue, V2, materializer=lambda _tx, _t: ""),)
+    scheduler = MaintenanceScheduler(
+        ingest_service=SimpleNamespace(get_queue_depth=lambda: 0),
+        graph_adapter=SimpleNamespace(),
+        lease_store=SchedulerLeaseStore(db_path=tmp_path / "scheduler.db"),
+        lease_heartbeat_s=0.05,
+        tick_interval_s=0.01,
+        projection_workers=workers,
+        projection_retained=resolvers,
+    )
+    scheduler._jobs = {}
+    return scheduler
+
+
+@pytest.mark.asyncio
+async def test_the_lane_runs_the_retained_pass_in_the_background_then_retires_the_job(tmp_path) -> None:
+    class LaneQueue(FakeQueue):
+        def pending(self, *, definition_id, definition_version, limit=100):
+            return ()
+
+    queue = LaneQueue([_token(key, "x") for key in "abc"])
+    scheduler = _lane_scheduler(tmp_path, queue, resolvers=(RetainedWorkResolver(queue, _registration(lambda _t: "migrate")),))
+    (lane,) = scheduler._projection_lanes
+    name = f"resolve_retained_projection:{V2.definition_id}"
+    assert list(lane._jobs) == [name, f"reconcile_projection:{V2.definition_id}"]
+    await scheduler.start()
+    try:
+        async with asyncio.timeout(25):
+            while (scheduler.status_snapshot()["jobs"][name]["last_result"] or {}).get("state") != DONE:
+                await asyncio.sleep(0.01)
+    finally:
+        await scheduler.stop()
+    status = scheduler.status_snapshot()
+    assert status["jobs"][name]["last_result"]["migrated"] == 3
+    assert lane._jobs[name].retired
+    json.dumps(status, allow_nan=False)  # the status is served as JSON; a finished job must not break it
+    assert [call[1] for call in queue.calls if call[0] == "migrate"] == ["a", "b", "c"]
+
+
+def test_a_finished_resolver_adds_no_job_and_an_unmatched_one_is_refused(tmp_path) -> None:
+    queue = FakeQueue()
+    finished = RetainedWorkResolver(queue, _registration(definition=EXTENSION.definition))
+    worker = ProjectionReconciler(queue, EXTENSION.definition, materializer=lambda _tx, _t: "")
+    (lane,) = _lane_scheduler(tmp_path, queue, resolvers=(finished,), workers=(worker,))._projection_lanes
+    assert list(lane._jobs) == [f"reconcile_projection:{EXTENSION.definition.definition_id}"]
+    stray = RetainedWorkResolver(queue, _registration(definition=replace(V2, definition_id="no.worker")))
+    with pytest.raises(ValueError, match="exactly one projection worker"):
+        _lane_scheduler(tmp_path, queue, resolvers=(stray,), workers=(worker,))

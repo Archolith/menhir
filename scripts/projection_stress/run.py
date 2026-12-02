@@ -276,7 +276,8 @@ class Run:
 
     def operator(self) -> None:
         self.phase("operator")
-        self.cli("list")
+        code, listed, _ = self.cli("list")
+        self.notes["list_attention"] = listed.get("attention", []) if code == 0 else None
         held, after = [], ""
         while True:
             code, page, _ = self.cli("held", "--definition", ledger.DEFINITION_ID, "--limit", "100",
@@ -394,6 +395,8 @@ class Run:
             code, body, seconds = self.cli("held", "--definition", "stress.backlog", "--limit", "500",
                                            "--after", keys[len(keys) // 2 - 1])
             result["held_past_bad_row"] = {"exit": code, "ok": body.get("ok"), "error": body.get("error"), "seconds": seconds}
+            code, body, _ = self.cli("quarantined", "--definition", "stress.backlog")
+            result["quarantined_listed"] = [row.get("work_key") == bad for row in body.get("quarantined", [])]
         finally:
             graph.close()
         self.notes["backlog"] = result
@@ -612,22 +615,27 @@ class Run:
                        "Wanted: a lock that does not serialise unrelated targets.")
         if b:
             slow = b.get("prepare_no_policy", {}).get("seconds", 0)
-            out.append(f"**Startup preparation scales with the backlog** (#1145). With {b['targets']} retained items, "
-                       f"preparation took {slow}s with no policy at all and "
-                       f"{b.get('prepare_migrate_all', {}).get('seconds')}s with one, before any lane could start.")
+            out.append(f"**An upgrade's retained-work pass scales with the backlog.** With {b['targets']} retained "
+                       f"items, the pass took {slow}s with no policy (one count) and "
+                       f"{b.get('prepare_migrate_all', {}).get('seconds')}s with a migrate-everything policy. Since "
+                       "#1145 it runs in each lane's background job, so startup no longer waits for it, but the "
+                       "upgrade takes this long to settle. Wanted: faster migration writes (see the lock gap).")
             mig = b.get("prepare_migrate_all", {})
             if mig.get("note") == "retained_read_failed":
                 out.append(f"**One bad row hides the rest** (#1146). After a malformed row planted at position "
                            f"{b['planted_bad_row_position']}, preparation migrated {mig.get('migrated')} of "
                            f"{b['targets']} and stopped; `held` past it answered: {b.get('held_past_bad_row', {}).get('error')}")
         failed = [p for p in h["prepared"] if p.get("failed")]
-        if failed:
+        if failed and not self.notes.get("list_attention"):
             # Every preparing host asks the policy about the same retained items, so hosts overlap.
             out.append(f"**Policy errors are silent at runtime.** Up to {max(p['failed'] for p in failed)} retained "
                        f"items got an invalid policy answer on each of {len(failed)} hosts "
                        f"({sum(p['failed'] for p in failed)} answers in all) and stayed held; only a log line says "
                        "so. Wanted: surface the "
                        "preparation report (counts, failures) in status and `menhir projections list`.")
+        if b and b.get("held_past_bad_row", {}).get("ok") is False:
+            out.append("**`held` cannot page past a bad row.** It answered: "
+                       f"{b['held_past_bad_row'].get('error')}")
         if verdict["outcome"].get("held_other"):
             out.append(f"**Held work has no owner.** {verdict['outcome']['held_other']} targets are still held that the "
                        "operator never saw in this run (held after the operator pass). Wanted: alerts or a status "
@@ -681,7 +689,8 @@ class Run:
             f"Operator: {len(ops)} CLI calls, {sum(1 for o in ops if o['exit'] == 0)} succeeded, "
             f"{sum(1 for o in ops if o['exit'] == 1)} refused, {sum(1 for o in ops if o['exit'] not in (0, 1))} failed; "
             f"slowest {max((o['seconds'] for o in ops), default=0)}s. Held when the operator arrived: "
-            f"{self.notes.get('held_at_operator')}; left held on purpose: {len(self.notes.get('left_held_by_operator', []))}.",
+            f"{self.notes.get('held_at_operator')}; left held on purpose: {len(self.notes.get('left_held_by_operator', []))}. "
+            f"`menhir projections list` flagged {len(self.notes.get('list_attention') or [])} host passes for attention.",
             "",
             "## Final state",
             "",

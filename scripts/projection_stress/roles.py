@@ -195,7 +195,11 @@ def host(host_id: str, run_dir: str, db: dict[str, str], version: int, prepare: 
         ProjectionLifecycleRepository,
     )
     from menhir.services.projection_reconciliation import ProjectionReconciler
-    from menhir.services.projection_upgrade import prepare_projection_definitions
+    from menhir.services.projection_upgrade import (
+        RUNNING,
+        RetainedWorkResolver,
+        publish_projection_definitions,
+    )
     from scripts.projection_stress import ledger
 
     root = Path(run_dir)
@@ -210,17 +214,33 @@ def host(host_id: str, run_dir: str, db: dict[str, str], version: int, prepare: 
     latencies: list[float] = []
     error_samples: list[str] = []
     events.write(event="host_started", host=host_id, version=version, prepare=prepare)
+    resolver = None
+    prepare_started = time.perf_counter()
+
+    def record(report) -> None:
+        queue.record_preparation_report(report.as_dict(), host=host_id)
+
+    def stopping() -> bool:
+        state = control.refresh()
+        return bool(state.get("stop_all")) or host_id in state.get("stop_hosts", ())
+
     try:
         if prepare:
-            started = time.perf_counter()
+            # As the runtime does since #1145: publish before the lane, then run the retained-work
+            # pass in slices between drain polls, recording each report for `projections list`.
             try:
-                (report,) = prepare_projection_definitions(queue, (registration,))
-                events.write(event="host_prepared", host=host_id, version=version,
-                             seconds=round(time.perf_counter() - started, 3), report=report.__dict__)
+                (published,) = publish_projection_definitions(queue, (registration,))
+                record(published)
             except Exception as exc:  # noqa: BLE001 -- a failed start is a result
                 events.write(event="host_prepare_failed", host=host_id, version=version,
-                             seconds=round(time.perf_counter() - started, 3), error=f"{type(exc).__name__}: {exc}")
+                             seconds=round(time.perf_counter() - prepare_started, 3),
+                             error=f"{type(exc).__name__}: {exc}")
                 return
+            if published.state == RUNNING:
+                resolver = RetainedWorkResolver(queue, registration, published=published, on_progress=record)
+            else:
+                events.write(event="host_prepared", host=host_id, version=version,
+                             seconds=round(time.perf_counter() - prepare_started, 3), report=published.as_dict())
         worker = ProjectionReconciler(queue, registration.definition, materializer=registration.materializer)
         last_report = time.monotonic()
         while True:
@@ -229,6 +249,11 @@ def host(host_id: str, run_dir: str, db: dict[str, str], version: int, prepare: 
                 break
             ledger.CHAOS.update(state.get("chaos", {}))
             counts["polls"] += 1
+            if resolver is not None and not resolver.done:
+                report = resolver.run(should_stop=stopping, budget_s=1.0)
+                if resolver.done:
+                    events.write(event="host_prepared", host=host_id, version=version,
+                                 seconds=round(time.perf_counter() - prepare_started, 3), report=report.as_dict())
             tokens = worker.pending_tokens(limit=25)
             if not tokens:
                 time.sleep(0.1)
@@ -258,6 +283,9 @@ def host(host_id: str, run_dir: str, db: dict[str, str], version: int, prepare: 
                 events.write(event="host_stats", host=host_id, version=version, **counts)
                 last_report = time.monotonic()
     finally:
+        if resolver is not None and not resolver.done:
+            events.write(event="host_prepared", host=host_id, version=version,
+                         seconds=round(time.perf_counter() - prepare_started, 3), report=resolver.report.as_dict())
         events.write(event="host_done", host=host_id, version=version, **counts,
                      commit_ms=_percentiles(latencies), poison_retries=failures_by_key,
                      error_samples=error_samples)
