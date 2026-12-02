@@ -57,11 +57,17 @@ class RuntimeExtensions:
         for extension in extensions:
             if not isinstance(extension, ProjectionExtension):
                 raise TypeError("extensions must contain ProjectionExtension values")
+            label = getattr(extension.definition, "definition_id", None) or repr(extension.definition)
+            # Exactly int: bool and IntEnum members are refused, so a flag or an enum from another
+            # contract cannot pass as a version number.
             if type(extension.extension_api) is not int:
-                raise TypeError("extension_api must be an int")
+                raise TypeError(
+                    f"extension {label!r}: extension_api must be an int, "
+                    f"got {type(extension.extension_api).__name__}"
+                )
             if extension.extension_api != EXTENSION_API_VERSION:
                 raise ValueError(
-                    f"extension declares extension_api {extension.extension_api}; "
+                    f"extension {label!r} declares extension_api {extension.extension_api}; "
                     f"this Menhir implements extension_api {EXTENSION_API_VERSION}"
                 )
             if not isinstance(extension.definition, ProjectionDefinition):
