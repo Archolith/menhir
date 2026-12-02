@@ -93,7 +93,7 @@ def _absorbed_block_cut(expr: str) -> str:
     return (
         f"CASE WHEN {expr} IS NULL THEN null ELSE reduce(acc = head(split({expr}, {sep})), "
         f"p IN tail(split({expr}, {sep})) | CASE WHEN any(u IN cut_uuids "
-        f"WHERE p STARTS WITH u + ')') THEN acc ELSE acc + {sep} + p END) END"
+        f"WHERE p STARTS WITH (u + ')')) THEN acc ELSE acc + {sep} + p END) END"
     )
 
 #: Turn capture is running and the admission join has NEVER been drawn (CF-229).
@@ -119,6 +119,20 @@ NAMESPACE_ERASE_PREDICATE = """n.group_id = $group_id
                OR (n:TypedEventAssertionHead AND EXISTS { MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE ev.namespace = $namespace }
                    AND NOT EXISTS { MATCH (n)-[:HAS_VERSION]->(ev2:TypedEventAssertion)
                                     WHERE ev2.namespace <> $namespace })
+               OR (n:Todo AND n.namespace = $namespace)
+               OR (n:WorkArtifact AND n.namespace = $namespace)"""
+
+_NAMESPACE_ERASE_PREDICATE_NATIVE = """n.group_id = $group_id
+               OR (n:Episodic AND n.namespace = $namespace)
+               OR (n:TypedAssertion AND n.namespace = $namespace)
+               OR (n:TypedAssertionHead AND n.namespace = $namespace)
+               OR (n:ScalarConsolidationWatermark AND n.namespace = $namespace)
+               OR (n:TurnEvidence AND n.namespace = $namespace)
+               OR (n:EventConsolidationWatermark AND n.group_id = $namespace)
+               OR (n:TypedEventAssertion AND n.namespace = $namespace)
+               OR (n:TypedEventAssertionHead
+                   AND any(ev IN [(n)-[:HAS_VERSION]->(ev:TypedEventAssertion) | ev] WHERE ev.namespace = $namespace)
+                   AND NOT any(ev2 IN [(n)-[:HAS_VERSION]->(ev2:TypedEventAssertion) | ev2] WHERE ev2.namespace <> $namespace))
                OR (n:Todo AND n.namespace = $namespace)
                OR (n:WorkArtifact AND n.namespace = $namespace)"""
 
@@ -183,6 +197,23 @@ NAMESPACE_SUBORDINATES_CALL = """
                       WHERE NOT o IN direct
                   }
                 RETURN collect(DISTINCT s) AS subs
+            }
+"""
+
+_NAMESPACE_SUBORDINATES_CALL_NATIVE = """
+            CALL {
+                WITH direct
+                UNWIND CASE WHEN size(direct) = 0 THEN [null] ELSE direct END AS d
+                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                WITH direct, collect(DISTINCT CASE WHEN (
+                        (d:Todo AND s:TodoLocation)
+                        OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
+                                                OR s:OpenQuestion OR s:ArtifactDeclaration))
+                      )
+                  AND NOT (s IN direct)
+                  AND NOT any(o IN [(o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s) | o] WHERE NOT (o IN direct))
+                THEN s ELSE null END) AS subs
+                RETURN subs
             }
 """
 
@@ -308,9 +339,61 @@ class MemoryQueryRepository:
     def _erasure_clock_expression(self) -> str:
         return "$erasure_now" if isinstance(self.neo4j, FalkorLiteRepository) else "datetime()"
 
+    @staticmethod
+    def _native_derived_cypher(cypher: str) -> str:
+        """Adapt derived-cleanup Cypher fragments to FalkorDB 4.22.1 syntax."""
+        out = re.sub(r"elementId\(([^)]+)\)", r"toString(id(\1))", cypher)
+        out = out.replace("datetime()", "$erasure_now")
+        out = out.replace("toStringOrNull(x)", "toString(x)")
+        # FalkorDB 4.22.1 does not support Neo4j 5 dynamic REMOVE x[k]; use static REMOVE lists.
+        static_edge_removes = ", ".join(f"x.{prop}" for prop in PRESERVED_EDGE_ATTRIBUTES)
+        out = re.sub(
+            r"FOREACH\s*\(\s*k\s+IN\s+\[k\s+IN\s+keys\(x\)\s+WHERE\s+k\s+IN\s+\[[^\]]*\]\]\s*\|\s*REMOVE\s+x\[k\]\s*\)",
+            f"REMOVE {static_edge_removes}" if static_edge_removes else "SET x.rederive_pending = true",
+            out,
+        )
+        out = re.sub(
+            r"FOREACH\s*\(\s*k\s+IN\s+\[k\s+IN\s+keys\(e\)\s+WHERE\s+NOT\s+k\s+IN\s+\[[^\]]*\]\s*AND\s+NOT\s+k\s+STARTS\s+WITH\s+'rederive_'\]\s*\|\s*REMOVE\s+e\[k\]\s*\)",
+            "REMOVE e.original_content, e.content_embedding, e.attributes",
+            out,
+        )
+        out = out.replace(
+            """[e IN cands WHERE EXISTS {
+                 MATCH (e)-[r:RELATES_TO]-(:Entity)
+                 WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
+             }]""",
+            "[e IN cands WHERE any(r IN [(e)-[r:RELATES_TO]-(:Entity) | r] "
+            "WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0)]",
+        )
+        out = out.replace(
+            """NOT EXISTS {
+                      MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
+                      WHERE NOT o.uuid IN $erased_uuids
+                  }""",
+            "NOT any(o IN [(o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e) | o] "
+            "WHERE NOT o.uuid IN $erased_uuids)",
+        )
+        out = out.replace(
+            """NOT EXISTS {
+                      MATCH (e)-[r:RELATES_TO]-(:Entity)
+                      WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) > 0
+                  }""",
+            "NOT any(r IN [(e)-[r:RELATES_TO]-(:Entity) | r] "
+            "WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) > 0)",
+        )
+        return out
+
     def _execute_erasure(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
         if not isinstance(self.neo4j, FalkorLiteRepository):
             return self.neo4j.execute(query, *args, **kwargs)
+        # FalkorDB's C lexer rejects semicolons inside // comments as multi-statement queries,
+        # and parses `NOT x IN list` as `(NOT x) IN list` without parentheses.
+        query = "\n".join(line for line in query.splitlines() if not line.lstrip().startswith("//"))
+        query = re.sub(
+            r"\bNOT\s+([A-Za-z_][A-Za-z0-9_.]*)\s+IN\s+(\$[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_.]*|\[[^\]]*\])",
+            r"NOT (\1 IN \2)",
+            query,
+        )
         params = dict((args[0] if args else kwargs.get("params")) or {})
         params["erasure_now"] = encode_instant(datetime.now(UTC))
         ns_key = params.get("namespace_key") or params.get("namespace") or "default"
@@ -2038,8 +2121,8 @@ class MemoryQueryRepository:
         WHERE NOT h.uuid IN $erased_uuids AND NOT h.uuid IN __DELETED__
           AND (any(u IN coalesce(h.absorbed_from, []) WHERE u IN cut_uuids)
                OR any(u IN cut_uuids
-                      WHERE coalesce(h.content, '') CONTAINS __ABSORB_SEP__ + u + ')'
-                         OR coalesce(h.original_content, '') CONTAINS __ABSORB_SEP__ + u + ')'))
+                      WHERE coalesce(h.content, '') CONTAINS (__ABSORB_SEP__ + u + ')')
+                         OR coalesce(h.original_content, '') CONTAINS (__ABSORB_SEP__ + u + ')')))
           __HOLDER_NS_FILTER__
         WITH __CARRY__ cut_uuids,
              [x IN collect(DISTINCT h) WHERE x IS NOT NULL] AS holders
@@ -2136,11 +2219,11 @@ class MemoryQueryRepository:
         """
     ).replace("__EDGE_TIME_PROPS__", _EDGE_ANCHORED_TIME_PROPS)
     _DERIVED_EDGE_NS_FILTER = (
-        """AND CASE
-                 WHEN trim(toString(coalesce(fe.namespace, fe.group_id, ''))) = ''
-                 THEN 'default'
-                 ELSE trim(toString(coalesce(fe.namespace, fe.group_id)))
-             END = $namespace_key"""
+        """AND (CASE
+                  WHEN trim(toString(coalesce(fe.namespace, fe.group_id, ''))) = ''
+                  THEN 'default'
+                  ELSE trim(toString(coalesce(fe.namespace, fe.group_id)))
+              END = $namespace_key)"""
     )
     _DERIVED_CONFLICT_NS_FILTER = _DERIVED_EDGE_NS_FILTER.replace(
         "coalesce(fe.namespace, fe.group_id", "coalesce(c.group_id"
@@ -2213,11 +2296,11 @@ class MemoryQueryRepository:
         """
     )
     _DERIVED_ENTITY_NS_FILTER = (
-        """AND CASE
-                 WHEN trim(toString(coalesce(e.namespace, e.group_id, ''))) = ''
-                 THEN 'default'
-                 ELSE trim(toString(coalesce(e.namespace, e.group_id)))
-             END = $namespace_key"""
+        """AND (CASE
+                  WHEN trim(toString(coalesce(e.namespace, e.group_id, ''))) = ''
+                  THEN 'default'
+                  ELSE trim(toString(coalesce(e.namespace, e.group_id)))
+              END = $namespace_key)"""
     )
     _DERIVED_ENTITY_WRITE = (
         """
@@ -2648,15 +2731,22 @@ class MemoryQueryRepository:
             # scoped caller (pinned, or naming a namespace) touches only its own namespace: an
             # absent uuid passes the ownership guard, so it must not reach other silos (F4).
             scope = (scope_namespace or "").strip()
+            native = isinstance(self.neo4j, FalkorLiteRepository)
             if scope:
-                edge_rows = self.neo4j.execute(
-                    self._DERIVED_EDGE_ONLY_SCOPED_STATEMENT,
+                stmt = self._DERIVED_EDGE_ONLY_SCOPED_STATEMENT
+                if native:
+                    stmt = self._native_derived_cypher(stmt)
+                edge_rows = self._execute_erasure(
+                    stmt,
                     params={"node_uuid": node_uuid, "erased_uuids": erased,
                             "namespace_key": scope},
                 )
             else:
-                edge_rows = self.neo4j.execute(
-                    self._DERIVED_EDGE_ONLY_STATEMENT,
+                stmt = self._DERIVED_EDGE_ONLY_STATEMENT
+                if native:
+                    stmt = self._native_derived_cypher(stmt)
+                edge_rows = self._execute_erasure(
+                    stmt,
                     params={"node_uuid": node_uuid, "erased_uuids": erased},
                 )
             edge_row = dict(edge_rows[0]) if edge_rows else {}
@@ -2989,7 +3079,7 @@ class MemoryQueryRepository:
                        size(event_heads) AS event_heads_deleted
             }}
             // Derived edges/entities restating the erased text, before the node's MENTIONS go.
-            {self._DERIVED_EDGE_CALL}{self._DERIVED_ENTITY_CALL}
+            {self._native_derived_cypher(self._DERIVED_EDGE_CALL + self._DERIVED_ENTITY_CALL) if native else self._DERIVED_EDGE_CALL + self._DERIVED_ENTITY_CALL}
             CALL {{
                 OPTIONAL MATCH (n)
                 WHERE ((n:Entity OR n:Episodic) AND n.uuid = $node_uuid)
@@ -3007,9 +3097,9 @@ class MemoryQueryRepository:
                      n.resolved_episode_uuid AS prior_resolved,
                      (n['erased_at'] IS NOT NULL
                       OR coalesce(n.processing_substage, '') = 'deleted_by_user') AS prior_erased
+                {'OPTIONAL MATCH (lt:Episodic {uuid: prior_resolved})' if native else ''}
                 WITH n, prior_state,
-                     (prior_resolved IS NOT NULL AND NOT prior_resolved IN $erased_uuids
-                      AND EXISTS {{ MATCH (lt:Episodic {{uuid: prior_resolved}}) }})
+                     {'(prior_resolved IS NOT NULL AND NOT prior_resolved IN $erased_uuids AND lt IS NOT NULL)' if native else '(prior_resolved IS NOT NULL AND NOT prior_resolved IN $erased_uuids AND EXISTS { MATCH (lt:Episodic {uuid: prior_resolved}) })'}
                          AS late_twin,
                      (prior_erased AND prior_resolved IS NULL) AS unlinked_tombstone,
                      (prior_resolved IS NOT NULL AND prior_resolved IN $erased_uuids)
@@ -3370,9 +3460,9 @@ class MemoryQueryRepository:
             )
             WITH f, repairs
             OPTIONAL MATCH (n)
-            WHERE {NAMESPACE_ERASE_PREDICATE}
-            WITH f, repairs, collect(DISTINCT n) AS direct
-            {NAMESPACE_SUBORDINATES_CALL}
+            {'WITH f, repairs, collect(DISTINCT CASE WHEN' if native else 'WHERE'} {_NAMESPACE_ERASE_PREDICATE_NATIVE if native else NAMESPACE_ERASE_PREDICATE}
+            {'THEN n ELSE null END) AS direct' if native else 'WITH f, repairs, collect(DISTINCT n) AS direct'}
+            {_NAMESPACE_SUBORDINATES_CALL_NATIVE if native else NAMESPACE_SUBORDINATES_CALL}
             WITH f, repairs, direct + subs AS doomed
             WITH f, repairs, doomed,
                  [n IN doomed WHERE coalesce(n.uuid, n.turn_id) IS NOT NULL |

@@ -501,6 +501,11 @@ _OP_MARKER_SEALED_AT_CYPHER = (
     "RETURN count(m) AS markers, min(m.sealed_at) AS oldest_sealed_at"
 )
 
+_OP_FENCE_LOCKED_AT_CYPHER = (
+    f"OPTIONAL MATCH (f:{FENCE_LABEL}) WHERE $op_id IN coalesce(f.erasing_ops, []) "
+    "RETURN min(f.locked_at) AS oldest_locked_at"
+)
+
 
 def release_orphaned_erasing_ops(
     neo4j: Any, journal: Any, *, absent_grace_s: float = ORPHAN_ABSENT_GRACE_S
@@ -529,18 +534,34 @@ def release_orphaned_erasing_ops(
                 age_s: float | None = None
                 if oldest is not None:
                     age_s = (datetime.now(UTC) - _decode_falkor_instant(oldest)).total_seconds()
+                elif markers == 0:
+                    # Single-owner FalkorDBLite: a crash between _lock_and_bump and _marker_cypher
+                    # leaves erasing_ops set with 0 markers. Fall back to f.locked_at so the
+                    # namespace cannot wedge permanently.
+                    locked = neo4j.execute(_OP_FENCE_LOCKED_AT_CYPHER, params={"op_id": op_id})
+                    locked_at = locked[0].get("oldest_locked_at") if locked else None
+                    if locked_at is not None:
+                        age_s = (datetime.now(UTC) - _decode_falkor_instant(locked_at)).total_seconds()
+                if age_s is None or float(age_s) < absent_grace_s:
+                    logger.warning(
+                        "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
+                        op_id,
+                        markers,
+                        age_s,
+                    )
+                    continue
             else:
                 age = neo4j.execute(_OP_MARKER_AGE_CYPHER, params={"op_id": op_id})
                 markers = int(age[0].get("markers") or 0) if age else 0
                 age_s = age[0].get("age_s") if age else None
-            if not markers or age_s is None or float(age_s) < absent_grace_s:
-                logger.warning(
-                    "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
-                    op_id,
-                    markers,
-                    age_s,
-                )
-                continue
+                if not markers or age_s is None or float(age_s) < absent_grace_s:
+                    logger.warning(
+                        "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
+                        op_id,
+                        markers,
+                        age_s,
+                    )
+                    continue
         release_memory(neo4j, op_id)
         released.append(op_id)
         logger.warning(

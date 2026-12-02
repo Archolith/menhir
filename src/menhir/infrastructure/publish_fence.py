@@ -453,26 +453,25 @@ class MenhirPublishFence:
         entity_edge_uuids: Sequence[str],
         previous_episode_uuids: Sequence[str],
     ) -> None:
+        native = _is_falkor_tx(tx)
         outcome = self._link_outcome(entity_node_uuids, entity_edge_uuids)
         # A committed twin is publication evidence. Even with an extraction decision, this
         # boundary has no accepted observation artifact or proof of the candidate universe.
         capture = BlockedOutcome(
             outcome="failed" if outcome["outcome"] == LINK_OUTCOME_COLLAPSED else "unavailable"
         )
-        linked = await _tx_run(
-            tx,
-            LINK_CYPHER,
-            {
-                "q_uuid": self.claim.q_uuid,
-                "episode_uuid": episode_uuid,
-                **outcome,
-                "replay_schema_version": GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
-                "replay_outcome": capture.outcome,
-                **_dependency_fingerprints(previous_episode_uuids, self.request_log),
-            },
-        )
-        if not linked or not int(linked[0].get("linked") or 0):
-            raise PublishFenced("link_target_missing")
+        link_params = {
+            "q_uuid": self.claim.q_uuid,
+            "episode_uuid": episode_uuid,
+            **outcome,
+            "replay_schema_version": GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
+            "replay_outcome": capture.outcome,
+            **_dependency_fingerprints(previous_episode_uuids, self.request_log),
+        }
+        if not native:
+            linked = await _tx_run(tx, LINK_CYPHER, link_params)
+            if not linked or not int(linked[0].get("linked") or 0):
+                raise PublishFenced("link_target_missing")
         if self.candidate_capture is None and active_replay_context() is not None:
             # A replay without a capture cannot run point 1, so it must not publish.
             raise active_replay_context().note_divergence("candidates", "replay_without_capture")
@@ -517,7 +516,6 @@ class MenhirPublishFence:
             )
             if not pending_rows or not int(pending_rows[0].get("pending") or 0):
                 raise PublishFenced("link_target_missing")
-        native = _is_falkor_tx(tx)
         now_extra = {"fence_now": encode_instant(datetime.now(UTC))} if native else {}
         previous = _ordered_targets(previous_episode_uuids)
         if previous:
@@ -540,6 +538,12 @@ class MenhirPublishFence:
             await extra(
                 tx, episode_uuid=episode_uuid, entity_edge_uuids=list(entity_edge_uuids)
             )
+        if native:
+            # On FalkorDBLite (no multi-statement rollback), LINK_CYPHER is the final commit step
+            # so any failure above leaves q.resolved_episode_uuid unset for cleanup_unlinked_twin.
+            linked = await _tx_run(tx, LINK_CYPHER, link_params)
+            if not linked or not int(linked[0].get("linked") or 0):
+                raise PublishFenced("link_target_missing")
 
 
     def _link_outcome(

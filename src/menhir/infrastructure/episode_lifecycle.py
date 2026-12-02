@@ -63,6 +63,12 @@ READY_TWIN_READ_CYPHER = (
     "RETURN t." + TWIN_PREFIX + "pending_capture_id AS pending_capture_id, "
     + marker_absent_for_param_cypher("twin_uuid") + " AS no_marker"
 )
+_READY_TWIN_READ_CYPHER_NATIVE = (
+    "MATCH (t:Episodic {uuid: $twin_uuid}) WHERE " + fence_key_cypher("t") + " = $namespace_key "
+    "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: $twin_uuid}) "
+    "RETURN t." + TWIN_PREFIX + "pending_capture_id AS pending_capture_id, "
+    "count(_em) = 0 AS no_marker"
+)
 READY_QUEUE_CYPHER = (
     "MATCH (n:Episodic) WHERE n.uuid = $episode_uuid AND " + EPISODE_NOT_MARKED + " "
     "AND n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id "
@@ -75,6 +81,26 @@ READY_QUEUE_CYPHER = (
     "n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5), "
     "n.processing_completed_at = datetime(), n.processing_owner = null, "
     "n.processing_lease_expires_at = null, n.processing_heartbeat_at = datetime(), "
+    "n.processing_error = null, n.processing_llm_active_task = null, "
+    "n.processing_llm_active_kind = null, n.processing_llm_active_model = null, "
+    "n.processing_llm_active_endpoint = null, "
+    "n.resolved_episode_uuid = $resolved_episode_uuid, "
+    "n.enriched_nodes_touched = $nodes_touched, n.enriched_edges_touched = $edges_touched, "
+    "n.policy_empty_reason = $policy_empty_reason "
+    "RETURN count(n) AS updated"
+)
+_READY_QUEUE_CYPHER_NATIVE = (
+    "MATCH (n:Episodic {uuid: $episode_uuid}) "
+    "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) "
+    "WITH n, _em WHERE _em IS NULL "
+    "AND n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id "
+    "AND n.processing_started_at IS NOT NULL AND n.processing_started_at = $claim_started_at "
+    "SET n.processing_state = 'READY', n.processing_stage = 'ready', "
+    "n.processing_substage = 'complete', n.processing_substage_started_at = $episode_now, "
+    "n.processing_progress = 100.0, "
+    "n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5), "
+    "n.processing_completed_at = $episode_now, n.processing_owner = null, "
+    "n.processing_lease_expires_at = null, n.processing_heartbeat_at = $episode_now, "
     "n.processing_error = null, n.processing_llm_active_task = null, "
     "n.processing_llm_active_kind = null, n.processing_llm_active_model = null, "
     "n.processing_llm_active_endpoint = null, "
@@ -308,6 +334,19 @@ class _EpisodeGraphTime:
                 out[name] = encode_instant(out[name])
         return out
 
+    @staticmethod
+    def _native_not_marked_query(query: str) -> str:
+        """Rewrite EPISODE_NOT_MARKED on MATCH (n:Episodic...) queries for FalkorDB 4.22.1."""
+        if EPISODE_NOT_MARKED not in query:
+            return query
+        rewritten = re.sub(
+            r"(MATCH\s*\(\s*n\s*:\s*Episodic(?:\s*\{[^}]*\})?\s*\))",
+            r"\1 OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) WITH n, _em",
+            query,
+            count=1,
+        )
+        return rewritten.replace(EPISODE_NOT_MARKED, "_em IS NULL")
+
     def _execute(
         self,
         query: str,
@@ -317,6 +356,8 @@ class _EpisodeGraphTime:
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         target = executor or self.neo4j
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            query = self._native_not_marked_query(query)
         return target.execute(query, params=self._native_params(params), **kwargs)
 
 
@@ -506,22 +547,30 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         vector's write time, so a pre-receipt writer that replaces the vector without
         touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        marker_lookup = (
+            "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid})\n"
+            "            WITH n, f, _em"
+            if native else ""
+        )
+        not_marked_expr = "_em IS NULL" if native else EPISODE_NOT_MARKED
         rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $uuid}})
             WITH n
-            {fence_lock_cypher(fence_key_cypher("n"))}
+            {fence_lock_cypher(fence_key_cypher("n"), now_expression=self._clock_expression)}
             WITH n, f
+            {marker_lookup}
             WHERE NOT coalesce(n.is_evidence_projection, false)
               AND {menhir_queue_episode_cypher()}
               AND coalesce(size(f.erasing_ops), 0) = 0
               AND {EPISODE_NOT_ERASED}
-              AND {EPISODE_NOT_MARKED}
+              AND {not_marked_expr}
               AND ($expected_content IS NULL OR n.content = $expected_content)
               AND ($check_embedding_at = false
                    OR coalesce(toString(n.content_embedding_at), '')
                       = coalesce($expected_embedding_at, ''))
-            WITH n, datetime() AS embedded_at
+            WITH n, {self._clock_expression} AS embedded_at
             SET n.content_embedding = $embedding,
                 n.content_embedding_model = $model,
                 n.content_embedding_at = embedded_at,
@@ -1117,6 +1166,19 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         warn_if_on_event_loop("create_evidence_projection")
         # G-create: lock the turn's namespace fence in the same statement; refuse while an erase holds
         # it or when the turn or projection uuid is marked. A refusal creates nothing (returns None).
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        marker_lookup = (
+            "OPTIONAL MATCH (_em_t:ErasureMarker {subject_uuid: $turn_evidence_uuid})\n"
+            "            OPTIONAL MATCH (_em_p:ErasureMarker {subject_uuid: $projection_uuid})\n"
+            "            WITH t, f, _em_t, _em_p"
+            if native else ""
+        )
+        marker_guard = (
+            "_em_t IS NULL AND _em_p IS NULL"
+            if native
+            else f"{marker_absent_for_param_cypher('turn_evidence_uuid')}\n"
+            f"              AND {marker_absent_for_param_cypher('projection_uuid')}"
+        )
         rows = self._execute(
             f"""
             MATCH (t:TurnEvidence {{turn_id: $turn_evidence_uuid}})
@@ -1124,11 +1186,11 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
               AND t.text IS NOT NULL AND trim(t.text) <> ''
               AND ($namespace IS NULL OR coalesce(t.namespace, 'default') = $namespace)
             WITH t
-            {fence_lock_cypher(fence_key_cypher("t"))}
+            {fence_lock_cypher(fence_key_cypher("t"), now_expression=self._clock_expression)}
             WITH t, f
+            {marker_lookup}
             WHERE coalesce(size(f.erasing_ops), 0) = 0
-              AND {marker_absent_for_param_cypher("turn_evidence_uuid")}
-              AND {marker_absent_for_param_cypher("projection_uuid")}
+              AND {marker_guard}
             MERGE (p:Episodic {{evidence_projection_of: t.turn_id}})
             ON CREATE SET
                 p.created_epoch = coalesce(f.erasure_epoch, 0),
@@ -1596,7 +1658,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                     # CF-336: binds the protocol flag to this claim. datetime() is the statement
                     # clock, so it equals processing_started_at above; a later old-code claim
                     # changes processing_started_at only, and the seal then counts it unfenced.
-                    "n.publish_protocol_claimed_at = datetime()",
+                    f"n.publish_protocol_claimed_at = {self._clock_expression}",
                 )
             )
             .with_clause(
@@ -1831,8 +1893,13 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         )
         fields = dict(receipt_fields)
 
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+
         def write(ex: Any) -> str:
-            twin_rows = ex.execute(READY_TWIN_READ_CYPHER, {"twin_uuid": twin_uuid, "namespace_key": namespace})
+            twin_rows = ex.execute(
+                _READY_TWIN_READ_CYPHER_NATIVE if native else READY_TWIN_READ_CYPHER,
+                {"twin_uuid": twin_uuid, "namespace_key": namespace},
+            )
             if not twin_rows:
                 raise FenceLost("twin_missing")
             twin = dict(twin_rows[0])
@@ -1851,17 +1918,22 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                     if capture_id is None or twin.get("pending_capture_id") != capture_id
                     else fields.get("unavailable_reason") or "observation_not_staged"
                 )
+            ready_params: dict[str, Any] = {
+                "episode_uuid": episode_uuid,
+                "worker_id": worker_id,
+                "claim_started_at": (
+                    encode_instant(claim_started_at) if native and claim_started_at is not None else claim_started_at
+                ),
+                "resolved_episode_uuid": resolved_episode_uuid,
+                "nodes_touched": nodes_touched,
+                "edges_touched": edges_touched,
+                "policy_empty_reason": policy_empty_reason,
+            }
+            if native:
+                ready_params["episode_now"] = encode_instant(datetime.now(UTC))
             ready_rows = ex.execute(
-                READY_QUEUE_CYPHER,
-                {
-                    "episode_uuid": episode_uuid,
-                    "worker_id": worker_id,
-                    "claim_started_at": claim_started_at,
-                    "resolved_episode_uuid": resolved_episode_uuid,
-                    "nodes_touched": nodes_touched,
-                    "edges_touched": edges_touched,
-                    "policy_empty_reason": policy_empty_reason,
-                },
+                _READY_QUEUE_CYPHER_NATIVE if native else READY_QUEUE_CYPHER,
+                ready_params,
             )
             if not ready_rows or not int(dict(ready_rows[0]).get("updated") or 0):
                 raise FenceLost("not_enriching")
@@ -2357,7 +2429,7 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         # A refusal returns None (callers treat a falsy uuid as "self-binding skipped").
         created = self._execute(
             f"""
-            {fence_lock_cypher("$fence_key")}
+            {fence_lock_cypher("$fence_key", now_expression=self._clock_expression)}
             WITH f, coalesce(size(f.erasing_ops), 0) = 0 AS open
             FOREACH (_ IN CASE WHEN open THEN [1] ELSE [] END |
                 MERGE (n:Entity {{uuid: $self_uuid}})

@@ -83,7 +83,15 @@ def test_falkor_erasure_and_publish_fence_offline_dispatch(tmp_path, monkeypatch
 
 def test_falkor_evidence_lifecycle_schema_ready_checks_all_four_constraints(tmp_path, monkeypatch):
     repo = FalkorLiteRepository(tmp_path / "schema.rdb")
-    rows = [
+    index_rows = [
+        {
+            "label": "ErasureMarker",
+            "entitytype": "NODE",
+            "status": "OPERATIONAL",
+            "types": {"subject_uuid": ["RANGE"], "op_id": ["RANGE"]},
+        }
+    ]
+    constraint_rows = [
         {
             "type": "UNIQUE",
             "entitytype": "NODE",
@@ -93,9 +101,13 @@ def test_falkor_evidence_lifecycle_schema_ready_checks_all_four_constraints(tmp_
         }
         for label, props in falkor_schema.EVIDENCE_LIFECYCLE_UNIQUE_NODES
     ]
-    monkeypatch.setattr(repo, "execute", lambda q, *a, **k: rows)
+
+    def fake_exec(q, *a, **k):
+        return index_rows if q == "CALL db.indexes()" else constraint_rows
+
+    monkeypatch.setattr(repo, "execute", fake_exec)
     assert evidence_lifecycle_schema_ready(repo)
-    rows[0]["status"] = "PENDING"
+    constraint_rows[0]["status"] = "PENDING"
     assert not evidence_lifecycle_schema_ready(repo)
 
 
@@ -190,8 +202,15 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
         gate_after = pf.read_gate_fence(repo, "tenant-a")
         assert gate_after.epoch == 2
 
-        # 3. Mid-publish exception triggers unlinked-twin cleanup while preserving shared Entity.
+        # 3. Mid-publish exception triggers unlinked-twin cleanup while preserving shared Entity
+        #    and scrubbing the unlinked twin from shared RELATES_TO.episodes.
         repo.execute("CREATE (:Entity {uuid: 'shared-entity', name: 'Shared', group_id: 'tenant-a'})")
+        repo.execute(
+            """
+            MATCH (e:Entity {uuid: 'shared-entity'})
+            CREATE (e)-[:RELATES_TO {uuid: 'edge-shared', episodes: ['older-ep', 'twin-1']}]->(e)
+            """
+        )
         failing_fence = pf.MenhirPublishFence(claim, gate_after)
 
         async def failing_publish(tx, *, publish_fence, fence_episode_uuid):
@@ -219,16 +238,30 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
         assert repo.execute("MATCH ()-[r:RELATES_TO {uuid: 'edge-exclusive'}]->() RETURN count(r) AS cnt") == [
             {"cnt": 0}
         ]
+        assert repo.execute("MATCH ()-[r:RELATES_TO {uuid: 'edge-shared'}]->() RETURN r.episodes AS eps") == [
+            {"eps": ["older-ep"]}
+        ]
         assert repo.execute("MATCH (e:Entity {uuid: 'shared-entity'}) RETURN count(e) AS cnt") == [
             {"cnt": 1}
         ]
 
-        # 4. Race 2 (Publish wins): publish succeeds, links twin, then seal_memory captures both.
-        ok_fence = pf.MenhirPublishFence(claim, gate_after)
+        # 4. Race 2 (Publish wins) with candidate_capture + previous_episode_uuids (exercises
+        #    PUBLISH_SEQ_CYPHER, PENDING_FINALIZE_CYPHER, READ_CONTEXT_EPISODES_CYPHER_NATIVE,
+        #    and LINK_CYPHER running LAST).
+        repo.execute("CREATE (:Episodic {uuid: 'prev-ep-1', name: 'prev', group_id: 'tenant-a'})")
+        fake_capture = SimpleNamespace(
+            capture_id="cap-1",
+            summary=lambda: {
+                "status": "complete",
+                "universe_sha256": "a" * 64,
+                "incomplete_reasons": [],
+            },
+        )
+        ok_fence = pf.MenhirPublishFence(claim, gate_after, candidate_capture=fake_capture)
 
         async def succeeding_publish(tx, *, publish_fence, fence_episode_uuid):
             await publish_fence.before_write(
-                tx, episode_uuid=fence_episode_uuid, previous_episode_uuids=[]
+                tx, episode_uuid=fence_episode_uuid, previous_episode_uuids=["prev-ep-1"]
             )
             await tx.run(
                 "CREATE (:Episodic {uuid: $u, name: 'twin-1', group_id: 'tenant-a'})",
@@ -239,7 +272,7 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
                 episode_uuid=fence_episode_uuid,
                 entity_node_uuids=["shared-entity"],
                 entity_edge_uuids=[],
-                previous_episode_uuids=[],
+                previous_episode_uuids=["prev-ep-1"],
             )
 
         await session.execute_write(
@@ -248,6 +281,10 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
         assert repo.execute(
             "MATCH (q:Episodic {uuid: 'q-1'}) RETURN q.resolved_episode_uuid AS resolved"
         ) == [{"resolved": "twin-1"}]
+        assert repo.execute(
+            "MATCH (g:Episodic {uuid: 'twin-1'})-[:READ_CONTEXT]->(p:Episodic {uuid: 'prev-ep-1'}) "
+            "RETURN g.ingest_graphiti_publish_seq AS seq, count(p) AS ctx"
+        ) == [{"seq": 1, "ctx": 1}]
 
         mem_seal = await asyncio.to_thread(
             ef.seal_memory, repo, "op-mem-1", ["q-1"], caller_namespace="tenant-a"
@@ -285,14 +322,24 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
             ef.release_orphaned_erasing_ops, repo, empty_journal, absent_grace_s=60.0
         ) == ["op-mem-1"]
 
-        # 6. Startup sweep removes unlinked reserved twins left after a simulated crash.
+        # 6. 0-marker orphan seal recovery (crash between _lock_and_bump and _marker_cypher).
+        await asyncio.to_thread(ef.seal_namespace, repo, "op-zero-marker", "tenant-a")
+        repo.execute(
+            "MATCH (f:EvidenceNamespaceFence {namespace_key: 'tenant-a'}) SET f.locked_at = $t",
+            {"t": old_time},
+        )
+        assert await asyncio.to_thread(
+            ef.release_orphaned_erasing_ops, repo, empty_journal, absent_grace_s=60.0
+        ) == ["op-zero-marker"]
+
+        # 7. Startup sweep removes unlinked reserved twins even on FAILED/PENDING queue nodes.
         repo.execute(
             """
             CREATE (q2:Episodic {
                 uuid: 'q-crash',
                 namespace: 'tenant-a',
                 group_id: 'tenant-a',
-                processing_state: 'ENRICHING',
+                processing_state: 'FAILED',
                 reserved_twin_uuids: ['twin-crash']
             })
             CREATE (g2:Episodic {uuid: 'twin-crash', group_id: 'tenant-a'})
@@ -308,6 +355,27 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
             "twins_deleted": 0,
             "pruned_edges": 0,
         }
+
+        # 8. Real native single-memory and namespace erasure via MemoryQueryRepository.
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        mq = MemoryQueryRepository(repo)
+        del_mem = await asyncio.to_thread(
+            mq.delete_memory_with_scalar_cascade,
+            "q-1",
+            operation_id="op-mem-1",
+            erased_uuids=["q-1", "twin-1"],
+            scope_namespace="tenant-a",
+        )
+        assert del_mem["touched"] is True
+        assert del_mem["memory_touched"] >= 1
+        del_ns = await asyncio.to_thread(
+            mq.delete_namespace_with_scalar_cascade,
+            "tenant-a",
+            "tenant-a",
+            operation_id="op-ns-2",
+        )
+        assert del_ns["deleted"] >= 1
     finally:
         if driver is not None:
             await driver.close()

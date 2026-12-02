@@ -346,6 +346,67 @@ async def test_namespace_fence_locks_serialize_sync_and_async_without_blocking_l
     assert events == ["sync_enter", "sync_exit", "async_enter", "async_exit"]
 
 
+@pytest.mark.asyncio
+async def test_namespace_fence_locks_cancellation_does_not_leak_lock():
+    import asyncio
+    import threading
+
+    from menhir.infrastructure.falkor import NamespaceFenceLocks
+
+    locks = NamespaceFenceLocks()
+    sync_entered = threading.Event()
+    release_sync = threading.Event()
+
+    def sync_holder() -> None:
+        with locks.hold(["tenant-cancel"]):
+            sync_entered.set()
+            release_sync.wait(timeout=5)
+
+    thread = threading.Thread(target=sync_holder)
+    thread.start()
+    assert sync_entered.wait(timeout=5)
+
+    async def doomed_waiter() -> None:
+        async with locks.hold_async(["tenant-cancel"]):
+            await asyncio.sleep(10)
+
+    task = asyncio.create_task(doomed_waiter())
+    await asyncio.sleep(0.02)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    release_sync.set()
+    thread.join(timeout=5)
+
+    # Lock must not be leaked: a subsequent acquire must succeed immediately.
+    acquired = False
+    async with asyncio.timeout(2):
+        async with locks.hold_async(["tenant-cancel"]):
+            acquired = True
+    assert acquired
+
+
+def test_force_close_releases_db_and_lock_even_when_save_raises(tmp_path):
+    calls = []
+
+    def fail_save():
+        raise OSError("disk full")
+
+    repo = FalkorLiteRepository(tmp_path / "force_close.rdb")
+    repo._acquire_file_lock()
+    repo._db = SimpleNamespace(
+        client=SimpleNamespace(save=fail_save), close=lambda: calls.append("close")
+    )
+    with pytest.raises(OSError, match="disk full"):
+        repo.close(force=True)
+    assert repo._closed and calls == ["close"]
+    # Lock file was released so another owner can acquire it immediately.
+    second = FalkorLiteRepository(tmp_path / "force_close.rdb")
+    second._acquire_file_lock()
+    second.close()
+
+
 def test_exclusive_file_lock_refuses_second_owner_and_releases_on_close(tmp_path):
     first = FalkorLiteRepository(tmp_path / "exclusive.rdb")
     second = FalkorLiteRepository(tmp_path / "exclusive.rdb")

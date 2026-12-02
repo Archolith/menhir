@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Lock, RLock
+from threading import Event, Lock, RLock
 from typing import Any
 
 from menhir.domain.temporal import parse_iso8601
@@ -120,10 +120,24 @@ class NamespaceFenceLocks:
     async def hold_async(self, keys: Iterable[str | None]) -> AsyncIterator[tuple[str, ...]]:
         ordered = self.normalize_keys(keys)
         acquired: list[Lock] = []
+
+        def _acquire_cancellable(lock: Lock, cancelled: Event) -> bool:
+            lock.acquire()
+            if cancelled.is_set():
+                lock.release()
+                return False
+            return True
+
         try:
             for lock in self._locks_for(ordered):
-                await asyncio.to_thread(lock.acquire)
-                acquired.append(lock)
+                cancelled = Event()
+                try:
+                    got = await asyncio.to_thread(_acquire_cancellable, lock, cancelled)
+                except BaseException:
+                    cancelled.set()
+                    raise
+                if got:
+                    acquired.append(lock)
             yield ordered
         finally:
             for lock in reversed(acquired):
@@ -211,11 +225,10 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
             async with repo.fence_locks.hold_async([namespace_key]):
                 try:
                     return await func(self, *args, **kwargs)
-                except Exception as exc:
+                except BaseException as exc:
                     if not _is_fence_veto(exc) and episode_uuid:
                         try:
-                            await asyncio.to_thread(
-                                cleanup_unlinked_twin,
+                            cleanup_unlinked_twin(
                                 repo,
                                 q_uuid=claim.q_uuid,
                                 episode_uuid=episode_uuid,
@@ -244,13 +257,21 @@ CALL {
     DELETE r
     RETURN count(r) AS pruned_edges
 }
+WITH q, g, pruned_edges
+CALL {
+    WITH g
+    OPTIONAL MATCH ()-[r:RELATES_TO]->()
+    WHERE g IS NOT NULL AND $episode_uuid IN coalesce(r.episodes, [])
+    SET r.episodes = [ep IN r.episodes WHERE ep <> $episode_uuid]
+    RETURN count(r) AS scrubbed_edges
+}
 FOREACH (_ IN CASE WHEN g IS NULL THEN [] ELSE [1] END | DETACH DELETE g)
 RETURN CASE WHEN g IS NULL THEN 0 ELSE 1 END AS twins_deleted, pruned_edges
 """
 
 _SWEEP_UNLINKED_RESERVED_TWINS_CYPHER = """
 MATCH (q:Episodic)
-WHERE q.processing_state = 'ENRICHING'
+WHERE q.processing_state IS NOT NULL
   AND q.reserved_twin_uuids IS NOT NULL
   AND size(q.reserved_twin_uuids) > 0
 RETURN q.uuid AS q_uuid,
@@ -460,11 +481,21 @@ class FalkorLiteRepository:
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")
         return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
 
-    def close(self) -> None:
+    def close(self, *, force: bool = False) -> None:
         with self._lock:
             if self._closed:
                 return
             if self._db is not None:
+                if force:
+                    try:
+                        self._db.client.save()
+                    finally:
+                        try:
+                            self._db.close()
+                        finally:
+                            self._release_file_lock()
+                            self._closed = True
+                    return
                 self._db.client.save()
                 self._db.close()
             self._release_file_lock()

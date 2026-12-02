@@ -65,11 +65,19 @@ def _record_cypher(*, native: bool = False) -> str:
     # P4 marker half of G-copy: $episode_uuid carries the grounding anchor (an :Episodic uuid or a
     # :TurnEvidence turn_id), so one check covers the episode and its source turn. A marked anchor
     # matches nothing: no head, no assertion, no rows (the repository maps that to "nothing written").
-    marker_gate = marker_absent_for_param_cypher("episode_uuid")
+    if native:
+        marker_prefix = (
+            "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: $episode_uuid})\n"
+            "WITH count(_em) AS _em_cnt\n"
+            "WHERE _em_cnt = 0\n"
+        )
+    else:
+        marker_prefix = (
+            "WITH 1 AS _gate\n"
+            f"WHERE {marker_absent_for_param_cypher('episode_uuid')}\n"
+        )
     return f"""
-WITH 1 AS _gate
-WHERE {marker_gate}
-MERGE (h:TypedAssertionHead {{source_key: $source_key}})
+{marker_prefix}MERGE (h:TypedAssertionHead {{source_key: $source_key}})
   ON CREATE SET h.created_at = {now}, h.namespace = $namespace,
                 h.subject_uuid = $subject_uuid, h.claim_key = $claim_key,
                 h.identity_version = $identity_version

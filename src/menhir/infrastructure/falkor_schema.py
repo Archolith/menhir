@@ -402,11 +402,19 @@ EVIDENCE_LIFECYCLE_UNIQUE_NODES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ViewProjectionRepair", ("repair_key",)),
 )
 
+EVIDENCE_LIFECYCLE_RANGE_INDEXES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ErasureMarker", ("subject_uuid", "op_id")),
+)
+
 
 def evidence_lifecycle_schema_ready(repo: FalkorLiteRepository) -> bool:
-    """True when all four evidence-lifecycle UNIQUE constraints are OPERATIONAL on Falkor."""
+    """True when all four evidence-lifecycle UNIQUE constraints and ErasureMarker indexes are OPERATIONAL."""
+    indexes = repo.execute("CALL db.indexes()", timeout_s=3)
     constraints = repo.execute("CALL db.constraints()", timeout_s=3)
-    return all(
+    markers_ready = _indexes_ready(
+        indexes, [(label, props, "RANGE") for label, props in EVIDENCE_LIFECYCLE_RANGE_INDEXES]
+    )
+    return markers_ready and all(
         any(
             row.get("type") == "UNIQUE"
             and row.get("entitytype") == "NODE"
@@ -420,12 +428,12 @@ def evidence_lifecycle_schema_ready(repo: FalkorLiteRepository) -> bool:
 
 
 def ensure_evidence_lifecycle_schema(repo: FalkorLiteRepository) -> dict[str, Any]:
-    """Install native evidence-lifecycle UNIQUE constraints and wait until OPERATIONAL."""
+    """Install native evidence-lifecycle UNIQUE constraints and ErasureMarker indexes."""
     if evidence_lifecycle_schema_ready(repo):
         return {"status": "ok", "skipped": True, "merged_fences": [], "failures": []}
     graph = repo._get_db().select_graph(repo.database)
     indexes = repo.execute("CALL db.indexes()", timeout_s=3)
-    for label, props in EVIDENCE_LIFECYCLE_UNIQUE_NODES:
+    for label, props in (*EVIDENCE_LIFECYCLE_UNIQUE_NODES, *EVIDENCE_LIFECYCLE_RANGE_INDEXES):
         existing = {
             prop
             for row in indexes
