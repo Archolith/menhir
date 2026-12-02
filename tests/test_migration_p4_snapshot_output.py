@@ -423,12 +423,13 @@ def test_the_estimate_prices_changed_prompts_and_the_cascade_after_them(
 
 
 def test_the_migrate_cli_is_registered_and_requires_a_cap() -> None:
-    from typer.testing import CliRunner
+    import typer
 
     from menhir.cli import app
 
-    out = CliRunner().invoke(app, ["ingest-migrate", "--help"]).output
-    assert "--max-spend" in out and "--run-db" in out
+    command = typer.main.get_command(app).commands["ingest-migrate"]
+    required = {opt for p in command.params if p.required for opt in p.opts}
+    assert {"--max-spend", "--run-db", "--sidecar"} <= required
 
 
 def test_the_run_store_may_not_be_the_source_sidecar(tmp_path: Path) -> None:
@@ -551,16 +552,15 @@ def test_a_charge_is_journaled_even_when_the_paid_answer_cannot_be_kept() -> Non
 
 @pytest.mark.parametrize("cap", ["nan", "inf"])
 def test_a_non_finite_cap_is_refused(tmp_path: Path, cap: str) -> None:
-    from typer.testing import CliRunner
+    import typer
 
-    from menhir.cli import app
+    from menhir.cli.ingest_replay import ingest_migrate
 
-    result = CliRunner().invoke(app, [
-        "ingest-migrate", str(tmp_path / "m.json"), "bolt://a:1", "bolt://b:2",
-        "--namespace", "n", "--max-spend", cap, "--sidecar", str(tmp_path / "s.db"),
-        "--run-db", str(tmp_path / "r.db"),
-    ])
-    assert result.exit_code != 0 and "finite" in result.output
+    with pytest.raises(typer.BadParameter, match="finite"):
+        ingest_migrate(
+            tmp_path / "m.json", "bolt://a:1", "bolt://b:2", namespace=["n"],
+            max_spend=float(cap), sidecar=tmp_path / "s.db", run_db=tmp_path / "r.db",
+        )
 
 
 def test_the_estimate_counts_attempts_without_usage_as_unpriced(
