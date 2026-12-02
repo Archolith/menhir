@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-02 - Client release workflow (#1156)
+
+- Decided 2026-12-02: the client stays in the Menhir repo (`client/`) and is released as its own PyPI project on `client-v*` tags, not split into a standalone repo: the contract test against the server only works in the same tree, and one consumer does not justify a second repo. Revisit when it gets its own maintainers or cadence, a second-language client, or a stable API.
+- Runbook: `docs/runbooks/release.md`, "Releasing the client".
+
 ## 2026-12-02 - #725 follow-ups #1145, #1146, #1154
 
 - Decided 2026-12-02: the retained-work pass moves from scheduler start into a background lane job (not a startup time budget, which re-asks held items and can stall); a malformed retained row is quarantined and skipped (not skip-and-report); each host's pass report is stored in Neo4j and shown by `menhir projections list` and scheduler status.
@@ -51,10 +56,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - `openai_calls.py`, `graphiti_client.py`, `graphiti_candidate_capture.py`: paid calls are reserved, settled and kept; embeddings pay only the missing texts; a served ranking is recorded into the target capture.
 - `model_prices.py`, `graphiti_migrate_paid_store.py`, `config/result_settings.py` (new); the observation carries `settings_sha256`.
 - `graphiti_replay_receipt.authorize_migration` and `services/graphiti_replay.MigrationSetup`: the migrate gate table.
-
-## 2026-12-01 - Migration match key and prompt fingerprints (#469)
-
-- `graphiti_request_log.py`: request digest version 5 leaves out the answer-neutral `service_tier` and transport `timeout`; attempts keep their `prompt_name`.
-- `graphiti_observation.py`: `ObservationChatAttempt.prompt_name` and `GraphitiObservation.prompt_fingerprints` (additive; older observations parse).
-- `graphiti_prompt_fingerprints.py` (new): per-prompt fingerprints of the CRLF-folded rendering sources, for migration dry-run estimates.
-- `tasks-ingest.md`: the Phase 2 rules.

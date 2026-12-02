@@ -5,7 +5,7 @@ It depends only on `httpx` and imports nothing from Menhir, so an application, b
 agent can call Menhir without installing the server and its graph stack.
 
 ```bash
-pip install archolith-menhir-client   # once released; until then: pip install ./client
+pip install archolith-menhir-client
 ```
 
 ```python
@@ -80,8 +80,11 @@ Every method returns the server's JSON as plain dicts and lists, unformatted (fo
   requires; the sample `query_structure` params must match that query's arguments. It checks
   names, not value types or the shape of responses. A server change that renames or removes
   something the client uses fails Menhir's CI before release.
-- Use a client release with the Menhir release it was published alongside, or a later Menhir
-  0.x. Calling an operation the server does not have raises `MenhirError`.
+- The client has its own version and is released on its own `client-vX.Y.Z` tags, from the
+  same repository as the server. Each client release is tested against the server code at the
+  commit it is tagged from; the GitHub release for that tag names the commit.
+- Use a client release with a Menhir release made from the same commit or later, within 0.x.
+  Calling an operation the server does not have raises `MenhirError`.
 
 ## Development
 

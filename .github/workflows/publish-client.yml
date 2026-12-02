@@ -1,0 +1,268 @@
+name: Publish client to PyPI
+
+# Publishes archolith-menhir-client (client/) on a client-v* tag, using PyPI trusted
+# publishing (#1156). The server keeps its own v* tags and publish-pypi.yml; neither workflow
+# reacts to the other's tags, and the client has its own version (client/pyproject.toml).
+#
+# Requires, once, before the first tag: a PyPI trusted publisher for this repository
+# (project archolith-menhir-client, workflow publish-client.yml, environment pypi). The `pypi`
+# environment already exists for the server release.
+#
+# Like publish-pypi.yml, this does not re-run the tests: `test-gate` refuses to build unless
+# every tests.yml run on the EXACT tagged commit is completed and green. tests.yml runs the
+# client's own tests and tests/test_menhir_client_contract.py, which checks every client
+# operation against the server at that commit. What this workflow adds is the check tests.yml
+# cannot make: the built wheel installs on its own, has the tagged version, and pulls in none of
+# the server stack (D7 in #725).
+#
+# To finish a failed release, re-run the failed jobs or dispatch this workflow ON THE TAG; a
+# version PyPI already has is not uploaded again. See docs/runbooks/release.md.
+
+on:
+  push:
+    tags:
+      - "client-v[0-9]*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing client release tag (client-vX.Y.Z) to publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# A dispatched retry can race the tag's own run; both would publish.
+concurrency:
+  group: client-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  test-gate:
+    name: require green tests on the exact tagged commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # Same gate as publish-pypi.yml's test-gate; keep the two in step.
+      - name: Require every tests.yml run for this exact SHA to be completed and green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+        run: |
+          set -euo pipefail
+          REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          SHA=$(git ls-remote "$REMOTE" "${RELEASE_REF}^{}" | cut -f1)
+          if [ -z "$SHA" ]; then
+            SHA=$(git ls-remote "$REMOTE" "${RELEASE_REF}" | cut -f1)
+          fi
+          if [ -z "$SHA" ]; then
+            echo "::error::Could not resolve ${RELEASE_REF} to a commit"
+            exit 1
+          fi
+          echo "Tagged commit: $SHA"
+          for attempt in $(seq 1 60); do
+            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow tests --json status,conclusion)
+            pending=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
+            total=$(jq 'length' <<< "$runs")
+            if [ "$total" -eq 0 ]; then
+              echo "::error::No tests.yml run exists for commit $SHA. The tag must point at a commit whose tests workflow has run and passed."
+              exit 1
+            fi
+            if [ "$pending" -gt 0 ]; then
+              echo "tests.yml still running on $SHA ($pending of $total pending), waiting (attempt $attempt/60)..."
+              sleep 30
+              continue
+            fi
+            failed=$(jq '[.[] | select(.conclusion != "success")] | length' <<< "$runs")
+            if [ "$failed" -gt 0 ]; then
+              echo "::error::tests.yml is not green on $SHA ($failed of $total run(s) failed). Refusing to publish."
+              gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow tests
+              exit 1
+            fi
+            echo "tests.yml green on $SHA."
+            exit 0
+          done
+          echo "::error::Timed out waiting for tests.yml to complete on $SHA"
+          exit 1
+
+  build:
+    name: verify client artifacts
+    runs-on: ubuntu-24.04
+    needs: test-gate
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      already_published: ${{ steps.pypi-state.outputs.already_published }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Require tag to match the client version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          match = re.fullmatch(r"client-v([0-9]+\.[0-9]+\.[0-9]+)", tag)
+          if not match:
+              raise SystemExit(f"not a client release tag: {tag!r} (expected client-vX.Y.Z)")
+          version = match.group(1)
+          project = tomllib.loads(Path("client/pyproject.toml").read_text(encoding="utf-8"))["project"]
+          if project["name"] != "archolith-menhir-client":
+              raise SystemExit(f"client/pyproject.toml names {project['name']!r}")
+          if project["version"] != version:
+              raise SystemExit(f"tag/version mismatch: tag={tag!r}, client/pyproject.toml={project['version']!r}")
+          init = Path("client/src/menhir_client/__init__.py").read_text(encoding="utf-8")
+          declared = re.search(r'^__version__ = "([^"]+)"$', init, re.M)
+          if not declared or declared.group(1) != version:
+              raise SystemExit(f"menhir_client.__version__ does not match {version!r}")
+          vcs = [d for d in project.get("dependencies", []) if "@" in d and "://" in d]
+          if vcs:
+              raise SystemExit(f"non-PyPI dependencies would ship in the wheel metadata: {vcs}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
+              out.write(f"tag={tag}\nversion={version}\n")
+          PY
+
+      - name: Build and inspect distributions
+        run: |
+          python -m pip install --upgrade pip build twine check-wheel-contents
+          python -m build client --outdir dist
+          python -m twine check dist/*
+          check-wheel-contents dist/*.whl
+
+      - name: Use the published files if PyPI already has this version
+        id: pypi-state
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python deploy/release_pipeline.py pypi-state --project archolith-menhir-client \
+            --version "$RELEASE_VERSION" --dist-dir dist
+
+      - name: Smoke the installed wheel on its own
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python -m venv .smoke
+          .smoke/bin/python -m pip install dist/*.whl
+          .smoke/bin/python -m pip check
+          # Run outside the checkout, so nothing imports from client/src or src/.
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/.smoke/bin/python" - <<'PY'
+          import importlib.metadata
+          import importlib.util
+          import os
+
+          import menhir_client
+
+          expected = os.environ["RELEASE_VERSION"]
+          installed = importlib.metadata.version("archolith-menhir-client")
+          if installed != expected or menhir_client.__version__ != expected:
+              raise SystemExit(f"installed={installed!r} __version__={menhir_client.__version__!r}, expected {expected!r}")
+          if not menhir_client.CLIENT_OPERATIONS:
+              raise SystemExit("CLIENT_OPERATIONS is empty")
+          # D7: the client must not bring the server, its graph stack or its web stack.
+          present = [name for name in ("menhir", "graphiti_core", "neo4j", "fastapi", "fastmcp", "uvicorn", "dotenv")
+                     if importlib.util.find_spec(name) is not None]
+          if present:
+              raise SystemExit(f"the client install pulled in server packages: {present}")
+          print(f"archolith-menhir-client {installed}: {len(menhir_client.CLIENT_OPERATIONS)} operations")
+          PY
+
+      - name: Record distribution checksums
+        run: sha256sum dist/* > SHA256SUMS
+
+      - name: Upload verified distributions
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: client-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload distribution checksums
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: client-checksums
+          path: SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: trusted publish to PyPI
+    needs: build
+    if: ${{ needs.build.outputs.already_published == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/archolith-menhir-client/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: client-dist
+          path: dist
+
+      - name: Publish with PyPI trusted publishing
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: dist/
+          attestations: true
+
+  github-release:
+    name: create GitHub release
+    needs: [build, publish]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.publish.result == 'success' || needs.build.outputs.already_published == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download published distributions
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: client-dist
+          path: dist
+
+      - name: Download distribution checksums
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: client-checksums
+          path: checksums
+
+      # --latest=false: the repository's "Latest" release stays the server's.
+      - name: Create immutable release record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "GitHub release $RELEASE_TAG already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" dist/* checksums/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "archolith-menhir-client $RELEASE_VERSION" \
+            --notes "archolith-menhir-client $RELEASE_VERSION on PyPI: https://pypi.org/project/archolith-menhir-client/$RELEASE_VERSION/"

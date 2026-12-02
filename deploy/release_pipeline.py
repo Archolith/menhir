@@ -21,6 +21,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 PYPI_PROJECT = "archolith-menhir"
+#: The PyPI projects this repository publishes: the server, and the client in client/ (#1156).
+PYPI_PROJECTS = (PYPI_PROJECT, "archolith-menhir-client")
 PYPI_FILE_HOST = "files.pythonhosted.org"
 REGISTRY = "ghcr.io"
 USER_AGENT = "menhir-release-pipeline"
@@ -200,10 +202,14 @@ def tag_image(http: Http, image: str, tag: str, digest: str, credential: str) ->
     return "tagged"
 
 
-def adopt_published_distributions(http: Http, version: str, dist_dir: Path) -> bool:
-    """Return whether PyPI already has ``version``. If it does, replace ``dist_dir`` with the
-    published files, so the GitHub release carries what PyPI serves and not a rebuild."""
-    status, _, body = http("GET", f"https://pypi.org/pypi/{PYPI_PROJECT}/{version}/json", {}, None)
+def adopt_published_distributions(
+    http: Http, version: str, dist_dir: Path, project: str = PYPI_PROJECT,
+) -> bool:
+    """Return whether PyPI already has ``version`` of ``project``. If it does, replace ``dist_dir``
+    with the published files, so the GitHub release carries what PyPI serves and not a rebuild."""
+    if project not in PYPI_PROJECTS:
+        raise ReleasePipelineError(f"{project!r} is not a project this repository publishes")
+    status, _, body = http("GET", f"https://pypi.org/pypi/{project}/{version}/json", {}, None)
     if status == 404:
         return False
     if status != 200:
@@ -276,7 +282,7 @@ def _cmd_plan(args: argparse.Namespace, http: Http) -> None:
 
 
 def _cmd_pypi_state(args: argparse.Namespace, http: Http) -> None:
-    already = adopt_published_distributions(http, args.version, Path(args.dist_dir))
+    already = adopt_published_distributions(http, args.version, Path(args.dist_dir), args.project)
     _write_outputs({"already_published": "true" if already else "false"})
 
 
@@ -304,6 +310,7 @@ def main(argv: list[str] | None = None, http: Http = urllib_http) -> int:
     pypi_state = commands.add_parser("pypi-state")
     pypi_state.add_argument("--version", required=True)
     pypi_state.add_argument("--dist-dir", required=True)
+    pypi_state.add_argument("--project", choices=PYPI_PROJECTS, default=PYPI_PROJECT)
     pypi_state.set_defaults(handler=_cmd_pypi_state)
 
     image_tag = commands.add_parser("tag-image")

@@ -79,6 +79,43 @@ Deploying stays a separate, manual step: `tools/menhirctl.ps1 upgrade X.Y.Z` fro
 The upgrade's smoke probe compares `/readyz`'s build block with the release's
 `served-metadata.json` and rolls back on a mismatch (#498).
 
+## Releasing the client (archolith-menhir-client)
+
+The client in `client/` is its own PyPI project with its own version, released by its own tag:
+`client-vX.Y.Z` runs `publish-client.yml`, and `v*` tags never do (#1156). Server and client
+releases are independent; release the client when the client changed, not with every server
+release.
+
+One-time setup, before the first client tag:
+
+- On PyPI, add a pending trusted publisher: project `archolith-menhir-client`, owner `Archolith`,
+  repository `menhir`, workflow `publish-client.yml`, environment `pypi`.
+- Add `refs/tags/client-v*` to the `release-tags` ruleset, so only admins can create client
+  tags as they can `v*` tags. Until then, anyone with write access can start a client release.
+
+Each release:
+
+1. Bump the version in `client/pyproject.toml` and `__version__` in
+   `client/src/menhir_client/__init__.py` (the workflow refuses a tag that differs from either),
+   add a CHANGELOG entry, merge, and wait for `tests.yml` to go green on that `main` commit.
+   That run includes `client/tests` and `tests/test_menhir_client_contract.py`, which checks the
+   client against the server at that commit.
+2. Tag that commit and push the tag:
+
+       git tag -a client-vX.Y.Z -m "archolith-menhir-client X.Y.Z" <sha>
+       git push origin client-vX.Y.Z
+
+3. `publish-client.yml` waits for `tests.yml` on the tagged commit, checks the tag against
+   both version fields, builds `client/`, installs the wheel on its own and refuses it if it
+   pulls in the server, Graphiti or the web stack, publishes to PyPI, and creates a GitHub
+   release `client-vX.Y.Z` that is not marked Latest (Latest stays the server's).
+
+To finish a failed client release, re-run the failed jobs, or dispatch on the tag:
+
+    gh workflow run publish-client.yml --repo Archolith/menhir --ref client-vX.Y.Z -f tag=client-vX.Y.Z
+
+A version PyPI already has is not uploaded again, and the GitHub release carries the files PyPI serves.
+
 ## Moving the Graphiti fork pin
 
 Publish the fork release first, then, from a clean `main`:
