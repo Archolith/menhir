@@ -462,6 +462,22 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   sidecar (`hard_erasures`), so a hard erasure between stop and resume does not read as an
   unexplained `publish_seq` gap. A namespace whose source lost an episode to erasure stops
   `unavailable` (fail closed) and the run ends INCOMPLETE.
+- Version migration, carried records (#469, proof 8): after the episodes run, `ingest-migrate`
+  copies each namespace's verbatim-skipped queue nodes (with their `ADMITTED_ON` turns) once
+  the projection they were skipped for is READY in the target, and the turns no episode
+  admitted (store-only context turns). This is `carry_verbatim`, it costs $0, and the result's
+  `verbatim_carried` reports it. Recall serves these nodes as source memories; without them a
+  migrated snapshot answered with an empty source-memory section. Build post-steps are not part
+  of the migration: a bench build promotes its namespaces SESSION -> PERSISTENT
+  (`promote_namespace_scope`) after ingest, and a migrated snapshot needs the same step, since
+  recall drops SESSION nodes.
+  Proof 8 (10 LME items, dedupe prompt change):
+  - a fresh ingest cost $0.203 and the migration $0.0365;
+  - after the carry and promotion, both graphs scored 10/10, with 10 source memories per answer;
+  - entity counts were 282 (fresh) and 295 (migrated), and RELATES_TO edges 407 and 426;
+  - exact fact-text overlap between two independent ingests is low (Jaccard 0.06 both fresh
+    against migrated and fresh against the original build), so model wording drift dominates;
+  - the digests are not expected to match.
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
   last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
   only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.

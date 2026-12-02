@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-02 - Migration carries verbatim memories and loose turns (#469)
+
+- `services/graphiti_replay.py`: `carry_verbatim` copies a namespace's verbatim-skipped queue nodes once their projection is READY in the target, along with their turns and the store-only context turns; `cli/ingest_replay.py` runs it after a migration and reports `verbatim_carried`.
+- Proof 8: the fresh control and the migrated snapshot (after the carry and the bench's SESSION -> PERSISTENT promotion) both score 10/10; the migration costs $0.0365, against $0.203 fresh.
+
 ## 2026-12-02 - Migration dry-run gates and resume fixes (#469)
 
 - `services/graphiti_replay.py`: the dry run refuses an embedding change and prices a chat-model change (`changed_models`, `recorded_models`); the approval SHA covers `chat_models` and `embedding_model`; the estimate does not see logic changes.
@@ -55,8 +60,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
 - Run the installed example through Menhir’s HTTP lifespan with disposable Neo4j.
-
-## 2026-11-27 - Verify projection extension upgrades and removal (#725)
-
-- Teach the fence-lock writer census to follow typed repository factories, including the admission audit View writer.
-- Exercise an old worker holding a batch during a definition upgrade. Verify that a host without the extension preserves pending work and Views, and that the upgraded worker applies explicit migration and retirement while retaining undecided work.

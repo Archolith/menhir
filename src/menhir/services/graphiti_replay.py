@@ -526,6 +526,64 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
         )
 
 
+def carry_verbatim(source_graph: Any, target_graph: Any, namespace: str) -> int:
+    """Copy ``namespace``'s verbatim-skipped queue nodes and their turns from source to target.
+
+    A verbatim-skipped node never reaches Graphiti, so migration does not replay it, but recall
+    serves it as a source memory. It costs nothing to carry: its content embedding stays valid
+    because migrate refuses an embedding change. A node is copied only once the projection it
+    was skipped for is READY in the target, so a stopped namespace carries only the nodes of
+    the episodes it migrated, and a resume carries the rest. Idempotent (MERGE by uuid and by
+    ``turn_id``). Also copies the namespace's turns that no episode admitted (store-only context
+    turns), which are evidence only. Returns the number of nodes copied or refreshed.
+    """
+    from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher
+
+    loose = [
+        r["turn"]
+        for r in source_graph.execute(
+            "MATCH (t:TurnEvidence {namespace: $ns}) WHERE NOT (t)<-[:ADMITTED_ON]-() "
+            "AND t.turn_id IS NOT NULL RETURN properties(t) AS turn",
+            params={"ns": namespace},
+        ) or []
+    ]
+    if loose:
+        target_graph.execute(
+            "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
+            params={"turns": loose},
+        )
+    rows = source_graph.execute(
+        f"MATCH (n:Episodic {{namespace: $ns}}) WHERE {verbatim_skipped_cypher('n')} "
+        "OPTIONAL MATCH (n)-[:ADMITTED_ON]->(t:TurnEvidence) "
+        "RETURN properties(n) AS node, [x IN collect(t) WHERE x IS NOT NULL | properties(x)] AS turns",
+        params={"ns": namespace},
+    ) or []
+    if not rows:
+        return len(loose)
+    ready = {
+        r["uuid"]
+        for r in target_graph.execute(
+            "UNWIND $us AS u MATCH (p:Episodic {uuid: u}) WHERE p.processing_state = 'READY' "
+            "RETURN p.uuid AS uuid",
+            params={"us": sorted({r["node"]["extraction_skipped_for"] for r in rows})},
+        ) or []
+    }
+    batch = [
+        {"node": r["node"], "turns": [t for t in r["turns"] if t.get("turn_id")]}
+        for r in rows
+        if r["node"].get("extraction_skipped_for") in ready
+    ]
+    if batch:
+        target_graph.execute(
+            "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
+            "WITH n, row UNWIND row.turns AS turn "
+            "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
+            "MERGE (n)-[:ADMITTED_ON]->(t)",
+            params={"rows": batch},
+        )
+    return len(batch) + len(loose)
+
+
 def _target_output_sha(
     target_graph: Any, queue_uuid: str, twin_uuid: str
 ) -> tuple[str | None, str | None]:

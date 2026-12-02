@@ -440,6 +440,10 @@ def _run(
                 result["spent_usd"] = round(run.budget.spent_usd, 6)
                 result["max_spend_usd"] = migrate.max_spend_usd
                 result["left_source_identical"] = dict(run.left)
+                result["verbatim_carried"] = {
+                    ns: svc.carry_verbatim(src, tgt, ns)
+                    for ns in sorted({e.namespace for e in entries})
+                }
                 if result["state"] == "APPLIED":
                     run.store.drop_run_answers(run.run_id)
             journal.finish(run_id, owner, complete=result["state"] == "APPLIED")
