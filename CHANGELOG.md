@@ -1,3 +1,12 @@
+## 2026-12-02 - Extensions publish at startup and resolve work left at an older version (#725)
+
+- `src/menhir/extensions.py`: `ProjectionExtension` gains a required `semantic_hash` and an optional synchronous `on_retained_work(token) -> "migrate" | "retire" | None`.
+- `src/menhir/services/projection_upgrade.py` (new): when the scheduler starts, each extension's definition is published, then its policy is applied to pending work retained at older versions, before any projection lane runs. `None`, no policy, a policy error or an answer that is not `"migrate"` or `"retire"` (of any type) leaves that item pending for review. When a newer version is published mid-run, the policy is not asked about the rest. A host older than the shared definition publishes and resolves nothing, so its lane idles. A changed hash without a version bump stops startup.
+- `ProjectionLifecycleRepository.retained_work`: pages retained generations by work key, so held work cannot hide the rest. A malformed retained row stops that definition's scan at the row, on every start, until it is repaired.
+- `src/menhir/core/runtime.py`: runs the preparation in a worker thread before the projection lanes are built.
+- `examples/decision_timeline.py`, `examples/README.md`: the example declares its hash once, as `SEMANTIC_HASH`; authoring notes for upgrades, including keeping a previously published hash and that held work blocks writes to its target.
+- `tests/test_projection_upgrade.py`: policy outcomes, paging past held work, older host, hash change, field validation (every async policy shape), wrong-type answers, a newer publication mid-run, an unreadable page, paging while work drains, and on Neo4j work left at v1 migrated, retired or held, then drained by the v2 worker. `tests/test_degraded_startup.py`: scheduler start prepares definitions before any worker exists, and a preparation failure stops it.
+
 ## 2026-12-02 - Extensions declare the contract version they were built for (#725 D4)
 
 - `src/menhir/extensions.py`: `EXTENSION_API_VERSION = 1` and a required keyword field `ProjectionExtension.extension_api`. `RuntimeExtensions` refuses a missing, non-int or different value, so an incompatible extension fails at registration, before any graph or runtime resource exists. The number is separate from the package version and goes up only when the extension contract changes.
@@ -100,21 +109,3 @@
   pre-Phase-1 cache expectations).
 - Production declares `graphiti` stage contract 1 again; the capture contract is
   `GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION` = 2, for receipts.
-
-## 2026-12-01 - Observation retention store and erasure (#469 replay foundation, Phase 3)
-
-- New `graphiti_observation_store.py` and `domain/graphiti_observation.py` (`graphiti-observation.1`):
-  `stage` (one sqlite transaction, read back, `StageRefused` routes as a publish fence), `read`
-  (hash check, 64 MiB cap, twin bound), `delete`, `drop_purged`, `sweep`, and a pure
-  `build_observation` that refuses (`ObservationIncomplete`) when a body or vector was not kept.
-  Nothing calls `stage` yet (Phase 4).
-- Sidecar tables `graphiti_observations`, `graphiti_replay_vectors`, `graphiti_replay_subjects`,
-  `erasure_namespace_floor`, with BEFORE INSERT triggers: a denylisted subject or a gate epoch
-  below the namespace floor drops the observation; a vector needs a live parent payload.
-- Erasure: two `INDEXED_SUBJECT` inventory entries (`via_bucket`, `extra_key_columns`); the purge
-  ORs the namespace key clause with the subject index; the coordinator raises the floor on a
-  namespace erase and on saga replay, and drops purged observations after residuals read zero.
-  Existing `graph_operations` purge SQL is unchanged.
-- Under replay capture the job's request log keeps each attempt's raw completion (taken at
-  `openai_calls`, valid or not) and each embedded vector. Off by default.
-- `ingest-plan` receipt inventory: observation and vector counts per namespace.

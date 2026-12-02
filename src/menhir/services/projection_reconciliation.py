@@ -11,14 +11,23 @@ from menhir.domain.projection import ProjectionDefinition
 from menhir.domain.projection_lifecycle import ProjectionFreshnessCertificate, ProjectionWorkToken
 
 ProjectionMaterializer = Callable[[Any, ProjectionWorkToken], str]
+#: Decides what happens to one pending generation retained at an older definition version:
+#: ``"migrate"``, ``"retire"``, or ``None`` to leave it pending for review (#725 D5).
+RetainedWorkPolicy = Callable[[ProjectionWorkToken], str | None]
 
 
 @dataclass(frozen=True)
 class ProjectionWorkerRegistration:
-    """A trusted host's explicit pairing of a definition and materializer."""
+    """A trusted host's explicit pairing of a definition and materializer.
+
+    With a ``semantic_hash``, the runtime publishes the definition at startup and applies
+    ``on_retained_work`` to work retained at older versions; without one it does neither.
+    """
 
     definition: ProjectionDefinition
     materializer: ProjectionMaterializer
+    semantic_hash: str | None = None
+    on_retained_work: RetainedWorkPolicy | None = None
 
 
 @dataclass(frozen=True)

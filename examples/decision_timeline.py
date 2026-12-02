@@ -155,7 +155,15 @@ def _materialize(views: ViewRepository, token: ProjectionWorkToken) -> str:
     return VIEW_KIND.signature({"entries": current["entries"]})
 
 
-EXTENSION = ProjectionExtension(DEFINITION, VIEW_KIND, _materialize, extension_api=EXTENSION_API_VERSION)
+#: Names this definition's semantics at its version. Keep it exactly as first published: a
+#: different string at the same version stops startup. Change it only with a version bump.
+SEMANTIC_HASH = "example-project-decisions-v1"
+
+EXTENSION = ProjectionExtension(
+    DEFINITION, VIEW_KIND, _materialize,
+    extension_api=EXTENSION_API_VERSION,
+    semantic_hash=SEMANTIC_HASH,
+)
 
 
 class DecisionTimeline:
@@ -169,8 +177,14 @@ class DecisionTimeline:
         self._queue = ProjectionLifecycleRepository(graph)
 
     def initialize(self) -> None:
+        """Publish the definition without a running scheduler, as tests and the conformance kit do.
+
+        A host running Menhir's scheduler does not need this: scheduler start publishes every
+        registered extension's definition with its ``semantic_hash``. Publishing the same
+        definition and hash again changes nothing.
+        """
         self._queue.activate()
-        self._queue.publish_definition(DEFINITION, semantic_hash="example-project-decisions-v1")
+        self._queue.publish_definition(DEFINITION, semantic_hash=SEMANTIC_HASH)
 
     def put(self, *, namespace: str, project: str, decision: Decision) -> None:
         target = _target(namespace, project)

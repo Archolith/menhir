@@ -12,7 +12,7 @@ from menhir.domain.projection import ProjectionDefinition, ProjectionRegistry
 from menhir.domain.projection_lifecycle import ProjectionWorkToken
 from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
 from menhir.infrastructure.view_repository import ViewKind, ViewRepository, build_view_repository
-from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
+from menhir.services.projection_reconciliation import ProjectionWorkerRegistration, RetainedWorkPolicy
 from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
 
 #: Version of the extension contract this Menhir implements: the fields of
@@ -32,12 +32,20 @@ class ProjectionExtension:
 
     ``extension_api`` is the extension contract version the author built against.
     Registration refuses any value other than ``EXTENSION_API_VERSION``.
+
+    ``semantic_hash`` identifies the definition's semantics at its version. The runtime
+    publishes the definition with it at startup; changing it requires a version bump.
+    ``on_retained_work`` decides, per pending generation left at an older version after an
+    upgrade, ``"migrate"``, ``"retire"``, or ``None`` to leave it pending for an operator
+    (#725 D5). Without it, all such work stays pending.
     """
 
     definition: ProjectionDefinition
     view_kind: ViewKind
     materialize: Callable[[ViewRepository, ProjectionWorkToken], str]
     extension_api: int = field(kw_only=True)
+    semantic_hash: str = field(kw_only=True)
+    on_retained_work: RetainedWorkPolicy | None = field(default=None, kw_only=True)
 
 
 class RuntimeExtensions:
@@ -67,8 +75,13 @@ class RuntimeExtensions:
             if not isinstance(extension.view_kind, ViewKind) or not callable(extension.materialize):
                 raise TypeError("extension requires a ViewKind and a callable materializer")
             callback = extension.materialize
-            if any(iscoroutinefunction(fn) or isasyncgenfunction(fn) for fn in (callback, callback.__call__)):
+            if _is_async(callback):
                 raise TypeError("extension materializer must be synchronous")
+            if not isinstance(extension.semantic_hash, str) or not extension.semantic_hash.strip():
+                raise ValueError("extension requires a non-blank semantic_hash")
+            policy = extension.on_retained_work
+            if policy is not None and (not callable(policy) or _is_async(policy)):
+                raise TypeError("on_retained_work must be a synchronous callable or None")
             read_fields = getattr(extension.view_kind, "read_fields", None)
             if not isinstance(read_fields, str) or not read_fields.strip():
                 raise ValueError("extension View kind requires non-blank read_fields")
@@ -94,9 +107,17 @@ class RuntimeExtensions:
             def materialize(tx: Neo4jTransaction, token: ProjectionWorkToken) -> str:
                 return extension.materialize(self.view_repository(tx), token)
 
-            return ProjectionWorkerRegistration(extension.definition, materialize)
+            return ProjectionWorkerRegistration(
+                extension.definition, materialize,
+                semantic_hash=extension.semantic_hash.strip(),
+                on_retained_work=extension.on_retained_work,
+            )
 
         return tuple(bind(extension) for extension in self._extensions)
+
+
+def _is_async(callback: Callable[..., object]) -> bool:
+    return any(iscoroutinefunction(fn) or isasyncgenfunction(fn) for fn in (callback, callback.__call__))
 
 
 _UNBOUND = object()

@@ -381,7 +381,12 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         from menhir.infrastructure.projection_lifecycle_repository import ProjectionLifecycleRepository
         from menhir.services.projection_reconciliation import ProjectionReconciler
 
+        from menhir.services.projection_upgrade import prepare_projection_definitions
+
         queue = ProjectionLifecycleRepository(built.neo4j, commit_timeout_s=SAGA_MUTATION_TIMEOUT_S)
+        # Publish each extension's definition and apply its retained-work policy before any
+        # lane starts, so a lane never drains while an upgrade is half resolved (#725).
+        await asyncio.to_thread(prepare_projection_definitions, queue, registrations)
         projection_workers = tuple(
             ProjectionReconciler(queue, item.definition, materializer=item.materializer)
             for item in registrations
