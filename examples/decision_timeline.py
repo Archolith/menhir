@@ -23,7 +23,7 @@ from menhir.domain.projection import (
     evaluate_projection,
 )
 from menhir.domain.projection_lifecycle import ProjectionWorkToken
-from menhir.extensions import ProjectionExtension
+from menhir.extensions import EXTENSION_API_VERSION, ProjectionExtension
 from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
 from menhir.infrastructure.projection_lifecycle_repository import ProjectionLifecycleRepository
 from menhir.infrastructure.view_repository import ViewKind, ViewRepository
@@ -155,7 +155,7 @@ def _materialize(views: ViewRepository, token: ProjectionWorkToken) -> str:
     return VIEW_KIND.signature({"entries": current["entries"]})
 
 
-EXTENSION = ProjectionExtension(DEFINITION, VIEW_KIND, _materialize)
+EXTENSION = ProjectionExtension(DEFINITION, VIEW_KIND, _materialize, extension_api=EXTENSION_API_VERSION)
 
 
 class DecisionTimeline:

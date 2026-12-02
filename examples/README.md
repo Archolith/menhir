@@ -16,6 +16,8 @@ The test uses the disposable Neo4j instance at `bolt://127.0.0.1:7688` by defaul
 
 ## Apply the check to your extension
 
+Declare the extension contract version you built against: `ProjectionExtension(..., extension_api=EXTENSION_API_VERSION)`, importing `EXTENSION_API_VERSION` from `menhir.extensions`. Menhir refuses an extension whose `extension_api` differs from its own at registration, before the runtime starts. The number is separate from the package version and goes up only when the extension contract changes.
+
 Register your extension through `menhir.api.server.create_app(extensions=(your_extension,))`. While the HTTP lifespan is running against a disposable graph, initialize your extension and call the installed helper with adapters for one test target.
 
 ```python
