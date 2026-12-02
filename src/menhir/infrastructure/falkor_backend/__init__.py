@@ -73,6 +73,11 @@ class FalkorBackend(GraphBackend):
 
         return FalkorEpisodeMaintenanceRepository(self._store)
 
+    def erasure_derived_preview(
+        self, erased_uuids: list[str], *, twin_found: bool | None = None
+    ) -> dict[str, object]:
+        return self.episode_maintenance().erasure_derived_preview(erased_uuids, twin_found=twin_found)
+
     def typed_assertion_repairs(self) -> Any:
         from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
             FalkorTypedAssertionRepairRepository,

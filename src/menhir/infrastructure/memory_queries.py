@@ -358,30 +358,6 @@ class MemoryQueryRepository:
             "REMOVE e.original_content, e.content_embedding, e.attributes",
             out,
         )
-        out = out.replace(
-            """[e IN cands WHERE EXISTS {
-                 MATCH (e)-[r:RELATES_TO]-(:Entity)
-                 WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
-             }]""",
-            "[e IN cands WHERE any(r IN [(e)-[r:RELATES_TO]-(:Entity) | r] "
-            "WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0)]",
-        )
-        out = out.replace(
-            """NOT EXISTS {
-                      MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
-                      WHERE NOT o.uuid IN $erased_uuids
-                  }""",
-            "NOT any(o IN [(o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e) | o] "
-            "WHERE NOT o.uuid IN $erased_uuids)",
-        )
-        out = out.replace(
-            """NOT EXISTS {
-                      MATCH (e)-[r:RELATES_TO]-(:Entity)
-                      WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) > 0
-                  }""",
-            "NOT any(r IN [(e)-[r:RELATES_TO]-(:Entity) | r] "
-            "WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) > 0)",
-        )
         return out
 
     def _execute_erasure(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
@@ -2372,7 +2348,7 @@ class MemoryQueryRepository:
         ),
     )
     # Entities reached from the target episode; views/artifacts/structure/TEMPORAL are skipped.
-    _DERIVED_ENTITY_MATCH = (
+    _DERIVED_ENTITY_CANDIDATES = (
         """
         OPTIONAL MATCH (:Episodic {uuid: $node_uuid})-[:MENTIONS|RETENTION_SOURCE]->(e:Entity)
         WHERE NOT (coalesce(e.is_view, false)
@@ -2386,6 +2362,9 @@ class MemoryQueryRepository:
           AND NOT e.uuid IN $erased_uuids
           __ENTITY_NS_FILTER__
         WITH collect(DISTINCT e) AS cands
+        """
+    )
+    _DERIVED_ENTITY_MATCH = _DERIVED_ENTITY_CANDIDATES + """
         WITH cands,
              [e IN cands WHERE EXISTS {
                  MATCH (e)-[r:RELATES_TO]-(:Entity)
@@ -2409,8 +2388,30 @@ class MemoryQueryRepository:
         WITH unknown_n, doomed, shared,
              [e IN doomed | e.uuid] AS entities_deleted_uuids,
              [e IN shared | e.uuid] AS entities_flagged_uuids
-        """
-    )
+    """
+    # Match each candidate in its own row. Falkor 4.22 can report a candidate as shared
+    # when the relationship pattern is nested inside a list filter over all candidates.
+    _NATIVE_DERIVED_ENTITY_MATCH = _DERIVED_ENTITY_CANDIDATES + """
+        UNWIND CASE WHEN size(cands) = 0 THEN [null] ELSE cands END AS e
+        OPTIONAL MATCH (e)-[r:RELATES_TO]-(:Entity)
+        WHERE r.fact IS NOT NULL
+        WITH e,
+             max(CASE WHEN r IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
+                      THEN 1 ELSE 0 END) AS unknown,
+             max(CASE WHEN size(coalesce(r.episodes, [])) > 0 THEN 1 ELSE 0 END) AS has_fact
+        OPTIONAL MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
+        WHERE NOT (o.uuid IN $erased_uuids)
+        WITH e, unknown, has_fact, count(o) AS source_count
+        WITH e, unknown,
+             (has_fact = 0 AND source_count = 0
+              AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)) AS removable
+        WITH sum(unknown) AS unknown_n,
+             collect(CASE WHEN unknown = 0 AND removable THEN e END) AS doomed,
+             collect(CASE WHEN unknown = 0 AND NOT removable THEN e END) AS shared
+        WITH unknown_n, doomed, shared,
+             [e IN doomed | e.uuid] AS entities_deleted_uuids,
+             [e IN shared | e.uuid] AS entities_flagged_uuids
+    """
     _DERIVED_ENTITY_NS_FILTER = (
         """AND (CASE
                   WHEN trim(toString(coalesce(e.namespace, e.group_id, ''))) = ''
@@ -2474,12 +2475,19 @@ class MemoryQueryRepository:
             " | toStringOrNull(x)]",
         ),
     )
+    _SCOPED_DERIVED_ENTITY_WRITE = _DERIVED_ENTITY_WRITE.replace(
+        "__HOLDER_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
+    ).replace("__RC_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
     _DERIVED_ENTITY_CALL = (
         "\n            CALL {"
         + _DERIVED_ENTITY_MATCH.replace("__ENTITY_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER)
-        + _DERIVED_ENTITY_WRITE.replace(
-            "__HOLDER_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
-        ).replace("__RC_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
+        + _SCOPED_DERIVED_ENTITY_WRITE
+        + "}\n"
+    )
+    _NATIVE_DERIVED_ENTITY_CALL = (
+        "\n            CALL {"
+        + _NATIVE_DERIVED_ENTITY_MATCH.replace("__ENTITY_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER)
+        + _SCOPED_DERIVED_ENTITY_WRITE
         + "}\n"
     )
 
@@ -3049,6 +3057,10 @@ class MemoryQueryRepository:
                       WHERE NOT outside IN doomed_events
                   }"""
         )
+        derived_cleanup = (
+            self._native_derived_cypher(self._DERIVED_EDGE_CALL + self._NATIVE_DERIVED_ENTITY_CALL)
+            if native else self._DERIVED_EDGE_CALL + self._DERIVED_ENTITY_CALL
+        )
         # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
         rows = self._execute_erasure(
             f"""
@@ -3238,7 +3250,7 @@ class MemoryQueryRepository:
                        size(event_heads) AS event_heads_deleted
             }}
             // Derived edges/entities restating the erased text, before the node's MENTIONS go.
-            {self._native_derived_cypher(self._DERIVED_EDGE_CALL + self._DERIVED_ENTITY_CALL) if native else self._DERIVED_EDGE_CALL + self._DERIVED_ENTITY_CALL}
+            {derived_cleanup}
             CALL {{
                 OPTIONAL MATCH (n)
                 WHERE ((n:Entity OR n:Episodic) AND n.uuid = $node_uuid)

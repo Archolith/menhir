@@ -77,6 +77,15 @@ class Neo4jBackend(GraphBackend):
 
         return _Neo4jEpisodeMaintenanceFacade()
 
+    def erasure_derived_preview(
+        self, erased_uuids: list[str], *, twin_found: bool | None = None
+    ) -> dict[str, object]:
+        from menhir.infrastructure.episode_repository import EpisodeRepository
+
+        return EpisodeRepository(self._store).erasure_derived_preview(
+            erased_uuids, twin_found=twin_found
+        )
+
     def typed_assertion_repairs(self) -> Any:
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 

@@ -505,8 +505,8 @@ class MemoryGraphAdapter:
     def erasure_derived_preview(
         self, erased_uuids: list[str], *, twin_found: bool | None = None
     ) -> dict[str, object]:
-        """See EpisodeLifecycleRepository.erasure_derived_preview."""
-        return self._episodes.erasure_derived_preview(erased_uuids, twin_found=twin_found)
+        """Classify derived graph data using the selected backend."""
+        return self._backend.erasure_derived_preview(erased_uuids, twin_found=twin_found)
 
     def scrub_merge_audit_for_episodes(
         self,

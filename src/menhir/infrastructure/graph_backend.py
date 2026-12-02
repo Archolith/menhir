@@ -13,6 +13,15 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 
+class GraphOperationNotImplemented(NotImplementedError):
+    """The selected backend has no implementation for a named graph operation."""
+
+    def __init__(self, backend: str, operation: str) -> None:
+        self.backend = backend
+        self.operation = operation
+        super().__init__(f"{backend} does not implement {operation}")
+
+
 class GraphBackend(ABC):
     """Abstract factory producing a cohesive, self-contained repository family for one graph engine."""
 
@@ -49,6 +58,12 @@ class GraphBackend(ABC):
 
     @abstractmethod
     def episode_maintenance(self) -> Any: ...
+
+    def erasure_derived_preview(
+        self, erased_uuids: list[str], *, twin_found: bool | None = None
+    ) -> dict[str, object]:
+        """Classify derived graph data before the erasure coordinator seals the targets."""
+        raise GraphOperationNotImplemented(self.name, "episodes.erasure_derived_preview")
 
     @abstractmethod
     def typed_assertion_repairs(self) -> Any: ...

@@ -1,3 +1,10 @@
+## 2026-12-02 - Route erasure previews through the selected graph backend (#1158)
+
+- `graph_backend.py` and `memory_graph_adapter.py`: route the preview through the backend and raise a named error when its implementation is missing.
+- `neo4j_backend/` and `falkor_backend/`: retain Neo4j's preview and implement the same read-only classification using native Falkor queries.
+- `memory_queries.py`: classify Falkor erasure candidates per entity so a fact or surviving episode on a different entity cannot keep a single-source entity alive.
+- `tests/infrastructure/test_graph_erasure_parity.py`: exercise refusal, dry run, erasure, and retained evidence through the runtime on both engines.
+
 ## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
 
 - `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.

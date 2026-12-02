@@ -14,6 +14,7 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 
 
@@ -517,6 +518,83 @@ class FalkorEpisodeMaintenanceRepository:
 
     def __init__(self, repo: Any) -> None:
         self._repo = repo
+
+    def erasure_derived_preview(
+        self, erased_uuids: list[str], *, twin_found: bool | None = None
+    ) -> dict[str, Any]:
+        """Classify derived entities and facts without writing to the graph."""
+        erased = [str(uuid) for uuid in erased_uuids if uuid]
+        preview: dict[str, Any] = {
+            "entities_delete": [],
+            "entities_flag": [],
+            "edges_delete": [],
+            "edges_flag": [],
+            "unknown_provenance": 0,
+            "twin_missing": False,
+        }
+        if not erased:
+            return preview
+
+        edges = self._repo.execute(
+            """
+            MATCH (:Entity)-[fact:RELATES_TO]->(:Entity)
+            WHERE fact.fact IS NOT NULL
+              AND any(uuid IN coalesce(fact.episodes, []) WHERE uuid IN $erased)
+            RETURN coalesce(fact.uuid, toString(id(fact))) AS uuid,
+                   any(uuid IN coalesce(fact.episodes, []) WHERE NOT (uuid IN $erased)) AS shared
+            """,
+            {"erased": erased},
+        )
+        for edge in edges:
+            target = "edges_flag" if edge["shared"] else "edges_delete"
+            preview[target].append(str(edge["uuid"]))
+
+        entities = self._repo.execute(
+            f"""
+            MATCH (t:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e:Entity)
+            WHERE t.uuid IN $erased AND NOT (e.uuid IN $erased)
+              AND NOT coalesce(e.is_view, false)
+              AND NOT coalesce(e.is_quantstate, false)
+              AND e.view_kind IS NULL
+              AND NOT coalesce(e.is_artifact, false)
+              AND coalesce(e.type, '') <> 'TEMPORAL'
+              AND ({non_structural_memory_cypher("e")})
+            WITH DISTINCT e
+            OPTIONAL MATCH (e)-[fact:RELATES_TO]-(:Entity)
+            WHERE fact.fact IS NOT NULL
+            WITH e,
+                 max(CASE WHEN fact IS NOT NULL AND size(coalesce(fact.episodes, [])) = 0
+                          THEN 1 ELSE 0 END) AS unknown,
+                 max(CASE WHEN any(uuid IN coalesce(fact.episodes, []) WHERE NOT (uuid IN $erased))
+                          THEN 1 ELSE 0 END) AS shared_fact
+            OPTIONAL MATCH (other:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
+            WHERE NOT (other.uuid IN $erased)
+            RETURN e.uuid AS uuid, unknown > 0 AS unknown, shared_fact > 0 OR count(other) > 0 AS shared
+            """,
+            {"erased": erased},
+        )
+        for entity in entities:
+            if entity["unknown"]:
+                preview["unknown_provenance"] += 1
+            else:
+                target = "entities_flag" if entity["shared"] else "entities_delete"
+                preview[target].append(str(entity["uuid"]))
+
+        if twin_found is None:
+            twin_found = len(erased) > 1
+        if not twin_found:
+            rows = self._repo.execute(
+                """
+                MATCH (n:Episodic {uuid: $uuid})
+                WHERE n.processing_state = 'READY' AND n.resolved_episode_uuid IS NULL
+                  AND (coalesce(toInteger(n.enriched_nodes_touched), 0) > 0
+                       OR coalesce(toInteger(n.enriched_edges_touched), 0) > 0)
+                RETURN count(n) AS count
+                """,
+                {"uuid": erased[0]},
+            )
+            preview["twin_missing"] = bool(rows and rows[0]["count"])
+        return preview
 
     def reset_zero_extraction_episodes(self) -> int:
         rows = self._repo.execute(
