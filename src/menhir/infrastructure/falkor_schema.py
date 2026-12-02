@@ -167,6 +167,24 @@ def bootstrap_phase_one(repo: FalkorLiteRepository, *, require_graphiti: bool = 
                 *properties,
             )
             executed += 1
+        if require_graphiti:
+            graphiti_specs = [spec for name, spec in INDEXES.items() if name in GRAPHITI_OWNED_INDEXES]
+            current_indexes = repo.execute("CALL db.indexes()", timeout_s=3)
+            missing_graphiti = [
+                (label, props, kind)
+                for label, props, kind in graphiti_specs
+                if not any(
+                    row.get("entitytype") == "NODE"
+                    and row.get("label") == label
+                    and all(kind in row.get("types", {}).get(prop, []) for prop in props)
+                    for row in current_indexes
+                )
+            ]
+            if missing_graphiti:
+                raise RuntimeError(
+                    "Graphiti-owned Falkor indexes are absent; run build_indices_and_constraints() "
+                    "before bootstrap_phase_one(require_graphiti=True)"
+                )
         deadline = time.monotonic() + 10
         while not _schema_ready(repo, require_graphiti=require_graphiti):
             if any(row.get("status") == "FAILED" for row in repo.execute("CALL db.constraints()", timeout_s=3)):

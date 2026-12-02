@@ -7,16 +7,33 @@ This backend is not yet selectable by production configuration.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
+import os
 import re
+from collections.abc import AsyncIterator, Iterable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 from typing import Any
 
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
+
+logger = logging.getLogger(__name__)
+
+try:  # POSIX exclusive file locking
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - Windows
+    _fcntl = None  # type: ignore[assignment]
+
+try:  # Windows exclusive file locking
+    import msvcrt as _msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    _msvcrt = None  # type: ignore[assignment]
 
 
 def decode_instant(value: datetime | str) -> datetime:
@@ -62,6 +79,235 @@ def repair_key_expression(
     return f"({expression})"
 
 
+class NamespaceFenceLocks:
+    """Per-namespace mutual exclusion for single-owner FalkorDBLite erasure and publish fences.
+
+    Keys are normalized (blank/None -> 'default'), deduplicated, and always acquired in sorted
+    order to prevent deadlocks across multi-namespace seals. Sync callers use ``hold()`` on
+    worker threads; async callers use ``hold_async()`` so the event loop is never blocked.
+    """
+
+    def __init__(self) -> None:
+        self._guard = Lock()
+        self._locks: dict[str, Lock] = {}
+
+    @staticmethod
+    def normalize_keys(keys: Iterable[str | None]) -> tuple[str, ...]:
+        normalized = {
+            (str(key).strip() or "default") if key is not None else "default"
+            for key in keys
+        }
+        return tuple(sorted(normalized))
+
+    def _locks_for(self, ordered_keys: tuple[str, ...]) -> list[Lock]:
+        with self._guard:
+            return [self._locks.setdefault(key, Lock()) for key in ordered_keys]
+
+    @contextmanager
+    def hold(self, keys: Iterable[str | None]) -> Iterator[tuple[str, ...]]:
+        ordered = self.normalize_keys(keys)
+        acquired: list[Lock] = []
+        try:
+            for lock in self._locks_for(ordered):
+                lock.acquire()
+                acquired.append(lock)
+            yield ordered
+        finally:
+            for lock in reversed(acquired):
+                lock.release()
+
+    @asynccontextmanager
+    async def hold_async(self, keys: Iterable[str | None]) -> AsyncIterator[tuple[str, ...]]:
+        ordered = self.normalize_keys(keys)
+        acquired: list[Lock] = []
+        try:
+            for lock in self._locks_for(ordered):
+                await asyncio.to_thread(lock.acquire)
+                acquired.append(lock)
+            yield ordered
+        finally:
+            for lock in reversed(acquired):
+                lock.release()
+
+
+class _FalkorQueryResult:
+    """Minimal result adapter exposing ``.data()`` for ``publish_fence._tx_run``."""
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self._rows = rows
+
+    def data(self) -> list[dict[str, Any]]:
+        return list(self._rows)
+
+
+def _rows_from_falkor_result(result: Any) -> list[dict[str, Any]]:
+    if result is None or not getattr(result, "header", None):
+        return []
+    columns = [column[1] for column in result.header]
+    return [dict(zip(columns, row, strict=True)) for row in result.result_set]
+
+
+def _extract_publish_fence(args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any | None:
+    candidate = kwargs.get("publish_fence")
+    if candidate is not None and getattr(candidate, "claim", None) is not None:
+        return candidate
+    for item in args:
+        claim = getattr(item, "claim", None)
+        if claim is not None and hasattr(claim, "namespace_key") and hasattr(claim, "q_uuid"):
+            return item
+    return None
+
+
+def _extract_fence_episode_uuid(fence: Any, kwargs: dict[str, Any]) -> str | None:
+    explicit = kwargs.get("fence_episode_uuid")
+    if explicit:
+        return str(explicit)
+    claim = getattr(fence, "claim", None)
+    reserved = getattr(claim, "reserved_twin_uuid", None)
+    return str(reserved) if reserved else None
+
+
+def _is_fence_veto(exc: BaseException) -> bool:
+    return type(exc).__name__ in {"PublishFenced", "CopyFenced", "FenceLost"}
+
+
+def _strip_nul_bytes(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {key: _strip_nul_bytes(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_strip_nul_bytes(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_strip_nul_bytes(item) for item in value)
+    return value
+
+
+def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepository) -> type:
+    """Wrap ``FalkorDriverSession`` with ``.data()`` results and namespace-fenced ``execute_write``."""
+
+    class _SharedFalkorSession(base_cls):  # type: ignore[valid-type,misc]
+        async def run(self, query: str | list, **kwargs: Any) -> _FalkorQueryResult:
+            from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
+
+            if isinstance(query, list):
+                for cypher, params in query:
+                    clean = _strip_nul_bytes(convert_datetimes_to_strings(params))
+                    await self.graph.query(str(cypher), clean)
+                return _FalkorQueryResult([])
+            clean = _strip_nul_bytes(convert_datetimes_to_strings(dict(kwargs)))
+            result = await self.graph.query(str(query), clean)
+            return _FalkorQueryResult(_rows_from_falkor_result(result))
+
+        async def execute_write(self, func: Any, *args: Any, **kwargs: Any) -> Any:
+            fence = _extract_publish_fence(args, kwargs)
+            if fence is None:
+                return await func(self, *args, **kwargs)
+            claim = fence.claim
+            namespace_key = str(getattr(claim, "namespace_key", "") or "").strip() or "default"
+            episode_uuid = _extract_fence_episode_uuid(fence, kwargs)
+            async with repo.fence_locks.hold_async([namespace_key]):
+                try:
+                    return await func(self, *args, **kwargs)
+                except Exception as exc:
+                    if not _is_fence_veto(exc) and episode_uuid:
+                        try:
+                            await asyncio.to_thread(
+                                cleanup_unlinked_twin,
+                                repo,
+                                q_uuid=claim.q_uuid,
+                                episode_uuid=episode_uuid,
+                            )
+                        except Exception:
+                            logger.exception(
+                                "Falkor unlinked-twin cleanup failed for q_uuid=%s episode_uuid=%s",
+                                claim.q_uuid,
+                                episode_uuid,
+                            )
+                    raise
+
+    return _SharedFalkorSession
+
+
+_CLEANUP_UNLINKED_TWIN_CYPHER = """
+MATCH (q:Episodic {uuid: $q_uuid})
+WHERE q.resolved_episode_uuid IS NULL OR q.resolved_episode_uuid <> $episode_uuid
+OPTIONAL MATCH (g:Episodic {uuid: $episode_uuid})
+WHERE g.processing_state IS NULL
+WITH q, g
+CALL {
+    WITH g
+    OPTIONAL MATCH ()-[r:RELATES_TO]->()
+    WHERE g IS NOT NULL AND r.episodes = [$episode_uuid]
+    DELETE r
+    RETURN count(r) AS pruned_edges
+}
+FOREACH (_ IN CASE WHEN g IS NULL THEN [] ELSE [1] END | DETACH DELETE g)
+RETURN CASE WHEN g IS NULL THEN 0 ELSE 1 END AS twins_deleted, pruned_edges
+"""
+
+_SWEEP_UNLINKED_RESERVED_TWINS_CYPHER = """
+MATCH (q:Episodic)
+WHERE q.processing_state = 'ENRICHING'
+  AND q.reserved_twin_uuids IS NOT NULL
+  AND size(q.reserved_twin_uuids) > 0
+RETURN q.uuid AS q_uuid,
+       q.resolved_episode_uuid AS resolved,
+       q.reserved_twin_uuids AS reserved,
+       coalesce(q.namespace, q.group_id, 'default') AS namespace_key
+"""
+
+
+def cleanup_unlinked_twin(
+    repo: FalkorLiteRepository,
+    *,
+    q_uuid: str,
+    episode_uuid: str,
+) -> dict[str, int]:
+    """Delete an unlinked Graphiti twin and its exclusive RELATES_TO edges after a failed publish.
+
+    Safe to call at any time: if ``q.resolved_episode_uuid == episode_uuid`` (publish already
+    linked), the query matches zero rows and leaves the graph untouched. Shared Entity nodes
+    are never deleted.
+    """
+    rows = repo.execute(
+        _CLEANUP_UNLINKED_TWIN_CYPHER,
+        {"q_uuid": q_uuid, "episode_uuid": episode_uuid},
+    )
+    if not rows:
+        return {"twins_deleted": 0, "pruned_edges": 0}
+    return {
+        "twins_deleted": int(rows[0].get("twins_deleted") or 0),
+        "pruned_edges": int(rows[0].get("pruned_edges") or 0),
+    }
+
+
+def sweep_unlinked_reserved_twins(repo: FalkorLiteRepository) -> dict[str, int]:
+    """Startup crash-recovery sweep: clean up unlinked reserved twins left by a mid-publish crash."""
+    rows = repo.execute(_SWEEP_UNLINKED_RESERVED_TWINS_CYPHER)
+    twins_deleted = 0
+    pruned_edges = 0
+    for row in rows:
+        q_uuid = row.get("q_uuid")
+        resolved = row.get("resolved")
+        reserved = list(row.get("reserved") or [])
+        namespace_key = str(row.get("namespace_key") or "").strip() or "default"
+        if not q_uuid:
+            continue
+        for twin_uuid in reserved:
+            if not twin_uuid or twin_uuid == resolved:
+                continue
+            with repo.fence_locks.hold([namespace_key]):
+                cleaned = cleanup_unlinked_twin(
+                    repo,
+                    q_uuid=str(q_uuid),
+                    episode_uuid=str(twin_uuid),
+                )
+            twins_deleted += cleaned["twins_deleted"]
+            pruned_edges += cleaned["pruned_edges"]
+    return {"twins_deleted": twins_deleted, "pruned_edges": pruned_edges}
+
+
 @dataclass
 class FalkorLiteRepository:
     """Own one Lite server; direct queries and Graphiti share its socket and graph.
@@ -73,15 +319,56 @@ class FalkorLiteRepository:
 
     path: Path
     database: str = "menhir"
+    fence_locks: NamespaceFenceLocks = field(default_factory=NamespaceFenceLocks, init=False, repr=False)
     _db: Any = field(default=None, init=False, repr=False)
     _driver: Any = field(default=None, init=False, repr=False)
     _lock: Any = field(default_factory=RLock, init=False, repr=False)
+    _lock_fd: int | None = field(default=None, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.path = Path(self.path).resolve()
         if not self.database.strip():
             raise ValueError("Falkor graph name must not be blank")
+
+    @property
+    def lock_path(self) -> Path:
+        return self.path.with_name(self.path.name + ".lock")
+
+    def _acquire_file_lock(self) -> None:
+        if self._lock_fd is not None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_file = self.lock_path
+        fd = os.open(str(lock_file), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+            elif _msvcrt is not None:
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\x00")
+                os.lseek(fd, 0, os.SEEK_SET)
+                _msvcrt.locking(fd, _msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            os.close(fd)
+            raise RuntimeError(f"Falkor database lock is already held: {lock_file}") from exc
+        self._lock_fd = fd
+
+    def _release_file_lock(self) -> None:
+        fd = self._lock_fd
+        if fd is None:
+            return
+        self._lock_fd = None
+        try:
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+            elif _msvcrt is not None:
+                os.lseek(fd, 0, os.SEEK_SET)
+                _msvcrt.locking(fd, _msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
 
     def _get_db(self) -> Any:
         with self._lock:
@@ -92,8 +379,12 @@ class FalkorLiteRepository:
                 from redis.retry import Retry
                 from redislite.falkordb_client import FalkorDB
 
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self._db = FalkorDB(str(self.path), retry=Retry(NoBackoff(), 0))
+                self._acquire_file_lock()
+                try:
+                    self._db = FalkorDB(str(self.path), retry=Retry(NoBackoff(), 0))
+                except Exception:
+                    self._release_file_lock()
+                    raise
             return self._db
 
     def graphiti_driver(self) -> Any:
@@ -102,7 +393,7 @@ class FalkorLiteRepository:
             db = self._get_db()
             if self._driver is None:
                 from falkordb.asyncio import FalkorDB
-                from graphiti_core.driver.falkordb_driver import FalkorDriver
+                from graphiti_core.driver.falkordb_driver import FalkorDriver, FalkorDriverSession
                 from redis.asyncio.retry import Retry
                 from redis.backoff import NoBackoff
                 from redis.retry import Retry as SyncRetry
@@ -111,6 +402,7 @@ class FalkorLiteRepository:
                 # options. Install its async retry policy only after that constructor returns.
                 client = FalkorDB(unix_socket_path=db.client.socket_file, retry=SyncRetry(NoBackoff(), 0))
                 client.connection.set_retry(Retry(NoBackoff(), 0))
+                session_cls = _build_shared_falkor_session_class(FalkorDriverSession, self)
 
                 class SharedGraphDriver(FalkorDriver):
                     """Menhir tenants are group_id properties within the owned graph."""
@@ -119,6 +411,10 @@ class FalkorLiteRepository:
                         # Graphiti requests a database clone for each logical group. Menhir's
                         # direct repositories and policy joins must see those same records.
                         return self
+
+                    def session(self, database: str | None = None) -> Any:
+                        graph_name = database or self._database
+                        return session_cls(self.client.select_graph(graph_name))
 
                 self._driver = SharedGraphDriver(falkor_db=client, database=self.database)
             return self._driver
@@ -147,8 +443,7 @@ class FalkorLiteRepository:
         # No retry is safer than automatic replay after an ambiguous socket failure. The permission
         # to re-execute is accepted for interface compatibility, not interpreted as a requirement.
         result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
-        columns = [column[1] for column in result.header]
-        return [dict(zip(columns, row, strict=True)) for row in result.result_set]
+        return _rows_from_falkor_result(result)
 
     def execute_write(self, work: Any, *, timeout_s: float | None = None) -> Any:
         raise NotImplementedError("Falkor callbacks require an operation-specific atomic native command")
@@ -170,6 +465,7 @@ class FalkorLiteRepository:
             if self._db is not None:
                 self._db.client.save()
                 self._db.close()
+            self._release_file_lock()
             self._closed = True
 
 

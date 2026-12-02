@@ -119,3 +119,28 @@ def test_scalar_mapping_covers_the_separately_gated_activation_owner():
     names = {schema_rule_name(q) for q in get_scalar_state_activation_queries() if q.startswith("CREATE ")}
     assert set(schema.SCALAR_RULES) == names
     assert set(SCALAR_STATE_REQUIRED_INDEXES) <= names
+
+
+def test_bootstrap_phase_one_fails_fast_when_graphiti_indexes_absent(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    non_graphiti_indexes = [
+        row for row in _indexes() if row["label"] != "Episodic" or "content" not in row["types"]
+    ]
+    repo._db = SimpleNamespace(
+        select_graph=lambda _name: SimpleNamespace(create_node_range_index=lambda *a, **k: None),
+        client=SimpleNamespace(execute_command=lambda *a, **k: None),
+    )
+
+    def execute(query, *args, **kwargs):
+        if query == "CALL db.indexes()":
+            return non_graphiti_indexes
+        if query == "CALL db.constraints()":
+            return _constraints()
+        return []
+
+    monkeypatch.setattr(repo, "execute", execute)
+    result = schema.bootstrap_phase_one(repo, require_graphiti=True)
+    assert not result.success
+    assert any("Graphiti-owned Falkor indexes are absent" in msg for msg in result.failures)

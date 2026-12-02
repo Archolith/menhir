@@ -273,3 +273,175 @@ def test_project_preparation_refuses_invalid_claim_before_queries(
     with pytest.raises(ValueError):
         repo.publish_project(claim, scan, "session", "user")
     repo.close()
+
+
+def test_namespace_fence_locks_normalize_and_prevent_opposite_order_deadlock():
+    import threading
+
+    from menhir.infrastructure.falkor import NamespaceFenceLocks
+
+    locks = NamespaceFenceLocks()
+    assert locks.normalize_keys([None, "", "  ", "b", "a", "b"]) == ("a", "b", "default")
+
+    errors: list[BaseException] = []
+    completed = 0
+    done_lock = threading.Lock()
+
+    def worker(order: list[str]) -> None:
+        nonlocal completed
+        try:
+            for _ in range(25):
+                with locks.hold(order) as held:
+                    assert held == ("alpha", "beta")
+            with done_lock:
+                completed += 1
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker, args=(["beta", "alpha"],))
+    t2 = threading.Thread(target=worker, args=(["alpha", "beta"],))
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert errors == [] and completed == 2
+
+
+@pytest.mark.asyncio
+async def test_namespace_fence_locks_serialize_sync_and_async_without_blocking_loop():
+    import asyncio
+    import threading
+
+    from menhir.infrastructure.falkor import NamespaceFenceLocks
+
+    locks = NamespaceFenceLocks()
+    events: list[str] = []
+    sync_entered = threading.Event()
+    release_sync = threading.Event()
+
+    def sync_holder() -> None:
+        with locks.hold(["tenant-a"]):
+            events.append("sync_enter")
+            sync_entered.set()
+            release_sync.wait(timeout=5)
+            events.append("sync_exit")
+
+    thread = threading.Thread(target=sync_holder)
+    thread.start()
+    assert sync_entered.wait(timeout=5)
+
+    async def async_waiter() -> None:
+        async with locks.hold_async(["tenant-a"]):
+            events.append("async_enter")
+            events.append("async_exit")
+
+    task = asyncio.create_task(async_waiter())
+    # Event loop stays responsive while async_waiter is waiting on the sync holder.
+    await asyncio.sleep(0.02)
+    assert events == ["sync_enter"]
+    release_sync.set()
+    await asyncio.wait_for(task, timeout=5)
+    thread.join(timeout=5)
+    assert events == ["sync_enter", "sync_exit", "async_enter", "async_exit"]
+
+
+def test_exclusive_file_lock_refuses_second_owner_and_releases_on_close(tmp_path):
+    first = FalkorLiteRepository(tmp_path / "exclusive.rdb")
+    second = FalkorLiteRepository(tmp_path / "exclusive.rdb")
+    first._acquire_file_lock()
+    try:
+        with pytest.raises(RuntimeError, match="lock is already held"):
+            second._acquire_file_lock()
+    finally:
+        first.close()
+    second._acquire_file_lock()
+    second.close()
+
+
+@pytest.mark.asyncio
+async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_path, monkeypatch):
+    from menhir.infrastructure import falkor as falkor_mod
+
+    class _BaseSession:
+        def __init__(self, graph):
+            self.graph = graph
+
+    class _FakeGraph:
+        def __init__(self):
+            self.calls = []
+
+        async def query(self, cypher, params):
+            self.calls.append((cypher, params))
+            return SimpleNamespace(header=[(1, "ok")], result_set=[[1]])
+
+    repo = FalkorLiteRepository(tmp_path / "session.rdb")
+    session_cls = falkor_mod._build_shared_falkor_session_class(_BaseSession, repo)
+    graph = _FakeGraph()
+    session = session_cls(graph)
+
+    res = await session.run("RETURN 1 AS ok", value="a\x00b")
+    assert res.data() == [{"ok": 1}]
+    assert graph.calls[-1][1] == {"value": "ab"}
+
+    batch_res = await session.run([("CREATE (:A)", {"x": 1}), ("CREATE (:B)", {"y": 2})])
+    assert batch_res.data() == []
+
+    cleanups: list[tuple[str, str]] = []
+
+    def fake_cleanup(_repo, *, q_uuid, episode_uuid):
+        cleanups.append((q_uuid, episode_uuid))
+        return {"twins_deleted": 1, "pruned_edges": 0}
+
+    monkeypatch.setattr(falkor_mod, "cleanup_unlinked_twin", fake_cleanup)
+
+    class PublishFenced(Exception):
+        pass
+
+    fence = SimpleNamespace(
+        claim=SimpleNamespace(
+            q_uuid="q-1",
+            namespace_key="tenant-a",
+            reserved_twin_uuid="twin-1",
+        )
+    )
+
+    async def vetoed(_tx, **kwargs):
+        raise PublishFenced("epoch_moved")
+
+    with pytest.raises(PublishFenced):
+        await session.execute_write(vetoed, publish_fence=fence, fence_episode_uuid="twin-1")
+    assert cleanups == [], "veto happens before writes and must not trigger cleanup"
+
+    async def mid_publish_crash(_tx, **kwargs):
+        raise RuntimeError("injected mid-publish failure")
+
+    with pytest.raises(RuntimeError, match="injected mid-publish failure"):
+        await session.execute_write(mid_publish_crash, publish_fence=fence, fence_episode_uuid="twin-1")
+    assert cleanups == [("q-1", "twin-1")]
+
+
+def test_sweep_unlinked_reserved_twins_skips_linked_and_cleans_unlinked(tmp_path, monkeypatch):
+    from menhir.infrastructure.falkor import sweep_unlinked_reserved_twins
+
+    repo = FalkorLiteRepository(tmp_path / "sweep.rdb")
+    executed: list[tuple[str, dict | None]] = []
+
+    def fake_execute(query, params=None, **kwargs):
+        executed.append((query, params))
+        if "reserved_twin_uuids" in query:
+            return [
+                {
+                    "q_uuid": "q-1",
+                    "resolved": "twin-linked",
+                    "reserved": ["twin-linked", "twin-orphan"],
+                    "namespace_key": "tenant-a",
+                }
+            ]
+        return [{"twins_deleted": 1, "pruned_edges": 2}]
+
+    monkeypatch.setattr(repo, "execute", fake_execute)
+    result = sweep_unlinked_reserved_twins(repo)
+    assert result == {"twins_deleted": 1, "pruned_edges": 2}
+    cleanup_calls = [params for q, params in executed if "DETACH DELETE g" in q]
+    assert cleanup_calls == [{"q_uuid": "q-1", "episode_uuid": "twin-orphan"}]
