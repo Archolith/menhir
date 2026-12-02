@@ -6,7 +6,7 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 ## 2026-12-01 - ingest-migrate: snapshot output, run journal and outcomes (#469)
 
-- `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; semantic rows leave out receipt provenance.
+- `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; a migration's semantic rows leave out receipt provenance (a replay's still compare it); lease, journal and run store share the cap-free run id.
 - `services/enrichment_steps.py`: a migration stages its own observation and writes a full receipt with `migrated_from`.
 - `services/graphiti_replay.py`: `MigrationRun`, `migrate_episode`, `estimate_migration`, migrate outcomes and `apply_replay(migrate=True)`.
 - `graphiti_migrate_paid_store.py`: spend journal and namespace state; `graphiti_replay_serving.py`: every charge is journaled.
