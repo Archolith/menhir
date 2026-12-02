@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Event, Lock, RLock
+from threading import Lock, RLock
 from typing import Any
 
 from menhir.domain.temporal import parse_iso8601
@@ -121,23 +121,36 @@ class NamespaceFenceLocks:
         ordered = self.normalize_keys(keys)
         acquired: list[Lock] = []
 
-        def _acquire_cancellable(lock: Lock, cancelled: Event) -> bool:
+        def _acquire_cancellable(
+            lock: Lock,
+            handoff_lock: Lock,
+            state: dict[str, bool],
+        ) -> bool:
             lock.acquire()
-            if cancelled.is_set():
-                lock.release()
-                return False
-            return True
+            with handoff_lock:
+                if state["cancelled"]:
+                    lock.release()
+                    return False
+                state["owned"] = True
+                return True
 
         try:
             for lock in self._locks_for(ordered):
-                cancelled = Event()
+                handoff_lock = Lock()
+                state = {"cancelled": False, "owned": False}
                 try:
-                    got = await asyncio.to_thread(_acquire_cancellable, lock, cancelled)
+                    await asyncio.to_thread(_acquire_cancellable, lock, handoff_lock, state)
                 except BaseException:
-                    cancelled.set()
+                    with handoff_lock:
+                        state["cancelled"] = True
+                        if state["owned"]:
+                            acquired.append(lock)
+                            state["owned"] = False
                     raise
-                if got:
-                    acquired.append(lock)
+                with handoff_lock:
+                    if state["owned"]:
+                        acquired.append(lock)
+                        state["owned"] = False
             yield ordered
         finally:
             for lock in reversed(acquired):

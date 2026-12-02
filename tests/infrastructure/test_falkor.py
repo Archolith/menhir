@@ -506,3 +506,35 @@ def test_sweep_unlinked_reserved_twins_skips_linked_and_cleans_unlinked(tmp_path
     assert result == {"twins_deleted": 1, "pruned_edges": 2}
     cleanup_calls = [params for q, params in executed if "DETACH DELETE g" in q]
     assert cleanup_calls == [{"q_uuid": "q-1", "episode_uuid": "twin-orphan"}]
+
+
+@pytest.mark.asyncio
+async def test_namespace_fence_locks_hold_async_cancel_after_worker_acquire_does_not_leak(
+    monkeypatch,
+):
+    import asyncio
+
+    from menhir.infrastructure.falkor import NamespaceFenceLocks
+
+    locks = NamespaceFenceLocks()
+    real_to_thread = asyncio.to_thread
+
+    async def _cancel_after_worker_returns(func, *args, **kwargs):
+        result = await real_to_thread(func, *args, **kwargs)
+        assert result is True
+        # Simulate cancellation landing after the worker acquires the lock and transfers
+        # ownership, before hold_async resumes to append the lock to its local list.
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(asyncio, "to_thread", _cancel_after_worker_returns)
+
+    with pytest.raises(asyncio.CancelledError):
+        async with locks.hold_async(["tenant-a"]):
+            pytest.fail("must not enter body after cancellation")
+
+    # Restore real to_thread and prove the lock was released and is immediately acquirable.
+    monkeypatch.setattr(asyncio, "to_thread", real_to_thread)
+    with locks.hold(["tenant-a"]) as held_sync:
+        assert held_sync == ("tenant-a",)
+    async with locks.hold_async(["tenant-a"]) as held_async:
+        assert held_async == ("tenant-a",)

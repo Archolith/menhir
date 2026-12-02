@@ -202,6 +202,17 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
         gate_after = pf.read_gate_fence(repo, "tenant-a")
         assert gate_after.epoch == 2
 
+        # Stale-epoch copy veto: erasing_ops is empty, but caller's gate epoch is stale.
+        with pytest.raises(pf.CopyFenced, match="epoch"):
+            await asyncio.to_thread(
+                pf.execute_copy_fenced,
+                repo,
+                "tenant-a",
+                gate_before.epoch,
+                ["q-1"],
+                lambda _tx: pytest.fail("stale-epoch copy must be vetoed"),
+            )
+
         # 3. Mid-publish exception triggers unlinked-twin cleanup while preserving shared Entity
         #    and scrubbing the unlinked twin from shared RELATES_TO.episodes.
         repo.execute("CREATE (:Entity {uuid: 'shared-entity', name: 'Shared', group_id: 'tenant-a'})")
@@ -380,3 +391,216 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
         if driver is not None:
             await driver.close()
         repo.close()
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_falkor_native_concurrent_contention_and_reopen_recovery(tmp_path):
+    """Verify real concurrent lock contention in both orderings and close/reopen startup sweep."""
+    import asyncio
+    import threading
+    import time
+
+    from menhir.infrastructure import erasure_fence as ef
+    from menhir.infrastructure import publish_fence as pf
+    from menhir.infrastructure.evidence_lifecycle_schema import (
+        ensure_evidence_lifecycle_schema,
+        evidence_lifecycle_schema_ready,
+    )
+    from menhir.infrastructure.falkor import (
+        FalkorLiteRepository,
+        encode_instant,
+        sweep_unlinked_reserved_twins,
+    )
+    from menhir.infrastructure.falkor_schema import bootstrap_phase_one
+
+    db_path = tmp_path / "falkor_contention_reopen.rdb"
+    repo = FalkorLiteRepository(db_path)
+    driver = None
+    try:
+        bootstrap_phase_one(repo, require_graphiti=False)
+        ensure_evidence_lifecycle_schema(repo)
+        started_at = encode_instant(datetime.now(UTC))
+        repo.execute(
+            """
+            CREATE (:Episodic {
+                uuid: 'q-race-1',
+                name: 'race-1',
+                content: 'race one',
+                namespace: 'tenant-race',
+                group_id: 'tenant-race',
+                processing_state: 'ENRICHING',
+                processing_owner: 'worker-1',
+                processing_started_at: $started_at,
+                publish_protocol_claimed_at: $started_at,
+                reserved_twin_uuids: ['twin-race-1']
+            })
+            CREATE (:Episodic {
+                uuid: 'q-race-2',
+                name: 'race-2',
+                content: 'race two',
+                namespace: 'tenant-race',
+                group_id: 'tenant-race',
+                processing_state: 'ENRICHING',
+                processing_owner: 'worker-1',
+                processing_started_at: $started_at,
+                publish_protocol_claimed_at: $started_at,
+                reserved_twin_uuids: ['twin-race-2']
+            })
+            """,
+            {"started_at": started_at},
+        )
+        driver = repo.graphiti_driver()
+        session = driver.session()
+
+        # Ordering A: publish holds namespace lock; concurrent seal_memory contends and waits.
+        gate1 = pf.read_gate_fence(repo, "tenant-race")
+        claim1 = pf.ClaimFence(
+            q_uuid="q-race-1",
+            worker_id="worker-1",
+            claim_started_at=started_at,
+            namespace_key="tenant-race",
+            reserved_twin_uuid="twin-race-1",
+        )
+        fence1 = pf.MenhirPublishFence(claim1, gate1)
+        publish_entered = asyncio.Event()
+        release_publish = asyncio.Event()
+        timestamps: dict[str, float] = {}
+
+        async def slow_publish(tx, *, publish_fence, fence_episode_uuid):
+            await publish_fence.before_write(
+                tx, episode_uuid=fence_episode_uuid, previous_episode_uuids=[]
+            )
+            publish_entered.set()
+            await release_publish.wait()
+            await tx.run(
+                "CREATE (:Episodic {uuid: $u, name: 'twin-race-1', group_id: 'tenant-race'})",
+                u=fence_episode_uuid,
+            )
+            await publish_fence.after_write(
+                tx,
+                episode_uuid=fence_episode_uuid,
+                entity_node_uuids=[],
+                entity_edge_uuids=[],
+                previous_episode_uuids=[],
+            )
+            timestamps["publish_done"] = time.monotonic()
+
+        publish_task = asyncio.create_task(
+            session.execute_write(
+                slow_publish, publish_fence=fence1, fence_episode_uuid="twin-race-1"
+            )
+        )
+        await asyncio.wait_for(publish_entered.wait(), timeout=5.0)
+
+        def _timed_seal_memory():
+            res = ef.seal_memory(repo, "op-race-1", ["q-race-1"], caller_namespace="tenant-race")
+            timestamps["seal_done"] = time.monotonic()
+            return res
+
+        seal_task = asyncio.create_task(asyncio.to_thread(_timed_seal_memory))
+        await asyncio.sleep(0.15)
+        assert not seal_task.done(), "seal_memory must block while publish holds namespace lock"
+        release_publish.set()
+        await publish_task
+        seal_res = await seal_task
+        assert timestamps["publish_done"] <= timestamps["seal_done"]
+        assert {"q-race-1", "twin-race-1"} <= set(seal_res.closure_uuids)
+        assert await asyncio.to_thread(ef.release_memory, repo, "op-race-1") == ["tenant-race"]
+
+        # Ordering B: seal_namespace holds namespace lock; concurrent publish contends and is vetoed.
+        gate2 = pf.read_gate_fence(repo, "tenant-race")
+        claim2 = pf.ClaimFence(
+            q_uuid="q-race-2",
+            worker_id="worker-1",
+            claim_started_at=started_at,
+            namespace_key="tenant-race",
+            reserved_twin_uuid="twin-race-2",
+        )
+        fence2 = pf.MenhirPublishFence(claim2, gate2)
+        seal_entered = threading.Event()
+        release_seal = threading.Event()
+        publish_body_entered = asyncio.Event()
+        orig_execute = repo.execute
+
+        def _gated_execute(query, params=None, **kwargs):
+            result = orig_execute(query, params=params, **kwargs)
+            if params and params.get("op_id") == "op-race-2" and "erasing_ops" in query:
+                seal_entered.set()
+                release_seal.wait(timeout=5.0)
+            return result
+
+        repo.execute = _gated_execute  # type: ignore[method-assign]
+        try:
+            seal_task2 = asyncio.create_task(
+                asyncio.to_thread(ef.seal_namespace, repo, "op-race-2", "tenant-race")
+            )
+            assert await asyncio.to_thread(seal_entered.wait, 5.0)
+
+            async def contending_publish(tx, *, publish_fence, fence_episode_uuid):
+                publish_body_entered.set()
+                await publish_fence.before_write(
+                    tx, episode_uuid=fence_episode_uuid, previous_episode_uuids=[]
+                )
+                await tx.run("CREATE (:Episodic {uuid: $u})", u=fence_episode_uuid)
+
+            publish_task2 = asyncio.create_task(
+                session.execute_write(
+                    contending_publish, publish_fence=fence2, fence_episode_uuid="twin-race-2"
+                )
+            )
+            await asyncio.sleep(0.15)
+            assert not publish_task2.done(), "publish must block while seal holds namespace lock"
+            assert not publish_body_entered.is_set()
+            release_seal.set()
+            await seal_task2
+            with pytest.raises(pf.PublishFenced, match="epoch_moved"):
+                await publish_task2
+        finally:
+            repo.execute = orig_execute  # type: ignore[method-assign]
+        assert repo.execute("MATCH (g:Episodic {uuid: 'twin-race-2'}) RETURN count(g) AS cnt") == [
+            {"cnt": 0}
+        ]
+        assert await asyncio.to_thread(ef.release_memory, repo, "op-race-2") == ["tenant-race"]
+
+        # Persisted partial publish across close() and reopen -> startup sweep cleans orphan only.
+        repo.execute(
+            """
+            CREATE (q3:Episodic {
+                uuid: 'q-reopen',
+                namespace: 'tenant-race',
+                group_id: 'tenant-race',
+                processing_state: 'ENRICHING',
+                reserved_twin_uuids: ['twin-reopen']
+            })
+            CREATE (g3:Episodic {uuid: 'twin-reopen', group_id: 'tenant-race'})
+            CREATE (e:Entity {uuid: 'ent-reopen', name: 'Ent', group_id: 'tenant-race'})
+            CREATE (g3)-[:MENTIONS]->(e)
+            CREATE (e)-[:RELATES_TO {uuid: 'edge-reopen-shared', episodes: ['older-ep', 'twin-reopen']}]->(e)
+            """
+        )
+        await driver.close()
+        driver = None
+        repo.close()
+    finally:
+        if driver is not None:
+            await driver.close()
+        if not repo._closed:
+            repo.close()
+
+    reopened = FalkorLiteRepository(db_path)
+    try:
+        assert evidence_lifecycle_schema_ready(reopened) is True
+        swept = sweep_unlinked_reserved_twins(reopened)
+        assert swept["twins_deleted"] == 1
+        assert reopened.execute(
+            "MATCH (g:Episodic {uuid: 'twin-reopen'}) RETURN count(g) AS cnt"
+        ) == [{"cnt": 0}]
+        assert reopened.execute(
+            "MATCH ()-[r:RELATES_TO {uuid: 'edge-reopen-shared'}]->() RETURN r.episodes AS eps"
+        ) == [{"eps": ["older-ep"]}]
+        assert reopened.execute(
+            "MATCH (q:Episodic {uuid: 'q-race-1'}) RETURN q.resolved_episode_uuid AS resolved"
+        ) == [{"resolved": "twin-race-1"}]
+    finally:
+        reopened.close()
