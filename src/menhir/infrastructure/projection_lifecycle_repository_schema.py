@@ -17,6 +17,8 @@ PROJECTION_LIFECYCLE_SCHEMA_QUERIES: tuple[str, ...] = (
     "FOR (r:ProjectionDerivationReceipt) REQUIRE r.receipt_key IS UNIQUE",
     "CREATE INDEX projection_derivation_receipt_derivation_idx IF NOT EXISTS "
     "FOR (r:ProjectionDerivationReceipt) ON (r.derivation_id)",
+    "CREATE CONSTRAINT projection_preparation_report_key_unique IF NOT EXISTS "
+    "FOR (p:ProjectionPreparationReport) REQUIRE p.report_key IS UNIQUE",
 )
 
 

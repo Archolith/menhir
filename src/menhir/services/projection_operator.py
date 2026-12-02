@@ -25,6 +25,12 @@ MAX_BY_LENGTH = 100
 class ProjectionOperatorQueue(Protocol):
     def definition_summaries(self) -> tuple[dict[str, Any], ...]: ...
 
+    def preparation_reports(self, *, definition_id: str | None = None) -> tuple[dict[str, Any], ...]: ...
+
+    def quarantined_work(
+        self, *, definition_id: str, after_work_key: str = "", limit: int = 100,
+    ) -> tuple[dict[str, Any], ...]: ...
+
     def definition_current_version(self, definition_id: str) -> int | None: ...
 
     def retained_work(
@@ -53,7 +59,42 @@ def token_dict(token: ProjectionWorkToken) -> dict[str, Any]:
 
 
 def list_definitions(queue: ProjectionOperatorQueue) -> dict[str, Any]:
-    return {"ok": True, "definitions": list(queue.definition_summaries())}
+    """Definitions with their counts and each host's latest retained-work pass (#1154).
+
+    ``attention`` lists the passes an operator should look at: a policy that failed on some
+    items, retained work that could not be read, or a pass cut short by a newer publication.
+    """
+    reports: dict[str, list[dict[str, Any]]] = {}
+    attention: list[str] = []
+    for report in queue.preparation_reports():
+        reports.setdefault(str(report.get("definition_id")), []).append(report)
+        failed, note = int(report.get("failed") or 0), str(report.get("note") or "")
+        if failed or note:
+            attention.append(
+                f"{report.get('definition_id')} on {report.get('host')} (v{report.get('installed_version')}, "
+                f"{report.get('state')}): failed={failed}" + (f" note={note}" if note else "")
+            )
+    definitions = [
+        {**summary, "preparation": reports.get(str(summary["definition_id"]), [])}
+        for summary in queue.definition_summaries()
+    ]
+    return {"ok": True, "definitions": definitions, "attention": attention}
+
+
+def list_quarantined(
+    queue: ProjectionOperatorQueue, *, definition_id: str, after: str = "", limit: int = 50,
+) -> dict[str, Any]:
+    """One page of quarantined work for a definition, as stored, in work-key order. Read-only.
+
+    A quarantined generation is never materialized. The next write to its target replaces it.
+    """
+    page = queue.quarantined_work(definition_id=definition_id, after_work_key=after, limit=limit)
+    return {
+        "ok": True,
+        "definition_id": definition_id,
+        "quarantined": list(page),
+        "next_after": page[-1]["work_key"] if len(page) == limit else None,
+    }
 
 
 def list_held(
@@ -72,7 +113,7 @@ def list_held(
     except ProjectionLifecycleCorruptionError as exc:
         return {
             "ok": False,
-            "error": f"held work after {after!r} could not be read ({exc}); a malformed work row needs repair",
+            "error": f"held work after {after!r} could not be read ({exc}); see `menhir projections quarantined`",
         }
     return {
         "ok": True,

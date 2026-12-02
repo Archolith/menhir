@@ -61,14 +61,17 @@ complete a partial erasure with live replay instead. Rows with no owner token ne
 
 When a registered projection extension moves to a new definition version, pending work queued under
 the older version is held for review instead of run or dropped (#725 D5). The extension's
-`on_retained_work` policy decides it at scheduler start; whatever it leaves stays held until an
+`on_retained_work` policy decides it in a background job on the definition's lane, which starts
+with the scheduler and does not delay it; whatever the policy leaves stays held until an
 operator decides. The commands reach the graph from the Neo4j settings in the environment or
 Menhir's `.env`, and need no extension code. They see every namespace: this is an operator tool
 for whoever holds the database credentials, like `menhir saga`.
 
 ```bash
-menhir projections list                       # definitions: current version, pending, held, quarantined
+menhir projections list                       # definitions: current version, pending, held, quarantined,
+                                              # and each host's last upgrade pass ("attention" flags problems)
 menhir projections held --definition DEF_ID   # held work in work-key order (not by age); --after/--limit page
+menhir projections quarantined --definition DEF_ID   # malformed work set aside, as stored
 menhir projections migrate WORK_KEY --generation N --current-version V --by NAME          # requeue under V
 menhir projections retire WORK_KEY --generation N --current-version V --by NAME [--apply] # queue removal
 ```
@@ -84,7 +87,15 @@ name (printable, at most 100 characters) is recorded as the work's reason
 (`operator_migrate:NAME`) until the target is next dirtied.
 
 While work is held, a new write that dirties the same target is refused, so resolve held work
-promptly. Held work that was quarantined is counted by `list` but not shown by `held`. Output is
+promptly. `list` shows, per definition and host, what the last upgrade pass did (`state`
+running, stopped or done; migrated, retired, held, failed) and lists under `attention` every pass
+where the policy failed on some items or that ended with a note: `retained_read_failed` (retained
+work could not be read) or `superseded_during_startup` (a newer version was published meanwhile,
+so that host left the rest to it).
+
+A held row that cannot be parsed is quarantined when it is read, and the pass and `held` continue
+past it. `quarantined` lists it as stored. Quarantined work is never materialized: the next write
+to its target replaces it, so a quarantined held row no longer blocks writes. Output is
 JSON; exit status 0 means done, 1 refused (nothing changed), 2 a usage error, 3 failed (for
 example Neo4j unreachable).
 

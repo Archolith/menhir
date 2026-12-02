@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-02 - #725 follow-ups #1145, #1146, #1154
+
+- Decided 2026-12-02: the retained-work pass moves from scheduler start into a background lane job (not a startup time budget, which re-asks held items and can stall); a malformed retained row is quarantined and skipped (not skip-and-report); each host's pass report is stored in Neo4j and shown by `menhir projections list` and scheduler status.
+- Runbook: `.agent/workflows/operations_runbook.md`, held projection work section.
+
 ## 2026-12-02 - #725 Phase 5: client package (core profile)
 
 - `client/` holds `archolith-menhir-client` (D7: a separate package). Scope decided 2026-12-02: the `core` tool profile only; curate, operate and admin stay on MCP and the CLI.
@@ -53,7 +58,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - `graphiti_observation.py`: `ObservationChatAttempt.prompt_name` and `GraphitiObservation.prompt_fingerprints` (additive; older observations parse).
 - `graphiti_prompt_fingerprints.py` (new): per-prompt fingerprints of the CRLF-folded rendering sources, for migration dry-run estimates.
 - `tasks-ingest.md`: the Phase 2 rules.
-
-## 2026-12-01 - ADR 0011 amendment: version-to-version migration (#469)
-
-- `adr/0011-deterministic-versioned-replayable-ingestion.md`: a captured snapshot migrates to a newer build by reusing answers per request (match key without answer-neutral transport fields), running the new code, serving state-dependent inputs only while the namespace is source-identical, fingerprinting rendered prompts instead of files, and writing a full snapshot with `migrated_from` lineage under a reserved spend cap.

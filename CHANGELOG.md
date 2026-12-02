@@ -1,3 +1,13 @@
+## 2026-12-02 - Projection upgrades resolve held work in the background, quarantine bad rows and report per host (#1145, #1146, #1154)
+
+- `src/menhir/services/projection_upgrade.py`: scheduler start only publishes (`publish_projection_definitions`). The retained-work policy runs in `RetainedWorkResolver`, a resumable pass that stops between items, keeps its place, and runs in time slices. Without a policy the pass is one count query. `prepare_projection_definitions` remains as the blocking form for tools and tests. `ProjectionUpgradeReport` gains `state` (`running`, `stopped`, `done`) and `as_dict()`. (#1145)
+- `src/menhir/services/maintenance_scheduler.py`: a lane with retained work runs `resolve_retained_projection:<id>` in 10-second slices every 5 seconds, before its reconcile job. The pass stops on shutdown or lease loss, and the job retires once the pass is done; its last report stays in status. `core/runtime.py` builds the resolvers. (#1145)
+- `ProjectionLifecycleRepository.retained_work` quarantines a malformed retained row, as scoped pending reads do, and continues past it; a quarantined hold no longer refuses writes to its target, and the next write replaces it. New reads: `retained_count`, `quarantined_work`, `preparation_reports`. (#1146)
+- `record_preparation_report` stores each host's latest report per definition (`ProjectionPreparationReport`, a new unique `report_key` constraint), on publication and after every page of the pass. (#1154)
+- `menhir projections list` shows each host's last pass per definition and an `attention` list (failed policy answers, `retained_read_failed`, `superseded_during_startup`); new `menhir projections quarantined --definition`. (#1146, #1154)
+- `scripts/projection_stress/`: hosts publish, then run the pass in slices and record reports, as the runtime does; the report lists the quarantined bad row and the passes `list` flags.
+- Tests: the resolver (budget, stop and resume, progress, no-policy count, an error retried next run), the lane job, startup wiring, `list` and `quarantined`, and on Neo4j a malformed held row quarantined, listed, skipped by the pass and healed by the next write.
+
 ## 2026-12-02 - archolith-menhir-client: a small async client for the core profile (#725)
 
 - `client/` (new distribution, `archolith-menhir-client` 0.1.0): `MenhirClient` over httpx for recall, context, flagged reads, provenance, `add_memory`, `query_structure` and todos, through `/api/internal/backend/{operation}`. Imports nothing from Menhir. README states the 0.x compatibility policy.
@@ -70,13 +80,3 @@
   later diverged at verification point 1 (D8 episode 8). Graphiti's decisions only test it for null.
   `valid_at` and `invalid_at` come from model output and stay hashed by value.
 - `CANDIDATE_DIGEST_VERSION` is 4.
-
-## 2026-12-01 - Replay digests ignore conflict-flagger bookkeeping (#469)
-
-- The candidate digest now reduces `conflict_group_id`, `conflict_created_at`, `conflict_confirmed_at`
-  and `conflict_pending_since` to null-ness. The conflict flagger writes a random group id and
-  `datetime()` stamps during ingest, so a flagged candidate got a different digest on every run and the
-  replay diverged at verification point 1. `conflict_status` stays in the digest.
-- `CANDIDATE_DIGEST_VERSION` is 3, so earlier captures are refused rather than served.
-- A replay `differs` row now records `outcome: reason` (for example
-  `candidates: add_episode candidate universe changed`), not just the outcome.

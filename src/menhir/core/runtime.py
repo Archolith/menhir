@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 from time import perf_counter
 from typing import Any
 
@@ -366,6 +368,14 @@ async def _run_startup_saga_recovery_inner(adapter: object) -> None:
         )
 
 
+def _record_projection_report(queue: Any, host: str, report: Any) -> None:
+    """Store a projection's publication/retained-work report for operators (#1154); never raises."""
+    try:
+        queue.record_preparation_report(report.as_dict(), host=host)
+    except Exception:
+        logger.warning("Could not record the projection %s preparation report", report.definition_id, exc_info=True)
+
+
 async def _start_scheduler(built: object) -> MaintenanceScheduler:
     existing = _state.scheduler
     if isinstance(existing, MaintenanceScheduler):
@@ -375,18 +385,33 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
 
     settings = getattr(built, "settings", None)
     projection_workers = ()
+    projection_retained = ()
     registrations = getattr(built, "projection_registrations", ())
     if registrations:
         from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
         from menhir.infrastructure.projection_lifecycle_repository import ProjectionLifecycleRepository
         from menhir.services.projection_reconciliation import ProjectionReconciler
 
-        from menhir.services.projection_upgrade import prepare_projection_definitions
+        from menhir.services.projection_upgrade import (
+            RUNNING,
+            RetainedWorkResolver,
+            publish_projection_definitions,
+        )
 
         queue = ProjectionLifecycleRepository(built.neo4j, commit_timeout_s=SAGA_MUTATION_TIMEOUT_S)
-        # Publish each extension's definition and apply its retained-work policy before any
-        # lane starts, so a lane never drains while an upgrade is half resolved (#725).
-        await asyncio.to_thread(prepare_projection_definitions, queue, registrations)
+        # Publish each extension's definition before any lane starts (#725). Lanes read only
+        # work at the shared-current version, so the retained-work policy need not finish
+        # first: each lane runs it as a background job (#1145), recording progress (#1154).
+        reports = await asyncio.to_thread(publish_projection_definitions, queue, registrations)
+        record = partial(_record_projection_report, queue, socket.gethostname())
+        for report in reports:
+            await asyncio.to_thread(record, report)
+        by_id = {item.definition.definition_id: item for item in registrations}
+        projection_retained = tuple(
+            RetainedWorkResolver(queue, by_id[report.definition_id], published=report, on_progress=record)
+            for report in reports
+            if report.state == RUNNING
+        )
         projection_workers = tuple(
             ProjectionReconciler(queue, item.definition, materializer=item.materializer)
             for item in registrations
@@ -454,6 +479,7 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         graph_adapter=built.graph_adapter,
         lifecycle_service=getattr(built, "lifecycle_service", None),
         projection_workers=projection_workers,
+        projection_retained=projection_retained,
         revision_retention_days=getattr(settings, "revision_retention_days", 14),
         # CF-171: thread the windows through. The finding this fixes is a sibling of CF-166 --
         # a retention control that existed and was never called -- so leaving these parsed but

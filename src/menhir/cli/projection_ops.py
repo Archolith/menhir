@@ -70,7 +70,7 @@ def _run(operation: Callable[[Any], dict[str, Any]]) -> None:
 
 @projections_app.command("list")
 def list_cmd() -> None:
-    """List published definitions with pending, held and quarantined counts. Read-only."""
+    """List published definitions: pending, held and quarantined counts, and each host's last upgrade pass. Read-only."""
     from menhir.services import projection_operator
 
     _run(projection_operator.list_definitions)
@@ -86,6 +86,18 @@ def held_cmd(
     from menhir.services import projection_operator
 
     _run(lambda queue: projection_operator.list_held(queue, definition_id=definition, after=after, limit=limit))
+
+
+@projections_app.command("quarantined")
+def quarantined_cmd(
+    definition: _DEFINITION,
+    after: Annotated[str, typer.Option("--after", help="Continue after this work key.")] = "",
+    limit: Annotated[int, typer.Option("--limit", min=1, max=500)] = 50,
+) -> None:
+    """List quarantined (malformed) work of one definition, as stored. Read-only."""
+    from menhir.services import projection_operator
+
+    _run(lambda queue: projection_operator.list_quarantined(queue, definition_id=definition, after=after, limit=limit))
 
 
 @projections_app.command("migrate")

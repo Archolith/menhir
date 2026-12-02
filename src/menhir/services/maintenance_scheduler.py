@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import socket
 import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
 from uuid import uuid4
 
 from menhir.domain.projection_lifecycle import (
@@ -57,10 +58,17 @@ from menhir.services.scheduler_tasks import (
 )
 from menhir.services.source_embedding_repair import repair_source_embeddings
 
+if TYPE_CHECKING:
+    from menhir.services.projection_upgrade import RetainedWorkResolver
+
 logger = logging.getLogger(__name__)
 
 _PROJECTION_BATCH_SIZE = 100
 _PROJECTION_INTERVAL_S = 30.0
+# The retained-work pass (#1145) runs in slices of this many seconds, every few seconds,
+# so the lane's reconcile job still runs between slices.
+_RETAINED_SLICE_S = 10.0
+_RETAINED_INTERVAL_S = 5.0
 
 
 class _LeaseLostDuringJob(Exception):
@@ -177,6 +185,8 @@ class MaintenanceScheduler:
     lease_heartbeat_s: float = 30.0
     lease_store: SchedulerLeaseStoreProtocol = field(default_factory=SchedulerLeaseStore)
     projection_workers: tuple[ProjectionReconciler, ...] = field(default=(), repr=False)
+    # One per published definition above version 1; its lane runs the retained-work pass.
+    projection_retained: tuple[RetainedWorkResolver, ...] = field(default=(), repr=False)
     _task: asyncio.Task[None] | None = field(default=None, init=False, repr=False)
     _stop_event: asyncio.Event = field(default_factory=asyncio.Event, init=False, repr=False)
     # Set ONLY by _mark_lease_lost. Deliberately separate from _stop_event: an orderly stop
@@ -185,6 +195,7 @@ class MaintenanceScheduler:
     _state_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
     _jobs: dict[str, _JobState] = field(default_factory=dict, init=False, repr=False)
     _projection_jobs: dict[str, ProjectionReconciler] = field(default_factory=dict, init=False, repr=False)
+    _retained_jobs: dict[str, RetainedWorkResolver] = field(default_factory=dict, init=False, repr=False)
     _projection_lanes: tuple[_ProjectionLane, ...] = field(default=(), init=False, repr=False)
     _owner_id: str = field(default_factory=lambda: f"{socket.gethostname()}:{os.getpid()}:{uuid4()}", init=False, repr=False)
     _owner_pid: int = field(default_factory=os.getpid, init=False, repr=False)
@@ -261,6 +272,11 @@ class MaintenanceScheduler:
             self._jobs["sidecar_compaction"] = _JobState(interval_s=self.sidecar_compaction_interval_s)
         if len({worker.definition_id for worker in self.projection_workers}) != len(self.projection_workers):
             raise ValueError("duplicate projection worker for a definition")
+        retained = {resolver.definition_id: resolver for resolver in self.projection_retained}
+        if len(retained) != len(self.projection_retained) or not set(retained) <= {
+            worker.definition_id for worker in self.projection_workers
+        }:
+            raise ValueError("a retained-work resolver needs exactly one projection worker")
         self._projection_lanes = tuple(
             _ProjectionLane(
                 worker=worker,
@@ -271,6 +287,7 @@ class MaintenanceScheduler:
                 lease_duration_s=self.lease_duration_s,
                 lease_heartbeat_s=self.lease_heartbeat_s,
                 tick_interval_s=self.tick_interval_s,
+                retained=retained.get(worker.definition_id),
             )
             for worker in self.projection_workers
         )
@@ -789,11 +806,33 @@ class MaintenanceScheduler:
                 await self._run_job(
                     job, "scheduler_prune_telemetry_revisions", self._make_prune_telemetry_revisions()
                 )
+            elif name in self._retained_jobs:
+                resolver = self._retained_jobs[name]
+                await self._run_job(job, f"scheduler_{name}", self._resolve_retained(resolver, f"scheduler_{name}"))
+                if resolver.done:
+                    job.interval_s = math.inf  # the pass is over; its last result stays in status
             elif name in self._projection_jobs:
                 operation = f"scheduler_{name}"
                 await self._run_job(
                     job, operation, self._reconcile_projection(self._projection_jobs[name], operation)
                 )
+
+    async def _resolve_retained(self, resolver: RetainedWorkResolver, operation: str) -> dict[str, object]:
+        """One slice of the retained-work pass; it stops between items on shutdown or lease loss."""
+        if resolver.done:
+            return resolver.report.as_dict()
+
+        def should_stop() -> bool:
+            return self._stop_event.is_set() or (
+                self._lease_supervision_active() and not self._lease_is_provable()
+            )
+
+        with revocation_scope(self._lease_is_provable):
+            try:
+                report = await asyncio.to_thread(resolver.run, should_stop=should_stop, budget_s=_RETAINED_SLICE_S)
+            except SagaOwnershipRevoked as exc:
+                raise _LeaseLostDuringJob(operation) from exc
+        return report.as_dict()
 
     async def _reconcile_projection(
         self, worker: ProjectionReconciler, operation: str,
@@ -1168,8 +1207,14 @@ class _ProjectionLane(MaintenanceScheduler):
     """Run one installed definition/version under its own lease and job loop."""
 
     worker: ProjectionReconciler = field(kw_only=True, repr=False)
+    retained: RetainedWorkResolver | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
+        if self.retained is not None and not self.retained.done:
+            # Registered first, so a starting lane begins the pass before its first reconcile.
+            retained_name = f"resolve_retained_projection:{self.worker.definition_id}"
+            self._retained_jobs[retained_name] = self.retained
+            self._jobs[retained_name] = _JobState(interval_s=_RETAINED_INTERVAL_S)
         name = f"reconcile_projection:{self.worker.definition_id}"
         self._projection_jobs[name] = self.worker
         self._jobs[name] = _JobState(interval_s=_PROJECTION_INTERVAL_S)

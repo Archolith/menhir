@@ -37,7 +37,8 @@ class ProjectionExtension:
     publishes the definition with it at startup; changing it requires a version bump.
     ``on_retained_work`` decides, per pending generation left at an older version after an
     upgrade, ``"migrate"``, ``"retire"``, or ``None`` to leave it pending for an operator
-    (#725 D5). Without it, all such work stays pending.
+    (#725 D5). The definition's lane asks it in a background job after startup (#1145).
+    Without it, all such work stays pending.
     """
 
     definition: ProjectionDefinition

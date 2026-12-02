@@ -32,6 +32,19 @@ from menhir.infrastructure.projection_lifecycle_repository_encoding import (
 
 logger = logging.getLogger(__name__)
 
+#: Pending generations retained for review below ``$below_version``, not quarantined.
+_RETAINED_PREDICATE = """w.definition_id = $definition_id
+              AND w.definition_version < $below_version
+              AND w.generation > coalesce(w.applied_generation,0)
+              AND w.review_definition_version = w.definition_version
+              AND w.review_generation = w.generation
+              AND (w.quarantine_generation IS NULL OR w.quarantine_generation <> w.generation)"""
+
+
+def _require_retained_version(below_version: object) -> None:
+    if not isinstance(below_version, int) or isinstance(below_version, bool) or below_version < 2:
+        raise ValueError("below_version must be an integer >= 2")
+
 
 class _ProjectionLifecycleReadsMixin:
     """Pending queue reads, atomic fence/materialize/receipt/certify commits, freshness."""
@@ -85,12 +98,90 @@ class _ProjectionLifecycleReadsMixin:
         These are the exact generations ``migrate_retained_work`` and ``retire_retained_work``
         accept: still pending, marked for review at their own version, and not quarantined.
         Callers page with ``after_work_key`` (the last key of the previous page), so work a
-        caller leaves pending does not hide the rest. A malformed row raises.
+        caller leaves pending does not hide the rest. A malformed row is quarantined, exactly
+        as a scoped pending read does, and the read continues past it (#1146); a page shorter
+        than ``limit`` still means the retained set is exhausted.
         """
 
         definition_id = _require_nonblank("definition_id", definition_id)
-        if not isinstance(below_version, int) or isinstance(below_version, bool) or below_version < 2:
-            raise ValueError("below_version must be an integer >= 2")
+        _require_retained_version(below_version)
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("limit must be an integer >= 1")
+        if not isinstance(after_work_key, str):
+            raise TypeError("after_work_key must be a string")
+        tokens: list[ProjectionWorkToken] = []
+        scanned = 0
+        scan_budget = max(1_000, limit * 10)
+        after = after_work_key
+        while len(tokens) < limit:
+            requested = limit - len(tokens)
+            rows = self._neo4j.execute(
+                f"""
+                MATCH (w:ProjectionWorkState)
+                WHERE {_RETAINED_PREDICATE}
+                  AND w.work_key > $after_work_key
+                RETURN w.work_key AS work_key,
+                       w.definition_id AS definition_id,
+                       w.definition_version AS definition_version,
+                       w.target_json AS target_json,
+                       w.generation AS generation,
+                       w.target_present AS target_present,
+                       w.reason AS reason
+                ORDER BY w.work_key ASC
+                LIMIT $limit
+                """,
+                {
+                    "definition_id": definition_id,
+                    "below_version": below_version,
+                    "after_work_key": after,
+                    "limit": requested,
+                },
+            )
+            for raw in rows:
+                row = dict(raw)
+                work_key = row.get("work_key")
+                if not isinstance(work_key, str) or not work_key:
+                    raise ProjectionLifecycleCorruptionError(
+                        "retained projection work has no usable work_key to quarantine"
+                    )
+                after = work_key
+                scanned += 1
+                try:
+                    tokens.append(_work_token_from_row(row))
+                except ProjectionLifecycleCorruptionError as exc:
+                    self._quarantine_pending_generation({**row, "retained_for_review": True}, reason=str(exc))
+            if len(rows) < requested:
+                break
+            if scanned >= scan_budget and len(tokens) < limit:
+                raise ProjectionLifecycleCorruptionError(
+                    "projection retained scan budget exhausted; "
+                    "retry after quarantined work is inspected"
+                )
+        return tuple(tokens)
+
+    def retained_count(self, *, definition_id: str, below_version: int) -> int:
+        """How many generations ``retained_work`` would page through, in one query. Parses nothing."""
+
+        definition_id = _require_nonblank("definition_id", definition_id)
+        _require_retained_version(below_version)
+        rows = self._neo4j.execute(
+            f"MATCH (w:ProjectionWorkState) WHERE {_RETAINED_PREDICATE} RETURN count(w) AS retained",
+            {"definition_id": definition_id, "below_version": below_version},
+        )
+        if len(rows) != 1:
+            raise ProjectionLifecycleCorruptionError("retained count did not return exactly one row")
+        return int(rows[0]["retained"])
+
+    def quarantined_work(
+        self, *, definition_id: str, after_work_key: str = "", limit: int = 100,
+    ) -> tuple[dict[str, Any], ...]:
+        """Quarantined, still-pending work of one definition, by work key, as stored. Read-only.
+
+        Rows are returned raw (the target as stored, cut to 200 characters) because a
+        quarantined row may not parse. ``retained`` says whether it was held for review.
+        """
+
+        definition_id = _require_nonblank("definition_id", definition_id)
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be an integer >= 1")
         if not isinstance(after_work_key, str):
@@ -99,30 +190,41 @@ class _ProjectionLifecycleReadsMixin:
             """
             MATCH (w:ProjectionWorkState)
             WHERE w.definition_id = $definition_id
-              AND w.definition_version < $below_version
               AND w.generation > coalesce(w.applied_generation,0)
-              AND w.review_definition_version = w.definition_version
-              AND w.review_generation = w.generation
-              AND (w.quarantine_generation IS NULL OR w.quarantine_generation <> w.generation)
+              AND w.quarantine_generation = w.generation
               AND w.work_key > $after_work_key
             RETURN w.work_key AS work_key,
-                   w.definition_id AS definition_id,
                    w.definition_version AS definition_version,
-                   w.target_json AS target_json,
                    w.generation AS generation,
-                   w.target_present AS target_present,
-                   w.reason AS reason
+                   coalesce(w.review_generation = w.generation
+                            AND w.review_definition_version = w.definition_version, false) AS retained,
+                   w.quarantine_reason AS reason,
+                   toString(w.quarantined_at) AS quarantined_at,
+                   left(toString(w.target_json), 200) AS target_json
             ORDER BY w.work_key ASC
             LIMIT $limit
             """,
-            {
-                "definition_id": definition_id,
-                "below_version": below_version,
-                "after_work_key": after_work_key,
-                "limit": limit,
-            },
+            {"definition_id": definition_id, "after_work_key": after_work_key, "limit": limit},
         )
-        return tuple(_work_token_from_row(dict(row)) for row in rows)
+        return tuple(dict(row) for row in rows)
+
+    def preparation_reports(self, *, definition_id: str | None = None) -> tuple[dict[str, Any], ...]:
+        """The latest retained-work pass report each host recorded, per definition. Read-only."""
+
+        rows = self._neo4j.execute(
+            """
+            MATCH (p:ProjectionPreparationReport)
+            WHERE $definition_id IS NULL OR p.definition_id = $definition_id
+            RETURN p.definition_id AS definition_id, p.host AS host,
+                   p.installed_version AS installed_version, p.published AS published,
+                   p.state AS state, p.migrated AS migrated, p.retired AS retired,
+                   p.held AS held, p.concurrent AS concurrent, p.failed AS failed,
+                   p.note AS note, toString(p.updated_at) AS updated_at
+            ORDER BY definition_id, host
+            """,
+            {"definition_id": definition_id},
+        )
+        return tuple(dict(row) for row in rows)
 
     def retained_token(self, work_key: str) -> ProjectionWorkToken | None:
         """Return the retained generation stored under ``work_key``, or None if it is not retained.
