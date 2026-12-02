@@ -1,3 +1,12 @@
+## 2026-12-02 - `menhir projections`: list and resolve projection work held after an upgrade (#725)
+
+- `src/menhir/cli/projection_ops.py` (new): `menhir projections list|held|migrate|retire`. Loads Menhir's `.env`, connects with the Neo4j settings and closes the connection on every path; needs no extension code. JSON output; exit 0 done, 1 refused, 2 usage error, 3 failed. `retire` is a dry run until `--apply`.
+- `src/menhir/services/projection_operator.py` (new): `migrate` and `retire` act only on the exact generation (`--generation`) and the definition version (`--current-version`) the operator saw, both rechecked under the locks; a newer publication in between is refused. Every repository refusal is `ok: false`, never a traceback. `--by` is a printable name of at most 100 characters, recorded as `operator_<action>:<name>`.
+- `ProjectionLifecycleRepository`: `resolve_retained_work_at_version`, `definition_current_version`, `retained_token`, `definition_summaries`. `migrate_retained_work` and `retire_retained_work` keep their signatures.
+- `src/menhir/cli/saga_ops.py`: `menhir saga` loads Menhir's `.env` too.
+- `.agent/workflows/operations_runbook.md`: a section on held projection work.
+- `tests/test_projection_operator.py`: every refusal (stale generation, a version published after inspection or between the check and the lock, unpublished, corruption, bad `--by`), dry run, paging, exit codes, `.env` loading and connection close, and on Neo4j the whole path including a v3 publication after inspection.
+
 ## 2026-12-02 - Extensions publish at startup and resolve work left at an older version (#725)
 
 - `src/menhir/extensions.py`: `ProjectionExtension` gains a required `semantic_hash` and an optional synchronous `on_retained_work(token) -> "migrate" | "retire" | None`.
@@ -99,13 +108,3 @@
 - `ReplayMiss(BaseException)` in `graphiti_replay_serving.py`: the worker releases the claim as
   failed (`replay_miss`) and keeps running; the circuit breaker frees a half-open probe without
   counting a failure. Nothing raises it yet (Phase 4b).
-
-## 2026-12-01 - Replay stays bench-only (#469 replay foundation)
-
-- `prompt_attributes='declared'` (D9) is passed only under replay capture; production prompts
-  are as before #469 (two `test_graphiti_client.py` expectations restored).
-- The worker binds the job-wide request log only under capture; otherwise `add_episode` keeps
-  its per-call log. The anchored-time caches are skipped only under capture (restores the two
-  pre-Phase-1 cache expectations).
-- Production declares `graphiti` stage contract 1 again; the capture contract is
-  `GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION` = 2, for receipts.

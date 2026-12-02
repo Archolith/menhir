@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-02 - #725 operator CLI for held projection work; Phase 5 scope decided (#725)
+
+- `menhir projections` completes the owner's "declarative plus operator CLI" choice for upgrade orchestration. It talks to the graph directly, like `menhir saga`, so it adds no REST route or auth surface.
+- Phase 5 scope (owner, 2026-12-02): `archolith-menhir-client` v1 exposes the `core` tool profile only.
+
 ## 2026-12-02 - #725 upgrade orchestration, declarative half (#725)
 
 - Owner chose declarative plus an operator CLI. This change is the declarative half: `semantic_hash` and `on_retained_work` on `ProjectionExtension`, applied at scheduler start by `services/projection_upgrade.py`. The operator CLI for held work is the next PR.
@@ -52,11 +57,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - `services/graphiti_replay.py`: `configured_model_identities` and `refuse_model_mismatch`. `ingest-replay` refuses, in the dry run and `--apply`, a source whose receipts name a model the replay's configuration does not call, and names both sides. Before, a replay without the build's provider environment stopped only at its first miss.
 - `tasks-ingest.md`: the refusal and its limit (base URL is not on the receipt).
-
-## 2026-12-01 - Replay serves the source's BM25 rankings (#469)
-
-- `graphiti_candidate_capture.py`: `capture_candidates` binds the fork's `FulltextRanking` hook; the capture records each BM25 lane call's ranked uuids by key digest and ordinal. A fork without the seam marks the capture `incomplete`.
-- `graphiti_observation.py`, `graphiti_observation_store.py`: the observation carries `fulltext_rankings`.
-- `graphiti_replay_serving.py`: `serve_fulltext_ranking` and `fulltext_ranking_unavailable`; ranking ordinals are counted apart from chat ordinals, and a replay that leaves a held ranking unused is `differs: fulltext_rankings`.
-- `graphiti_extraction_policy._follow_uuid_reseed`: `anchor_ref` follows the uuid reseed too. Before, under capture, `time_anchor_ref` kept the edge's pre-reseed uuid, an edge that does not exist and a fresh random value on every run.
-- `tasks-ingest.md`: why rankings are a replay dependency.

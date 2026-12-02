@@ -13,6 +13,7 @@ from menhir.cli.ingest_apply import ingest_apply
 from menhir.cli.ingest_replay import ingest_migrate, ingest_replay
 from menhir.cli.ingest_plan import ingest_export, ingest_plan
 from menhir.cli.retire_cmd import retire_app
+from menhir.cli.projection_ops import projections_app
 from menhir.cli.saga_ops import saga_app
 from menhir.cli.secrets_cmd import secrets_app
 from menhir.cli.serve_ops import (
@@ -56,6 +57,7 @@ app.add_typer(beacon_app)
 app.add_typer(secrets_app)
 app.add_typer(retire_app)
 app.add_typer(saga_app)
+app.add_typer(projections_app)
 app.command("setup")(setup_command)
 app.command("sync")(sync_command)
 app.command("up")(up_command)

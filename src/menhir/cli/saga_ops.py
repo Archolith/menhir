@@ -22,6 +22,9 @@ def _wiring() -> tuple[Any, dict[str, Any], Any]:
     from menhir.core import build_memory_services
     from menhir.services.saga_preflight import build_default_dispatcher
 
+    from menhir.env_file import load_menhir_env
+
+    load_menhir_env()  # like the other operator commands: settings kept only in .env still apply
     configure_logging()
     built = build_memory_services(MemorySettings.from_env())
     dispatcher = build_default_dispatcher(built.graph_adapter)

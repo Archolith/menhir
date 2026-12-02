@@ -354,35 +354,60 @@ class _ProjectionLifecycleWritesMixin:
         self, definition: ProjectionDefinition, token: ProjectionWorkToken, *, reason: str,
     ) -> ProjectionWorkToken:
         """Requeue one retained generation under the current definition with its existing membership."""
-        return self._resolve_retained_work(definition, token, reason=reason, retire=False)
+        if not isinstance(definition, ProjectionDefinition):
+            raise TypeError("definition must be a ProjectionDefinition")
+        return self._resolve_retained_work(
+            definition.definition_id, definition.version, token, reason=reason, retire=False,
+        )
 
     def retire_retained_work(
         self, definition: ProjectionDefinition, token: ProjectionWorkToken, *, reason: str,
     ) -> ProjectionWorkToken:
         """Queue removal of one retained target for the current materializer."""
-        return self._resolve_retained_work(definition, token, reason=reason, retire=True)
+        if not isinstance(definition, ProjectionDefinition):
+            raise TypeError("definition must be a ProjectionDefinition")
+        return self._resolve_retained_work(
+            definition.definition_id, definition.version, token, reason=reason, retire=True,
+        )
+
+    def resolve_retained_work_at_version(
+        self, token: ProjectionWorkToken, *, current_version: int, retire: bool, reason: str,
+    ) -> ProjectionWorkToken:
+        """Migrate or retire one retained generation under ``current_version``.
+
+        For an operator who has no extension code loaded: only the definition id and the version
+        the operator inspected are needed. ``current_version`` is checked against the shared
+        definition under its lock, so if any other version is current by then (a publication
+        after the operator looked), ``StaleProjectionDefinitionError`` is raised and nothing
+        changes. The operator never resolves work under a version they did not see.
+        """
+        if type(current_version) is not int or current_version < 2:
+            raise ValueError("current_version must be an integer >= 2")
+        return self._resolve_retained_work(
+            token.definition_id if isinstance(token, ProjectionWorkToken) else "",
+            current_version, token, reason=reason, retire=retire,
+        )
 
     def _resolve_retained_work(
         self,
-        definition: ProjectionDefinition,
+        definition_id: str,
+        definition_version: int,
         token: ProjectionWorkToken,
         *,
         reason: str,
         retire: bool,
     ) -> ProjectionWorkToken:
-        if not isinstance(definition, ProjectionDefinition):
-            raise TypeError("definition must be a ProjectionDefinition")
         if not isinstance(token, ProjectionWorkToken):
             raise TypeError("token must be a ProjectionWorkToken")
-        if token.definition_id != definition.definition_id or token.definition_version >= definition.version:
+        if token.definition_id != definition_id or token.definition_version >= definition_version:
             raise ValueError("token must name an older generation of the same projection definition")
         reason = _require_nonblank("reason", reason)
 
         def work(tx: Neo4jTransaction) -> ProjectionWorkToken:
             self._require_current_definition(
                 tx,
-                definition_id=definition.definition_id,
-                definition_version=definition.version,
+                definition_id=definition_id,
+                definition_version=definition_version,
             )
             # Quarantine also locks this row. Recheck its state after taking the
             # lock, and release the hold in the same transaction as the requeue.
@@ -424,8 +449,8 @@ class _ProjectionLifecycleWritesMixin:
                 raise StaleProjectionWorkError("retained work target disagrees with the requested target")
             (queued,) = self._dirty_targets_tx(
                 tx,
-                definition_id=definition.definition_id,
-                definition_version=definition.version,
+                definition_id=definition_id,
+                definition_version=definition_version,
                 targets=(token.target,),
                 target_present=token.target_present and not retire,
                 reason=reason,
