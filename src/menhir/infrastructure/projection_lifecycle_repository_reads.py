@@ -154,6 +154,19 @@ class _ProjectionLifecycleReadsMixin:
             raise ProjectionLifecycleCorruptionError("projection work identity is not unique")
         return _work_token_from_row(dict(rows[0])) if rows else None
 
+    def definition_current_version(self, definition_id: str) -> int | None:
+        """The shared-current version of one definition, or None when it is not published."""
+        rows = self._neo4j.execute(
+            "MATCH (d:ProjectionDefinitionState {definition_id:$definition_id}) "
+            "RETURN d.current_version AS current_version",
+            {"definition_id": definition_id},
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise ProjectionLifecycleCorruptionError("projection definition identity is not unique")
+        return int(rows[0].get("current_version", 0) or 0)
+
     def definition_summaries(self) -> tuple[dict[str, Any], ...]:
         """Per published definition: shared-current version and pending, held and quarantined counts.
 

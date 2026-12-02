@@ -1,10 +1,11 @@
 ## 2026-12-02 - `menhir projections`: list and resolve projection work held after an upgrade (#725)
 
-- `src/menhir/cli/projection_ops.py` (new): `menhir projections list|held|migrate|retire`. Reaches the graph from the Neo4j settings, like `menhir saga`, and needs no extension code.
-- `src/menhir/services/projection_operator.py` (new): JSON results with `ok`; `migrate` and `retire` act only on the exact generation the operator saw (`--generation`) and record `operator_<action>:<name>` as the reason.
-- `ProjectionLifecycleRepository`: `resolve_retained_work_at_current` (by definition id and the shared-current version, rechecked under the definition lock), `retained_token`, `definition_summaries`. `migrate_retained_work` and `retire_retained_work` keep their signatures.
+- `src/menhir/cli/projection_ops.py` (new): `menhir projections list|held|migrate|retire`. Loads Menhir's `.env`, connects with the Neo4j settings and closes the connection on every path; needs no extension code. JSON output; exit 0 done, 1 refused, 2 usage error, 3 failed. `retire` is a dry run until `--apply`.
+- `src/menhir/services/projection_operator.py` (new): `migrate` and `retire` act only on the exact generation (`--generation`) and the definition version (`--current-version`) the operator saw, both rechecked under the locks; a newer publication in between is refused. Every repository refusal is `ok: false`, never a traceback. `--by` is a printable name of at most 100 characters, recorded as `operator_<action>:<name>`.
+- `ProjectionLifecycleRepository`: `resolve_retained_work_at_version`, `definition_current_version`, `retained_token`, `definition_summaries`. `migrate_retained_work` and `retire_retained_work` keep their signatures.
+- `src/menhir/cli/saga_ops.py`: `menhir saga` loads Menhir's `.env` too.
 - `.agent/workflows/operations_runbook.md`: a section on held projection work.
-- `tests/test_projection_operator.py`: refusals, operator attribution, CLI registration, and the whole path on Neo4j.
+- `tests/test_projection_operator.py`: every refusal (stale generation, a version published after inspection or between the check and the lock, unpublished, corruption, bad `--by`), dry run, paging, exit codes, `.env` loading and connection close, and on Neo4j the whole path including a v3 publication after inspection.
 
 ## 2026-12-02 - Extensions publish at startup and resolve work left at an older version (#725)
 

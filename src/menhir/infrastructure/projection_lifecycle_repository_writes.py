@@ -370,32 +370,22 @@ class _ProjectionLifecycleWritesMixin:
             definition.definition_id, definition.version, token, reason=reason, retire=True,
         )
 
-    def resolve_retained_work_at_current(
-        self, token: ProjectionWorkToken, *, retire: bool, reason: str,
+    def resolve_retained_work_at_version(
+        self, token: ProjectionWorkToken, *, current_version: int, retire: bool, reason: str,
     ) -> ProjectionWorkToken:
-        """Migrate or retire one retained generation under whatever version is shared-current.
+        """Migrate or retire one retained generation under ``current_version``.
 
-        For an operator who has no extension code loaded: only the definition id and the
-        shared-current version are needed. The current version is read first and rechecked
-        under the definition lock, so a publication in between raises
-        ``StaleProjectionDefinitionError`` and nothing changes.
+        For an operator who has no extension code loaded: only the definition id and the version
+        the operator inspected are needed. ``current_version`` is checked against the shared
+        definition under its lock, so if any other version is current by then (a publication
+        after the operator looked), ``StaleProjectionDefinitionError`` is raised and nothing
+        changes. The operator never resolves work under a version they did not see.
         """
-        if not isinstance(token, ProjectionWorkToken):
-            raise TypeError("token must be a ProjectionWorkToken")
-        rows = self._neo4j.execute(
-            "MATCH (d:ProjectionDefinitionState {definition_id:$definition_id}) "
-            "RETURN d.current_version AS current_version",
-            {"definition_id": token.definition_id},
-        )
-        if not rows:
-            raise ProjectionDefinitionNotPublishedError(
-                f"projection definition {token.definition_id!r} is not published"
-            )
-        if len(rows) != 1:
-            raise ProjectionLifecycleCorruptionError("projection definition identity is not unique")
-        current_version = int(rows[0].get("current_version", 0) or 0)
+        if type(current_version) is not int or current_version < 2:
+            raise ValueError("current_version must be an integer >= 2")
         return self._resolve_retained_work(
-            token.definition_id, current_version, token, reason=reason, retire=retire,
+            token.definition_id if isinstance(token, ProjectionWorkToken) else "",
+            current_version, token, reason=reason, retire=retire,
         )
 
     def _resolve_retained_work(
