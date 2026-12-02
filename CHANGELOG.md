@@ -3,6 +3,7 @@
 - `client/` (new distribution, `archolith-menhir-client` 0.1.0): `MenhirClient` over httpx for recall, context, flagged reads, provenance, `add_memory`, `query_structure` and todos, through `/api/internal/backend/{operation}`. Imports nothing from Menhir. README states the 0.x compatibility policy.
 - `tests/test_menhir_client_contract.py` (new): every client operation is dispatched by the server, accepts every argument the client sends and receives every argument it requires, with filled and empty calls; tiers stay readonly or agent; importing the client loads no server modules; online, the todo methods round-trip through the real HTTP runtime.
 - `client/tests/`: paths, identity headers, bodies and errors against a mock transport.
+- Review fixes: `recall` includes this session's memories and waits for pending ones (as the `recall_memories` tool does); any non-2xx, a redirect included, raises `MenhirError`, which now carries `code` and `request_id` and also covers network errors and non-JSON replies; `add_memory` raises on a failed write; `base_url` and `timeout_s` hold with a supplied `http_client`; defaults match the MCP tools; LICENSE and NOTICE ship in the wheel; the README states the pin, allowlist and token-auth limits. The contract test checks `query_structure` params against the structure query and maps every method to a `core` tool.
 
 ## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
 

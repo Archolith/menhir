@@ -22,10 +22,13 @@ import pytest
 
 from menhir.api.routes_support import _BACKEND_METHODS, _required_tier_for_operation
 from menhir.core.backend_protocol import MemoryBackend
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.structure_queries import StructureGraphWriter
 from menhir.mcp.tool_profiles import CORE, TOOL_PROFILE
 
 CLIENT_SRC = Path(__file__).resolve().parents[1] / "client" / "src"
-sys.path.insert(0, str(CLIENT_SRC))
+if str(CLIENT_SRC) not in sys.path:
+    sys.path.insert(0, str(CLIENT_SRC))
 from menhir_client import CLIENT_OPERATIONS, MenhirClient  # noqa: E402
 
 #: One sample call per client method, filling every optional argument the method takes.
@@ -37,7 +40,7 @@ SAMPLE_CALLS = {
                              "window_from": "2026-01-01", "window_to": "2026-02-01", "cursor": "c", "limit": 5}),
     "build_context": (("q",), {"namespace": "ns", "max_tokens": 500}),
     "get_scalar_view_items": (("v1",), {"namespace": "ns", "offset": 1, "limit": 2}),
-    "query_structure": (("p", "files"), {"params": {"path": "src"}}),
+    "query_structure": (("p", "files"), {"params": {"path_filter": "src"}}),
     "add_memory": (("text",), {"namespace": "ns", "occurred_at": "2026-01-01T00:00:00Z", "role": "user",
                                "user_statement": "text", "idempotency_key": "k"}),
     "read_flagged_memories": ((), {"namespace": "ns", "workspace": "w", "limit": 5}),
@@ -66,8 +69,28 @@ async def _captured(method: str, args: tuple, kwargs: dict) -> tuple[str, dict]:
     return call
 
 
+#: The MCP tool in the core profile that each client method stands in for.
+CORE_TOOL_FOR_METHOD = {
+    "recall": "recall_memories",
+    "recall_history": "recall_history",
+    "recall_timeline": "recall_timeline",
+    "build_context": "build_context",
+    "get_scalar_view_items": "get_scalar_view_items",
+    "query_structure": "query_structure",
+    "add_memory": "add_memory",
+    "read_flagged_memories": "read_flagged_memories",
+    "get_memory": "get_provenance",
+    "get_receipts": "get_provenance",
+    "add_todo": "add_todo",
+    "list_todos": "list_todos",
+    "get_todo": "get_todo",
+    "close_todo": "close_todo",
+    "close_stale_todos": "close_stale_todos",
+}
+
+
 def test_samples_cover_every_client_method() -> None:
-    assert set(SAMPLE_CALLS) == set(CLIENT_OPERATIONS)
+    assert set(SAMPLE_CALLS) == set(CLIENT_OPERATIONS) == set(CORE_TOOL_FOR_METHOD)
 
 
 @pytest.mark.asyncio
@@ -92,7 +115,20 @@ def test_client_operations_stay_inside_the_core_profile() -> None:
     # Writes need agent tier and reads readonly; nothing the client calls is operator-only.
     assert {_required_tier_for_operation(op) for op in CLIENT_OPERATIONS.values()} <= {"readonly", "agent"}
     core = {tool for tool, (profile, _) in TOOL_PROFILE.items() if profile == CORE}
-    assert {"recall_memories", "build_context", "add_memory", "list_todos", "query_structure"} <= core
+    outside = {m: tool for m, tool in CORE_TOOL_FOR_METHOD.items() if tool not in core}
+    assert not outside, f"client methods whose tool left the core profile: {outside}"
+
+
+@pytest.mark.asyncio
+async def test_query_structure_sample_params_match_the_structure_query() -> None:
+    # The backend passes `params` through as keyword arguments to `query_<type>`; the top-level
+    # body check cannot see a wrong name inside it.
+    args, kwargs = SAMPLE_CALLS["query_structure"]
+    _, body = await _captured("query_structure", args, kwargs)
+    assert body["query_type"] in MemoryGraphAdapter.STRUCTURE_QUERY_TYPES
+    query = getattr(StructureGraphWriter, f"query_{body['query_type']}")
+    accepted = set(inspect.signature(query).parameters) - {"self", "project"}
+    assert set(body["params"]) <= accepted, f"query_{body['query_type']} does not accept {set(body['params']) - accepted}"
 
 
 def test_importing_the_client_loads_no_server_code() -> None:
