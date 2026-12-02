@@ -2922,7 +2922,8 @@ class MemoryQueryRepository:
                            n.ingest_graphiti_candidate_scope,
                            n.ingest_graphiti_output_sha256,
                            n.ingest_graphiti_observation_store_id,
-                           n.ingest_graphiti_replayed_from
+                           n.ingest_graphiti_replayed_from,
+                           n.ingest_graphiti_migrated_from
                     RETURN 1 AS touched
                     UNION
                     WITH n, late_twin, keep_tombstone

@@ -196,6 +196,8 @@ CONTEXT_TWIN_FIELDS = (
     # Reference receipts only (a replay target): the source store and twin the digest points at.
     "observation_store_id",
     "replayed_from",
+    # Migration targets (full receipts): the source twin this snapshot was migrated from.
+    "migrated_from",
 )
 #: Written only when the receipt is reusable (null otherwise).
 REUSABLE_TWIN_FIELDS = (

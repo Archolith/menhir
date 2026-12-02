@@ -4,6 +4,13 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-01 - ingest-migrate: snapshot output, run journal and outcomes (#469)
+
+- `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; semantic rows leave out receipt provenance.
+- `services/enrichment_steps.py`: a migration stages its own observation and writes a full receipt with `migrated_from`.
+- `services/graphiti_replay.py`: `MigrationRun`, `migrate_episode`, `estimate_migration`, migrate outcomes and `apply_replay(migrate=True)`.
+- `graphiti_migrate_paid_store.py`: spend journal and namespace state; `graphiti_replay_serving.py`: every charge is journaled.
+
 ## 2026-12-01 - Migrate serving, spend cap and gate (#469)
 
 - `graphiti_replay_serving.py`: mode `migrate` with `MigrationBudget`, `ReplayBudgetExhausted`, `begin_chat`/`settle_paid_chat`/`release_paid_chat`, per-text `serve_embeddings_partial`, the source-identical state and the migrate verification-point rule.
@@ -54,9 +61,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - Bind the HTTP runtime extension registry after preflight succeeds, allowing failed startup to be retried with an explicit registry.
 - Include active projection lanes in scheduler status and pause or resume results. Drain scheduler jobs before closing graph clients.
 - Use a single extension View key for omitted, empty, and explicit default namespaces.
-
-## 2026-11-27 - Address the extension design review (#725)
-
-- Give extension Views kind-scoped keys and keep deployed built-in keys compatible.
-- Run each installed projection definition and version under its own lease and job loop. A stalled materializer or a backend holding the general maintenance lock can leave its own work pending while other projection lanes keep running.
-- Bind one registry for the life of the process. Validate synchronous materializers and required View read fields during registration, and document the host and author responsibilities for scope.

@@ -63,12 +63,25 @@ _DIFFERS = (
 )
 
 
+#: Migration outcomes: nothing paid, some answers paid, every answer paid; or the run stopped
+#: (spend cap, a paid call that failed after retries). ``differs``/``unavailable``/``miss`` stop too.
+REUSED = "reused"
+PARTIAL = "partial"
+PAID = "paid"
+STOPPED = "stopped"
+MIGRATED = frozenset({REUSED, PARTIAL, PAID})
+
+
 @dataclass
 class ReplayResult:
     outcome: str
     reason: str | None = None
     misses: int = 0
     network_calls: int = 0
+    #: Migrate only: what the episode was charged and whether the namespace is still
+    #: source-identical after it.
+    paid_usd: float = 0.0
+    source_identical: bool | None = None
 
     @property
     def clean(self) -> bool:
@@ -110,6 +123,8 @@ class MigrationSetup:
     paid_sink: Callable[[str, str], Callable[[str, int, Any, float], None]] | None = None
     #: ``(namespace, queue_uuid) -> answers an earlier attempt of this run paid for``.
     paid_answers: Callable[[str, str], list[tuple[str, int, Any]]] | None = None
+    #: ``(namespace, queue_uuid) -> spend journal sink`` (every charge, crash-safe).
+    spend_sink: Callable[[str, str], Callable[[str, float], None]] | None = None
 
 
 @dataclass
@@ -249,6 +264,7 @@ async def apply_replay(
     record: Callable[[PlanEntry, str, str | None], None],
     heartbeat: Callable[[], None],
     semantic_digest_matches: Callable[[str], bool],
+    migrate: bool = False,
 ) -> dict[str, Any]:
     """Run ``entries`` (already in publish_seq order per namespace).
 
@@ -256,7 +272,17 @@ async def apply_replay(
     episode whose twin is already committed in the target is skipped (resume). ``APPLIED`` only
     when every episode is unchanged with 0 misses and 0 network calls and each namespace's
     semantic digest equals the source's.
+
+    ``migrate``: an episode is clean when it migrated (``reused``, ``partial`` or ``paid``) with
+    no miss. ``APPLIED`` when every episode migrated; the semantic digest comparison is reported,
+    not required (a changed build may change the output).
     """
+
+    def ok(result: ReplayResult) -> bool:
+        if migrate:
+            return result.outcome in MIGRATED and result.misses == 0
+        return result.clean
+
     stopped: set[str] = set()
     tally: dict[str, int] = {}
     misses = network = 0
@@ -274,9 +300,18 @@ async def apply_replay(
         network += result.network_calls
         record(entry, result.outcome, result.reason)
         tally[result.outcome] = tally.get(result.outcome, 0) + 1
-        if not result.clean:
+        if not ok(result):
             stopped.add(entry.namespace)
     namespaces = sorted({e.namespace for e in entries})
+    if migrate:
+        clean = all(k in MIGRATED or k == UNCHANGED for k in tally) and misses == 0
+        digests = all(semantic_digest_matches(ns) for ns in namespaces)
+        return {
+            "state": "APPLIED" if clean else "INCOMPLETE",
+            "outcomes": tally,
+            "misses": misses,
+            "semantic_digest_equal": bool(digests),
+        }
     clean = all(k == UNCHANGED for k in tally) and misses == 0 and network == 0
     digests = clean and all(semantic_digest_matches(ns) for ns in namespaces)
     return {
@@ -420,6 +455,8 @@ def prepare(
             context.add_paid_answers(migration.paid_answers(*key))
         if migration.paid_sink is not None:
             context.paid_sink = migration.paid_sink(*key)
+        if migration.spend_sink is not None:
+            context.spend_sink = migration.spend_sink(*key)
     context.reference = {
         "store_id": identifier(source.store_id or "unknown"),
         "observation_sha256": result.observation.sha256,
@@ -533,3 +570,166 @@ async def replay_episode(
     if state != "READY" or out != result.output_sha256:
         return ReplayResult(DIFFERS, "output")
     return ReplayResult(UNCHANGED)
+
+
+# --------------------------------------------------------------------------- migration (#469)
+
+
+@dataclass
+class MigrationRun:
+    """One migration run across episodes: the cap, the run store and each namespace's state.
+
+    Built from the run store on start, so a resumed run seeds its budget with everything
+    already charged and starts the namespaces that left the source-identical state outside it.
+    """
+
+    run_id: str
+    store: Any  # PaidAnswerStore
+    budget: MigrationBudget
+    settings_sha256: str
+    embedding_model: str
+    embedding_dimensions: int | None
+    model_identities: frozenset[str] = frozenset()
+    left: dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def open(cls, run_id: str, store: Any, *, max_spend_usd: float, **identity: Any) -> MigrationRun:
+        budget = MigrationBudget(cap_usd=float(max_spend_usd), spent_usd=store.spent_usd(run_id))
+        return cls(run_id, store, budget, left=store.left_source_identical(run_id), **identity)
+
+    def setup(self, namespace: str) -> MigrationSetup:
+        run, store = self.run_id, self.store
+        return MigrationSetup(
+            budget=self.budget,
+            settings_sha256=self.settings_sha256,
+            embedding_model=self.embedding_model,
+            embedding_dimensions=self.embedding_dimensions,
+            model_identities=self.model_identities,
+            source_identical=namespace not in self.left,
+            paid_sink=lambda ns, q: store.sink(run, ns, q),
+            paid_answers=lambda ns, q: store.answers(run, ns, q),
+            spend_sink=lambda ns, q: store.spend_sink(run, ns, q),
+        )
+
+    def note(self, namespace: str, context: ReplayContext) -> None:
+        """Journal a namespace leaving the source-identical state (first reason kept)."""
+        if not context.source_identical and namespace not in self.left:
+            reason = context.left_source_identical or "left"
+            self.left[namespace] = reason
+            self.store.note_left_source_identical(self.run_id, namespace, reason)
+
+
+def _migrated_outcome(ctx: ReplayContext) -> str:
+    paid = ctx.paid_chat_calls + ctx.paid_embedding_texts + len(ctx.paid_keys)
+    if paid == 0:
+        return REUSED
+    served = sum(ctx.ordinals.values()) - ctx.paid_chat_calls + len(ctx.served_vectors)
+    return PARTIAL if served > 0 else PAID
+
+
+async def migrate_episode(
+    source: SourceEpisode,
+    *,
+    worker: Any,
+    target_graph: Any,
+    source_sidecar: Path | str,
+    run: MigrationRun,
+    seed: Callable[[Any, SourceEpisode], None] = seed_target,
+) -> ReplayResult:
+    """Migrate one episode: run the current code with the source's answers, pay the rest."""
+    from menhir.infrastructure.graphiti_replay_serving import ReplayBudgetExhausted
+
+    try:
+        prepared = prepare(source, source_sidecar, mode=MODE_MIGRATE, migration=run.setup(source.namespace))
+    except ReplayBlocked as exc:
+        outcome, reason = classify_blocked(str(exc))
+        return ReplayResult(outcome, reason)
+    ctx = prepared.context
+    seed(target_graph, source)
+    result: ReplayResult | None = None
+    try:
+        with bound_replay_context(ctx):
+            await worker._process_pending_episode(source.queue_uuid)
+    except ReplayDiverged as exc:
+        await worker._release_replay_failure(source.queue_uuid, "replay_diverged")
+        result = ReplayResult(DIFFERS, _diverged_reason(exc), ctx.misses)
+    except ReplayBudgetExhausted as exc:
+        await worker._release_replay_failure(source.queue_uuid, "migrate_spend_cap")
+        result = ReplayResult(STOPPED, f"spend_cap: {exc}"[:120], ctx.misses)
+    except ReplayMiss:
+        await worker._release_replay_failure(source.queue_uuid, "replay_miss")
+    run.note(source.namespace, ctx)
+    if result is None:
+        if ctx.diverged is not None:
+            result = ReplayResult(DIFFERS, _diverged_reason(ctx.diverged), ctx.misses)
+        elif ctx.misses:
+            result = ReplayResult(MISS, (ctx.miss_reasons or ["miss"])[0][:120], ctx.misses)
+        elif ctx.paid_failure is not None:
+            result = ReplayResult(STOPPED, f"paid_call_failed: {ctx.paid_failure}"[:120])
+        else:
+            _out, state = _target_output_sha(target_graph, source.queue_uuid, source.twin_uuid)
+            if state != "READY":
+                result = ReplayResult(STOPPED, f"not_ready: {state}")
+            else:
+                run.store.drop_episode(run.run_id, source.namespace, source.queue_uuid)
+                result = ReplayResult(_migrated_outcome(ctx), ctx.left_source_identical)
+    result.paid_usd = ctx.paid_usd
+    result.source_identical = ctx.source_identical
+    return result
+
+
+def estimate_migration(
+    sources: list[SourceEpisode], source_sidecar: Path | str
+) -> dict[str, Any]:
+    """Dry-run cost estimate from the snapshot's prompt fingerprints and recorded usage
+    (``sources`` in publish order per namespace).
+
+    ``direct_usd``: the attempts whose prompt sources changed (what a change re-pays at least).
+    ``cascade_ceiling_usd``: per namespace, every attempt from the first changed one on, through
+    the namespace's later episodes (a change can alter every later request). Attempts whose
+    model has no price are counted in ``unpriced_attempts``. Reuse is still decided per request
+    at run time; these numbers only size the approval.
+    """
+    from menhir.infrastructure.graphiti_prompt_fingerprints import prompt_fingerprint
+    from menhir.infrastructure.model_prices import UnknownModelPrice, chat_cost_usd
+
+    direct = ceiling = 0.0
+    changed_attempts = total_attempts = unpriced = unreadable = 0
+    changed_prompts: set[str] = set()
+    cascading: set[str] = set()
+    for src in sources:
+        sha = src.twin_row.get("ingest_graphiti_observation_sha256")
+        got = (
+            observation_store.read_readonly(src.namespace, src.twin_uuid, sha, db_path=source_sidecar)
+            if sha else None
+        )
+        if got is None:
+            unreadable += 1
+            continue
+        observation = GraphitiObservation.model_validate_json(got[0])
+        for attempt in observation.chat_attempts:
+            total_attempts += 1
+            held = observation.prompt_fingerprints.get(attempt.prompt_name)
+            changed = not attempt.prompt_name or held != prompt_fingerprint(attempt.prompt_name)
+            response = attempt.response if isinstance(attempt.response, dict) else {}
+            try:
+                cost = chat_cost_usd(str(response.get("model") or ""), response.get("usage")) or 0.0
+            except UnknownModelPrice:
+                cost = 0.0
+                unpriced += 1
+            if changed:
+                changed_attempts += 1
+                direct += cost
+                changed_prompts.add(attempt.prompt_name or "(unnamed)")
+                cascading.add(src.namespace)
+            if src.namespace in cascading:
+                ceiling += cost
+    return {
+        "attempts": total_attempts,
+        "changed_attempts": changed_attempts,
+        "changed_prompts": sorted(changed_prompts),
+        "direct_usd": round(direct, 6),
+        "cascade_ceiling_usd": round(ceiling, 6),
+        "unpriced_attempts": unpriced,
+        "unreadable_observations": unreadable,
+    }

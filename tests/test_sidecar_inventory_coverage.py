@@ -41,6 +41,8 @@ OTHER_DB_TABLES: dict[str, str] = {
         "infrastructure/graphiti_migrate_paid_store.py: PaidAnswerStore(path) - a migration run's "
         "own store (ingest-migrate --run-db), plain sqlite3.connect; drop_namespace on erasure"
     ),
+    "graphiti_migrate_spend": "graphiti_migrate_paid_store.py: the run store's spend journal (no content)",
+    "graphiti_migrate_state": "graphiti_migrate_paid_store.py: the run store's namespace state (no content)",
 }
 
 # (table, column) -> reason / R2 tag. Unclassified today; this list may only shrink.

@@ -1,7 +1,10 @@
-"""``menhir ingest-replay``: replay captured Graphiti episodes into an empty target (#469 4b).
+"""``menhir ingest-replay`` and ``ingest-migrate``: run captured Graphiti episodes into an empty
+target (#469).
 
 Benchmark and offline use only. The source graph and its sidecar are read, never written. The
-target must be empty; every model and embedding answer is served from the retained observations.
+target must be empty. ``ingest-replay`` serves every model and embedding answer from the retained
+observations under the capturing build. ``ingest-migrate`` runs the current build over them,
+pays (under ``--max-spend``) for each request that no longer matches, and leaves a full snapshot.
 """
 
 from __future__ import annotations
@@ -30,10 +33,11 @@ _ERASED = (
 )
 _TARGET_EMPTY = "MATCH (n) RETURN count(n) AS n"
 #: Queue-node bookkeeping that legitimately differs between source and target.
+#: ``ingest_graphiti_`` covers every receipt property: provenance (build, digests, lineage), not
+#: Graphiti output, and a migration to another build changes it by design.
 _VOLATILE = (
     "processing_", "reserved_twin_uuids", "publish_protocol", "retry_after", "lock_nonce",
-    "ingest_graphiti_pending_capture_id", "ingest_graphiti_observation_store_id",
-    "ingest_graphiti_replayed_from",
+    "ingest_graphiti_",
 )
 
 
@@ -116,21 +120,31 @@ def semantic_rows(graph: Any, namespace: str) -> dict[str, list[str]]:
     }
 
 
-def refuse_sidecar_writes(sidecar: Path, journal_db: Path | None) -> None:
-    """The replay worker writes telemetry to the process DB and the journal to ``--journal-db``;
-    neither may be the source sidecar, which must stay byte-identical."""
+def refuse_sidecar_writes(
+    sidecar: Path, journal_db: Path | None, run_db: Path | None = None
+) -> None:
+    """The replay worker writes telemetry (and a migration its observations) to the process DB,
+    the journal to ``--journal-db`` and a migration's run store to ``--run-db``; none may be the
+    source sidecar, which must stay byte-identical."""
     from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
 
     source_side = Path(sidecar).resolve()
     for label, path in (
         ("the process telemetry DB", default_telemetry_db_path()),
         ("--journal-db", journal_db or default_telemetry_db_path()),
+        *((("--run-db", run_db),) if run_db is not None else ()),
     ):
         if Path(path).resolve() == source_side:
             raise typer.BadParameter(
                 f"{label} is the source sidecar; point MENHIR_MCP_TELEMETRY_DB or --journal-db "
                 "elsewhere"
             )
+
+
+@dataclasses.dataclass(frozen=True)
+class MigrateOptions:
+    max_spend_usd: float
+    run_db: Path
 
 
 def _store_id(graph: Any) -> str:
@@ -192,6 +206,7 @@ def ingest_replay(
 def _run(
     exported: Any, source_bolt: str, target_bolt: str, scope: list[str], apply_: bool,
     approval: str | None, sidecar: Path | None, journal_db: Path | None,
+    migrate: MigrateOptions | None = None,
 ) -> int:
     from neo4j.exceptions import DriverError, Neo4jError
 
@@ -225,7 +240,8 @@ def _run(
                 rows = src.execute(_SOURCE_LIST, params=tenant_scope_params(ns))
                 twin_rows = [dict(r["twin"]) for r in rows]
                 svc.refuse_reference_source(twin_rows)
-                svc.refuse_model_mismatch(twin_rows, configured_models)
+                if migrate is None:  # a migration pays for a model change instead
+                    svc.refuse_model_mismatch(twin_rows, configured_models)
                 erased = int(src.execute(_ERASED, params=tenant_scope_params(ns))[0]["n"])
                 seqs = [int(dict(r["twin"])["ingest_graphiti_publish_seq"]) for r in rows]
                 gaps = svc.check_gaps(seqs, set())
@@ -260,15 +276,29 @@ def _run(
             target_id = _store_id(tgt)
             if target_id == _store_id(src):
                 raise svc.ReplayRefused("the target is the source graph")
+            build = svc.current_build()
+            if migrate is not None:
+                from menhir.config.result_settings import result_settings_sha256
+                from menhir.infrastructure.model_prices import PRICE_TABLE_VERSION
+
+                build = {
+                    **build, "mode": "migrate", "max_spend_usd": f"{migrate.max_spend_usd:.6f}",
+                    "settings_sha256": result_settings_sha256(settings),
+                    "price_table": PRICE_TABLE_VERSION,
+                }
             sha = svc.approval_sha(
                 store_id=str(snapshot["store_id"]), scope=scope, entries=entries,
-                build=svc.current_build(), target_id=target_id,
+                build=build, target_id=target_id,
             )
             if not apply_:
-                typer.echo(json.dumps({
+                plan: dict[str, Any] = {
                     "approval_sha": sha, "episodes": len(entries), "namespaces": scope,
-                    "target_id": target_id, "build": svc.current_build(),
-                }, indent=2))
+                    "target_id": target_id, "build": build,
+                }
+                if migrate is not None and sidecar is not None:
+                    ordered = [sources[e.queue_uuid] for e in entries]
+                    plan["estimate"] = svc.estimate_migration(ordered, sidecar)
+                typer.echo(json.dumps(plan, indent=2))
                 return 0
             if approval != sha:
                 raise svc.ReplayRefused(
@@ -280,7 +310,8 @@ def _run(
             owner = f"ingest-replay:{uuid.uuid4().hex}"
             journal = IngestApplyRunStore(db_path=db) if db else IngestApplyRunStore()
             journal.begin(
-                manifest_sha256=sha, snapshot_sha256=sha, stage="graphiti_verify", model="none",
+                manifest_sha256=sha, snapshot_sha256=sha, model="none",
+                stage="graphiti_migrate" if migrate is not None else "graphiti_verify",
                 targets=[e.twin_uuid for e in entries], owner_token=owner,
             )
             replay_settings = dataclasses.replace(
@@ -291,7 +322,36 @@ def _run(
             artifacts = build_memory_services(replay_settings)
             worker = artifacts.ingest_service
 
+            run: svc.MigrationRun | None = None
+            if migrate is not None:
+                from menhir.infrastructure.embedding_dimensions import (
+                    configured_embedding_dimension,
+                )
+                from menhir.infrastructure.graphiti_migrate_paid_store import PaidAnswerStore
+                from menhir.infrastructure.providers import ProviderConfig
+
+                embed_model = ProviderConfig.for_graphiti_embedder(settings).embed_model
+                # The run store is keyed without the cap: a resume with a higher cap is a new
+                # approval but the same run, so its spend, paid answers and state carry over.
+                migration_run_id = svc.approval_sha(
+                    store_id=str(snapshot["store_id"]), scope=scope, entries=entries,
+                    build={k: v for k, v in build.items() if k != "max_spend_usd"},
+                    target_id=target_id,
+                )
+                run = svc.MigrationRun.open(
+                    migration_run_id, PaidAnswerStore(migrate.run_db),
+                    max_spend_usd=migrate.max_spend_usd,
+                    settings_sha256=build["settings_sha256"], embedding_model=embed_model,
+                    embedding_dimensions=configured_embedding_dimension(embed_model),
+                    model_identities=frozenset(configured_models),
+                )
+
             async def run_episode(entry: svc.PlanEntry) -> svc.ReplayResult:
+                if run is not None:
+                    return await svc.migrate_episode(
+                        sources[entry.queue_uuid], worker=worker,
+                        target_graph=worker.graph_adapter, source_sidecar=str(sidecar), run=run,
+                    )
                 return await svc.replay_episode(
                     sources[entry.queue_uuid], worker=worker, target_graph=worker.graph_adapter,
                     source_sidecar=str(sidecar),
@@ -304,9 +364,11 @@ def _run(
                     db_path=db,
                 )
 
+            marker = "migrated_from" if migrate is not None else "replayed_from"
+
             def has_twin(twin_uuid: str) -> bool:
                 rows = tgt.execute(
-                    "MATCH (t:Episodic {uuid: $u}) WHERE t.ingest_graphiti_replayed_from "
+                    f"MATCH (t:Episodic {{uuid: $u}}) WHERE t.ingest_graphiti_{marker} "
                     "IS NOT NULL RETURN count(t) AS n", params={"u": twin_uuid},
                 )
                 return bool(rows and rows[0]["n"])
@@ -319,9 +381,16 @@ def _run(
                     heartbeat=lambda: journal.heartbeat(sha, owner),
                     semantic_digest_matches=lambda ns: semantic_digest(src, ns)
                     == semantic_digest(tgt, ns),
+                    migrate=run is not None,
                 )
 
             result = asyncio.run(go())
+            if run is not None and migrate is not None:
+                result["spent_usd"] = round(run.budget.spent_usd, 6)
+                result["max_spend_usd"] = migrate.max_spend_usd
+                result["left_source_identical"] = dict(run.left)
+                if result["state"] == "APPLIED":
+                    run.store.drop_run_answers(run.run_id)
             journal.finish(sha, owner, complete=result["state"] == "APPLIED")
             typer.echo(json.dumps(result, indent=2))
             return 0 if result["state"] == "APPLIED" else 3
@@ -331,3 +400,64 @@ def _run(
     except (DriverError, Neo4jError, OSError) as error:
         typer.echo(_graph_error_message(error), err=True)
         return 1
+
+
+def ingest_migrate(
+    source: Annotated[Path, typer.Argument(help="Exported source snapshot manifest.")],
+    source_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the SOURCE graph.")],
+    target_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the EMPTY target graph.")],
+    namespace: Annotated[
+        list[str], typer.Option("--namespace", help="Namespace in scope; repeat for more.")
+    ],
+    max_spend: Annotated[
+        float, typer.Option("--max-spend", help="Hard cap in USD for the whole run, resumes included.")
+    ],
+    sidecar: Annotated[
+        Path, typer.Option(help="The SOURCE sidecar holding the observations.")
+    ],
+    run_db: Annotated[
+        Path, typer.Option(help="The run store: paid answers, spend and namespace state.")
+    ],
+    apply_: Annotated[bool, typer.Option("--apply", help="Write; otherwise a dry run.")] = False,
+    approval_sha: Annotated[
+        str | None, typer.Option(help="The SHA the dry run printed.")
+    ] = None,
+    offline_snapshot: Annotated[
+        bool,
+        typer.Option("--offline-snapshot", help="Attest that no Menhir runtime is attached."),
+    ] = False,
+    journal_db: Annotated[
+        Path | None, typer.Option(help="Run journal and outcomes database (default: telemetry DB).")
+    ] = None,
+) -> None:
+    """Migrate captured episodes to the current build in publish order, paying only for what
+    changed. The dry run prints the approval SHA and a cost estimate. Rerunning the same apply
+    resumes a stopped run."""
+    from menhir.domain.ingest_manifest import Snapshot, load_snapshot
+
+    require_direct_bolt_uri(source_bolt)
+    require_direct_bolt_uri(target_bolt)
+    if max_spend < 0:
+        raise typer.BadParameter("--max-spend must not be negative")
+    try:
+        exported = load_snapshot(source)
+    except (OSError, ValueError, RecursionError) as error:
+        _invalid_manifest("source", error)
+    if not isinstance(exported, Snapshot):
+        raise typer.BadParameter("a legacy inventory has no snapshot identity", param_hint="source")
+    scope = sorted(set(namespace))
+    if not scope or not set(scope) <= set(exported.namespaces):
+        raise typer.BadParameter("every --namespace must be in the snapshot's scope")
+    if apply_:
+        missing = [
+            flag for flag, value in (
+                ("--approval-sha", approval_sha), ("--offline-snapshot", offline_snapshot or None),
+            ) if value is None
+        ]
+        if missing:
+            raise typer.BadParameter(f"--apply needs {', '.join(missing)}")
+    refuse_sidecar_writes(sidecar, journal_db, run_db)
+    raise typer.Exit(_run(
+        exported, source_bolt, target_bolt, scope, apply_, approval_sha, sidecar, journal_db,
+        migrate=MigrateOptions(max_spend_usd=max_spend, run_db=run_db),
+    ))
