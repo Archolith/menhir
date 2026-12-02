@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "archolith-menhir-client"
+version = "0.1.0"
+description = "Small async client for a running Menhir server: recall, context, memory and todos."
+readme = "README.md"
+maintainers = [{ name = "Archolith", email = "contact@archolith.dev" }]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.27"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Source = "https://github.com/Archolith/menhir/tree/main/client"
+Issues = "https://github.com/Archolith/menhir/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+menhir_client = ["py.typed"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

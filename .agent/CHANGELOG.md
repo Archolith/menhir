@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-02 - #725 Phase 5: client package (core profile)
+
+- `client/` holds `archolith-menhir-client` (D7: a separate package). Scope decided 2026-12-02: the `core` tool profile only; curate, operate and admin stay on MCP and the CLI.
+- No PyPI publish yet: a release workflow for the client needs approval first.
+
 ## 2026-12-02 - #725 operator CLI for held projection work; Phase 5 scope decided (#725)
 
 - `menhir projections` completes the owner's "declarative plus operator CLI" choice for upgrade orchestration. It talks to the graph directly, like `menhir saga`, so it adds no REST route or auth surface.
@@ -52,8 +57,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 ## 2026-12-01 - ADR 0011 amendment: version-to-version migration (#469)
 
 - `adr/0011-deterministic-versioned-replayable-ingestion.md`: a captured snapshot migrates to a newer build by reusing answers per request (match key without answer-neutral transport fields), running the new code, serving state-dependent inputs only while the namespace is source-identical, fingerprinting rendered prompts instead of files, and writing a full snapshot with `migrated_from` lineage under a reserved spend cap.
-
-## 2026-12-01 - Replay refuses a model mismatch up front (#469)
-
-- `services/graphiti_replay.py`: `configured_model_identities` and `refuse_model_mismatch`. `ingest-replay` refuses, in the dry run and `--apply`, a source whose receipts name a model the replay's configuration does not call, and names both sides. Before, a replay without the build's provider environment stopped only at its first miss.
-- `tasks-ingest.md`: the refusal and its limit (base URL is not on the receipt).

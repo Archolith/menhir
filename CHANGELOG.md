@@ -1,3 +1,10 @@
+## 2026-12-02 - archolith-menhir-client: a small async client for the core profile (#725)
+
+- `client/` (new distribution, `archolith-menhir-client` 0.1.0): `MenhirClient` over httpx for recall, context, flagged reads, provenance, `add_memory`, `query_structure` and todos, through `/api/internal/backend/{operation}`. Imports nothing from Menhir. README states the 0.x compatibility policy.
+- `tests/test_menhir_client_contract.py` (new): every client operation is dispatched by the server, accepts every argument the client sends and receives every argument it requires, with filled and empty calls; tiers stay readonly or agent; importing the client loads no server modules; online, the todo methods round-trip through the real HTTP runtime.
+- `client/tests/`: paths, identity headers, bodies and errors against a mock transport.
+- Review fixes: `recall` includes this session's memories and waits for pending ones (as the `recall_memories` tool does); any non-2xx, a redirect included, raises `MenhirError`, which now carries `code` and `request_id` and also covers network errors and non-JSON replies; `add_memory` raises on a failed write; `base_url` and `timeout_s` hold with a supplied `http_client`; defaults match the MCP tools; LICENSE and NOTICE ship in the wheel; the README states the pin, allowlist and token-auth limits. The contract test checks `query_structure` params against the structure query and maps every method to a `core` tool.
+
 ## 2026-12-02 - A stress harness for projection extensions (#725)
 
 - `scripts/projection_stress/` (new): runs a strict ledger extension (three versions with different semantics) against a disposable Neo4j. It uses separate writer, host and sampler processes, and covers warmup, host kills and materializer chaos, a poison record, a rolling v1 to v2 upgrade under traffic, the `menhir projections` CLI, a drain, and a large retained backlog with a planted malformed row. Verification is exact: no lost or phantom writes, every View equals its fold at its version, and each generation has one receipt. `report.md` lists the gaps the run hit, each with a number. The harness refuses the shared ports and any non-empty DB that it did not create.
@@ -73,44 +80,3 @@
 - `CANDIDATE_DIGEST_VERSION` is 3, so earlier captures are refused rather than served.
 - A replay `differs` row now records `outcome: reason` (for example
   `candidates: add_episode candidate universe changed`), not just the outcome.
-
-## 2026-12-01 - Replay side: serve, verify, ingest-replay (#469 replay foundation, Phase 4b)
-
-- `ReplayContext` (ContextVar, mode `verify|pay`) in `graphiti_replay_serving.py`: chat is served by
-  (request digest, ordinal) at `openai_calls`, embeddings by input sha256 at
-  `BreakerGuardedEmbedder`; both caches are bypassed while bound. Verify mode trips (and counts) any
-  call that would leave the process: `create_embedding`, `_InstrumentedEndpoint.create`. A miss
-  raises `ReplayMiss` and bumps a sticky counter the runner checks, so a swallowed miss still fails.
-  `observation_store.stage` raises `ReplayMiss` under a context. Every hook is a no-op unbound.
-- Verification point 1 (`MenhirPublishFence.after_write`, raises `ReplayDiverged` inside the
-  publish transaction) and point 2 (before the READY write). Replay READY writes a reference receipt
-  (`observation_store_id`, `replayed_from` twin fields; schema version unchanged) and stages nothing.
-- Fixes found by the live run: the receipt outcome is now `complete`/`no_output` (it wrote `reusable`,
-  which `receipt_from_twin` rejects); candidate digests reduce wall-clock `created_at`/`last_accessed`
-  row keys to null-ness (`CANDIDATE_DIGEST_VERSION` 2, so earlier receipts differ on inputs);
-  replay needs a target with indexes (the CLI runs `prepare_memory_runtime`).
-- A replay without a capture fails closed: the fence refuses to publish and READY is not written
-  (`replay_without_capture`). `--apply` refuses a target that is the source graph and a process
-  telemetry DB or `--journal-db` that is the source sidecar.
-- Known limit: a source attempt that got no response (a timeout) replays as a miss. Flex 429
-  retries stay inside the backoff and do not count as attempts.
-- `claim_pending_episode(reserved_twin_uuid=)` lets a replay reuse the source twin uuid.
-- `services/graphiti_replay.py`, `menhir ingest-replay`, sidecar table `graphiti_replay_outcomes`
-  (structural, listed as non-content in the erasure inventory), read-only `read_readonly`.
-
-## 2026-12-01 - Replay receipt capture side (#469 replay foundation, Phase 4a)
-
-- With capture on, the publish writes `BlockedOutcome(unavailable, pending_finalize)` plus the
-  capture id on the twin; the READY write (`mark_episode_ready_with_receipt`, one fenced
-  transaction via `run_fenced_call`, returns `ready | not_owner`, a fenced one raises `FenceLost`)
-  turns it into a reusable receipt only when the capture id matches and the capture and request
-  log are complete. A twin finalized under another claim is `unavailable: finalize_interrupted`.
-- `stamp_and_finalize` builds and stages the observation off the loop before READY, deletes the
-  staged row when READY did not commit, and indexes the written uuids afterwards. The conflict
-  cooldown answer is recorded on the capture. Capture off still calls `mark_episode_ready`.
-- `receipt_from_twin`, `authorize_observation` and `verify_candidate_universe` (the split of
-  `load_graphiti_observation`); optional additive receipt fields keep the schema at version 1;
-  `docs/graphiti-replay-receipt.schema.json` regenerated.
-- `ReplayMiss(BaseException)` in `graphiti_replay_serving.py`: the worker releases the claim as
-  failed (`replay_miss`) and keeps running; the circuit breaker frees a half-open probe without
-  counting a failure. Nothing raises it yet (Phase 4b).
