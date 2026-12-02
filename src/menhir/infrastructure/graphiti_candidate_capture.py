@@ -17,6 +17,11 @@ digest, and the universe digest is over the sorted entries: it fingerprints what
 D7: a View or structural-label node in any pool the filter hook sees marks the capture incomplete.
 The query is not changed.
 
+Fulltext rankings: BM25 scores use statistics over the whole fulltext index, so another database
+ranks near-ties differently. The capture binds the fork's ``FulltextRanking`` hook and keeps the
+ranked uuids of every BM25 lane call by key digest and arrival ordinal; a replay serves them. They
+are inputs, not reads of content, so the universe digest does not cover them.
+
 The capture is bound through a context variable. Tasks Graphiti spawns copy the context, so they
 append to the same capture; another replay unit binds its own.
 """
@@ -171,6 +176,8 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     #: ``(role, uuid)`` of every record a read returned or asked for. Only the erasure subject
     #: index uses it; no digest includes it.
     _uuids: list[tuple[str, str]] = field(default_factory=list)
+    #: Ranked uuids of the fork's BM25 lane calls, in arrival order: ``(key_sha256, uuids)``.
+    _rankings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
     #: Index into ``_entries`` where the finalization section starts (None: all ``add_episode``).
     _finalize_from: int | None = None
     #: Stable random id of this capture; the publish writes it to the twin, the READY write
@@ -218,6 +225,26 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     def record_read(self, kind: str, key: str, items: Iterable[Any] = ()) -> None:
         """A read Menhir made (hook lookup, correlation search): its key and the items it returned."""
         self._add(kind, key, [list(items)])
+
+    def record_ranking(self, key_sha256: str, uuids: Sequence[str]) -> None:
+        """A BM25 lane call's ranked uuids, best first. Arrival order sets the ordinal per key."""
+        ranked = tuple(str(u) for u in uuids)
+        with self._lock:
+            self._rankings.append((str(key_sha256), ranked))
+            self._uuids.extend(("candidate", u) for u in ranked if u)
+
+    def ranking_items(self) -> list[dict[str, Any]]:
+        """Rankings as ``{key_sha256, ordinal, uuids}``, sorted by key and ordinal."""
+        with self._lock:
+            rankings = list(self._rankings)
+        seen: dict[str, int] = {}
+        items: list[dict[str, Any]] = []
+        for key, uuids in rankings:
+            ordinal = seen.get(key, 0)
+            seen[key] = ordinal + 1
+            items.append({"key_sha256": key, "ordinal": ordinal, "uuids": list(uuids)})
+        items.sort(key=lambda i: (i["key_sha256"], i["ordinal"]))
+        return items
 
     def mark_not_captured(self) -> None:
         """The installed Graphiti cannot report its pools (no ``resolution_trace`` parameter)."""
@@ -323,12 +350,51 @@ def not_captured_summary() -> dict[str, Any]:
 # -- binding and reporting ---------------------------------------------------------------------
 
 
+def fulltext_ranking_key_sha256(key: Mapping[str, Any]) -> str:
+    """Digest of the fork's fulltext ranking key. Only the digest is kept: the key holds query text."""
+    return _sha256({"v": 1, "key": dict(key)})
+
+
+class _FulltextRankingHook:
+    """The fork's ``FulltextRanking`` for one capture: serve in a replay, record otherwise."""
+
+    def __init__(self, capture: CandidateCapture) -> None:
+        self._capture = capture
+
+    def ranking(self, lane: str, key: Mapping[str, Any]) -> Sequence[str] | None:
+        from menhir.infrastructure.graphiti_replay_serving import serve_fulltext_ranking
+
+        return serve_fulltext_ranking(lane, fulltext_ranking_key_sha256(key))
+
+    def observed(self, lane: str, key: Mapping[str, Any], uuids: Sequence[str]) -> None:
+        self._capture.record_ranking(fulltext_ranking_key_sha256(key), uuids)
+
+    def unavailable(self, lane: str, key: Mapping[str, Any], missing: Sequence[str]) -> None:
+        from menhir.infrastructure.graphiti_replay_serving import fulltext_ranking_unavailable
+
+        fulltext_ranking_unavailable(lane, fulltext_ranking_key_sha256(key), len(missing))
+
+
 @contextmanager
 def capture_candidates(capture: CandidateCapture | None) -> Iterator[CandidateCapture | None]:
-    """Bind ``capture`` for the calls made inside this block (and tasks they spawn)."""
+    """Bind ``capture`` for the calls made inside this block (and tasks they spawn).
+
+    Also binds the fork's fulltext ranking hook for it. A fork without that seam cannot record the
+    BM25 rankings a replay needs, so the capture is marked incomplete.
+    """
     token = _ACTIVE.set(capture)
     try:
-        yield capture
+        if capture is None:
+            yield capture
+            return
+        try:
+            from graphiti_core.fulltext_ranking import fulltext_ranking
+        except ImportError:
+            capture.mark_incomplete("fork_lacks_fulltext_ranking")
+            yield capture
+            return
+        with fulltext_ranking(_FulltextRankingHook(capture)):
+            yield capture
     finally:
         _ACTIVE.reset(token)
 

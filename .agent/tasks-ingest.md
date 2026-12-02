@@ -343,7 +343,18 @@ the installed fork accepts it, so the extraction prompt carries only declared at
   there the call runs unseeded and is `incomplete` (`uuid_seed_conflicts_with_self_bind`). The
   earlier "rare" estimate counted self-marked nodes, not episodes: D8 had 1 self-bound episode in
   12. The anchored-time report is re-keyed to the reseeded edge uuids before
-  `decide_edge_expiry` and the persist step read it.
+  `decide_edge_expiry` and the persist step read it, `anchor_ref` included (a result anchored on
+  another fact names that fact's edge; before the fix it kept the pre-reseed uuid).
+- BM25 rankings: BM25 scores use statistics over the whole Neo4j fulltext index (other
+  namespaces' documents, deleted documents not merged away), so another database ranks near-ties
+  differently. Without the source's ranking, a replay sends another edge-invalidation prompt
+  (`miss`) or gets another correlation pool (`differs`). `capture_candidates` binds the fork's
+  `FulltextRanking` hook (`graphiti_core.fulltext_ranking`, Archolith/graphiti#42). It
+  records each node or edge BM25 lane call's ranked uuids by key digest (lane, query, group ids,
+  limit, filter; no query text kept) and arrival ordinal. The observation holds them as
+  `fulltext_rankings`; they are inputs, so the universe digest does not cover them. A fork
+  without the seam marks the capture `incomplete` (`fork_lacks_fulltext_ranking`). The cosine
+  lanes scan stored vectors and need no record.
 - Twin fields, written by `MenhirPublishFence.after_write` under the existing namespace fence
   lock: `ingest_graphiti_publish_seq` (per-namespace, strictly increasing; a rollback also undoes
   the counter; a twin that already has one keeps it), `ingest_graphiti_candidate_status`
@@ -364,7 +375,9 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
 ### Replay a captured episode (#469 Phase 4b)
 
 - Serving and tripwires: `infrastructure/graphiti_replay_serving.py` (`ReplayContext`, `serve_chat`,
-  `serve_embeddings`, `trip_network`). Verification points: `publish_fence.after_write` (point 1,
+  `serve_embeddings`, `serve_fulltext_ranking`, `trip_network`). A BM25 call the observation holds
+  no ranking for is a `miss` (`fulltext:<lane>:<key>#<ordinal>`); a served uuid the target lacks is
+  `differs: candidates`. Verification points: `publish_fence.after_write` (point 1,
   `differs: candidates`) and `enrichment_steps._mark_ready_replayed` (point 2,
   `differs: finalize_candidates`).
 - Twin receipt fields (4a) plus, on a replay target only: `ingest_graphiti_observation_store_id` and

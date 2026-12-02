@@ -4,6 +4,14 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-01 - Replay serves the source's BM25 rankings (#469)
+
+- `graphiti_candidate_capture.py`: `capture_candidates` binds the fork's `FulltextRanking` hook; the capture records each BM25 lane call's ranked uuids by key digest and ordinal. A fork without the seam marks the capture `incomplete`.
+- `graphiti_observation.py`, `graphiti_observation_store.py`: the observation carries `fulltext_rankings`.
+- `graphiti_replay_serving.py`: `serve_fulltext_ranking` and `fulltext_ranking_unavailable`; ranking ordinals are counted apart from chat ordinals, and a replay that leaves a held ranking unused is `differs: fulltext_rankings`.
+- `graphiti_extraction_policy._follow_uuid_reseed`: `anchor_ref` follows the uuid reseed too. Before, under capture, `time_anchor_ref` kept the edge's pre-reseed uuid, an edge that does not exist and a fresh random value on every run.
+- `tasks-ingest.md`: why rankings are a replay dependency.
+
 ## 2026-12-01 - Replay digest bookkeeping note (#469)
 
 - `tasks-ingest.md`: noted the presence-only digest keys, `CANDIDATE_DIGEST_VERSION` 3, and the `outcome: reason` form of a `differs` reason.
@@ -49,8 +57,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - Let an extension requeue an exact retained generation under the current version or queue its removal. The worker still materializes and certifies the new generation.
 - Reject stale, quarantined, and already-resolved generations. Concurrent decisions on one generation can advance it once.
-
-## 2026-11-26 - Preserve pending projection work across version changes (#725)
-
-- Keep the exact pending generations from the outgoing definition version available for review. Requeue settled targets under the new version.
-- Refuse ordinary target updates that would replace retained work. Report retained targets as stale and keep them out of worker queues.

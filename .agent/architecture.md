@@ -81,11 +81,11 @@ Concept id: `runtime.stack`
 
 - Python 3.12+
 - Neo4j 5 (remote systemd service via bolt)
-- `archolith-graphiti-core==0.32.1.post4` (Archolith soft fork of `getzep/graphiti`,
+- `archolith-graphiti-core==0.32.1.post5` (Archolith soft fork of `getzep/graphiti`,
   baseline `v0.31.2`; it still imports as `graphiti_core`). Menhir policy uses its explicit
-  hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post4` at
-  `50986e77a6df58192e88330ab93be8bc0639fc90`; the locked PyPI wheel SHA-256 is
-  `ae3bfc87753d60301a6aba37484fa1ffe00bb9c82de400db8a5890d59abe5192`.
+  hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post5` at
+  `a46a2edd7fa54622ca22d9453338d23b7ef7ce1a`; the locked PyPI wheel SHA-256 is
+  `7582bd7963c69d1b3bbc0c17451f363ebc2810890425f967aade972ced24f82e`.
 - llama.cpp (`llama-server`) via OpenAI-compatible API
 - provider scaffold for pluggable chat backends (`openai_compat`, `openai`; `anthropic` scaffolded only)
 - Langfuse (optional local tracing for OpenAI-compatible llama.cpp calls)

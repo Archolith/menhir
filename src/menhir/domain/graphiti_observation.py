@@ -2,7 +2,8 @@
 
 What a replay needs to serve one episode's model and embedding requests without the provider:
 the chat responses by request digest and ordinal, the embedding vector references by input
-digest, and the candidate-universe reads, split into the ``add_episode`` and ``finalize`` parts.
+digest, the BM25 lane rankings by key digest and ordinal, and the candidate-universe reads, split
+into the ``add_episode`` and ``finalize`` parts.
 
 Not in the payload: ``publish_seq``, written uuids, the output digest (they stay on the twin) and
 any prompt text. The namespace, source episode uuid and capture id make every observation digest
@@ -43,6 +44,14 @@ class ObservationVectorRef(_Model):
     vector_sha256: str
 
 
+class ObservationFulltextRanking(_Model):
+    """One BM25 lane call: the ranked uuids it returned, best first. The key is a digest only."""
+
+    key_sha256: str
+    ordinal: int
+    uuids: list[str]
+
+
 class ObservationCaptureItem(_Model):
     kind: str
     key: str
@@ -62,6 +71,7 @@ class GraphitiObservation(_Model):
     capture_id: str
     chat_attempts: list[ObservationChatAttempt] = []
     vectors: list[ObservationVectorRef] = []
+    fulltext_rankings: list[ObservationFulltextRanking] = []
     capture: ObservationCapture = ObservationCapture()
 
     def canonical_bytes(self) -> bytes:
@@ -87,5 +97,6 @@ __all__ = [
     "ObservationCapture",
     "ObservationCaptureItem",
     "ObservationChatAttempt",
+    "ObservationFulltextRanking",
     "ObservationVectorRef",
 ]

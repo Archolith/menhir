@@ -46,8 +46,8 @@ CONTAINER_CRITERIA = [
     "release_container_exposes_same_fork_version_and_hooks",
 ]
 
-FORK_VERSION = "0.32.1.post4"
-FORK_WHEEL_SHA256 = "ae3bfc87753d60301a6aba37484fa1ffe00bb9c82de400db8a5890d59abe5192"
+FORK_VERSION = "0.32.1.post5"
+FORK_WHEEL_SHA256 = "7582bd7963c69d1b3bbc0c17451f363ebc2810890425f967aade972ced24f82e"
 EPISODE_ID = re.compile(r"episode_id:\s*([0-9a-f-]{36})")
 
 # Run by the installed interpreter from the disposable state directory. Compare every
