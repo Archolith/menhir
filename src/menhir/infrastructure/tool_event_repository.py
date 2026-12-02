@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.infrastructure.falkor import FalkorLiteRepository
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,15 @@ WHERE f.structure_dirty = true
   AND NOT {memory_retired_cypher("sem")}
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
+"""
+_STALE_ANCHORS_MATCH_NATIVE = f"""
+MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity {{structure_role: 'file'}})
+WHERE f.structure_dirty = true
+  AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
+  AND ($project IS NULL OR f.structure_project = $project)
+  AND {tenant_scope_cypher("sem")}
+WITH sem, a, f, NOT {memory_retired_cypher("sem", native=True)} AS _sem_active
+WHERE _sem_active
 """
 
 
@@ -298,9 +308,14 @@ class ToolEventRepository:
         Recall passes the uuids it returns, so a memory outside the most recently dirtied
         ``limit`` rows is still labeled stale (#923).
         """
+        stale_match = (
+            _STALE_ANCHORS_MATCH_NATIVE
+            if isinstance(self._neo4j, FalkorLiteRepository)
+            else _STALE_ANCHORS_MATCH
+        )
         rows = self._neo4j.execute(
             f"""
-            {_STALE_ANCHORS_MATCH}
+            {stale_match}
               AND ($memory_uuids IS NULL OR sem.uuid IN $memory_uuids)
             RETURN sem.uuid AS memory_uuid, sem.name AS name,
                    f.structure_project AS project, f.structure_path AS path,
@@ -599,14 +614,17 @@ class ToolEventRepository:
         self, *, project: str | None = None, namespace: str | None = None
     ) -> dict[str, Any]:
         """Return complete counts for the dirty-file diagnostic without list-limit truncation."""
+        native = isinstance(self._neo4j, FalkorLiteRepository)
+        call_hdr = "CALL {" if native else "CALL () {"
+        stale_match = _STALE_ANCHORS_MATCH_NATIVE if native else _STALE_ANCHORS_MATCH
         rows = self._neo4j.execute(
             f"""
-            CALL () {{
+            {call_hdr}
                 {_DIRTY_FILES_MATCH}
                 RETURN count(f) AS dirty_files
             }}
-            CALL () {{
-                {_STALE_ANCHORS_MATCH}
+            {call_hdr}
+                {stale_match}
                 RETURN count(*) AS stale_anchors
             }}
             RETURN dirty_files, stale_anchors

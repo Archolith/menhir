@@ -12,7 +12,7 @@ import json
 import logging
 import re
 from collections.abc import Iterator, Sequence
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -299,7 +299,7 @@ def _iso_utc_or_none(value: Any) -> str | None:
 
 
 def _flagged_pin_filter(
-    workspace: str | None, namespace: str | None
+    workspace: str | None, namespace: str | None, *, include_visibility: bool = True
 ) -> tuple[list[str], dict[str, Any]]:
     """WHERE clauses and params selecting a bootstrap read's startup pins.
 
@@ -311,8 +311,9 @@ def _flagged_pin_filter(
     where = ["(n:Entity OR n:Episodic)",
              "coalesce(n.user_flagged, false) = true",
              "n.bootstrap_scope IN $allowed_scopes",
-             non_structural_memory_cypher("n"),
-             default_recall_visibility_cypher("n")]
+             non_structural_memory_cypher("n")]
+    if include_visibility:
+        where.append(default_recall_visibility_cypher("n"))
     params: dict[str, Any] = {"allowed_scopes": allowed_scopes}
     group_ids = namespace_to_group_ids(namespace)
     if group_ids is not None:
@@ -558,10 +559,11 @@ class MemoryQueryRepository:
         """Return the most recently accessed or created memory nodes."""
 
         safe_limit = max(1, min(limit, 50))
+        native = isinstance(self.neo4j, FalkorLiteRepository)
         where = [
             "(n:Entity OR n:Episodic)",
             non_structural_memory_cypher("n"),
-            default_recall_visibility_cypher("n"),
+            *([] if native else [default_recall_visibility_cypher("n")]),
             # Legacy raw-capture copies duplicate a source episode's text (#662).
             "NOT coalesce(n['raw_capture'], false)",
         ]
@@ -569,10 +571,13 @@ class MemoryQueryRepository:
         if namespace is not None and str(namespace).strip():
             where.append("coalesce(n.namespace, 'default') = $namespace")
             params["namespace"] = str(namespace).strip()
-        query = (Cypher()
-            .match("(n)")
-            .where(*where)
-            .with_clause(f"n, {memory_recency_cypher()} AS recency")
+        builder = Cypher().match("(n)").where(*where)
+        if native:
+            builder.with_clause(
+                f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
+            ).where("_vis")
+        query = (builder
+            .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)
             .order_by("recency IS NOT NULL DESC, recency DESC, n.uuid")
             .limit()
@@ -593,12 +598,16 @@ class MemoryQueryRepository:
         """
 
         safe_limit = max(1, min(limit, 50))
-        where, params = _flagged_pin_filter(workspace, namespace)
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        where, params = _flagged_pin_filter(workspace, namespace, include_visibility=not native)
         params["limit"] = safe_limit
-        query = (Cypher()
-            .match("(n)")
-            .where(*where)
-            .with_clause(f"n, {memory_recency_cypher()} AS recency")
+        builder = Cypher().match("(n)").where(*where)
+        if native:
+            builder.with_clause(
+                f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
+            ).where("_vis")
+        query = (builder
+            .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS, "n.pin_priority AS pin_priority")
             # #674: explicit priority first, then the workspace's own pins ahead of
             # general ones, then recency, so a limit drops the least important pins.
@@ -619,11 +628,17 @@ class MemoryQueryRepository:
     ) -> dict[str, int]:
         """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
 
-        where, params = _flagged_pin_filter(workspace, namespace)
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        where, params = _flagged_pin_filter(workspace, namespace, include_visibility=not native)
+        vis_clause = (
+            f"WITH n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis WHERE _vis"
+            if native else ""
+        )
         rows = self.neo4j.execute(
             f"""
             MATCH (n)
             WHERE {" AND ".join(where)}
+            {vis_clause}
             RETURN n.bootstrap_scope AS bootstrap_scope, count(n) AS pins
             """,
             params=params,
@@ -647,11 +662,17 @@ class MemoryQueryRepository:
         """
 
         selection_key, _allowed_scopes = bootstrap_selection(workspace)
-        where, params = _flagged_pin_filter(workspace, namespace)
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        where, params = _flagged_pin_filter(workspace, namespace, include_visibility=not native)
+        vis_clause = (
+            f"WITH n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis WHERE _vis"
+            if native else ""
+        )
         rows = self.neo4j.execute(
             f"""
             MATCH (n)
             WHERE {" AND ".join(where)}
+            {vis_clause}
             WITH n ORDER BY n.uuid
             RETURN collect(n.uuid) AS uuids
             """,
@@ -704,11 +725,20 @@ class MemoryQueryRepository:
         spec = _LISTABLE_KINDS.get(kind)
         if spec is None:
             raise ValueError(f"unknown kind {kind!r}; expected one of {sorted(_LISTABLE_KINDS)}")
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        spec_where = list(spec["where"])
+        twin_clause = ""
+        if native and kind == "memory":
+            spec_where = [w for w in spec_where if "NOT EXISTS" not in w]
+            twin_clause = (
+                " OPTIONAL MATCH (_q:Episodic) WHERE _q.resolved_episode_uuid = n.uuid"
+                " WITH n, _q WHERE _q IS NULL"
+            )
         where = [
             f"{_SILO_KEY_CYPHER} = $ns_key",
             f"{spec['id']} IS NOT NULL",
             f"($after_id = '' OR {spec['id']} > $after_id)",
-            *spec["where"],
+            *spec_where,
         ]
         params: dict[str, Any] = {
             "ns_key": normalize_namespace(namespace),
@@ -720,6 +750,7 @@ class MemoryQueryRepository:
             params["source"] = source
         query = (
             f"MATCH (n:{spec['label']}) WHERE " + " AND ".join(where)
+            + twin_clause
             + f" RETURN {spec['id']} AS id, toString({spec['time']}) AS recorded_at,"
             f" left(toString(coalesce({spec['preview']}, '')), 200) AS preview,"
             f" {spec['source']} AS source, {spec['state']} AS processing_state"
@@ -770,19 +801,23 @@ class MemoryQueryRepository:
         """Return memory nodes filtered by scope, optionally restricted to one namespace."""
 
         safe_limit = max(1, min(limit, 50))
+        native = isinstance(self.neo4j, FalkorLiteRepository)
         where = [
             "(n:Entity OR n:Episodic)",
             "n.scope = $scope",
-            default_recall_visibility_cypher("n"),
+            *([] if native else [default_recall_visibility_cypher("n")]),
         ]
         params: dict[str, Any] = {"scope": scope, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
             where.append("coalesce(n.namespace, 'default') = $namespace")
             params["namespace"] = str(namespace).strip()
-        query = (Cypher()
-            .match("(n)")
-            .where(*where)
-            .with_clause(f"n, {memory_recency_cypher()} AS recency")
+        builder = Cypher().match("(n)").where(*where)
+        if native:
+            builder.with_clause(
+                f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
+            ).where("_vis")
+        query = (builder
+            .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)
             .order_by("recency IS NOT NULL DESC, recency DESC, n.uuid")
             .limit()
@@ -795,15 +830,19 @@ class MemoryQueryRepository:
         """Return entity memories filtered by type, optionally restricted to one namespace."""
 
         safe_limit = max(1, min(limit, 50))
-        where = ["n.type = $memory_type", default_recall_visibility_cypher("n")]
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        where = ["n.type = $memory_type", *([] if native else [default_recall_visibility_cypher("n")])]
         params: dict[str, Any] = {"memory_type": memory_type, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
             where.append("coalesce(n.namespace, 'default') = $namespace")
             params["namespace"] = str(namespace).strip()
-        query = (Cypher()
-            .match("(n:Entity)")
-            .where(*where)
-            .with_clause(f"n, {memory_recency_cypher()} AS recency")
+        builder = Cypher().match("(n:Entity)").where(*where)
+        if native:
+            builder.with_clause(
+                f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
+            ).where("_vis")
+        query = (builder
+            .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)
             .order_by("recency IS NOT NULL DESC, recency DESC, n.uuid")
             .limit()
@@ -857,7 +896,8 @@ class MemoryQueryRepository:
         safe_limit = max(1, min(limit, 50))
         native = isinstance(self.neo4j, FalkorLiteRepository)
         evidence_lookup = (
-            "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence } WITH n, view_evidence"
+            "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence } "
+            "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) WITH n, view_evidence, _em"
             if native else ""
         )
         where = [
@@ -869,7 +909,7 @@ class MemoryQueryRepository:
             # (also FAILED, substage deleted_by_user) is not, nor is an episode whose erase is
             # sealed but not yet applied.
             EPISODE_NOT_ERASED,
-            EPISODE_NOT_MARKED,
+            *([] if native else [EPISODE_NOT_MARKED]),
             non_structural_memory_cypher("n"),
             default_recall_visibility_cypher(
                 "n",
@@ -943,7 +983,7 @@ class MemoryQueryRepository:
             )
             if vis in where:
                 where.remove(vis)
-            evidence_lookup += " WHERE " + vis
+            evidence_lookup += f" WITH n, _em, ({vis}) AS _vis WHERE _em IS NULL AND _vis"
         tail = f"""
             {evidence_lookup}
             WITH n, {cosine} AS cosine
@@ -1072,7 +1112,7 @@ class MemoryQueryRepository:
         caller's ``MATCH`` scan (the index covers exactly that label and property).
 
         None means scan: no catalog, no usable index, or the candidates could not be shown complete."""
-        if self._vector_catalog is None:
+        if self._vector_catalog is None or isinstance(self.neo4j, FalkorLiteRepository):
             return None
         hydrate_query = f"{ann_call(spec, var)} WITH {var} WHERE {' AND '.join(where)} " + tail
 
@@ -1425,6 +1465,8 @@ class MemoryQueryRepository:
             metadata_fields = tuple(
                 view_provenance_live_field(incoming_evidence="view_evidence")
                 if field.endswith(" AS view_provenance_live") else
+                f"{memory_retired_cypher('n', native=True)} AS memory_retired"
+                if field.endswith(" AS memory_retired") else
                 "CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today THEN true ELSE false END AS target_date_passed"
                 if field.endswith(" AS target_date_passed") else field
                 for field in metadata_fields
@@ -1453,15 +1495,33 @@ class MemoryQueryRepository:
         """
         if not node_uuids:
             return []
-        query = (Cypher()
-            .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
-            .where(
-                f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
-                f"AND NOT {memory_retired_cypher('n')} AND NOT {memory_retired_cypher('m')} "
-                f"AND {tenant_scope_cypher('r')}"
-            )
-            .return_fields(FACT_TEMPORAL_FIELDS)
-            .build())
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        if native:
+            query = (Cypher()
+                .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
+                .where(
+                    f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
+                    f"AND {tenant_scope_cypher('r')}"
+                )
+                .with_clause(
+                    f"n, r, m, "
+                    f"NOT {memory_retired_cypher('n', native=True)} AS _n_active, "
+                    f"NOT {memory_retired_cypher('m', native=True)} AS _m_active"
+                )
+                .where("_n_active AND _m_active")
+                .return_fields(FACT_TEMPORAL_FIELDS)
+                .build())
+        else:
+            query = (Cypher()
+                .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
+                .where(
+                    f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
+                    f"AND NOT {memory_retired_cypher('n')} "
+                    f"AND NOT {memory_retired_cypher('m')} "
+                    f"AND {tenant_scope_cypher('r')}"
+                )
+                .return_fields(FACT_TEMPORAL_FIELDS)
+                .build())
         return self.neo4j.execute(
             query, params={"uuids": node_uuids, **tenant_scope_params(namespace)},
         )
@@ -1481,14 +1541,31 @@ class MemoryQueryRepository:
         """
         if not node_uuids:
             return []
-        query = (Cypher()
-            .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
-            .where(
-                f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
-                f"AND NOT {memory_retired_cypher('n')} AND NOT {memory_retired_cypher('m')}"
-            )
-            .return_fields(SHADOW_CANDIDATE_FACT_EDGE_FIELDS)
-            .build())
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        if native:
+            query = (Cypher()
+                .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
+                .where(
+                    f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING}"
+                )
+                .with_clause(
+                    f"n, r, m, "
+                    f"NOT {memory_retired_cypher('n', native=True)} AS _n_active, "
+                    f"NOT {memory_retired_cypher('m', native=True)} AS _m_active"
+                )
+                .where("_n_active AND _m_active")
+                .return_fields(SHADOW_CANDIDATE_FACT_EDGE_FIELDS)
+                .build())
+        else:
+            query = (Cypher()
+                .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
+                .where(
+                    f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
+                    f"AND NOT {memory_retired_cypher('n')} "
+                    f"AND NOT {memory_retired_cypher('m')}"
+                )
+                .return_fields(SHADOW_CANDIDATE_FACT_EDGE_FIELDS)
+                .build())
         return self.neo4j.execute(query, params={"uuids": node_uuids})
 
     def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
@@ -1987,30 +2064,50 @@ class MemoryQueryRepository:
         ``user_flagged``, ``retention_protected`` (or ``changed`` if the node moved between the
         check and the write). Idempotent: a retired memory keeps its first ``retired_at``.
         """
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        clock = "$now" if native else "datetime()"
         # G-q: refuse any node of the pair with an erase marker, erased_at or deleted_by_user, in
         # the probe and again in the write, so retire never writes its reason onto erased text.
-        not_erased_x = (
-            "(x['erased_at'] IS NULL "
-            "AND coalesce(x.processing_substage, '') <> 'deleted_by_user' "
-            f"AND {marker_absent_cypher('x')})"
-        )
+        if native:
+            marker_match = (
+                "OPTIONAL MATCH (_em:ErasureMarker) "
+                "WHERE _em.subject_uuid IN [x IN nodes | x.uuid] "
+                "WITH n, nodes, count(_em) AS _em_cnt "
+            )
+            not_erased_x = (
+                "(x['erased_at'] IS NULL "
+                "AND coalesce(x.processing_substage, '') <> 'deleted_by_user')"
+            )
+            erased_probe_expr = f"(_em_cnt > 0 OR any(x IN nodes WHERE NOT {not_erased_x}))"
+            erased_write_guard = f"_em_cnt = 0 AND all(x IN nodes WHERE {not_erased_x})"
+        else:
+            marker_match = ""
+            not_erased_x = (
+                "(x['erased_at'] IS NULL "
+                "AND coalesce(x.processing_substage, '') <> 'deleted_by_user' "
+                f"AND {marker_absent_cypher('x')})"
+            )
+            erased_probe_expr = f"any(x IN nodes WHERE NOT {not_erased_x})"
+            erased_write_guard = f"all(x IN nodes WHERE {not_erased_x})"
         # The write marks every node of an episode pair, so every guard is checked on every node.
         in_flight_x = (
             "(x:Episodic AND coalesce(x.processing_state, '') IN ['PENDING', 'ENRICHING'])"
         )
+        retention_x = destructive_retention_allowed_cypher("x", native=native)
         probe = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}
             {self._EPISODE_PAIR_MATCH}
+            {marker_match}
             RETURN n.uuid AS uuid,
                    any(x IN nodes WHERE NOT ({non_structural_memory_cypher("x")})) AS structural,
                    any(x IN nodes WHERE NOT ({non_derived_view_cypher("x")})) AS is_view,
-                   any(x IN nodes WHERE NOT {not_erased_x}) AS erased,
+                   {erased_probe_expr} AS erased,
                    any(x IN nodes WHERE coalesce(x.scope, 'PERSISTENT') = 'CANDIDATE')
                        AS candidate,
                    any(x IN nodes WHERE {in_flight_x}) AS in_flight,
                    any(x IN nodes WHERE coalesce(x.user_flagged, false)) AS user_flagged,
-                   all(x IN nodes WHERE {destructive_retention_allowed_cypher("x")})
+                   all(x IN nodes WHERE {retention_x})
                        AS retention_allowed,
                    all(x IN nodes WHERE coalesce(x.memory_retired, false)) AS already_retired,
                    toString(n.memory_retired_at) AS retired_at
@@ -2041,30 +2138,44 @@ class MemoryQueryRepository:
             )
         if refusal is not None:
             return {"status": "refused", "uuid": node_uuid, "code": refusal[0], "detail": refusal[1]}
+        write_params: dict[str, Any] = {
+            "node_uuid": node_uuid, "reason": reason, "retired_by": retired_by,
+        }
+        if native:
+            write_params["now"] = encode_instant(datetime.now(UTC))
+            retention_filter = (
+                f"WITH n, nodes, _em_cnt, all(x IN nodes WHERE {retention_x}) AS _ret_ok\n"
+                "            WHERE _ret_ok\n"
+            )
+            retention_where = ""
+        else:
+            retention_filter = ""
+            retention_where = f"              AND all(x IN nodes WHERE {retention_x})\n"
         rows = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}
             {self._EPISODE_PAIR_MATCH}
-            WITH n, nodes
+            {marker_match}
+            {retention_filter}
+            WITH n, nodes{', _em_cnt' if native else ''}
             WHERE all(x IN nodes WHERE {non_structural_memory_cypher("x")})
               AND all(x IN nodes WHERE {non_derived_view_cypher("x")})
-              AND all(x IN nodes WHERE {not_erased_x})
+              AND {erased_write_guard}
               AND none(x IN nodes WHERE coalesce(x.scope, 'PERSISTENT') = 'CANDIDATE')
               AND none(x IN nodes WHERE {in_flight_x})
               AND none(x IN nodes WHERE coalesce(x.user_flagged, false))
-              AND all(x IN nodes WHERE {destructive_retention_allowed_cypher("x")})
-            WITH n, nodes,
+{retention_where}            WITH n, nodes,
                  all(x IN nodes WHERE coalesce(x.memory_retired, false)) AS already,
                  [x IN nodes WHERE NOT coalesce(x.memory_retired, false)] AS to_mark
             FOREACH (x IN to_mark |
                 SET x.memory_retired = true,
-                    x.memory_retired_at = datetime(),
+                    x.memory_retired_at = {clock},
                     x.memory_retired_reason = $reason,
                     x.memory_retired_by = $retired_by)
             RETURN n.uuid AS uuid, already, toString(n.memory_retired_at) AS retired_at
             LIMIT 1
             """,
-            params={"node_uuid": node_uuid, "reason": reason, "retired_by": retired_by},
+            params=write_params,
         )
         if not rows:
             return {"status": "refused", "uuid": node_uuid, "code": "changed",
@@ -2081,6 +2192,11 @@ class MemoryQueryRepository:
         Keeps ``memory_retired_at`` as history, stamps ``memory_restored_at`` and removes the
         reason/by. Returns ``{"status": "restored" | "not_retired" | "not_found", "uuid"}``.
         """
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        clock = "$now" if native else "datetime()"
+        params: dict[str, Any] = {"node_uuid": node_uuid}
+        if native:
+            params["now"] = encode_instant(datetime.now(UTC))
         rows = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}
@@ -2088,12 +2204,12 @@ class MemoryQueryRepository:
             WITH n, [x IN nodes WHERE coalesce(x.memory_retired, false)] AS retired_nodes
             FOREACH (x IN retired_nodes |
                 SET x.memory_retired = false,
-                    x.memory_restored_at = datetime()
+                    x.memory_restored_at = {clock}
                 REMOVE x.memory_retired_reason, x.memory_retired_by)
             RETURN n.uuid AS uuid, size(retired_nodes) > 0 AS was_retired
             LIMIT 1
             """,
-            params={"node_uuid": node_uuid},
+            params=params,
         )
         if not rows:
             return {"status": "not_found", "uuid": node_uuid}
@@ -2373,9 +2489,20 @@ class MemoryQueryRepository:
         "MATCH ()-[r:RELATES_TO]->() "
         "WHERE (r.uuid = $item_uuid OR (r.uuid IS NULL AND elementId(r) = $item_uuid))"
     )
+    _REDERIVE_EDGE_MATCH_NATIVE = (
+        "MATCH ()-[r:RELATES_TO]->() "
+        "WHERE (r.uuid = $item_uuid OR (r.uuid IS NULL AND toString(id(r)) = $item_uuid))"
+    )
     _REDERIVE_CLEAR = (
         "{v}.rederive_pending = null, {v}.rederive_reason = null, {v}.rederive_flagged_at = null"
     )
+
+    def _rederive_edge_match(self) -> str:
+        return (
+            self._REDERIVE_EDGE_MATCH_NATIVE
+            if isinstance(self.neo4j, FalkorLiteRepository)
+            else self._REDERIVE_EDGE_MATCH
+        )
 
     def list_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
         """Pending DerivedRederiveRepair nodes, oldest first; a deferred one goes behind the rest.
@@ -2405,12 +2532,11 @@ class MemoryQueryRepository:
         """
         if item_kind == "fact":
             rows = self.neo4j.execute(
-                self._REDERIVE_EDGE_MATCH
+                self._rederive_edge_match()
                 + """
                 RETURN coalesce(r['rederive_pending'], false) AS pending,
                        toString(r['rederive_flagged_at']) AS flagged_at,
                        coalesce(r.episodes, []) AS episodes, r.fact AS text,
-                       // Erase scrubs r.fact, so the claim's shape is what the rewrite checks.
                        coalesce(startNode(r).name, '?') + ' ' + coalesce(r.name, 'RELATES_TO')
                            + ' ' + coalesce(endNode(r).name, '?') AS name
                 LIMIT 1
@@ -2483,7 +2609,10 @@ class MemoryQueryRepository:
         embedding of an 'embed_pending' repair's fact, and only while the edge is unflagged and its
         fact still equals ``new_text``; the repair then becomes 'done'.
         """
-        params = {
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        clock = "$now" if native else "datetime()"
+        edge_match = self._rederive_edge_match()
+        params: dict[str, Any] = {
             "repair_key": repair_key,
             "item_uuid": item_uuid,
             "flagged_at": flagged_at,
@@ -2492,6 +2621,8 @@ class MemoryQueryRepository:
             "embedding": list(embedding) if embedding is not None else None,
             "embedding_missing": bool(embedding_missing),
         }
+        if native:
+            params["now"] = encode_instant(datetime.now(UTC))
         edge_guard = (
             "coalesce(r['rederive_pending'], false) "
             "AND toString(r['rederive_flagged_at']) = $flagged_at "
@@ -2503,28 +2634,28 @@ class MemoryQueryRepository:
             query = (
                 "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
                 "WHERE rr.status = 'embed_pending' "
-                + self._REDERIVE_EDGE_MATCH
+                + edge_match
                 + " AND NOT coalesce(r['rederive_pending'], false) AND r.fact = $new_text "
-                "SET r.fact_embedding = $embedding, rr.status = 'done', rr.finished_at = datetime() "
+                f"SET r.fact_embedding = $embedding, rr.status = 'done', rr.finished_at = {clock} "
                 "RETURN count(r) AS c"
             )
         elif item_kind == "fact" and delete:
             query = (
                 "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
-                + self._REDERIVE_EDGE_MATCH
+                + edge_match
                 + f" AND {edge_guard} "
-                "SET rr.status = 'deleted', rr.finished_at = datetime() "
+                f"SET rr.status = 'deleted', rr.finished_at = {clock} "
                 "WITH r, rr DELETE r RETURN count(rr) AS c"
             )
         elif item_kind == "fact":
             query = (
                 "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
-                + self._REDERIVE_EDGE_MATCH
+                + edge_match
                 + f" AND {edge_guard} "
                 "SET r.fact = $new_text, r.fact_embedding = $embedding, "
                 + self._REDERIVE_CLEAR.format(v="r")
                 + ", rr.status = CASE WHEN $embedding_missing THEN 'embed_pending' ELSE 'done' END, "
-                "rr.finished_at = CASE WHEN $embedding_missing THEN null ELSE datetime() END "
+                f"rr.finished_at = CASE WHEN $embedding_missing THEN null ELSE {clock} END "
                 "RETURN count(r) AS c"
             )
         else:
@@ -2537,7 +2668,7 @@ class MemoryQueryRepository:
                 "WHERE all(x IN cur WHERE x IN $episodes) AND all(x IN $episodes WHERE x IN cur) "
                 "SET e.summary = $new_text, "
                 + self._REDERIVE_CLEAR.format(v="e")
-                + ", rr.status = 'done', rr.finished_at = datetime() "
+                + f", rr.status = 'done', rr.finished_at = {clock} "
                 "RETURN count(e) AS c"
             )
         rows = self.neo4j.execute(query, params=params)
@@ -2546,28 +2677,38 @@ class MemoryQueryRepository:
     def mark_derived_rederive_status(self, repair_key: str, status: str) -> bool:
         """Set a pending (or embed_pending) repair's terminal status (e.g. 'obsolete' when the
         item is gone)."""
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        clock = "$now" if native else "datetime()"
+        params: dict[str, Any] = {"repair_key": repair_key, "status": status}
+        if native:
+            params["now"] = encode_instant(datetime.now(UTC))
         rows = self.neo4j.execute(
-            """
-            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            f"""
+            MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
             WHERE rr.status IN ['pending', 'embed_pending']
-            SET rr.status = $status, rr.finished_at = datetime()
+            SET rr.status = $status, rr.finished_at = {clock}
             RETURN count(rr) AS c
             """,
-            params={"repair_key": repair_key, "status": status},
+            params=params,
         )
         return bool(rows) and int(rows[0].get("c") or 0) > 0
 
     def defer_derived_rederive(self, repair_key: str) -> bool:
         """Move a pending (or embed_pending) repair behind the rest of its queue without spending
         an attempt (#874)."""
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        clock = "$now" if native else "datetime()"
+        params: dict[str, Any] = {"repair_key": repair_key}
+        if native:
+            params["now"] = encode_instant(datetime.now(UTC))
         rows = self.neo4j.execute(
-            """
-            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            f"""
+            MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
             WHERE rr.status IN ['pending', 'embed_pending']
-            SET rr.deferred_at = datetime()
+            SET rr.deferred_at = {clock}
             RETURN count(rr) AS c
             """,
-            params={"repair_key": repair_key},
+            params=params,
         )
         return bool(rows) and int(rows[0].get("c") or 0) > 0
 
@@ -2595,26 +2736,34 @@ class MemoryQueryRepository:
 
         Only the repair node changes; the repair key (erasure replay reads it by prefix) is kept.
         """
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        cooldown_s = int(float(cooldown_days) * 86400)
+        clock = "$now" if native else "datetime()"
+        cutoff_expr = "$cutoff" if native else "datetime() - duration({seconds: $cooldown_s})"
+        params: dict[str, Any] = {
+            "cooldown_s": cooldown_s,
+            "limit": int(limit),
+            "max_requeues": int(max_requeues),
+        }
+        if native:
+            now = datetime.now(UTC)
+            params["now"] = encode_instant(now)
+            params["cutoff"] = encode_instant(now - timedelta(seconds=cooldown_s))
         rows = self.neo4j.execute(
-            """
+            f"""
             MATCH (rr:DerivedRederiveRepair)
             WHERE rr.status = 'failed'
               AND coalesce(rr.requeue_count, 0) < $max_requeues
-              AND coalesce(rr.last_attempt_at, rr.created_at)
-                  < datetime() - duration({seconds: $cooldown_s})
+              AND coalesce(rr.last_attempt_at, rr.created_at) < {cutoff_expr}
             WITH rr
             ORDER BY coalesce(rr.last_attempt_at, rr.created_at) ASC, rr.repair_key ASC
             LIMIT $limit
-            SET rr.status = 'pending', rr.attempts = 0, rr.deferred_at = datetime(),
-                rr.requeued_at = datetime(), rr.requeue_count = coalesce(rr.requeue_count, 0) + 1
+            SET rr.status = 'pending', rr.attempts = 0, rr.deferred_at = {clock},
+                rr.requeued_at = {clock}, rr.requeue_count = coalesce(rr.requeue_count, 0) + 1
             RETURN rr.repair_key AS repair_key, rr.item_kind AS item_kind,
                    rr.last_error AS last_error, rr.requeue_count AS requeue_count
             """,
-            params={
-                "cooldown_s": int(float(cooldown_days) * 86400),
-                "limit": int(limit),
-                "max_requeues": int(max_requeues),
-            },
+            params=params,
         )
         return [dict(row) for row in rows]
 
@@ -2623,21 +2772,26 @@ class MemoryQueryRepository:
     ) -> str | None:
         """Count an item-specific re-embed failure of an 'embed_pending' repair (#1005) and move it
         behind that queue; 'embed_failed' at the cap (the fact keeps its text, with no vector)."""
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        clock = "$now" if native else "datetime()"
+        params: dict[str, Any] = {
+            "repair_key": repair_key,
+            "error_class": str(error_class)[:80],
+            "max_attempts": int(max_attempts),
+        }
+        if native:
+            params["now"] = encode_instant(datetime.now(UTC))
         rows = self.neo4j.execute(
-            """
-            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            f"""
+            MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
             WHERE rr.status = 'embed_pending'
             WITH rr, coalesce(rr.embed_attempts, 0) + 1 AS n
-            SET rr.embed_attempts = n, rr.last_error = $error_class, rr.deferred_at = datetime(),
+            SET rr.embed_attempts = n, rr.last_error = $error_class, rr.deferred_at = {clock},
                 rr.status = CASE WHEN n >= $max_attempts THEN 'embed_failed' ELSE 'embed_pending' END,
-                rr.finished_at = CASE WHEN n >= $max_attempts THEN datetime() ELSE rr.finished_at END
+                rr.finished_at = CASE WHEN n >= $max_attempts THEN {clock} ELSE rr.finished_at END
             RETURN rr.status AS status
             """,
-            params={
-                "repair_key": repair_key,
-                "error_class": str(error_class)[:80],
-                "max_attempts": int(max_attempts),
-            },
+            params=params,
         )
         return str(rows[0]["status"]) if rows else None
 
@@ -2645,21 +2799,26 @@ class MemoryQueryRepository:
         self, repair_key: str, error_class: str, max_attempts: int
     ) -> str | None:
         """Count a failed attempt (error class only, never content); 'failed' at the cap."""
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        clock = "$now" if native else "datetime()"
+        params: dict[str, Any] = {
+            "repair_key": repair_key,
+            "error_class": str(error_class)[:80],
+            "max_attempts": int(max_attempts),
+        }
+        if native:
+            params["now"] = encode_instant(datetime.now(UTC))
         rows = self.neo4j.execute(
-            """
-            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            f"""
+            MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
             WHERE rr.status = 'pending'
             WITH rr, coalesce(rr.attempts, 0) + 1 AS n
             SET rr.attempts = n, rr.last_error = $error_class,
-                rr.last_attempt_at = datetime(),
+                rr.last_attempt_at = {clock},
                 rr.status = CASE WHEN n >= $max_attempts THEN 'failed' ELSE 'pending' END
             RETURN rr.status AS status
             """,
-            params={
-                "repair_key": repair_key,
-                "error_class": str(error_class)[:80],
-                "max_attempts": int(max_attempts),
-            },
+            params=params,
         )
         return str(rows[0]["status"]) if rows else None
 

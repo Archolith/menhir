@@ -1124,7 +1124,7 @@ class StructureGraphWriter:
                 f"""
                 MATCH (n:Entity {{structure_role: $role}})
                 WHERE {owner}
-                  AND NOT n.structure_path IN $keep{source_clause}
+                  AND NOT (n.structure_path IN $keep){source_clause}
                 DETACH DELETE n
                 RETURN count(*) AS deleted
                 """,
@@ -1160,7 +1160,7 @@ class StructureGraphWriter:
                 MATCH (n:Entity)
                 WHERE {owner}
                   AND n.structure_role IN $roles
-                  AND NOT n.structure_path IN $keep
+                  AND NOT (n.structure_path IN $keep)
                 OPTIONAL MATCH (n)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
                 DETACH DELETE n, sym
                 RETURN count(*) AS deleted
@@ -1272,7 +1272,7 @@ class StructureGraphWriter:
                 f"""
                 MATCH (d:Entity {{structure_role: 'directory'}})
                 WHERE {owner}
-                  AND NOT d.structure_path IN $keep
+                  AND NOT (d.structure_path IN $keep)
                 WITH d, count(*) AS _
                 DETACH DELETE d
                 RETURN count(*) AS deleted
@@ -1658,7 +1658,7 @@ class StructureGraphWriter:
                 UNWIND $frontier AS fp
                 MATCH (f:Entity {structure_project: $p, structure_path: fp})
                       <-[:IMPORTS]-(nxt:Entity {structure_project: $p})
-                WHERE NOT nxt.structure_path IN $seen
+                WHERE NOT (nxt.structure_path IN $seen)
                 RETURN nxt.structure_path AS path
                 LIMIT 1
                 """,
@@ -1774,7 +1774,7 @@ class StructureGraphWriter:
             MATCH (caller_sym:Entity {structure_role: 'symbol', structure_project: $p})-[:CALLS]->(callee_sym)
             MATCH (caller_file:Entity {structure_project: $p})-[:DEFINES]->(caller_sym)
             WHERE caller_file.structure_path <> changed_path
-              AND NOT caller_file.structure_path IN $paths
+              AND NOT (caller_file.structure_path IN $paths)
             RETURN DISTINCT
                 caller_sym.name AS caller_name,
                 caller_sym.symbol_parent AS caller_class,
@@ -2582,7 +2582,9 @@ class StructureGraphWriter:
 
     @property
     def _edge_clock_expression(self) -> str:
-        return "datetime()"
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+
+        return "$now" if isinstance(self.neo4j, FalkorLiteRepository) else "datetime()"
 
     def _write_edges_batch(
         self,
@@ -2592,6 +2594,9 @@ class StructureGraphWriter:
     ) -> int:
         if not edges:
             return 0
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+        from menhir.infrastructure.falkor_backend.clock import falkor_now
+
         # Neo4j doesn't support parameterized relationship types, so we use
         # separate queries per type (all are known at compile time).
         query = f"""
@@ -2602,7 +2607,10 @@ class StructureGraphWriter:
             ON CREATE SET r.source = 'project-scan', r.created_at = {self._edge_clock_expression}
             RETURN count(r) AS cnt
         """
-        rows = self.neo4j.execute(query, {"edges": edges, "project": project_name})
+        params: dict[str, Any] = {"edges": edges, "project": project_name}
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            params["now"] = falkor_now()
+        rows = self.neo4j.execute(query, params)
         return int(rows[0].get("cnt", 0)) if rows else 0
 
     def _write_calls_edge(

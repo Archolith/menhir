@@ -377,7 +377,7 @@ class ErasureCoordinator:
             return set()
         rows = neo4j.execute(
             "UNWIND $uuids AS u MATCH (rr:DerivedRederiveRepair) "
-            "WHERE rr.repair_key STARTS WITH u + $sep RETURN DISTINCT rr.item_uuid AS uuid",
+            "WHERE rr.repair_key STARTS WITH (u + $sep) RETURN DISTINCT rr.item_uuid AS uuid",
             params={"uuids": sorted(erased), "sep": "\x1f"},
         )
         return {str(r["uuid"]) for r in rows if r.get("uuid")} - erased

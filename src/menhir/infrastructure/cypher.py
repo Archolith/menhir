@@ -67,8 +67,10 @@ def memory_timestamp_cypher(value: str) -> str:
     )
 
 
-def memory_recency_cypher(variable: str = "n") -> str:
+def memory_recency_cypher(variable: str = "n", *, native: bool = False) -> str:
     """Use a valid access instant, then creation; unknown values remain null."""
+    if native:
+        return f"coalesce({variable}.last_accessed, {variable}.created_at)"
     return (
         f"coalesce({memory_timestamp_cypher(variable + '.last_accessed')}, "
         f"{memory_timestamp_cypher(variable + '.created_at')})"

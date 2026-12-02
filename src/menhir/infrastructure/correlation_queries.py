@@ -114,6 +114,14 @@ class CorrelationRepository:
         check-then-create atomic: a concurrent call on the same pair waits, then sees the edge.
         """
         low_uuid, high_uuid = sorted((str(source_uuid), str(target_uuid)))
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            create_related_to_edge_falkor,
+        )
+
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return create_related_to_edge_falkor(
+                self._neo4j, source_uuid, target_uuid, similarity=similarity, source=source
+            )
         rows = self._neo4j.execute(
             """
             MATCH (a:Entity {uuid: $low_uuid})
@@ -192,12 +200,12 @@ class CorrelationRepository:
         "py|md|txt|json|ya?ml|ps1|sh|java|ts|tsx|js|sql|env|toml|cfg|ini|gradle|html|css|png|jpg|svg"
     )
     _INELIGIBLE_PATH_REGEX = (
-        r"(?is)(?:"
+        r"(?is)^(?:"
         r"(?:[a-z]:[\\/]|\\\\|\.{0,2}/|~/).*"
         r"|.*[\\/].*[\\/].*"
         rf"|.*[\\/].*\.(?:{_PATH_EXTENSIONS})\b.*"
         rf"|(?:.*[\s(\[,;:\"'])?(?-i:[a-z0-9_])[\w.-]*\.(?:{_PATH_EXTENSIONS})\b.*"
-        r")"
+        r")$"
     )
     _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + "(n.name =~ $ineligible_path_regex)"
 
@@ -285,6 +293,12 @@ class CorrelationRepository:
 
         Returns None when the node does not exist.
         """
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            capture_node_state_falkor,
+        )
+
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return capture_node_state_falkor(self._neo4j, uuid)
         rows = self._neo4j.execute(
             """
             MATCH (n {uuid: $u})

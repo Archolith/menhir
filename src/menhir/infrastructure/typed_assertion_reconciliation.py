@@ -42,7 +42,7 @@ class TypedAssertionReconciliationMixin:
             f"""
             MATCH (a:TypedAssertion {{subject_uuid: $absorbed}})
             WHERE true{ns_pred}
-            // journal the per-op lineage entry (DB-unique on rebind_key = op + assertion_id); persist
+            // journal the per-op lineage entry (DB-unique on rebind_key = op + assertion_id), persist
             // the assertion's namespace so an unmerge can restore this op's rebinds scoped by silo.
             MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
               ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
@@ -50,7 +50,7 @@ class TypedAssertionReconciliationMixin:
                             r.source_key = a.source_key, r.namespace = a.namespace,
                             r.rebound_at = {self._instant_expression(None)}
             SET a.subject_uuid = $survivor, a.rebound_at = {self._instant_expression(None)}
-            // CF-265: a moved decided occurrence is re-armed; a counted one is re-decided against the survivor's pool
+            // CF-265: a moved decided occurrence is re-armed, a counted one is re-decided against the survivor's pool
             FOREACH (_ IN CASE WHEN a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER} AND a.count_status IS NOT NULL THEN [1] ELSE [] END |
                 SET a.count_attempts = 0, a.count_decided_at = null, a.projection_pending = true,
                     a.count_merge_op_id = $op)

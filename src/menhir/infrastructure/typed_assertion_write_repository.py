@@ -176,7 +176,7 @@ class TypedAssertionWriteMixin:
             OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
             WITH a, te, collect(DISTINCT source_ep.uuid) AS admitted_episode_uuids
             // #311: with no admitted episode the turn is the receipt, but only when it is usable
-            // View evidence; the write gate refuses any other and would abort the rebuild.
+            // View evidence, the write gate refuses any other and would abort the rebuild.
             RETURN a.assertion_id AS assertion_id, a.claim_key AS claim_key,
                    a.subject_uuid AS subject_uuid, a.subject_display AS subject_display,
                    a.namespace AS namespace,

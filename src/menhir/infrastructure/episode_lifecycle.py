@@ -614,16 +614,28 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         """
         if not episode_uuids:
             return {}
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Episodic)
-            WHERE n.uuid IN $uuids
-            SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                n.source_embedding_last_failed_at = datetime()
-            RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-            """,
-            params={"uuids": list(episode_uuids)},
-        )
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            rows = self._execute(
+                f"""
+                MATCH (n:Episodic)
+                WHERE n.uuid IN $uuids
+                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                    n.source_embedding_last_failed_at = {self._clock_expression}
+                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+                """,
+                params={"uuids": list(episode_uuids)},
+            )
+        else:
+            rows = self.neo4j.execute(
+                """
+                MATCH (n:Episodic)
+                WHERE n.uuid IN $uuids
+                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                    n.source_embedding_last_failed_at = datetime()
+                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+                """,
+                params={"uuids": list(episode_uuids)},
+            )
         if limit is None:
             return {}
         return {str(r["uuid"]): int(r["failures"]) for r in rows
@@ -713,6 +725,12 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
 
     def erasure_compensation_pending(self, episode_uuid: str) -> bool:
         """True when an erased queue node still links a twin that needs erasing."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            erasure_compensation_pending_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return erasure_compensation_pending_falkor(self.neo4j, episode_uuid)
         rows = self.neo4j.execute(
             """
             MATCH (n:Episodic {uuid: $episode_uuid})
@@ -726,6 +744,12 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
 
     def clear_erasure_compensation(self, episode_uuid: str) -> bool:
         """Clear the pending flag once the twin no longer exists."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            clear_erasure_compensation_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return clear_erasure_compensation_falkor(self.neo4j, episode_uuid)
         rows = self.neo4j.execute(
             """
             MATCH (n:Episodic {uuid: $episode_uuid})
@@ -760,25 +784,38 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         # Never None: an unscoped tenant fragment would match twins in every namespace. '' and
         # 'default' are one silo, so the default namespace must still be searched.
         tenant = str(node.get("namespace") or node.get("group_id") or "").strip() or "default"
-        rows = self.neo4j.execute(
-            f"""
-            MATCH (e:Episodic)
-            WHERE e.uuid <> $episode_uuid
-              AND {tenant_scope_cypher("e")}
-              AND e.name = $name
-              AND e.created_at >= $since
-              // Graphiti twins only: Menhir queue nodes always carry processing_state.
-              AND e.processing_state IS NULL
-              AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
-            RETURN e.uuid AS uuid
-            """,
-            params={
-                "episode_uuid": episode_uuid,
-                "name": node.get("name"),
-                "since": node.get("since"),
-                **tenant_scope_params(tenant),
-            },
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            find_unlinked_erased_twin_falkor,
         )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            rows = find_unlinked_erased_twin_falkor(
+                self.neo4j,
+                episode_uuid=episode_uuid,
+                name=node.get("name"),
+                since=node.get("since"),
+                tenant=tenant,
+            )
+        else:
+            rows = self.neo4j.execute(
+                f"""
+                MATCH (e:Episodic)
+                WHERE e.uuid <> $episode_uuid
+                  AND {tenant_scope_cypher("e")}
+                  AND e.name = $name
+                  AND e.created_at >= $since
+                  // Graphiti twins only: Menhir queue nodes always carry processing_state.
+                  AND e.processing_state IS NULL
+                  AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
+                RETURN e.uuid AS uuid
+                """,
+                params={
+                    "episode_uuid": episode_uuid,
+                    "name": node.get("name"),
+                    "since": node.get("since"),
+                    **tenant_scope_params(tenant),
+                },
+            )
         uuids = sorted({str(row["uuid"]) for row in rows if row.get("uuid")})
         if len(uuids) == 1:
             return {"match": uuids[0]}
@@ -788,6 +825,12 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
 
     def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
         """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            list_unlinked_erased_queue_nodes_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return list_unlinked_erased_queue_nodes_falkor(self.neo4j, limit)
         rows = self.neo4j.execute(
             """
             MATCH (n:Episodic)
@@ -1001,6 +1044,23 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         drops out of this listing.
         """
         safe_limit = max(1, min(limit, 500))
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                list_episodes_missing_content_embedding_falkor,
+            )
+
+            return list_episodes_missing_content_embedding_falkor(
+                self.neo4j,
+                population_clauses=source_embedding_population_cypher(),
+                namespace=namespace,
+                model=model,
+                after_uuid=after_uuid,
+                ready_only=ready_only,
+                settled_only=settled_only,
+                max_failures=max_failures,
+                failure_cooldown_s=3600.0,
+                limit=safe_limit,
+            )
         where = [
             *source_embedding_population_cypher(),
             "(n.content_embedding IS NULL OR ($model IS NOT NULL"
@@ -1052,6 +1112,20 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         """
         if not model:
             raise ValueError("a re-embed listing needs a resolved embedder model")
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                list_episodes_needing_reembed_falkor,
+            )
+
+            return list_episodes_needing_reembed_falkor(
+                self.neo4j,
+                population_clauses=source_embedding_population_cypher(),
+                namespaces=list(namespaces),
+                model=model,
+                uuids=list(uuids) if uuids is not None else None,
+                after_uuid=after_uuid,
+                limit=max(1, min(int(limit), 1000)),
+            )
         rows = self.neo4j.execute(
             f"""
             MATCH (n)
@@ -1082,6 +1156,12 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
 
     def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
         """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                reembed_scope_state_falkor,
+            )
+
+            return reembed_scope_state_falkor(self.neo4j, namespaces)
         rows = self.neo4j.execute(
             f"""
             UNWIND $namespaces AS namespace
@@ -1553,7 +1633,16 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         DELETE. Otherwise the twin is left in place and only unlinked; it stays covered by the erase
         closure through ``reserved_twin_uuids``. Returns True when the link was cleared.
         """
-        rows = (executor or self.neo4j).execute(
+        target_exec = executor or self.neo4j
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                clear_uncompleted_twin_link_falkor,
+            )
+
+            return clear_uncompleted_twin_link_falkor(
+                target_exec, episode_uuid, resolved_episode_uuid
+            )
+        rows = target_exec.execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE n.resolved_episode_uuid = $resolved AND {EPISODE_NOT_MARKED}
@@ -2288,6 +2377,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         # The raw row is what work fences read. `extraction_skipped_for` and `skip_projection`
         # let status readers compute a verbatim-skipped client's effective state
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
+        native = isinstance(self.neo4j, FalkorLiteRepository)
         source_eligible = " AND ".join((
             menhir_queue_episode_cypher("n"),
             "n.processing_state IS NOT NULL",
@@ -2295,7 +2385,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             EPISODE_NOT_ERASED,
             EPISODE_NOT_MARKED,
             non_structural_memory_cypher("n"),
-            default_recall_visibility_cypher("n"),
+            default_recall_visibility_cypher("n", native=native),
         ))
         query = (
             Cypher()
@@ -2614,21 +2704,28 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         # through `resolved_episode_uuid`. Anchoring on the pending node alone returns nothing, so
         # the anchor set is BOTH: whichever node the id names, plus its resolved twin.
         # f-string: the helper is interpolated, so every LITERAL Cypher brace below is doubled.
-        query = f"""
-            MATCH (a:Episodic)
-            WHERE a.uuid = $episode_uuid
-               OR EXISTS {{ (a)-[:ADMITTED_ON]->(:TurnEvidence {{turn_id: $episode_uuid}}) }}
-            OPTIONAL MATCH (g:Episodic {{uuid: a.resolved_episode_uuid}})
-            WITH collect(DISTINCT a) + collect(DISTINCT g) AS anchors
-            UNWIND anchors AS e
-            MATCH (e)-[]-(n:Entity)
-            WHERE {non_derived_view_cypher("n")}
-            RETURN DISTINCT n.uuid AS uuid, n.name AS name,
-                   coalesce(n.is_view, false) AS is_view,
-                   coalesce(n.is_quantstate, false) AS is_quantstate,
-                   n.view_kind AS view_kind
-        """
-        rows = self._execute(query, params={"episode_uuid": episode_uuid})
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                fetch_linked_entities_for_episode_falkor,
+            )
+
+            rows = fetch_linked_entities_for_episode_falkor(self.neo4j, episode_uuid)
+        else:
+            query = f"""
+                MATCH (a:Episodic)
+                WHERE a.uuid = $episode_uuid
+                   OR EXISTS {{ (a)-[:ADMITTED_ON]->(:TurnEvidence {{turn_id: $episode_uuid}}) }}
+                OPTIONAL MATCH (g:Episodic {{uuid: a.resolved_episode_uuid}})
+                WITH collect(DISTINCT a) + collect(DISTINCT g) AS anchors
+                UNWIND anchors AS e
+                MATCH (e)-[]-(n:Entity)
+                WHERE {non_derived_view_cypher("n")}
+                RETURN DISTINCT n.uuid AS uuid, n.name AS name,
+                       coalesce(n.is_view, false) AS is_view,
+                       coalesce(n.is_quantstate, false) AS is_quantstate,
+                       n.view_kind AS view_kind
+            """
+            rows = self._execute(query, params={"episode_uuid": episode_uuid})
         out: list[dict[str, str]] = []
         for row in rows:
             if not row.get("uuid"):
