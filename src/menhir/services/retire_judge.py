@@ -135,11 +135,27 @@ def nominate(
     in it); scalar_replaced, stale_anchor and secret_hit are then attached to the rows it returned.
     """
     ns = normalize_namespace(namespace)
-    rows = execute(
-        NOMINATION_QUERY,
-        {**tenant_scope_params(ns), "idle_days": int(idle_days),
-         "max_edge_count": int(max_edge_count), "scan_cap": SCAN_CAP},
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend.publication_and_counting import (
+        nominate_retire_candidates_falkor,
     )
+
+    bound_self = getattr(execute, "__self__", None)
+    if isinstance(bound_self, FalkorLiteRepository):
+        rows = nominate_retire_candidates_falkor(
+            execute,
+            episode_pair_match=MemoryQueryRepository._EPISODE_PAIR_MATCH,
+            tenant_params=tenant_scope_params(ns),
+            idle_days=idle_days,
+            max_edge_count=max_edge_count,
+            scan_cap=SCAN_CAP,
+        )
+    else:
+        rows = execute(
+            NOMINATION_QUERY,
+            {**tenant_scope_params(ns), "idle_days": int(idle_days),
+             "max_edge_count": int(max_edge_count), "scan_cap": SCAN_CAP},
+        )
     candidates: dict[str, dict[str, Any]] = {}
     order: list[str] = []
     seen_pairs: set[str] = set()
@@ -175,7 +191,7 @@ def nominate(
         }
         order.append(uuid)
 
-    adapter = _ExecuteAdapter(execute)
+    adapter = bound_self if isinstance(bound_self, FalkorLiteRepository) else _ExecuteAdapter(execute)
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
     typed = TypedAssertionRepository(adapter)
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):

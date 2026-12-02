@@ -32,7 +32,6 @@ from menhir.infrastructure.episode_repository import (
 )
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP
 from menhir.domain.self_identity import self_uuid_for_namespace
-from menhir.infrastructure.consolidation_queries import ConsolidationRepository
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.memory_queries import (
@@ -92,18 +91,16 @@ class MemoryGraphAdapter:
         return self.extensions.view_kinds if self.extensions else None
 
     def __post_init__(self) -> None:
-        from menhir.infrastructure.build_report_queries import BuildReportQueries
         from menhir.infrastructure.graph_backend import build_graph_backend
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.temporal_repository import TemporalRepository
-        from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
         from menhir.infrastructure.view_repository import build_view_repository
 
         self._backend = build_graph_backend(self.neo4j)
         self._memory_queries = MemoryQueryRepository(self.neo4j, vector_catalog=VectorIndexCatalog())
         self._episodes = EpisodeRepository(self.neo4j)
-        self._consolidation = ConsolidationRepository(self.neo4j)
+        self._consolidation = self._backend.consolidation()
         self._correlation = CorrelationRepository(self.neo4j)
         self._structure = StructureGraphWriter(self.neo4j)
         self._todos = self._backend.todos()
@@ -119,13 +116,14 @@ class MemoryGraphAdapter:
         self.extensions = resolve_graph_extensions(self.extensions, bind=True)
         self._views = build_view_repository(self.neo4j, extensions=self.extensions)
         self._personal_memory = self._backend.personal_memory()
-        self._turn_evidence = TurnEvidenceRepository(self.neo4j)
-        self._build_report = BuildReportQueries(self.neo4j)
+        self._turn_evidence = self._backend.turn_evidence()
+        self._build_report = self._backend.build_reports()
         from menhir.infrastructure.tool_event_repository import ToolEventRepository
         self._tool_events = ToolEventRepository(self.neo4j)
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
         self._typed_assertions = TypedAssertionRepository(self.neo4j)
         self._reversion = self._backend.reversion()
+        self._count_decisions = self._backend.count_decisions()
 
     # -------------------------------------------------------------------------
     # Schema bootstrap (stays here — uses SHOW INDEXES admin query)
@@ -328,10 +326,9 @@ class MemoryGraphAdapter:
         limit: int = 25,
     ) -> dict[str, Any]:
         """One bounded pass over `namespaces`' View projection-repair receipts."""
-        from menhir.infrastructure.view_projection_repair import ViewProjectionRepairRepository
         from menhir.services.view_projection_repair import ViewProjectionRepairService
         service = ViewProjectionRepairService(
-            ViewProjectionRepairRepository(self.neo4j),
+            self._backend.view_projection_repairs(),
             scalar_rebuilder=self.scalar_state_service(
                 scalar_history_enabled=scalar_history_enabled),
         )
@@ -2161,42 +2158,37 @@ class MemoryGraphAdapter:
         return self._turn_evidence.counting_flag_sweep_targets(
             enabled=enabled, namespaces=namespaces, limit=limit, match=match)
 
-    # ---- unit 4R count decisions -> CountDecisionRepository ----
+    # ---- unit 4R count decisions -> GraphBackend.count_decisions() ----
 
     def count_occurrences_by_ids(
         self, namespace: str, assertion_ids: list[str], *, perceiver_version: str,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).occurrences_by_ids(
+        return self._count_decisions.occurrences_by_ids(
             namespace, assertion_ids, perceiver_version=perceiver_version)
 
     def counted_occurrences_for_subjects(
         self, namespace: str, subject_uuids: list[str], *, limit: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).counted_occurrences_for_subjects(
+        return self._count_decisions.counted_occurrences_for_subjects(
             namespace, subject_uuids, limit=limit)
 
     def related_counted_occurrences(
         self, namespace: str, probes: list[dict[str, Any]], *, limit: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).related_counted_occurrences(
+        return self._count_decisions.related_counted_occurrences(
             namespace, probes, limit=limit)
 
     def undecided_count_occurrences(
         self, namespace: str, *, perceiver_version: str, limit: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).undecided_occurrences(
+        return self._count_decisions.undecided_occurrences(
             namespace, perceiver_version=perceiver_version, limit=limit)
 
     def cosine_related_counted(
         self, namespace: str, probes: list[dict[str, Any]], *, embed_version: str,
         min_cosine: float, per_probe: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).cosine_related_counted(
+        return self._count_decisions.cosine_related_counted(
             namespace, probes, embed_version=embed_version, min_cosine=min_cosine,
             per_probe=per_probe)
 
@@ -2204,16 +2196,14 @@ class MemoryGraphAdapter:
         self, namespace: str, *, perceiver_version: str, max_attempts: int, limit: int,
         exclude_run_id: str = "", cooldown_s: int | None = None,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).redecide_occurrences(
+        return self._count_decisions.redecide_occurrences(
             namespace, perceiver_version=perceiver_version, max_attempts=max_attempts,
             limit=limit, exclude_run_id=exclude_run_id, cooldown_s=cooldown_s)
 
     def pending_decision_namespaces(
         self, *, perceiver_version: str, max_attempts: int, limit: int, cooldown_s: int,
     ) -> list[str]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).pending_decision_namespaces(
+        return self._count_decisions.pending_decision_namespaces(
             perceiver_version=perceiver_version, max_attempts=max_attempts, limit=limit,
             cooldown_s=cooldown_s)
 
@@ -2222,8 +2212,7 @@ class MemoryGraphAdapter:
         run_id: str, incarnation: str, epoch: int,
         swaps: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).record_count_decisions(
+        return self._count_decisions.record_count_decisions(
             namespace, decisions, perceiver_version=perceiver_version,
             run_id=run_id, incarnation=incarnation, epoch=epoch, swaps=swaps)
 

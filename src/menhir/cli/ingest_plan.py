@@ -97,9 +97,7 @@ def ingest_export(
         from neo4j.exceptions import DriverError, Neo4jError
 
         from menhir.config import MemorySettings
-        from menhir.infrastructure.ingest_receipt_inventory import (
-            read_snapshot_receipts,
-        )
+        from menhir.infrastructure.graph_backend import build_graph_backend
         from menhir.infrastructure.neo4j import Neo4jRepository
         from menhir.infrastructure.providers import ProviderConfig
         from menhir.services.embedding_identity import comparable_model
@@ -124,8 +122,7 @@ def ingest_export(
             user=settings.neo4j_user,
             password=settings.neo4j_password,
         ) as graph:
-            inventory, embedding_coverage = read_snapshot_receipts(
-                graph,
+            inventory, embedding_coverage = build_graph_backend(graph).read_snapshot_receipts(
                 declared.namespaces,
                 max_embedding_failures=MAX_EPISODE_FAILURES,
                 embedding_model=embedding_model,

@@ -377,11 +377,13 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
     projection_workers = ()
     registrations = getattr(built, "projection_registrations", ())
     if registrations:
+        from menhir.infrastructure.graph_backend import build_graph_backend
         from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
-        from menhir.infrastructure.projection_lifecycle_repository import ProjectionLifecycleRepository
         from menhir.services.projection_reconciliation import ProjectionReconciler
 
-        queue = ProjectionLifecycleRepository(built.neo4j, commit_timeout_s=SAGA_MUTATION_TIMEOUT_S)
+        queue = build_graph_backend(built.neo4j).projection_lifecycle(
+            commit_timeout_s=SAGA_MUTATION_TIMEOUT_S
+        )
         projection_workers = tuple(
             ProjectionReconciler(queue, item.definition, materializer=item.materializer)
             for item in registrations
@@ -390,10 +392,10 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
     verifier_repo = None
     verifier_context = None
     if verifier_sync_enabled and getattr(built.graph_adapter, "neo4j", None) is not None:
-        from menhir.infrastructure.verifier_repository import VerifierRepository
+        from menhir.infrastructure.graph_backend import build_graph_backend
         from menhir.services.verifier_sync import VerifierContext, seed_default_verifiers
 
-        verifier_repo = VerifierRepository(built.graph_adapter.neo4j)
+        verifier_repo = build_graph_backend(built.graph_adapter.neo4j).verifiers()
         verifier_context = VerifierContext(settings=settings)
         try:
             seed_default_verifiers(verifier_repo)
