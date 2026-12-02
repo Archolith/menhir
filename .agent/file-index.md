@@ -5,6 +5,7 @@ Compact inventory of the main `.agent` docs.
 ## Routing
 
 - `README.md` -> minimal bot entry router
+- `work-sections.md` -> canonical 8-section / 27-subsection work-organization map (`S1`–`S8`, aligned with `archolith-atlas`)
 - `maintenance.md` -> maintenance and changelog policy
 - `workflows/artifact_authoring.md` -> canonical contract for creating, moving, archiving,
   and reclassifying tracked artifacts; owns the metadata field definitions
@@ -58,7 +59,6 @@ Consumers import from `menhir.domain.truth` (or via `menhir.domain` which re-exp
 
 ## Utilities
 
-- `tools/benchmark_doc_tokens.py`
 - `workflows/run_and_test.md`
 - `workflows/troubleshoot_enrichment_stalls.md`
 - `workflows/scalar_state_measurement.md`

@@ -21,12 +21,17 @@ Invariant 9 is the spine: an unmerge may restore only when the current graph mat
 merge's expected after-state. Newer or conflicting state is PRESERVED and routed to NEEDS_REVIEW --
 we never overwrite something a human or a later job changed. A missing peer is likewise a refusal,
 never a fabrication: the default is all-or-nothing.
+
+Exact means content, provenance and links. Retention is not reversed: a merge may have raised the
+survivor's scope and cleared its TTL, and the restore leaves both as they are (the survivor may have
+been promoted since). The restored node's ``ttl_expires`` is cleared, so retention only ever rises.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import uuid as uuidlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -35,6 +40,8 @@ from typing import Any
 
 from menhir.domain import merge_delta as md
 from menhir.domain import merge_snapshot as ms
+from menhir.domain.erasure import ERASED_MARKER
+from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
@@ -45,12 +52,18 @@ from menhir.services.merge_coordinator import (
     pair_key,
 )
 from menhir.services.saga_writer_heartbeat import owned_mutation
+from menhir.services.saga_writer_outcomes import (
+    COMPLETED_BY_OTHER_OWNER,
+    close_after_failed_mutation,
+    commit_or_settle,
+    quarantine_after_graph_work,
+)
 from menhir.services.saga_reconcile_outcomes import (
     DRIFTED,
     FAILED,
-    LIVE_OWNER,
     REPLAYED,
     SKIP,
+    STALE,
     SKIPPED,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
@@ -64,6 +77,7 @@ logger = logging.getLogger(__name__)
 # Stable refusal reason codes (contract surface for operator tooling and tests).
 NOT_A_COMMITTED_MERGE = "NOT_A_COMMITTED_MERGE"
 NO_SNAPSHOT = "NO_SNAPSHOT"
+SNAPSHOT_ERASED = "snapshot_erased"
 GRAPH_NOT_IN_MERGE_AFTER_STATE = "GRAPH_NOT_IN_MERGE_AFTER_STATE"
 SURVIVOR_CHANGED_SINCE_MERGE = "SURVIVOR_CHANGED_SINCE_MERGE"
 MISSING_PEER = "MISSING_PEER"
@@ -79,28 +93,28 @@ class UnmergeCoordinator:
 
     graph_adapter: Any
     journal: GraphOperationsJournal
-    #: optional post-COMMIT hook, injected only when ScalarState (Piece C) is on. Called after an
-    #: unmerge COMMITs (both first attempt and replay) to restore scalar assertions to the absorbed
-    #: entity. None (default) -> no scalar coupling, byte-identical to before. Best-effort: it must
-    #: never fail the unmerge (already committed; scalar reconciliation is repairable out of band).
-    on_unmerge_committed: Any = None
 
     def __post_init__(self) -> None:
         self.journal._ensure_ready()
 
-    def _fire_unmerge_hook(self, *, survivor_uuid: str, absorbed_uuid: str, merge_op_id: str,
-                           unmerge_op_id: str) -> None:
-        if self.on_unmerge_committed is None:
-            return
+    def _snapshot_was_erased(self, merge_op_id: str) -> bool:
+        """Whether an erasure of any subject of this merge has purged content.
+
+        True only when the op has a graph_operation_subjects row matching an erasure_subjects
+        NODE_UUID row already stamped purged. Any read failure reads as False (NO_SNAPSHOT).
+        """
         try:
-            self.on_unmerge_committed(
-                survivor_uuid=survivor_uuid, absorbed_uuid=absorbed_uuid,
-                merge_op_id=merge_op_id, unmerge_op_id=unmerge_op_id)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "scalar-state unmerge restore failed for %s <- %s (merge op=%s, unmerge op=%s): %s; "
-                "leaving for reconcile repair",
-                survivor_uuid, absorbed_uuid, merge_op_id, unmerge_op_id, exc)
+            with connect_telemetry_db(self.journal.db_path) as conn:
+                row = conn.execute(
+                    "SELECT 1 FROM graph_operation_subjects s "
+                    "JOIN erasure_subjects e ON e.subject_value = s.subject_uuid "
+                    "WHERE s.op_id = ? AND e.subject_type = 'NODE_UUID' "
+                    "AND e.purged_at IS NOT NULL LIMIT 1",
+                    (merge_op_id,),
+                ).fetchone()
+            return row is not None
+        except sqlite3.Error:
+            return False
 
     # ------------------------------------------------------------------ public API
     def unmerge(self, merge_op_id: str, *, dry_run: bool = False) -> dict[str, Any]:
@@ -121,6 +135,14 @@ class UnmergeCoordinator:
             }
 
         raw = merge_row.get("before_snapshot_json")
+        if raw == ERASED_MARKER or (not raw and self._snapshot_was_erased(merge_op_id)):
+            return {
+                "restored": 0, "reason": SNAPSHOT_ERASED,
+                "message": (
+                    "this merge is permanently non-reversible: an erasure removed its snapshot"
+                ),
+                "diagnostics": {"merge_op_id": merge_op_id},
+            }
         if not raw:
             return {"restored": 0, "reason": NO_SNAPSHOT,
                     "diagnostics": {"merge_op_id": merge_op_id}}
@@ -216,6 +238,7 @@ class UnmergeCoordinator:
 
         # --- PREPARED before any mutation (invariant 3). The forward merge is COMMITTED, so its pair
         # fence is released; this row re-fences the same pair for the duration of the unmerge.
+        token = oo.new_claim_token()
         try:
             self.journal.prepare(
                 operation_kind="ENTITY_UNMERGE",
@@ -226,11 +249,12 @@ class UnmergeCoordinator:
                 expected_after_sha256=restored_fp,
                 reverses_op_id=merge_op_id,
                 op_id=op_id,
+                owner_token=token,
             )
         except Exception as exc:  # noqa: BLE001
             return {"restored": 0, "reason": PREPARE_FAILED, "diagnostics": {"error": str(exc)}}
 
-        return self._apply(request, plan)
+        return self._apply(request, plan, owner_token=token)
 
     # ------------------------------------------------------------------ saga body
     def _build_restore_plan(
@@ -318,7 +342,7 @@ class UnmergeCoordinator:
         Returns (outcome, diagnostics): exactly the pre-mutation decision that live replay would
         make, so a dry-run can report it without touching the journal or the graph. This method is
         PURE -- it must never call mark_committed / mark_needs_review / _mark_merge_reversed /
-        _fire_unmerge_hook / record_attempt / restore_merge_snapshot.
+        record_attempt / restore_merge_snapshot.
         """
         op_id = str(request["op_id"])
         survivor_uuid = str(request["survivor_uuid"])
@@ -357,7 +381,9 @@ class UnmergeCoordinator:
             return (WOULD_NEEDS_REVIEW, diagnostics)
         return (WOULD_RESTORE, diagnostics)
 
-    def _apply(self, request: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
+    def _apply(
+        self, request: dict[str, Any], plan: dict[str, Any], *, owner_token: str
+    ) -> dict[str, Any]:
         """Run the saga body under this process's ownership heartbeat (CF-211 part 2).
 
         The heartbeat is what lets a reconciler tell "still running here" from "crashed midway": it
@@ -370,11 +396,14 @@ class UnmergeCoordinator:
         constant -- determines how long an expired claim takes to become recoverable.
         """
         with owned_mutation(
-            self.journal, str(request["op_id"]), operation_kind="ENTITY_UNMERGE"
+            self.journal, str(request["op_id"]), operation_kind="ENTITY_UNMERGE",
+            owner_token=owner_token,
         ):
-            return self._apply_owned(request, plan)
+            return self._apply_owned(request, plan, owner_token=owner_token)
 
-    def _apply_owned(self, request: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
+    def _apply_owned(
+        self, request: dict[str, Any], plan: dict[str, Any], *, owner_token: str
+    ) -> dict[str, Any]:
         outcome, diag = self._classify_replay(request)
         op_id = diag["op_id"]
         survivor_uuid = diag["survivor_uuid"]
@@ -385,12 +414,15 @@ class UnmergeCoordinator:
 
         if outcome == WOULD_MARK_ALREADY_APPLIED:
             # A previous attempt already restored it and crashed before COMMITTED.
-            self.journal.mark_committed(op_id, owner_token=oo.process_owner_token())
-            self._mark_merge_reversed(str(request["merge_op_id"]))
-            self._fire_unmerge_hook(
-                survivor_uuid=survivor_uuid, absorbed_uuid=absorbed_uuid,
-                merge_op_id=str(request["merge_op_id"]), unmerge_op_id=op_id)
-            return {"restored": 1, "replayed": True, "op_id": op_id}
+            settled = commit_or_settle(
+                self.journal, op_id, owner_token=owner_token, after_graph_work=False,
+                observed=f"unmerge already applied observed_fp={observed_fp}",
+            )
+            self._mark_merge_reversed(str(request["merge_op_id"]), owner_token=owner_token)
+            done = {"restored": 1, "replayed": True, "op_id": op_id}
+            if settled == COMPLETED_BY_OTHER_OWNER:
+                done["completed_by_other_owner"] = True
+            return done
 
         # --- GUARD 4: only the merge's exact before-state may be unmerged. A graph that drifted
         # since the snapshot is PRESERVED and routed to NEEDS_REVIEW, never overwritten (invariant 9).
@@ -401,7 +433,7 @@ class UnmergeCoordinator:
             self.journal.mark_needs_review(
                 op_id,
                 observed_error=diag["observed_error"],
-                owner_token=oo.process_owner_token(),
+                owner_token=owner_token,
             )
             if expected_before is None:
                 raise MergeDrift(
@@ -420,10 +452,16 @@ class UnmergeCoordinator:
                 **plan,
             )
         except Exception as exc:  # noqa: BLE001
-            self.journal.record_attempt(
-                op_id,
-                error=f"{type(exc).__name__}: {exc}",
-                owner_token=oo.process_owner_token(),
+            def _prove_before() -> bool:
+                before_fp = merge_state_fingerprint(
+                    self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid),
+                    op_id=op_id,
+                )
+                return expected_before is not None and before_fp == expected_before
+
+            close_after_failed_mutation(
+                self.journal, op_id, owner_token=owner_token, exc=exc,
+                prove_before=_prove_before,
             )
             raise
 
@@ -431,28 +469,30 @@ class UnmergeCoordinator:
             self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid), op_id=op_id
         )
         if expected_after and after_fp != expected_after:
-            self.journal.mark_needs_review(
-                op_id,
+            quarantine_after_graph_work(
+                self.journal, op_id,
                 observed_error=f"unmerge after-state mismatch expected={expected_after} "
                                f"actual={after_fp}",
-                owner_token=oo.process_owner_token(),
+                owner_token=owner_token,
             )
             raise MergeDrift(
                 f"unmerge after-state drift for {survivor_uuid} <- {absorbed_uuid} (op {op_id})"
             )
 
-        self.journal.mark_committed(op_id, owner_token=oo.process_owner_token())
-        self._mark_merge_reversed(str(request["merge_op_id"]))
-        self._fire_unmerge_hook(
-            survivor_uuid=survivor_uuid, absorbed_uuid=absorbed_uuid,
-            merge_op_id=str(request["merge_op_id"]), unmerge_op_id=op_id)
+        settled = commit_or_settle(
+            self.journal, op_id, owner_token=owner_token, after_graph_work=True,
+            observed=f"unmerge restored and verified after_fp={after_fp}",
+        )
+        self._mark_merge_reversed(str(request["merge_op_id"]), owner_token=owner_token)
         out = dict(result)
         out["op_id"] = op_id
+        if settled == COMPLETED_BY_OTHER_OWNER:
+            out["completed_by_other_owner"] = True
         return out
 
-    def _mark_merge_reversed(self, merge_op_id: str) -> None:
+    def _mark_merge_reversed(self, merge_op_id: str, *, owner_token: str) -> None:
         try:
-            self.journal.mark_reversed(merge_op_id)
+            self.journal.mark_reversed(merge_op_id, owner_token=owner_token)
         except Exception as exc:  # noqa: BLE001
             # The unmerge itself is COMMITTED and verified; failing to stamp the forward row is an
             # audit-hygiene problem, not a correctness one. Report, do not raise.
@@ -555,7 +595,9 @@ class UnmergeCoordinator:
         """
         return self._reconcile_sweep(limit=limit, dry_run=False)
 
-    def replay_prepared_row(self, row: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    def replay_prepared_row(
+        self, row: Mapping[str, Any], *, owner_token: str
+    ) -> tuple[str, dict[str, Any]]:
         """Restore ONE PREPARED unmerge row. The live counterpart to :meth:`classify_prepared_row`.
 
         Extracted so the central dispatcher can act on a row it has just CLAIMED. A whole-backlog
@@ -582,15 +624,18 @@ class UnmergeCoordinator:
         except (TypeError, ValueError, ms.SnapshotSchemaError) as exc:
             observed = f"unreplayable row: {exc}"
             self.journal.mark_needs_review(
-                op_id, observed_error=observed, owner_token=oo.process_owner_token()
+                op_id, observed_error=observed, owner_token=owner_token
             )
             return DRIFTED, {"observed_error": observed}
         try:
-            self._apply(request, plan)
+            result = self._apply(request, plan, owner_token=owner_token)
+            if result.get("completed_by_other_owner"):
+                # The row moved under this claim (#404 F-4): not a clean replay.
+                return STALE, {"observed_error": "completed by another owner during this claim", "stale": True}
             return REPLAYED, {}
         except StaleTransitionError as exc:
             logger.warning("unmerge saga: op %s moved under the replay (stale): %s", op_id, exc)
-            return LIVE_OWNER, {"observed_error": f"stale transition: {exc}", "stale": True}
+            return STALE, {"observed_error": f"stale transition: {exc}", "stale": True}
         except MergeDrift as exc:
             return DRIFTED, {"observed_error": str(exc)}
         except Exception as exc:  # noqa: BLE001 -- reported per row; one bad row must not abort
@@ -628,7 +673,10 @@ class UnmergeCoordinator:
                     entry["observed_error"] = diag["observed_error"]
                 outcomes.append(entry)
                 continue
-            outcome = self.replay_prepared_row(row)[0]
+            # The sweep is only callable by an authority that already owns the rows: act as the row's owner.
+            outcome = self.replay_prepared_row(
+                row, owner_token=str(row.get("owner_token") or oo.process_owner_token())
+            )[0]
             if outcome == REPLAYED:
                 replayed += 1
             elif outcome == DRIFTED:
@@ -654,6 +702,7 @@ __all__ = [
     "UnmergeCoordinator",
     "NOT_A_COMMITTED_MERGE",
     "NO_SNAPSHOT",
+    "SNAPSHOT_ERASED",
     "GRAPH_NOT_IN_MERGE_AFTER_STATE",
     "SURVIVOR_CHANGED_SINCE_MERGE",
     "MISSING_PEER",

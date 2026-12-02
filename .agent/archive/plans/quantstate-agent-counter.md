@@ -1,5 +1,11 @@
 # QuantState — a supersedable counter/register for recurring agent events
 
+> **SUPERSEDED 2026-11-29.** QuantState is now built on the Noticing fold (PR #1100). The recallable
+> counter is the Noticing View in `IdeaProjects/.agent/plans/menhir-noticing-memory-stage2-plan-2026-11-29.md`
+> (phase S5); the agent-action input is `IdeaProjects/.agent/plans/menhir-quantstate-agent-actions-plan-2026-11-29.md`. Corrections to the banner below: `quantstate_consolidator.py` was
+> deleted in 0b4cb863 (#168), and the experience-counter bridges write operator-only `:Metric`
+> nodes, not recallable counters (#870).
+
 > **ARCHIVED 2026-08-10.** D1 shipped and no longer owns active work. The original follow-ups have
 > been reconciled against current code: the typed telemetry bridges run via
 > `sync_experience_counters`; the generic `view_key`/`view_kind`/`view_current` indexes shipped;

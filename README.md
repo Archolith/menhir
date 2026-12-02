@@ -23,7 +23,7 @@ client authority. [Model Context Protocol](https://modelcontextprotocol.io/) is 
 surface alongside REST, a local explorer, and a stdio bridge; it is not the product
 category.
 
-The current package version is `0.3.4`. Menhir is built for a single operator, requires
+The current package version is `0.3.22`. Menhir is built for a single operator, requires
 Python 3.12 or newer, and is designed for local or operator-controlled deployment. Read the
 [known limitations](#known-limitations) before relying on it for personal memory.
 
@@ -234,7 +234,10 @@ episode -> queue -> LLM extraction -> Neo4j merge -> metadata -> structural anch
 Graphiti supplies candidates using hybrid BM25 and vector search. Menhir reranks them
 with semantic similarity, graph adjacency, recency, prominence, and conflict signals.
 File-linked candidates can enter through structural context even when they were absent
-from the text search results.
+from the text search results. By default a local cross-encoder
+(`cross-encoder/ms-marco-MiniLM-L6-v2`) then reorders the top 50 candidates, and recall
+returns at most 7 results when it runs (`MENHIR_RECALL_RERANK_ENABLED`,
+`MENHIR_RECALL_RERANK_MAX_RESULTS`).
 
 The repository does not claim that this is universally better than vector-only search.
 Retrieval quality still depends on the stored evidence, provider, index coverage, and
@@ -319,11 +322,15 @@ the enrichment queue, and the maintenance scheduler.
 |-----------|------------------|-------|
 | Remote MCP | `http://127.0.0.1:8100/mcp-http` | Streamable HTTP transport |
 | REST API | `http://127.0.0.1:8100/api` | Health, readiness, memory, and operator routes |
-| Explorer | `http://127.0.0.1:8100/explorer` | Browser-based graph inspection |
+| Explorer | `http://127.0.0.1:8100/explorer` | Browser-based graph inspection. Off by default; set `MENHIR_EXPLORER_ENABLED=true` |
 | Stdio bridge | `python -m menhir.mcp.server` | Trusted local bridge to a running backend |
+| Hermes Agent | [`integrations/hermes/menhir`](integrations/hermes/menhir/README.md) | Memory-provider plugin over the REST API; recall is automatic, writes need user approval |
 
 The stdio bridge does not create a second runtime. Set `MENHIR_BACKEND_URL` to the
 running HTTP backend before launching it.
+
+Step-by-step setup for Claude Code, Codex, OpenCode and Hermes Agent is on
+[archolith.dev](https://archolith.dev/mcp-memory-server.html).
 
 ## Quick start
 
@@ -380,16 +387,19 @@ requirement that the URL be local. OpenRouter, for example:
 menhir up --compose-neo4j --provider local     # writes the block, then edit .env:
 #   LOCAL_LLM_BASE_URL=https://openrouter.ai/api/v1
 #   LOCAL_LLM_API_KEY=sk-or-...
-#   LOCAL_LLM_CHAT_MODEL=openai/gpt-4o-mini
+#   LOCAL_LLM_CHAT_MODEL=openai/gpt-6-luna
 #   LOCAL_LLM_EMBED_MODEL=openai/text-embedding-3-small
 ```
 
 `menhir up` creates `.env` (writing the provider block and, with `--compose-neo4j`, the Neo4j
 credentials), starts Neo4j with `docker compose` when asked, waits for Bolt, prints a tier
 report that names the `.env` key behind anything still missing, and then runs `menhir serve`.
-Run from a source checkout it uses that checkout; otherwise `MENHIR_STATE_DIR`. On the first run paste your `OPENAI_API_KEY` (or point `LOCAL_LLM_*` at
-your model server or a hosted gateway such as OpenRouter) when the report asks, and run it
-again. `menhir up --check` does everything except start Neo4j or the server. `menhir up` ends in
+Run from a source checkout it uses that checkout; otherwise `MENHIR_STATE_DIR`. If the
+extraction or embedding row is a MISS, `menhir up` stops instead of serving a server that cannot
+enrich anything: paste your `OPENAI_API_KEY` (or point `LOCAL_LLM_*` at your model server or a
+hosted gateway such as OpenRouter) and run it again. `--allow-degraded` serves anyway, with new
+memories queued until the model is reachable. `menhir up --check` does everything except start
+Neo4j or the server. `menhir up` ends in
 `menhir serve`, which runs in the foreground until interrupted -- background it yourself when
 scripting (`nohup menhir up --compose-neo4j > up.log 2>&1 &`).
 
@@ -398,14 +408,36 @@ ends with it too. Once the server is up, connect a client and run the smoke test
 individual steps `up` performs are listed at the end of this section for anyone who needs to
 run them by hand.
 
+### What runs by default
+
+- **Rerank model download.** The first time the server starts it downloads the recall
+  cross-encoder, about 92 MB, from Hugging Face, then reuses the cached copy. No memory or query
+  is sent. Set `MENHIR_RECALL_RERANK_AUTO_DOWNLOAD=false` (or `MENHIR_RECALL_RERANK_ENABLED=false`)
+  to skip it; [`docs/your-data.md`](docs/your-data.md#things-that-leave-your-machine) has the
+  details.
+- **Extra LLM work on enrichment.** Besides entity extraction, three lanes ship on and make their
+  own model calls: anchored time (`MENHIR_ANCHORED_TIME_RESOLVER`), typed scalar state
+  (`MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`) and counting
+  (`MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED`). With a paid provider these add to the cost of each
+  memory. Set any of them to `false` to turn that lane off.
+- **Conflict review.** An hourly scheduler job sends up to 20 newly detected contradictions to
+  the LLM for confirmation. It has no separate switch.
+- **Source-memory embeddings.** Each memory gets one extra embedding call at ingest, and each
+  recall one query-embedding call, for the raw source-memory section. This lane is always on.
+- **OpenAI key check.** With the `openai` provider, preflight calls the free `GET /v1/models` to
+  verify the key.
+
 ### Connect an MCP client
 
 Keep `menhir up` (or `menhir serve`) running, then configure a local MCP client to launch
 the stdio bridge with the same Python installation as Menhir. The bridge connects to the
-running backend; it does not start one. A fresh loopback install needs no key, but with no key
-every loopback request gets the operator tier: the agent sees every registered tool, including
-scheduler, lease, client and namespace administration. To give an agent a smaller tool set, set
-up an agent key as described below.
+running backend; it does not start one. A fresh loopback install needs no key. With no key, an
+agent gets the `core` and `curate` tools: recall, context, memories, todos, conflicts, artifacts
+and ingest. It does not get `add_candidate` or `review_candidate`, the scheduler, lease and enrichment controls, or
+client and namespace administration. To give a keyless agent every tool, set
+`MENHIR_LOOPBACK_PROFILE=operator` on the backend and in the stdio client's `env`. The CLI and the
+explorer are not affected by this setting. With an agent key, described below, the key's tier
+decides instead.
 
 ```json
 {
@@ -468,7 +500,7 @@ curl -fsS -X POST http://127.0.0.1:8100/mcp-http \
 ```
 
 Expect a JSON-RPC result listing the tools your key's tier can call (with no key configured,
-that is the operator tier and every tool), including `add_memory`,
+the same `core` and `curate` set the keyless stdio client gets), including `add_memory`,
 `recall_memories`, `query_structure`, and `build_context`. A `401` means a key is configured
 and the request needs `-H "Authorization: Bearer <key>"`; anything else means the server is not
 serving MCP yet -- check `/api/ready` first.
@@ -502,19 +534,27 @@ unlinked nodes -- and small models refuse more readily than large ones.
 
 To prove the whole path without leaving test data behind, write into a throwaway namespace,
 recall from it, then delete that namespace. Deleting a single memory removes the episode and
-its projections but keeps the entities and fact edges extracted from it, and those can restate
-its content (see [known limitations](#known-limitations)). The namespace teardown removes the
+its projections, and deletes or blanks the entities and fact edges extracted from it (see
+[known limitations](#known-limitations)). The namespace teardown removes the
 namespace's memories and derived graph data, but it refuses `default` and does not remove TODOs,
 WorkArtifacts or the shared code-structure graph (see [`docs/your-data.md`](docs/your-data.md)).
 
 Namespace deletion requires the operator tier, and `menhir setup` does not write an operator key
 -- `.env` has no `MENHIR_OPERATOR_KEY` line at all, only a comment naming it. Add one, then restart
 `menhir up` so the server picks it up. `.env` is in your checkout if you have one, otherwise in
-`MENHIR_STATE_DIR` (default `~/.menhir`) -- the path `menhir setup` printed:
+`MENHIR_STATE_DIR` (default `~/.menhir`) -- the path `menhir setup` printed.
+
+**Adding any key ends keyless access.** After the restart the server refuses unauthenticated MCP
+requests, so a keyless stdio client you configured above starts getting `401`. Add a
+`MENHIR_AGENT_KEY` in the same step (skip that line if you already have one) and put its value
+in the client's `env` as shown in [Connect an MCP client](#connect-an-mcp-client), then restart
+the client:
 
 ```bash
 ENV_FILE=${MENHIR_STATE_DIR:-~/.menhir}/.env     # or ./.env in a source checkout
 echo "MENHIR_OPERATOR_KEY=$(openssl rand -hex 24)" >> "$ENV_FILE"
+grep -q '^MENHIR_AGENT_KEY=' "$ENV_FILE" || echo "MENHIR_AGENT_KEY=$(openssl rand -hex 24)" >> "$ENV_FILE"
+grep '^MENHIR_AGENT_KEY=' "$ENV_FILE"            # copy this value into the MCP client's env
 ```
 
 ```bash
@@ -531,9 +571,12 @@ Expect `ready entities_linked=2` (or more) on stderr from the write, the sentenc
 results, a node count from the dry run, and the same count deleted.
 
 `ready entities_linked=0` means enrichment succeeded but the model extracted nothing recallable.
-**Use at least a `gpt-4o-mini`-class extraction model.** In a small manual check on OpenRouter,
-`openai/gpt-4o-mini` extracted entities from all 5 test sentences, while `openai/gpt-4.1-nano`
-often returned none for the same sentences and is not a reliable floor. The same check is available over MCP with `add_memory`,
+**Use `gpt-6-luna` for extraction**, the `openai` provider's default (`openai/gpt-6-luna` on
+OpenRouter). On OpenAI itself, set `MENHIR_OPENAI_SERVICE_TIER=flex` to run it on the Flex tier
+at a lower price; Flex can queue, so Menhir gives those requests a longer timeout
+(`MENHIR_OPENAI_FLEX_TIMEOUT_S`, default 900 s) and retries Flex capacity errors. Small models are
+not a reliable floor: in a small manual check on OpenRouter, `openai/gpt-4.1-nano` often returned
+no entities for the test sentences. The same check is available over MCP with `add_memory`,
 `recall_memories`, and `delete_namespace`.
 
 ### Step by step, and working from a checkout
@@ -677,15 +720,22 @@ the private `Archolith/menhir-deploy` repository.
 
 ## Known limitations
 
-These are known gaps in 0.3.4, each with a planned fix:
+These are known gaps in 0.3.22, each with a planned fix:
 
-- **Erasure leaves extracted knowledge behind (#423).** `delete_memory` removes the memory, its
-  episode, captured evidence turns, their projections and its scalar assertions. It does not
-  remove the entities and fact edges enrichment extracted from it, and
-  an entity summary or fact can restate the erased content. Entities are shared across
-  memories, so they are not deleted with one memory. Deleting a non-default namespace removes
-  its memories and derived graph data, but not TODOs, WorkArtifacts or the shared code-structure
-  graph, and `default` cannot be deleted. See [`docs/your-data.md`](docs/your-data.md).
+- **Erasure can leave some derived text behind.** `delete_memory` removes the memory, its
+  episode, evidence turns, projections and scalar assertions. Since 0.3.9, entities and facts
+  extracted from it are handled by provenance (#423). One only that memory supports is deleted. One
+  other memories also support is blanked and re-derived from them. Two gaps remain:
+  - Older data with no recorded provenance is left in place, and the reply says
+    `erased_incomplete` (as it does for other steps that could not finish, such as unaddressable
+    sidecar rows).
+  - Nothing yet verifies that a model-written paraphrase of the erased memory doesn't survive in
+    re-derived text.
+
+  `delete_namespace` removes a namespace's memories, TODOs and WorkArtifacts, but refuses
+  `default`. To remove data from `default`, page its ids with `list_namespace_memories` and erase
+  them with `delete_memories` (#476). Its TODOs and WorkArtifacts stay. See
+  [`docs/your-data.md`](docs/your-data.md).
 - **Scalar source checks are pattern-based (#411).** Since 0.3.1, duration, frequency, weekday,
   status and boolean values must be stated in the source and not negated or hedged. The checks
   are English patterns: they drop what they cannot read, and they can miss a misattribution such
@@ -701,6 +751,23 @@ Menhir is a single-operator service, not a multi-tenant boundary. Run a separate
 for each operator or trust domain. The full threat model and known limitations are in
 [`docs/security-posture.md`](docs/security-posture.md). The full inventory of stored data and
 its retention is in [`docs/your-data.md`](docs/your-data.md).
+
+### Namespaces are not tenancy
+
+A **namespace** organizes memory by project or purpose. Passing one scopes recall, context and
+listings to that namespace; omitting it searches every namespace. A recall scoped to one
+namespace should not surface another namespace's content, because that content is off-topic
+for the caller, not because the caller is forbidden to see it. Namespaces are not a privacy
+or access boundary.
+
+**Tenancy** would be that boundary: who may read or write which memory, carried by a verified
+identity. Menhir does not implement tenancy. It serves one owner and that owner's agents and
+bots. Credential tiers limit which tools a client can call, and `MENHIR_CLIENT_NAMESPACES` pins
+a named client to one namespace on the server. Neither makes a namespace safe to share with
+someone you do not trust; use a separate instance for that.
+
+Some code names say "tenant" (`tenant_scope_cypher`, `canonical_tenant_cypher`,
+`core/tenancy.py`). They predate this distinction and mean namespace scope.
 
 With no key configured, the server refuses non-loopback binds. Bypassing that guard with
 `MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH=1` is unsafe and is intended only for an isolated
@@ -724,7 +791,7 @@ open a public issue for a security report.
 
 ## Selected MCP tools
 
-Menhir registers 62 tools. These are the main entry points; clients can discover the full
+Menhir registers 70 tools. These are the main entry points; clients can discover the full
 set through the MCP gateway.
 
 ### Store and retain memory
@@ -734,10 +801,12 @@ set through the MCP gateway.
 | `add_memory` | Queue a memory for enrichment |
 | `add_memory_and_track` | Queue a memory and wait for processing, returning the observed state transitions |
 | `ingest_document` | Ingest a document as memory episodes |
-| `add_candidate` | Stage low-trust context for human review without making it recallable |
+| `add_candidate` | Stage low-trust context for human review without making it recallable. Keyless agents don't get this tool by default |
+| `list_candidates` | List staged candidates awaiting review (read-only) |
+| `review_candidate` | Approve a candidate (it becomes an ordinary, contradiction-checked memory) or reject it (deleted). Operator tier |
 | `flag_memory` | Protect a memory from normal lifecycle decay |
 | `promote_memory` | Mark persistent memory as operator-designated authority |
-| `delete_memory` | Delete a memory under operator control (extracted entities and facts remain; see [known limitations](#known-limitations)) |
+| `delete_memory` | Delete a memory under operator control (entities and facts only that memory supports are deleted, shared ones are blanked and re-derived; see [known limitations](#known-limitations)) |
 
 ### Recall and context
 
@@ -805,6 +874,9 @@ score = similarity + alpha*adjacency + beta*recency + gamma*prominence + delta*c
 Presets named `knowledge`, `recent`, `connected`, `emotional`, and `conflict` adjust the
 weights for different recall tasks.
 
+When the cross-encoder rerank is on (the default), it reorders the top 50 blended candidates
+and the result is capped at 7 (see [Recall](#recall)).
+
 ## Tests
 
 The default pytest run covers the offline suite. Tests marked `online` skip unless
@@ -835,6 +907,26 @@ docker compose -f docker-compose.test.yml down -v
 
 Online tests run destructive, unscoped graph queries. Never point them at a database that
 contains data you want to keep.
+
+### CI and merging
+
+Every pull request runs lint, the offline suite on Ubuntu with Python 3.12, the same suite on
+Windows (Python 3.12) and Ubuntu (Python 3.13), and the graph-backed online tests. The stdio E2E
+campaign runs on `release/*` pull requests, nightly, and by hand. All required checks must pass
+before a merge; the full run takes about 9 minutes, with the Windows job the slowest.
+
+A docs-only pull request finishes sooner. When every changed file is under `docs/` or `.agent/`,
+or is a top-level `*.md`, the online and other-platform jobs skip their test steps and report
+success. Lint and the Ubuntu offline suite still run, because several offline tests read the
+real docs. Anything else, including a nested `.md` file or a workflow change, runs everything.
+The rule lives in `.github/scripts/pr_scope.sh`.
+
+Auto-merge is enabled. For a small change, queue the merge when you open the pull request instead
+of waiting for CI; GitHub merges it once every required check passes, and a new push cancels it:
+
+```bash
+gh pr merge <number> --auto --merge --match-head-commit "$(git rev-parse HEAD)"
+```
 
 ## Project layout
 

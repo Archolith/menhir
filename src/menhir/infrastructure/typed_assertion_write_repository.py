@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Callable
 
+from menhir.domain.assertion_operations import SETS_VALUE_OPS_CYPHER
 from menhir.domain.namespace import (
     normalize_namespace,
+    silo_key_cypher,
     tenant_scope_cypher,
     tenant_scope_params,
 )
@@ -20,6 +22,12 @@ from menhir.infrastructure.typed_assertion_models import (
 
 
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant, repair_key_expression
+
+
+def _canonical_namespace_allowlist(namespaces: list[str] | None) -> list[str] | None:
+    if namespaces is None:
+        return None
+    return list(dict.fromkeys(normalize_namespace(namespace) for namespace in namespaces))
 
 
 class TypedAssertionWriteMixin:
@@ -167,6 +175,8 @@ class TypedAssertionWriteMixin:
             OPTIONAL MATCH (te:TurnEvidence {{turn_id: a.episode_uuid}})
             OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
             WITH a, te, collect(DISTINCT source_ep.uuid) AS admitted_episode_uuids
+            // #311: with no admitted episode the turn is the receipt, but only when it is usable
+            // View evidence; the write gate refuses any other and would abort the rebuild.
             RETURN a.assertion_id AS assertion_id, a.claim_key AS claim_key,
                    a.subject_uuid AS subject_uuid, a.subject_display AS subject_display,
                    a.namespace AS namespace,
@@ -174,7 +184,7 @@ class TypedAssertionWriteMixin:
                    a.unit AS unit, a.operation AS operation, a.value AS value,
                    a.value_json AS value_json, a.stated_span AS stated_span,
                    CASE WHEN te IS NULL THEN coalesce(a.episode_uuid, '')
-                        ELSE coalesce(admitted_episode_uuids[0], '') END AS episode_uuid,
+                        ELSE coalesce(admitted_episode_uuids[0], CASE WHEN coalesce(te.evidence_finalized, false) AND NOT coalesce(te.evidence_quarantined, false) THEN te.turn_id END, '') END AS episode_uuid,
                    CASE WHEN te IS NULL THEN coalesce(a.episode_uuid, '')
                         ELSE coalesce(admitted_episode_uuids[0], '') END AS source_episode_uuid,
                    CASE WHEN te IS NULL THEN '' ELSE coalesce(te.turn_id, '') END AS turn_id,
@@ -220,28 +230,46 @@ class TypedAssertionWriteMixin:
 
         These receipts are created in the same Neo4j transaction that removes the assertions.  They
         therefore survive the assertions they describe and make a delete/rebuild crash recoverable.
+        Scoped calls canonicalize both the allowlist and returned namespaces; a TIME_ACTIVATION
+        receipt with no namespace is resolved from its assertion, and is skipped when that assertion
+        is missing or ambiguous.
         """
         preds = ["rr.status = 'pending'"]
         params: dict[str, Any] = {"limit": int(limit)}
         if operation_id is not None:
             preds.append("rr.operation_id = $operation_id")
             params["operation_id"] = operation_id
+        namespace_projection = "rr.namespace"
+        scope_query = ""
         if namespaces is not None:
-            preds.append("rr.namespace IN $namespaces")
-            params["namespaces"] = list(dict.fromkeys(namespaces))
+            params["namespaces"] = _canonical_namespace_allowlist(namespaces)
+            namespace_projection = "namespace_key"
+            scope_query = f"""
+            OPTIONAL MATCH (source:TypedAssertion {{assertion_id: rr.operation_id}})
+            WHERE rr.operation_kind = 'TIME_ACTIVATION' AND rr.namespace IS NULL
+            WITH rr, collect(source) AS claims
+            WITH rr, CASE WHEN size(claims) = 1 THEN head(claims) END AS claim
+            WITH rr,
+                 CASE
+                     WHEN rr.namespace IS NOT NULL THEN {silo_key_cypher("rr")}
+                     WHEN claim IS NOT NULL THEN {silo_key_cypher("claim")}
+                 END AS namespace_key
+            WHERE namespace_key IN $namespaces
+            """
         rows = self._execute(
             f"""
             MATCH (rr:ScalarProjectionRepair)
             WHERE {' AND '.join(preds)}
+            {scope_query}
             RETURN rr.repair_key AS repair_key, rr.operation_id AS operation_id,
                    rr.operation_kind AS operation_kind, rr.subject_uuid AS subject_uuid,
-                   rr.namespace AS namespace, toString(rr.started_at) AS started_at
+                   {namespace_projection} AS namespace, toString(rr.started_at) AS started_at
             ORDER BY rr.started_at ASC, rr.repair_key ASC
             LIMIT $limit
             """,
             params=params,
         )
-        return [dict(r) for r in rows]
+        return [dict(row) for row in rows]
 
     def claim_due_scalar_activations(
         self,
@@ -254,11 +282,14 @@ class TypedAssertionWriteMixin:
 
         The fallback ``valid_at > recorded_at`` discovers future rows written before the explicit
         activation_pending property existed. Claiming clears the bit and creates the receipt in one
-        transaction, so a crash can only leave replayable work, never a lost wake-up.
+        transaction, so a crash can only leave replayable work, never a lost wake-up. Allowlists and
+        new receipt namespaces use the canonical silo key, so blank/default rows match an explicit
+        default scope.
         """
-        ns_pred = " AND a.namespace IN $namespaces" if namespaces is not None else ""
+        assertion_silo_key = silo_key_cypher("a")
+        ns_pred = f" AND {assertion_silo_key} IN $namespaces" if namespaces is not None else ""
         activation_key = (
-            repair_key_expression("a.assertion_id", "'TIME_ACTIVATION'", "a.namespace", "a.subject_uuid")
+            repair_key_expression("a.assertion_id", "'TIME_ACTIVATION'", assertion_silo_key, "a.subject_uuid")
             if isinstance(self._neo4j, FalkorLiteRepository)
             else "'TIME_ACTIVATION\u001f' + a.assertion_id"
         )
@@ -276,14 +307,18 @@ class TypedAssertionWriteMixin:
             }})
             ON CREATE SET rr.operation_id = a.assertion_id,
                           rr.operation_kind = 'TIME_ACTIVATION',
-                          rr.namespace = a.namespace, rr.subject_uuid = a.subject_uuid,
+                          rr.namespace = {assertion_silo_key}, rr.subject_uuid = a.subject_uuid,
                           rr.status = 'pending', rr.started_at = {self._instant_expression(None)},
                           rr.due_at = a.valid_at
             RETURN rr.repair_key AS repair_key, rr.operation_id AS operation_id,
                    rr.operation_kind AS operation_kind, rr.subject_uuid AS subject_uuid,
                    rr.namespace AS namespace, toString(rr.started_at) AS started_at
             """,
-            params={"as_of": as_of, "namespaces": namespaces, "limit": int(limit)},
+            params={
+                "as_of": as_of,
+                "namespaces": _canonical_namespace_allowlist(namespaces),
+                "limit": int(limit),
+            },
         )
         return [dict(r) for r in rows]
 
@@ -379,7 +414,7 @@ class TypedAssertionWriteMixin:
             WHERE n.uuid IN $uuids
             MATCH (c:TypedAssertion)
             WHERE c.namespace = $ns AND NOT coalesce(c.binding_pending, false)
-              AND c.operation = 'absolute' AND c.episode_uuid = epi.uuid
+              AND c.operation IN """ + SETS_VALUE_OPS_CYPHER + """ AND c.episode_uuid = epi.uuid
             CALL {
                 WITH c
                 MATCH (v:Entity {view_kind: 'scalar_state',
@@ -397,7 +432,7 @@ class TypedAssertionWriteMixin:
                 WITH c
                 MATCH (a:TypedAssertion)
                 WHERE a.namespace = $ns AND NOT coalesce(a.binding_pending, false)
-                  AND a.operation = 'absolute'
+                  AND a.operation IN """ + SETS_VALUE_OPS_CYPHER + """
                   AND a.subject_uuid = c.subject_uuid AND a.attribute = c.attribute
                   AND coalesce(a.scope, '') = coalesce(c.scope, '')
                   AND a.value_kind = c.value_kind AND coalesce(a.unit, '') = coalesce(c.unit, '')

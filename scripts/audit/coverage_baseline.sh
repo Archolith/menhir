@@ -145,6 +145,7 @@ cmd_run() {
     MENHIR_TEST_NEO4J_USER="$TEST_USER" \
     MENHIR_TEST_NEO4J_PASSWORD="$TEST_PASSWORD" \
     MENHIR_TEST_NEO4J_DATABASE="neo4j" \
+    MENHIR_FULL_SUITE_LOCAL=1 \
     "$PY" -m pytest --run-online -m "not needs_llm" \
         --cov=menhir --cov-report=xml --cov-report=term -q
 

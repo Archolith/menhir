@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -68,6 +70,7 @@ class ScalarConsolidationGraph(Protocol):
         cursor_uuid: str,
         perceiver_version: str,
         at: str,
+        evaluated: list[dict[str, str]] | None = None,
     ) -> None: ...
 
     def retire_counters_superseded_by_scalar(self, *, namespace: str) -> int: ...
@@ -116,6 +119,10 @@ class ScalarConsolidationConfig:
     canonical_self: bool = False
     # When True, scalar_history Views are built alongside scalar_state at ingest and repair time.
     scalar_history_enabled: bool = False
+    # #519: relabel a hedged single number as `approximate` instead of dropping it (default off).
+    approximate_enabled: bool = False
+    # ADR 0011: stamp fully read turns in the cursor-advance statement (default off).
+    evaluation_receipts_enabled: bool = False
 
 
 async def select_scalar_targets(
@@ -182,6 +189,7 @@ def run_scalar_consolidation(
     scalar_service = None
     scalar_state_service = None
     scalar_namespaces_failed = 0
+    inputs_sha256 = evaluation_inputs_sha256(config, k=k, threshold=threshold)
 
     try:
         scalar_state_service = graph_adapter.scalar_state_service(
@@ -224,7 +232,12 @@ def run_scalar_consolidation(
                     break
                 scalar_evidence_rows += len(rows)
                 episodes = build_episodes(rows)
+                perceived = {
+                    str(getattr(e, "uuid", "") or ""): str(getattr(e, "content", "") or "")
+                    for e in episodes
+                }
                 reversion_owed: set[str] = set()
+                clean_turns: set[str] = set()
                 if episodes:
                     reference_by_uuid = {
                         str(row["uuid"]): (str(row.get("valid_at") or "") or None)
@@ -248,9 +261,13 @@ def run_scalar_consolidation(
                         reconcile_scope=config.reconcile_scope,
                         reconcile_subject=config.reconcile_subject,
                         canonical_self=config.canonical_self,
+                        approximate=config.approximate_enabled,
                         # Rebuild once after the retire, so no View holds old and new together.
                         **({"defer_rebuild": True} if prior else {}),
+                        **({"report_clean_turns": True}
+                           if config.evaluation_receipts_enabled else {}),
                     )
+                    clean_turns = set(perception.get("clean_turns") or ())
                     scalar_states_written += int(perception.get("bound", 0))
                     scalar_advisory += int(perception.get("advisory", 0))
                     scalar_decisions += int(perception.get("decisions", 0) or 0)
@@ -288,12 +305,40 @@ def run_scalar_consolidation(
                     )
                     break
                 cursor = advanceable[-1]
+                # Only turns every sample read in full: a truncated pass is a lost sample, not
+                # evidence that the turn has no output. The perceived text must also hold the
+                # whole turn, because the episode builder may cut long turns.
+                read_whole = {
+                    str(row.get("uuid") or "")
+                    for row in rows
+                    if str(row.get("uuid") or "") in clean_turns
+                    and _perceived_whole_turn(row, perceived)
+                }
+                # A turn the builder dropped as an exact duplicate (same text, same time) was
+                # read through the copy it kept. Short turns it skipped stay unreceipted.
+                read_keys = {
+                    _turn_key(row) for row in rows if str(row.get("uuid") or "") in read_whole
+                }
+                evaluated = [
+                    {
+                        "turn_id": str(row["uuid"]),
+                        "recorded_at": str(row["cursor_at"]),
+                        "inputs_sha256": inputs_sha256,
+                    }
+                    for row in advanceable
+                    if str(row.get("uuid") or "") in read_whole
+                    or (
+                        str(row.get("uuid") or "") not in perceived
+                        and _turn_key(row) in read_keys
+                    )
+                ]
                 graph_adapter.advance_scalar_cursor(
                     namespace,
                     cursor_at=str(cursor["cursor_at"]),
                     cursor_uuid=str(cursor.get("uuid") or ""),
                     perceiver_version=config.perceiver_version,
                     at=datetime.now(timezone.utc).isoformat(),
+                    **({"evaluated": evaluated} if evaluated else {}),
                 )
                 if len(rows) < config.batch_size:
                     break
@@ -399,6 +444,34 @@ def run_scalar_consolidation(
         "scalar_orphans_repaired": scalar_orphans_repaired,
         "scalar_orphans_unresolved": scalar_orphans_unresolved,
     }
+
+
+def _turn_key(row: dict[str, Any]) -> tuple[str, str]:
+    return str(row.get("content") or "").strip(), str(row.get("valid_at") or "")
+
+
+def evaluation_inputs_sha256(config: ScalarConsolidationConfig, *, k: int, threshold: float) -> str:
+    """Digest of the settings, beyond the perceiver version, that change what extraction reads."""
+    settings = {
+        "perceiver_version": config.perceiver_version,
+        "k": k,
+        "threshold": threshold,
+        "approximate": config.approximate_enabled,
+        "reconcile_attribute": config.reconcile_attribute,
+        "reconcile_scope": config.reconcile_scope,
+        "reconcile_subject": config.reconcile_subject,
+        "canonical_self": config.canonical_self,
+        "embed_version": config.embed_version,
+    }
+    encoded = json.dumps(settings, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _perceived_whole_turn(row: dict[str, Any], perceived: dict[str, str]) -> bool:
+    """True when the text perceived for this turn contains all of it, not a cut prefix."""
+    body = str(row.get("content") or "").strip()
+    text = perceived.get(str(row.get("uuid") or ""))
+    return bool(body) and text is not None and text.endswith(body)
 
 
 def _retire_prior_scalar_version(

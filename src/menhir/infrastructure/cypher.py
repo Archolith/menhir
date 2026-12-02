@@ -6,9 +6,11 @@ repository modules without pulling in a full OGM.
 
 from __future__ import annotations
 
-from menhir.domain.recall_visibility import view_live_provenance_cypher
+from menhir.domain.recall_visibility import memory_retired_cypher, view_live_provenance_cypher
+from menhir.infrastructure.erasure_fence import marker_absent_cypher
 
 __all__ = [
+    "EPISODE_NOT_MARKED",
     "Cypher",
     "MEMORY_RETURN_FIELDS",
     "ENTITY_METADATA_FIELDS",
@@ -324,8 +326,9 @@ MEMORY_RETURN_FIELDS = (
     "coalesce(n['view_name'], n.name) AS name",
     "n.type AS type",
     "n.scope AS scope",
-    "n.content AS content",
-    "coalesce(n['view_summary'], n.summary) AS summary",
+    "CASE WHEN coalesce(n['rederive_pending'], false) THEN null ELSE n.content END AS content",
+    "CASE WHEN coalesce(n['rederive_pending'], false) THEN null "
+    "ELSE coalesce(n['view_summary'], n.summary) END AS summary",
     "n.status AS status",
     "n.artifact_status AS artifact_status",
     "n.superseded_by AS superseded_by",
@@ -352,7 +355,39 @@ MEMORY_RETURN_FIELDS = (
     "n.enriched_edges_touched AS enriched_edges_touched",
 )
 
-# Entity metadata for scoring/recall.
+# An erased in-flight queue node is kept as a content-less tombstone (FAILED/deleted_by_user) so
+# its worker can compensate. No claim, retry or reset may ever requeue it. Over variable `n`.
+EPISODE_NOT_ERASED = (
+    "n['erased_at'] IS NULL AND coalesce(n.processing_substage, '') <> 'deleted_by_user'"
+)
+
+# G-q: no ErasureMarker exists for the queue node. Over variable `n`. Added next to
+# EPISODE_NOT_ERASED (P4 does not replace it).
+EPISODE_NOT_MARKED = marker_absent_cypher("n")
+
+
+def non_derived_view_cypher(variable: str = "n") -> str:
+    """Return a Cypher predicate that is true only for nodes that are NOT derived Views.
+
+    Derived Views are stored as ``:Entity``: recallable Views carry ``is_view``/``view_kind``, and
+    counter Views additionally ``is_quantstate``. The predicate is true when NONE of the three is
+    present, i.e. the node is an ordinary, bindable, recallable memory -- the inverse of what a
+    bind/merge/flag gate must exclude.
+
+    Shared here rather than at each call site because the rule previously existed as five
+    hand-written spellings across four modules (`episode_lifecycle`, `correlation_queries`,
+    `verifier_repository`). Two of them tested only ``is_view`` and thereby admitted legacy
+    counters (`is_view=false`, `is_quantstate=true`, `view_kind=null`), and one even inverted the
+    form (`coalesce(x.is_view, false) = false`). One shared predicate means a gate that forgets
+    ``is_quantstate`` or ``view_kind`` is the failure mode designed out.
+    """
+    return (
+        f"NOT coalesce({variable}.is_view, false) "
+        f"AND NOT coalesce({variable}.is_quantstate, false) "
+        f"AND {variable}.view_kind IS NULL"
+    )
+
+
 def view_provenance_live_field(variable: str = "n", *, incoming_evidence: str | None = None) -> str:
     """One metadata field for both native and Neo4j provenance queries."""
     return (
@@ -362,16 +397,25 @@ def view_provenance_live_field(variable: str = "n", *, incoming_evidence: str | 
     )
 
 
+# Entity metadata for scoring/recall. Must stay below non_derived_view_cypher: building it calls
+# memory_retired_cypher, which imports that helper from this (partially loaded) module.
 ENTITY_METADATA_FIELDS = (
     "n.uuid AS uuid",
     "coalesce(n['view_name'], n.name) AS name",
     "n.scope AS scope",
     "n.type AS type",
-    "n.content AS content",
-    "coalesce(n['view_summary'], n.summary) AS summary",
+    # Erasure fail-closed: a flagged entity (rederive_pending) is shown by name only until the
+    # re-derive job rewrites its summary from the remaining sources.
+    "CASE WHEN coalesce(n['rederive_pending'], false) THEN null ELSE n.content END AS content",
+    "CASE WHEN coalesce(n['rederive_pending'], false) THEN null "
+    "ELSE coalesce(n['view_summary'], n.summary) END AS summary",
+    "coalesce(n['rederive_pending'], false) AS rederive_pending",
     "n.status AS status",
     "n.artifact_status AS artifact_status",
     "n.superseded_by AS superseded_by",
+    # Read by derive_content_role (IntentOracle); stored as artifact_anchors.
+    "n['artifact_type'] AS artifact_type",
+    "n['artifact_anchors'] AS anchors",
     "n.last_accessed AS last_accessed",
     "n['needs_review'] AS needs_review",
     "n['review_reason'] AS review_reason",
@@ -381,6 +425,8 @@ ENTITY_METADATA_FIELDS = (
     "n.edge_count AS edge_count",
     "n.sharpness AS sharpness",
     "n.freshness AS freshness",
+    # Legacy raw-capture copies of failed episodes are not recalled (#662); the episode is.
+    "coalesce(n['raw_capture'], false) AS raw_capture",
     "n.user_flagged AS user_flagged",
     "n.bootstrap_scope AS bootstrap_scope",
     # SESSION visibility is caller-relative. The recall boundary needs this owner stamp
@@ -402,6 +448,8 @@ ENTITY_METADATA_FIELDS = (
     "n['scalar_basis'] AS scalar_basis",
     "n['sh_op_counts'] AS sh_op_counts",
     "coalesce(n.retired, false) AS retired",
+    # Memory-level RETIRED marker (retire_memory); distinct from the View `retired` flag above.
+    f"{memory_retired_cypher('n')} AS memory_retired",
     "coalesce(n.is_view, false) AS is_view",
     "n.episode_uuids AS episode_uuids",
     view_provenance_live_field(),
@@ -430,6 +478,10 @@ FACT_TEMPORAL_FIELDS = (
 FACT_TEXT_PRESENT = (
     "CASE WHEN r.fact IS :: STRING NOT NULL THEN trim(r.fact) <> '' ELSE false END"
 )
+
+# Recall-only: a fact edge flagged by erasure (rederive_pending) is withheld entirely until the
+# re-derive job rewrites or deletes it. Dynamic access avoids warnings on legacy graphs.
+FACT_NOT_REDERIVE_PENDING = "NOT coalesce(r['rederive_pending'], false)"
 
 # Fact-edge IDENTITY + both endpoints, for shadow-mode context composition (Stage 1,
 # .agent/archive/plans/menhir-context-composition-production-integration.md). FACT_TEMPORAL_FIELDS
@@ -530,7 +582,7 @@ def build_reset_or_fail_query(
     """
     return (Cypher()
         .match(match)
-        .where(*where)
+        .where(*where, EPISODE_NOT_MARKED)
         .with_clause(
             "n, coalesce(toInteger(n.processing_attempts), 0)"
             " >= $max_attempts AS exhausted"
@@ -558,25 +610,3 @@ def build_reset_or_fail_query(
         ))
         .return_raw(f"count(n) AS {return_alias}")
         .build())
-
-
-def non_derived_view_cypher(variable: str = "n") -> str:
-    """Return a Cypher predicate that is true only for nodes that are NOT derived Views.
-
-    Derived Views are stored as ``:Entity``: recallable Views carry ``is_view``/``view_kind``, and
-    counter Views additionally ``is_quantstate``. The predicate is true when NONE of the three is
-    present, i.e. the node is an ordinary, bindable, recallable memory -- the inverse of what a
-    bind/merge/flag gate must exclude.
-
-    Shared here rather than at each call site because the rule previously existed as five
-    hand-written spellings across four modules (`episode_lifecycle`, `correlation_queries`,
-    `verifier_repository`). Two of them tested only ``is_view`` and thereby admitted legacy
-    counters (`is_view=false`, `is_quantstate=true`, `view_kind=null`), and one even inverted the
-    form (`coalesce(x.is_view, false) = false`). One shared predicate means a gate that forgets
-    ``is_quantstate`` or ``view_kind`` is the failure mode designed out.
-    """
-    return (
-        f"NOT coalesce({variable}.is_view, false) "
-        f"AND NOT coalesce({variable}.is_quantstate, false) "
-        f"AND {variable}.view_kind IS NULL"
-    )

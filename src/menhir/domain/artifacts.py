@@ -1,7 +1,7 @@
 """L4 institutional artifacts — domain model + R9-lite trust policy.
 
 This is the menhir-side projection of the bench-first L4 slice (`archolith_bench/l4`,
-spec in `.agent/plans/l4-artifact-loop-v0.md`). Decision / Failure / Incident artifacts
+spec in `.agent/archive/plans/l4-artifact-loop-v0.md`). Decision / Failure / Incident artifacts
 backed by FIRST-CLASS Evidence. The trust rules live here as pure functions so the single
 writer (ArtifactRepository, fronted by ArtifactService) stays thin and the rules stay
 testable without a live graph.

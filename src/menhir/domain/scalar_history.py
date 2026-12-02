@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from menhir.domain.assertion_operations import is_counting_occurrence, is_listed_in_history
 from menhir.domain.count_match import COUNTED, TARGETED_STATUSES, match_slot_row, status_of
 from menhir.domain.scalar_state_fold import _dedup_occurrences_per_turn
 from menhir.domain.temporal import parse_iso8601
@@ -159,7 +160,7 @@ def _make_entry(row: dict[str, Any]) -> HistoryEntry | None:
 def _match_history_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Occurrences as the match fold sees them: family-keyed, minus repeats of a counted row."""
     def _occ(r: dict[str, Any]) -> bool:
-        return str(r.get("operation")) == "occurrence"
+        return is_counting_occurrence(r.get("operation"))
 
     counted_ids = {str(r.get("assertion_id") or "") for r in rows
                    if _occ(r) and status_of(r) == COUNTED} - {""}
@@ -171,7 +172,8 @@ def _match_history_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for r in keyed:
         if not _occ(r):
-            out.append(r)
+            if is_listed_in_history(r.get("operation")):
+                out.append(r)
             continue
         target = str(r.get("count_target_id") or "")
         if (status_of(r) in TARGETED_STATUSES and target
@@ -217,6 +219,9 @@ def build_history(
             or (_parse_dt(r.get("valid_at")) <= as_of)
         ]
 
+    # The table decides what is listed; an operation it does not know is not.
+    rows = [r for r in rows if is_listed_in_history(r.get("operation"))]
+
     if count_match:
         rows = _match_history_rows(rows)
 
@@ -234,12 +239,12 @@ def build_history(
 
         # Build entries, retaining the identity of every malformed source-time row so the
         # caller can create a durable repair receipt instead of presenting a partial history.
-        valid_entries: list[HistoryEntry] = []
+        valid_members: list[tuple[HistoryEntry, str]] = []
         malformed_assertion_ids: list[str] = []
         for m in members:
             entry = _make_entry(m)
             if entry is not None:
-                valid_entries.append(entry)
+                valid_members.append((entry, str(m.get("subject_display") or subject_uuid)))
             else:
                 malformed_assertion_ids.append(str(m.get("assertion_id") or ""))
 
@@ -254,16 +259,18 @@ def build_history(
             )
             continue
 
-        if not valid_entries:
+        if not valid_members:
             result.abstentions.append(
                 HistoryAbstention(slot_key, NO_VALID_ENTRIES, subject_uuid))
             continue
 
         # Order by (valid_at, assertion_id) — the plan's canonical ordering.
-        valid_entries.sort(key=lambda e: (
-            _parse_dt(e.valid_at) or _EPOCH,
-            e.assertion_id,
+        valid_members.sort(key=lambda member: (
+            _parse_dt(member[0].valid_at) or _EPOCH,
+            member[0].assertion_id,
         ))
+        valid_entries = [entry for entry, _ in valid_members]
+        display = valid_members[-1][1]
 
         # Operation counts.
         op_counts: dict[str, int] = {}
@@ -290,9 +297,6 @@ def build_history(
             if bounded_limit and len(valid_entries) > bounded_limit
             else valid_entries if bounded_limit else []
         )
-
-        # Display comes from the first member's subject_display (deterministic: sorted slot).
-        display = str(members[0].get("subject_display", "") or subject_uuid)
 
         result.projections.append(ScalarHistoryProjection(
             subject_uuid=subject_uuid,

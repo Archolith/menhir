@@ -12,6 +12,7 @@ import uuid
 import pytest
 
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
+from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import (
@@ -293,7 +294,7 @@ def test_crashed_erasure_is_resumed_from_the_inventory(tmp_path):
         )
         conn.commit()
 
-    outcome, diagnostics = coord.replay_prepared_row({"op_id": op_id})
+    outcome, diagnostics = coord.replay_prepared_row({"op_id": op_id}, owner_token=oo.process_owner_token())
 
     assert outcome == "REPLAYED"
     assert _revision_values(db, "m-1") == [(None, None)]
@@ -322,7 +323,7 @@ def test_replay_of_an_already_purged_row_just_commits(tmp_path):
         conn.commit()
     coord.subjects.mark_purged(op_id)
 
-    outcome, _ = coord.replay_prepared_row({"op_id": op_id})
+    outcome, _ = coord.replay_prepared_row({"op_id": op_id}, owner_token=oo.process_owner_token())
 
     assert outcome == "SKIPPED"
     with sqlite3.connect(db) as conn:
@@ -489,18 +490,21 @@ def test_backend_reports_which_erasure_outcome_occurred(tmp_path, monkeypatch):
         subjects=ErasureSubjectStore(db_path=db),
     )
     provider = Provider(coord)
-    _seed_revision(db, "n-absent", "residue")
+    # Canonical uuids: the backend refuses any other target as invalid_target before erasing.
+    absent = "5d0c2f7a-1b3e-4c8d-9a6f-0e2b4d6c8a10"
+    never = "7e1a3c5b-2d4f-4a6b-8c0d-1f3e5a7c9b20"
+    _seed_revision(db, absent, "residue")
 
-    outcome = asyncio.run(provider.erase_memory("n-absent"))
+    outcome = asyncio.run(provider.erase_memory(absent))
     assert outcome["reason"] == GRAPH_ALREADY_ABSENT
     assert outcome["purged"]["memory_revisions.old_value"] == 1
 
     # delete_memory still answers True: something WAS erased, so "not found" would be a lie.
-    assert asyncio.run(provider.delete_memory("n-absent")) is True
+    assert asyncio.run(provider.delete_memory(absent)) is True
 
     # And a subject with nothing anywhere is the genuine negative.
-    assert asyncio.run(provider.delete_memory("n-never-existed")) is False
-    assert asyncio.run(provider.erase_memory("n-never-existed"))["reason"] == NOTHING_TO_ERASE
+    assert asyncio.run(provider.delete_memory(never)) is False
+    assert asyncio.run(provider.erase_memory(never))["reason"] == NOTHING_TO_ERASE
 
 
 # --------------------------------------------------------------------------- CF-165 closure
@@ -767,7 +771,9 @@ def test_replayed_erasure_reaches_episode_keyed_content(tmp_path):
     )
     coord.subjects.record_subjects(op_id, [("NODE_UUID", "ep-crashed")])
 
-    coord.replay_prepared_row({"op_id": op_id, "operation_kind": "EXPLICIT_ERASURE"})
+    coord.replay_prepared_row(
+        {"op_id": op_id, "operation_kind": "EXPLICIT_ERASURE"}, owner_token=oo.process_owner_token()
+    )
 
     assert _failure_details(db, "ep-crashed") == [None]
 

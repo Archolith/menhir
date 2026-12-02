@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
-from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
+from menhir.infrastructure.neo4j import Neo4jTransaction, SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.view_kind_registry import resolve_view_kinds
 from menhir.infrastructure.view_models import (
     _COUNT_TOKEN,
@@ -38,6 +41,19 @@ except Exception:  # pragma: no cover - driver always present in the running ser
     _Neo4jConstraintError = ()  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
+
+_LOST_UPDATE_PREFIX = "View write refused: LOST UPDATE"
+
+
+class ViewWriteConflict(ValueError):
+    """The version this write was based on is no longer current (#604): a concurrent writer
+    superseded it, or it was retired.
+
+    No View node was created or changed; the namespace fence's lock stamp was. A caller whose
+    write is append-shaped can retry, re-reading the current version. A ``ValueError`` so
+    existing ``except ValueError`` callers still see it.
+    """
+
 
 # `_COUNT_TOKEN` is the placeholder for the supporting-event count inside a kind's
 # `summary_template`. Provenance refresh computes the count inside Cypher so the union remains
@@ -86,6 +102,13 @@ class ViewWriteRepositoryMixin:
             return self.neo4j.execute(query, params, *args[1:], **kwargs)
         return self.neo4j.execute(query, **{**kwargs, "params": params})
 
+    def _execute_view_mutation(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        # An explicit transaction inherits its owner's timeout. Neo4j only
+        # accepts the per-query timeout on the auto-commit path.
+        if isinstance(self.neo4j, Neo4jTransaction):
+            return self.neo4j.execute(query, params)
+        return self._execute(query, params, timeout_s=SAGA_MUTATION_TIMEOUT_S)
+
     # ------------------------------------------------------------------ keys / surfaces (compat)
 
     @staticmethod
@@ -108,6 +131,22 @@ class ViewWriteRepositoryMixin:
         else:
             subj_seg = subject.strip().lower()
         return f"{ns}::{subj_seg}::{discriminator.strip().lower()}"
+
+    def _kind_key(
+        self, kind: ViewKind, namespace: str | None, subject: str, payload: dict[str, Any],
+        *, subject_uuid: str | None = None,
+    ) -> str:
+        discriminator = kind.key_discriminator(payload)
+        if kind.name in ViewWriteRepositoryMixin.KINDS:
+            return self._key(namespace, subject, discriminator, subject_uuid=subject_uuid)
+        identity = (subject_uuid if subject_uuid is not None else subject).strip().lower()
+        if subject_uuid is not None and not identity:
+            raise ValueError("subject_uuid must be non-blank when provided")
+        # Built-in keys always contain the legacy separator. Extension keys
+        # have their own format and include the kind and each identity field.
+        parts = [kind.name, normalize_namespace(namespace), identity, discriminator.strip().lower()]
+        digest = hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
+        return f"extension:{digest}"
 
     @staticmethod
     def retrieval_text(subject: str, counter: str, value: float) -> str:
@@ -232,7 +271,7 @@ class ViewWriteRepositoryMixin:
         reason) — stamped onto the node but kept OUT of the signature (never trigger supersession)
         and OUT of the embedding/surface (never rank). A receipt, not a confidence signal."""
         kind = self.KINDS[kind_name]
-        key = self._key(namespace, subject, kind.key_discriminator(payload), subject_uuid=subject_uuid)
+        key = self._kind_key(kind, namespace, subject, payload, subject_uuid=subject_uuid)
         # Normalize provenance ONCE, before the surface is rendered, so the supporting-event count
         # quoted in the summary is the count actually stored on the node (plan D1: sorted, dedup).
         # Contributor anchors are normalized to the kind the gate below can accept BEFORE the
@@ -248,6 +287,10 @@ class ViewWriteRepositoryMixin:
         payload["episode_uuids"] = eps
         name, summary = kind.surface(subject, payload)
         props = kind.write_props(subject, key, payload)
+        guarded_turn: str | None = None
+        if kind.guards_turn_evidence_uuid:
+            props = dict(props)
+            guarded_turn = str(props.pop("turn_evidence_uuid", None) or "").strip() or None
         # A kind kept out of the :Entity full-text index carries its text in view_name/view_summary
         # (readers coalesce them over name/summary). content is not indexed and keeps the summary.
         index_name, index_summary = name, summary
@@ -280,6 +323,7 @@ class ViewWriteRepositoryMixin:
             replace_provenance=authoritative,
             summary_template=_checked_template(kind, subject, payload, summary, len(eps)),
             lifecycle_props=kind.view_stamps(payload),
+            guarded_turn_evidence_uuid=guarded_turn,
         )
         res["view_value"] = props.get("view_value")
         return res
@@ -309,6 +353,7 @@ class ViewWriteRepositoryMixin:
         refresh_props: dict[str, Any] | None = None, summary_template: str | None = None,
         subject_uuid: str | None = None, replace_provenance: bool = False,
         lifecycle_props: dict[str, str] | None = None, content: str | None = None,
+        guarded_turn_evidence_uuid: str | None = None,
     ) -> dict[str, Any]:
         """The one place a View version is written. Idempotent on `sig`: unchanged -> refresh
         provenance/access only; changed -> create a fresh current version and supersede the prior
@@ -330,6 +375,7 @@ class ViewWriteRepositoryMixin:
         authoritative. Without this the reconcile is arrival-ordered and installs stale totals."""
         from menhir.domain.namespace import (
             normalize_namespace,
+            silo_key_cypher,
             stamped_namespace,
             tenant_scope_cypher,
             tenant_scope_params,
@@ -377,7 +423,7 @@ class ViewWriteRepositoryMixin:
                 )
             elif view_class is ViewClass.FACT:
                 namespace_key = normalize_namespace(namespace)
-                touched = self._execute(
+                touched = self._execute_view_mutation(
                     f"""
                     MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
                     ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
@@ -398,16 +444,19 @@ class ViewWriteRepositoryMixin:
                         "now": now,
                         "refresh": dict(refresh_props or {}),
                     },
-                    timeout_s=SAGA_MUTATION_TIMEOUT_S,
                 )
                 if not touched:
-                    raise ValueError("FACT View refresh refused after concurrent lifecycle change")
+                    # The version we read was superseded or retired after the read: the same
+                    # lost race as the create path below, so the same typed conflict (#604).
+                    raise ViewWriteConflict(
+                        "FACT View refresh refused after concurrent lifecycle change"
+                    )
                 prov = {}
             else:
-                self._execute(
-                    f"""MATCH (n:{label} {{uuid:$u}}) SET n.last_accessed={self._instant_expression('now')}, n += $refresh RETURN n.uuid""",
+                self._execute_view_mutation(
+                    f"MATCH (n:{label} {{uuid:$u}}) SET n.last_accessed={self._instant_expression('now')}, "
+                    "n += $refresh RETURN n.uuid",
                     {"u": current["uuid"], "now": now, "refresh": dict(refresh_props or {})},
-                    timeout_s=SAGA_MUTATION_TIMEOUT_S,  # CF-211
                 )
                 prov = {}
             return {"uuid": current["uuid"], "view_key": key, "kind": kind,
@@ -470,15 +519,51 @@ class ViewWriteRepositoryMixin:
         # byte-identical off the scalar path. Still ONE statement, so the crash-atomicity that made
         # create-and-supersede a single execute() is preserved (a mid-statement crash rolls back both).
         clear_current_key = "REMOVE o.ss_view_key_current" if kind == "scalar_state" else ""
-        create_and_supersede = f"""
+        # #623: a turn's erasure locks only that turn's namespace fence, then strips the turn id
+        # from the views naming it. A view in another namespace may store the id only while this
+        # statement holds that fence too and sees the turn live; otherwise the id is dropped and
+        # the record kept. Fences are locked in sorted key order, the order seal/release in
+        # erasure_fence.py use. Tests: test_admission_audit_erasure_race_online.py.
+        guard_prefix = carry = guard_set = guard_return = ""
+        guard_params: dict[str, Any] = {}
+        if guarded_turn_evidence_uuid:
+            turn_keys = self._turn_fence_keys(guarded_turn_evidence_uuid)
+            if turn_keys:
+                guard_prefix = f"""
+            CALL {{
+                UNWIND $guard_fence_keys AS gk
+                WITH gk ORDER BY gk
+                MERGE (gf:EvidenceNamespaceFence {{namespace_key: gk}})
+                ON CREATE SET gf.generation = 0, gf.created_at = datetime($now)
+                SET gf.lock_nonce = $operation_id, gf.locked_at = datetime($now)
+                RETURN count(gf) AS guard_fences_locked
+            }}
+            OPTIONAL MATCH (live_turn:TurnEvidence {{turn_id: $guarded_turn}})
+            WITH collect(DISTINCT CASE WHEN live_turn IS NULL THEN null
+                                  ELSE {silo_key_cypher("live_turn")} END) AS live_turn_keys
+            WITH size(live_turn_keys) > 0
+                 AND all(k IN live_turn_keys WHERE k IN $guard_turn_keys) AS turn_ref_live
+            """
+                carry = ", turn_ref_live"
+                guard_set = (
+                    "FOREACH (_ IN CASE WHEN turn_ref_live THEN [1] ELSE [] END |\n"
+                    "                SET n.turn_evidence_uuid = $guarded_turn)"
+                )
+                guard_return = ", turn_ref_live AS turn_evidence_uuid_recorded"
+                guard_params = {
+                    "guard_fence_keys": sorted(set(turn_keys) | {namespace_key}),
+                    "guard_turn_keys": turn_keys,
+                    "guarded_turn": guarded_turn_evidence_uuid,
+                }
+        create_and_supersede = f"""{guard_prefix}
             MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
             ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
             SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
-            WITH f
+            WITH f{carry}
             OPTIONAL MATCH (actual:{label})
             WHERE (actual.view_key = $key OR actual.qs_key = $key)
               AND coalesce(actual.view_current, actual.qs_current, true)
-            WITH f, actual
+            WITH f, actual{carry}
             WHERE ($old IS NULL AND actual IS NULL) OR actual.uuid = $old
             CALL {{
                 UNWIND CASE WHEN size($eps) = 0 THEN [null] ELSE $eps END AS eid
@@ -495,7 +580,7 @@ class ViewWriteRepositoryMixin:
                         head(row.candidates)] AS evidence,
                        size([row IN resolved WHERE size(row.candidates) = 1]) AS resolved_count
             }}
-            WITH f, actual, evidence, resolved_count
+            WITH f, actual, evidence, resolved_count{carry}
             WHERE resolved_count = size($eps)
               AND all(e IN evidence WHERE
                   coalesce(e.evidence_generation, e.publication_generation) = f.generation)
@@ -504,7 +589,7 @@ class ViewWriteRepositoryMixin:
                 SET o.view_current = false, o.qs_current = false, o.superseded_by = $uuid,
                     o.expired_at = {self._instant_expression('now')}, o.last_accessed = {self._instant_expression('now')}
                 {clear_current_key})
-            WITH f, old, evidence
+            WITH f, old, evidence{carry}
             CREATE (n:{label} {{
                 uuid: $uuid, name: $name, summary: $summary, content: $content,
                 group_id: $ns, namespace: $ns_stamped, {_SHARED_STAMPS},
@@ -513,13 +598,14 @@ class ViewWriteRepositoryMixin:
             }})
             SET n += $extra
             SET n.view_fence_generation = f.generation
+            {guard_set}
             FOREACH (_ IN CASE WHEN $emb IS NULL THEN [] ELSE [1] END |
                 SET n.name_embedding = {self._embedding_expression})
             FOREACH (o IN CASE WHEN old IS NULL THEN [] ELSE [old] END |
                 SET n.supersedes = $old
                 MERGE (n)-[:SUPERSEDES]->(o))
             FOREACH (e IN evidence | MERGE (e)-[:MENTIONS]->(n))
-            RETURN n.uuid AS uuid
+            RETURN n.uuid AS uuid{guard_return}
             """
         params = {"uuid": new_uuid, "name": name[:300], "summary": summary[:1000],
                   "content": (summary if content is None else content)[:1000],
@@ -528,12 +614,10 @@ class ViewWriteRepositoryMixin:
                   "operation_id": new_uuid, "key": key, "eps": eps,
                   "source": source, "sc": float(source_confidence),
                   "valid_at": valid_at, "now": now, "extra": extra, "emb": name_embedding,
-                  "old": old_uuid}
+                  "old": old_uuid, **guard_params}
         if kind == "scalar_state":
             try:
-                write_rows = self._execute(
-                    create_and_supersede, params, timeout_s=SAGA_MUTATION_TIMEOUT_S
-                )
+                write_rows = self._execute_view_mutation(create_and_supersede, params)
             except _Neo4jConstraintError:
                 # A genuinely CONCURRENT writer won the current-key for this slot between our read and
                 # CREATE. Our node rolled back; converge on the committed winner instead of forking a
@@ -560,18 +644,36 @@ class ViewWriteRepositoryMixin:
                             "winner_sig": winner_sig}
                 raise
         else:
-            write_rows = self._execute(
-                create_and_supersede, params, timeout_s=SAGA_MUTATION_TIMEOUT_S
-            )
+            write_rows = self._execute_view_mutation(create_and_supersede, params)
         if not write_rows:
-            raise ValueError(self._diagnose_refusal(
+            reason = self._diagnose_refusal(
                 label=label, key=key, old_uuid=old_uuid, eps=eps,
                 namespace_key=namespace_key, evidence_scope=evidence_scope,
-            ))
-        return {"uuid": new_uuid, "view_key": key, "kind": kind,
-                "created": True, "superseded": current is not None,
-                "episodes_present": len(eps), "episodes_missing": 0,
-                "supporting_event_count": len(eps)}
+            )
+            # With no declared contributors the evidence gates pass trivially, so the
+            # compare-and-set is the only way to lose the row, even if the diagnosis read failed.
+            if not eps or reason.startswith(_LOST_UPDATE_PREFIX):
+                raise ViewWriteConflict(reason)
+            raise ValueError(reason)
+        result = {"uuid": new_uuid, "view_key": key, "kind": kind,
+                  "created": True, "superseded": current is not None,
+                  "episodes_present": len(eps), "episodes_missing": 0,
+                  "supporting_event_count": len(eps)}
+        if guarded_turn_evidence_uuid:
+            result["turn_evidence_uuid_recorded"] = bool(
+                write_rows[0].get("turn_evidence_uuid_recorded", False))
+        return result
+
+    def _turn_fence_keys(self, turn_id: str) -> list[str]:
+        """Sorted silo keys of every :TurnEvidence with this turn_id (#623)."""
+        from menhir.domain.namespace import silo_key_cypher
+
+        rows = self.neo4j.execute(
+            "MATCH (t:TurnEvidence {turn_id: $turn}) "
+            f"RETURN DISTINCT {silo_key_cypher('t')} AS k",
+            {"turn": turn_id},
+        )
+        return sorted({str(r["k"]) for r in rows if r.get("k")})
 
     def _diagnose_refusal(
         self, *, label: str, key: str, old_uuid: str | None, eps: list[str],
@@ -598,7 +700,7 @@ class ViewWriteRepositoryMixin:
         generic = ("FACT View write refused: every declared contributor UUID must resolve to live "
                    ":Episodic or :TurnEvidence evidence")
         try:
-            rows = self._execute(
+            rows = self._execute_view_mutation(
                 f"""
                 OPTIONAL MATCH (actual:{label})
                 WHERE (actual.view_key = $key OR actual.qs_key = $key)
@@ -622,7 +724,6 @@ class ViewWriteRepositoryMixin:
                 """,
                 {"key": key, "namespace_key": namespace_key, "eps": eps,
                  **tenant_scope_params(namespace_key)},
-                timeout_s=SAGA_MUTATION_TIMEOUT_S,
             )
         except Exception:  # noqa: BLE001 - diagnosis is best-effort; never mask the refusal
             logger.debug("View refusal diagnosis failed for key=%s", key, exc_info=True)
@@ -639,7 +740,7 @@ class ViewWriteRepositoryMixin:
         # (1) CAS: the current version is not the one we based this write on.
         if observed != old_uuid:
             return (
-                f"View write refused: LOST UPDATE on view_key={key}. Expected the current version to "
+                f"{_LOST_UPDATE_PREFIX} on view_key={key}. Expected the current version to "
                 f"be {old_uuid!r} but found {observed!r} -- a concurrent writer superseded it between "
                 f"our read and our write. This is NOT an evidence problem; retry from a fresh read."
             )

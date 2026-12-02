@@ -10,6 +10,7 @@ import pytest
 from menhir.api.routes_support import _BACKEND_METHODS, _required_tier_for_operation
 from menhir.domain.work_artifact import ArtifactStatus, ArtifactType
 from menhir.mcp.tools import ALL_TOOLS
+from tests.mcp.error_contract import text_of
 
 _ARTIFACT_OPS = {
     "get_artifact",
@@ -74,6 +75,28 @@ def test_artifact_op_tiers(operation: str, expected: str) -> None:
     assert _required_tier_for_operation(operation) == expected
 
 
+@pytest.mark.unit
+def test_list_artifact_description_matches_its_renderer() -> None:
+    """The list renderer omits paths, so its description must point at get_artifact."""
+    tool = {t.name: t for t in ALL_TOOLS}["list_artifacts"]()
+    desc = tool.registered_description()
+
+    assert "summaries" in desc
+    assert "get_artifact" in desc
+    assert "locations" not in desc
+
+
+@pytest.mark.unit
+def test_get_artifact_description_matches_its_renderer() -> None:
+    """The detail renderer includes the current status and latest status change."""
+    tool = {t.name: t for t in ALL_TOOLS}["get_artifact"]()
+    desc = tool.registered_description()
+
+    assert "current status" in desc
+    assert "status-change date" in desc
+    assert "code locations" in desc
+
+
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
@@ -106,7 +129,7 @@ def test_get_artifact_reports_missing_rather_than_empty() -> None:
 
     tool, _ = _tool(GetArtifactTool, get_artifact=None)
 
-    assert "not found" in _run(tool.endpoint(artifact_uuid="nope"))
+    assert "not found" in text_of(_run(tool.execute(artifact_uuid="nope")))
 
 
 @pytest.mark.unit
@@ -116,8 +139,13 @@ def test_list_artifacts_flags_unmapped_statuses() -> None:
     tool, _ = _tool(
         ListArtifactsTool,
         list_artifacts=[
-            {"artifact_uuid": "a1", "artifact_type": "plan", "title": "Real",
-             "status": "APPROVED"},
+            {
+                "artifact_uuid": "a1",
+                "artifact_type": "plan",
+                "title": "Real",
+                "status": "APPROVED",
+                "embodiments": [{"locator_path": "docs/plan.md"}],
+            },
             {"artifact_uuid": "a2", "artifact_type": "plan", "title": "Unknown",
              "status": "PROPOSED", "status_unresolved_reason": "no_status_header"},
         ],
@@ -127,6 +155,56 @@ def test_list_artifacts_flags_unmapped_statuses() -> None:
 
     assert "artifacts (2)" in out
     assert "1 artifact(s) hold their type's initial status" in out
+
+
+@pytest.mark.unit
+def test_list_artifacts_renders_summaries_without_paths() -> None:
+    from menhir.mcp.tools.ops.list_artifacts import ListArtifactsTool
+
+    tool, _ = _tool(
+        ListArtifactsTool,
+        list_artifacts=[
+            {"artifact_uuid": "a1", "artifact_type": "plan", "title": "Real",
+             "status": "APPROVED"},
+        ],
+    )
+
+    out = _run(tool.endpoint())
+
+    assert "[plan] APPROVED  uuid=a1" in out
+    assert "Real" in out
+    assert "docs/plan.md" not in out
+
+
+@pytest.mark.unit
+def test_get_artifact_renders_status_change_date_and_locations() -> None:
+    from menhir.mcp.tools.ops.get_artifact import GetArtifactTool
+
+    tool, _ = _tool(
+        GetArtifactTool,
+        get_artifact={
+            "artifact_uuid": "a1", "artifact_type": "plan", "title": "T",
+            "status": "APPROVED", "namespace": "menhir",
+            "created_at": "2026-01-02T03:04:05",
+            "status_changed_at": "2026-02-03T04:05:06",
+            "embodiments": [
+                {"medium": "markdown", "locator_path": "docs/plan.md",
+                 "locator_repository": "menhir"},
+            ],
+            "locations": [
+                {"resolution_status": "resolved", "project": "menhir",
+                 "path": "src/x.py"},
+            ],
+            "shape_status": "ok",
+        },
+    )
+
+    out = _run(tool.endpoint(artifact_uuid="a1"))
+
+    assert "status=APPROVED" in out
+    assert "status changed: 2026-02-03" in out
+    assert "menhir:docs/plan.md" in out
+    assert "discusses: menhir:src/x.py" in out
 
 
 @pytest.mark.unit
@@ -183,7 +261,7 @@ def test_link_refusal_explains_the_type_rule() -> None:
         link_artifacts={"linked": False, "reason": "illegal_source_type"},
     )
 
-    out = _run(tool.endpoint(source_uuid="a1", target_uuid="a2", relation="reviews"))
+    out = text_of(_run(tool.execute(source_uuid="a1", target_uuid="a2", relation="reviews")))
 
     assert "cannot be the source" in out
 
@@ -198,7 +276,7 @@ def test_link_points_supersedes_at_the_lifecycle_command() -> None:
         link_artifacts={"linked": False, "reason": "unsupported_relation"},
     )
 
-    out = _run(tool.endpoint(source_uuid="a1", target_uuid="a2", relation="supersedes"))
+    out = text_of(_run(tool.execute(source_uuid="a1", target_uuid="a2", relation="supersedes")))
 
     assert "supersede_artifact" in out
 
@@ -218,7 +296,7 @@ def test_transition_refusal_names_what_is_legal() -> None:
         },
     )
 
-    out = _run(tool.endpoint(artifact_uuid="a1", to_status=ArtifactStatus.IMPLEMENTED))
+    out = text_of(_run(tool.execute(artifact_uuid="a1", to_status=ArtifactStatus.IMPLEMENTED)))
 
     assert "not legal for a plan" in out
     assert "REVIEWED" in out
@@ -232,7 +310,7 @@ def test_transition_tool_routes_supersession_to_dedicated_action() -> None:
         TransitionArtifactTool,
         transition_artifact_status={"applied": False, "reason": "supersession_requires_replacement"},
     )
-    out = _run(tool.endpoint(artifact_uuid="a1", to_status=ArtifactStatus.SUPERSEDED))
+    out = text_of(_run(tool.execute(artifact_uuid="a1", to_status=ArtifactStatus.SUPERSEDED)))
     assert "supersede_artifact(new_uuid, old_uuid)" in out
 
 
@@ -244,7 +322,7 @@ def test_transition_tool_reports_stale_conflict() -> None:
         TransitionArtifactTool,
         transition_artifact_status={"applied": False, "reason": "stale_transition"},
     )
-    out = _run(tool.endpoint(artifact_uuid="a1", to_status=ArtifactStatus.REVIEWED))
+    out = text_of(_run(tool.execute(artifact_uuid="a1", to_status=ArtifactStatus.REVIEWED)))
     assert "changed during this transition" in out
 
 

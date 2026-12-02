@@ -1,0 +1,7 @@
+name: menhir
+version: 0.1.0
+description: "Menhir long-term context, targeted recall, and opt-in explicit writes for Hermes Agent."
+author: "Archolith"
+homepage: "https://github.com/Archolith/menhir/tree/main/integrations/hermes/menhir"
+# config_schema.py needs STORAGE_PROVIDER and the dashboard's write_config_fields route (0.23.0).
+requires_hermes: ">=0.23.0"

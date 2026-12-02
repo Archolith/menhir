@@ -14,25 +14,31 @@ this leaf free of module-level import cycles.
 from __future__ import annotations
 
 import logging
+import re
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from archolith_oauth import resolve_client_metadata_document as _shared_cimd_resolver
 
 from menhir.api.oauth_client_store import (
+    MAX_CLIENT_DISPLAY_NAME_LENGTH,
     OAuthClient,
     cimd_fetched_at,
     get_client_store,
+    normalize_client_display_name,
     upsert_cimd_client,
 )
 from menhir.config.oauth import _get_setting
+
+if TYPE_CHECKING:
+    from menhir.api.client_policy import ClientPolicyAuthority
 
 logger = logging.getLogger(__name__)
 
 # Default bounded CIMD snapshot freshness: 24h.
 _CIMD_DEFAULT_MAX_AGE_S = 86400
-_MAX_CIMD_CLIENT_NAME_LEN = 255
+_MAX_CIMD_CLIENT_NAME_LEN = MAX_CLIENT_DISPLAY_NAME_LENGTH
 
 
 class _RedirectError(Exception):
@@ -109,7 +115,7 @@ def _client_from_cimd_document(
     )
     if not offers_public_client_auth:
         raise ValueError("Only public clients (token endpoint auth method 'none') are supported")
-    client_name = str(doc.get("client_name", "")).strip()[:_MAX_CIMD_CLIENT_NAME_LEN]
+    client_name = normalize_client_display_name(doc.get("client_name"))
     return OAuthClient(
         client_id=client_id,
         client_name=client_name,
@@ -124,7 +130,11 @@ def _client_from_cimd_document(
     )
 
 
-async def resolve_cimd_client(client_id: str, settings: object) -> OAuthClient:
+async def resolve_cimd_client(
+    client_id: str,
+    settings: object,
+    client_policy: ClientPolicyAuthority | None = None,
+) -> OAuthClient:
     """Resolve an HTTPS URL client_id via CIMD with durable bounded-freshness caching.
 
     A fresh cached snapshot is used without network; stale or missing snapshots
@@ -135,7 +145,9 @@ async def resolve_cimd_client(client_id: str, settings: object) -> OAuthClient:
     from menhir.api import oauth_authorize as _facade  # CIMD resolver seam (see docstring)
     from menhir.api.oauth_as_metadata import agent_smith_client_document_for_id
 
-    local_document = agent_smith_client_document_for_id(client_id, settings)
+    local_document = agent_smith_client_document_for_id(
+        client_id, settings, client_policy
+    )
     if local_document is not None:
         client = _client_from_cimd_document(client_id, local_document, settings)
         upsert_cimd_client(client, fetched_at=time.time())
@@ -171,7 +183,10 @@ async def resolve_cimd_client(client_id: str, settings: object) -> OAuthClient:
 
 
 async def _resolve_client_and_redirect(
-    client_id: str, redirect_uri: str, settings: object
+    client_id: str,
+    redirect_uri: str,
+    settings: object,
+    client_policy: ClientPolicyAuthority | None = None,
 ) -> OAuthClient:
     """Return the client iff it exists and *redirect_uri* exactly matches a registered
     URI. Ordinary persisted (DCR) client IDs resolve from the store; HTTPS URL
@@ -180,7 +195,7 @@ async def _resolve_client_and_redirect(
     if not client_id:
         raise ValueError("Missing client_id")
     if _is_https_url(client_id):
-        client = await resolve_cimd_client(client_id, settings)
+        client = await resolve_cimd_client(client_id, settings, client_policy)
     else:
         client = get_client_store().get(client_id)
     if client is None:
@@ -213,3 +228,8 @@ def _validate_pkce_and_response(
         raise _RedirectError("invalid_request", "code_challenge is required (PKCE)")
     if code_challenge_method != "S256":
         raise _RedirectError("invalid_request", "code_challenge_method must be S256")
+    if (
+        not isinstance(code_challenge, str)
+        or re.fullmatch(r"[A-Za-z0-9_-]{43}", code_challenge, re.ASCII) is None
+    ):
+        raise _RedirectError("invalid_request", "code_challenge has an invalid S256 format")

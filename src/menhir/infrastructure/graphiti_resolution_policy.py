@@ -27,6 +27,7 @@ from graphiti_core.candidate_filter import CandidateFilterDecision
 from graphiti_core.identity_gate import IdentityGateDecision
 from graphiti_core.node_pre_resolution import PreResolutionDecision, PreResolutionResult
 
+from menhir.infrastructure.graphiti_candidate_capture import report_filtered, report_read
 from menhir.infrastructure.graphiti_extraction_policy import get_extraction_receipt
 
 logger = logging.getLogger(__name__)
@@ -177,7 +178,9 @@ async def _existing_canonical_node(clients: Any, extracted: Any, identity: Any) 
     try:
         stored = await EntityNode.get_by_uuid(driver, extracted.uuid)
     except NodeNotFoundError:
+        report_read("canonical_self_lookup", str(extracted.uuid), [])
         return _stamp_canonical_self(extracted, identity)
+    report_read("canonical_self_lookup", str(extracted.uuid), [stored])
     if identity is not None:
         from menhir.domain.namespace import namespace_to_group_id
 
@@ -280,7 +283,9 @@ async def _existing_inferred_node(clients: Any, extracted: Any, namespace: str |
     try:
         stored = await EntityNode.get_by_uuid(driver, extracted.uuid)
     except NodeNotFoundError:
+        report_read("inferred_self_lookup", str(extracted.uuid), [])
         return _stamp_inferred_self(extracted, namespace)
+    report_read("inferred_self_lookup", str(extracted.uuid), [stored])
     if namespace:
         from menhir.domain.namespace import namespace_to_group_id
 
@@ -461,6 +466,7 @@ class MenhirCandidateFilterHook:
         ):
             excluded_reason = "canonical_self"
 
+        report_filtered(candidate, excluded_reason)
         collector = _resolution_telemetry.get()
         if collector is not None:
             collector.record_candidate(context.extracted_node, candidate, excluded_reason)

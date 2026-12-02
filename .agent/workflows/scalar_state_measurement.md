@@ -7,8 +7,8 @@ scripts. That work is wasted and it produces worse answers (a hand-rolled probe 
 stops; these enumerate).
 
 They stay in the bench because they import its fixture definitions
-(`archolith_bench.harness.menhir_scalar_state.SCALAR_FIXTURE_SETS`) and its prod-bolt guard
-(`archolith_bench.harness.scalar_bolt.assert_not_prod`). Copying them into menhir would fork the
+(`archolith_bench.structured_state.scalar_state_view.menhir_scalar_state.SCALAR_FIXTURE_SETS`) and its prod-bolt guard
+(`archolith_bench.core.targets.assert_not_prod`). Copying them into menhir would fork the
 fixtures, so this file is the pointer instead.
 
 Bench root: `projects/archolith/archolith-bench`.

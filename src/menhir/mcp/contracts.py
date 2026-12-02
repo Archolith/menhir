@@ -27,7 +27,8 @@ from menhir.mcp.service_access import (
     require_trusted_client_identity,
 )
 from menhir.mcp.telemetry import track_mcp_call
-from menhir.mcp.telemetry.tracker import McpToolAccessDenied
+from menhir.mcp.telemetry.tracker import McpToolAccessDenied, McpToolRefusal
+from menhir.tiers import TIER_RANK, tier_allows
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -60,6 +61,22 @@ def _json_default(value: Any) -> Any:
     if hasattr(value, "isoformat"):
         return value.isoformat()
     return str(value)
+
+
+def _as_fastmcp_tool_result(result: Any) -> Any:
+    """A CallToolResult as standalone fastmcp's ToolResult, keeping isError (#669)."""
+    from mcp.types import CallToolResult
+
+    if not isinstance(result, CallToolResult):
+        return result
+    from fastmcp.tools.base import ToolResult
+
+    return ToolResult(
+        content=list(result.content),
+        structured_content=result.structuredContent,
+        meta=result.meta,
+        is_error=bool(result.isError),
+    )
 
 
 def render_json(payload: dict[str, Any]) -> str:
@@ -98,11 +115,6 @@ def _compute_query_auth_allowed_tools() -> frozenset[str]:
     result = frozenset(readonly_tools | {"add_memory"})
     _QUERY_AUTH_ALLOWED_TOOLS_CACHE = result
     return result
-
-
-def _get_query_auth_allowed_tools() -> frozenset[str]:
-    """Get the cached query auth allowlist, computing it on first call."""
-    return _compute_query_auth_allowed_tools()
 
 
 # Property-like access for backward compatibility
@@ -227,14 +239,12 @@ class ToolScope:
     ALL = frozenset({NAMESPACED, OBJECT, GLOBAL})
 
 
-_TIER_RANK: dict[str, int] = {"readonly": 0, "agent": 1, "operator": 2}
+_TIER_RANK = TIER_RANK
 
 
 def _tier_allows(current: str, required: str) -> bool:
     """Return True when *current* tier satisfies the *required* tier."""
-    if current not in _TIER_RANK or required not in _TIER_RANK:
-        return False
-    return _TIER_RANK[current] >= _TIER_RANK[required]
+    return tier_allows(current, required)
 
 
 def _try_log_query_auth_usage(tool_name: str) -> None:
@@ -243,7 +253,7 @@ def _try_log_query_auth_usage(tool_name: str) -> None:
         record_mcp_event(
             kind="background",
             operation="query_auth_usage",
-            payload={"tool": tool_name},
+            payload={"tool": tool_name, "operation": tool_name},
             success=True,
         )
     except Exception:
@@ -346,6 +356,38 @@ def assert_tool_scopes_declared(tool_classes: "list[type] | tuple[type, ...]") -
         raise RuntimeError("MCP tool scope declarations are incomplete. " + " | ".join(problems))
 
 
+def tool_allowed_for_request(tool: str) -> bool:
+    """Whether the bound client policy (or, unbound, the env allowlist) permits ``tool``.
+
+    A bound policy is authoritative, and an empty one denies everything. With no policy the
+    MENHIR_CLIENT_TOOLS allowlist applies, and an empty one is unrestricted.
+    """
+    policy_allowlist = get_request_tool_allowlist()
+    if policy_allowlist is not None:
+        return tool in policy_allowlist
+    allowlist = get_client_tool_allowlist()
+    return (not allowlist) or tool in allowlist
+
+
+def resource_listed_for_request(resource_type: Any) -> bool:
+    """Whether a resource class should be advertised to the current caller.
+
+    Mirrors the read gates in ``BaseJsonResource.execute`` so a listing never shows what a
+    read would refuse. An empty tier applies no tier filter, matching ``tools/list``.
+    """
+    if request_uses_query_auth():
+        return False  # every resource read refuses query auth
+    governing = getattr(resource_type, "governing_tool", "")
+    if not governing or not tool_allowed_for_request(governing):
+        return False
+    tier = get_request_tier()
+    if tier and not _tier_allows(tier, getattr(resource_type, "required_tier", "readonly")):
+        return False
+    if getattr(resource_type, "refuse_when_pinned", False) and get_pinned_namespace():
+        return False
+    return True
+
+
 class BaseJsonResource(ABC):
     """Contract-enforcing base for JSON MCP resources."""
 
@@ -358,6 +400,14 @@ class BaseJsonResource(ABC):
     #: is permissive by default and exists so an individual resource can raise its own bar
     #: (and so an unrecognised tier string is refused -- see _tier_allows).
     required_tier: str = "readonly"
+
+    #: The tool whose per-client allowlist decides who may read this resource. Every
+    #: resource must set it; a resource without one is refused.
+    governing_tool: str = ""
+
+    #: True for a system-wide view the backend cannot filter by namespace: a pinned
+    #: client is refused it instead of reading every silo's rows.
+    refuse_when_pinned: bool = False
 
     @property
     def kind(self) -> str:
@@ -409,15 +459,36 @@ class BaseJsonResource(ABC):
                     "Every caller must bind one -- HTTP via the auth middleware, stdio via "
                     "bind_stdio_local_trust()."
                 )
+            # Same order as BaseTool.execute: identity, tier, then the per-client allowlist.
+            require_trusted_client_identity()
             if not _tier_allows(tier, self.required_tier):
                 raise PermissionError(
                     f"Token tier '{tier}' cannot read `{self.uri}` (requires '{self.required_tier}')"
                 )
-            # MENHIR_CLIENT_TOOLS is intentionally not consulted here. Its values are
-            # tool names and its catalog counterpart filters tools/list only; matching
-            # those values against resource names or URI templates would silently deny
-            # all resources for restricted clients. A resource ACL, if introduced, must
-            # be a distinct policy/config surface with explicit resource semantics.
+            # A resource is readable by exactly the clients allowed its governing tool, the
+            # tool that serves the same data. Without this a client restricted to one tool
+            # read every resource. Plain PermissionError: a resource renders a JSON error,
+            # not a CallToolResult.
+            governing = getattr(self, "governing_tool", "")
+            if not governing:
+                raise PermissionError(f"`{self.uri}` declares no governing tool; refusing")
+            if not tool_allowed_for_request(governing):
+                if get_request_tool_allowlist() is not None:
+                    raise PermissionError(
+                        f"Client is not permitted to read `{self.uri}` (needs `{governing}`; "
+                        "restricted by the server's client policy)"
+                    )
+                raise PermissionError(
+                    f"Client is not permitted to read `{self.uri}` (needs `{governing}`; "
+                    "restricted by MENHIR_CLIENT_TOOLS allowlist)"
+                )
+            # A system view with no per-namespace filter is refused to a pinned client
+            # before any backend read; the governing tool serves it scoped.
+            if self.refuse_when_pinned and self.pinned_namespace():
+                raise PermissionError(
+                    f"`{self.uri}` spans every namespace and this client is pinned to one; "
+                    f"use `{governing}`"
+                )
             telemetry_effective_payload = self.call_payload(*args, **kwargs)
             payload = await self.build_payload(*args, **kwargs)
             return render_json(payload)
@@ -558,6 +629,12 @@ class BaseTool:
     response_kind = "text"
     required_tier: str = "agent"  # minimum tier required to invoke this tool
 
+    #: True when this tool's `namespace` names the graphiti group a write lands in. Such a
+    #: namespace must be a valid group_id, checked at call time (#671); a read only gets a note.
+    writes_namespace: bool = False
+    #: How a refused write names itself ("Cannot store memory: ...").
+    write_refusal_prefix: str = "Cannot store"
+
     #: How this tool relates to tenant data. See :class:`ToolScope`.
     #:
     #: Deliberately declared with NO default that grants reach. `None` means "nobody has
@@ -575,6 +652,31 @@ class BaseTool:
 
     def error_mapper(self, error_text: str) -> str | None:
         return None
+
+    def error_result(self, code: str, message: str, hint: str | None, refusal: bool) -> Any:
+        """This tool's failure, in the one shape every tool uses (#669).
+
+        ``isError`` is set and ``structuredContent`` carries ``{ok: false, tool, error: {code,
+        message, hint?}}``. The text is that envelope for a JSON tool; for a text tool it is the
+        message (``Error: `` first unless the tool refused on purpose), plus a hint line.
+        """
+        from mcp.types import CallToolResult, TextContent
+
+        error: dict[str, Any] = {"code": code, "message": message}
+        if hint:
+            error["hint"] = hint
+        envelope = {"ok": False, "tool": self.operation, "error": error}
+        if self.response_kind == "json":
+            text = render_json(envelope)
+        else:
+            text = message if refusal else f"Error: {message}"
+            if hint:
+                text = f"{text}\nHint: {hint}"
+        return CallToolResult(
+            content=[TextContent(type="text", text=text)],
+            structuredContent=envelope,
+            isError=True,
+        )
 
     def call_payload(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if kwargs:
@@ -716,6 +818,12 @@ class BaseTool:
             if self.required_tier == "operator":
                 _try_record_destructive_op_mcp(self.name, tier)
             call_kwargs = self._apply_pinned_namespace(kwargs)
+            if self.writes_namespace:
+                from menhir.domain.namespace import namespace_group_id_error
+
+                namespace_error = namespace_group_id_error(call_kwargs.get("namespace"))
+                if namespace_error is not None:
+                    raise McpToolRefusal(f"{self.write_refusal_prefix}: {namespace_error}")
             telemetry_effective_payload = self.call_payload(*args, **call_kwargs)
             return await self.endpoint(*args, **call_kwargs)
 
@@ -733,6 +841,7 @@ class BaseTool:
             timeout=call_timeout,
             error_mapper=error_mapper,
             effective_payload=lambda: telemetry_effective_payload,
+            error_result=self.error_result,
         )
         try:
             from menhir.core.backend_impl import drain_client_warnings
@@ -783,9 +892,17 @@ class BaseTool:
     def register(self, mcp: FastMCP) -> None:
         target = self.endpoint
 
+        # Standalone fastmcp (the stdio gateway) serializes a returned CallToolResult into the
+        # text and leaves isError unset; its own ToolResult carries isError through, directly
+        # and via the gateway's call_tool proxy (#669). The MCP SDK passes CallToolResult as is.
+        standalone_fastmcp = "structured_output" not in inspect.signature(mcp.tool).parameters
+
         @wraps(target)
         async def handler(*args: Any, **kwargs: Any) -> str:
-            return await self.execute(*args, **kwargs)
+            result = await self.execute(*args, **kwargs)
+            if standalone_fastmcp:
+                return _as_fastmcp_tool_result(result)
+            return result
 
         handler.__name__ = self.name
         handler.__qualname__ = self.name
@@ -832,7 +949,9 @@ class BaseJsonTool(BaseTool):
     def render_json(self, payload: dict[str, Any]) -> str:
         return render_json(payload)
 
-    def render_recall_json(self, payload: dict[str, Any]) -> str:
+    def render_recall_json(
+        self, payload: dict[str, Any], *, log_context: dict[str, Any] | None = None
+    ) -> str:
         """Render a recall payload after stamping a ratable ``recall_id`` token.
 
         Use this on the *success* path of recall tools so the agent can later call
@@ -841,7 +960,7 @@ class BaseJsonTool(BaseTool):
         """
         from menhir.mcp.feedback import attach_recall_receipt
 
-        attach_recall_receipt(self.operation, payload)
+        attach_recall_receipt(self.operation, payload, log_context=log_context)
         return render_json(payload)
 
     def error_mapper(self, error_text: str) -> str:

@@ -36,6 +36,11 @@ Concept id: `runtime.projections`
 
 Decision record: [ADR 0003](adr/0003-event-fold-view-projection-boundary.md).
 
+The [ADR 0011 ingest planner](tasks-ingest.md#plan-a-versioned-ingest-migration-adr-0011)
+classifies snapshot work from local manifests before any migration. The CLI reads manifests and
+the domain planner evaluates coverage and compatibility without constructing the memory runtime.
+The receipt exporter reads only aggregate queue counts from an explicitly chosen snapshot database.
+
 The durable write-side boundary is:
 
 ```text
@@ -123,11 +128,11 @@ Concept id: `runtime.stack`
   Erasure/recovery remains gated on native-safe repair-ID encoding: the engine rejects the current
   NUL marker, and that persistent format change awaits explicit scope authorization. Arbitrary callback transactions
   fail before invocation; no query translator is installed.
-- `archolith-graphiti-core==0.31.2.post2` (Archolith soft fork of `getzep/graphiti`,
+- `archolith-graphiti-core==0.32.1.post5` (Archolith soft fork of `getzep/graphiti`,
   baseline `v0.31.2`; it still imports as `graphiti_core`). Menhir policy uses its explicit
-  hooks without runtime monkeypatching. Published from fork tag `v0.31.2.post2` at
-  `c34e027c386fd8bbe813bd0a82e93f3cda47d501`; the locked PyPI wheel SHA-256 is
-  `d20231c040931dd267ad2affb30fbd2e0e309a8de997922e9607056ba164fa5c`.
+  hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post5` at
+  `a46a2edd7fa54622ca22d9453338d23b7ef7ce1a`; the locked PyPI wheel SHA-256 is
+  `7582bd7963c69d1b3bbc0c17451f363ebc2810890425f967aade972ced24f82e`.
 - llama.cpp (`llama-server`) via OpenAI-compatible API
 - provider scaffold for pluggable chat backends (`openai_compat`, `openai`; `anthropic` scaffolded only)
 - Langfuse (optional local tracing for OpenAI-compatible llama.cpp calls)
@@ -286,7 +291,8 @@ src/menhir/
 |   |- recall_service.py  Public RecallService dataclass and API facade (conditional event-history authority layer)
 |   |- recall_policies.py  Pure retrieval, temporal, and authority policy helpers
 |   |- recall_support.py  Rehydration, facet/frontier, adjacency, and post-recall operations
-|   |- recall_pipeline.py  Candidate acquisition, scoring, enrichment, and result assembly
+|   |- recall_pipeline.py  Candidate acquisition, scoring, enrichment, and result assembly (source memories ranked by cosine, returned oldest first)
+|   |- context_builder.py  build_context: ranked memories first, then source memories admitted one at a time by rank within max_tokens
 |   |- ingest_service.py  Public IngestService dataclass and composition facade
 |   |- ingest_queue.py / ingest_worker.py / ingest_intake.py  Queue lifecycle, enrichment workers, and intake operations
 |   |- ingest_limits.py  Shared memory text and diff size bounds at write entry points
@@ -329,6 +335,14 @@ Startup modes:
 ## Provider Direction
 
 Concept id: `runtime.providers`
+
+An external consumer adapter lives in `integrations/hermes/menhir/`: it implements Hermes Agent's
+directory `MemoryProvider` interface and calls Menhir's existing `/api/context`, `/api/recall`,
+`/api/ready`, and, only after a separately authored approval turn, `/api/memory` REST endpoints.
+It adds **no** Menhir routes, storage, or Graphiti provider dependency. It neither mirrors
+transcripts nor manufactures user-tier evidence. Pending write proposals are profile-local files;
+their author/session/namespace binding and expiry are enforced by the adapter.
+The operator-facing setup and isolation contract is in that adapter's `README.md`.
 
 `menhir` now has an explicit provider scaffold for memory-processing LLM calls:
 
@@ -415,6 +429,7 @@ The system has a working ingestion pipeline:
 3. **Retrieval** (`RecallService.recall`)
    - Async two-phase pipeline: Graphiti vector search → graph-based scoring
    - Phase 1: `GraphitiClient.search_scored()` for hybrid node search (BM25 + cosine, RRF reranker)
+   - Cosine candidates, here and in enrichment dedup and the source-memory and observation lanes, come from Neo4j vector indexes when ONLINE (`graphiti_vector_search.MenhirSearchInterface`, `vector_indexes`), with a scan fallback (#574)
    - Optional `file_context` resolves a structural file neighborhood and injects anchored semantic candidates into recall even when vector similarity alone would have missed them
    - Fetches candidate metadata and adjacency via `MemoryGraphAdapter` Cypher queries
    - Filters out SESSION-scoped (by default) and GONE-freshness nodes
@@ -559,7 +574,7 @@ The system has a working ingestion pipeline:
     - Cytoscape.js graph visualization API
     - Auth-gated on non-loopback binds (bearer token required for remote access)
     - Static assets at `/explorer/static` exempt from auth (CSS/JS can load)
-    - Can be disabled via `MENHIR_EXPLORER_ENABLED=false`
+    - Off by default; enable with `MENHIR_EXPLORER_ENABLED=true`
     - **Known limitation:** session views query by `n.session_id`, which means
       persistent/promoted entities touched by a session (but not stamped with its
       session_id due to conservative stamping) will not appear. "Session graph"

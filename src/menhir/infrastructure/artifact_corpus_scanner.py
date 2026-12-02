@@ -28,6 +28,7 @@ from menhir.domain.artifact_reconciliation import (
     sha256_bytes,
 )
 from menhir.domain.work_artifact import ArtifactMedium
+from menhir.infrastructure.path_containment import is_contained_regular_file
 
 #: Anything a scan must never treat as a document.
 _SKIP_PREFIXES = (".", "~", "#")
@@ -98,7 +99,14 @@ def collect_git_evidence(repo: Path, *, from_commit: str | None = None) -> GitEv
         if _is_valid_commit_cursor(from_commit):
             diff = _run_git(
                 repo,
-                ["diff", "--name-status", "-M", "--end-of-options", f"{from_commit}..HEAD"],
+                [
+                    "diff",
+                    "--relative",
+                    "--name-status",
+                    "-M",
+                    "--end-of-options",
+                    f"{from_commit}..HEAD",
+                ],
             )
             if diff is not None:
                 rename_evidence_available = True
@@ -111,16 +119,6 @@ def collect_git_evidence(repo: Path, *, from_commit: str | None = None) -> GitEv
         available=True,
         rename_evidence_available=rename_evidence_available,
     )
-
-
-def renames_in_commit(repo: Path, commit: str) -> tuple[GitRename, ...]:
-    """Renames Git recognizes inside one commit. Used by the one-time repair."""
-    if not _is_valid_commit_cursor(commit):
-        return ()
-    diff = _run_git(
-        repo, ["show", "--name-status", "-M", "--format=", "--end-of-options", commit]
-    )
-    return tuple(parse_rename_status(diff or ""))
 
 
 _COMMIT_CURSOR_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
@@ -220,6 +218,9 @@ def build_entry(
         return None
 
     path = Path(repo_root) / rel_path
+    # A symlink out of the repository or a FIFO/device is not corpus material, whatever the tier.
+    if not is_contained_regular_file(path, repo_root):
+        return None
     try:
         payload = path.read_bytes()
     except OSError:
@@ -268,7 +269,7 @@ def read_index_links(repo_root: Path, directory: str) -> frozenset[str]:
     """
     for candidate in ("README.md", "index.md"):
         index = Path(repo_root) / directory / candidate
-        if index.is_file():
+        if is_contained_regular_file(index, repo_root):
             try:
                 text = index.read_text(encoding="utf-8", errors="replace")
             except OSError:

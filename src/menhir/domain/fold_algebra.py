@@ -1,6 +1,6 @@
 """Fold Algebra — the small deterministic vocabulary behind Event -> Fold -> View.
 
-Design of record: `.agent/plans/fold-algebra.md`. The minimal-fold-algebra question collapsed to a
+Design of record: `.agent/reference/fold-algebra.md`. The minimal-fold-algebra question collapsed to a
 three-stage pipeline whose middle stage is FOUR monoid reducers:
 
     View  =  δ? ∘ ρ ∘ σ?        over the keyed event stream for one view_key

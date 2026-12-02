@@ -11,7 +11,7 @@ from menhir.domain.session import new_session
 from menhir.infrastructure.text_io import read_text_utf8
 from menhir.services.project_ingest import build_project_narrative
 
-from .request_context import get_request_tier
+from .request_context import get_request_session, get_request_tier
 from .tenancy import pinned_namespace, require_own_object
 from .backend_shared import (
     _project_scan_from_dict,
@@ -66,6 +66,109 @@ class RuntimeProviderDataOpsMixin:
         )
         return _to_jsonable(result)
 
+    async def record_turn_evidence(
+        self,
+        text: str,
+        *,
+        role: str = "user",
+        declarant: str | None = None,
+        session_id: str | None = None,
+        occurred_at: str | None = None,
+        namespace: str | None = None,
+        source_kind: str = "unknown",
+        source_id: str | None = None,
+        source_client: str | None = None,
+        hook_version: str | None = None,
+        cwd: str | None = None,
+        transcript_path: str | None = None,
+        triage_reason: list[str] | None = None,
+        triage_version: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        turn_key: str | None = None,
+        prompt_id: str | None = None,
+    ) -> dict[str, Any]:
+        # Same adapter call as POST /api/turn-evidence; the repository validates text and role.
+        # Over /api/internal/backend the dispatch forces a pinned client's namespace first.
+        result = await self._off_loop(
+            self.built.graph_adapter.record_turn_evidence,
+            text=(text or "").strip(),
+            role=role,
+            declarant=declarant,
+            session_id=session_id,
+            occurred_at=occurred_at,
+            namespace=namespace,
+            source_kind=source_kind,
+            source_id=source_id,
+            source_client=source_client,
+            hook_version=hook_version,
+            cwd=cwd,
+            transcript_path=transcript_path,
+            triage_reason=triage_reason,
+            triage_version=triage_version,
+            metadata=metadata,
+            turn_key=turn_key,
+            prompt_id=prompt_id,
+        )
+        return _to_jsonable(result)
+
+    @staticmethod
+    def _require_build_namespace(namespace: str | None, op: str) -> str:
+        ns = (namespace or "").strip()
+        if not ns:
+            raise ValueError(f"{op} requires a non-empty namespace")
+        return ns
+
+    async def fetch_namespace_build_counts(
+        self,
+        namespace: str,
+        submitted_epoch_millis: list[int] | None = None,
+        sections: list[str] | None = None,
+    ) -> dict[str, Any]:
+        ns = self._require_build_namespace(namespace, "fetch_namespace_build_counts")
+        result = await self._off_loop(
+            self.built.graph_adapter.fetch_namespace_build_counts,
+            ns,
+            submitted_epoch_millis,
+            sections,
+        )
+        return _to_jsonable(result)
+
+    async def list_failed_evidence_projections(self, namespace: str) -> list[dict[str, Any]]:
+        ns = self._require_build_namespace(namespace, "list_failed_evidence_projections")
+        result = await self._off_loop(
+            self.built.graph_adapter.list_failed_evidence_projections, ns
+        )
+        return _to_jsonable(result)
+
+    async def promote_namespace_scope(self, namespace: str) -> dict[str, Any]:
+        ns = self._require_build_namespace(namespace, "promote_namespace_scope")
+        # Same default-silo refusal as delete_namespace.
+        if ns == DEFAULT_NAMESPACE:
+            raise ValueError(f"refusing to promote the default/shared namespace: {namespace!r}.")
+        # The namespace is a mutation target: a pinned caller naming another silo is refused.
+        pin = pinned_namespace()
+        if pin and ns != pin:
+            raise PermissionError(
+                f"Refused: this client is pinned to namespace {pin!r} and cannot promote "
+                f"namespace {ns!r}."
+            )
+        result = await self._off_loop(self.built.graph_adapter.promote_namespace_scope, ns)
+        return _to_jsonable(result)
+
+    async def reset_namespace(self, namespace: str, *, force: bool = False) -> dict[str, Any]:
+        ns = self._require_build_namespace(namespace, "reset_namespace")
+        # Mirrors phase3_reset_impl: delete_namespace (default refusal, pin check, max_nodes gate
+        # unless force), then the :TurnEvidence purge it does not cover.
+        deleted = await self.delete_namespace(namespace=ns, force=force)
+        turn_evidence_deleted = await self._off_loop(
+            self.built.graph_adapter.purge_turn_evidence, ns
+        )
+        return {
+            "namespace": ns,
+            "nodes_deleted": int(deleted.get("deleted", 0) or 0),
+            "turn_evidence_deleted": int(turn_evidence_deleted),
+        }
+
     async def _require_own_memory(self, node_uuid: str) -> None:
         """Refuse a pinned caller that named another silo's memory node.
 
@@ -90,19 +193,19 @@ class RuntimeProviderDataOpsMixin:
         )
 
     async def flag_memory(
-        self, node_uuid: str, bootstrap_scope: str | None = None
+        self,
+        node_uuid: str,
+        bootstrap_scope: str | None = None,
+        pin_priority: int | None = None,
     ) -> bool:
         await self._require_own_memory(node_uuid)
-        if bootstrap_scope is None:
-            return bool(
-                await self._off_loop(self.built.graph_adapter.flag_memory, node_uuid)
-            )
+        kwargs: dict[str, Any] = {}
+        if bootstrap_scope is not None:
+            kwargs["bootstrap_scope"] = bootstrap_scope
+        if pin_priority is not None:
+            kwargs["pin_priority"] = pin_priority
         return bool(
-            await self._off_loop(
-                self.built.graph_adapter.flag_memory,
-                node_uuid,
-                bootstrap_scope=bootstrap_scope,
-            )
+            await self._off_loop(self.built.graph_adapter.flag_memory, node_uuid, **kwargs)
         )
 
     async def unflag_memory(self, node_uuid: str) -> bool:
@@ -116,6 +219,22 @@ class RuntimeProviderDataOpsMixin:
         return bool(
             await self._off_loop(self.built.graph_adapter.promote_memory, node_uuid)
         )
+
+    async def retire_memory(self, node_uuid: str, reason: str = "") -> dict[str, Any]:
+        await self._require_own_memory(node_uuid)
+        session = get_request_session()
+        return dict(
+            await self._off_loop(
+                self.built.graph_adapter.retire_memory,
+                node_uuid,
+                reason=reason,
+                retired_by=(session.client_name if session is not None else "") or "",
+            )
+        )
+
+    async def restore_memory(self, node_uuid: str) -> dict[str, Any]:
+        await self._require_own_memory(node_uuid)
+        return dict(await self._off_loop(self.built.graph_adapter.restore_memory, node_uuid))
 
     def _erasure(self) -> Any:
         """The erasure saga, built once per provider and cached.
@@ -159,15 +278,30 @@ class RuntimeProviderDataOpsMixin:
         # later inherited the same default. Unknown reasons now read as failure.
         return outcome.get("reason") in DELETION_SUCCEEDED_REASONS
 
-    async def erase_memory(self, node_uuid: str) -> dict[str, Any]:
+    async def erase_memory(
+        self, node_uuid: str, namespace: str | None = None
+    ) -> dict[str, Any]:
         """Erase a memory and report which outcome occurred (CF-165).
 
         The richer sibling of delete_memory. ``graph_already_absent`` is the case a bool
         cannot express: the node was gone from the graph, but sidecar content WAS erased --
         which is what a merge leaves behind for its absorbed participant.
+
+        The pin, else the caller's namespace, bounds the cleanup when the target is absent
+        everywhere: the ownership guard lets an absent uuid through (review F4).
         """
-        await self._require_own_memory(node_uuid)
-        outcome = await self._off_loop(self._erasure().erase_memory, node_uuid)
+        from menhir.domain.erase_target import INVALID_TARGET, normalize_erase_target
+
+        # Strict canonical-uuid gate, before any lookup, PREPARE or sidecar purge: the scrubs
+        # downstream match by value, so a short id would match unrelated content.
+        target = normalize_erase_target(node_uuid)
+        if target is None:
+            return {"reason": INVALID_TARGET, "purged": {}}
+        await self._require_own_memory(target)
+        scope = pinned_namespace() or (namespace or "").strip() or None
+        outcome = await self._off_loop(
+            self._erasure().erase_memory, target, caller_namespace=scope
+        )
         return dict(outcome or {})
 
     async def delete_namespace(
@@ -186,8 +320,13 @@ class RuntimeProviderDataOpsMixin:
         `force`. This is a blast-radius guard, not a backup -- deletion is still
         irreversible once it proceeds.
         """
-        if not namespace or not namespace.strip() or namespace == DEFAULT_NAMESPACE:
-            raise ValueError(f"refusing to delete the default/shared namespace: {namespace!r}")
+        # Permanent (#476): the default silo shares graphiti group '' with the structure graph and
+        # artifacts, so it is removed by id instead. Stripped first so ' default ' is refused too.
+        if not namespace or not namespace.strip() or namespace.strip() == DEFAULT_NAMESPACE:
+            raise ValueError(
+                f"refusing to delete the default/shared namespace: {namespace!r}. Delete its "
+                "records by id instead: list_namespace_memories, then delete_memories."
+            )
 
         # A pinned caller may only tear down its OWN silo. This is the one operation where the
         # namespace is the target rather than a filter, so the pin cannot be "applied" to it in
@@ -211,11 +350,24 @@ class RuntimeProviderDataOpsMixin:
             self.built.graph_adapter.count_namespace, group_id, namespace=namespace
         )
         would_delete = force or node_count <= max_nodes
+        # Reporting only: a failed breakdown must never block or fail the erase itself.
+        by_label: dict | None = None
+        count_by_label = getattr(self.built.graph_adapter, "count_namespace_by_label", None)
+        if callable(count_by_label):
+            try:
+                by_label = await self._off_loop(count_by_label, group_id, namespace=namespace)
+            except Exception:
+                logger.warning("delete_namespace by_label count failed", exc_info=True)
 
         if dry_run:
             return {
                 "namespace": namespace,
                 "node_count": int(node_count),
+                "by_label": dict(by_label or {}),
+                "not_covered": [
+                    "structure graph (shared group, not namespace-scoped)",
+                    "default namespace (refused, never erased by this tool)",
+                ],
                 "max_nodes": max_nodes,
                 "would_delete": bool(would_delete),
                 "dry_run": True,
@@ -289,6 +441,7 @@ class RuntimeProviderDataOpsMixin:
         return {
             "namespace": namespace,
             "deleted": int(outcome.get("graph_deleted") or 0),
+            "by_label": dict(by_label or {}),
             "reason": reason,
             # False whenever a content class was left behind, whether because nothing can ever
             # address it or because THIS operation could not derive its subjects.
@@ -312,6 +465,7 @@ class RuntimeProviderDataOpsMixin:
         *,
         preset: str = "knowledge",
         limit: int = 10,
+        limit_is_explicit: bool = False,
         include_session: bool = False,
         include_superseded: bool = False,
         wait_for_pending: bool = False,
@@ -336,6 +490,8 @@ class RuntimeProviderDataOpsMixin:
         # Only thread the frontier params when there is config to pass, so the call shape
         # is unchanged (and older recall stubs keep working) when no portion is enabled.
         frontier_kwargs: dict[str, Any] = {}
+        if limit_is_explicit:
+            frontier_kwargs["limit_is_explicit"] = True
         if tuning is not None:
             frontier_kwargs["tuning"] = tuning
         if trace:
@@ -515,6 +671,51 @@ class RuntimeProviderDataOpsMixin:
             )
         )
 
+    async def list_namespace_records(
+        self,
+        namespace: str,
+        *,
+        kind: str = "memory",
+        limit: int = 50,
+        after_id: str | None = None,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        """One page of a silo's erasable records (#476). Ids are what delete_memories accepts.
+
+        A pinned caller lists only its own silo, whatever it named.
+        """
+        requested = pinned_namespace() or (namespace or "").strip()
+        if not requested:
+            raise ValueError("namespace is required")
+        safe_limit = max(1, min(int(limit), 100))
+        rows = await self._off_loop(
+            self.built.graph_adapter.list_namespace_records,
+            requested,
+            kind=kind,
+            limit=safe_limit,
+            after_id=after_id,
+            source=source,
+        )
+        items = _to_jsonable(rows) or []
+        return {
+            "namespace": requested,
+            "kind": kind,
+            "items": items,
+            "next_after_id": items[-1]["id"] if len(items) == safe_limit else None,
+        }
+
+    async def get_namespace_status(self, namespace: str) -> dict[str, Any]:
+        """Whether *namespace* holds any record; unpinned callers also get similar spellings (#671).
+
+        A pinned caller asks only about its own silo, and never learns other namespaces' names.
+        """
+        pin = pinned_namespace()
+        return await self._off_loop(
+            self.built.graph_adapter.namespace_status,
+            pin or (namespace or ""),
+            include_similar=not pin,
+        )
+
     async def fetch_node_receipts(self, node_uuid: str) -> dict[str, Any] | None:
         return _to_jsonable(
             await self._off_loop(
@@ -564,6 +765,22 @@ class RuntimeProviderDataOpsMixin:
                 self.built.graph_adapter.fetch_flagged_memory_bootstrap_version, **kwargs
             )
         )
+
+    async def fetch_flagged_pin_counts(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, int]:
+        kwargs: dict[str, Any] = {}
+        if workspace is not None:
+            kwargs["workspace"] = workspace
+        if namespace is not None:
+            kwargs["namespace"] = namespace
+        counts = await self._off_loop(
+            self.built.graph_adapter.fetch_flagged_pin_counts, **kwargs
+        )
+        return {str(scope): int(pins) for scope, pins in dict(counts).items()}
 
     async def fetch_memories_by_scope(
         self, scope: str, limit: int = 20, *, namespace: str | None = None
@@ -616,6 +833,12 @@ class RuntimeProviderDataOpsMixin:
         # SEC-02: confine non-operator callers to the allowed ingest roots before reading.
         tier = get_request_tier()
         p = ensure_ingest_path_allowed(path, tier=tier)
+        # A FIFO or device file would block or never end the read below. A missing path keeps
+        # its ordinary not-found error from the read.
+        if p.exists() and not p.is_file():
+            from menhir.core.ingest_guard import IngestPathNotAllowedError
+
+            raise IngestPathNotAllowedError(f"ingest path {p} is not a regular file")
         structure_project = project or p.parent.name or p.stem
         structure_path = str(p.resolve())
         recorded_root_path = await self._off_loop(

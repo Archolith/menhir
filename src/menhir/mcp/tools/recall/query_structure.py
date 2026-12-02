@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import os
 
+from menhir.domain.structure_paths import (
+    is_absolute_spelling,
+    normalize_query_path,
+    normalize_query_paths,
+)
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 # Read-time existence check on a project's root_path — the structural-graph analogue of
 # stale_labeling.py's file-anchor advisory. The structural graph reflects the last
@@ -74,6 +80,7 @@ async def query_structure(
             - "affected_tests" — minimal test set for changed files (path = comma-separated file paths)
             - "symbols" — list functions/classes/methods (path = exact file, dir prefix with /, or empty for all)
             - "context" — full picture of one file: summary + symbols + imports + tests (requires path)
+            - "documents" — documents ingested for the project (path = optional path filter)
         project: Project name (e.g. "menhir"). Required for all query types except "projects".
         path: File path filter. Used by "files" (prefix filter), "imports" (exact file), "tests" (source file),
             "blast_radius" and "affected_tests" (comma-separated list of changed file paths),
@@ -110,7 +117,8 @@ class QueryStructureTool(BaseTextTool):
         namespace: str = "",
     ) -> str:
         """query_type: projects, overview, files, imports, tests, endpoints,
-        dependencies, cross_refs, blast_radius, affected_tests, symbols, context.
+        dependencies, cross_refs, blast_radius, affected_tests, symbols, context,
+        documents.
         project is required except for projects. Check projects before trusting
         project-scoped results.
 
@@ -196,12 +204,12 @@ class QueryStructureTool(BaseTextTool):
             return "\n".join(lines)
 
         if not project:
-            return "Error: project name is required for this query type."
+            raise McpToolRefusal("project name is required for this query type.")
 
         projects = await backend.query_structure("", "projects")
         known_projects = {str(p.get("name", "")) for p in projects}
         if project not in known_projects:
-            return _format_unknown_project(project, projects)
+            raise McpToolRefusal(_format_unknown_project(project, projects), code="not_found")
 
         # Coverage for THIS project, derived from the listing already fetched above rather
         # than a second round trip. Every completeness-sensitive answer below is qualified
@@ -223,13 +231,26 @@ class QueryStructureTool(BaseTextTool):
             else ""
         )
 
+        # #679: answer for the stored spelling and say so, rather than letting `src\a.py` or
+        # `./src/a.py` miss the index and read as "nothing depends on this".
+        root = str(_meta.get("root_path", "") or "")
+        path, rewrites = _normalize_for_query(query_type, path, root)
+        notes = _rewrite_notes(rewrites, root)
+
         try:
             text = await self._dispatch(
                 query_type, project, path, backend, namespace, neg=neg
             )
+        except McpToolRefusal as refusal:
+            if refusal.code == "not_indexed" and (stale_banner or notes):
+                # The stale banner and path-rewrite notes explain a miss; keep them with it.
+                raise McpToolRefusal(
+                    stale_banner + notes + str(refusal), code=refusal.code, hint=refusal.hint
+                ) from refusal
+            raise
         except ValueError as e:
-            return f"Error: {e}"
-        return stale_banner + text if stale_banner else text
+            raise McpToolRefusal(str(e), code="invalid_argument") from e
+        return stale_banner + notes + text
 
     async def _dispatch(
         self,
@@ -255,6 +276,8 @@ class QueryStructureTool(BaseTextTool):
             if query_type == "files":
                 kwargs = {"path_filter": path} if path else {}
                 files = await backend.query_structure(project, "files", kwargs)
+                if not files and path:
+                    return _empty_prefix(f"No indexed files in {project} match '{path}'", neg)
                 if not files:
                     return (
                         f"No files found in {project}{neg}"
@@ -277,10 +300,13 @@ class QueryStructureTool(BaseTextTool):
 
             if query_type == "imports":
                 if not path:
-                    return "Error: path is required for imports query (the file to inspect)."
+                    raise McpToolRefusal("path is required for imports query (the file to inspect).")
                 result = await backend.query_structure(
                     project, "imports", {"file_path": path}
                 )
+                if not result["imports"] and not result["imported_by"]:
+                    if await _path_indexed(backend, project, path) is False:
+                        raise McpToolRefusal(_not_indexed(project, path, "imports"), code="not_indexed")
                 lines = [f"Import graph for {path}:"]
                 if result["imports"]:
                     lines.append(f"  Imports ({len(result['imports'])}):")
@@ -299,6 +325,8 @@ class QueryStructureTool(BaseTextTool):
             if query_type == "tests":
                 kwargs = {"file_path": path} if path else {}
                 tests = await backend.query_structure(project, "tests", kwargs)
+                if not tests and path and await _path_indexed(backend, project, path) is False:
+                    raise McpToolRefusal(_not_indexed(project, path, "test mappings"), code="not_indexed")
                 if not tests:
                     return (
                         f"No test mappings found{neg}"
@@ -342,7 +370,7 @@ class QueryStructureTool(BaseTextTool):
 
             if query_type == "blast_radius":
                 if not path:
-                    return "Error: path is required for blast_radius query (comma-separated file paths)."
+                    raise McpToolRefusal("path is required for blast_radius query (comma-separated file paths).")
                 file_paths = [p.strip() for p in path.split(",") if p.strip()]
                 # namespace scopes only the open-TODO section of the result, which
                 # reads :Todo through :TodoLocation. Omitted keeps the historical
@@ -356,7 +384,7 @@ class QueryStructureTool(BaseTextTool):
 
             if query_type == "affected_tests":
                 if not path:
-                    return "Error: path is required for affected_tests query (comma-separated file paths)."
+                    raise McpToolRefusal("path is required for affected_tests query (comma-separated file paths).")
                 file_paths = [p.strip() for p in path.split(",") if p.strip()]
                 result = await backend.query_structure(
                     project, "affected_tests", {"file_paths": file_paths}
@@ -367,13 +395,16 @@ class QueryStructureTool(BaseTextTool):
                 result = await backend.query_structure(
                     project, "symbols", {"path": path}
                 )
+                if path and not (result or {}).get("symbols"):
+                    if path.endswith("/"):
+                        return _empty_prefix(f"No indexed symbols in {project} under '{path}'", neg)
+                    if await _path_indexed(backend, project, path) is False:
+                        raise McpToolRefusal(_not_indexed(project, path, "symbols"), code="not_indexed")
                 return _format_symbols(result, path, project, neg=neg)
 
             if query_type == "context":
                 if not path:
-                    return (
-                        "Error: path is required for context query (exact file path)."
-                    )
+                    raise McpToolRefusal("path is required for context query (exact file path).")
                 result = await backend.query_structure(
                     project, "context", {"path": path}
                 )
@@ -395,11 +426,85 @@ class QueryStructureTool(BaseTextTool):
                     lines.append(f"  {d['path']}{tag}")
                 return "\n".join(lines)
 
-            return (
+            raise McpToolRefusal(
                 f"Unknown query_type: {query_type}. Use one of: projects, overview, files, imports, "
                 f"tests, endpoints, dependencies, cross_refs, blast_radius, affected_tests, "
                 f"symbols, context, documents."
             )
+
+
+_NORMALIZED_QUERY_TYPES = frozenset({"files", "imports", "tests", "symbols", "context"})
+_PREFIX_QUERY_TYPES = frozenset({"files", "symbols"})
+_MULTI_PATH_QUERY_TYPES = frozenset({"blast_radius", "affected_tests"})
+
+
+def _normalize_for_query(query_type: str, path: str, root: str) -> tuple[str, dict[str, str]]:
+    """Return the path argument in stored spelling plus each caller spelling that changed."""
+    if not path:
+        return path, {}
+    if query_type in _MULTI_PATH_QUERY_TYPES:
+        paths, rewrites = normalize_query_paths(path.split(","), root)
+        # An absolute path that could not be mapped is unchanged, but still worth a note.
+        for original in (p.strip() for p in path.split(",")):
+            if original and is_absolute_spelling(normalize_query_path(original, root)):
+                rewrites.setdefault(original, normalize_query_path(original, root))
+        return ",".join(paths), rewrites
+    if query_type in _NORMALIZED_QUERY_TYPES:
+        original = path.strip()
+        new = normalize_query_path(original, root, prefix=query_type in _PREFIX_QUERY_TYPES)
+        changed = new != original or is_absolute_spelling(new)
+        return new, ({original: new} if changed else {})
+    return path, {}
+
+
+def _rewrite_notes(rewrites: dict[str, str], root: str) -> str:
+    lines = []
+    for original, new in rewrites.items():
+        if is_absolute_spelling(new):
+            lines.append(
+                f"Note: '{original}' is an absolute path outside this project's recorded root "
+                f"({root or 'unknown'}); pass a path relative to the project root."
+            )
+        else:
+            lines.append(f"Note: read '{original}' as '{new}' (the stored, repo-relative spelling).")
+    return "\n".join(lines) + "\n\n" if lines else ""
+
+
+async def _path_indexed(backend, project: str, path: str) -> bool | None:
+    """True/False when the index says whether *path* is a file in it, None when it cannot tell.
+
+    Reuses the `context` query, which answers "File not found in structure graph" for an
+    unknown path, so an older backend needs no new query type.
+    """
+    try:
+        result = await backend.query_structure(project, "context", {"path": path})
+    except Exception:  # noqa: BLE001 -- a failed probe must not replace the real answer
+        return None
+    if isinstance(result, dict) and "error" in result:
+        return False
+    if isinstance(result, dict) and "path" in result:
+        return True
+    return None
+
+
+def _not_indexed(project: str, path: str, what: str) -> str:
+    return (
+        f"Cannot answer {what} for {project}: not indexed.\n\n  ? {path}\n\n"
+        "This path is absent from the structure graph, so no import, test or symbol "
+        "conclusion can be drawn about it -- an empty result would be misleading rather than "
+        "reassuring. Check the spelling (repo-relative, e.g. src/pkg/mod.py), or re-scan with "
+        "ingest_project(path=..., force=True), then retry."
+    )
+
+
+def _empty_prefix(head: str, neg: str) -> str:
+    """An empty prefix filter: the prefix is not in the index. Never "(project fully indexed)",
+    which would read as proof that the directory does not exist (#683)."""
+    qualifier = "" if neg == " (project fully indexed)" else neg
+    return (
+        f"{head}{qualifier}. The prefix is not in the index: it may not exist, may be excluded "
+        "from scanning, or may be spelled differently (paths are repo-relative)."
+    )
 
 
 def _coverage_caveat(data: dict) -> str | None:
@@ -472,7 +577,7 @@ def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
 def _format_blast_radius(data: dict, project: str) -> str:
     refusal = _unindexed_refusal(data, project, "blast radius")
     if refusal:
-        return refusal
+        raise McpToolRefusal(refusal, code="not_indexed")
 
     lines = [f"Blast radius for {project}:"]
     caveat = _coverage_caveat(data)
@@ -492,11 +597,24 @@ def _format_blast_radius(data: dict, project: str) -> str:
         lines.append(f"\nTransitively affected ({len(data['transitively_affected'])}):")
         for f in data["transitively_affected"]:
             lines.append(f"  <<- {f}")
+    if data.get("depth_truncated"):
+        lines.append(
+            f"  DEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "
+            "importers exist beyond it, so this list (and the tests below) is incomplete."
+        )
 
     if data["affected_tests"]:
         lines.append(f"\nAffected tests ({len(data['affected_tests'])}):")
         for t in data["affected_tests"]:
-            lines.append(f"  {t['test']} (covers {t['covers']})")
+            if t.get("via") == "changed":
+                lines.append(f"  {t['test']} (changed)")
+            else:
+                how = "imports" if t.get("via") == "imports" else "covers"
+                lines.append(f"  {t['test']} ({how} {t['covers']})")
+    elif data.get("depth_truncated"):
+        lines.append(
+            "\nAffected tests: none found within the depth limit -- not evidence of absence."
+        )
     else:
         lines.append(
             "\nAffected tests: none found" + _negative_qualifier(data.get("coverage"))
@@ -509,19 +627,34 @@ def _format_blast_radius(data: dict, project: str) -> str:
 
     fn_callers = data.get("function_callers", [])
     if fn_callers:
-        lines.append(f"\nFunction-level callers ({len(fn_callers)}):")
-        for fc in fn_callers[:20]:
+        more = " [first results only; more exist]" if data.get("function_callers_truncated") else ""
+        lines.append(f"\nFunction-level callers ({len(fn_callers)}){more}:")
+        for fc in fn_callers:
             lines.append(
                 f"  {fc['caller_file']}::{fc['caller']} → calls {fc['callee']}"
             )
 
     memories = data.get("related_memories", [])
     if memories:
-        lines.append(f"\nRelated memories ({len(memories)}):")
+        more = (
+            " [most recent only; more exist -- use recall_memories with file_context]"
+            if data.get("related_memories_truncated")
+            else ""
+        )
+        lines.append(f"\nRelated memories ({len(memories)}){more}:")
         for m in memories:
             prov = f" [{m['anchor_source']}]" if m.get("anchor_source") else ""
             lines.append(
                 f"  [{m['name']}] {m.get('preview', '')}{prov}  (via {m['linked_file']})"
+            )
+
+    todos = data.get("open_todos", [])
+    if todos:
+        lines.append(f"\nOpen TODOs at impacted files ({len(todos)}):")
+        for t in todos:
+            lines.append(
+                f"  [{t.get('priority', 'normal')}] {t.get('content', '')}  "
+                f"({t.get('file_path', '')}; todo {t.get('uuid', '')})"
             )
 
     total = (
@@ -535,21 +668,33 @@ def _format_blast_radius(data: dict, project: str) -> str:
 
 def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     lines = []
+    cannot_determine = False
 
     if not data["test_files"]:
         missing = data.get("unindexed_paths") or []
         partial = (data.get("coverage") or {}).get("partial_index")
         if missing:
+            cannot_determine = True
+            which = (
+                "the changed files are"
+                if len(missing) >= len(data.get("changed_files") or missing)
+                else f"{len(missing)} of the {len(data['changed_files'])} changed files are"
+            )
             lines.append(
-                "Cannot determine the affected tests: the changed files are not in the "
-                "structure graph."
+                f"Cannot determine the affected tests: {which} not in the structure graph."
             )
             lines.extend(f"  ? {p}" for p in missing)
             lines.append(
                 "\nAn empty test set here reflects a missing index, not untested code. "
                 "Re-scan with ingest_project(path=..., force=True), then retry."
             )
+        elif data.get("depth_truncated"):
+            lines.append(
+                f"No tests found within {data.get('max_depth')} import hops, and more importers "
+                "exist beyond that limit -- not evidence that the change is untested."
+            )
         elif partial:
+            cannot_determine = True
             cov = data.get("coverage") or {}
             lines.append(
                 "Cannot determine the affected tests: this project is only partially "
@@ -559,10 +704,27 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
         else:
             lines.append(f"No specific tests found for the changed files.{neg}")
         lines.append("Recommendation: run full test suite.")
-        lines.append(f"\n  {data['test_command']}")
+        lines.append("")
+        lines.extend(f"  {c}" for c in str(data["test_command"]).splitlines())
+        if cannot_determine:
+            raise McpToolRefusal("\n".join(lines), code="not_indexed")
         return "\n".join(lines)
 
     lines.append(f"Test selector for {len(data['changed_files'])} changed file(s):")
+
+    # A selector built from the indexed files only says nothing about the others (#683).
+    missing = data.get("unindexed_paths") or []
+    if missing:
+        lines.append(
+            "\nINCOMPLETE: these changed files are not in the structure graph, so the tests "
+            "covering them are not in this list:"
+        )
+        lines.extend(f"  ? {p}" for p in missing)
+    if data.get("depth_truncated"):
+        lines.append(
+            f"\nDEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "
+            "importers exist beyond it; tests for those files are missing from this list."
+        )
 
     if data["affected_source_files"]:
         lines.append(
@@ -577,7 +739,9 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     for t in data["test_files"]:
         lines.append(f"  {t}")
 
-    lines.append(f"\nCommand:\n  {data['test_command']}")
+    commands = data.get("test_commands") or [data["test_command"]]
+    lines.append("\nCommand:" if len(commands) == 1 else "\nCommands (one per stack root):")
+    lines.extend(f"  {c}" for c in commands)
     return "\n".join(lines)
 
 
@@ -606,7 +770,9 @@ def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> st
 
 def _format_context(data: dict) -> str:
     if "error" in data:
-        return f"Error: {data['error']}"
+        # The one error context returns is "File not found in structure graph": a miss in the
+        # index, so it keeps the stale banner and path notes like the other not_indexed answers.
+        raise McpToolRefusal(str(data["error"]), code="not_indexed")
     lines = [f"Context for {data.get('path', '')}:"]
     summary = data.get("summary", "")
     if summary:

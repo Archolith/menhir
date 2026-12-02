@@ -9,16 +9,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from datetime import datetime, timezone
+from hashlib import sha256
 from time import perf_counter
 from typing import Any, Callable
 
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
 
-from menhir.domain.models import FreshnessState, ProcessingState
+from menhir.domain.models import FreshnessState
 from menhir.domain.self_identity import (
     SelfEvidenceKind,
     SelfIdentityContext,
@@ -34,12 +37,50 @@ from menhir.infrastructure.self_binding import (
     resolve_bind_mode,
     resolve_inferred_mode,
 )
+from menhir.domain.secret_scrub import embed_input_text, non_refusing_policy, prepare_memory_text
 from menhir.domain.turn_role import resolve_turn_role
 from menhir.domain.utils import source_confidence_for
 from menhir.infrastructure import GraphitiClient, MemoryGraphAdapter
 from menhir.infrastructure.evidence_publication_intents import (
     EvidencePublicationIntentRepository,
     PublicationDispatchSuppressed,
+)
+from menhir.infrastructure.episode_lifecycle import twin_link_completed
+from menhir.config.settings_helpers import parse_bool_env
+from menhir.infrastructure.graphiti_candidate_capture import (
+    CandidateCapture,
+    active_candidate_capture,
+    bound_candidate_capture,
+    mark_capture_incomplete,
+)
+from menhir.infrastructure.graphiti_request_log import (
+    GraphitiRequestLog,
+    active_request_log,
+    capture_graphiti_requests,
+)
+from menhir.infrastructure import graphiti_observation_store as observation_store
+from menhir.infrastructure.graphiti_observation_store import ObservationIncomplete, build_observation
+from menhir.infrastructure.graphiti_receipt_fields import (
+    CANDIDATE_SCOPE,
+    build_receipt_fields,
+    capture_unavailable_reason,
+    finalize_universe_sha256,
+    output_sha256,
+    reusable_outcome,
+)
+from menhir.infrastructure.graphiti_replay_serving import active_replay_context
+from menhir.infrastructure.publish_fence import (
+    LINK_OUTCOME_COLLAPSED,
+    LINK_OUTCOME_EMPTY,
+    LINK_OUTCOME_EXTRACTED,
+    LINK_OUTCOME_POLICY_EMPTY,
+    ClaimFence,
+    FenceLost,
+    GateFence,
+    MenhirPublishFence,
+    check_fence,
+    read_gate_fence,
+    run_fenced_call,
 )
 from menhir.infrastructure.telemetry import (
     record_failure_event,
@@ -65,7 +106,7 @@ from menhir.services.enrichment_failures import (
     persisted_failure_text,
 )
 from menhir.services.ingest_gate import IngestGate
-from menhir.services.ingest_limits import MAX_DIFF_CHARS
+from menhir.services.ingest_limits import CHARS_PER_ESTIMATED_TOKEN, MAX_DIFF_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +165,23 @@ class EnrichmentContext:
     #: Source-memory lane: embed the episode content at ingest. On by default since #168 freeze;
     #: kept as a per-context knob.
     source_memories_enabled: bool = True
+    #: The claim this worker holds (owner, claim instant, fence key, reserved twin uuid). None only for
+    #: callers that predate publish protocol 2 (legacy ingest paths, tests); no fence runs then.
+    claim_fence: ClaimFence | None = None
+    #: The namespace erasure epoch read right after gate entry; set by the gate-entering step.
+    gate_fence: GateFence | None = None
+    #: #469 replay capture. ``None`` reads ``MENHIR_GRAPHITI_REPLAY_CAPTURE`` (default off).
+    graphiti_replay_capture: bool | None = None
+    #: #469 migration: fingerprint of the result-affecting settings (``config.result_settings``);
+    #: empty when the caller did not configure one.
+    result_settings_sha256: str = ""
+
+
+def replay_capture_enabled(ctx: EnrichmentContext) -> bool:
+    """Whether this episode's replay unit runs under a candidate-universe capture."""
+    if ctx.graphiti_replay_capture is not None:
+        return bool(ctx.graphiti_replay_capture)
+    return parse_bool_env(os.getenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", "false"))
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +203,7 @@ def record_retention_sources(
     *,
     source_episode_uuid: str,
     namespace: str,
+    executor: Any = None,
 ) -> None:
     """Record source provenance without copying the source's mutable flag state."""
 
@@ -152,22 +211,45 @@ def record_retention_sources(
         source_episode_uuid=source_episode_uuid,
         entity_uuids=node_uuids,
         namespace=namespace,
+        **_executor_kw(executor),
     )
 
 
-def compose_episode_body(claimed: dict[str, object]) -> str:
-    """Build the episode body sent to Graphiti, appending any attached diff."""
+def _executor_kw(executor: Any) -> dict[str, Any]:
+    """``executor=`` only when fenced, so adapters predating CF-337 keep their signature."""
+    return {} if executor is None else {"executor": executor}
+
+
+def compose_episode_body(claimed: dict[str, object], max_estimated_tokens: int | None = None) -> str:
+    """Build the episode body sent to Graphiti, appending any attached diff.
+
+    With ``max_estimated_tokens`` the diff is truncated (or dropped) so the composed body fits the
+    preflight budget, so an episode intake accepted is never parked only because of its diff.
+    Production callers must pass the budget; test_every_production_compose_call_passes_the_preflight_budget
+    enforces it.
+    """
 
     content = str(claimed.get("content") or "")
     diff = claimed.get("diff")
     if not diff:
-        return content
+        return prepare_memory_text(content, policy=non_refusing_policy())
     diff_text = str(diff).strip()
     if not diff_text:
-        return content
-    if len(diff_text) > MAX_DIFF_CHARS:
-        diff_text = diff_text[:MAX_DIFF_CHARS] + "\n... [diff truncated]"
-    return f"{content}\n\n--- git diff ---\n{diff_text}"
+        return prepare_memory_text(content, policy=non_refusing_policy())
+    header = f"{content}\n\n--- git diff ---\n"
+    marker = "\n... [diff truncated]"
+    keep = MAX_DIFF_CHARS
+    if max_estimated_tokens is not None and max_estimated_tokens > 0:
+        keep = min(keep, CHARS_PER_ESTIMATED_TOKEN * max_estimated_tokens - len(header) - len(marker))
+        if keep <= 0:
+            return prepare_memory_text(content, policy=non_refusing_policy())
+    if len(diff_text) > keep:
+        diff_text = diff_text[:keep] + marker
+    return prepare_memory_text(f"{header}{diff_text}", policy=non_refusing_policy())
+
+
+def _compose_ctx_episode_body(ctx: EnrichmentContext) -> str:
+    return compose_episode_body(ctx.claimed, ctx.graphiti_episode_max_estimated_tokens)
 
 
 def coerce_reference_time(value: object | None) -> datetime:
@@ -197,6 +279,9 @@ def coerce_reference_time(value: object | None) -> datetime:
             "Backdated history will supersede in the WRONG order.",
             value, type(value).__name__,
         )
+    # #469: under capture the wall clock is a hidden input. A claim with no recorded time
+    # (neither reference_time nor queued_at) is unavailable, so the capture cannot be complete.
+    mark_capture_incomplete("no_reference_time" if value is None else "reference_time_not_datetime")
     return datetime.now(timezone.utc)
 
 
@@ -206,7 +291,7 @@ def estimate_episode_tokens(episode_body: str) -> int:
     rendered = str(episode_body or "")
     if not rendered:
         return 0
-    return max(1, (len(rendered) + 3) // 4)
+    return max(1, (len(rendered) + CHARS_PER_ESTIMATED_TOKEN - 1) // CHARS_PER_ESTIMATED_TOKEN)
 
 
 def build_episode_preflight_rejection(
@@ -241,103 +326,161 @@ def build_episode_preflight_rejection(
     }
 
 
-def still_owns_episode(
-    graph_adapter: MemoryGraphAdapter,
-    episode_uuid: str,
-    worker_id: str,
-) -> bool:
-    """Check whether this worker still holds the enrichment lease."""
+def _compensate_if_erased(ctx: EnrichmentContext, resolved_episode_uuid: str) -> None:
+    """Erase the Graphiti twin when the queue node was erased mid-enrichment."""
+    try:
+        erased = getattr(ctx.graph_adapter, "episode_erased_by_user", None)
+        if erased is None or not erased(ctx.episode_uuid):
+            return
+        from menhir.services.erasure_compensation import compensate_erased_enrichment
 
-    row = graph_adapter.fetch_episode_processing(episode_uuid)
-    if row is None:
+        compensate_erased_enrichment(
+            ctx.graph_adapter, ctx.episode_uuid, str(resolved_episode_uuid)
+        )
+    except Exception:
+        logger.warning(
+            "Erasure compensation check failed episode_id=%s", ctx.episode_uuid, exc_info=True
+        )
+
+
+def _receipt_self_bound(receipt: Any) -> bool:
+    """Whether this extraction's receipt bound a self tier (explicit or inferred)."""
+    return bool(
+        receipt is not None
+        and (
+            getattr(getattr(receipt, "self_bind_result", None), "bound", False)
+            or getattr(getattr(receipt, "inferred_bind_result", None), "bound", False)
+        )
+    )
+
+
+def _receipt_raw_nonempty(receipt: Any, episode_key: str) -> bool:
+    """Whether the receipt is for this episode and the LLM returned raw entities or edges."""
+    return bool(
+        receipt is not None
+        and receipt.episode_key == episode_key
+        and (receipt.raw_entity_count > 0 or receipt.raw_edge_count > 0)
+    )
+
+
+def link_extraction_outcome(
+    receipt: Any, episode_key: str, *, persisted: bool
+) -> dict[str, Any]:
+    """The outcome a publish records with its twin link (#905), decided like ``stamp_and_finalize``.
+
+    ``persisted``: the publish wrote entity nodes or edges. Otherwise a receipt for this episode
+    with raw content is policy-empty or a collapse; anything else is a plain empty extraction.
+    ``self_bound`` records that this extraction bound a self tier, for finalize-from-link.
+    """
+    self_bound = _receipt_self_bound(receipt)
+    reason = None
+    if persisted:
+        outcome = LINK_OUTCOME_EXTRACTED
+    elif _receipt_raw_nonempty(receipt, episode_key):
+        reason = policy_empty_reason(receipt)
+        outcome = LINK_OUTCOME_POLICY_EMPTY if reason is not None else LINK_OUTCOME_COLLAPSED
+    else:
+        outcome = LINK_OUTCOME_EMPTY
+    return {"outcome": outcome, "policy_empty_reason": reason, "self_bound": self_bound}
+
+
+# ---------------------------------------------------------------------------
+# Pipeline step 1 — finalize-from-link (replaces the by-name reconcile)
+# ---------------------------------------------------------------------------
+
+async def finalize_from_link(ctx: EnrichmentContext) -> bool:
+    """Finish an episode whose claim already carries a twin link. Returns True if handled.
+
+    The publish transaction linked the queue node to its twin atomically, so a claim that returns a
+    ``resolved_episode_uuid`` skips preflight, extraction and ``add_episode`` and only needs the
+    post-publish steps. The artifact set is read back from the linked twin; when the read returns
+    nothing (queue node marked, or twin gone) the job stops without writing anything.
+
+    #905: a link that is not a completion (empty twin, collapsed or unrecorded outcome) is cleared
+    with its empty twin under the claim fence, and False is returned so this claim re-extracts.
+    #906: the steps run on the names, contents and facts stored on the linked artifact.
+    """
+
+    if not ctx.claimed.get("resolved_episode_uuid"):
         return False
-    return (
-        row.get("processing_state") == ProcessingState.ENRICHING
-        and str(row.get("processing_owner") or "") == worker_id
+    artifact = await asyncio.to_thread(
+        ctx.graph_adapter.linked_twin_artifact, ctx.episode_uuid
     )
-
-
-# ---------------------------------------------------------------------------
-# Pipeline step 1 — try to reconcile an already-completed Graphiti result
-# ---------------------------------------------------------------------------
-
-async def try_reconcile_existing(ctx: EnrichmentContext) -> bool:
-    """Check for an existing Graphiti completion and mark ready. Returns True if handled."""
-
-    existing_completion = ctx.graph_adapter.find_completed_episode_artifact(
-        anchor_uuid=ctx.episode_uuid,
-        anchor_name=str(ctx.claimed.get("name") or ctx.episode_uuid),
-    )
-    if existing_completion is not None:
-        resolved_episode_uuid = str(existing_completion.get("resolved_episode_uuid") or "")
-        entity_uuids = [str(uuid) for uuid in (existing_completion.get("entity_uuids") or []) if str(uuid)]
-        edge_uuids = [str(uuid) for uuid in (existing_completion.get("edge_uuids") or []) if str(uuid)]
-        stamp_kwargs: dict[str, object] = {}
-        if ctx.claimed.get("bootstrap_scope") is not None:
-            stamp_kwargs["bootstrap_scope"] = ctx.claimed.get("bootstrap_scope")
-        stamped = ctx.graph_adapter.stamp_ingest_metadata(
-            node_uuids=[resolved_episode_uuid] + entity_uuids,
-            edge_uuids=edge_uuids,
-            session_id=str(ctx.claimed.get("session_id") or ""),
-            user_id=str(ctx.claimed.get("user_id") or ""),
-            source=str(ctx.claimed.get("source") or "claude-code"),
-            source_confidence=source_confidence_for(str(ctx.claimed.get("source") or "claude-code")),
-            namespace=str(ctx.claimed.get("namespace") or "default"),
-            **stamp_kwargs,
-        )
-        record_retention_sources(
-            ctx.graph_adapter,
-            entity_uuids,
-            source_episode_uuid=ctx.episode_uuid,
-            namespace=str(ctx.claimed.get("namespace") or "default"),
-        )
-        marked_ready = ctx.graph_adapter.mark_episode_ready(
+    if artifact is None:
+        logger.info(
+            "Finalize-from-link found no live linked twin; stopping without writes episode_id=%s",
             ctx.episode_uuid,
-            worker_id=ctx.worker_id,
-            resolved_episode_uuid=resolved_episode_uuid,
-            nodes_touched=stamped.nodes_touched,
-            edges_touched=stamped.edges_touched,
-            claim_started_at=ctx.claimed.get("processing_started_at"),
-        )
-        if not marked_ready:
-            logger.info(
-                "Skipping completion reconciliation after ownership lost episode_id=%s worker=%s",
-                ctx.episode_uuid,
-                ctx.worker_id,
-            )
-            return True
-        record_lifecycle_event(
-            component="ingest_worker",
-            event="episode_ready",
-            state="completed",
-            episode_uuid=ctx.episode_uuid,
-            details={
-                "resolved_episode_uuid": resolved_episode_uuid,
-                "nodes_touched": stamped.nodes_touched,
-                "edges_touched": stamped.edges_touched,
-                "reconciled_existing_completion": True,
-            },
-        )
-        duration_ms = int((perf_counter() - ctx.started) * 1000)
-        record_mcp_event(
-            kind="background",
-            operation="episode_enrichment",
-            payload={
-                "episode_uuid": ctx.episode_uuid,
-                "processing_attempts": ctx.processing_attempts,
-                "queue_depth": ctx.get_queue_depth(),
-            },
-            result={
-                "resolved_episode_uuid": resolved_episode_uuid,
-                "nodes_touched": stamped.nodes_touched,
-                "edges_touched": stamped.edges_touched,
-                "reconciled_existing_completion": True,
-            },
-            duration_ms=duration_ms,
-            success=True,
         )
         return True
-    return False
+    if not twin_link_completed(artifact):
+        resolved = str(artifact["resolved_episode_uuid"])
+        clear_ctx = ctx
+        if ctx.claim_fence is not None:
+            # The twin delete runs gated: an erase in flight (erasing_ops) or one that completed
+            # since this read moves the epoch, and the fence refuses the delete with FenceLost.
+            gate = await asyncio.to_thread(
+                read_gate_fence, ctx.graph_adapter.neo4j, ctx.claim_fence.namespace_key
+            )
+            clear_ctx = replace(ctx, gate_fence=gate)
+        cleared = await _fenced_write_off_loop(
+            clear_ctx,
+            lambda ex: ctx.graph_adapter.clear_uncompleted_twin_link(
+                ctx.episode_uuid, resolved, **_executor_kw(ex)
+            ),
+        )
+        logger.info(
+            "Finalize-from-link refused an uncompleted link episode_id=%s twin=%s outcome=%s "
+            "cleared=%s",
+            ctx.episode_uuid,
+            resolved,
+            artifact.get("extraction_outcome"),
+            cleared,
+        )
+        # Not cleared: the link changed under us; stop without writes like a missing twin.
+        return not cleared
+    from menhir.domain.namespace import namespace_to_group_id
+
+    namespace = str(ctx.claimed.get("namespace") or "default")
+    group_id = namespace_to_group_id(namespace if namespace != "default" else None)
+    entity_details = artifact.get("entity_details") or {}
+    edge_details = artifact.get("edge_details") or {}
+
+    def _text(details: dict[str, Any], uuid: str, key: str) -> str:
+        return str((details.get(uuid) or {}).get(key) or "")
+
+    result = SimpleNamespace(
+        episode=SimpleNamespace(uuid=str(artifact["resolved_episode_uuid"])),
+        nodes=[
+            SimpleNamespace(
+                uuid=str(u),
+                name=_text(entity_details, str(u), "name"),
+                content=_text(entity_details, str(u), "content"),
+            )
+            for u in (artifact.get("entity_uuids") or [])
+        ],
+        edges=[
+            SimpleNamespace(
+                uuid=str(u),
+                fact=_text(edge_details, str(u), "fact"),
+                name=_text(edge_details, str(u), "name"),
+                fact_source=(edge_details.get(str(u)) or {}).get("fact_source"),
+                source_node_uuid=_text(edge_details, str(u), "source_node_uuid"),
+                target_node_uuid=_text(edge_details, str(u), "target_node_uuid"),
+            )
+            for u in (artifact.get("edge_uuids") or [])
+        ],
+        episodic_edges=[],
+        self_bound=bool(artifact.get("self_bound")),
+        policy_empty_reason=artifact.get("policy_empty_reason"),
+    )
+    async with ctx.ingest_gate.acquire(group_id):
+        if ctx.claim_fence is not None:
+            gate = await asyncio.to_thread(
+                read_gate_fence, ctx.graph_adapter.neo4j, ctx.claim_fence.namespace_key
+            )
+            ctx = replace(ctx, gate_fence=gate)
+        await stamp_and_finalize(ctx, result, from_link=True)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -348,32 +491,14 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
     """Reject oversized episodes before Graphiti. Returns True if rejected."""
 
     preflight_rejection = build_episode_preflight_rejection(
-        compose_episode_body(ctx.claimed),
+        _compose_ctx_episode_body(ctx),
         ctx.graphiti_episode_max_estimated_tokens,
     )
     if preflight_rejection is not None:
-        # PART 2: Create raw-capture for terminal breakage (preflight oversize rejection).
-        # This is best-effort — capture failure must not break the failure handling itself.
-        try:
-            episode_content = compose_episode_body(ctx.claimed)
-            if episode_content.strip():
-                # Short name: first ~60 chars of content
-                capture_name = episode_content[:60].replace("\n", " ").strip()
-                ctx.graph_adapter.create_raw_capture_entity(
-                    episode_uuid=ctx.episode_uuid,
-                    name=capture_name,
-                    content=episode_content,
-                    namespace=str(ctx.claimed.get("namespace") or "default"),
-                    session_id=str(ctx.claimed.get("session_id") or ""),
-                    user_id=str(ctx.claimed.get("user_id") or ""),
-                    source=str(ctx.claimed.get("source") or "claude-code"),
-                )
-        except Exception as e:
-            logger.warning(
-                "Failed to create raw-capture for oversized episode %s: %s",
-                ctx.episode_uuid,
-                e,
-            )
+        # An oversized episode is parked before the main path embeds it. Embed it here (the
+        # embed truncates and never raises), so the source-memory lane can still recall its
+        # text (#662). No raw-capture copy: it was never retired if the episode later succeeded.
+        await embed_episode_content(ctx)
 
         failed = ctx.graph_adapter.mark_episode_failed(
             ctx.episode_uuid,
@@ -515,7 +640,25 @@ async def run_graphiti_extraction(
         state="started",
         episode_uuid=ctx.episode_uuid,
     )
-    async with ctx.ingest_gate.acquire(group_id):
+    # #469 D0 (b): the replay unit is the whole job, gate to READY (stamp_and_finalize included).
+    replay_capture = CandidateCapture() if replay_capture_enabled(ctx) else None
+    job_log = active_request_log()
+    if replay_capture is not None and job_log is not None:
+        # Keep response bodies and vectors for the retained observation (Phase 3).
+        job_log.retain_bodies = True
+    async with ctx.ingest_gate.acquire(group_id), bound_candidate_capture(replay_capture):
+        if ctx.claim_fence is not None:
+            # G-publish needs the erasure epoch as seen at gate entry; the fence compares it again
+            # inside the publish transaction. ctx is frozen, so the stamped copy is local.
+            gate_fence = await asyncio.to_thread(
+                read_gate_fence, ctx.graph_adapter.neo4j, ctx.claim_fence.namespace_key
+            )
+            ctx = replace(ctx, gate_fence=gate_fence)
+            # CF-324: refuse before the paid extraction, not only at publish. A held erasing_op,
+            # a marker on q or a lost claim raises FenceLost; the worker requeues with backoff.
+            await asyncio.to_thread(
+                check_fence, ctx.graph_adapter.neo4j, ctx.claim_fence, gate_fence
+            )
         logger.info("Episode enrichment acquired ingest gate episode_id=%s group_id=%s", ctx.episode_uuid, group_id)
         record_lifecycle_event(
             component="ingest_worker",
@@ -542,25 +685,36 @@ async def run_graphiti_extraction(
             turn_evidence_uuid = str(
                 ctx.claimed.get("turn_evidence_uuid") or ""
             ).strip()
-            relationless_repair_context_loader: Callable[[], tuple[str, ...]] | None = None
+            relationless_repair_context_loader: (
+                Callable[[], tuple[tuple[str, str], ...]] | None
+            ) = None
             if turn_evidence_uuid:
                 repair_namespace = normalize_logical_namespace(ctx.claimed.get("namespace"))
 
-                def _load_relationless_repair_context() -> tuple[str, ...]:
+                def _load_relationless_repair_context() -> tuple[tuple[str, str], ...]:
                     # turn_evidence_uuid is caller-supplied. Scoping the read to THIS episode's
                     # namespace is what stops a foreign turn's text entering this extraction
                     # (CF-236); the admission gate governs trust tier, not this path.
-                    rows = ctx.graph_adapter.load_preceding_turn_evidence_context(
+                    # (turn_id, text) pairs: the receipt records the ids so the publish fence can
+                    # write the repair turns' READ_CONTEXT edges. The pairs carry no role, so the
+                    # roles are read back by turn id to keep the "role: text" prompt format.
+                    pairs = ctx.graph_adapter.load_preceding_turn_evidence_context_with_ids(
                         turn_evidence_uuid,
                         namespace=repair_namespace,
                         limit=2,
                     )
+                    roles = {
+                        str(r.get("turn_id")): str(r.get("role") or "").strip().lower()
+                        for r in ctx.graph_adapter.neo4j.execute(
+                            "MATCH (t:TurnEvidence) WHERE t.turn_id IN $ids "
+                            "RETURN t.turn_id AS turn_id, t.role AS role",
+                            params={"ids": [turn_id for turn_id, _ in pairs]},
+                        )
+                    }
                     return tuple(
-                        f"{str(row.get('role') or '').strip().lower()}: "
-                        f"{str(row.get('text') or '').strip()}"
-                        for row in rows
-                        if str(row.get("role") or "").strip()
-                        and str(row.get("text") or "").strip()
+                        (turn_id, f"{roles[turn_id]}: {str(text or '').strip()}")
+                        for turn_id, text in pairs
+                        if roles.get(turn_id) and str(text or "").strip()
                     )
 
                 relationless_repair_context_loader = _load_relationless_repair_context
@@ -572,7 +726,9 @@ async def run_graphiti_extraction(
             )
             publication_intent = None
             if ctx.evidence_publication_intents is not None:
-                publication_intent = ctx.evidence_publication_intents.begin(
+                # #602: begin takes the namespace fence lock; keep it off the loop.
+                publication_intent = await asyncio.to_thread(
+                    ctx.evidence_publication_intents.begin,
                     episode_uuid=ctx.episode_uuid,
                     namespace=namespace,
                     expected_name=episode_name,
@@ -615,7 +771,7 @@ async def run_graphiti_extraction(
             graphiti_result = await add_episode_with_timeout(
                 ctx.graphiti_client,
                 name=episode_name,
-                episode_body=compose_episode_body(ctx.claimed),
+                episode_body=_compose_ctx_episode_body(ctx),
                 source_description=source_description,
                 reference_time=reference_time,
                 episode_uuid=ctx.episode_uuid,
@@ -629,13 +785,17 @@ async def run_graphiti_extraction(
                 turn_role=turn_role,
                 inferred_subject_endpoint=inferred_subject_endpoint,
                 inferred_bind_mode=inferred_mode,
+                **(
+                    {"claim_fence": ctx.claim_fence, "gate_fence": ctx.gate_fence}
+                    if ctx.claim_fence is not None
+                    else {}
+                ),
             )
             if publication_intent is not None:
-                publication_transition = (
-                    ctx.evidence_publication_intents.finalize_remote_outcome(
-                        publication_intent,
-                        remote_episode_uuid=str(graphiti_result.episode.uuid),
-                    )
+                publication_transition = await asyncio.to_thread(
+                    ctx.evidence_publication_intents.finalize_remote_outcome,
+                    publication_intent,
+                    remote_episode_uuid=str(graphiti_result.episode.uuid),
                 )
                 if not publication_transition.finalized:
                     logger.warning(
@@ -685,6 +845,9 @@ async def run_graphiti_extraction(
             state="completed",
             episode_uuid=ctx.episode_uuid,
         )
+        if replay_capture is not None:
+            # The add_episode part of the unit is over; later reads belong to finalization.
+            replay_capture.begin_finalize()
         if finalize_under_gate:
             await stamp_and_finalize(ctx, graphiti_result)
     return graphiti_result
@@ -693,11 +856,6 @@ async def run_graphiti_extraction(
 # ---------------------------------------------------------------------------
 # Source-memory lane: episode content embedding (best-effort, never fatal)
 # ---------------------------------------------------------------------------
-
-#: Episode content is truncated before embedding so a pathological payload cannot
-#: blow the embedder's window; 8,000 chars is far beyond any real turn.
-_SOURCE_MEMORY_EMBED_MAX_CHARS = 8000
-
 
 def _episode_embedder_model_name(graphiti_client: Any) -> str:
     """Best-effort embedder model name; 'unknown' when it cannot be resolved."""
@@ -714,9 +872,9 @@ async def embed_episode_content(ctx: EnrichmentContext) -> None:
     Runs unless the context turns ``source_memories_enabled`` off. Skips evidence
     projections (the SET-side guard in ``set_episode_content_embedding`` is the backstop)
     and episodes that already carry an embedding, so the step is idempotent across
-    retries. The embedder call is bounded (10s) and graph I/O runs in a worker thread.
-    ANY exception or timeout is logged at WARNING and swallowed: this lane must never
-    fail, delay-retry, or requeue enrichment.
+    retries. Each embedder attempt uses the 10s backoff-aware deadline. Retry one
+    timeout locally so a transient stall does not leave a READY receipt unsearchable.
+    Final failures are logged and swallowed without requeuing graph enrichment.
     """
     if not getattr(ctx, "source_memories_enabled", True):
         return
@@ -733,13 +891,21 @@ async def embed_episode_content(ctx: EnrichmentContext) -> None:
         )
         if has_embedding:
             return
-        content = str(claimed.get("content") or "")[:_SOURCE_MEMORY_EMBED_MAX_CHARS]
+        stored_content = str(claimed.get("content") or "")
+        content = embed_input_text(stored_content)
         if not content.strip():
             return
-        embedding = await await_with_backoff_aware_timeout(
-            ctx.graphiti_client.embed_query(content),
-            timeout_s=_SOURCE_MEMORY_EMBED_TIMEOUT_S,
-        )
+        try:
+            embedding = await await_with_backoff_aware_timeout(
+                ctx.graphiti_client.embed_query(content),
+                timeout_s=_SOURCE_MEMORY_EMBED_TIMEOUT_S,
+            )
+        except TimeoutError:
+            logger.info("Retrying timed-out source-memory embedding episode_id=%s", ctx.episode_uuid)
+            embedding = await await_with_backoff_aware_timeout(
+                ctx.graphiti_client.embed_query(content),
+                timeout_s=_SOURCE_MEMORY_EMBED_TIMEOUT_S,
+            )
         if not embedding:
             return
         model = _episode_embedder_model_name(ctx.graphiti_client)
@@ -748,6 +914,8 @@ async def embed_episode_content(ctx: EnrichmentContext) -> None:
             ctx.episode_uuid,
             embedding,
             model,
+            expected_content=stored_content,
+            embedding_input_sha256=sha256(content.encode("utf-8")).hexdigest(),
         )
     except Exception as exc:  # never fail, delay, or requeue enrichment for this lane
         logger.warning(
@@ -773,7 +941,7 @@ async def _repair_synthetic_edge_facts(
     calls the LLM to produce a proper fact, and writes the result back
     to Neo4j with provenance tracking.
     """
-    if ctx.llm is None or not extracted_edges:
+    if not extracted_edges:
         return
 
     synthetic_edges: list[tuple[int, Any]] = []
@@ -792,6 +960,8 @@ async def _repair_synthetic_edge_facts(
                 updates.append({"uuid": uuid, "fact": fact, "fact_source": "original"})
         if updates:
             ctx.graph_adapter.update_edge_facts(updates)
+        return
+    if ctx.llm is None:
         return
 
     # Build stubs for LLM repair
@@ -845,13 +1015,15 @@ async def _repair_synthetic_edge_facts(
     if updates:
         ctx.graph_adapter.update_edge_facts(updates)
 
-    repaired_count = sum(1 for j, _ in enumerate(synthetic_edges) if j < len(repaired) and repaired[j])
+    # #878: count what was written, so a rejected model answer counts as a fallback.
+    repaired_count = sum(1 for u in updates if u["fact_source"] == "llm_repaired")
+    fallback_count = sum(1 for u in updates if u["fact_source"] == "synthetic_fallback")
     logger.info(
         "Edge fact repair episode_id=%s: %d synthetic, %d repaired, %d fallback",
         ctx.episode_uuid,
         len(synthetic_edges),
         repaired_count,
-        len(synthetic_edges) - repaired_count,
+        fallback_count,
     )
 
 
@@ -911,8 +1083,10 @@ def _anchor_to_structural_entities(
     get weight 1.0; diff-only files get weight 0.3.
     """
     from menhir.infrastructure.structural_anchoring import (
+        MAX_ANCHOR_EDGES_PER_EPISODE,
+        extract_diff_file_paths,
         extract_file_paths,
-        normalize_to_repo_relative,
+        resolve_file_reference,
         split_narrative_and_diff,
     )
 
@@ -924,25 +1098,50 @@ def _anchor_to_structural_entities(
     try:
         narrative, diff = split_narrative_and_diff(episode_body)
 
-        narrative_paths = extract_file_paths(narrative)
-        diff_paths = extract_file_paths(diff)
-        # Remove paths already in narrative (avoid double-linking)
-        narrative_set = set(narrative_paths)
-        diff_only_paths = [p for p in diff_paths if p not in narrative_set]
+        sources = (
+            ("narrative", extract_file_paths(narrative), 1.0),
+            ("diff", extract_diff_file_paths(diff), 0.3),
+        )
+        if not any(paths for _, paths, _ in sources):
+            return counts
+        projects = ctx.graph_adapter.list_structure_projects()
+        # Only live projects: entities left behind by a deleted project must not make a file ambiguous.
+        live = sorted({str(entry["name"]) for entry in projects if entry.get("name")})
+        resolved = [
+            (source, weight, [ref for ref in (resolve_file_reference(p, projects) for p in paths) if ref])
+            for source, paths, weight in sources
+        ]
+        # Episodes carry no project, so absolute paths under an indexed root are the only evidence
+        # of one; relative and bare references in the same episode are resolved within those projects.
+        mentioned = sorted({project for _, _, refs in resolved for project, _ in refs if project})
+        default_scope = tuple(mentioned or live)
 
-        if narrative_paths:
-            normalized = [normalize_to_repo_relative(p) for p in narrative_paths]
-            counts["narrative"] = ctx.graph_adapter.anchor_semantic_to_structural(
-                extracted_node_uuids, normalized,
-                anchor_source="narrative_path", weight=1.0,
-            )
+        remaining = MAX_ANCHOR_EDGES_PER_EPISODE
+        seen: set[tuple[tuple[str, ...], str]] = set()
+        for source, weight, refs in resolved:
+            by_scope: dict[tuple[str, ...], list[str]] = {}
+            for project, relative in refs:
+                scope = (project,) if project else default_scope
+                if not scope or (scope, relative) in seen:
+                    continue
+                seen.add((scope, relative))
+                by_scope.setdefault(scope, []).append(relative)
 
-        if diff_only_paths:
-            normalized = [normalize_to_repo_relative(p) for p in diff_only_paths]
-            counts["diff"] = ctx.graph_adapter.anchor_semantic_to_structural(
-                extracted_node_uuids, normalized,
-                anchor_source="diff_path", weight=0.3,
-            )
+            for scope, relative_paths in by_scope.items():
+                if remaining <= 0:
+                    break
+                linked = ctx.graph_adapter.anchor_semantic_to_structural(
+                    extracted_node_uuids,
+                    relative_paths,
+                    anchor_source=f"{source}_path",
+                    weight=weight,
+                    project_filter=list(scope),
+                    max_edges=remaining,
+                )
+                remaining -= linked
+                counts[source] += linked
+        if remaining <= 0:
+            logger.info("Structural anchor budget exhausted for episode=%s", ctx.episode_uuid)
 
         total = counts["narrative"] + counts["diff"]
         if total > 0:
@@ -960,11 +1159,255 @@ def _anchor_to_structural_entities(
 # Pipeline step 4 — stamp metadata, rehydrate, and finalize
 # ---------------------------------------------------------------------------
 
+def _fenced_write(ctx: EnrichmentContext, call: Callable[[Any], Any]) -> Any:
+    """G-fenced post-publish write (R2 CF-337): ``call(executor)`` runs in one transaction with
+    the claim re-check, so a seal landing after a check cannot precede the write. Without a claim
+    fence (legacy paths) ``call(None)`` runs unfenced. Raises ``FenceLost``; callers must not
+    catch it."""
+    if ctx.claim_fence is None:
+        return call(None)
+    return run_fenced_call(ctx.graph_adapter.neo4j, ctx.claim_fence, ctx.gate_fence, call)
+
+
+async def _fenced_write_off_loop(ctx: EnrichmentContext, call: Callable[[Any], Any]) -> Any:
+    """``_fenced_write`` on a worker thread. Its lock statement can wait on a same-namespace
+    publish that holds the fence in an async transaction only this loop can commit, so it
+    must never wait on the loop (test_fence_lock_off_event_loop_online)."""
+    return await asyncio.to_thread(_fenced_write, ctx, call)
+
+
+def _record_retention_fenced(ctx: EnrichmentContext, entity_uuids: list[str]) -> None:
+    """RETENTION_SOURCE edges under the claim fence (R2 CF-337).
+
+    A tenancy ``ValueError`` (missing or out-of-tenant source) raised once the fence is lost is
+    that fence loss -- requeue, not an enrichment failure -- so it is re-checked and becomes
+    ``FenceLost`` then; otherwise it propagates.
+    """
+    try:
+        _fenced_write(ctx, lambda ex: record_retention_sources(
+            ctx.graph_adapter,
+            entity_uuids,
+            source_episode_uuid=ctx.episode_uuid,
+            namespace=str(ctx.claimed.get("namespace") or "default"),
+            executor=ex,
+        ))
+    except ValueError:
+        _fence_check(ctx)
+        raise
+
+
+def _fence_check(ctx: EnrichmentContext) -> None:
+    """G-fenced read check before a post-publish step that cannot join one transaction.
+
+    No-op for a context without a claim fence (legacy paths). Raises ``FenceLost``; the worker
+    requeues on it, so callers must not catch it (``_repair``/anchoring/correlation swallow
+    ``Exception``, which is why the check sits before their ``try`` blocks).
+    """
+    if ctx.claim_fence is not None:
+        check_fence(ctx.graph_adapter.neo4j, ctx.claim_fence, ctx.gate_fence)
+
+
+def _repair_turn_ids(receipt: Any) -> tuple[str, ...]:
+    return tuple(str(t) for t in (getattr(receipt, "repair_turn_ids", None) or ()))
+
+
+async def _mark_ready(
+    ctx: EnrichmentContext,
+    *,
+    resolved_episode_uuid: str,
+    nodes_touched: int,
+    edges_touched: int,
+    node_uuids: list[str],
+    edge_uuids: list[str],
+    repair_turn_ids: tuple[str, ...] = (),
+    from_link: bool = False,
+    policy_empty_reason: str | None = None,
+) -> bool:
+    """READY write. Capture off: the unchanged ``mark_episode_ready`` call.
+
+    Capture on (#469 D0 b): stage the observation first (off the loop), then write READY and the
+    twin receipt in one fenced transaction. A fenced READY raises ``FenceLost``; ``not_owner``
+    returns False so the caller runs its existing skip path. A staged row whose READY did not
+    commit is deleted, best effort.
+    """
+    reason_kwargs = {"policy_empty_reason": policy_empty_reason} if policy_empty_reason is not None else {}
+    replay = active_replay_context()
+    if replay is not None and not (
+        getattr(ctx, "claim_fence", None) is not None
+        and getattr(ctx, "gate_fence", None) is not None
+        and replay_capture_enabled(ctx)
+    ):
+        # A replay without fences and a capture cannot run point 2, so it must not write READY.
+        raise replay.note_divergence("finalize_candidates", "replay_without_capture")
+    if not (
+        getattr(ctx, "claim_fence", None) is not None
+        and getattr(ctx, "gate_fence", None) is not None
+        and replay_capture_enabled(ctx)
+    ):
+        return ctx.graph_adapter.mark_episode_ready(
+            ctx.episode_uuid,
+            worker_id=ctx.worker_id,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            claim_started_at=ctx.claimed.get("processing_started_at"),
+            **reason_kwargs,
+        )
+
+    capture = None if from_link else active_candidate_capture()
+    log = None if from_link else active_request_log()
+    namespace = ctx.claim_fence.namespace_key
+    reason = capture_unavailable_reason(log, capture)
+    if replay is not None and replay.migrate:
+        # #469 migration: the same finalize checks as a replay, then the normal staging path below
+        # writes the target's own observation and a full receipt (F-B), plus ``migrated_from``.
+        _replay_finalize_checks(replay, reason, capture)
+    elif replay is not None:
+        return await _mark_ready_replayed(
+            ctx, replay, reason=reason, capture=capture, log=log,
+            resolved_episode_uuid=resolved_episode_uuid, nodes_touched=nodes_touched,
+            edges_touched=edges_touched, node_uuids=node_uuids, edge_uuids=edge_uuids,
+            policy_empty_reason=policy_empty_reason,
+        )
+    digest: str | None = None
+    if reason is None:
+        try:
+            observation, vectors, subjects = build_observation(
+                log, capture, namespace=namespace, source_episode_uuid=ctx.episode_uuid,
+                capture_id=capture.capture_id, repair_turn_ids=repair_turn_ids,
+                settings_sha256=getattr(ctx, "result_settings_sha256", ""),
+            )
+            digest = await asyncio.to_thread(
+                observation_store.stage, observation, subjects, vectors, ctx.gate_fence.epoch,
+                twin_uuid=resolved_episode_uuid, queue_uuid=ctx.episode_uuid,
+            )
+        except ObservationIncomplete:
+            if replay is not None:  # a migration's output must be a full snapshot
+                raise replay.note_divergence("observation", "observation_incomplete") from None
+            reason = "observation_incomplete"
+    fields = build_receipt_fields(
+        outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+        unavailable_reason=reason,
+        observation_sha256=digest,
+        claimed=ctx.claimed,
+        log=log,
+        capture=capture,
+        output_sha=output_sha256(
+            node_uuids, edge_uuids, nodes_touched, edges_touched, policy_empty_reason
+        ),
+    )
+    if replay is not None:
+        source = replay.reference or {}
+        fields["migrated_from"] = f"{source.get('store_id')}:{source.get('observation_sha256')}"
+    committed = False
+    try:
+        result = await asyncio.to_thread(
+            ctx.graph_adapter.mark_episode_ready_with_receipt,
+            ctx.episode_uuid,
+            worker_id=ctx.worker_id,
+            claim_started_at=ctx.claimed.get("processing_started_at"),
+            twin_uuid=resolved_episode_uuid,
+            namespace=namespace,
+            gate_epoch=ctx.gate_fence.epoch,
+            capture_id=capture.capture_id if capture is not None else None,
+            receipt_fields=fields,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            policy_empty_reason=policy_empty_reason,
+        )
+        committed = result == "ready"
+    finally:
+        if digest is not None and not committed:
+            try:
+                await asyncio.to_thread(observation_store.delete, digest)
+            except Exception:  # noqa: BLE001 - the sweep reclaims it
+                logger.debug("staged observation delete failed digest=%s", digest, exc_info=True)
+    if committed and digest is not None:
+        try:
+            await asyncio.to_thread(
+                observation_store.add_subjects, namespace, digest, [*node_uuids, *edge_uuids]
+            )
+        except Exception:  # noqa: BLE001 - best effort; the source subject already covers the text
+            logger.debug("observation subject index failed digest=%s", digest, exc_info=True)
+    return committed
+
+
+def _replay_finalize_checks(replay: Any, reason: str | None, capture: Any) -> None:
+    """A replay or migration with an incomplete capture diverges; then verification point 2."""
+    if reason is not None:
+        if reason.startswith("request_log"):
+            raise replay.note_divergence("chat_requests", reason)
+        if reason.startswith("embed_log"):
+            raise replay.note_divergence("embed_requests", reason)
+        raise replay.note_divergence("candidates", reason)
+    replay.check_universe(
+        "finalize", finalize_universe_sha256(capture), CANDIDATE_SCOPE, None
+    )
+
+
+async def _mark_ready_replayed(
+    ctx: EnrichmentContext,
+    replay: Any,
+    *,
+    reason: str | None,
+    capture: Any,
+    log: Any,
+    resolved_episode_uuid: str,
+    nodes_touched: int,
+    edges_touched: int,
+    node_uuids: list[str],
+    edge_uuids: list[str],
+    policy_empty_reason: str | None,
+) -> bool:
+    """READY under a ReplayContext: verification point 2, then a REFERENCE receipt (no staging)."""
+    _replay_finalize_checks(replay, reason, capture)
+    reference = replay.reference or {}
+    fields = build_receipt_fields(
+        outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+        unavailable_reason=None,
+        observation_sha256=reference.get("observation_sha256"),
+        claimed=ctx.claimed,
+        log=log,
+        capture=capture,
+        output_sha=output_sha256(
+            node_uuids, edge_uuids, nodes_touched, edges_touched, policy_empty_reason
+        ),
+    )
+    fields["observation_store_id"] = reference.get("store_id")
+    fields["replayed_from"] = reference.get("replayed_from")
+    result = await asyncio.to_thread(
+        ctx.graph_adapter.mark_episode_ready_with_receipt,
+        ctx.episode_uuid,
+        worker_id=ctx.worker_id,
+        claim_started_at=ctx.claimed.get("processing_started_at"),
+        twin_uuid=resolved_episode_uuid,
+        namespace=ctx.claim_fence.namespace_key,
+        gate_epoch=ctx.gate_fence.epoch,
+        capture_id=capture.capture_id,
+        receipt_fields=fields,
+        resolved_episode_uuid=resolved_episode_uuid,
+        nodes_touched=nodes_touched,
+        edges_touched=edges_touched,
+        policy_empty_reason=policy_empty_reason,
+    )
+    return result == "ready"
+
+
 async def stamp_and_finalize(
     ctx: EnrichmentContext,
     graphiti_result: Any,
+    *,
+    from_link: bool = False,
 ) -> None:
     """Stamp metadata, rehydrate compressed nodes, and mark episode ready."""
+
+    def _compensate(resolved_episode_uuid: str) -> None:
+        # Protocol 2: the twin was linked inside the publish transaction and the erase's closure
+        # covers it, so compensation is neither needed nor reachable from finalize-from-link.
+        if from_link or ctx.claim_fence is not None:
+            return
+        _compensate_if_erased(ctx, resolved_episode_uuid)
 
     stamped_ok = ctx.graph_adapter.update_episode_processing(
         ctx.episode_uuid,
@@ -1004,31 +1447,30 @@ async def stamp_and_finalize(
     # then dropped. Read + clear here regardless of which branch we take below.
     receipt = get_extraction_receipt()
     clear_extraction_receipt()
-    raw_extraction_nonempty = (
-        receipt is not None
-        and receipt.episode_key == ctx.episode_uuid
-        and (receipt.raw_entity_count > 0 or receipt.raw_edge_count > 0)
+    raw_extraction_nonempty = _receipt_raw_nonempty(receipt, ctx.episode_uuid)
+
+    # Replaces the old ownership read: owner, claim instant, ENRICHING, no marker, epoch unmoved.
+    _fence_check(ctx)
+
+    # #906: from-link has no receipt; the publish recorded whether this extraction bound a self.
+    self_bound = (
+        bool(getattr(graphiti_result, "self_bound", False))
+        if from_link
+        else _receipt_self_bound(receipt)
     )
-
-    if not still_owns_episode(ctx.graph_adapter, ctx.episode_uuid, ctx.worker_id):
-        logger.info(
-            "Skipping enrichment completion after ownership lost episode_id=%s worker=%s",
-            ctx.episode_uuid,
-            ctx.worker_id,
-        )
-        return
-
-    if receipt is not None and resolve_inferred_mode(
+    if self_bound and resolve_inferred_mode(
         getattr(ctx, "inferred_self_mode", None)
-    ) is not SelfBindMode.OFF and (
-        getattr(getattr(receipt, "self_bind_result", None), "bound", False)
-        or getattr(getattr(receipt, "inferred_bind_result", None), "bound", False)
-    ):
+    ) is not SelfBindMode.OFF:
         # Best-effort two-tier self link; never fails the episode.
         link_self_tiers = getattr(ctx.graph_adapter, "link_self_tiers", None)
         if link_self_tiers is not None:
+            namespace = str(ctx.claimed.get("namespace") or "default")
             try:
-                link_self_tiers(str(ctx.claimed.get("namespace") or "default"))
+                await _fenced_write_off_loop(
+                    ctx, lambda ex: link_self_tiers(namespace, **_executor_kw(ex))
+                )
+            except FenceLost:
+                raise  # the worker requeues; never swallowed as a best-effort failure
             except Exception:
                 logger.debug(
                     "link_self_tiers failed episode_id=%s", ctx.episode_uuid, exc_info=True
@@ -1036,7 +1478,16 @@ async def stamp_and_finalize(
 
     if not extracted_nodes and not extracted_edges:
         empty_reason = policy_empty_reason(receipt) if raw_extraction_nonempty else None
-        if empty_reason is not None:
+        if from_link:
+            # The policy label the publish recorded with the link (#905).
+            empty_reason = getattr(graphiti_result, "policy_empty_reason", None) or None
+        if empty_reason is not None and receipt is None:
+            logger.info(
+                "Policy-empty enrichment (success, from link) episode_id=%s reason=%s",
+                ctx.episode_uuid,
+                empty_reason,
+            )
+        elif empty_reason is not None:
             # Policy-empty: the extraction produced entities but no persistable content.
             # Cases: (a) assistant turn with only self-label and no relationship, (b) every
             # usable edge was user->X echo suppressed by design, (c) any-source turn where
@@ -1106,15 +1557,16 @@ async def stamp_and_finalize(
         )
         # Durable label on the READY row (the log line above is not): lets audits find these and
         # keeps reset_zero_extraction_episodes from requeueing a decided outcome.
-        reason_kwargs = {"policy_empty_reason": empty_reason} if empty_reason is not None else {}
-        marked_ready = ctx.graph_adapter.mark_episode_ready(
-            ctx.episode_uuid,
-            worker_id=ctx.worker_id,
+        marked_ready = await _mark_ready(
+            ctx,
             resolved_episode_uuid=resolved_episode_uuid,
             nodes_touched=0,
             edges_touched=0,
-            claim_started_at=ctx.claimed.get("processing_started_at"),
-            **reason_kwargs,
+            node_uuids=[],
+            edge_uuids=[],
+            repair_turn_ids=_repair_turn_ids(receipt),
+            from_link=from_link,
+            policy_empty_reason=empty_reason,
         )
         if not marked_ready:
             logger.info(
@@ -1122,6 +1574,8 @@ async def stamp_and_finalize(
                 ctx.episode_uuid,
                 ctx.worker_id,
             )
+            # #602: compensation can seal the namespace fence; keep it off the loop.
+            await asyncio.to_thread(_compensate, resolved_episode_uuid)
             return
         duration_ms = int((perf_counter() - ctx.started) * 1000)
         # Record as successful empty extraction with a reason receipt
@@ -1155,7 +1609,7 @@ async def stamp_and_finalize(
     stamp_kwargs: dict[str, object] = {}
     if ctx.claimed.get("bootstrap_scope") is not None:
         stamp_kwargs["bootstrap_scope"] = ctx.claimed.get("bootstrap_scope")
-    stamped = ctx.graph_adapter.stamp_ingest_metadata(
+    stamped = await _fenced_write_off_loop(ctx, lambda ex: ctx.graph_adapter.stamp_ingest_metadata(
         node_uuids=node_uuids,
         edge_uuids=edge_uuids,
         session_id=str(ctx.claimed.get("session_id") or ""),
@@ -1164,12 +1618,10 @@ async def stamp_and_finalize(
         source_confidence=source_confidence_for(str(ctx.claimed.get("source") or "claude-code")),
         namespace=str(ctx.claimed.get("namespace") or "default"),
         **stamp_kwargs,
-    )
-    record_retention_sources(
-        ctx.graph_adapter,
-        [node.uuid for node in extracted_nodes],
-        source_episode_uuid=ctx.episode_uuid,
-        namespace=str(ctx.claimed.get("namespace") or "default"),
+        **_executor_kw(ex),
+    ))
+    await asyncio.to_thread(
+        _record_retention_fenced, ctx, [node.uuid for node in extracted_nodes]
     )
     # M6 Phase 5: Record scope assignment for extracted entity nodes
     if ctx.settings_record_revisions:
@@ -1207,27 +1659,38 @@ async def stamp_and_finalize(
             ctx.episode_uuid,
             ctx.worker_id,
         )
-    # Best-effort LLM repair of synthetic edge facts
-    await _repair_synthetic_edge_facts(
-        ctx, extracted_edges, compose_episode_body(ctx.claimed),
-    )
+    # Best-effort LLM repair of synthetic edge facts. #878: its writes are provenance only, so a
+    # write error is logged, not an enrichment failure. #906: an edge that already carries a
+    # fact_source was handled by an earlier attempt; from-link must not relabel it.
+    _fence_check(ctx)
+    try:
+        await _repair_synthetic_edge_facts(
+            ctx,
+            [e for e in extracted_edges if not getattr(e, "fact_source", None)],
+            _compose_ctx_episode_body(ctx),
+        )
+    except Exception:
+        logger.warning(
+            "Edge fact repair failed (best-effort) episode_id=%s", ctx.episode_uuid, exc_info=True
+        )
     # Best-effort structural anchoring
+    _fence_check(ctx)
     _anchor_to_structural_entities(
-        ctx, [node.uuid for node in extracted_nodes], compose_episode_body(ctx.claimed),
+        ctx, [node.uuid for node in extracted_nodes], _compose_ctx_episode_body(ctx),
     )
     # Best-effort semantic correlation check (Step 8)
     # After nodes are committed, check if they correlate with existing entities.
     # Correlations create RELATES_TO edges (0.7–0.85 sim) or trigger merge (>0.95 sim).
-    # Conflict-range pairs (0.85–0.95) are returned for the lifecycle service to flag.
-    correlation_conflicts = 0
+    # Conflict-range pairs (0.85–0.95) are queued for LLM review below (#655).
+    conflict_pairs: list[tuple[str, str]] = []
+    _fence_check(ctx)
     try:
         from menhir.services.correlation_service import CorrelationService
         correlation_service = CorrelationService(
-            correlation_repo=ctx.graph_adapter._correlation,
+            correlation_repo=ctx.graph_adapter,
             graphiti_client=ctx.graphiti_client,
             llm=ctx.llm,  # Part 2: Pass LLM for judge-gated merge
         )
-        episode_body = compose_episode_body(ctx.claimed)
         # Part 1: namespace-scoped correlation search (deterministic veto gate)
         namespace = str(ctx.claimed.get("namespace") or "default")
         for node in extracted_nodes:
@@ -1241,7 +1704,17 @@ async def stamp_and_finalize(
             corr_result = await correlation_service.check_correlation(
                 node.uuid, node_query, namespace=namespace,
             )
-            correlation_conflicts += corr_result.conflicts
+            # One conflict per node is queued; later pairs are fallbacks for a pair that is
+            # suppressed or cannot be written.
+            # A node absorbed by a merge is gone; its conflict pairs are moot. The scan stops at
+            # the merge, so only conflicts found on earlier hits can be in the results.
+            results = corr_result.results or []
+            if not any(r.action == "merged" for r in results):
+                conflict_pairs.extend(
+                    (str(r.source_uuid), str(r.target_uuid))
+                    for r in results
+                    if r.action == "conflict" and r.target_uuid and r.target_uuid != node.uuid
+                )
             if corr_result.related > 0 or corr_result.merged > 0:
                 logger.info(
                     "Correlation check: node=%s related=%d merged=%d conflicts=%d",
@@ -1249,10 +1722,35 @@ async def stamp_and_finalize(
                 )
     except Exception:
         logger.warning("Correlation check failed (best-effort)", exc_info=True)
+    # #655: persist conflicts found at write time instead of waiting for consolidation.
+    # The fence check sits outside the try, like the steps above, so FenceLost still
+    # reaches the worker.
+    if conflict_pairs and ctx.lifecycle_service is not None:
+        flagged: set[str] = set()
+        for source_uuid, target_uuid in conflict_pairs:
+            if source_uuid in flagged:
+                continue
+            _fence_check(ctx)
+            try:
+                recorded = await ctx.lifecycle_service.record_conflict_pair(source_uuid, target_uuid)
+            except Exception:
+                logger.warning(
+                    "Conflict queue write failed for %s <-> %s (best-effort)",
+                    source_uuid, target_uuid, exc_info=True,
+                )
+                continue
+            # updated == 0: one side is gone or protected, so nothing was written.
+            if recorded is not None and recorded[1] > 0:
+                flagged.add(source_uuid)
+                logger.info(
+                    "Enrichment conflict queued: %s <-> %s (group=%s)",
+                    source_uuid, target_uuid, recorded[0],
+                )
     if ctx.lifecycle_service is not None:
+        _fence_check(ctx)
         entity_uuids = [node.uuid for node in extracted_nodes]
         freshness_map = ctx.graph_adapter.fetch_node_freshness(entity_uuids)
-        episode_content = compose_episode_body(ctx.claimed)
+        episode_content = _compose_ctx_episode_body(ctx)
         stamped_ok = ctx.graph_adapter.update_episode_processing(
             ctx.episode_uuid,
             worker_id=ctx.worker_id,
@@ -1328,13 +1826,15 @@ async def stamp_and_finalize(
             ctx.episode_uuid,
             ctx.worker_id,
         )
-    marked_ready = ctx.graph_adapter.mark_episode_ready(
-        ctx.episode_uuid,
-        worker_id=ctx.worker_id,
+    marked_ready = await _mark_ready(
+        ctx,
         resolved_episode_uuid=resolved_episode_uuid,
         nodes_touched=stamped.nodes_touched,
         edges_touched=stamped.edges_touched,
-        claim_started_at=ctx.claimed.get("processing_started_at"),
+        node_uuids=node_uuids,
+        edge_uuids=edge_uuids,
+        repair_turn_ids=_repair_turn_ids(receipt),
+        from_link=from_link,
     )
     if not marked_ready:
         logger.info(
@@ -1342,6 +1842,8 @@ async def stamp_and_finalize(
             ctx.episode_uuid,
             ctx.worker_id,
         )
+        # #602: compensation can seal the namespace fence; keep it off the loop.
+        await asyncio.to_thread(_compensate, resolved_episode_uuid)
         return
     record_lifecycle_event(
         component="ingest_worker",
@@ -1486,6 +1988,8 @@ async def add_episode_with_timeout(
     turn_role: str = "unknown",
     inferred_subject_endpoint: Any | None = None,
     inferred_bind_mode: SelfBindMode = SelfBindMode.OFF,
+    claim_fence: ClaimFence | None = None,
+    gate_fence: GateFence | None = None,
 ) -> Any:
     """Bound one Graphiti add_episode call so stuck requests fail back into retry flow.
 
@@ -1566,7 +2070,7 @@ async def add_episode_with_timeout(
     # both the wait_for child and Graphiti's own child task inherit the same object and
     # mutate it in place, which the parent then reads. (episode_body is the current-
     # episode text used to gate endpoint synthesis.)
-    begin_extraction_receipt(
+    receipt = begin_extraction_receipt(
         receipt_episode_key or name,
         episode_body,
         source_description=source_description,
@@ -1578,6 +2082,28 @@ async def add_episode_with_timeout(
         inferred_subject_endpoint=inferred_subject_endpoint,
         inferred_bind_mode=inferred_bind_mode,
     )
+    fence_kwargs: dict[str, Any] = {}
+    # #469: fingerprints of this call's chat requests, written with the twin by the fence.
+    # The job-level log when the worker bound one (run_graphiti_extraction); else a log for this call.
+    request_log = active_request_log() or GraphitiRequestLog()
+    if claim_fence is not None:
+        # Built here so the repair-turn provider closes over the live receipt: the extraction
+        # fills ``receipt.repair_turn_ids`` and the fence reads it in ``after_write``.
+        # #905: the extraction outcome is decided from the same receipt and stored with the link.
+        outcome_key = claim_fence.q_uuid
+        fence_kwargs = {
+            "new_episode_uuid": claim_fence.reserved_twin_uuid,
+            "publish_fence": MenhirPublishFence(
+                claim_fence,
+                gate_fence if gate_fence is not None else GateFence(epoch=0),
+                repair_turn_ids_provider=lambda: receipt.repair_turn_ids,
+                extraction_outcome_provider=lambda nodes, edges: link_extraction_outcome(
+                    receipt, outcome_key, persisted=bool(nodes or edges)
+                ),
+                request_log=request_log,
+                candidate_capture=active_candidate_capture(),
+            ),
+        }
     try:
         record_lifecycle_event(
             component="ingest_worker",
@@ -1589,18 +2115,21 @@ async def add_episode_with_timeout(
                 "timeout_s": timeout_s,
             },
         )
-        result = await await_with_backoff_aware_timeout(
-            graphiti_client.add_episode(
-                name=name,
-                episode_body=episode_body,
-                source_description=source_description,
-                reference_time=reference_time,
-                episode_uuid=episode_uuid,
-                attempt=attempt,
-                group_id=group_id,
-            ),
-            timeout_s=timeout_s,
-        )
+        # Bound around the whole call: add_episode and any tasks Graphiti spawns see this log.
+        with capture_graphiti_requests(request_log):
+            result = await await_with_backoff_aware_timeout(
+                graphiti_client.add_episode(
+                    name=name,
+                    episode_body=episode_body,
+                    source_description=source_description,
+                    reference_time=reference_time,
+                    episode_uuid=episode_uuid,
+                    attempt=attempt,
+                    group_id=group_id,
+                    **fence_kwargs,
+                ),
+                timeout_s=timeout_s,
+            )
     except asyncio.TimeoutError as exc:
         # stamp_and_finalize will not run for this episode; drop the receipt so a reused
         # worker task cannot carry stale extraction state into the next episode.

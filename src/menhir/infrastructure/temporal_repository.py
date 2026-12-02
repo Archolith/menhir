@@ -65,7 +65,11 @@ class TemporalRepository:
             Dict with uuid, content, target_date, status, created_at.
         """
         import logging
+        from menhir.domain.secret_scrub import ensure_scrubbed
         from menhir.domain.namespace import namespace_to_group_id, stamped_namespace
+
+        content = ensure_scrubbed(content)
+        name = ensure_scrubbed(name)
         from menhir.domain.truth.admission_gate import evaluate_user_tier_claim
 
         logger_temp = logging.getLogger(__name__)
@@ -168,9 +172,11 @@ class TemporalRepository:
                     reason=verdict.reason,
                 )
             except Exception:
-                logger_temp.debug(
-                    "Failed to record admission audit for TEMPORAL (namespace=%s); audit trail incomplete (non-fatal)",
-                    namespace, exc_info=True,
+                # WARNING, not DEBUG: a dropped verdict is a gap in the audit trail (#604).
+                logger_temp.warning(
+                    "Failed to record admission audit for TEMPORAL (namespace=%s, reason=%s); "
+                    "the audit record may be missing (non-fatal)",
+                    namespace, verdict.reason, exc_info=True,
                 )
 
         return {

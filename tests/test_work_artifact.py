@@ -513,6 +513,25 @@ def test_supersede_refusal_reports_reason() -> None:
 
 
 @pytest.mark.unit
+def test_supersede_refuses_a_terminal_replacement() -> None:
+    neo4j = _StubNeo4j(responses=[[{"applied": 1}]])
+    WorkArtifactRepository(neo4j).supersede_artifact("new", "old")
+
+    assert "NOT new.status IN $terminal" in neo4j.calls[0]["query"]
+
+
+@pytest.mark.unit
+def test_supersede_refusal_names_a_terminal_replacement() -> None:
+    repo = WorkArtifactRepository(
+        _StubNeo4j(responses=[[{"applied": 0}], [{"status": "SUPERSEDED"}]])
+    )
+
+    assert repo.supersede_artifact("new", "old") == {
+        "applied": False, "reason": "replacement_terminal",
+    }
+
+
+@pytest.mark.unit
 def test_subject_targets_an_existing_entity_not_a_new_label() -> None:
     neo4j = _StubNeo4j(responses=[[{"linked": 1}]])
     repo = WorkArtifactRepository(neo4j)
@@ -542,6 +561,113 @@ def test_todo_reference_uses_a_distinct_edge_type() -> None:
     repo = WorkArtifactRepository(neo4j)
 
     assert repo.link_todo("a", "t1")["edge_type"] == "REFERENCES_TODO"
+
+
+@pytest.mark.unit
+def test_artifact_relationships_reads_and_groups_all_four_relationship_surfaces() -> None:
+    outgoing = {
+        "relation": "IMPLEMENTS",
+        "target_uuid": "plan-1",
+        "target_title": "The plan",
+        "target_type": ArtifactType.PLAN,
+    }
+    incoming = {
+        "relation": "REVIEWS",
+        "source_uuid": "review-1",
+        "source_title": "The review",
+        "source_type": ArtifactType.REVIEW,
+    }
+    subject = {"entity_uuid": "entity-1", "name": "OAuth"}
+    todo = {"todo_uuid": "todo-1", "status": "open"}
+    neo4j = _StubNeo4j(responses=[
+        [outgoing],
+        [incoming],
+        [subject],
+        [todo],
+    ])
+    repo = WorkArtifactRepository(neo4j)
+
+    result = repo.artifact_relationships("artifact-1")
+
+    assert result == {
+        "outgoing": [outgoing],
+        "incoming": [incoming],
+        "subjects": [subject],
+        "todos": [todo],
+    }
+    assert [call["params"] for call in neo4j.calls] == [
+        {
+            "uuid": "artifact-1",
+            "edge_types": ["REVIEWS", "IMPLEMENTS", "INFORMS", "SUPERSEDES"],
+        },
+        {
+            "uuid": "artifact-1",
+            "edge_types": ["REVIEWS", "IMPLEMENTS", "INFORMS", "SUPERSEDES"],
+        },
+        {"uuid": "artifact-1"},
+        {"uuid": "artifact-1"},
+    ]
+    normalized_queries = [" ".join(call["query"].split()) for call in neo4j.calls]
+    assert normalized_queries == [
+        (
+            "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[r]->(t:WorkArtifact) "
+            "WHERE type(r) IN $edge_types AND t.artifact_uuid IS NOT NULL "
+            "RETURN type(r) AS relation, t.artifact_uuid AS target_uuid, "
+            "t.title AS target_title, t.artifact_type AS target_type"
+        ),
+        (
+            "MATCH (s:WorkArtifact)-[r]->(a:WorkArtifact {artifact_uuid: $uuid}) "
+            "WHERE type(r) IN $edge_types AND s.artifact_uuid IS NOT NULL "
+            "RETURN type(r) AS relation, s.artifact_uuid AS source_uuid, "
+            "s.title AS source_title, s.artifact_type AS source_type"
+        ),
+        (
+            "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[:ABOUT]->(e:Entity) "
+            "WHERE e.uuid IS NOT NULL "
+            "RETURN e.uuid AS entity_uuid, e.name AS name"
+        ),
+        (
+            "MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[:REFERENCES_TODO]->(t:Todo) "
+            "WHERE t.uuid IS NOT NULL "
+            "RETURN t.uuid AS todo_uuid, t.status AS status"
+        ),
+    ]
+
+
+@pytest.mark.unit
+def test_artifact_relationships_returns_four_empty_groups() -> None:
+    repo = WorkArtifactRepository(_StubNeo4j())
+
+    assert repo.artifact_relationships("missing") == {
+        "outgoing": [],
+        "incoming": [],
+        "subjects": [],
+        "todos": [],
+    }
+
+
+@pytest.mark.unit
+def test_artifact_relationships_filters_outgoing_rows_without_a_relation() -> None:
+    kept = {
+        "relation": "INFORMS",
+        "target_uuid": "plan-1",
+        "target_title": "Plan",
+        "target_type": ArtifactType.PLAN,
+    }
+    neo4j = _StubNeo4j(responses=[
+        [
+            kept,
+            {"relation": None, "target_uuid": "null-relation"},
+            {"relation": "", "target_uuid": "blank-relation"},
+            {"target_uuid": "missing-relation"},
+        ],
+        [],
+        [],
+        [],
+    ])
+    repo = WorkArtifactRepository(neo4j)
+
+    assert repo.artifact_relationships("artifact-1")["outgoing"] == [kept]
 
 
 # ---------------------------------------------------------------------------

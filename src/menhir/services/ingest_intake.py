@@ -23,6 +23,7 @@ from menhir.domain.ingest import (
     is_constraint_violation,
 )
 from menhir.domain.models import ProcessingState
+from menhir.domain.secret_scrub import ScrubbedText, prepare_memory_text
 from menhir.domain.verbatim_skip_status import effective_processing_row
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.git_log import current_head
@@ -54,10 +55,12 @@ from menhir.services.enrichment_steps import (
     run_graphiti_extraction,
     run_preflight_rejection,
     stamp_and_finalize,
-    try_reconcile_existing,
 )
 from menhir.services.ingest_gate import IngestGate
-from menhir.services.ingest_limits import validate_memory_payload
+from menhir.services.ingest_limits import (
+    validate_memory_payload,
+    validate_redacted_memory_payload,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +100,92 @@ class IngestIntakeMixin:
         passed to the admission gate and never counts as user foundation.
         """
 
+        # One thread hop for every graph write. The projection takes the namespace fence lock,
+        # which a same-namespace publish holds inside an async transaction only this loop can
+        # commit; waiting for it on the loop hangs the process (release PR #599 E2E).
+        # test_fence_lock_off_event_loop_online exercises that race.
+        outcome = await asyncio.to_thread(
+            self._record_episode_for_enrichment, episode, session, source, diff, flagged,
+            bootstrap_scope, namespace, occurred_at, turn_evidence_uuid, user_statement, role,
+            idempotency_key, store_only,
+        )
+        if isinstance(outcome, IngestResult):
+            return outcome
+        episode_uuid, evidence_projection_uuid = outcome
+        if self._enrichment_enabled:
+            try:
+                if not await self._ensure_enrichment_worker():
+                    # No consumer in this process (it does not hold the scheduler lease). The
+                    # episode is durable PENDING; the lease holder's recovery picks it up, so
+                    # do not park an id in a queue nothing drains.
+                    return self._pending_recovery_result(episode_uuid)
+                await self._enqueue_pending_episode(episode_uuid)
+            except Exception:
+                logger.exception("Could not schedule saved episode %s for enrichment", episode_uuid)
+                return self._pending_recovery_result(episode_uuid)
+            # The companion is also PENDING and can be recovered independently of the memory.
+            if evidence_projection_uuid:
+                try:
+                    await self._enqueue_pending_episode(evidence_projection_uuid)
+                except Exception:
+                    logger.exception(
+                        "Could not schedule evidence projection %s for saved episode %s",
+                        evidence_projection_uuid,
+                        episode_uuid,
+                    )
+
+        return IngestResult(
+            episode_id=episode_uuid,
+            status=IngestStatus.QUEUED,
+            nodes_touched=1,
+            edges_touched=0,
+        )
+
+    def _record_episode_for_enrichment(
+        self,
+        episode: str,
+        session: MemorySession,
+        source: str,
+        diff: str | None,
+        flagged: bool,
+        bootstrap_scope: str | None,
+        namespace: str | None,
+        occurred_at: str | None,
+        turn_evidence_uuid: str | None,
+        user_statement: str | None,
+        role: str | None,
+        idempotency_key: str | None,
+        store_only: bool,
+    ) -> IngestResult | tuple[str, str | None]:
+        """The synchronous part of ``queue_episode_for_enrichment``; runs on a worker thread.
+
+        Returns an ``IngestResult`` to hand back as-is (idempotent replay, or FAILED), or the
+        episode uuid and the evidence projection uuid (or None) to enqueue.
+        """
+
         validate_memory_payload(episode, diff)
+
+        # #577: scrub before the digest, evidence, or the episode sees the text. Under policy
+        # 'refuse' this raises SecretRefused (a ValueError) before anything is persisted.
+        episode = prepare_memory_text(episode)
+        diff = prepare_memory_text(diff) if diff else diff
+        # Redaction can lengthen the text; re-check what is actually stored so preflight never
+        # parks an episode that intake accepted (#876).
+        validate_redacted_memory_payload(
+            episode, diff, getattr(self, "_graphiti_episode_max_estimated_tokens", None)
+        )
+        user_statement = prepare_memory_text(user_statement) if user_statement else user_statement
+        redacted_kinds = tuple(dict.fromkeys(
+            kind
+            for scrubbed in (episode, diff, user_statement)
+            if isinstance(scrubbed, ScrubbedText)
+            for kind in scrubbed.kinds
+        ))
+        if redacted_kinds:
+            logger.info(
+                "secret_redactions session=%s kinds=%s count=%d",
+                session.session_id, ",".join(redacted_kinds), len(redacted_kinds),
+            )
 
         from menhir.domain.turn_role import TURN_ROLES
 
@@ -355,9 +443,11 @@ class IngestIntakeMixin:
                         reason=verdict.reason,
                     )
                 except Exception:
-                    logger.debug(
-                        "Failed to record admission audit for session=%s; audit trail incomplete (non-fatal)",
-                        session.session_id, exc_info=True,
+                    # WARNING, not DEBUG: a dropped denial is a gap in the audit trail (#604).
+                    logger.warning(
+                        "Failed to record admission audit for session=%s (reason=%s); "
+                        "the audit record may be missing (non-fatal)",
+                        session.session_id, verdict.reason, exc_info=True,
                     )
             elif verdict is not None:
                 # Routine grant (admitted exactly as requested): intentionally no audit node.
@@ -365,18 +455,9 @@ class IngestIntakeMixin:
                     "Admission granted as requested (source=%s) for session=%s; routine grant, audit suppressed",
                     source, session.session_id,
                 )
-
-            if self._enrichment_enabled:
-                await self._ensure_enrichment_worker()
-                await self._enqueue_pending_episode(episode_uuid)
-                # The projection is a real PENDING episode and enriches through the same worker;
-                # without this it would sit queued forever and produce none of the entities it exists
-                # to produce. Enqueued AFTER the memory so the curated write is never delayed by it.
-                if evidence_projection_uuid:
-                    await self._enqueue_pending_episode(evidence_projection_uuid)
         except IdempotencyKeyConflict:
             raise
-        except Exception:  # catch-all: episode queue must not crash the caller
+        except Exception as exc:  # catch-all: episode queue must not crash the caller
             logger.exception(
                 "Episode queue failed for session_id=%s source=%s",
                 session.session_id,
@@ -387,14 +468,10 @@ class IngestIntakeMixin:
                 status=IngestStatus.FAILED,
                 nodes_touched=0,
                 edges_touched=0,
+                error=f"the episode could not be recorded ({type(exc).__name__}); see the server log",
             )
 
-        return IngestResult(
-            episode_id=episode_uuid,
-            status=IngestStatus.QUEUED,
-            nodes_touched=1,
-            edges_touched=0,
-        )
+        return episode_uuid, evidence_projection_uuid
 
     @staticmethod
     def _idempotent_replay_result(existing: dict, digest: str | None) -> IngestResult:
@@ -444,6 +521,17 @@ class IngestIntakeMixin:
             await asyncio.to_thread(self.graph_adapter.fetch_episode_processing, episode_uuid))
 
 
+    @staticmethod
+    def _pending_recovery_result(episode_uuid: str) -> IngestResult:
+        return IngestResult(
+            episode_id=episode_uuid,
+            status=IngestStatus.QUEUED,
+            nodes_touched=1,
+            edges_touched=0,
+            processing_state="PENDING",
+            warning="Memory saved. Enrichment is pending queue recovery. Do not resubmit.",
+        )
+
     async def ingest_episode(
         self,
         episode: str,
@@ -476,6 +564,7 @@ class IngestIntakeMixin:
                 status=IngestStatus.FAILED,
                 nodes_touched=0,
                 edges_touched=0,
+                error=f"enrichment is disabled ({self._enrichment_disabled_reason or 'enrichment_disabled'})",
             )
 
         try:
@@ -507,6 +596,7 @@ class IngestIntakeMixin:
                     status=IngestStatus.FAILED,
                     nodes_touched=0,
                     edges_touched=0,
+                    error="the queued episode was not found while waiting for enrichment",
                 )
 
             # Same fix as wait_for_episode_processing above: ProcessingState is a
@@ -533,6 +623,7 @@ class IngestIntakeMixin:
                     status=IngestStatus.FAILED,
                     nodes_touched=0,
                     edges_touched=0,
+                    error="enrichment failed; get_enrichment_status shows why",
                 )
             else:
                 # Still PENDING/ENRICHING after timeout — return QUEUED (honest)
@@ -541,9 +632,10 @@ class IngestIntakeMixin:
                     status=IngestStatus.QUEUED,
                     nodes_touched=0,
                     edges_touched=0,
+                    warning=queue_result.warning if processing_state == ProcessingState.PENDING else None,
                 )
 
-        except Exception:  # catch-all: episode ingest must not crash the caller
+        except Exception as exc:  # catch-all: episode ingest must not crash the caller
             logger.exception(
                 "Episode ingest failed for session_id=%s source=%s",
                 session.session_id,
@@ -554,6 +646,7 @@ class IngestIntakeMixin:
                 status=IngestStatus.FAILED,
                 nodes_touched=0,
                 edges_touched=0,
+                error=f"the episode could not be ingested ({type(exc).__name__}); see the server log",
             )
 
     def flag_memory(self, node_id: str) -> bool:

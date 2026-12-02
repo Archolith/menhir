@@ -53,7 +53,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/tmp \
-    WORKSPACE_ROOT=/tmp/menhir \
+    MENHIR_STATE_DIR=/tmp/menhir \
     MENHIR_API_HOST=0.0.0.0 \
     MENHIR_API_PORT=8099 \
     MENHIR_STARTUP_SCOPE=production \
@@ -64,7 +64,9 @@ ENV PYTHONUNBUFFERED=1 \
     MENHIR_OAUTH_AS_DIR=/srv/menhir/production/state/oauth \
     MENHIR_OAUTH_SIGNING_KEY_PATH=/run/secrets/oauth/oauth_signing_key.json \
     MENHIR_OAUTH_REFRESH_RETRY_KEYRING_PATH=/run/secrets/oauth/retry-response-keyring.json \
-    MENHIR_MCP_TELEMETRY_DB=/srv/menhir/state/telemetry/mcp_telemetry.db
+    MENHIR_MCP_TELEMETRY_DB=/srv/menhir/state/telemetry/mcp_telemetry.db \
+    HF_HOME=/srv/menhir/cache/huggingface \
+    HF_HUB_DISABLE_TELEMETRY=1
 
 # Offline install from the pre-built wheelhouse only. --no-index --no-deps keeps
 # the image build hermetic: the full closure was already resolved and hashed when
@@ -89,8 +91,16 @@ RUN groupadd --gid "${MENHIR_GID}" menhir \
         /srv/menhir/production/policy \
         /srv/menhir/production/state/oauth \
         /srv/menhir/state/telemetry \
-    && chown -R menhir:menhir /srv/menhir/production/state /srv/menhir/state \
-    && chmod 0700 /srv/menhir/production/secrets
+        /srv/menhir/cache/huggingface \
+    && chown -R menhir:menhir /srv/menhir/production/state /srv/menhir/state /srv/menhir/cache \
+    && chmod 0700 /srv/menhir/production/secrets /srv/menhir/cache/huggingface
+
+# Recall rerank model cache (HF_HOME). Without this, HOME=/tmp put it on /tmp, which a
+# read-only deployment usually mounts as tmpfs, so every restart downloaded the model again.
+# The VOLUME keeps it writable under a read-only root and across restarts and Compose
+# recreates; a bind or named volume at this path replaces it (a named volume starts owned by
+# the app user because this directory is). Re-downloadable, so never back it up.
+VOLUME ["/srv/menhir/cache/huggingface"]
 
 # Entrypoint: map bind-mounted secret files to the environment variables the
 # process reads, without ever printing their values, then exec the app.
@@ -110,29 +120,17 @@ load_secret() {
     fi
 }
 load_required_secret() {
-    file="$secrets_dir/$1"
-    var="$2"
+    dir="$1"
+    label="$2"
+    file="$dir/$3"
+    var="$4"
     if [ ! -f "$file" ] || [ ! -r "$file" ]; then
-        echo "required secret file is missing or unreadable: $file" >&2
+        echo "required $label file is missing or unreadable: $file" >&2
         exit 78
     fi
     value="$(tr -d '\r\n' < "$file")"
     if [ -z "$value" ]; then
-        echo "required secret file is empty: $file" >&2
-        exit 78
-    fi
-    export "$var=$value"
-}
-load_required_oauth_secret() {
-    file="$oauth_secrets_dir/$1"
-    var="$2"
-    if [ ! -f "$file" ] || [ ! -r "$file" ]; then
-        echo "required OAuth secret file is missing or unreadable: $file" >&2
-        exit 78
-    fi
-    value="$(tr -d '\r\n' < "$file")"
-    if [ -z "$value" ]; then
-        echo "required OAuth secret file is empty: $file" >&2
+        echo "required $label file is empty: $file" >&2
         exit 78
     fi
     export "$var=$value"
@@ -144,12 +142,12 @@ require_readable_file() {
         exit 78
     fi
 }
-load_required_secret neo4j-password NEO4J_PASSWORD
+load_required_secret "$secrets_dir" "secret" neo4j-password NEO4J_PASSWORD
 load_secret openai-api-key       OPENAI_API_KEY
 load_secret gemini-api-key       GEMINI_API_KEY
 load_secret local-llm-api-key    LOCAL_LLM_API_KEY
-load_required_secret operator-key MENHIR_OPERATOR_KEY
-load_required_oauth_secret oauth-consent-secret MENHIR_OAUTH_AS_CONSENT_SECRET
+load_required_secret "$secrets_dir" "secret" operator-key MENHIR_OPERATOR_KEY
+load_required_secret "$oauth_secrets_dir" "OAuth secret" oauth-consent-secret MENHIR_OAUTH_AS_CONSENT_SECRET
 load_secret api-key              MENHIR_API_KEY
 load_secret agent-key            MENHIR_AGENT_KEY
 load_secret readonly-key         MENHIR_READONLY_KEY
@@ -159,10 +157,10 @@ if [ "${MENHIR_OAUTH_AS_REFRESH_RETRY_GRACE_S:-0}" != "0" ]; then
 fi
 require_readable_file "${MENHIR_CLIENT_POLICY_PATH:-/srv/menhir/production/policy/client-policy.json}"
 case "${LLM_CHAT_PROVIDER:-local},${GRAPHITI_LLM_PROVIDER:-local},${GRAPHITI_EMBED_PROVIDER:-}" in
-    *openai*) load_required_secret openai-api-key OPENAI_API_KEY ;;
+    *openai*) load_required_secret "$secrets_dir" "secret" openai-api-key OPENAI_API_KEY ;;
 esac
 case "${LLM_CHAT_PROVIDER:-local},${GRAPHITI_LLM_PROVIDER:-local},${GRAPHITI_EMBED_PROVIDER:-}" in
-    *gemini*) load_required_secret gemini-api-key GEMINI_API_KEY ;;
+    *gemini*) load_required_secret "$secrets_dir" "secret" gemini-api-key GEMINI_API_KEY ;;
 esac
 unset secrets_dir oauth_secrets_dir
 exec "$@"

@@ -215,6 +215,12 @@ mcp:
   mcp.tool.delete_memory:
     owner: endpoints.md
     meaning: Delete one memory and its relationships
+  mcp.tool.delete_memories:
+    owner: endpoints.md
+    meaning: Erase up to 100 memories by id, each as delete_memory does
+  mcp.tool.list_namespace_memories:
+    owner: endpoints.md
+    meaning: Page a namespace's erasable records by the ids delete_memories accepts
   mcp.tool.delete_namespace:
     owner: endpoints.md
     meaning: Tear down a throwaway/eval namespace silo, gated by node count
@@ -227,6 +233,12 @@ mcp:
   mcp.tool.add_candidate:
     owner: endpoints.md
     meaning: Stage a low-trust memory/friction candidate for human review
+  mcp.tool.list_candidates:
+    owner: endpoints.md
+    meaning: List candidates staged with add_candidate that await review
+  mcp.tool.review_candidate:
+    owner: endpoints.md
+    meaning: Approve (PERSISTENT, embedded, contradiction-checked) or reject (delete) a staged candidate
   mcp.tool.force_reenrich:
     owner: endpoints.md
     meaning: Force a failed episode back into enrichment
@@ -263,6 +275,12 @@ mcp:
   mcp.tool.promote_memory:
     owner: endpoints.md
     meaning: Promote a PERSISTENT memory to PROMOTED ground truth
+  mcp.tool.retire_memory:
+    owner: endpoints.md
+    meaning: Hide a memory from default recall without changing anything else
+  mcp.tool.restore_memory:
+    owner: endpoints.md
+    meaning: Restore a retired memory to its prior visibility
   mcp.tool.close_memory:
     owner: endpoints.md
     meaning: Mark a TEMPORAL memory as completed

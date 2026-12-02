@@ -138,8 +138,11 @@ def test_ingest_step_reembeds_a_vector_from_another_model() -> None:
             seen["has_model"] = model
             return False  # stored vector is from another model -> not "has"
 
-        def set_episode_content_embedding(self, uuid: str, embedding: list[float], model: str) -> bool:
-            seen["set"] = (uuid, model)
+        def set_episode_content_embedding(
+            self, uuid: str, embedding: list[float], model: str, *,
+            expected_content: str | None = None, embedding_input_sha256: str | None = None,
+        ) -> bool:
+            seen["set"] = (uuid, model, expected_content, embedding_input_sha256)
             return True
 
     async def embed_query(_q: str) -> list[float]:
@@ -154,7 +157,11 @@ def test_ingest_step_reembeds_a_vector_from_another_model() -> None:
     )
     asyncio.run(embed_episode_content(ctx))
     assert seen["has_model"] == "m2"
-    assert seen["set"] == ("ep-1", "m2")
+    from hashlib import sha256
+
+    assert seen["set"] == (
+        "ep-1", "m2", "I moved to the suburbs", sha256(b"I moved to the suburbs").hexdigest(),
+    )
 
 
 # ---------------------------------------------------------------- backfill script loop
@@ -185,7 +192,9 @@ class _FakeRepo:
                if r["uuid"] not in self.embedded and (after_uuid is None or r["uuid"] > after_uuid)]
         return out[:limit]
 
-    def set_episode_content_embedding(self, uuid, embedding, model):
+    def set_episode_content_embedding(self, uuid, embedding, model, *, expected_content=None,
+                                      embedding_input_sha256=None):
+        assert expected_content == next(row["content"] for row in self.rows if row["uuid"] == uuid)
         if uuid in self.refuse:
             return False
         self.embedded[uuid] = model
@@ -208,6 +217,8 @@ def test_backfill_finishes_past_skipped_rows_and_short_pages(monkeypatch: pytest
     monkeypatch.setattr(script.ProviderConfig, "for_graphiti_embedder",
                         staticmethod(lambda settings: SimpleNamespace(embed_model="m1")))
     monkeypatch.setattr(script, "_resolve_embedder", lambda settings: (object(), "m1"))
+    # The fake embedder returns 1-dim vectors; the backfill refuses any other size (#969).
+    monkeypatch.setattr(script, "configured_embedding_dimension", lambda model: 1)
 
     async def fake_embed(client, *, model, text):
         return [0.5]

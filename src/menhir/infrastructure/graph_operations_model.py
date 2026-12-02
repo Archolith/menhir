@@ -24,7 +24,7 @@ OPERATION_KINDS = frozenset(
     {
         "METRIC_WRITE", "METRIC_MIGRATE", "METRIC_REVERSE",
         "ENTITY_MERGE", "ENTITY_UNMERGE", "LEGACY_ENTITY_UNMERGE",
-        "ENTITY_DELETE", "SESSION_TTL_DELETE",
+        "ENTITY_DELETE", "SESSION_TTL_DELETE", "DECAY_DELETE",
         "EXPLICIT_ERASURE",
     }
 )
@@ -56,7 +56,7 @@ _PARTICIPANT_PAIR_KINDS = frozenset(
 # lives in the erasure_subjects inventory, not in request_json, so a large namespace stays
 # bounded), so it takes no participant lock and fences on its target_key instead.
 _PARTICIPANT_DELETE_KINDS = frozenset(
-    {"ENTITY_DELETE", "SESSION_TTL_DELETE", "EXPLICIT_ERASURE"}
+    {"ENTITY_DELETE", "SESSION_TTL_DELETE", "DECAY_DELETE", "EXPLICIT_ERASURE"}
 )
 _PARTICIPANT_KINDS = _PARTICIPANT_PAIR_KINDS | _PARTICIPANT_DELETE_KINDS
 
@@ -80,7 +80,8 @@ def _participant_uuids(operation_kind: str, request: dict[str, Any]) -> list[str
         ]
     if operation_kind in _PARTICIPANT_DELETE_KINDS:
         seen: dict[str, None] = {}
-        for t in request.get("targets") or []:
+        # fence_uuids: derived entities an erasure may delete (#423); fenced, never deleted by uuid.
+        for t in [*(request.get("targets") or []), *(request.get("fence_uuids") or [])]:
             if t:
                 seen.setdefault(str(t), None)
         return list(seen)

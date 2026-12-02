@@ -1,0 +1,37 @@
+# Projection extension conformance
+
+The decision timeline is a separately installable example for Menhir’s experimental projection extension interface. Its source records and Views are synthetic. Use a disposable Neo4j instance for the checks.
+
+## Run the installed example
+
+From a Menhir checkout in a fresh virtual environment, install Menhir and the example as separate distributions. Use a Menhir build that contains the extension runtime from #1058.
+
+```sh
+python -m pip install . ./examples pytest pytest-asyncio
+docker compose -f docker-compose.test.yml up -d
+python -m pytest --run-online -q -rs "tests/test_decision_timeline_extension.py::test_decision_timeline_scope_conformance[installed]"
+```
+
+The test uses the disposable Neo4j instance at `bolt://127.0.0.1:7688` by default. For a different disposable instance, set `MENHIR_TEST_NEO4J_URI` and the matching test credentials. The installed test checks the package import paths. It also restarts the host and rechecks the surviving Views and erased records.
+
+## Apply the check to your extension
+
+Register your extension through `menhir.api.server.create_app(extensions=(your_extension,))`. While the HTTP lifespan is running against a disposable graph, initialize your extension and call the installed helper with adapters for one test target.
+
+```python
+from projection_conformance import verify_scoped_erasure
+
+await verify_scoped_erasure(
+    put=put_test_record,
+    erase=erase_test_record,
+    current=read_projected_markers,
+    assert_erased=assert_source_and_history_erased,
+)
+```
+
+- `put_test_record(namespace, record_id, marker)` creates or replaces a record, then queues its projection.
+- `erase_test_record(namespace, record_id)` erases the source and any historical Views carrying it, then queues the surviving projection.
+- `read_projected_markers(namespace)` returns the current marker strings in a sorted tuple, with an empty tuple for a missing View.
+- `assert_source_and_history_erased(namespace, record_id, markers)` queries the underlying storage and raises if the erased record or either historical marker persists.
+
+The helper tests two namespaces with the same record ID. It checks for cross-namespace leakage, updates one record to create View history, then checks that erasure preserves each surviving record. Caller authorization and all extension-owned storage paths remain the host and author’s responsibility.

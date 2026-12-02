@@ -1,0 +1,10 @@
+{
+  "_comment": "Stage contract versions of the last release that shipped them. Change only in a release commit, never alongside a version bump: tests/test_ingest_stage_contracts.py compares the declared versions against this file. No tagged release carries these receipts yet, so release is null and these are the first versions to ship.",
+  "release": null,
+  "stages": {
+    "source": "1",
+    "graphiti": "1",
+    "embeddings": "1",
+    "projections": "1"
+  }
+}

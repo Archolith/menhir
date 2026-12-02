@@ -126,6 +126,32 @@ def test_expired_claim_classifies_as_abandoned():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("pid", [0, -1])
+def test_nonpositive_pid_is_malformed_not_death_evidence(pid, monkeypatch):
+    def unexpected_pid_probe(_pid):
+        pytest.fail("Malformed owner token reached the PID probe")
+
+    monkeypatch.setattr(process_liveness, "pid_alive", unexpected_pid_probe)
+    row = {
+        "owner_token": f"someone-else:{process_liveness.hostname()}:{pid}:abc",
+        "owner_lease_expires_at": "2020-01-01T00:00:00+00:00",
+    }
+    assert oo.classify_ownership(row) == oo.OWNER_UNKNOWN
+
+
+@pytest.mark.unit
+def test_explicit_attestation_still_authorizes_malformed_pid():
+    token = f"someone-else:{process_liveness.hostname()}:0:abc"
+    row = {
+        "owner_token": token,
+        "owner_lease_expires_at": "2020-01-01T00:00:00+00:00",
+        "owner_death_attested_by": "operator",
+        "owner_death_attested_for_token": token,
+    }
+    assert oo.classify_ownership(row) == oo.ABANDONED
+
+
+@pytest.mark.unit
 def test_a_nonpositive_lease_is_never_minted_already_dead():
     """A clamped-to-1s claim still reads live for a moment, rather than inviting instant replay."""
     row = {"owner_token": "t:h:1:a", "owner_lease_expires_at": oo.lease_expiry_iso(seconds=0)}
@@ -191,7 +217,7 @@ def test_prepare_stamps_a_live_claim(journal):
 @pytest.mark.unit
 def test_leaving_prepared_retires_the_claim(journal):
     _prepare(journal, "op-1")
-    journal.mark_committed("op-1")
+    journal.mark_committed("op-1", owner_token=oo.process_owner_token())
     row = journal.get("op-1")
 
     assert row["owner_token"] is None
@@ -207,7 +233,7 @@ def test_quarantining_also_retires_the_claim(journal):
     flight, and leaving the claim would make it read LIVE_OWNER indefinitely.
     """
     _prepare(journal, "op-1")
-    journal.mark_needs_review("op-1", observed_error="drift")
+    journal.mark_needs_review("op-1", owner_token=oo.process_owner_token(), observed_error="drift")
     row = journal.get("op-1")
 
     assert row["state"] == "NEEDS_REVIEW"
@@ -242,7 +268,7 @@ def test_heartbeat_renewal_fails_when_the_claim_is_not_ours(journal):
 @pytest.mark.unit
 def test_heartbeat_renewal_fails_once_the_row_is_no_longer_prepared(journal):
     _prepare(journal, "op-1")
-    journal.mark_committed("op-1")
+    journal.mark_committed("op-1", owner_token=oo.process_owner_token())
     assert journal.renew_owner_heartbeat("op-1") is False
 
 
@@ -308,11 +334,24 @@ def _insert_prepared(db_path, op_id, created_at):
         conn.commit()
 
 
+def _insert_prepared_many(db_path, rows):
+    """`_insert_prepared` for many (op_id, created_at) rows in one transaction."""
+    with sqlite3.connect(db_path) as conn:
+        conn.executemany(
+            "INSERT INTO graph_operations (op_id, operation_kind, request_json, state, "
+            "created_at, updated_at) VALUES (?, 'ENTITY_DELETE', '{}', 'PREPARED', ?, ?)",
+            [(op_id, created_at, created_at) for op_id, created_at in rows],
+        )
+        conn.commit()
+
+
 @pytest.mark.unit
 def test_iter_by_state_traverses_more_than_the_old_500_row_horizon(journal):
     """The plan's bar: >500 PREPARED rows must all be reached, with the DEFAULT batch size."""
-    for i in range(600):
-        _insert_prepared(journal.db_path, f"op-{i:04d}", f"2026-01-01T00:00:{i % 60:02d}+00:00")
+    _insert_prepared_many(
+        journal.db_path,
+        [(f"op-{i:04d}", f"2026-01-01T00:00:{i % 60:02d}+00:00") for i in range(600)],
+    )
 
     seen = [row["op_id"] for row in journal.iter_by_state("PREPARED")]
 

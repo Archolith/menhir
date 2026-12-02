@@ -6,7 +6,8 @@
 - Backoff retries throttling 429s only (``openai_rate_limit``).
 
 ``acreate_chat_completion`` / ``create_chat_completion`` do both for code that builds a request;
-``create_embedding`` adds backoff to an embeddings call (no shaping applies to embeddings).
+``create_embedding`` / ``acreate_embedding`` add backoff to an embeddings call (no shaping
+applies to embeddings).
 ``ResilientChatClient`` wraps a client so its ``chat.completions.create`` does the same, for
 code that only accepts a client (Graphiti's reranker). Run the enclosing operation under
 ``await_with_backoff_aware_timeout`` so backoff sleeps don't count against its deadline.
@@ -17,6 +18,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from menhir.infrastructure.graphiti_request_log import note_sent_request, note_sent_response
+from menhir.infrastructure.graphiti_replay_serving import (
+    begin_chat,
+    charge_embedding_request,
+    release_paid_chat,
+    settle_paid_chat,
+    trip_network,
+)
 from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     await_with_backoff_aware_timeout,
@@ -27,6 +36,7 @@ from menhir.infrastructure.openai_request_policy import apply_openai_request_pol
 __all__ = [
     "ResilientChatClient",
     "acreate_chat_completion",
+    "acreate_embedding",
     "await_with_backoff_aware_timeout",
     "create_chat_completion",
     "create_embedding",
@@ -50,7 +60,21 @@ async def acreate_chat_completion(
 ) -> Any:
     """Shape ``request`` for its model and endpoint, then ``create(**request)`` with 429 backoff."""
     kwargs = _shaped(request, base_url, shape)
-    return await acall_with_rate_limit_backoff(lambda: create(**kwargs), label=label, sleep=sleep)
+    note_sent_request(kwargs, base_url)  # fingerprint evidence (#469); a no-op unless captured
+    served, paid = begin_chat(kwargs, base_url)  # (None, None) unless a replay context is bound
+    if served is not None:
+        note_sent_response(served)
+        return served
+    try:
+        response = await acall_with_rate_limit_backoff(
+            lambda: create(**kwargs), label=label, sleep=sleep
+        )
+    except BaseException as exc:
+        release_paid_chat(paid, exc)  # migrate only: free the reservation, note the failure
+        raise
+    settle_paid_chat(paid, response)  # migrate only: settle the cost, persist the answer
+    note_sent_response(response)  # the raw completion, kept only by a retaining log
+    return response
 
 
 def create_chat_completion(
@@ -63,7 +87,19 @@ def create_chat_completion(
 ) -> Any:
     """Sync ``acreate_chat_completion``."""
     kwargs = _shaped(request, base_url, shape)
-    return call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+    note_sent_request(kwargs, base_url)
+    served, paid = begin_chat(kwargs, base_url)
+    if served is not None:
+        note_sent_response(served)
+        return served
+    try:
+        response = call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+    except BaseException as exc:
+        release_paid_chat(paid, exc)
+        raise
+    settle_paid_chat(paid, response)
+    note_sent_response(response)
+    return response
 
 
 def create_embedding(
@@ -71,7 +107,19 @@ def create_embedding(
 ) -> Any:
     """``create(**request)`` for an embeddings endpoint, with 429 backoff."""
     kwargs = dict(request)
+    trip_network("embeddings")
+    charge_embedding_request(kwargs)  # migrate only: charged against the cap before it is sent
     return call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+
+
+async def acreate_embedding(
+    create: Callable[..., Awaitable[Any]], request: Mapping[str, Any], *, label: str
+) -> Any:
+    """Async ``create_embedding``."""
+    kwargs = dict(request)
+    trip_network("embeddings")
+    charge_embedding_request(kwargs)
+    return await acall_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
 
 
 class ResilientChatClient:

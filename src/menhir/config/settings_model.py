@@ -32,6 +32,19 @@ if TYPE_CHECKING:
 ARTIFACT_RECONCILE_MODES: frozenset[str] = frozenset({"off", "audit", "safe_apply"})
 
 
+#: MENHIR_LOOPBACK_PROFILE values (#439); menhir.mcp.local_profile gives them meaning.
+LOOPBACK_PROFILES: tuple[str, ...] = ("default", "lean", "operator")
+
+
+def _normalize_loopback_profile(raw: str | None) -> str:
+    text = (raw or "").strip().lower() or "default"
+    if text not in LOOPBACK_PROFILES:
+        raise ValueError(
+            f"MENHIR_LOOPBACK_PROFILE must be one of {list(LOOPBACK_PROFILES)}, got {raw!r}"
+        )
+    return text
+
+
 def _normalize_reconcile_mode(raw: str) -> str:
     mode = (raw or "").strip().lower()
     return mode if mode in ARTIFACT_RECONCILE_MODES else "audit"
@@ -85,6 +98,20 @@ def _parse_scalar_threshold(raw: str) -> float:
         raise ValueError(
             "MENHIR_PERSONAL_MEMORY_SCALAR_THRESHOLD must be a decimal or ratio"
         ) from exc
+
+
+def _parse_secret_policy(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("redact", "refuse", "off"):
+        raise ValueError("MENHIR_SECRET_POLICY must be 'redact', 'refuse' or 'off'")
+    return value
+
+
+def _parse_auto_mutation_mode(env_name: str, raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "propose", "on"):
+        raise ValueError(f"{env_name} must be 'off', 'propose' or 'on'")
+    return value
 
 
 @dataclass(frozen=True)
@@ -153,7 +180,8 @@ class MemorySettings:
     # lifecycle_actions) answer "what happened just now"; the diagnostic tables are what someone
     # reads investigating a defect weeks later, so a single short window would delete the history
     # needed to correlate a recurring failure. 0 disables pruning for that tier entirely.
-    # `merge_audit` is never time-pruned -- see TelemetryLifecycleStoreMixin._RETENTION_TIERS.
+    # `merge_audit` and `conflict_resolutions` are never time-pruned --
+    # see TelemetryLifecycleStoreMixin._RETENTION_TIERS.
     telemetry_observability_retention_days: int = 30
     telemetry_diagnostic_retention_days: int = 90
 
@@ -247,6 +275,12 @@ class MemorySettings:
     # anchored speaker marker bind to the inferred self instead of forking "user"; set "off" to opt out.
     inferred_self_mode: str = "enforce"
 
+    # #469 replay capture: bind a candidate-universe capture around each ingest replay unit, scan
+    # exactly (no ANN) inside it, seed extracted uuids from the twin, and stamp the publish
+    # sequence, capture status and universe digest on the twin. Default off; with it off nothing
+    # changes except Graphiti's declared prompt attributes.
+    graphiti_replay_capture: bool = False
+
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
     # records world-end expiry (#168 freeze: folded in, one switch). Default on; set false to opt out.
@@ -316,7 +350,7 @@ class MemorySettings:
     personal_memory_consolidation_disable_reasoning: bool = False
     # Dedicated chat model for the consolidation extractor ONLY (empty = use the global chat provider
     # model). gpt-4o-mini @ k=3 recovers known-good measures where gpt-4.1-nano abstains (see
-    # .agent/plans/phase3-extractor-matrix-results.md); set this rather than the global model so
+    # .agent/archive/plans/phase3-extractor-matrix-results.md); set this rather than the global model so
     # Graphiti enrichment stays on the cheaper model.
     personal_memory_consolidation_chat_model: str = ""
     #: Raw JSON object merged into the personal-memory chat request's extra_body (e.g. a local
@@ -383,6 +417,12 @@ class MemorySettings:
     # See `.agent/archive/plans/menhir-scalar-history-projection-plan.md`.
     # Default on since 2026-10-28 (#399 bucket 3: o500 A/B neutral to slightly positive, no LLM cost).
     personal_memory_scalar_history_enabled: bool = True
+    # #519: keep a hedged single number as an `approximate` claim (shown beside the View, never its
+    # value) instead of dropping it. Default on since #562 (o500 hedge-subset A/B: 22/26 -> 24/26,
+    # no losses); changes the scalar perception prompt.
+    personal_memory_scalar_approximate_enabled: bool = True
+    # ADR 0011 consolidation evaluation receipt on fully read user turns (default off).
+    personal_memory_scalar_evaluation_receipts_enabled: bool = False
     personal_memory_counting_enabled: bool = True
     personal_memory_counting_perceiver_version: str = "v1"
     personal_memory_counting_lease_seconds: int = 900
@@ -392,18 +432,32 @@ class MemorySettings:
     # mid-measurement (LongMemEval Mode B isolation). Ingest + recall still work.
     benchmark_mode: bool = False
 
-    # Frontier retrieval portions, mapped into a RetrievalTuningConfig at the recall entry
-    # point via retrieval_tuning(). Most portions default OFF; enable any per deployment via
-    # MENHIR_FRONTIER_SHADOW / etc. (code defaults match .env.example, audit DOC-05).
-    # Oracle ranking and the intent lens are always on since #172 and have no setting; see
-    # RetrievalTuningConfig. The Warden gate and its contradiction guard are on by default since
-    # #173 (set each to false to opt out).
+    # Frontier retrieval settings, mapped into a RetrievalTuningConfig at the recall entry
+    # point via retrieval_tuning(). Oracle ranking, the intent lens, the Warden gate (with its
+    # contradiction guard), and the source-memory lane are always on since #172/#173/#168 and
+    # have no deploy-level toggle here (per-request knobs remain on RetrievalTuningConfig).
+    # ``frontier_shadow`` defaults OFF (opt-in observe-only trace via MENHIR_FRONTIER_SHADOW).
     frontier_shadow: bool = False          # observe-only oracle/warden pass (trace)
     # Source-memory recall lane: additive section of raw episode memories (cosine over
     # n.content_embedding), NEXT TO the ranked results, never fused into them. Always on since
     # the #168 freeze, with the ingest-side episode-content embedding step.
     frontier_source_memory_limit: int = 10          # section size (1..50; validated in RetrievalTuningConfig)
     frontier_source_memory_max_chars: int = 2000  # per-memory content cap (100..4000)
+    frontier_source_memory_session_window: int = 0  # +-N adjacent turns around top-1 hit (#1057; 0..5)
+    frontier_source_memory_neighbor_max_chars: int = 800  # per-neighbor content cap (100..4000)
+    # Cross-encoder recall rerank (default on). It orders the first recall_rerank_top_n candidates
+    # in place of the RRF rank floor. The model comes from recall_rerank_model_dir or, when that is
+    # unset, a pinned download into the Hugging Face cache (recall_rerank_auto_download).
+    recall_rerank_enabled: bool = True
+    recall_rerank_model_dir: str = ""
+    recall_rerank_auto_download: bool = True
+    # Download cache for the pinned model; "" = huggingface_hub's default (HF_HOME / HF_HUB_CACHE).
+    recall_rerank_cache_dir: str = ""
+    recall_rerank_device: str = "auto"  # auto | cpu | cuda
+    recall_rerank_top_n: int = 50  # 1..200
+    recall_rerank_max_results: int = 7  # 1..200; cap when rerank ran and no caller limit was specified
+    recall_rerank_threads: int = 0  # 0..256; 0 = auto (capped at the cgroup CPU quota)
+    recall_ranking_strategy: str = "reranker_only"  # reranker_only | oracle_only | oracle_combined
 
     # HTTP server
     api_host: str = "127.0.0.1"
@@ -435,6 +489,12 @@ class MemorySettings:
     # per-tier catalog filter. Empty (the default) leaves every client
     # unrestricted, preserving existing behavior.
     client_tools: dict[str, frozenset[str]] = field(default_factory=dict)
+
+    # MENHIR_LOOPBACK_PROFILE -- the MCP tools an unauthenticated local agent gets (#439):
+    # "default" is the core and curate profiles without add_candidate;
+    # "lean" is the 10-tool coding-agent subset (cuts tool-schema token overhead);
+    # "operator" is every tool.
+    loopback_profile: str = "default"
 
     # MENHIR_KNOWN_CLIENTS -- comma-separated client names that are RECOGNIZED but carry no
     # restriction. Exists because "known" and "restricted" are different facts, and CF-32's
@@ -468,8 +528,10 @@ class MemorySettings:
     # Source-only Ed25519 private key. This path is configured only on the old
     # authority and is deliberately absent from target Compose/backup state.
     source_fence_private_key_path: str = ""
-    explorer_enabled: bool = True
+    explorer_enabled: bool = False
     privacy_redact: bool = False
+    secret_policy: str = "redact"
+    telemetry_record_recall_queries: bool = False
 
     # Startup saga recovery. "observe" (default) classifies the PREPARED backlog and logs one
     # summary, mutating nothing; "off" skips the pass entirely; "live" (CF-20c) takes the
@@ -482,6 +544,13 @@ class MemorySettings:
     # act taken after a clean preflight. In live mode a failed preflight or a not-write-ready run
     # is FATAL to startup: an instance that cannot clear its backlog must admit no writers.
     saga_reconcile_startup_mode: str = "observe"
+
+    # Automatic mutation switches (off | propose | on), independent of each other. Merging two
+    # memories and deleting a memory on policy (TTL expiry, decay, orphan episodes) run only when
+    # "on"; "propose" records a pending action instead and "off" does nothing. Operator-requested
+    # erasure, unmerge and derived-data rebuilds are not covered. Read per process, restart to change.
+    auto_merge_mode: str = "propose"
+    auto_delete_mode: str = "off"
 
     # OAuth resource server + embedded authorization server
     oauth_enabled: bool = False
@@ -608,8 +677,8 @@ class MemorySettings:
             "oauth_as_refresh_ttl_s": self.oauth_as_refresh_ttl_s,
         }
         for name, value in positive_oauth_numbers.items():
-            if value <= 0:
-                raise ValueError(f"{name} must be > 0, got {value}")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and > 0, got {value}")
         if self.oauth_clock_skew_s < 0:
             raise ValueError(f"oauth_clock_skew_s must be >= 0, got {self.oauth_clock_skew_s}")
         if self.oauth_as_stale_client_max_age_s < 0:
@@ -713,11 +782,11 @@ class MemorySettings:
         assert_bind_safe(self)
 
     def retrieval_tuning(self) -> "RetrievalTuningConfig":
-        """Build the RetrievalTuningConfig for the active frontier portions.
+        """Build the RetrievalTuningConfig from the active recall settings.
 
-        All portions default OFF, so with no MENHIR_FRONTIER_* env set this yields a config
-        whose recall path is byte-for-byte today's ScoringService behavior. ``frontier_shadow``
-        is NOT part of tuning — it drives the trace flag at the recall entry point.
+        Graduated lanes (oracle ranking, intent lens, Warden gate, source-memory lane,
+        cross-encoder rerank) are on by default; ``frontier_shadow`` defaults OFF and enables
+        the observe-only assertion trace when set.
         """
         from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 
@@ -727,8 +796,14 @@ class MemorySettings:
             enable_assertion_shadow=self.frontier_shadow,
             source_memory_limit=self.frontier_source_memory_limit,
             source_memory_max_chars=self.frontier_source_memory_max_chars,
+            source_memory_session_window=self.frontier_source_memory_session_window,
+            source_memory_neighbor_max_chars=self.frontier_source_memory_neighbor_max_chars,
             enable_anchored_time_expiry=self.anchored_time_resolver_enabled,
             enable_observation_dedup=self.personal_memory_observation_dedup_enabled,
+            enable_cross_encoder_rerank=self.recall_rerank_enabled,
+            rerank_top_n=self.recall_rerank_top_n,
+            rerank_max_results=self.recall_rerank_max_results,
+            ranking_strategy=self.recall_ranking_strategy,
         )
 
     @classmethod
@@ -831,6 +906,9 @@ class MemorySettings:
             ),
             canonical_self_binding_mode=_getenv("MENHIR_CANONICAL_SELF_BINDING_MODE", default=cls.canonical_self_binding_mode),
             inferred_self_mode=_getenv("MENHIR_INFERRED_SELF_MODE", default=cls.inferred_self_mode),
+            graphiti_replay_capture=parse_bool_env(
+                _getenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", default=str(cls.graphiti_replay_capture))
+            ),
             anchored_time_resolver_enabled=parse_bool_env(_getenv("MENHIR_ANCHORED_TIME_RESOLVER", default=str(cls.anchored_time_resolver_enabled))),
             anchored_time_resolver_model=(_getenv("MENHIR_ANCHORED_TIME_MODEL", default=cls.anchored_time_resolver_model) or "").strip(),
             anchored_time_resolver_timeout_s=_parse_float(
@@ -881,6 +959,14 @@ class MemorySettings:
             personal_memory_consolidation_audit_enabled=parse_bool_env(_getenv("MENHIR_PERSONAL_MEMORY_CONSOLIDATION_AUDIT_ENABLED", default=str(cls.personal_memory_consolidation_audit_enabled))),
             personal_memory_recall_audit_enabled=parse_bool_env(_getenv("MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED", default=str(cls.personal_memory_recall_audit_enabled))),
             personal_memory_scalar_history_enabled=parse_bool_env(_getenv("MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED", default=str(cls.personal_memory_scalar_history_enabled))),
+            personal_memory_scalar_approximate_enabled=parse_bool_env(_getenv(
+                "MENHIR_PERSONAL_MEMORY_SCALAR_APPROXIMATE_ENABLED",
+                default=str(cls.personal_memory_scalar_approximate_enabled),
+            )),
+            personal_memory_scalar_evaluation_receipts_enabled=parse_bool_env(_getenv(
+                "MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED",
+                default=str(cls.personal_memory_scalar_evaluation_receipts_enabled),
+            )),
             personal_memory_counting_enabled=parse_bool_env(_getenv(
                 "MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED",
                 default=str(cls.personal_memory_counting_enabled),
@@ -903,9 +989,51 @@ class MemorySettings:
                 minimum=1,
                 maximum=50,
             ),
+            recall_rerank_enabled=parse_bool_env(_getenv("MENHIR_RECALL_RERANK_ENABLED", default=str(cls.recall_rerank_enabled))),
+            recall_rerank_model_dir=_getenv("MENHIR_RECALL_RERANK_MODEL_DIR", default=cls.recall_rerank_model_dir).strip(),
+            recall_rerank_auto_download=parse_bool_env(_getenv("MENHIR_RECALL_RERANK_AUTO_DOWNLOAD", default=str(cls.recall_rerank_auto_download))),
+            recall_rerank_cache_dir=_getenv("MENHIR_RECALL_RERANK_CACHE_DIR", default=cls.recall_rerank_cache_dir).strip(),
+            recall_rerank_device=_getenv("MENHIR_RECALL_RERANK_DEVICE", default=cls.recall_rerank_device).strip().lower(),
+            recall_ranking_strategy=_getenv("MENHIR_RECALL_RANKING_STRATEGY", default=cls.recall_ranking_strategy).strip().lower(),
+            recall_rerank_top_n=_parse_int(
+                _getenv("MENHIR_RECALL_RERANK_TOP_N", default=str(cls.recall_rerank_top_n)),
+                env_var="MENHIR_RECALL_RERANK_TOP_N",
+                minimum=1,
+                maximum=200,
+            ),
+            recall_rerank_max_results=_parse_int(
+                _getenv("MENHIR_RECALL_RERANK_MAX_RESULTS", default=str(cls.recall_rerank_max_results)),
+                env_var="MENHIR_RECALL_RERANK_MAX_RESULTS",
+                minimum=1,
+                maximum=200,
+            ),
+            recall_rerank_threads=_parse_int(
+                _getenv("MENHIR_RECALL_RERANK_THREADS", default=str(cls.recall_rerank_threads)),
+                env_var="MENHIR_RECALL_RERANK_THREADS",
+                minimum=0,
+                maximum=256,
+            ),
             frontier_source_memory_max_chars=_parse_int(
                 _getenv("MENHIR_FRONTIER_SOURCE_MEMORY_MAX_CHARS", default=str(cls.frontier_source_memory_max_chars)),
                 env_var="MENHIR_FRONTIER_SOURCE_MEMORY_MAX_CHARS",
+                minimum=100,
+                maximum=4000,
+            ),
+            frontier_source_memory_session_window=_parse_int(
+                _getenv(
+                    "MENHIR_FRONTIER_SOURCE_MEMORY_SESSION_WINDOW",
+                    default=str(cls.frontier_source_memory_session_window),
+                ),
+                env_var="MENHIR_FRONTIER_SOURCE_MEMORY_SESSION_WINDOW",
+                minimum=0,
+                maximum=5,
+            ),
+            frontier_source_memory_neighbor_max_chars=_parse_int(
+                _getenv(
+                    "MENHIR_FRONTIER_SOURCE_MEMORY_NEIGHBOR_MAX_CHARS",
+                    default=str(cls.frontier_source_memory_neighbor_max_chars),
+                ),
+                env_var="MENHIR_FRONTIER_SOURCE_MEMORY_NEIGHBOR_MAX_CHARS",
                 minimum=100,
                 maximum=4000,
             ),
@@ -929,6 +1057,7 @@ class MemorySettings:
             ),
             client_namespaces=parse_client_namespaces(_getenv("MENHIR_CLIENT_NAMESPACES", default="")),
             client_tools=parse_client_tools(_getenv("MENHIR_CLIENT_TOOLS", default="")),
+            loopback_profile=_normalize_loopback_profile(_getenv("MENHIR_LOOPBACK_PROFILE", default="")),
             known_clients=frozenset(
                 part.strip().lower()
                 for part in (_getenv("MENHIR_KNOWN_CLIENTS", default="") or "").split(",")
@@ -957,10 +1086,20 @@ class MemorySettings:
             ).strip(),
             explorer_enabled=parse_bool_env(_getenv("MENHIR_EXPLORER_ENABLED", default=str(cls.explorer_enabled))),
             privacy_redact=parse_bool_env(_getenv("MENHIR_PRIVACY_REDACT", default=str(cls.privacy_redact))),
+            secret_policy=_parse_secret_policy(_getenv("MENHIR_SECRET_POLICY", default=cls.secret_policy)),
+            telemetry_record_recall_queries=parse_bool_env(
+                _getenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", default=str(cls.telemetry_record_recall_queries))
+            ),
             saga_reconcile_startup_mode=_getenv(
                 "MENHIR_SAGA_RECONCILE_STARTUP_MODE",
                 default=cls.saga_reconcile_startup_mode,
             ).strip().lower(),
+            auto_merge_mode=_parse_auto_mutation_mode(
+                "MENHIR_AUTO_MERGE_MODE", _getenv("MENHIR_AUTO_MERGE_MODE", default=cls.auto_merge_mode)
+            ),
+            auto_delete_mode=_parse_auto_mutation_mode(
+                "MENHIR_AUTO_DELETE_MODE", _getenv("MENHIR_AUTO_DELETE_MODE", default=cls.auto_delete_mode)
+            ),
             oauth_enabled=parse_bool_env(_getenv("MENHIR_OAUTH_ENABLED", default=str(cls.oauth_enabled))),
             oauth_public_base_url=_getenv("MENHIR_PUBLIC_BASE_URL", default=cls.oauth_public_base_url).rstrip("/"),
             oauth_resource=_getenv("MENHIR_OAUTH_RESOURCE", "MENHIR_MCP_RESOURCE", default=cls.oauth_resource).strip(),

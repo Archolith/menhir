@@ -11,6 +11,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable, TypeVar
 
+from menhir.infrastructure.erasure_fence import guard_fence_lock_query
+
 
 class _Neo4jDriverUnavailable(Exception):
     """Stand-in for the driver's exception types when the `neo4j` package is absent.
@@ -188,6 +190,7 @@ class Neo4jTransaction:
                 raise ValueError("statement timeout must be positive and finite")
             if self._timeout_s is None or self._timeout_s > timeout_s:
                 raise ValueError("statement timeout requires an enclosing transaction with an equal or narrower budget")
+        guard_fence_lock_query(query)
         result = self._tx.run(query, **(params or {}))
         return [record.data() for record in result]
 
@@ -371,6 +374,7 @@ class Neo4jRepository:
         result is a legitimate query outcome and would be indistinguishable from "the mutation
         matched nothing", which several coordinators interpret as a benign abstention.
         """
+        guard_fence_lock_query(query)
         statement: Any = query
         if timeout_s is not None:
             if Query is None:  # pragma: no cover - import guard
@@ -423,13 +427,15 @@ class Neo4jRepository:
         back. ``ServiceUnavailable`` and ``SessionExpired`` are never retried here. The callback must
         contain graph-local work only; all mutations performed through the supplied adapter commit or
         roll back with the lifecycle fence.
-        ``timeout_s`` bounds the whole explicit transaction. Omitting it preserves the existing
-        server-default behavior; callbacks requesting statement budgets must supply a suitable bound.
+        ``timeout_s`` bounds the whole explicit transaction, including graph locks held by the
+        callback. Omitting it preserves the existing server-default behavior; callbacks requesting
+        statement budgets must supply a suitable bound.
         """
         if not callable(work):
             raise TypeError("execute_write requires a callable transaction body")
         if timeout_s is not None and (isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0):
             raise ValueError("transaction timeout must be positive and finite")
+        options = {"timeout": timeout_s} if timeout_s is not None else {}
 
         last_exc: Exception | None = None
         for attempt in range(_TRANSIENT_RETRIES):
@@ -441,11 +447,7 @@ class Neo4jRepository:
                 )
             try:
                 with self._get_driver().session(database=self.database) as session:
-                    tx = (
-                        session.begin_transaction(timeout=timeout_s)
-                        if timeout_s is not None
-                        else session.begin_transaction()
-                    )
+                    tx = session.begin_transaction(**options)
                     try:
                         result = work(Neo4jTransaction(tx, timeout_s))
                         tx.commit()

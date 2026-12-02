@@ -4,133 +4,60 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
-## 2026-11-07 - Design records moved in from the maintainer workspace
+## 2026-12-01 - ingest-migrate: snapshot output, run journal and outcomes (#469)
 
-- Added 16 plans and reviews, trimmed of local paths, host details and live configuration: three current plans, four backlog plans, five archived plans plus the bucket-1 removal plan, the #168 off-flag triage, the agent prompt review and the combined PR #274 reviews.
-- `plans/README.md`, `plans/backlog/README.md`: routed the new plans.
-- `archive/removed-features-2026-10-27.md`: its evidence and plan links now resolve here.
-- `reviews/`: added the anchored-time attach gate review and the #168 freeze flag review, trimmed the same way.
-- `CHANGELOG-archive.md`: generalized private host, provider and repository names.
-- `anchored_time.py`, `tests/fixtures/anchored_time/README.md`: the P1 plan citation now points at the archive.
-- Tracked docs: generalized home paths, LAN addresses, the production hostname, the owner's name, snapshot volume names, and the provider and operations repository names. The archived production migration plan moved to the private deployment repository.
-- `archive/plans/`: added the proposer-reviewer vocabulary experiment plan; its five code and test citations now resolve.
+- `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; a migration's semantic rows leave out receipt provenance (a replay's still compare it); lease, journal and run store share the cap-free run id.
+- `services/enrichment_steps.py`: a migration stages its own observation and writes a full receipt with `migrated_from`.
+- `services/graphiti_replay.py`: `MigrationRun`, `migrate_episode`, `estimate_migration`, migrate outcomes and `apply_replay(migrate=True)`.
+- `graphiti_migrate_paid_store.py`: spend journal and namespace state; `graphiti_replay_serving.py`: every charge is journaled.
 
-## 2026-11-07 - Recall test records added to reference
+## 2026-12-01 - Migrate serving, spend cap and gate (#469)
 
-- `reference/`: added the real-similarity, no-match and graph-value test records, trimmed of local paths and host names.
-- `reference/menhir-projection-coverage-audit.md`, `reference/menhir-realization-coverage.md`: retyped as `investigation`.
-- `reference/README.md`: the evidence-admission PDF is suggestions only, and its two validator findings are accepted.
+- `graphiti_replay_serving.py`: mode `migrate` with `MigrationBudget`, `ReplayBudgetExhausted`, `begin_chat`/`settle_paid_chat`/`release_paid_chat`, per-text `serve_embeddings_partial`, the source-identical state and the migrate verification-point rule.
+- `openai_calls.py`, `graphiti_client.py`, `graphiti_candidate_capture.py`: paid calls are reserved, settled and kept; embeddings pay only the missing texts; a served ranking is recorded into the target capture.
+- `model_prices.py`, `graphiti_migrate_paid_store.py`, `config/result_settings.py` (new); the observation carries `settings_sha256`.
+- `graphiti_replay_receipt.authorize_migration` and `services/graphiti_replay.MigrationSetup`: the migrate gate table.
 
-## 2026-11-06 - Doc review: removed features marked, reference docs typed
+## 2026-12-01 - Migration match key and prompt fingerprints (#469)
 
-- `architecture.md`, `data_models.md`, `endpoints.md`, `memory-backlog.md`: marked the event-history lane and deterministic shadow as removed.
-- `artifacts-provenance-governance-status.md`, `scripts-index.md`, `workflows/scalar_state_measurement.md`, `audit/MODULE-MAP.md`: corrected claims about retired flags and removed scripts.
-- `README.md`, `reference/README.md`, `maintenance.md`: fixed routing, the reference count and a duplicate heading.
-- `reference/*.md`: declared an artifact type on 13 records, with no IDs or statuses added.
-- Four plans: corrected invalid statuses to `IMPLEMENTED`.
-- `../CHANGELOG.md`, `../CHANGELOG-archive.md`: moved the oldest 8 entries to meet the 10-entry limit.
+- `graphiti_request_log.py`: request digest version 5 leaves out the answer-neutral `service_tier` and transport `timeout`; attempts keep their `prompt_name`.
+- `graphiti_observation.py`: `ObservationChatAttempt.prompt_name` and `GraphitiObservation.prompt_fingerprints` (additive; older observations parse).
+- `graphiti_prompt_fingerprints.py` (new): per-prompt fingerprints of the CRLF-folded rendering sources, for migration dry-run estimates.
+- `tasks-ingest.md`: the Phase 2 rules.
 
-## 2026-11-06 - Research routing and changelog trim
+## 2026-12-01 - ADR 0011 amendment: version-to-version migration (#469)
 
-- `workflows/artifact_authoring.md`: added where research results go.
-- `README.md`: routes recall questions to the experiment record.
-- `maintenance.md`: older changelog entries now move to `CHANGELOG-archive.md`.
-- `CHANGELOG.md`, `CHANGELOG-archive.md`: moved 114 older entries to the archive. One Windows home path became a repo-style path; the rest is unchanged.
-- `../docs/research/README.md` and the cluster READMEs: added "Start here" routing.
+- `adr/0011-deterministic-versioned-replayable-ingestion.md`: a captured snapshot migrates to a newer build by reusing answers per request (match key without answer-neutral transport fields), running the new code, serving state-dependent inputs only while the namespace is source-identical, fingerprinting rendered prompts instead of files, and writing a full snapshot with `migrated_from` lineage under a reserved spend cap.
 
-## 2026-10-27 - Bucket 1 default-off features removed; kept on an archive branch
+## 2026-12-01 - Replay refuses a model mismatch up front (#469)
 
-- Removed nine default-off features that the #168 freeze did not ship (`be6e3658`..`155d34be`):
-  - the oracle subset;
-  - the similarity scale;
-  - the fact-edge, content-vector and BM25 recall lanes;
-  - scalar collapse;
-  - scalar canonical self;
-  - the deterministic scalar extractor and router;
-  - shadow context composition.
-- The code is kept on `archive/bucket1-features-2026-10-27` (base `d1105b25`).
-  [`archive/removed-features-2026-10-27.md`](archive/removed-features-2026-10-27.md) maps each commit
-  to its files and gives restore steps.
-- Their settings are in `RETIRED`. A stale env export is ignored, and the bench launchers refuse it.
-- Recall Lab arms a, b and c are gone. A request that sets a removed knob gets a 422.
-- Equivalence check: for each unit, an empty env resolves to the same settings, recall tuning, hooks
-  and constructor values as the base, with no differences beyond the removed keys.
+- `services/graphiti_replay.py`: `configured_model_identities` and `refuse_model_mismatch`. `ingest-replay` refuses, in the dry run and `--apply`, a source whose receipts name a model the replay's configuration does not call, and names both sides. Before, a replay without the build's provider environment stopped only at its first miss.
+- `tasks-ingest.md`: the refusal and its limit (base URL is not on the receipt).
 
-## 2026-10-27 - #168 freeze: tested behavior becomes the default; 23 flags retired
+## 2026-12-01 - Replay serves the source's BM25 rankings (#469)
 
-- **Always on, flags retired:**
-  - Warden gate, contradiction interrupt, fact said-time, source memories, source-memory spread,
-    count anchor hint and stale-lead demotion (`370fd94e`);
-  - edge-invalidation statement order (`8ec03d26`);
-  - scalar reconcile attribute, scope and subject, scalar View authority, the View freshness gate
-    and sum grounding (`d022a7ed`);
-  - counting recall authority-only, counting wording, counting extraction v2 and related-count
-    matching (`9ec4d08c`, fix `7b26834f`);
-  - assistant turns stored only (`bdad118c`).
-- **Defaults on, switches kept** (`cc931186`). These three cost LLM calls and remain the way to turn
-  the work off:
-  - `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED` and `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED`: the
-    scheduler runs the scalar and counting lanes.
-  - `MENHIR_ANCHORED_TIME_RESOLVER`: now also drives the blind attach check and world-end expiry.
-    `MENHIR_ANCHORED_TIME_ATTACH` and `_EXPIRY` are retired.
-- `MENHIR_FRONTIER_SOURCE_MEMORY_MAX_CHARS` defaults to 2000.
-- **Retired keys** are recorded in `RETIRED` (`config/feature_flags.py`). Menhir ignores a retired env
-  var, so a stale export cannot turn a feature off.
-- **Component knobs** (`RetrievalTuningConfig`, service, adapter and scheduler fields) default on and
-  stay as per-request or test seams. No alternate code path was deleted.
-- **Scalar View authority** now follows the scalar lane alone (`config/authority_gates.py`).
-  Features that required it now require scalar state.
-- **Counting stamp:** writers and the API dirty check stamp `<configured>+x2+m`. Namespaces counted
-  without v2 or matching are re-counted once.
-- **Equivalence check:** an empty env on the new code resolves to the same settings, recall tuning,
-  Graphiti hooks and production-constructor values as the old code (`466a8d39`) with the approved
-  values set. The same holds with each switch off.
-- Plan: workspace `menhir-freeze-retire-always-on-flags-plan-2026-10-27.md`.
+- `graphiti_candidate_capture.py`: `capture_candidates` binds the fork's `FulltextRanking` hook; the capture records each BM25 lane call's ranked uuids by key digest and ordinal. A fork without the seam marks the capture `incomplete`.
+- `graphiti_observation.py`, `graphiti_observation_store.py`: the observation carries `fulltext_rankings`.
+- `graphiti_replay_serving.py`: `serve_fulltext_ranking` and `fulltext_ranking_unavailable`; ranking ordinals are counted apart from chat ordinals, and a replay that leaves a held ranking unused is `differs: fulltext_rankings`.
+- `graphiti_extraction_policy._follow_uuid_reseed`: `anchor_ref` follows the uuid reseed too. Before, under capture, `time_anchor_ref` kept the edge's pre-reseed uuid, an edge that does not exist and a fresh random value on every run.
+- `tasks-ingest.md`: why rankings are a replay dependency.
 
-## 2026-10-25 - Record statement-order keeps as edge conflicts (#168 item 9, deferred link)
+## 2026-12-01 - Replay digest bookkeeping note (#469)
 
-- Each pair the statement-order veto keeps (NEWER_CANDIDATE and CONTRADICTION) is now written as an
-  `EdgeInvalidationConflict` record with `kept_by = 'statement_order'`, the fork reason, and the
-  cause's source (stored, or this call's). Authority keeps are written exactly as before; a record
-  without `kept_by` is an authority keep. One record per ordered (kept, cause) pair, as before.
-- Nothing reads these records yet. Linking them to `list_conflicts`, recall and resolution needs
-  edge-level conflict code: Menhir's conflict groups live on `:Entity` nodes, so linking through a
-  fact's endpoints would flag the user node on every recall. That link is deferred to post-MVP.
-- Written only when `MENHIR_EDGE_INVALIDATION_STATEMENT_ORDER` is on.
-- `tests/test_edge_invalidation_statement_order_records.py`, `tests/test_edge_invalidation_statement_order_records_online.py`.
+- `tasks-ingest.md`: noted the presence-only digest keys, `CANDIDATE_DIGEST_VERSION` 3, and the `outcome: reason` form of a `differs` reason.
 
-## 2026-10-25 - Statement-order veto on edge invalidation (#168 2a)
+## 2026-11-27 - Check separately installed projection extensions (#725)
 
-- Graphiti orders supersession by event date (`valid_at`), so an older statement whose event dates
-  later ("had it for 3 months") ended a newer one ("switched yesterday"). The invalidation hook now
-  answers KEEP on NEWER_CANDIDATE and CONTRADICTION when the cause was said before the target, and
-  both facts stay live. "Said" is the episode time: this call's episode for its own mention, the
-  stored `r.reference_time` (read by uuid and `group_id`, cached per call) for any other edge.
-- Veto only: it never ends a fact today's code keeps. The #377 authority check still answers
-  first. A missing or unparseable time keeps today's answer; a failed lookup answers KEEP. OWN_END
-  is unchanged.
-- `MENHIR_EDGE_INVALIDATION_STATEMENT_ORDER`, default on; `false` restores the old behaviour.
-  Applies at ingest, so existing graphs change only for facts written after it is on.
-- `tests/test_edge_invalidation_statement_order.py`, `tests/test_edge_invalidation_statement_order_online.py`.
+- Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
+- Run the installed example through Menhir’s HTTP lifespan with disposable Neo4j.
 
-## 2026-10-25 - Backfill `--require-complete` build gate
+## 2026-11-27 - Verify projection extension upgrades and removal (#725)
 
-- `scripts/backfill_episode_embeddings.py --require-complete`: after the run, count READY
-  episodes that still have no content embedding (the listing's own predicates, missing only) and
-  exit 3 if any remain. With `--dry-run` it only checks. For benchmark builds, where the
-  scheduler (and so the repair job) is off.
+- Teach the fence-lock writer census to follow typed repository factories, including the admission audit View writer.
+- Exercise an old worker holding a batch during a definition upgrade. Verify that a host without the extension preserves pending work and Views, and that the upgraded worker applies explicit migration and retirement while retaining undecided work.
 
-## 2026-10-25 - Store-only ingest (`store_only` on POST /api/memory)
+## 2026-11-27 - Coordinate extension runtime startup and shutdown (#725)
 
-- `store_only: true` stores and embeds the episode for the source-memory lane and never extracts
-  it: no Graphiti extraction and no evidence projection for its turn. The turn link
-  (`ADMITTED_ON`) is still drawn. For turns with nothing to extract, such as a fact-free question,
-  whose extraction collapses to zero edges and fails the episode. Default off; existing callers
-  are unchanged.
-- The mode is a durable `:Episodic.extraction_mode = 'store_only'` set at creation and returned by
-  every claim, so lease recovery, retries and requeues never extract it. The worker embeds, then
-  finishes READY (substage `store_only`) through a write fenced on the claim's owner and start
-  instant; a lost fence never falls through to extraction.
-- `reset_zero_extraction_episodes` exempts store-only rows (it would otherwise loop them).
-  `/api/episode-admission` still links a store-only episode but does not mint its projection.
-- `store_only` is in the idempotency digest only when set, so existing stored digests still match.
+- Bind the HTTP runtime extension registry after preflight succeeds, allowing failed startup to be retried with an explicit registry.
+- Include active projection lanes in scheduler status and pause or resume results. Drain scheduler jobs before closing graph clients.
+- Use a single extension View key for omitted, empty, and explicit default namespaces.

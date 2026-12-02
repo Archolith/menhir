@@ -15,6 +15,7 @@ from menhir.config import MemorySettings
 from menhir.core.runtime_preflight_capabilities import RuntimeCapabilities
 from menhir.core.runtime_preflight_env import check_expected_python_runtime, expected_venv_python
 from menhir.core.runtime_preflight_providers import (
+    CREDENTIAL_MISSING,
     CREDENTIAL_REJECTED,
     CREDENTIAL_UNVERIFIED,
     CREDENTIAL_VERIFIED,
@@ -221,13 +222,14 @@ def probe_openai_credential(
 ) -> str:
     """Ask the provider whether ``api_key`` is accepted, using the free ``GET /models`` call.
 
-    Bills no tokens. Three outcomes, so a network problem never masquerades as a bad key:
-    ``verified`` (2xx), ``rejected`` (401/403 -- the key itself is wrong), ``unverified``
-    (timeout, DNS, TLS, 5xx, 429 -- nothing is known; startup proceeds as before).
+    Bills no tokens. Four outcomes, so neither a network problem nor an empty key masquerades
+    as a bad key: ``missing`` (no key; no request is made), ``verified`` (2xx), ``rejected``
+    (401/403 -- the key itself is wrong), ``unverified`` (timeout, DNS, TLS, 5xx, 429 -- nothing
+    is known; startup proceeds as before).
     """
 
     if not api_key.strip():
-        return CREDENTIAL_REJECTED
+        return CREDENTIAL_MISSING
     request = Request(
         base_url.rstrip("/") + "/models",
         headers={"Authorization": f"Bearer {api_key}"},
@@ -327,6 +329,12 @@ def collect_runtime_capabilities(
             finally:
                 repo.close()
             if health is not None:
+                if health.get("wrong_assertion_count"):
+                    # #1006: reporting only; the assertion backfill is bounded, so never a failure.
+                    logger.warning(
+                        "TypedAssertion embeddings with a different dimension: %s (expected_dim=%s, dims=%s)",
+                        health["wrong_assertion_count"], expected_dim, health.get("assertion_dims"),
+                    )
                 if not health["ok"]:
                     failures.append(
                         "Stored graph embeddings do not match the current embedder "
@@ -381,6 +389,7 @@ def collect_runtime_capabilities(
             chat_model=graphiti_llm.chat_model,
             embed_model="" if embed_base_url != llama_base_url else graphiti_embed.embed_model,
             credential_status=cloud_credential,
+            require_chat_model=True,
         )
     else:
         graphiti_llm_ready = check_llama_connectivity(
@@ -389,8 +398,16 @@ def collect_runtime_capabilities(
             chat_model=graphiti_llm.chat_model,
             embed_model="" if embed_base_url != llama_base_url else graphiti_embed.embed_model,
         )
-    if not graphiti_llm_ready and cloud_credential == CREDENTIAL_REJECTED:
+    if not graphiti_llm_ready and cloud_credential == CREDENTIAL_MISSING:
+        failures.append("OPENAI_API_KEY is empty; set it in .env.")
+    elif not graphiti_llm_ready and cloud_credential == CREDENTIAL_REJECTED:
         failures.append("OpenAI rejected OPENAI_API_KEY (401/403) on GET /v1/models; set a valid key.")
+    elif (
+        not graphiti_llm_ready
+        and graphiti_llm.kind is ProviderKind.OPENAI
+        and not (graphiti_llm.chat_model or "").strip()
+    ):
+        failures.append("OPENAI_CHAT_MODEL is blank; set it (default gpt-4o-mini) or re-run `menhir setup --provider openai`.")
     elif not graphiti_llm_ready:
         failures.append(
             "Graphiti extraction connectivity/model check failed "

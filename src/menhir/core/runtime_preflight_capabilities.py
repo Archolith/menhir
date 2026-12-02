@@ -17,8 +17,9 @@ class RuntimeCapabilities:
     reranker_ready: bool
     failures: tuple[str, ...] = field(default_factory=tuple)
     #: Outcome of the free GET /v1/models credential probe for a cloud provider:
-    #: "verified" (200), "rejected" (401/403), "unverified" (network/other -- startup
-    #: proceeds), or "n/a" when no cloud provider is configured.
+    #: "verified" (200), "rejected" (401/403), "missing" (no key set; no request made),
+    #: "unverified" (network/other -- startup proceeds), or "n/a" when no cloud provider is
+    #: configured.
     cloud_credential: str = "n/a"
     #: Neo4j probe outcome: "ok", "unauthorized" (server reached, credentials refused),
     #: "unreachable" (no server answered), or "unknown".

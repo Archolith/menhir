@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "archolith-menhir"
-version = "0.3.4"
+version = "0.3.22"
 description = "Provenance, governed context, and code-impact analysis for coding agents."
 readme = "README.md"
 maintainers = [{ name = "Archolith", email = "contact@archolith.dev" }]
@@ -14,9 +14,14 @@ requires-python = ">=3.12"
 dependencies = [
     # Archolith fork of stable Graphiti 0.31.2, with native Menhir extension hooks.
     # Its distribution name differs from the graphiti_core import package.
-    "archolith-graphiti-core==0.31.2.post2",
+    "archolith-graphiti-core==0.32.1.post5",
+    # credential detection on memory writes (domain/secret_scrub.py)
+    "detect-secrets==1.5.0",
     "fastapi>=0.115,<1",
     "httpx>=0.27",
+    # openai 3.x builds httpx2 clients, which reject the httpx CachingDNSTransport in
+    # infrastructure/observability.py on every request (#1108). Lift with an httpx2 transport.
+    "openai>=2.45,<3",
     "jinja2>=3.1,<4",
     # PyPI release, not the git URL it replaced: 0.2.0 is the same code as commit 0a7c300
     # (the wheel and that tree hash identically across all 17 modules). Upgrading past
@@ -40,6 +45,14 @@ dependencies = [
     "tiktoken>=0.8,<1",
     # anchored-time resolver: dates of named holidays used as event anchors
     "holidays>=0.60,<1",
+    # cross-encoder recall rerank (services/cross_encoder_rerank.py): runtime, tokenizer, and the
+    # pinned model download. For CUDA, replace onnxruntime with onnxruntime-gpu.
+    "onnxruntime>=1.20,<2",
+    "tokenizers>=0.20,<1",
+    "huggingface-hub>=0.26,<3",
+    # polyglot Tree-sitter structural scanner (#1077): TS/JS, Kotlin/Java, Go, Rust
+    "tree-sitter>=0.24,<1",
+    "tree-sitter-language-pack>=0.7,<1",
 ]
 
 [project.urls]

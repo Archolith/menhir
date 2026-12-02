@@ -14,6 +14,7 @@ import sqlite3
 
 import pytest
 
+from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.metric_receipts import MetricReceiptStore
 from menhir.services.metric_write_coordinator import (
@@ -233,7 +234,9 @@ def test_crash_after_graph_write_before_committed_converges(coord):
     # Rewind the journal to PREPARED: the graph write landed, the commit stamp did not.
     with sqlite3.connect(coord.telemetry_db_path) as conn:
         conn.execute(
-            "UPDATE graph_operations SET state='PREPARED', committed_at=NULL WHERE op_id=?", (op,)
+            "UPDATE graph_operations SET state='PREPARED', committed_at=NULL, owner_token=? "
+            "WHERE op_id=?",
+            (oo.process_owner_token(), op),
         )
         conn.commit()
 
@@ -278,7 +281,10 @@ def test_drift_marks_needs_review_and_does_not_mutate(coord):
     coord.graph_adapter.metrics["ns::s::c"]["value"] = 999.0
     writes_before = coord.graph_adapter.write_calls
     with sqlite3.connect(coord.telemetry_db_path) as conn:
-        conn.execute("UPDATE graph_operations SET state='PREPARED' WHERE op_id=?", (op,))
+        conn.execute(
+            "UPDATE graph_operations SET state='PREPARED', owner_token=? WHERE op_id=?",
+            (oo.process_owner_token(), op),
+        )
         conn.commit()
 
     out = coord._replay_prepared()
@@ -298,7 +304,9 @@ def test_unresolved_op_fences_competing_write(coord):
     with pytest.raises(RuntimeError):
         coord.record_run_tally(subject="s", counter="c", value=1.0, namespace="ns")
     op = coord.journal.list_by_state("PREPARED")[0]["op_id"]
-    coord.journal.mark_needs_review(op, observed_error="drift")
+    coord.journal.mark_needs_review(
+        op, owner_token=coord.journal.get(op)["owner_token"], observed_error="drift"
+    )
 
     from menhir.infrastructure.graph_operations import GraphOperationError
 
@@ -313,7 +321,9 @@ def test_needs_review_is_not_auto_replayed(coord):
     with pytest.raises(RuntimeError):
         coord.record_run_tally(subject="s", counter="c", value=1.0, namespace="ns")
     op = coord.journal.list_by_state("PREPARED")[0]["op_id"]
-    coord.journal.mark_needs_review(op, observed_error="operator hold")
+    coord.journal.mark_needs_review(
+        op, owner_token=coord.journal.get(op)["owner_token"], observed_error="operator hold"
+    )
 
     out = coord._replay_prepared()
     assert out == {"replayed": 0, "drifted": 0, "failed": 0}

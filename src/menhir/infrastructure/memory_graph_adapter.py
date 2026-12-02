@@ -12,11 +12,17 @@ Sub-repositories:
 from __future__ import annotations
 
 import logging
+import random
+import time
 import uuid as uuidlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from menhir.infrastructure.view_models import ViewKind
+
+if TYPE_CHECKING:
+    from menhir.extensions import RuntimeExtensions
 
 from menhir.infrastructure.episode_repository import (
     EpisodeRepository,
@@ -29,7 +35,17 @@ from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.infrastructure.consolidation_queries import ConsolidationRepository
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.memory_queries import (
+    NAMESPACE_ERASE_PREDICATE,
+    NAMESPACE_PRIMARY_LABEL_CASE,
+    NAMESPACE_SUBORDINATES_CALL,
+)
 from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.infrastructure.vector_indexes import (
+    VectorIndexCatalog,
+    ensure_vector_indexes,
+    resolve_vector_dimensions,
+)
 from menhir.infrastructure.schema import (
     PhaseOneSchemaResult,
     PHASE_ONE_REQUIRED_CONSTRAINTS,
@@ -41,6 +57,12 @@ from menhir.infrastructure.schema import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: A writer can lose once per concurrent winner, and intake runs on the default thread pool, so
+#: the cap is generous and the budget bounds the wait (#604).
+_ADMISSION_AUDIT_MAX_ATTEMPTS = 50
+_ADMISSION_AUDIT_BUDGET_S = 10.0
+_sleep = time.sleep  # module seam so tests skip the backoff
 
 # Re-export so existing callers importing from this module still work.
 __all__ = [
@@ -59,8 +81,15 @@ class MemoryGraphAdapter:
     neo4j: Neo4jRepository | FalkorLiteRepository
     # keyword-only dataclass field (a same-named property would clobber the init default)
     counting_enabled: bool = field(default=False, kw_only=True)
+    #: The configured embedder's dimension, for creating vector indexes (#574); None = infer.
+    embedding_dimensions: int | None = field(default=None, kw_only=True)
     # unit 4R: counted Views fold by count decision; only effective with counting on.
     counting_match_enabled: bool = field(default=True, kw_only=True)
+    extensions: RuntimeExtensions | None = field(default=None, kw_only=True, repr=False)
+
+    @property
+    def view_kinds(self) -> Mapping[str, ViewKind] | None:
+        return self.extensions.view_kinds if self.extensions else None
 
     def __post_init__(self) -> None:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
@@ -69,12 +98,12 @@ class MemoryGraphAdapter:
         from menhir.infrastructure.temporal_repository import TemporalRepository
         from menhir.infrastructure.candidate_repository import CandidateRepository
         from menhir.infrastructure.artifact_repository import ArtifactRepository
-        from menhir.infrastructure.view_repository import ViewRepository
+        from menhir.infrastructure.view_repository import build_view_repository
         from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
         from menhir.infrastructure.personal_memory_queries import PersonalMemoryRepository
         from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
 
-        self._memory_queries = MemoryQueryRepository(self.neo4j)
+        self._memory_queries = MemoryQueryRepository(self.neo4j, vector_catalog=VectorIndexCatalog())
         self._episodes = EpisodeRepository(self.neo4j)
         self._consolidation = ConsolidationRepository(self.neo4j)
         self._correlation = CorrelationRepository(self.neo4j)
@@ -87,9 +116,15 @@ class MemoryGraphAdapter:
         # answering different questions -- see domain/work_artifact.py.
         self._artifacts = ArtifactRepository(self.neo4j)
         self._work_artifacts = WorkArtifactRepository(self.neo4j)
-        self._views = ViewRepository(self.neo4j)
+        from menhir.extensions import resolve_graph_extensions
+
+        self.extensions = resolve_graph_extensions(self.extensions, bind=True)
+        self._views = build_view_repository(self.neo4j, extensions=self.extensions)
         self._personal_memory = PersonalMemoryRepository(self.neo4j)
         self._turn_evidence = TurnEvidenceRepository(self.neo4j)
+        from menhir.infrastructure.build_report_queries import BuildReportQueries
+
+        self._build_report = BuildReportQueries(self.neo4j)
         from menhir.infrastructure.tool_event_repository import ToolEventRepository
         self._tool_events = ToolEventRepository(self.neo4j)
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
@@ -167,6 +202,26 @@ class MemoryGraphAdapter:
             actual_constraints.get(name) == expected
             for name, expected in required_constraints.items()
         )
+
+    def phase_one_constraint_duplicates(self) -> dict[str, int]:
+        """Per required uniqueness constraint, how many values are held by more than one node.
+
+        Diagnostic for a refused startup (#742): a CREATE CONSTRAINT over duplicate values fails,
+        so the count tells the operator what to repair. Only nonzero counts are returned.
+        """
+        counts: dict[str, int] = {}
+        for name, _type, _entity, labels, properties in PHASE_ONE_REQUIRED_CONSTRAINTS:
+            label = ":".join(f"`{item}`" for item in labels)
+            present = " AND ".join(f"n.`{prop}` IS NOT NULL" for prop in properties)
+            keys = ", ".join(f"n.`{prop}` AS k{idx}" for idx, prop in enumerate(properties))
+            rows = self.neo4j.execute(
+                f"MATCH (n:{label}) WHERE {present} "
+                f"WITH {keys}, count(*) AS n WHERE n > 1 RETURN count(*) AS duplicates"
+            )
+            value = int(rows[0].get("duplicates", 0)) if rows else 0
+            if value:
+                counts[name] = value
+        return counts
 
     def scalar_state_schema_ready(self) -> bool:
         """Return True when the ScalarStateView typed-assertion DDL is online. Feature-scoped: a
@@ -321,6 +376,22 @@ class MemoryGraphAdapter:
                 failures.append(str(exc))
         return failures
 
+    def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
+        """Merge duplicate fences and bring the evidence-lifecycle constraints online (#603).
+        Every start; raises EvidenceLifecycleSchemaError when they cannot come online."""
+        from menhir.infrastructure.evidence_lifecycle_schema import ensure_evidence_lifecycle_schema
+        return ensure_evidence_lifecycle_schema(self.neo4j)
+
+    def ensure_vector_indexes(self) -> dict[str, str]:
+        """Create missing similarity-search vector indexes (#574); never raises. Every start, like
+        `retire_obsolete_indexes`, so existing installs get them on upgrade."""
+        try:
+            dimensions = resolve_vector_dimensions(self.embedding_dimensions, self.neo4j.execute)
+        except Exception as exc:  # pragma: no cover - external dependency behavior
+            logger.warning("Vector index dimension lookup failed: %s", exc)
+            dimensions = None
+        return ensure_vector_indexes(self.neo4j.execute, dimensions)
+
     # -------------------------------------------------------------------------
     # Episode lifecycle delegates → EpisodeRepository
     # -------------------------------------------------------------------------
@@ -390,19 +461,69 @@ class MemoryGraphAdapter:
     def set_episode_content_embedding(
         self, episode_uuid: str, embedding: list[float], model: str, *,
         expected_content: str | None = None,
+        embedding_input_sha256: str | None = None,
     ) -> bool:
         """See EpisodeLifecycleRepository.set_episode_content_embedding."""
         return self._episodes.set_episode_content_embedding(
-            episode_uuid, embedding, model, expected_content=expected_content
+            episode_uuid, embedding, model, expected_content=expected_content,
+            embedding_input_sha256=embedding_input_sha256,
         )
 
     def episodic_twin_uuids(self, node_uuid: str) -> list[str]:
         """See EpisodeLifecycleRepository.episodic_twin_uuids."""
         return self._episodes.episodic_twin_uuids(node_uuid)
 
-    def erasure_evidence_uuids(self, node_uuid: str) -> list[str]:
+    def erasure_evidence_uuids(
+        self, node_uuid: str, *, caller_namespace: str | None = None
+    ) -> list[str]:
         """See EpisodeLifecycleRepository.erasure_evidence_uuids."""
-        return self._episodes.erasure_evidence_uuids(node_uuid)
+        return self._episodes.erasure_evidence_uuids(node_uuid, caller_namespace=caller_namespace)
+
+    def erase_target_namespace_keys(self, node_uuid: str) -> list[str]:
+        """See MemoryQueries.erase_target_namespace_keys."""
+        return self._memory_queries.erase_target_namespace_keys(node_uuid)
+
+    # Erasure compensation for enrichment racing an erase (see services/erasure_compensation).
+    def episode_erased_by_user(self, episode_uuid: str) -> bool:
+        return self._episodes.episode_erased_by_user(episode_uuid)
+
+    def link_erased_twin(self, episode_uuid: str, resolved_episode_uuid: str) -> bool:
+        return self._episodes.link_erased_twin(episode_uuid, resolved_episode_uuid)
+
+    def list_erased_twin_compensations(self, limit: int) -> list[dict]:
+        return self._episodes.list_erased_twin_compensations(limit)
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        return self._episodes.clear_erasure_compensation(episode_uuid)
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        return self._episodes.erasure_compensation_pending(episode_uuid)
+
+    def find_unlinked_erased_twin(self, episode_uuid: str) -> dict:
+        return self._episodes.find_unlinked_erased_twin(episode_uuid)
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        return self._episodes.list_unlinked_erased_queue_nodes(limit)
+
+    def mark_compensation_checked(self, episode_uuid: str, outcome: str) -> None:
+        self._episodes.mark_compensation_checked(episode_uuid, outcome)
+
+    def erasure_derived_preview(
+        self, erased_uuids: list[str], *, twin_found: bool | None = None
+    ) -> dict[str, object]:
+        """See EpisodeLifecycleRepository.erasure_derived_preview."""
+        return self._episodes.erasure_derived_preview(erased_uuids, twin_found=twin_found)
+
+    def scrub_merge_audit_for_episodes(
+        self,
+        erased_uuids: list[str],
+        deleted_entity_uuids: list[str] | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, object]:
+        """See MemoryQueries.scrub_merge_audit_for_episodes."""
+        return self._memory_queries.scrub_merge_audit_for_episodes(
+            erased_uuids, deleted_entity_uuids or [], namespace=namespace)
 
     def list_episodes_missing_content_embedding(
         self,
@@ -412,11 +533,20 @@ class MemoryGraphAdapter:
         after_uuid: str | None = None,
         model: str | None = None,
         ready_only: bool = False,
+        settled_only: bool = False,
+        max_failures: int | None = None,
     ) -> list[dict[str, Any]]:
         """See EpisodeLifecycleRepository.list_episodes_missing_content_embedding."""
         return self._episodes.list_episodes_missing_content_embedding(
-            namespace, limit, after_uuid=after_uuid, model=model, ready_only=ready_only
+            namespace, limit, after_uuid=after_uuid, model=model, ready_only=ready_only,
+            settled_only=settled_only, max_failures=max_failures,
         )
+
+    def record_source_embedding_failures(
+        self, episode_uuids: list[str], limit: int | None = None,
+    ) -> dict[str, int]:
+        """See EpisodeLifecycleRepository.record_source_embedding_failures."""
+        return self._episodes.record_source_embedding_failures(episode_uuids, limit)
 
     def create_evidence_projection(
         self, *, turn_evidence_uuid: str, projection_uuid: str, name: str,
@@ -454,18 +584,26 @@ class MemoryGraphAdapter:
     ) -> list[dict[str, Any]]:
         return self._episodes.fetch_failed_episode_retry_candidates(limit)
 
+    def park_failed_episode_retry(self, episode_uuid: str, *, failed_at: str, reason: str) -> bool:
+        """See EpisodeLifecycleRepository.park_failed_episode_retry (#925)."""
+        return self._episodes.park_failed_episode_retry(
+            episode_uuid, failed_at=failed_at, reason=reason
+        )
+
     def fetch_failed_error_signatures(self, limit: int = 25) -> list[dict[str, Any]]:
         """Return FAILED episodes grouped by error text, most common first."""
         return self._episodes.fetch_failed_error_signatures(limit)
 
-    def find_completed_episode_artifact(
-        self,
-        *,
-        anchor_uuid: str,
-        anchor_name: str,
-    ) -> dict[str, Any] | None:
-        return self._episodes.find_completed_episode_artifact(
-            anchor_uuid=anchor_uuid, anchor_name=anchor_name
+    def linked_twin_artifact(self, episode_uuid: str) -> dict[str, Any] | None:
+        """See EpisodeLifecycleRepository.linked_twin_artifact (finalize-from-link read)."""
+        return self._episodes.linked_twin_artifact(episode_uuid)
+
+    def clear_uncompleted_twin_link(
+        self, episode_uuid: str, resolved_episode_uuid: str, *, executor: Any = None
+    ) -> bool:
+        """See EpisodeLifecycleRepository.clear_uncompleted_twin_link (#905)."""
+        return self._episodes.clear_uncompleted_twin_link(
+            episode_uuid, resolved_episode_uuid, executor=executor
         )
 
     def claim_pending_episode(
@@ -476,13 +614,16 @@ class MemoryGraphAdapter:
         context_retry_attempts: int | None = None,
         worker_id: str,
         lease_seconds: int,
+        reserved_twin_uuid: str | None = None,
     ) -> dict[str, Any] | None:
+        extra = {"reserved_twin_uuid": reserved_twin_uuid} if reserved_twin_uuid else {}
         return self._episodes.claim_pending_episode(
             episode_uuid,
             max_attempts=max_attempts,
             context_retry_attempts=context_retry_attempts,
             worker_id=worker_id,
             lease_seconds=lease_seconds,
+            **extra,
         )
 
     def mark_episode_ready(
@@ -510,6 +651,38 @@ class MemoryGraphAdapter:
             nodes_touched=nodes_touched,
             edges_touched=edges_touched,
             **extra,
+        )
+
+    def mark_episode_ready_with_receipt(
+        self,
+        episode_uuid: str,
+        *,
+        worker_id: str,
+        claim_started_at: Any,
+        twin_uuid: str,
+        namespace: str,
+        gate_epoch: int,
+        capture_id: str | None,
+        receipt_fields: dict[str, Any],
+        resolved_episode_uuid: str,
+        nodes_touched: int,
+        edges_touched: int,
+        policy_empty_reason: str | None = None,
+    ) -> str:
+        """``"ready"`` or ``"not_owner"``; raises ``FenceLost`` when an erase intervened."""
+        return self._episodes.mark_episode_ready_with_receipt(
+            episode_uuid,
+            worker_id=worker_id,
+            claim_started_at=claim_started_at,
+            twin_uuid=twin_uuid,
+            namespace=namespace,
+            gate_epoch=gate_epoch,
+            capture_id=capture_id,
+            receipt_fields=receipt_fields,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            policy_empty_reason=policy_empty_reason,
         )
 
     def mark_episode_failed(
@@ -562,6 +735,8 @@ class MemoryGraphAdapter:
         session_id: str,
         user_id: str,
         source: str,
+        *,
+        read_epoch: int | None = None,
     ) -> str | None:
         """Create a raw-capture entity for a failed episode with memorable content.
 
@@ -579,6 +754,7 @@ class MemoryGraphAdapter:
             session_id=session_id,
             user_id=user_id,
             source=source,
+            read_epoch=read_epoch,
         )
         if entity_uuid:
             # Stamp through the standard choke point to ensure trust metadata flows correctly
@@ -608,51 +784,11 @@ class MemoryGraphAdapter:
         return self._episodes.mark_raw_capture_superseded(episode_uuid)
 
     def fail_exhausted_pending_episodes(self, *, max_attempts: int) -> int:
-        """Mark exhausted PENDING episodes as FAILED, with raw-capture creation for each.
+        """Mark exhausted PENDING episodes as FAILED.
 
-        PART 2: Creates raw-capture entities for exhausted episodes with content before
-        marking them as failed, so terminal breakage preserves the episode text for recall.
-
-        This body was dead until 2026-08-19: a second, bare-delegation definition of the same
-        method later in the class shadowed it, so an exhausted episode was marked FAILED with
-        no raw capture and its text never reached recall (recall searches ``:Entity``; the
-        surviving ``:Episodic`` node is not one). Restoring it also switches its cost back on,
-        which is why ``fetch_exhausted_pending_episodes`` is now bounded by a LIMIT and
-        ``raw_capture_for`` is indexed -- the per-episode MERGE below is a label scan without it.
+        No raw-capture copy is written (#662): a FAILED episode stays recallable through the
+        source-memory lane, and the repair job embeds it if the ingest step never did.
         """
-        import logging
-
-        logger = logging.getLogger(__name__)
-
-        # Fetch episodes that will be marked as exhausted
-        exhausted_episodes = self._episodes.fetch_exhausted_pending_episodes(
-            max_attempts=max_attempts
-        )
-
-        # Create raw-captures for episodes with content (best-effort, don't block failure)
-        for row in exhausted_episodes:
-            content = str(row.get("content") or "").strip()
-            if content:  # Only create capture if there's content
-                try:
-                    episode_uuid = row.get("episode_uuid")
-                    capture_name = content[:60].replace("\n", " ").strip()
-                    self.create_raw_capture_entity(
-                        episode_uuid=episode_uuid,
-                        name=capture_name,
-                        content=content,
-                        namespace=row.get("namespace") or "default",
-                        session_id=row.get("session_id") or "",
-                        user_id=row.get("user_id") or "",
-                        source=row.get("source") or "claude-code",
-                    )
-                except Exception as e:
-                    logger.debug(
-                        "Failed to create raw-capture for exhausted episode %s: %s",
-                        row.get("episode_uuid"),
-                        e,
-                    )
-
-        # Now mark all exhausted episodes as failed
         return self._episodes.fail_exhausted_pending_episodes(max_attempts=max_attempts)
 
     def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
@@ -688,7 +824,7 @@ class MemoryGraphAdapter:
         EpisodeLifecycleRepository.lookup_entities_by_normalized_names)."""
         return self._episodes.lookup_entities_by_normalized_names(namespace, spellings)
 
-    def ensure_self_entity(self, namespace: str) -> str:
+    def ensure_self_entity(self, namespace: str) -> str | None:
         """Idempotently MERGE the canonical per-namespace self :Entity and return its (deterministic)
         uuid — the binding target for first-person typed-scalar assertions (C.4.3 canonical self).
 
@@ -696,10 +832,10 @@ class MemoryGraphAdapter:
         reported, never absorbed; see `EpisodeLifecycleRepository.ensure_self_entity`."""
         return self._episodes.ensure_self_entity(namespace)
 
-    def link_self_tiers(self, namespace: str) -> bool:
+    def link_self_tiers(self, namespace: str, *, executor: Any = None) -> bool:
         """Structural INFERRED_VIEW_OF link from anchored self to inferred self, only when both
         exist; see `EpisodeLifecycleRepository.link_self_tiers`."""
-        return self._episodes.link_self_tiers(namespace)
+        return self._episodes.link_self_tiers(namespace, executor=executor)
 
     def mark_episode_store_only(
         self, episode_uuid: str, *, worker_id: str, claim_started_at: object | None,
@@ -753,6 +889,7 @@ class MemoryGraphAdapter:
         bootstrap_scope: str | None = None,
         belief_commit: str | None = None,
         belief_branch: str | None = None,
+        executor: Any = None,
     ) -> PolicyStampResult:
         return self._episodes.stamp_ingest_metadata(
             node_uuids=node_uuids,
@@ -765,6 +902,7 @@ class MemoryGraphAdapter:
             bootstrap_scope=bootstrap_scope,
             belief_commit=belief_commit,
             belief_branch=belief_branch,
+            executor=executor,
         )
 
     def record_retention_sources(
@@ -773,11 +911,13 @@ class MemoryGraphAdapter:
         source_episode_uuid: str,
         entity_uuids: list[str],
         namespace: str | None = None,
+        executor: Any = None,
     ) -> int:
         return self._episodes.record_retention_sources(
             source_episode_uuid=source_episode_uuid,
             entity_uuids=entity_uuids,
             namespace=namespace,
+            executor=executor,
         )
 
     def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
@@ -796,22 +936,39 @@ class MemoryGraphAdapter:
         legacy event log (event-history lane archived): every :TypedEventAssertion in the namespace and every
         :TypedEventAssertionHead that HAS_VERSION to an event assertion in the namespace.
         """
-        namespace_clause = (
-            " OR (n:Episodic AND n.namespace = $namespace)"
-            " OR ((n:TypedAssertion OR n:TypedAssertionHead OR "
-            "n:ScalarConsolidationWatermark OR n:TurnEvidence) AND n.namespace = $namespace)"
-            # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
-            " OR (n:TypedEventAssertion AND n.namespace = $namespace)"
-            " OR (n:TypedEventAssertionHead AND EXISTS {"
-            " MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE ev.namespace = $namespace})"
-            if namespace is not None else ""
-        )
+        # Same predicate and subordinate expansion as the delete, so count == deleted.
+        # With namespace=None every namespace term is null-false, leaving the group_id partition.
         rows = self.neo4j.execute(
-            f"MATCH (n) WHERE n.group_id = $group_id{namespace_clause} "
-            "RETURN count(DISTINCT n) AS total",
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " RETURN size(direct) + size(subs) AS total",
             params={"group_id": group_id, "namespace": namespace},
         )
         return int(rows[0].get("total", 0)) if rows else 0
+
+    def count_namespace_by_label(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> dict[str, int]:
+        """Per-label counts over the exact set count_namespace counts.
+
+        The label is the first match in NAMESPACE_PRIMARY_LABEL_CASE (a fixed priority list of
+        the known labels), falling back to head(labels(n)); never a bare head(labels(n)) for
+        known labels, since multi-label nodes make that order arbitrary.
+        """
+        rows = self.neo4j.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return {
+            str(r["label"]): int(r.get("total", 0) or 0)
+            for r in (rows or [])
+            if r.get("label")
+        }
 
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
         """Map uuid -> namespace for nodes that still exist. Missing uuids are absent.
@@ -845,19 +1002,12 @@ class MemoryGraphAdapter:
         ``delete_namespace`` is about to destroy. If the two predicates drifted, an erasure
         would delete graph nodes whose sidecar content it never recorded a subject for.
         """
-        namespace_clause = (
-            " OR (n:Episodic AND n.namespace = $namespace)"
-            " OR ((n:TypedAssertion OR n:TypedAssertionHead OR "
-            "n:ScalarConsolidationWatermark OR n:TurnEvidence) AND n.namespace = $namespace)"
-            # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
-            " OR (n:TypedEventAssertion AND n.namespace = $namespace)"
-            " OR (n:TypedEventAssertionHead AND EXISTS {"
-            " MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE ev.namespace = $namespace})"
-            if namespace is not None else ""
-        )
         rows = self.neo4j.execute(
-            f"MATCH (n) WHERE n.group_id = $group_id{namespace_clause} "
-            "AND n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
             params={"group_id": group_id, "namespace": namespace},
         )
         return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
@@ -882,11 +1032,14 @@ class MemoryGraphAdapter:
         return int(result["deleted"])
 
     def flag_memory(
-        self, node_uuid: str, bootstrap_scope: str | None = None
+        self,
+        node_uuid: str,
+        bootstrap_scope: str | None = None,
+        pin_priority: int | None = None,
     ) -> bool:
         """Persist the explicit v1 retention override on a node."""
         return self._memory_queries.flag_memory(
-            node_uuid, bootstrap_scope=bootstrap_scope
+            node_uuid, bootstrap_scope=bootstrap_scope, pin_priority=pin_priority
         )
 
     def unflag_memory(self, node_uuid: str) -> bool:
@@ -897,11 +1050,42 @@ class MemoryGraphAdapter:
         """Promote a PERSISTENT memory to PROMOTED (operator-curated ground truth, SSOT-08)."""
         return self._memory_queries.promote_memory(node_uuid)
 
+    def retire_memory(
+        self, node_uuid: str, *, reason: str = "", retired_by: str = ""
+    ) -> dict[str, Any]:
+        """Hide a memory from default recall (visibility only); see MemoryQueryRepository."""
+        return self._memory_queries.retire_memory(node_uuid, reason=reason, retired_by=retired_by)
+
+    def restore_memory(self, node_uuid: str) -> dict[str, Any]:
+        """Undo retire_memory: the memory returns to its prior visibility."""
+        return self._memory_queries.restore_memory(node_uuid)
+
     def delete_memory(self, node_uuid: str) -> bool:
         """Delete a memory/observation, cascade its assertions, and repair scalar projections."""
+        return bool(self.delete_memory_detailed(node_uuid)["touched"])
+
+    def delete_memory_detailed(
+        self,
+        node_uuid: str,
+        *,
+        erased_uuids: list[str] | None = None,
+        deletable_entity_uuids: list[str] | None = None,
+        scope_namespace: str | None = None,
+    ) -> dict[str, object]:
+        """delete_memory returning the full cascade result; erased_uuids spans the whole erasure.
+
+        deletable_entity_uuids: when given, only these single-source entities are deleted (the
+        erasure fenced them); any other single-source entity is flagged instead.
+        scope_namespace: the caller's namespace; bounds the cleanup when the target is gone.
+        """
         operation_id = uuidlib.uuid4().hex
+        extra: dict[str, object] = {"erased_uuids": erased_uuids} if erased_uuids else {}
+        if deletable_entity_uuids is not None:
+            extra["deletable_entity_uuids"] = list(deletable_entity_uuids)
+        if scope_namespace:
+            extra["scope_namespace"] = scope_namespace
         result = self._memory_queries.delete_memory_with_scalar_cascade(
-            node_uuid, operation_id=operation_id)
+            node_uuid, operation_id=operation_id, **extra)
         repair = self.scalar_state_service().repair_pending_deletions(
             operation_id=operation_id, as_of=datetime.now(timezone.utc))
         if repair["failed"]:
@@ -909,13 +1093,31 @@ class MemoryGraphAdapter:
                 "memory %s deleted with %d scalar projection repair(s) pending retry",
                 node_uuid, len(repair["failed"]),
             )
-        return bool(result["touched"])
+        return result
 
     def fetch_candidate_metadata(
         self, node_uuids: list[str]
     ) -> list[dict[str, object]]:
         """Fetch scoring-relevant fields for candidate nodes."""
         return self._memory_queries.fetch_candidate_metadata(node_uuids)
+
+    def get_session_episode_neighbors(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Sequence[str] | None = None,
+    ) -> list[dict[str, object]]:
+        """Cypher-bounded +-window adjacent queue :Episodic turns in ``session_id`` (#1057)."""
+        return self._memory_queries.get_session_episode_neighbors(
+            session_id,
+            anchor_uuid,
+            window=window,
+            namespace=namespace,
+            sources=sources,
+        )
 
     def search_episode_embeddings(
         self,
@@ -927,11 +1129,13 @@ class MemoryGraphAdapter:
         subject_uuid: str | None = None,
         resolved_only: bool = False,
         sources: Sequence[str] | None = None,
+        include_retired: bool = False,
     ) -> list[dict[str, object]]:
         """Source-memory lane search over :Episodic content embeddings (read-only)."""
         return self._memory_queries.search_episode_embeddings(
             query_vector, limit=limit, namespace=namespace, model=model,
             subject_uuid=subject_uuid, resolved_only=resolved_only, sources=sources,
+            include_retired=include_retired,
         )
 
     def timeline_page(
@@ -997,9 +1201,51 @@ class MemoryGraphAdapter:
         """Hydrate surfaced :TypedAssertion observations by id (Phase 4a.2 observation lane)."""
         return self._memory_queries.fetch_assertion_candidate_metadata(assertion_ids)
 
-    def fetch_temporal_facts(self, node_uuids: list[str]) -> list[dict[str, object]]:
-        """Fetch bi-temporal fact-edge state for candidate nodes."""
-        return self._memory_queries.fetch_temporal_facts(node_uuids)
+    # Derived re-derive repair (see services/derived_rederive).
+    def list_pending_derived_rederive(self, limit: int) -> list[dict]:
+        return self._memory_queries.list_pending_derived_rederive(limit)
+
+    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict | None:
+        return self._memory_queries.load_derived_rederive_item(item_kind, item_uuid)
+
+    def apply_derived_rederive(self, **kwargs) -> bool:
+        return self._memory_queries.apply_derived_rederive(**kwargs)
+
+    def mark_derived_rederive_status(self, repair_key: str, status: str) -> bool:
+        return self._memory_queries.mark_derived_rederive_status(repair_key, status)
+
+    def defer_derived_rederive(self, repair_key: str) -> bool:
+        return self._memory_queries.defer_derived_rederive(repair_key)
+
+    def list_embed_pending_derived_rederive(self, limit: int) -> list[dict]:
+        return self._memory_queries.list_embed_pending_derived_rederive(limit)
+
+    def requeue_failed_derived_rederive(
+        self, cooldown_days: float, limit: int, max_requeues: int
+    ) -> list[dict]:
+        return self._memory_queries.requeue_failed_derived_rederive(
+            cooldown_days, limit, max_requeues
+        )
+
+    def record_derived_rederive_embed_failure(
+        self, repair_key: str, error_class: str, max_attempts: int
+    ) -> str | None:
+        return self._memory_queries.record_derived_rederive_embed_failure(
+            repair_key, error_class, max_attempts
+        )
+
+    def record_derived_rederive_failure(
+        self, repair_key: str, error_class: str, max_attempts: int
+    ) -> str | None:
+        return self._memory_queries.record_derived_rederive_failure(
+            repair_key, error_class, max_attempts
+        )
+
+    def fetch_temporal_facts(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
+        """Fetch bi-temporal fact-edge state for candidate nodes, scoped to ``namespace``."""
+        return self._memory_queries.fetch_temporal_facts(node_uuids, namespace=namespace)
 
     def fetch_candidate_fact_edges(
         self, node_uuids: list[str]
@@ -1057,8 +1303,22 @@ class MemoryGraphAdapter:
             max_sharpness=max_sharpness,
         )
 
-    def compress_node(self, node_uuid: str, compressed_summary: str) -> bool:
-        return self._consolidation.compress_node(node_uuid, compressed_summary)
+    def compress_node(
+        self,
+        node_uuid: str,
+        compressed_summary: str,
+        *,
+        read_content: str | None,
+        min_days_since_accessed: float,
+        read_summary: str | None = None,
+        read_epoch: int | None = None,
+        fence_key: str | None = None,
+    ) -> bool:
+        return self._consolidation.compress_node(
+            node_uuid, compressed_summary, read_content=read_content,
+            min_days_since_accessed=min_days_since_accessed, read_summary=read_summary,
+            read_epoch=read_epoch, fence_key=fence_key,
+        )
 
     def mark_decay_candidates_selected(self, node_uuids: list[str]) -> int:
         return self._consolidation.mark_decay_candidates_selected(node_uuids)
@@ -1066,13 +1326,30 @@ class MemoryGraphAdapter:
     def fetch_node_freshness(self, node_uuids: list[str]) -> dict[str, str]:
         return self._consolidation.fetch_node_freshness(node_uuids)
 
-    def complete_rehydration(
-        self, node_uuid: str, updated_content: str | None = None
-    ) -> bool:
-        return self._consolidation.complete_rehydration(node_uuid, updated_content)
+    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
+        return self._consolidation.fetch_rehydration_state(node_uuid)
 
-    def bridge_and_delete(self, node_uuid: str) -> dict[str, int]:
-        return self._consolidation.bridge_and_delete(node_uuid)
+    def complete_rehydration(
+        self,
+        node_uuid: str,
+        updated_content: str | None = None,
+        *,
+        read_summary: str | None,
+        read_base: str | None,
+        source_uuids: tuple[str, ...] = (),
+        read_epoch: int | None = None,
+    ) -> bool:
+        return self._consolidation.complete_rehydration(
+            node_uuid, updated_content, read_summary=read_summary, read_base=read_base,
+            source_uuids=source_uuids, read_epoch=read_epoch,
+        )
+
+    def bridge_and_delete(self, node_uuid: str, **gate: Any) -> dict[str, Any]:
+        """Delegate; every gate keyword of ``ConsolidationRepository.bridge_and_delete`` is required."""
+        return self._consolidation.bridge_and_delete(node_uuid, **gate)
+
+    def decay_delete_gate_passes(self, node_uuid: str, **gate: Any) -> bool:
+        return self._consolidation.decay_delete_gate_passes(node_uuid, **gate)
 
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
         """Return high-level graph counts, optionally scoped to one silo (CF-33)."""
@@ -1107,6 +1384,17 @@ class MemoryGraphAdapter:
             workspace=workspace, namespace=namespace
         )
 
+    def fetch_flagged_pin_counts(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, int]:
+        """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
+        return self._memory_queries.fetch_flagged_pin_counts(
+            workspace=workspace, namespace=namespace
+        )
+
     def unflag_structural_nodes(self) -> int:
         """One-time cleanup: remove user_flagged from structural graph nodes."""
         return self._memory_queries.unflag_structural_nodes()
@@ -1118,6 +1406,24 @@ class MemoryGraphAdapter:
         return self._memory_queries.fetch_memory_by_uuid(
             node_uuid, namespace=namespace
         )
+
+    def list_namespace_records(
+        self,
+        namespace: str,
+        *,
+        kind: str = "memory",
+        limit: int = 50,
+        after_id: str | None = None,
+        source: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """One page of a silo's erasable records of one kind (see MemoryQueryRepository)."""
+        return self._memory_queries.list_namespace_records(
+            namespace, kind=kind, limit=limit, after_id=after_id, source=source
+        )
+
+    def namespace_status(self, namespace: str, *, include_similar: bool) -> dict[str, Any]:
+        """Whether a namespace holds any record, and stored spellings it may mean (#671)."""
+        return self._memory_queries.namespace_status(namespace, include_similar=include_similar)
 
     def fetch_memories_by_scope(
         self, scope: str, limit: int = 10, *, namespace: str | None = None
@@ -1145,13 +1451,13 @@ class MemoryGraphAdapter:
     def count_persistent_edges(self, node_uuid: str) -> int:
         return self._consolidation.count_persistent_edges(node_uuid)
 
-    def promote_to_persistent(self, node_uuids: list[str]) -> int:
+    def promote_to_persistent(self, node_uuids: list[str]) -> list[str]:
         return self._consolidation.promote_to_persistent(node_uuids)
 
     def delete_session_nodes(self, node_uuids: list[str]) -> int:
         return self._consolidation.delete_session_nodes(node_uuids)
 
-    def set_demote_ttl(self, node_uuids: list[str], ttl_days: int) -> int:
+    def set_demote_ttl(self, node_uuids: list[str], ttl_days: int) -> list[str]:
         return self._consolidation.set_demote_ttl(node_uuids, ttl_days)
 
     def fetch_ttl_expired_session_uuids(self, session_id: str | None = None) -> list[dict[str, Any]]:
@@ -1174,6 +1480,28 @@ class MemoryGraphAdapter:
 
     def set_conflict_group_status(self, group_id: str, status: str) -> int:
         return self._consolidation.set_conflict_group_status(group_id, status)
+
+    def set_conflict_member_status(
+        self, group_id: str, node_uuid: str, *, from_status: str, to_status: str,
+        namespace: str | None = None,
+    ) -> bool:
+        return self._consolidation.set_conflict_member_status(
+            group_id, node_uuid, from_status=from_status, to_status=to_status, namespace=namespace
+        )
+
+    def auto_resolve_settled_conflict_group(self, group_id: str) -> list[str]:
+        return self._consolidation.auto_resolve_settled_conflict_group(group_id)
+
+    def remove_conflict_member(
+        self, group_id: str, node_uuid: str, *, from_status: str,
+        resolution_status: str = "false_positive", namespace: str | None = None,
+        reviewed_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        return self._consolidation.remove_conflict_member(
+            group_id, node_uuid, from_status=from_status,
+            resolution_status=resolution_status, namespace=namespace,
+            reviewed_uuids=reviewed_uuids,
+        )
 
     def requeue_conflicts_for_llm_review(
         self, *, from_status: str = "unresolved", limit: int = 200,
@@ -1315,6 +1643,9 @@ class MemoryGraphAdapter:
     def cleanup_orphan_episodes(self, session_id: str | None = None, *, dry_run: bool = False) -> int:
         return self._episodes.cleanup_orphan_episodes(session_id, dry_run=dry_run)
 
+    def fetch_orphan_episode_uuids(self, session_id: str | None = None) -> list[str]:
+        return self._episodes.fetch_orphan_episode_uuids(session_id)
+
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         return self._consolidation.increment_edge_weight(edge_uuid)
 
@@ -1336,6 +1667,7 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
         created_before: datetime | None = None,
         oldest_first: bool = False,
+        include_all_members: bool = False,
     ) -> list[dict[str, Any]]:
         return self._consolidation.list_conflict_groups(
             status=status,
@@ -1343,6 +1675,7 @@ class MemoryGraphAdapter:
             namespace=namespace,
             created_before=created_before,
             oldest_first=oldest_first,
+            include_all_members=include_all_members,
         )
 
     def list_conflict_pairs(
@@ -1371,6 +1704,28 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
     ) -> int:
         return self._consolidation.bridge_edges_for_nodes(
+            node_uuids,
+            namespace=namespace,
+        )
+
+    def bridge_edges_for_nodes_detailed(
+        self,
+        node_uuids: list[str],
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        return self._consolidation.bridge_edges_for_nodes_detailed(
+            node_uuids,
+            namespace=namespace,
+        )
+
+    def estimate_bridges_for_nodes(
+        self,
+        node_uuids: list[str],
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        return self._consolidation.estimate_bridges_for_nodes(
             node_uuids,
             namespace=namespace,
         )
@@ -1637,22 +1992,6 @@ class MemoryGraphAdapter:
         """List document entities for a project."""
         return self._structure.query_documents(project, path_filter, document_type)
 
-    def link_episode_to_documents(
-        self,
-        episode_uuid: str,
-        entity_names: list[str],
-        project: str,
-        max_links: int = 5,
-    ) -> int:
-        """Link an episode to wiki/reference documents by name match."""
-        return self._structure.link_episode_to_documents(
-            episode_uuid, entity_names, project, max_links
-        )
-
-    def get_linked_documents(self, episode_uuids: list[str]) -> list[dict[str, str]]:
-        """Get documents linked to episodes via RELATES_TO."""
-        return self._structure.get_linked_documents(episode_uuids)
-
     def list_structure_projects(self) -> list[dict[str, str]]:
         return self._structure.list_projects()
 
@@ -1697,7 +2036,7 @@ class MemoryGraphAdapter:
 
     def advance_scalar_cursor(
         self, namespace: str, *, cursor_at: str, cursor_uuid: str,
-        perceiver_version: str, at: str
+        perceiver_version: str, at: str, evaluated: list[dict[str, str]] | None = None,
     ) -> None:
         """Advance the namespace's scalar cursor to the last processed episode's monotonic
         work-discovery key `cursor_at` (C.4.3, NOT world-time). Called only after a batch actually
@@ -1707,7 +2046,8 @@ class MemoryGraphAdapter:
         queries read, so load and advance stay consistent."""
         self._personal_memory.advance_scalar_cursor(
             namespace, cursor_at=cursor_at, cursor_uuid=cursor_uuid,
-            perceiver_version=perceiver_version, at=at)
+            perceiver_version=perceiver_version, at=at,
+            **({"evaluated": evaluated} if evaluated else {}))
 
     def evidence_exists(self) -> bool:
         """Whether any user :TurnEvidence exists (scalar visibility gate only; counter discovery
@@ -1924,11 +2264,44 @@ class MemoryGraphAdapter:
             turn_id, namespace=namespace, limit=limit
         )
 
+    def load_preceding_turn_evidence_context_with_ids(
+        self,
+        turn_id: str,
+        *,
+        namespace: str,
+        limit: int = 2,
+    ) -> list[tuple[str, str]]:
+        """Same selection and order as `load_preceding_turn_evidence_context`, as (turn_id, text).
+
+        The publish fence records these turn ids so the repair context's READ_CONTEXT edges can be
+        written in the publish transaction.
+        """
+        rows = self._turn_evidence.load_preceding_context(
+            turn_id, namespace=namespace, limit=limit
+        )
+        return [(str(row["turn_id"]), str(row["text"])) for row in rows]
+
     def turn_evidence_stats(self) -> dict[str, Any]:
         return self._turn_evidence.evidence_stats()
 
     def count_turn_evidence(self, namespace: str) -> int:
         return self._turn_evidence.count_namespace(namespace)
+
+    def fetch_namespace_build_counts(
+        self,
+        namespace: str,
+        submitted_epoch_millis: list[int] | None = None,
+        sections: list[str] | None = None,
+    ) -> dict[str, Any]:
+        return self._build_report.namespace_build_counts(
+            namespace, submitted_epoch_millis, sections
+        )
+
+    def list_failed_evidence_projections(self, namespace: str) -> list[dict[str, Any]]:
+        return self._build_report.failed_evidence_projections(namespace)
+
+    def promote_namespace_scope(self, namespace: str) -> dict[str, Any]:
+        return self._build_report.promote_namespace_scope(namespace)
 
     def purge_turn_evidence(self, namespace: str) -> int:
         """Delete `:TurnEvidence` for a namespace (not covered by group_id-keyed delete_namespace)."""
@@ -1970,7 +2343,8 @@ class MemoryGraphAdapter:
         *,
         anchor_source: str = "narrative_path",
         weight: float = 1.0,
-        project_filter: str | None = None,
+        project_filter: str | list[str] | None = None,
+        max_edges: int,
     ) -> int:
         """Resolve file paths and create ANCHORED_TO edges from semantic entities."""
         from menhir.infrastructure.structural_anchoring import (
@@ -1990,6 +2364,7 @@ class MemoryGraphAdapter:
             structural_uuids,
             anchor_source=anchor_source,
             weight=weight,
+            max_edges=max_edges,
         )
 
     def find_cross_linked_semantic_entities(
@@ -2372,14 +2747,22 @@ class MemoryGraphAdapter:
     ) -> list[dict[str, Any]]:
         return self._candidates.list_candidates(source=source, limit=limit, namespace=namespace)
 
-    def fetch_candidate(self, uuid: str) -> dict[str, Any] | None:
-        return self._candidates.fetch_candidate(uuid)
+    def fetch_candidate(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
+        return self._candidates.fetch_candidate(uuid, namespace=namespace)
 
-    def promote_candidate(self, uuid: str) -> bool:
-        return self._candidates.promote_candidate(uuid)
+    def promote_candidate(
+        self,
+        uuid: str,
+        *,
+        namespace: str | None = None,
+        name_embedding: list[float] | None = None,
+    ) -> bool:
+        return self._candidates.promote_candidate(
+            uuid, namespace=namespace, name_embedding=name_embedding
+        )
 
-    def reject_candidate(self, uuid: str) -> bool:
-        return self._candidates.reject_candidate(uuid)
+    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+        return self._candidates.reject_candidate(uuid, namespace=namespace)
 
     # -------------------------------------------------------------------------
     # L4 ARTIFACT delegates → ArtifactRepository
@@ -2576,19 +2959,44 @@ class MemoryGraphAdapter:
         granted: bool = False, turn_evidence_uuid: str | None = None,
         reason: str = "", source: str = "admission_gate", source_confidence: float = 0.6,
     ) -> dict[str, Any]:
-        """Record an admission verdict audit row via View storage."""
-        return self._views.record(
-            "admission_audit",
-            subject=subject,
-            namespace=namespace,
-            source=source,
-            source_confidence=source_confidence,
-            requested_source=requested_source,
-            effective_source=effective_source,
-            granted=granted,
-            turn_evidence_uuid=turn_evidence_uuid,
-            reason=reason,
-        )
+        """Record an admission verdict audit row via View storage.
+
+        All of one subject's verdicts share a view key, so concurrent denials race on its
+        compare-and-set (#604). The audit is append-shaped, so a lost race re-reads and retries,
+        with jittered backoff, until it lands or the attempt cap or time budget runs out.
+
+        One call is one verdict and one record (#622); its retries share ``verdict_id``.
+        """
+        from menhir.infrastructure.view_write_repository import ViewWriteConflict
+
+        verdict_id = uuidlib.uuid4().hex
+        deadline = time.monotonic() + _ADMISSION_AUDIT_BUDGET_S
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                return self._views.record(
+                    "admission_audit",
+                    subject=subject,
+                    namespace=namespace,
+                    source=source,
+                    source_confidence=source_confidence,
+                    requested_source=requested_source,
+                    effective_source=effective_source,
+                    granted=granted,
+                    turn_evidence_uuid=turn_evidence_uuid,
+                    reason=reason,
+                    verdict_id=verdict_id,
+                )
+            except ViewWriteConflict:
+                if attempt >= _ADMISSION_AUDIT_MAX_ATTEMPTS or time.monotonic() >= deadline:
+                    raise
+            # An erasure of the turn retires every audit view naming it and strips the id. The
+            # version we lost to may be that retired view, so a retry must not write the id back.
+            if turn_evidence_uuid and self.fetch_turn_evidence(turn_evidence_uuid) is None:
+                turn_evidence_uuid = None
+            logger.debug("Admission audit lost a concurrent write; retry %d", attempt)
+            _sleep(random.uniform(0, min(0.2, 0.005 * 2 ** attempt)))
 
     def merge_entity(
         self,
@@ -2644,11 +3052,13 @@ class MemoryGraphAdapter:
         *,
         require_scope: str | None = None,
         protect_retention: bool = False,
+        require_expired_ttl: bool = False,
     ) -> list[str]:
         return self._consolidation.delete_entities_returning_uuids(
             node_uuids,
             require_scope=require_scope,
             protect_retention=protect_retention,
+            require_expired_ttl=require_expired_ttl,
         )
 
     def newly_unreferenced_evidence(self, node_uuids: list[str]) -> list[str]:

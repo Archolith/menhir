@@ -8,44 +8,94 @@ original MemoryGraphAdapter methods they replace.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from menhir.domain.bootstrap_scope import bootstrap_selection, normalize_bootstrap_scope
+from menhir.domain.bootstrap_scope import (
+    bootstrap_selection,
+    normalize_bootstrap_scope,
+    normalize_pin_priority,
+)
 from menhir.domain.namespace import (
+    DEFAULT_NAMESPACE,
     normalize_namespace,
     namespace_spellings,
     namespace_to_group_ids,
+    silo_key_cypher,
     tenant_scope_cypher,
     tenant_scope_params,
     tenant_scope_prefilter_cypher,
 )
-from menhir.domain.recall_visibility import default_recall_visibility_cypher, view_live_provenance_cypher
+from menhir.domain.recall_visibility import (
+    default_recall_visibility_cypher,
+    memory_retired_cypher,
+    view_live_provenance_cypher,
+)
+from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.verbatim_skip_status import effective_state_cypher, skip_projection_lookup_cypher
+from menhir.infrastructure.vector_indexes import (
+    EPISODIC_CONTENT_EMBEDDING,
+    TYPED_ASSERTION_NAME_EMBEDDING,
+    VectorIndexCatalog,
+    VectorIndexSpec,
+    ann_call,
+    index_backed_rows_sync,
+)
 from menhir.infrastructure.cypher import (
     Cypher,
     ENTITY_METADATA_FIELDS,
+    EPISODE_NOT_ERASED,
+    EPISODE_NOT_MARKED,
     FACT_TEMPORAL_FIELDS,
+    FACT_NOT_REDERIVE_PENDING,
     FACT_TEXT_PRESENT,
     MEMORY_RETURN_FIELDS,
     memory_recency_cypher,
+    memory_timestamp_cypher,
     non_derived_view_cypher,
     SHADOW_CANDIDATE_FACT_EDGE_FIELDS,
     view_provenance_live_field,
 )
+from menhir.infrastructure.anchored_time_persist import PRESERVED_EDGE_ATTRIBUTES
+from menhir.infrastructure.consolidation_queries import automatic_lifecycle_protection_cypher
+from menhir.infrastructure.erasure_fence import marker_absent_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant, repair_key_expression
+from menhir.infrastructure.graph_text_inventory import (
+    ABSORBED_BLOCK_SEPARATOR,
+    ENTITY_STRUCTURAL_PROPERTIES,
+)
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.verifier_repository import candidate_verifier_evidence_cypher
 from menhir.services.embedding_identity import LEGACY_EMBEDDING_MODELS
 
 logger = logging.getLogger(__name__)
+
+#: A conflict pending LLM review longer than this counts as stuck (the review runs hourly).
+#: Matches the queue-health warning threshold in ``scheduler_tasks``.
+STALE_PENDING_CONFLICT_SECONDS = 24 * 3600
+STALE_PENDING_CONFLICT_DURATION = f"PT{STALE_PENDING_CONFLICT_SECONDS}S"
+
+#: CF-332: the absorbed-block header written by conflict resolution, as a Cypher literal.
+ABSORBED_BLOCK_SEPARATOR_CYPHER = json.dumps(ABSORBED_BLOCK_SEPARATOR)
+
+
+def _absorbed_block_cut(expr: str) -> str:
+    """Cypher: ``expr`` with every absorbed block whose source is in ``cut_uuids`` removed (null
+    stays null)."""
+    sep = ABSORBED_BLOCK_SEPARATOR_CYPHER
+    return (
+        f"CASE WHEN {expr} IS NULL THEN null ELSE reduce(acc = head(split({expr}, {sep})), "
+        f"p IN tail(split({expr}, {sep})) | CASE WHEN any(u IN cut_uuids "
+        f"WHERE p STARTS WITH u + ')') THEN acc ELSE acc + {sep} + p END) END"
+    )
 
 #: Turn capture is running and the admission join has NEVER been drawn (CF-229).
 ADMISSION_NEVER_LINKED = "never_linked"
@@ -56,6 +106,107 @@ ADMISSION_NO_TURNS = "no_turns"
 
 _OPAQUE_DIGEST_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
 _DIGEST_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+# Single source of truth for what a namespace erase removes directly (over variable `n`, params
+# $group_id and $namespace). Delete, count and uuid capture all use it so they cannot drift.
+NAMESPACE_ERASE_PREDICATE = """n.group_id = $group_id
+               OR (n:Episodic AND n.namespace = $namespace)
+               OR (n:TypedAssertion AND n.namespace = $namespace)
+               OR (n:TypedAssertionHead AND n.namespace = $namespace)
+               OR (n:ScalarConsolidationWatermark AND n.namespace = $namespace)
+               OR (n:TurnEvidence AND n.namespace = $namespace)
+               OR (n:EventConsolidationWatermark AND n.group_id = $namespace)
+               OR (n:TypedEventAssertion AND n.namespace = $namespace)
+               OR (n:TypedEventAssertionHead AND EXISTS { MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE ev.namespace = $namespace }
+                   AND NOT EXISTS { MATCH (n)-[:HAS_VERSION]->(ev2:TypedEventAssertion)
+                                    WHERE ev2.namespace <> $namespace })
+               OR (n:Todo AND n.namespace = $namespace)
+               OR (n:WorkArtifact AND n.namespace = $namespace)"""
+
+# A node's silo key over `n`: the rule erase_target_namespace_keys applies to an erase target.
+_SILO_KEY_CYPHER = silo_key_cypher("n")
+
+# list_namespace_records: per kind, the label, the id an erase accepts (erase_target_namespace_keys),
+# its time, a preview, and the filters that keep non-user rows out.
+_LISTABLE_KINDS: dict[str, dict[str, Any]] = {
+    "memory": {
+        "label": "Episodic",
+        "id": "n.uuid",
+        "time": "n.created_at",
+        "preview": "n.content",
+        "source": "n.source",
+        "state": "n.processing_state",
+        "where": (
+            non_structural_memory_cypher("n"),
+            EPISODE_NOT_ERASED,
+            # A Graphiti twin is erased with its queue node; listing it would erase twice.
+            "NOT EXISTS { MATCH (q:Episodic) WHERE q.resolved_episode_uuid = n.uuid }",
+        ),
+    },
+    "turn_evidence": {
+        "label": "TurnEvidence",
+        "id": "n.turn_id",
+        "time": "n.recorded_at",
+        "preview": "n.text",
+        "source": "n.role",
+        "state": "null",
+        "where": (),
+    },
+    "typed_assertion": {
+        "label": "TypedAssertion",
+        "id": "n.assertion_id",
+        "time": "n.recorded_at",
+        "preview": "coalesce(n.subject_display, '') + ' ' + coalesce(n.attribute, '') + ' = '"
+                   " + coalesce(toString(n.value), '')",
+        "source": "n.episode_uuid",
+        "state": "null",
+        "where": (),
+    },
+}
+
+# Subordinate expansion. Input: `direct` (list of directly doomed nodes). Output column: `subs`,
+# the Todo/WorkArtifact children that carry no namespace/group_id themselves and have no
+# incoming owner edge from a node outside `direct`. Use as: WITH ..., direct <this> then
+# WITH ..., direct + subs AS doomed.
+NAMESPACE_SUBORDINATES_CALL = """
+            CALL {
+                WITH direct
+                UNWIND direct AS d
+                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                WHERE (
+                        (d:Todo AND s:TodoLocation)
+                        OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
+                                                OR s:OpenQuestion OR s:ArtifactDeclaration))
+                      )
+                  AND NOT s IN direct
+                  AND NOT EXISTS {
+                      MATCH (o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                      WHERE NOT o IN direct
+                  }
+                RETURN collect(DISTINCT s) AS subs
+            }
+"""
+
+# Primary label per node for by_label reporting: first match in this order, else head(labels).
+NAMESPACE_PRIMARY_LABEL_CASE = """CASE
+                WHEN n:Todo THEN 'Todo'
+                WHEN n:WorkArtifact THEN 'WorkArtifact'
+                WHEN n:TodoLocation THEN 'TodoLocation'
+                WHEN n:ArtifactSource THEN 'ArtifactSource'
+                WHEN n:ArtifactLocation THEN 'ArtifactLocation'
+                WHEN n:OpenQuestion THEN 'OpenQuestion'
+                WHEN n:ArtifactDeclaration THEN 'ArtifactDeclaration'
+                WHEN n:TurnEvidence THEN 'TurnEvidence'
+                WHEN n:Episodic THEN 'Episodic'
+                WHEN n:Entity THEN 'Entity'
+                WHEN n:TypedAssertionHead THEN 'TypedAssertionHead'
+                WHEN n:TypedAssertion THEN 'TypedAssertion'
+                WHEN n:TypedEventAssertionHead THEN 'TypedEventAssertionHead'
+                WHEN n:TypedEventAssertion THEN 'TypedEventAssertion'
+                WHEN n:ScalarConsolidationWatermark THEN 'ScalarConsolidationWatermark'
+                WHEN n:EventConsolidationWatermark THEN 'EventConsolidationWatermark'
+                ELSE coalesce(head(labels(n)), 'unlabeled')
+            END"""
 
 
 def _validated_evidence_tombstone_params(
@@ -117,11 +268,36 @@ def _iso_utc_or_none(value: Any) -> str | None:
     return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
+def _flagged_pin_filter(
+    workspace: str | None, namespace: str | None
+) -> tuple[list[str], dict[str, Any]]:
+    """WHERE clauses and params selecting a bootstrap read's startup pins.
+
+    Shared by the pin list, the receipt version and the per-scope counts so the
+    reported totals always describe the same set as the returned pins.
+    """
+
+    _selection_key, allowed_scopes = bootstrap_selection(workspace)
+    where = ["(n:Entity OR n:Episodic)",
+             "coalesce(n.user_flagged, false) = true",
+             "n.bootstrap_scope IN $allowed_scopes",
+             non_structural_memory_cypher("n"),
+             default_recall_visibility_cypher("n")]
+    params: dict[str, Any] = {"allowed_scopes": allowed_scopes}
+    group_ids = namespace_to_group_ids(namespace)
+    if group_ids is not None:
+        where.append("n.group_id IN $group_ids")
+        params["group_ids"] = group_ids
+    return where, params
+
+
 class MemoryQueryRepository:
     """Encapsulates memory read/query operations and simple mutations (flag, delete)."""
 
-    def __init__(self, neo4j: Neo4jRepository) -> None:
+    def __init__(self, neo4j: Neo4jRepository, *, vector_catalog: VectorIndexCatalog | None = None) -> None:
         self.neo4j = neo4j
+        #: #574: with a catalog, the embedding lanes use an ONLINE vector index; without, they scan.
+        self._vector_catalog = vector_catalog
 
     def _scalar_repair_key_expression(self, kind: str) -> str:
         if isinstance(self.neo4j, FalkorLiteRepository):
@@ -184,7 +360,11 @@ class MemoryQueryRepository:
             MATCH (n)
             WHERE (n:Entity OR n:Episodic){node_filter}
             {skip_projection_lookup_cypher("n", "p")}
-            WITH n, {effective_state_cypher("n", "p")} AS effective_state
+            WITH n, {effective_state_cypher("n", "p")} AS effective_state,
+                 CASE WHEN n:Entity AND n.conflict_group_id IS NOT NULL
+                      THEN {automatic_lifecycle_protection_cypher("n")}
+                      ELSE false END AS conflict_live,
+                 coalesce(n.conflict_pending_since, n.conflict_created_at) AS pending_since
             RETURN count(n) AS total_memories,
                    count(CASE WHEN n:Entity THEN 1 END) AS entity_count,
                    count(CASE WHEN n:Episodic THEN 1 END) AS episode_count,
@@ -197,7 +377,33 @@ class MemoryQueryRepository:
                    count(CASE WHEN n:Episodic AND effective_state = 'READY' THEN 1 END) AS ready_count,
                    count(CASE WHEN n:Episodic AND effective_state = 'FAILED' THEN 1 END) AS failed_count,
                    max(CASE WHEN n:Episodic AND effective_state = 'FAILED'
-                            THEN n.processing_completed_at END) AS latest_failed_at
+                            THEN n.processing_completed_at END) AS latest_failed_at,
+                   count(DISTINCT CASE WHEN conflict_live
+                                        AND n.conflict_status = 'pending_llm_review'
+                                       THEN n.conflict_group_id END) AS pending_conflict_groups,
+                   min(CASE WHEN conflict_live
+                                 AND n.conflict_status = 'pending_llm_review'
+                            THEN pending_since END) AS oldest_pending_conflict_at,
+                   count(DISTINCT CASE WHEN conflict_live
+                                        AND n.conflict_status = 'unresolved'
+                                       THEN n.conflict_group_id END) AS unresolved_conflict_groups,
+                   count(DISTINCT CASE WHEN conflict_live
+                                        AND n.conflict_status = 'pending_llm_review'
+                                        AND pending_since < datetime() - duration('{STALE_PENDING_CONFLICT_DURATION}')
+                                       THEN n.conflict_group_id END) AS stale_pending_conflict_groups,
+                   // When a group began needing attention: a member's confirmation (or detection,
+                   // for a PROMOTED pair or a pre-stamp graph), or a pending member going stale.
+                   // A new conflict needing attention moves this past an acknowledgement.
+                   max(CASE
+                         WHEN conflict_live AND n.conflict_status = 'unresolved'
+                         THEN CASE WHEN n.conflict_confirmed_at IS NOT NULL
+                                        AND (n.conflict_created_at IS NULL
+                                             OR n.conflict_confirmed_at > n.conflict_created_at)
+                                   THEN n.conflict_confirmed_at ELSE n.conflict_created_at END
+                         WHEN conflict_live AND n.conflict_status = 'pending_llm_review'
+                              AND pending_since < datetime() - duration('{STALE_PENDING_CONFLICT_DURATION}')
+                         THEN pending_since + duration('{STALE_PENDING_CONFLICT_DURATION}')
+                       END) AS latest_conflict_attention_at
             """,
             params or None,
         )
@@ -236,8 +442,24 @@ class MemoryQueryRepository:
             "ready_count": 0,
             "failed_count": 0,
             "latest_failed_at": None,
+            "pending_conflict_groups": 0,
+            "oldest_pending_conflict_at": None,
+            "unresolved_conflict_groups": 0,
+            "stale_pending_conflict_groups": 0,
+            "latest_conflict_attention_at": None,
         }
         overview["latest_failed_at"] = _iso_utc_or_none(overview.get("latest_failed_at"))
+        overview["pending_conflict_groups"] = int(overview.get("pending_conflict_groups") or 0)
+        overview["oldest_pending_conflict_at"] = _iso_utc_or_none(
+            overview.get("oldest_pending_conflict_at")
+        )
+        overview["unresolved_conflict_groups"] = int(overview.get("unresolved_conflict_groups") or 0)
+        overview["stale_pending_conflict_groups"] = int(
+            overview.get("stale_pending_conflict_groups") or 0
+        )
+        overview["latest_conflict_attention_at"] = _iso_utc_or_none(
+            overview.get("latest_conflict_attention_at")
+        )
         overview["turn_evidence_count"] = int(admission.get("turn_evidence_count") or 0)
         overview["admission_edge_count"] = int(admission.get("admission_edge_count") or 0)
         overview["admission_provenance"] = admission_provenance_state(
@@ -256,6 +478,8 @@ class MemoryQueryRepository:
             "(n:Entity OR n:Episodic)",
             non_structural_memory_cypher("n"),
             default_recall_visibility_cypher("n"),
+            # Legacy raw-capture copies duplicate a source episode's text (#662).
+            "NOT coalesce(n['raw_capture'], false)",
         ]
         params: dict[str, Any] = {"limit": safe_limit}
         if namespace is not None and str(namespace).strip():
@@ -285,29 +509,46 @@ class MemoryQueryRepository:
         """
 
         safe_limit = max(1, min(limit, 50))
-        _selection_key, allowed_scopes = bootstrap_selection(workspace)
-        where = ["(n:Entity OR n:Episodic)",
-                 "coalesce(n.user_flagged, false) = true",
-                 "n.bootstrap_scope IN $allowed_scopes",
-                 non_structural_memory_cypher("n"),
-                 default_recall_visibility_cypher("n")]
-        params: dict[str, Any] = {
-            "limit": safe_limit,
-            "allowed_scopes": allowed_scopes,
-        }
-        group_ids = namespace_to_group_ids(namespace)
-        if group_ids is not None:
-            where.append("n.group_id IN $group_ids")
-            params["group_ids"] = group_ids
+        where, params = _flagged_pin_filter(workspace, namespace)
+        params["limit"] = safe_limit
         query = (Cypher()
             .match("(n)")
             .where(*where)
             .with_clause(f"n, {memory_recency_cypher()} AS recency")
-            .return_fields(MEMORY_RETURN_FIELDS)
-            .order_by("recency IS NOT NULL DESC, recency DESC, n.uuid")
+            .return_fields(MEMORY_RETURN_FIELDS, "n.pin_priority AS pin_priority")
+            # #674: explicit priority first, then the workspace's own pins ahead of
+            # general ones, then recency, so a limit drops the least important pins.
+            .order_by(
+                "coalesce(n.pin_priority, 0) DESC, "
+                "CASE WHEN n.bootstrap_scope STARTS WITH 'workspace:' THEN 0 ELSE 1 END, "
+                "recency IS NOT NULL DESC, recency DESC, n.uuid"
+            )
             .limit()
             .build())
         return self.neo4j.execute(query, params=params)
+
+    def fetch_flagged_pin_counts(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, int]:
+        """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
+
+        where, params = _flagged_pin_filter(workspace, namespace)
+        rows = self.neo4j.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(where)}
+            RETURN n.bootstrap_scope AS bootstrap_scope, count(n) AS pins
+            """,
+            params=params,
+        )
+        return {
+            str(row["bootstrap_scope"]): int(row.get("pins") or 0)
+            for row in rows
+            if row.get("bootstrap_scope")
+        }
 
     def fetch_flagged_memory_bootstrap_version(
         self,
@@ -321,17 +562,8 @@ class MemoryQueryRepository:
         semantic flagged memories change.
         """
 
-        selection_key, allowed_scopes = bootstrap_selection(workspace)
-        where = ["(n:Entity OR n:Episodic)",
-                 "coalesce(n.user_flagged, false) = true",
-                 "n.bootstrap_scope IN $allowed_scopes",
-                 non_structural_memory_cypher("n"),
-                 default_recall_visibility_cypher("n")]
-        params: dict[str, Any] = {"allowed_scopes": allowed_scopes}
-        group_ids = namespace_to_group_ids(namespace)
-        if group_ids is not None:
-            where.append("n.group_id IN $group_ids")
-            params["group_ids"] = group_ids
+        selection_key, _allowed_scopes = bootstrap_selection(workspace)
+        where, params = _flagged_pin_filter(workspace, namespace)
         rows = self.neo4j.execute(
             f"""
             MATCH (n)
@@ -353,7 +585,12 @@ class MemoryQueryRepository:
         where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
         params: dict[str, Any] = {"node_uuid": node_uuid}
         if namespace is not None and str(namespace).strip():
-            where.append("coalesce(n.namespace, 'default') = $namespace")
+            # '' is the same silo as 'default' (namespace_spellings); without the second clause
+            # an ownership check for 'default' refuses a node stored as '' as foreign.
+            where.append(
+                "(coalesce(n.namespace, 'default') = $namespace"
+                " OR ($namespace = 'default' AND n.namespace = ''))"
+            )
             params["namespace"] = str(namespace).strip()
         query = (Cypher()
             .match("(n)")
@@ -363,6 +600,85 @@ class MemoryQueryRepository:
             .build())
         rows = self.neo4j.execute(query, params=params)
         return rows[0] if rows else None
+
+    def list_namespace_records(
+        self,
+        namespace: str,
+        *,
+        kind: str = "memory",
+        limit: int = 50,
+        after_id: str | None = None,
+        source: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """One page of a silo's erasable records of one kind, ordered by the id the erase takes.
+
+        Silo membership uses the same key as ``erase_target_namespace_keys`` (namespace, else
+        group_id, blank -> 'default'), so what is listed is what the erase's scope check accepts.
+        Never matches by group_id alone and never lists :Entity, structure rows, evidence
+        projections or Graphiti twins (each twin is erased with its queue node).
+        """
+        spec = _LISTABLE_KINDS.get(kind)
+        if spec is None:
+            raise ValueError(f"unknown kind {kind!r}; expected one of {sorted(_LISTABLE_KINDS)}")
+        where = [
+            f"{_SILO_KEY_CYPHER} = $ns_key",
+            f"{spec['id']} IS NOT NULL",
+            f"($after_id = '' OR {spec['id']} > $after_id)",
+            *spec["where"],
+        ]
+        params: dict[str, Any] = {
+            "ns_key": normalize_namespace(namespace),
+            "after_id": (after_id or "").strip(),
+            "limit": max(1, min(int(limit), 100)),
+        }
+        if source and kind == "memory":
+            where.append("n.source = $source")
+            params["source"] = source
+        query = (
+            f"MATCH (n:{spec['label']}) WHERE " + " AND ".join(where)
+            + f" RETURN {spec['id']} AS id, toString({spec['time']}) AS recorded_at,"
+            f" left(toString(coalesce({spec['preview']}, '')), 200) AS preview,"
+            f" {spec['source']} AS source, {spec['state']} AS processing_state"
+            " ORDER BY id LIMIT $limit"
+        )
+        return [
+            {**row, "kind": kind} for row in self.neo4j.execute(query, params=params)
+        ]
+
+    #: Labels that hold a namespace's data, each with an index on `namespace` (schema.py).
+    _NAMESPACE_LABELS = ("Episodic", "Entity", "Todo", "WorkArtifact", "TurnEvidence")
+
+    def namespace_status(self, namespace: str, *, include_similar: bool) -> dict[str, Any]:
+        """Whether any record carries exactly *namespace*, and stored spellings it may mean (#671).
+
+        Exact match on purpose: reads match the namespace verbatim, so `PFCC` or `pfcc ` finds
+        nothing when the data is under `pfcc`. ``similar`` lists the stored namespaces equal to it
+        after stripping and case-folding; it is for unpinned callers only.
+        """
+        if namespace in ("", DEFAULT_NAMESPACE):
+            return {"namespace": namespace, "known": True, "similar": []}
+        # The same silo predicate reads use (CF-127), so "known" means "a read would find it".
+        scope = tenant_scope_cypher("n")
+        known = any(
+            self.neo4j.execute(
+                f"MATCH (n:{label}) WHERE {scope} RETURN 1 AS hit LIMIT 1",
+                params=tenant_scope_params(namespace),
+            )
+            for label in self._NAMESPACE_LABELS
+        )
+        similar: list[str] = []
+        if not known and include_similar:
+            key = namespace.strip().casefold()
+            values: set[str] = {DEFAULT_NAMESPACE}
+            for label in self._NAMESPACE_LABELS:
+                rows = self.neo4j.execute(
+                    f"MATCH (n:{label}) WITH coalesce(n.namespace, n.group_id) AS v "
+                    "WHERE v IS NOT NULL RETURN DISTINCT v LIMIT 1000",
+                    params={},
+                )
+                values.update(str(r["v"]) for r in rows if r.get("v") is not None)
+            similar = sorted(v for v in values if v != namespace and v.strip().casefold() == key)
+        return {"namespace": namespace, "known": known, "similar": similar}
 
     def fetch_memories_by_scope(
         self, scope: str, limit: int = 10, *, namespace: str | None = None
@@ -422,8 +738,13 @@ class MemoryQueryRepository:
         subject_uuid: str | None = None,
         resolved_only: bool = False,
         sources: Sequence[str] | None = None,
+        include_retired: bool = False,
     ) -> list[dict[str, object]]:
         """Cosine hits over Menhir `:Episodic` content embeddings (source-memory lane).
+
+        ``include_retired`` admits memories carrying the ``memory_retired`` marker (historical
+        lookups: recall_history, recall_timeline); the default source lane hides them. Each row
+        carries ``memory_retired`` so historical callers can label it.
 
         With ``resolved_only``, only receipts whose resolved Graphiti episode can anchor a timeline
         are searched (store-only receipts and hidden/FAILED/foreign episodes have no position).
@@ -442,8 +763,9 @@ class MemoryQueryRepository:
         the same silo; None is unscoped), so only memories generic recall could surface are
         searched. Only
         Menhir's own queue nodes match (`menhir_queue_episode_cypher`; `processing_state` alone
-        does not identify them -- the schema migration stamps it on Graphiti's episodes too, #215)
-        and FAILED enrichments are excluded. A
+        does not identify them -- the schema migration stamps it on Graphiti's episodes too, #215).
+        A FAILED enrichment stays searchable (#662); erase tombstones and episodes with an erase
+        marker (sealed, delete not yet applied) are excluded. A
         stale-dimension embedding is skipped by the size guard instead of erroring
         the query. Evidence projections are excluded by
         `non_structural_memory_cypher`.
@@ -462,10 +784,25 @@ class MemoryQueryRepository:
             "size(n.content_embedding) = size($query_vector)",
             menhir_queue_episode_cypher("n"),
             "n.processing_state IS NOT NULL",
-            "n.processing_state <> 'FAILED'",
+            # A FAILED enrichment keeps its text recallable here (#662); an erase tombstone
+            # (also FAILED, substage deleted_by_user) is not, nor is an episode whose erase is
+            # sealed but not yet applied.
+            EPISODE_NOT_ERASED,
+            EPISODE_NOT_MARKED,
             non_structural_memory_cypher("n"),
-            visibility,
+            default_recall_visibility_cypher(
+                "n",
+                include_retired=include_retired,
+                incoming_evidence="view_evidence" if native else None,
+            ),
         ]
+        # The twin lookup labels history rows only; the default lane hides retired rows already and
+        # must read memory nodes through the vector index alone (#574 index-only plan).
+        retired_label = (
+            "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rt:Episodic) "
+            "WHERE rt.uuid = n.resolved_episode_uuid AND coalesce(rt.memory_retired, false) })"
+            if include_retired else "coalesce(n.memory_retired, false)"
+        )
         params: dict[str, Any] = {
             "query_vector": query_vector,
             "limit": safe_limit,
@@ -484,6 +821,8 @@ class MemoryQueryRepository:
         if resolved_only or subject_uuid is not None:
             # The resolved episode must itself be one `timeline_anchor` could return (same
             # shared predicates), so hidden/FAILED/foreign episodes do not use up LIMIT slots.
+            # A FAILED receipt never anchors either, even with a resolved episode (#662).
+            where.append("n.processing_state <> 'FAILED'")
             episode_pattern = "(g:Episodic)"
             if subject_uuid is not None:
                 episode_pattern = "(:Entity {uuid:$subject_uuid})<-[:MENTIONS]-(g:Episodic)"
@@ -501,7 +840,7 @@ class MemoryQueryRepository:
                     "g.valid_at IS NOT NULL",
                     "coalesce(g.processing_state, '') <> 'FAILED'",
                     non_structural_memory_cypher("g"),
-                    default_recall_visibility_cypher("g"),
+                    default_recall_visibility_cypher("g", include_retired=include_retired),
                     tenant_scope_cypher("g"),
                 ])
                 + " }"
@@ -514,27 +853,159 @@ class MemoryQueryRepository:
         where.append(tenant_scope_cypher("n"))
         cosine = (
             "1 - vec.cosineDistance(vecf32(n.content_embedding), vecf32($query_vector))"
-            if isinstance(self.neo4j, FalkorLiteRepository)
+            if native
             else "vector.similarity.cosine(n.content_embedding, $query_vector)"
         )
         if native:
-            where.remove(visibility)
-            evidence_lookup += " WHERE " + visibility
-        return self.neo4j.execute(
-            f"""
-            MATCH (n:Episodic)
-            WHERE {" AND ".join(where)}
+            vis = default_recall_visibility_cypher(
+                "n", include_retired=include_retired, incoming_evidence="view_evidence"
+            )
+            if vis in where:
+                where.remove(vis)
+            evidence_lookup += " WHERE " + vis
+        tail = f"""
             {evidence_lookup}
             WITH n, {cosine} AS cosine
             WHERE cosine IS NOT NULL
             RETURN n.uuid AS uuid, n.content AS content, n.source AS source,
                    n.session_id AS session_id,
                    toString(coalesce(n.reference_time, n.created_at)) AS reference_time,
+                   {retired_label} AS memory_retired,
                    cosine
             ORDER BY cosine DESC, n.uuid
             LIMIT $limit
-            """,
+            """
+        # #574: a subject constraint pins a few receipts; the scan is exact and cheap there.
+        if subject_uuid is None:
+            rows = self._index_backed(
+                EPISODIC_CONTENT_EMBEDDING, "n", where, tail, params, query_vector, safe_limit
+            )
+            if rows is not None:
+                return rows
+        return self.neo4j.execute(
+            f"""
+            MATCH (n:Episodic)
+            WHERE {" AND ".join(where)}
+            """ + tail,
             params=params,
+        )
+
+    def get_session_episode_neighbors(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Sequence[str] | None = None,
+    ) -> list[dict[str, object]]:
+        """Fetch up to ``+-window`` adjacent queue :Episodic turns in ``session_id`` (#1057).
+
+        Cypher-bounded via ``LIMIT $window`` on both sides of the anchor so long coding-agent
+        sessions (hundreds of turns) never transfer the entire session over Bolt. Applies the
+        same structural, visibility, and tenancy predicates as ``search_episode_embeddings``.
+        """
+        safe_window = max(0, min(int(window), 5))
+        if not session_id or not anchor_uuid or safe_window <= 0:
+            return []
+
+        where = [
+            "n.session_id = $session_id",
+            menhir_queue_episode_cypher("n"),
+            "n.processing_state IS NOT NULL",
+            "n.processing_state <> 'FAILED'",
+            non_structural_memory_cypher("n"),
+            default_recall_visibility_cypher("n"),
+        ]
+        params: dict[str, Any] = {
+            "session_id": session_id,
+            "anchor_uuid": anchor_uuid,
+            "window": safe_window,
+            **tenant_scope_params(namespace),
+        }
+        if sources is not None:
+            where.append("n.source IN $sources")
+            params["sources"] = list(sources)
+        if namespace_spellings(namespace) is not None:
+            where.insert(0, tenant_scope_prefilter_cypher("n"))
+        where.append(tenant_scope_cypher("n"))
+        base_where = " AND ".join(where)
+
+        anchor_where = [
+            "anchor.uuid = $anchor_uuid",
+            "anchor.session_id = $session_id",
+            tenant_scope_cypher("anchor"),
+        ]
+        if namespace_spellings(namespace) is not None:
+            anchor_where.insert(0, tenant_scope_prefilter_cypher("anchor"))
+
+        query = f"""
+        MATCH (anchor:Episodic)
+        WHERE {" AND ".join(anchor_where)}
+        WITH anchor, coalesce(anchor.created_at, anchor.reference_time) AS anchor_ts
+        CALL (anchor, anchor_ts) {{
+            MATCH (n:Episodic)
+            WHERE {base_where}
+              AND (
+                  coalesce(n.created_at, n.reference_time) < anchor_ts
+                  OR (coalesce(n.created_at, n.reference_time) = anchor_ts AND n.uuid < anchor.uuid)
+              )
+            WITH n
+            ORDER BY coalesce(n.created_at, n.reference_time) DESC, n.uuid DESC
+            LIMIT $window
+            RETURN collect(n) AS before_nodes
+        }}
+        CALL (anchor, anchor_ts) {{
+            MATCH (n:Episodic)
+            WHERE {base_where}
+              AND (
+                  coalesce(n.created_at, n.reference_time) > anchor_ts
+                  OR (coalesce(n.created_at, n.reference_time) = anchor_ts AND n.uuid > anchor.uuid)
+              )
+            WITH n
+            ORDER BY coalesce(n.created_at, n.reference_time) ASC, n.uuid ASC
+            LIMIT $window
+            RETURN collect(n) AS after_nodes
+        }}
+        WITH before_nodes + after_nodes AS neighbors
+        UNWIND neighbors AS n
+        RETURN n.uuid AS uuid, n.content AS content, n.source AS source,
+               n.session_id AS session_id,
+               toString(coalesce(n.reference_time, n.created_at)) AS reference_time,
+               0.0 AS cosine
+        ORDER BY coalesce(n.created_at, n.reference_time) ASC, n.uuid ASC
+        """
+        return self.neo4j.execute(query, params=params)
+
+    def _index_backed(
+        self,
+        spec: VectorIndexSpec,
+        var: str,
+        where: list[str],
+        tail: str,
+        params: dict[str, Any],
+        query_vector: list[float],
+        limit: int,
+    ) -> list[dict[str, Any]] | None:
+        """Run ``WHERE where`` + ``tail`` over vector-index candidates only, in place of the
+        caller's ``MATCH`` scan (the index covers exactly that label and property).
+
+        None means scan: no catalog, no usable index, or the candidates could not be shown complete."""
+        if self._vector_catalog is None:
+            return None
+        hydrate_query = f"{ann_call(spec, var)} WITH {var} WHERE {' AND '.join(where)} " + tail
+
+        def hydrate(index_name: str, k: int) -> list[dict[str, Any]]:
+            return self.neo4j.execute(hydrate_query, params={**params, "index_name": index_name, "k": k})
+
+        return index_backed_rows_sync(
+            execute=lambda query, query_params: self.neo4j.execute(query, params=query_params),
+            catalog=self._vector_catalog,
+            spec=spec,
+            vector=query_vector,
+            limit=limit,
+            hydrate=hydrate,
+            score_key="cosine",
         )
 
     # --- Timeline navigation (recall_timeline, read-only) --------------------
@@ -558,14 +1029,15 @@ class MemoryQueryRepository:
             "n.valid_at IS NOT NULL",
             "coalesce(n.processing_state, '') <> 'FAILED'",
             non_structural_memory_cypher("n"),
-            default_recall_visibility_cypher("n"),
+            # Timelines are historical: retired memories stay, labelled (memory_retired).
+            default_recall_visibility_cypher("n", include_retired=True),
             # The memory still exists: a visible Menhir queue node resolves to this episode. Deleting
             # or erasing a memory by its receipt (queue-node) uuid removes that twin, so the timeline
             # stops showing the raw text even though Graphiti's episode survives (audit Q1 / #119).
             # `episodic_resolved_episode_uuid_idx` backs the lookup. Evidence projections carry their
             # flag on the queue node only, so the twin must also be non-structural (ADR 0001).
             "EXISTS { MATCH (q:Episodic) WHERE q.resolved_episode_uuid = n.uuid AND "
-            + default_recall_visibility_cypher("q") + " AND " + non_structural_memory_cypher("q") + " }",
+            + default_recall_visibility_cypher("q", include_retired=True) + " AND " + non_structural_memory_cypher("q") + " }",
         ]
         params.update(tenant_scope_params(namespace))
         if namespace_spellings(namespace) is not None:
@@ -583,7 +1055,10 @@ class MemoryQueryRepository:
     _TIMELINE_RETURN = (
         "n.uuid AS uuid, toString(n.valid_at) AS valid_at, "
         "toString(n.created_at) AS created_at, n.content AS content, "
-        "n.session_id AS session_id, n.source AS source"
+        "n.session_id AS session_id, n.source AS source, "
+        "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rq:Episodic) "
+        "WHERE rq.resolved_episode_uuid = n.uuid AND coalesce(rq.memory_retired, false) }) "
+        "AS memory_retired"
     )
 
     def timeline_page(
@@ -690,7 +1165,7 @@ class MemoryQueryRepository:
             "a.uuid = $anchor_uuid",
             menhir_queue_episode_cypher("a"),
             "coalesce(a.processing_state, '') <> 'FAILED'",
-            default_recall_visibility_cypher("a"),
+            default_recall_visibility_cypher("a", include_retired=True),
             tenant_scope_cypher("a"),
         ])
         where.append("n.uuid = target_uuid")
@@ -723,6 +1198,7 @@ class MemoryQueryRepository:
             MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
                   -[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
+              AND {FACT_NOT_REDERIVE_PENDING}
               AND {tenant_scope_cypher("r")}
             WITH DISTINCT episode_uuid, r
             ORDER BY r.valid_at
@@ -753,7 +1229,7 @@ class MemoryQueryRepository:
         where = [
             "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
             non_derived_view_cypher("n"),
-            default_recall_visibility_cypher("n"),
+            default_recall_visibility_cypher("n", include_retired=True),
         ]
         params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
         params.update(tenant_scope_params(namespace))
@@ -786,18 +1262,22 @@ class MemoryQueryRepository:
         `group_id`). Returns the assertion id + `stated_span` (the recall surface / user's own words) +
         cosine + the slot/subject identity a downstream deterministic View-authority lookup needs."""
         safe_limit = max(1, min(limit, 500))
+        native = isinstance(self.neo4j, FalkorLiteRepository)
         cosine = (
             "1 - vec.cosineDistance(a.name_embedding, vecf32($query_vector))"
-            if isinstance(self.neo4j, FalkorLiteRepository)
+            if native
             else "vector.similarity.cosine(a.name_embedding, $query_vector)"
         )
-        return self.neo4j.execute(
-            f"""
-            MATCH (a:TypedAssertion)
-            WHERE a.name_embedding IS NOT NULL
-              AND NOT coalesce(a.superseded, false)
-              AND NOT coalesce(a.binding_pending, false)
-              AND ($namespaces IS NULL OR a.namespace IN $namespaces)
+        where = [
+            "a.name_embedding IS NOT NULL",
+            # A stale-dimension embedding is skipped, not raised on (mirrors search_episode_embeddings);
+            # `where` feeds both the scan and the index-candidate post-filter.
+            *([] if native else ["size(a.name_embedding) = size($query_vector)"]),
+            "NOT coalesce(a.superseded, false)",
+            "NOT coalesce(a.binding_pending, false)",
+            "($namespaces IS NULL OR a.namespace IN $namespaces)",
+        ]
+        tail = f"""
             WITH a, {cosine} AS cosine
             WHERE cosine IS NOT NULL
             RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span, cosine,
@@ -809,12 +1289,15 @@ class MemoryQueryRepository:
                    coalesce(a.count_family, '') AS count_family
             ORDER BY cosine DESC, a.assertion_id
             LIMIT $limit
-            """,
-            params={
-                "query_vector": query_vector,
-                "namespaces": namespaces,
-                "limit": safe_limit,
-            },
+            """
+        params = {"query_vector": query_vector, "namespaces": namespaces, "limit": safe_limit}
+        rows = self._index_backed(
+            TYPED_ASSERTION_NAME_EMBEDDING, "a", where, tail, params, query_vector, safe_limit
+        )
+        if rows is not None:
+            return rows
+        return self.neo4j.execute(
+            f"MATCH (a:TypedAssertion) WHERE {' AND '.join(where)}" + tail, params=params
         )
 
     def fetch_assertion_candidate_metadata(
@@ -875,20 +1358,32 @@ class MemoryQueryRepository:
             params=params,
         )
 
-    def fetch_temporal_facts(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_temporal_facts(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Fetch bi-temporal fact-edge state for candidate entity nodes.
 
         Only edges with fact text count: link edges without it would take the per-node slots
         (and mark a node as having temporal facts for the belief gate).
+
+        ``namespace`` scopes the fact edge itself, as ``timeline_facts`` does: an entity
+        admitted in the caller's namespace can still carry a fact written from another
+        namespace's episode, and a scoped recall must not show it. ``None`` = no filter.
         """
         if not node_uuids:
             return []
         query = (Cypher()
             .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
-            .where(f"n.uuid IN $uuids AND {self._fact_text_present}")
+            .where(
+                f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
+                f"AND NOT {memory_retired_cypher('n')} AND NOT {memory_retired_cypher('m')} "
+                f"AND {tenant_scope_cypher('r')}"
+            )
             .return_fields(FACT_TEMPORAL_FIELDS)
             .build())
-        return self.neo4j.execute(query, params={"uuids": node_uuids})
+        return self.neo4j.execute(
+            query, params={"uuids": node_uuids, **tenant_scope_params(namespace)},
+        )
 
     def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch fact-EDGE identity (not just node state) for candidate entity nodes.
@@ -907,7 +1402,10 @@ class MemoryQueryRepository:
             return []
         query = (Cypher()
             .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
-            .where(f"n.uuid IN $uuids AND {self._fact_text_present}")
+            .where(
+                f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
+                f"AND NOT {memory_retired_cypher('n')} AND NOT {memory_retired_cypher('m')}"
+            )
             .return_fields(SHADOW_CANDIDATE_FACT_EDGE_FIELDS)
             .build())
         return self.neo4j.execute(query, params={"uuids": node_uuids})
@@ -929,6 +1427,22 @@ class MemoryQueryRepository:
             return []
         query = """
             MATCH (n:Entity) WHERE n.uuid IN $uuids
+            WITH n,
+                 [ (n)-[r]-()
+                   WHERE type(r) = $relates_to_type
+                     AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
+                     AND NOT coalesce(r[$rederive_pending_key], false)
+                     AND (
+                       (coalesce(r.namespace, r.group_id, '') IN ['', 'default']
+                        AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
+                       OR coalesce(r.namespace, r.group_id, '') = coalesce(n.namespace, n.group_id, '')
+                     )
+                   | {
+                       valid_at: toString(r[$valid_at_key]),
+                       invalid_at: toString(r[$invalid_at_key]),
+                       expired_at: toString(r[$expired_at_key])
+                     } ] AS _fe
+            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
             RETURN n.uuid AS uuid,
                    [ (n)-[supported_by]->(ev:Evidence)
                      WHERE type(supported_by) = $supported_by_type
@@ -937,14 +1451,60 @@ class MemoryQueryRepository:
                      WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
                      WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
-                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources
+                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
+                   [ (wa)-[about_rel]->(n)
+                     WHERE type(about_rel) = $about_type
+                       AND $wa_label IN labels(wa)
+                       AND (
+                         (coalesce(wa[$wa_ns_key], '') IN ['', 'default']
+                          AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
+                         OR coalesce(wa[$wa_ns_key], '') = coalesce(n.namespace, n.group_id, '')
+                       )
+                     | {
+                         status: wa[$wa_status_key],
+                         artifact_type: wa[$wa_type_key],
+                         superseded_by: head([ (rep)-[sup_rel]->(wa)
+                                               WHERE type(sup_rel) = $supersedes_type
+                                                 AND $wa_label IN labels(rep)
+                                               | rep[$wa_uuid_key] ])
+                       } ] AS work_artifacts,
+                   {
+                     total: size(_fe),
+                     active: size(_active_fe),
+                     expired: size(_fe) - size(_active_fe),
+                     valid_ats: CASE
+                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
+                            AND all(e IN _active_fe WHERE e.valid_at IS NOT NULL)
+                       THEN [e IN _active_fe | e.valid_at]
+                       ELSE []
+                     END,
+                     invalid_ats: CASE
+                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
+                            AND all(e IN _active_fe WHERE e.invalid_at IS NOT NULL)
+                       THEN [e IN _active_fe | e.invalid_at]
+                       ELSE []
+                     END
+                   } AS fact_temporal
         """
         return self.neo4j.execute(
             query,
             params={
                 "uuids": node_uuids,
+                "relates_to_type": "RELATES_TO",
+                "fact_key": "fact",
+                "rederive_pending_key": "rederive_pending",
+                "valid_at_key": "valid_at",
+                "invalid_at_key": "invalid_at",
+                "expired_at_key": "expired_at",
                 "supported_by_type": "SUPPORTED_BY",
                 "evidence_kind_key": "kind",
+                "wa_label": "WorkArtifact",
+                "about_type": "ABOUT",
+                "supersedes_type": "SUPERSEDES",
+                "wa_ns_key": "namespace",
+                "wa_status_key": "status",
+                "wa_type_key": "artifact_type",
+                "wa_uuid_key": "artifact_uuid",
             },
         )
 
@@ -994,15 +1554,17 @@ class MemoryQueryRepository:
             WITH id, epi, coalesce(receipt, anchor) AS rec
             WITH id, rec,
                  coalesce(rec.source, epi.source) AS source,
-                 toString(coalesce(rec.reference_time, epi.valid_at, epi.created_at)) AS first_seen
+                 coalesce({memory_timestamp_cypher('rec.reference_time')},
+                          {memory_timestamp_cypher('epi.valid_at')},
+                          {memory_timestamp_cypher('epi.created_at')}) AS first_seen
             WITH id,
                  collect(DISTINCT source) AS sources,
-                 min(first_seen) AS first_seen_at,
+                 min(first_seen) AS first_seen_dt,
                  collect({{rec: rec, fs: first_seen}}) AS eps
             UNWIND eps AS e
-            WITH id, sources, first_seen_at, e ORDER BY e.fs
-            WITH id, sources, first_seen_at, collect(e.rec)[0..5] AS earliest
-            RETURN id AS uuid, sources, first_seen_at,
+            WITH id, sources, first_seen_dt, e ORDER BY e.fs
+            WITH id, sources, first_seen_dt, collect(e.rec)[0..5] AS earliest
+            RETURN id AS uuid, sources, toString(first_seen_dt) AS first_seen_at,
                    reduce(acc = [], r IN earliest |
                           acc + [ (r)-[:ADMITTED_ON]->(t:TurnEvidence) | t.turn_id ])
                      AS all_turn_ids
@@ -1134,18 +1696,15 @@ class MemoryQueryRepository:
             WHERE a.uuid IN $all_uuids AND b.uuid IN $all_uuids
               AND a.uuid <> b.uuid
         """
-        if namespace is not None:
-            query += """
-              AND coalesce(a.namespace, 'default') = $namespace
-              AND coalesce(b.namespace, 'default') = $namespace
-        """
-        query += """
+        # The shared tenant predicate, so a node scoped only by group_id (or by the legacy ''
+        # default) is matched; a no-op when namespace is None.
+        query += f"""
+              AND {tenant_scope_cypher("a")}
+              AND {tenant_scope_cypher("b")}
             RETURN DISTINCT a.uuid AS source, b.uuid AS target,
                    r.weight AS weight, r.uuid AS edge_uuid
             """
-        params = {"all_uuids": all_uuids}
-        if namespace is not None:
-            params["namespace"] = namespace
+        params = {"all_uuids": all_uuids, **tenant_scope_params(namespace)}
         return self.neo4j.execute(query, params=params)
 
     def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
@@ -1181,7 +1740,8 @@ class MemoryQueryRepository:
             WHERE coalesce(n.user_flagged, false) = true
               AND NOT ({non_structural_memory_cypher("n")})
             SET n.user_flagged = false,
-                n.bootstrap_scope = null
+                n.bootstrap_scope = null,
+                n.pin_priority = null
             RETURN count(n) AS unflagged
             """
         )
@@ -1190,28 +1750,47 @@ class MemoryQueryRepository:
     # --- Flag & delete ------------------------------------------------------
 
     def flag_memory(
-        self, node_uuid: str, bootstrap_scope: str | None = None
+        self,
+        node_uuid: str,
+        bootstrap_scope: str | None = None,
+        pin_priority: int | None = None,
     ) -> bool:
         """Persist the explicit v1 retention override on a node.
 
         Rejects structural graph nodes (project-scan entities) because they
-        are not semantic memories and waste bootstrap tokens.
+        are not semantic memories and waste bootstrap tokens. ``pin_priority``
+        (0-100) orders startup pins; ``None`` keeps the stored value.
         """
 
-        # Check if the target is a structural entity before flagging.
-        struct_check = self.neo4j.execute(
+        normalized_priority = normalize_pin_priority(pin_priority)
+        # Guard query: a structural entity, or a retired memory (either half of an episode pair),
+        # cannot be flagged. Retire refuses flagged memories, so flag must refuse retired ones or
+        # flag-after-retire yields a hidden pin. Rows come back only when a guard fires.
+        guard = self.neo4j.execute(
             f"""
-            MATCH (n:Entity {{uuid: $node_uuid}})
-            WHERE NOT ({non_structural_memory_cypher("n")})
-            RETURN coalesce(n.structure_role, 'legacy_project_scan') AS role LIMIT 1
+            {self._MEMORY_BY_UUID}
+            {self._EPISODE_PAIR_MATCH}
+            WITH n, (n:Entity AND NOT ({non_structural_memory_cypher("n")})) AS structural,
+                 any(x IN nodes WHERE {memory_retired_cypher('x')}) AS retired
+            WHERE structural OR retired
+            RETURN CASE WHEN structural
+                        THEN coalesce(n.structure_role, 'legacy_project_scan') END AS role,
+                   retired
+            LIMIT 1
             """,
             params={"node_uuid": node_uuid},
         )
-        if struct_check:
-            role = struct_check[0].get("role", "unknown")
+        if guard and guard[0].get("role"):
+            role = guard[0].get("role", "unknown")
             raise ValueError(
                 f"Cannot flag structural graph node (role={role}). "
                 "Flag semantic memories only."
+            )
+        if guard and guard[0].get("retired"):
+            raise ValueError(
+                "Cannot flag a retired memory. Restore it first (restore_memory); an entity hidden "
+                "because every memory mentioning it is retired comes back when one of those is "
+                "restored."
             )
 
         normalized_scope = (
@@ -1227,12 +1806,17 @@ class MemoryQueryRepository:
         params: dict[str, Any] = {"node_uuid": node_uuid}
         if bootstrap_scope is not None:
             params["bootstrap_scope"] = normalized_scope
+        priority_set = ""
+        if normalized_priority is not None:
+            priority_set = ",\n                n.pin_priority = $pin_priority"
+            params["pin_priority"] = normalized_priority
         rows = self.neo4j.execute(
             f"""
             MATCH (n)
             WHERE (n:Entity OR n:Episodic) AND n.uuid = $node_uuid
+              AND NOT {memory_retired_cypher('n')}
             SET n.user_flagged = true,
-                {scope_set}
+                {scope_set}{priority_set}
             RETURN count(n) AS nodes_updated
             """,
             params=params,
@@ -1251,7 +1835,8 @@ class MemoryQueryRepository:
             MATCH (n)
             WHERE (n:Entity OR n:Episodic) AND n.uuid = $node_uuid
             SET n.user_flagged = false,
-                n.bootstrap_scope = null
+                n.bootstrap_scope = null,
+                n.pin_priority = null
             RETURN count(n) AS nodes_updated
             """,
             params={"node_uuid": node_uuid},
@@ -1289,17 +1874,721 @@ class MemoryQueryRepository:
         )
         return bool(rows and int(rows[0].get("nodes_updated", 0)) > 0)
 
-    def delete_memory_with_scalar_cascade(
-        self, node_uuid: str, *, operation_id: str
-    ) -> dict[str, Any]:
-        """Delete one memory/observation and its authoritative scalar assertions atomically.
+    # --- Retire / restore (visibility only) ----------------------------------
 
-        A surfaced observation is addressed by ``assertion_id``; an Entity/Episodic deletion also
-        removes assertions bound to or grounded on that node.  A pending repair receipt is created
-        for every affected subject+namespace in the SAME Neo4j transaction as the deletion.  Thus a
-        crash can delay View repair, but can never make the work undiscoverable (G15/G20).
+    #: Label-anchored lookup by uuid (an unlabelled `MATCH (n)` would scan every node).
+    _MEMORY_BY_UUID = (
+        "CALL { MATCH (x:Entity {uuid: $node_uuid}) RETURN x "
+        "UNION MATCH (x:Episodic {uuid: $node_uuid}) RETURN x } "
+        "WITH x AS n "
+    )
+    #: The resolved-twin pair of an episode (queue node <-> Graphiti episode), both directions,
+    #: as two index-backed matches (an OR between them would defeat both indexes).
+    _EPISODE_PAIR_MATCH = (
+        "OPTIONAL MATCH (pa:Episodic {uuid: n.resolved_episode_uuid}) "
+        "WHERE n:Episodic AND pa.uuid <> n.uuid "
+        "OPTIONAL MATCH (pb:Episodic) "
+        "WHERE n:Episodic AND pb.resolved_episode_uuid = n.uuid AND pb.uuid <> n.uuid "
+        "WITH n, pa, collect(pb) AS pbs "
+        "WITH n, [n] + CASE WHEN pa IS NULL THEN [] ELSE [pa] END + pbs AS nodes "
+    )
+
+    def retire_memory(
+        self, node_uuid: str, *, reason: str = "", retired_by: str = ""
+    ) -> dict[str, Any]:
+        """Hide a memory from default recall without touching anything else (retire_memory).
+
+        Sets ``memory_retired`` (and at/reason/by) on the node and, for an episode, on its
+        queue-node/resolved-twin pair. It never touches edges, assertions, Views, counts or
+        history. Returns ``{"status": "retired" | "already_retired", "uuid", "retired_at"}``,
+        ``{"status": "not_found"}``, or ``{"status": "refused", "code", "detail"}`` where code is
+        one of ``structural``, ``is_view``, ``candidate_scope``, ``episode_in_flight``,
+        ``user_flagged``, ``retention_protected`` (or ``changed`` if the node moved between the
+        check and the write). Idempotent: a retired memory keeps its first ``retired_at``.
         """
-        namespace_rows = self.neo4j.execute(
+        # G-q: refuse any node of the pair with an erase marker, erased_at or deleted_by_user, in
+        # the probe and again in the write, so retire never writes its reason onto erased text.
+        not_erased_x = (
+            "(x['erased_at'] IS NULL "
+            "AND coalesce(x.processing_substage, '') <> 'deleted_by_user' "
+            f"AND {marker_absent_cypher('x')})"
+        )
+        # The write marks every node of an episode pair, so every guard is checked on every node.
+        in_flight_x = (
+            "(x:Episodic AND coalesce(x.processing_state, '') IN ['PENDING', 'ENRICHING'])"
+        )
+        probe = self.neo4j.execute(
+            f"""
+            {self._MEMORY_BY_UUID}
+            {self._EPISODE_PAIR_MATCH}
+            RETURN n.uuid AS uuid,
+                   any(x IN nodes WHERE NOT ({non_structural_memory_cypher("x")})) AS structural,
+                   any(x IN nodes WHERE NOT ({non_derived_view_cypher("x")})) AS is_view,
+                   any(x IN nodes WHERE NOT {not_erased_x}) AS erased,
+                   any(x IN nodes WHERE coalesce(x.scope, 'PERSISTENT') = 'CANDIDATE')
+                       AS candidate,
+                   any(x IN nodes WHERE {in_flight_x}) AS in_flight,
+                   any(x IN nodes WHERE coalesce(x.user_flagged, false)) AS user_flagged,
+                   all(x IN nodes WHERE {destructive_retention_allowed_cypher("x")})
+                       AS retention_allowed,
+                   all(x IN nodes WHERE coalesce(x.memory_retired, false)) AS already_retired,
+                   toString(n.memory_retired_at) AS retired_at
+            LIMIT 1
+            """,
+            params={"node_uuid": node_uuid},
+        )
+        if not probe:
+            return {"status": "not_found", "uuid": node_uuid}
+        row = probe[0]
+        refusal = None
+        if row.get("erased"):
+            refusal = ("erased", "the memory is erased or being erased")
+        elif row.get("structural"):
+            refusal = ("structural", "a structural graph node is not a semantic memory")
+        elif row.get("is_view"):
+            refusal = ("is_view", "a View is derived state and cannot be retired")
+        elif row.get("candidate"):
+            refusal = ("candidate_scope", "a CANDIDATE memory is not recallable; review it instead")
+        elif row.get("in_flight"):
+            refusal = ("episode_in_flight", "the episode is still PENDING/ENRICHING")
+        elif row.get("user_flagged"):
+            refusal = ("user_flagged", "the memory is flagged; unflag it first")
+        elif not row.get("retention_allowed"):
+            refusal = (
+                "retention_protected",
+                "the memory is retention-protected; unflag its source first",
+            )
+        if refusal is not None:
+            return {"status": "refused", "uuid": node_uuid, "code": refusal[0], "detail": refusal[1]}
+        rows = self.neo4j.execute(
+            f"""
+            {self._MEMORY_BY_UUID}
+            {self._EPISODE_PAIR_MATCH}
+            WITH n, nodes
+            WHERE all(x IN nodes WHERE {non_structural_memory_cypher("x")})
+              AND all(x IN nodes WHERE {non_derived_view_cypher("x")})
+              AND all(x IN nodes WHERE {not_erased_x})
+              AND none(x IN nodes WHERE coalesce(x.scope, 'PERSISTENT') = 'CANDIDATE')
+              AND none(x IN nodes WHERE {in_flight_x})
+              AND none(x IN nodes WHERE coalesce(x.user_flagged, false))
+              AND all(x IN nodes WHERE {destructive_retention_allowed_cypher("x")})
+            WITH n, nodes,
+                 all(x IN nodes WHERE coalesce(x.memory_retired, false)) AS already,
+                 [x IN nodes WHERE NOT coalesce(x.memory_retired, false)] AS to_mark
+            FOREACH (x IN to_mark |
+                SET x.memory_retired = true,
+                    x.memory_retired_at = datetime(),
+                    x.memory_retired_reason = $reason,
+                    x.memory_retired_by = $retired_by)
+            RETURN n.uuid AS uuid, already, toString(n.memory_retired_at) AS retired_at
+            LIMIT 1
+            """,
+            params={"node_uuid": node_uuid, "reason": reason, "retired_by": retired_by},
+        )
+        if not rows:
+            return {"status": "refused", "uuid": node_uuid, "code": "changed",
+                    "detail": "the memory changed state while retiring; retry"}
+        return {
+            "status": "already_retired" if rows[0].get("already") else "retired",
+            "uuid": node_uuid,
+            "retired_at": rows[0].get("retired_at"),
+        }
+
+    def restore_memory(self, node_uuid: str) -> dict[str, Any]:
+        """Undo ``retire_memory``: clear the marker on the node (and its episode twin pair).
+
+        Keeps ``memory_retired_at`` as history, stamps ``memory_restored_at`` and removes the
+        reason/by. Returns ``{"status": "restored" | "not_retired" | "not_found", "uuid"}``.
+        """
+        rows = self.neo4j.execute(
+            f"""
+            {self._MEMORY_BY_UUID}
+            {self._EPISODE_PAIR_MATCH}
+            WITH n, [x IN nodes WHERE coalesce(x.memory_retired, false)] AS retired_nodes
+            FOREACH (x IN retired_nodes |
+                SET x.memory_retired = false,
+                    x.memory_restored_at = datetime()
+                REMOVE x.memory_retired_reason, x.memory_retired_by)
+            RETURN n.uuid AS uuid, size(retired_nodes) > 0 AS was_retired
+            LIMIT 1
+            """,
+            params={"node_uuid": node_uuid},
+        )
+        if not rows:
+            return {"status": "not_found", "uuid": node_uuid}
+        return {
+            "status": "restored" if rows[0].get("was_retired") else "not_retired",
+            "uuid": node_uuid,
+        }
+
+    # CF-330: the scrub removes these too. Literal lists, so every call site gets them.
+    _EDGE_ANCHORED_TIME_PROPS = "[" + ", ".join(f'"{p}"' for p in PRESERVED_EDGE_ATTRIBUTES) + "]"
+    _ENTITY_KEEP_PROPS = "[" + ", ".join(
+        f'"{p}"' for p in sorted(ENTITY_STRUCTURAL_PROPERTIES | {"summary"})
+    ) + "]"
+
+    # CF-332: conflict resolution appended an erased memory's content to a kept entity, as a block
+    # headed by the marker below. Cut those blocks out (the holder keeps its own text), blank the
+    # summary that may restate them and flag the holder. Legacy holders have no absorbed_from, so
+    # the marker text is the fallback selector. A block is a copy of its source entity's text, so
+    # it goes whenever that text goes: the erase targets, and in the cascade also every entity it
+    # deleted or scrubbed (__CUT_SET__). Shared by the cascade and the target-absent path.
+    _HOLDER_SCRUB_FRAGMENT = (
+        """
+        WITH __CARRY__ __CUT_SET__ AS cut_uuids
+        OPTIONAL MATCH (h:Entity)
+        WHERE NOT h.uuid IN $erased_uuids AND NOT h.uuid IN __DELETED__
+          AND (any(u IN coalesce(h.absorbed_from, []) WHERE u IN cut_uuids)
+               OR any(u IN cut_uuids
+                      WHERE coalesce(h.content, '') CONTAINS __ABSORB_SEP__ + u + ')'
+                         OR coalesce(h.original_content, '') CONTAINS __ABSORB_SEP__ + u + ')'))
+          __HOLDER_NS_FILTER__
+        WITH __CARRY__ cut_uuids,
+             [x IN collect(DISTINCT h) WHERE x IS NOT NULL] AS holders
+        FOREACH (h IN holders |
+            SET h.content = __CUT__(h.content),
+                h.original_content = __CUT__(h.original_content),
+                h.summary = '',
+                h.absorbed_from = [u IN coalesce(h.absorbed_from, []) WHERE NOT u IN cut_uuids],
+                h.rederive_pending = true,
+                h.rederive_reason = 'source_erased',
+                h.rederive_flagged_at = datetime()
+            REMOVE h.content_embedding
+        )
+        FOREACH (h IN holders |
+            MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + h.uuid})
+            ON CREATE SET rr.item_uuid = h.uuid,
+                          rr.item_kind = 'entity',
+                          rr.namespace = CASE
+                              WHEN trim(toString(coalesce(h.namespace, h.group_id, ''))) = ''
+                              THEN 'default'
+                              ELSE trim(toString(coalesce(h.namespace, h.group_id)))
+                          END,
+                          rr.status = 'pending',
+                          rr.created_at = datetime()
+        )
+        """
+    ).replace(
+        "__CUT__(h.content)", _absorbed_block_cut("h.content")
+    ).replace(
+        "__CUT__(h.original_content)", _absorbed_block_cut("h.original_content")
+    ).replace("__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER)
+
+    # Derived-fact cleanup (#423). Fact edges first: strip erased episodes, delete emptied edges,
+    # flag survivors. The entity step reads the stripped edges, so this must run before it.
+    _DERIVED_EDGE_BODY = (
+        """
+        OPTIONAL MATCH (:Entity)-[fe:RELATES_TO]->(:Entity)
+        WHERE fe.fact IS NOT NULL
+          AND any(u IN coalesce(fe.episodes, []) WHERE u IN $erased_uuids)
+          __EDGE_NS_FILTER__
+        WITH [x IN collect(DISTINCT fe) WHERE x IS NOT NULL] AS hit_edges
+        WITH [x IN hit_edges
+              WHERE size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) = 0
+             ] AS dead_edges,
+             [x IN hit_edges
+              WHERE size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) > 0
+             ] AS live_edges
+        WITH dead_edges, live_edges,
+             [x IN dead_edges | coalesce(x.uuid, elementId(x))] AS edges_deleted_uuids,
+             [x IN live_edges | coalesce(x.uuid, elementId(x))] AS edges_flagged_uuids
+        // Owner ruling 2026-11-09: scrub at erase. The text may restate the erased episode; the
+        // rederive job rebuilds it from the remaining sources ('' keeps Graphiti's str field valid).
+        FOREACH (x IN live_edges |
+            SET x.episodes = [u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids],
+                x.fact = '',
+                x.fact_embedding = null,
+                x.rederive_pending = true,
+                x.rederive_reason = 'source_erased',
+                x.rederive_flagged_at = datetime()
+        )
+        // CF-330: time_expression quotes the memory; the rest of the anchored-time contract was
+        // resolved from the scrubbed fact, so it goes with it.
+        FOREACH (x IN live_edges |
+            FOREACH (k IN [k IN keys(x) WHERE k IN __EDGE_TIME_PROPS__] | REMOVE x[k])
+        )
+        FOREACH (x IN live_edges |
+            MERGE (rr:DerivedRederiveRepair {
+                repair_key: $node_uuid + '\\u001f' + coalesce(x.uuid, elementId(x))
+            })
+            ON CREATE SET rr.item_uuid = coalesce(x.uuid, elementId(x)),
+                          rr.item_kind = 'fact',
+                          rr.namespace = CASE
+                              WHEN trim(toString(coalesce(x.namespace, x.group_id, ''))) = ''
+                              THEN 'default'
+                              ELSE trim(toString(coalesce(x.namespace, x.group_id)))
+                          END,
+                          rr.status = 'pending',
+                          rr.created_at = datetime()
+        )
+        FOREACH (x IN dead_edges | DELETE x)
+        // CF-331: a conflict record copies its kept and cause facts. It goes when either edge
+        // was deleted or scrubbed, or when an erased episode caused it (the cause edge may never
+        // have persisted).
+        WITH edges_deleted_uuids, edges_flagged_uuids
+        OPTIONAL MATCH (c:EdgeInvalidationConflict)
+        WHERE (c.kept_edge_uuid IN edges_deleted_uuids + edges_flagged_uuids
+               OR c.cause_edge_uuid IN edges_deleted_uuids + edges_flagged_uuids
+               OR any(u IN coalesce(c.cause_episode_uuids, []) WHERE u IN $erased_uuids))
+          __CONFLICT_NS_FILTER__
+        WITH edges_deleted_uuids, edges_flagged_uuids,
+             [x IN collect(DISTINCT c) WHERE x IS NOT NULL] AS conflicts
+        FOREACH (x IN conflicts | DETACH DELETE x)
+        RETURN edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted
+        """
+    ).replace("__EDGE_TIME_PROPS__", _EDGE_ANCHORED_TIME_PROPS)
+    _DERIVED_EDGE_NS_FILTER = (
+        """AND CASE
+                 WHEN trim(toString(coalesce(fe.namespace, fe.group_id, ''))) = ''
+                 THEN 'default'
+                 ELSE trim(toString(coalesce(fe.namespace, fe.group_id)))
+             END = $namespace_key"""
+    )
+    _DERIVED_CONFLICT_NS_FILTER = _DERIVED_EDGE_NS_FILTER.replace(
+        "coalesce(fe.namespace, fe.group_id", "coalesce(c.group_id"
+    )
+    _DERIVED_EDGE_SCOPED_BODY = _DERIVED_EDGE_BODY.replace(
+        "__EDGE_NS_FILTER__", _DERIVED_EDGE_NS_FILTER
+    ).replace("__CONFLICT_NS_FILTER__", _DERIVED_CONFLICT_NS_FILTER)
+    _DERIVED_EDGE_CALL = "\n            CALL {" + _DERIVED_EDGE_SCOPED_BODY + "}\n"
+    # Target gone: its fact edges and its absorbed blocks (CF-332) can still carry the text. One
+    # statement, so the holder scrub commits with the edge scrub.
+    _DERIVED_EDGE_RETURN = (
+        "RETURN edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted"
+    )
+    _ABSENT_HOLDER_TAIL = (
+        "WITH edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted"
+        + _HOLDER_SCRUB_FRAGMENT.replace("__DELETED__", "[]").replace(
+            "__CARRY__", "edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,"
+        ).replace("__CUT_SET__", "$erased_uuids")
+        + "RETURN edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,\n"
+        "               [h IN holders | h.uuid] AS holders_flagged_uuids\n"
+    )
+    _DERIVED_EDGE_ONLY_STATEMENT = _DERIVED_EDGE_BODY.replace("__EDGE_NS_FILTER__", "").replace(
+        "__CONFLICT_NS_FILTER__", ""
+    ).replace(_DERIVED_EDGE_RETURN, _ABSENT_HOLDER_TAIL.replace("__HOLDER_NS_FILTER__", ""))
+    # Target gone, caller scoped: only edges and holders in the caller's namespace (review F4).
+    _DERIVED_EDGE_ONLY_SCOPED_STATEMENT = _DERIVED_EDGE_SCOPED_BODY.replace(
+        _DERIVED_EDGE_RETURN,
+        _ABSENT_HOLDER_TAIL.replace(
+            "__HOLDER_NS_FILTER__", _DERIVED_EDGE_NS_FILTER.replace("fe.", "h.")
+        ),
+    )
+    # Entities reached from the target episode; views/artifacts/structure/TEMPORAL are skipped.
+    _DERIVED_ENTITY_MATCH = (
+        """
+        OPTIONAL MATCH (:Episodic {uuid: $node_uuid})-[:MENTIONS|RETENTION_SOURCE]->(e:Entity)
+        WHERE NOT (coalesce(e.is_view, false)
+                   OR coalesce(e.is_quantstate, false)
+                   OR e.view_kind IS NOT NULL)
+          AND NOT coalesce(e.is_artifact, false)
+          AND coalesce(e.type, '') <> 'TEMPORAL'
+          AND ("""
+        + non_structural_memory_cypher("e")
+        + """)
+          AND NOT e.uuid IN $erased_uuids
+          __ENTITY_NS_FILTER__
+        WITH collect(DISTINCT e) AS cands
+        WITH cands,
+             [e IN cands WHERE EXISTS {
+                 MATCH (e)-[r:RELATES_TO]-(:Entity)
+                 WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
+             }] AS unknown
+        WITH [e IN cands WHERE NOT e IN unknown] AS rest, size(unknown) AS unknown_n
+        WITH rest, unknown_n,
+             [e IN rest
+              WHERE NOT EXISTS {
+                      MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
+                      WHERE NOT o.uuid IN $erased_uuids
+                  }
+                AND NOT EXISTS {
+                      MATCH (e)-[r:RELATES_TO]-(:Entity)
+                      WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) > 0
+                  }
+                // Only entities the erasure fenced at PREPARE; the rest are flagged, not deleted.
+                AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)
+             ] AS doomed
+        WITH unknown_n, doomed, [e IN rest WHERE NOT e IN doomed] AS shared
+        WITH unknown_n, doomed, shared,
+             [e IN doomed | e.uuid] AS entities_deleted_uuids,
+             [e IN shared | e.uuid] AS entities_flagged_uuids
+        """
+    )
+    _DERIVED_ENTITY_NS_FILTER = (
+        """AND CASE
+                 WHEN trim(toString(coalesce(e.namespace, e.group_id, ''))) = ''
+                 THEN 'default'
+                 ELSE trim(toString(coalesce(e.namespace, e.group_id)))
+             END = $namespace_key"""
+    )
+    _DERIVED_ENTITY_WRITE = (
+        """
+        // Scrub at erase (owner ruling 2026-11-09): summary/content may restate the erased episode.
+        FOREACH (e IN shared |
+            SET e.summary = '',
+                e.content = null,
+                e.rederive_pending = true,
+                e.rederive_reason = 'source_erased',
+                e.rederive_flagged_at = datetime()
+        )
+        // CF-330: every non-structural key is text (graph_text_inventory), e.g. original_content
+        // and Graphiti custom attributes. Rederive restores only the summary (v2 S1.3).
+        FOREACH (e IN shared |
+            FOREACH (k IN [k IN keys(e) WHERE NOT k IN __ENTITY_KEEP_PROPS__
+                                          AND NOT k STARTS WITH 'rederive_'] | REMOVE e[k])
+        )
+        FOREACH (e IN shared |
+            MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + e.uuid})
+            ON CREATE SET rr.item_uuid = e.uuid,
+                          rr.item_kind = 'entity',
+                          rr.namespace = $namespace_key,
+                          rr.status = 'pending',
+                          rr.created_at = datetime()
+        )
+        FOREACH (e IN doomed | DETACH DELETE e)
+        // CF-327: a raw capture is the erased episode's full text; delete it even when its
+        // MENTIONS link is missing (legacy two-statement writer).
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids
+        OPTIONAL MATCH (rc:Entity)
+        WHERE rc.raw_capture_for IN $erased_uuids AND NOT rc.uuid IN entities_deleted_uuids
+          __RC_NS_FILTER__
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids,
+             [x IN collect(DISTINCT rc) WHERE x IS NOT NULL] AS rcs
+        WITH unknown_n, rcs, entities_deleted_uuids + [x IN rcs | x.uuid] AS entities_deleted_uuids,
+             [u IN entities_flagged_uuids WHERE NOT u IN [x IN rcs | x.uuid]]
+                 AS entities_flagged_uuids
+        FOREACH (x IN rcs | DETACH DELETE x)
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids
+        __HOLDER_SCRUB__
+        RETURN unknown_n AS derived_unknown_provenance, entities_deleted_uuids,
+               entities_flagged_uuids
+               + [h IN holders WHERE NOT h.uuid IN entities_flagged_uuids | h.uuid]
+               AS entities_flagged_uuids
+        """
+    ).replace("__ENTITY_KEEP_PROPS__", _ENTITY_KEEP_PROPS).replace(
+        "__HOLDER_SCRUB__",
+        _HOLDER_SCRUB_FRAGMENT.replace("__DELETED__", "entities_deleted_uuids").replace(
+            "__CARRY__", "unknown_n, entities_deleted_uuids, entities_flagged_uuids,"
+        ).replace(
+            # toStringOrNull types the list as strings; Cypher's checker rejects `'...' + u`
+            # over the cascade's computed lists otherwise.
+            "__CUT_SET__",
+            "[x IN $erased_uuids + entities_deleted_uuids + entities_flagged_uuids"
+            " | toStringOrNull(x)]",
+        ),
+    )
+    _DERIVED_ENTITY_CALL = (
+        "\n            CALL {"
+        + _DERIVED_ENTITY_MATCH.replace("__ENTITY_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER)
+        + _DERIVED_ENTITY_WRITE.replace(
+            "__HOLDER_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
+        ).replace("__RC_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
+        + "}\n"
+    )
+
+    # Re-derive repair (#423 follow-up): rewrite or delete items flagged `rederive_pending` by an
+    # erasure. Text-bearing values are only ever passed as parameters; nothing here logs them.
+    _REDERIVE_EDGE_MATCH = (
+        "MATCH ()-[r:RELATES_TO]->() "
+        "WHERE (r.uuid = $item_uuid OR (r.uuid IS NULL AND elementId(r) = $item_uuid))"
+    )
+    _REDERIVE_CLEAR = (
+        "{v}.rederive_pending = null, {v}.rederive_reason = null, {v}.rederive_flagged_at = null"
+    )
+
+    def list_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
+        """Pending DerivedRederiveRepair nodes, oldest first; a deferred one goes behind the rest.
+
+        ``deferred_at`` is set when a provider fault stopped the batch on that repair (#874), so
+        one item whose call always times out cannot stop every run at the head of the queue.
+        """
+        rows = self.neo4j.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair)
+            WHERE rr.status = 'pending'
+            RETURN rr.repair_key AS repair_key, rr.item_uuid AS item_uuid,
+                   rr.item_kind AS item_kind, rr.namespace AS namespace,
+                   coalesce(rr.attempts, 0) AS attempts
+            ORDER BY coalesce(rr.deferred_at, rr.created_at) ASC, rr.repair_key ASC
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [dict(row) for row in rows]
+
+    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+        """Snapshot a flagged item plus its remaining source episode contents.
+
+        Returns None when the item no longer exists. ``episodes`` is the CAS token (with
+        ``flagged_at``); ``sources`` is the content of the remaining source episodes.
+        """
+        if item_kind == "fact":
+            rows = self.neo4j.execute(
+                self._REDERIVE_EDGE_MATCH
+                + """
+                RETURN coalesce(r['rederive_pending'], false) AS pending,
+                       toString(r['rederive_flagged_at']) AS flagged_at,
+                       coalesce(r.episodes, []) AS episodes, r.fact AS text,
+                       // Erase scrubs r.fact, so the claim's shape is what the rewrite checks.
+                       coalesce(startNode(r).name, '?') + ' ' + coalesce(r.name, 'RELATES_TO')
+                           + ' ' + coalesce(endNode(r).name, '?') AS name
+                LIMIT 1
+                """,
+                params={"item_uuid": item_uuid},
+            )
+        else:
+            rows = self.neo4j.execute(
+                """
+                MATCH (e:Entity {uuid: $item_uuid})
+                RETURN coalesce(e['rederive_pending'], false) AS pending,
+                       toString(e['rederive_flagged_at']) AS flagged_at,
+                       [(ep:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e) | ep.uuid] AS episodes,
+                       e.summary AS text, e.name AS name
+                LIMIT 1
+                """,
+                params={"item_uuid": item_uuid},
+            )
+        if not rows:
+            return None
+        row = dict(rows[0])
+        episodes_raw = [str(u) for u in (row.get("episodes") or [])]
+        episodes = list(dict.fromkeys(str(u) for u in (row.get("episodes") or []) if u))
+        source_rows = (
+            self.neo4j.execute(
+                """
+                MATCH (ep:Episodic)
+                WHERE ep.uuid IN $episodes AND ep.content IS NOT NULL
+                RETURN ep.uuid AS uuid, ep.content AS content
+                ORDER BY ep.uuid
+                LIMIT 20
+                """,
+                params={"episodes": episodes},
+            )
+            if episodes
+            else []
+        )
+        return {
+            "pending": bool(row.get("pending")),
+            "flagged_at": row.get("flagged_at"),
+            "episodes": episodes,
+            "episodes_raw": episodes_raw if item_kind == "fact" else episodes,
+            "text": row.get("text"),
+            "name": row.get("name"),
+            "sources": [str(s.get("content") or "") for s in source_rows if s.get("content")],
+        }
+
+    def apply_derived_rederive(
+        self,
+        *,
+        repair_key: str,
+        item_kind: str,
+        item_uuid: str,
+        flagged_at: str | None,
+        episodes: Sequence[str],
+        new_text: str | None,
+        delete: bool = False,
+        embedding: Sequence[float] | None = None,
+        embedding_missing: bool = False,
+        reembed: bool = False,
+    ) -> bool:
+        """CAS write of a re-derive result; True only when it applied.
+
+        Applies only if the item still has ``rederive_pending`` with the same
+        ``rederive_flagged_at`` and the same source-episode set the caller read. The repair node
+        is finished in the same statement ('done', or 'deleted' for a deleted fact edge).
+
+        ``embedding_missing`` (fact rewrite whose embedder failed, #1005): the rewrite applies but
+        the repair becomes 'embed_pending' instead of 'done'. ``reembed`` writes only the
+        embedding of an 'embed_pending' repair's fact, and only while the edge is unflagged and its
+        fact still equals ``new_text``; the repair then becomes 'done'.
+        """
+        params = {
+            "repair_key": repair_key,
+            "item_uuid": item_uuid,
+            "flagged_at": flagged_at,
+            "episodes": list(episodes),
+            "new_text": new_text,
+            "embedding": list(embedding) if embedding is not None else None,
+            "embedding_missing": bool(embedding_missing),
+        }
+        edge_guard = (
+            "coalesce(r['rederive_pending'], false) "
+            "AND toString(r['rederive_flagged_at']) = $flagged_at "
+            "AND coalesce(r.episodes, []) = $episodes"
+        )
+        if item_kind == "fact" and reembed:
+            if embedding is None:
+                return False
+            query = (
+                "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
+                "WHERE rr.status = 'embed_pending' "
+                + self._REDERIVE_EDGE_MATCH
+                + " AND NOT coalesce(r['rederive_pending'], false) AND r.fact = $new_text "
+                "SET r.fact_embedding = $embedding, rr.status = 'done', rr.finished_at = datetime() "
+                "RETURN count(r) AS c"
+            )
+        elif item_kind == "fact" and delete:
+            query = (
+                "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
+                + self._REDERIVE_EDGE_MATCH
+                + f" AND {edge_guard} "
+                "SET rr.status = 'deleted', rr.finished_at = datetime() "
+                "WITH r, rr DELETE r RETURN count(rr) AS c"
+            )
+        elif item_kind == "fact":
+            query = (
+                "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
+                + self._REDERIVE_EDGE_MATCH
+                + f" AND {edge_guard} "
+                "SET r.fact = $new_text, r.fact_embedding = $embedding, "
+                + self._REDERIVE_CLEAR.format(v="r")
+                + ", rr.status = CASE WHEN $embedding_missing THEN 'embed_pending' ELSE 'done' END, "
+                "rr.finished_at = CASE WHEN $embedding_missing THEN null ELSE datetime() END "
+                "RETURN count(r) AS c"
+            )
+        else:
+            query = (
+                "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
+                "MATCH (e:Entity {uuid: $item_uuid}) "
+                "WHERE coalesce(e['rederive_pending'], false) "
+                "AND toString(e['rederive_flagged_at']) = $flagged_at "
+                "WITH rr, e, [(ep:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e) | ep.uuid] AS cur "
+                "WHERE all(x IN cur WHERE x IN $episodes) AND all(x IN $episodes WHERE x IN cur) "
+                "SET e.summary = $new_text, "
+                + self._REDERIVE_CLEAR.format(v="e")
+                + ", rr.status = 'done', rr.finished_at = datetime() "
+                "RETURN count(e) AS c"
+            )
+        rows = self.neo4j.execute(query, params=params)
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def mark_derived_rederive_status(self, repair_key: str, status: str) -> bool:
+        """Set a pending (or embed_pending) repair's terminal status (e.g. 'obsolete' when the
+        item is gone)."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            WHERE rr.status IN ['pending', 'embed_pending']
+            SET rr.status = $status, rr.finished_at = datetime()
+            RETURN count(rr) AS c
+            """,
+            params={"repair_key": repair_key, "status": status},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def defer_derived_rederive(self, repair_key: str) -> bool:
+        """Move a pending (or embed_pending) repair behind the rest of its queue without spending
+        an attempt (#874)."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            WHERE rr.status IN ['pending', 'embed_pending']
+            SET rr.deferred_at = datetime()
+            RETURN count(rr) AS c
+            """,
+            params={"repair_key": repair_key},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def list_embed_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
+        """Rewritten facts whose embedding failed (#1005), oldest first, deferred ones last."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair)
+            WHERE rr.status = 'embed_pending'
+            RETURN rr.repair_key AS repair_key, rr.item_uuid AS item_uuid,
+                   rr.item_kind AS item_kind
+            ORDER BY coalesce(rr.deferred_at, rr.created_at) ASC, rr.repair_key ASC
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [dict(row) for row in rows]
+
+    def requeue_failed_derived_rederive(
+        self, cooldown_days: float, limit: int, max_requeues: int
+    ) -> list[dict[str, Any]]:
+        """Move up to ``limit`` 'failed' repairs whose last attempt is older than the cooldown back
+        to 'pending' with attempts reset (#1005). Requeued repairs go behind the pending queue. A
+        repair already requeued ``max_requeues`` times stays 'failed'.
+
+        Only the repair node changes; the repair key (erasure replay reads it by prefix) is kept.
+        """
+        rows = self.neo4j.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair)
+            WHERE rr.status = 'failed'
+              AND coalesce(rr.requeue_count, 0) < $max_requeues
+              AND coalesce(rr.last_attempt_at, rr.created_at)
+                  < datetime() - duration({seconds: $cooldown_s})
+            WITH rr
+            ORDER BY coalesce(rr.last_attempt_at, rr.created_at) ASC, rr.repair_key ASC
+            LIMIT $limit
+            SET rr.status = 'pending', rr.attempts = 0, rr.deferred_at = datetime(),
+                rr.requeued_at = datetime(), rr.requeue_count = coalesce(rr.requeue_count, 0) + 1
+            RETURN rr.repair_key AS repair_key, rr.item_kind AS item_kind,
+                   rr.last_error AS last_error, rr.requeue_count AS requeue_count
+            """,
+            params={
+                "cooldown_s": int(float(cooldown_days) * 86400),
+                "limit": int(limit),
+                "max_requeues": int(max_requeues),
+            },
+        )
+        return [dict(row) for row in rows]
+
+    def record_derived_rederive_embed_failure(
+        self, repair_key: str, error_class: str, max_attempts: int
+    ) -> str | None:
+        """Count an item-specific re-embed failure of an 'embed_pending' repair (#1005) and move it
+        behind that queue; 'embed_failed' at the cap (the fact keeps its text, with no vector)."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            WHERE rr.status = 'embed_pending'
+            WITH rr, coalesce(rr.embed_attempts, 0) + 1 AS n
+            SET rr.embed_attempts = n, rr.last_error = $error_class, rr.deferred_at = datetime(),
+                rr.status = CASE WHEN n >= $max_attempts THEN 'embed_failed' ELSE 'embed_pending' END,
+                rr.finished_at = CASE WHEN n >= $max_attempts THEN datetime() ELSE rr.finished_at END
+            RETURN rr.status AS status
+            """,
+            params={
+                "repair_key": repair_key,
+                "error_class": str(error_class)[:80],
+                "max_attempts": int(max_attempts),
+            },
+        )
+        return str(rows[0]["status"]) if rows else None
+
+    def record_derived_rederive_failure(
+        self, repair_key: str, error_class: str, max_attempts: int
+    ) -> str | None:
+        """Count a failed attempt (error class only, never content); 'failed' at the cap."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key})
+            WHERE rr.status = 'pending'
+            WITH rr, coalesce(rr.attempts, 0) + 1 AS n
+            SET rr.attempts = n, rr.last_error = $error_class,
+                rr.last_attempt_at = datetime(),
+                rr.status = CASE WHEN n >= $max_attempts THEN 'failed' ELSE 'pending' END
+            RETURN rr.status AS status
+            """,
+            params={
+                "repair_key": repair_key,
+                "error_class": str(error_class)[:80],
+                "max_attempts": int(max_attempts),
+            },
+        )
+        return str(rows[0]["status"]) if rows else None
+
+    def erase_target_namespace_keys(self, node_uuid: str) -> list[str]:
+        """The canonical namespace keys of every node an erase of ``node_uuid`` addresses.
+
+        Entity/Episodic by uuid, TurnEvidence by turn_id, TypedAssertion by its ids. Empty when the
+        target is absent. The cascade and the coordinator's scope check share this (CF-326).
+        """
+        rows = self.neo4j.execute(
             """
             OPTIONAL MATCH (target)
             WHERE ((target:Entity OR target:Episodic) AND target.uuid = $node_uuid)
@@ -1321,13 +2610,68 @@ class MemoryQueryRepository:
             """,
             params={"node_uuid": node_uuid},
         )
-        namespace_keys = [
+        return [
             str(value) for value in (
-                namespace_rows[0].get("namespace_keys", []) if namespace_rows else []
+                rows[0].get("namespace_keys", []) if rows else []
             ) if value is not None and str(value).strip()
         ]
+
+    def delete_memory_with_scalar_cascade(
+        self,
+        node_uuid: str,
+        *,
+        operation_id: str,
+        erased_uuids: Sequence[str] | None = None,
+        deletable_entity_uuids: Sequence[str] | None = None,
+        scope_namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Delete one memory/observation and its authoritative scalar assertions atomically.
+
+        A surfaced observation is addressed by ``assertion_id``; an Entity/Episodic deletion also
+        removes assertions bound to or grounded on that node.  A pending repair receipt is created
+        for every affected subject+namespace in the SAME Neo4j transaction as the deletion.  Thus a
+        crash can delay View repair, but can never make the work undiscoverable (G15/G20).
+        """
+        namespace_keys = self.erase_target_namespace_keys(node_uuid)
+        scope = (scope_namespace or "").strip()
+        if scope and namespace_keys and namespace_keys != [normalize_namespace(scope)]:
+            # CF-326: a scoped caller never cascades into another namespace, even when it names
+            # an existing foreign node (e.g. a TurnEvidence turn_id the ownership guard missed).
+            raise PermissionError(
+                f"erase target resolves to namespace(s) {namespace_keys}, outside {scope!r}; "
+                "refusing a cross-namespace cascade"
+            )
+        erased = list(dict.fromkeys(str(u) for u in (erased_uuids or [node_uuid]) if u))
         if not namespace_keys:
-            return self._empty_memory_erasure_result()
+            result = self._empty_memory_erasure_result()
+            if not erased:
+                return result
+            # Target already gone: its derived fact edges can still carry the erased text. A
+            # scoped caller (pinned, or naming a namespace) touches only its own namespace: an
+            # absent uuid passes the ownership guard, so it must not reach other silos (F4).
+            scope = (scope_namespace or "").strip()
+            if scope:
+                edge_rows = self.neo4j.execute(
+                    self._DERIVED_EDGE_ONLY_SCOPED_STATEMENT,
+                    params={"node_uuid": node_uuid, "erased_uuids": erased,
+                            "namespace_key": scope},
+                )
+            else:
+                edge_rows = self.neo4j.execute(
+                    self._DERIVED_EDGE_ONLY_STATEMENT,
+                    params={"node_uuid": node_uuid, "erased_uuids": erased},
+                )
+            edge_row = dict(edge_rows[0]) if edge_rows else {}
+            result["derived_edges_deleted_uuids"] = list(edge_row.get("edges_deleted_uuids") or [])
+            result["derived_edges_flagged_uuids"] = list(edge_row.get("edges_flagged_uuids") or [])
+            result["derived_edges_deleted"] = len(result["derived_edges_deleted_uuids"])
+            result["derived_edges_flagged"] = len(result["derived_edges_flagged_uuids"])
+            result["derived_conflicts_deleted"] = int(edge_row.get("conflicts_deleted") or 0)
+            result["derived_entities_flagged_uuids"] = list(
+                edge_row.get("holders_flagged_uuids") or []
+            )
+            result["derived_entities_flagged"] = len(result["derived_entities_flagged_uuids"])
+            return result
         if len(namespace_keys) != 1:
             raise RuntimeError(
                 "evidence erasure target resolves to multiple canonical namespaces; refusing "
@@ -1337,11 +2681,23 @@ class MemoryQueryRepository:
             node_uuid,
             operation_id=operation_id,
             namespace_key=namespace_keys[0],
+            erased_uuids=erased or [node_uuid],
+            deletable_entity_uuids=deletable_entity_uuids,
         )
 
     @staticmethod
     def _empty_memory_erasure_result() -> dict[str, Any]:
         return {
+            "derived_edges_deleted": 0,
+            "derived_edges_flagged": 0,
+            "derived_entities_deleted": 0,
+            "derived_entities_flagged": 0,
+            "derived_unknown_provenance": 0,
+            "derived_conflicts_deleted": 0,
+            "derived_edges_deleted_uuids": [],
+            "derived_edges_flagged_uuids": [],
+            "derived_entities_deleted_uuids": [],
+            "derived_entities_flagged_uuids": [],
             "touched": False,
             "memory_touched": 0,
             "assertions_deleted": 0,
@@ -1356,10 +2712,18 @@ class MemoryQueryRepository:
         }
 
     def _delete_memory_with_scalar_cascade_in_namespace(
-        self, node_uuid: str, *, operation_id: str, namespace_key: str
+        self,
+        node_uuid: str,
+        *,
+        operation_id: str,
+        namespace_key: str,
+        erased_uuids: Sequence[str] | None = None,
+        deletable_entity_uuids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Apply one erasure after locking and revalidating its preflight namespace."""
         native = isinstance(self.neo4j, FalkorLiteRepository)
+        erased = list(erased_uuids) if erased_uuids else [node_uuid]
+        deletable = None if deletable_entity_uuids is None else list(deletable_entity_uuids)
         evidence_mentions_view = (
             'any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE '
             '(evidence:Episodic AND evidence.uuid=$node_uuid) OR '
@@ -1626,20 +2990,48 @@ class MemoryQueryRepository:
                 RETURN size(doomed_events) AS event_assertions_deleted,
                        size(event_heads) AS event_heads_deleted
             }}
+            // Derived edges/entities restating the erased text, before the node's MENTIONS go.
+            {self._DERIVED_EDGE_CALL}{self._DERIVED_ENTITY_CALL}
             CALL {{
                 OPTIONAL MATCH (n)
                 WHERE ((n:Entity OR n:Episodic) AND n.uuid = $node_uuid)
                    OR (n:TurnEvidence AND n.turn_id = $node_uuid)
+                // UNION branches run in order and see earlier branches' writes: branch 2 sets
+                // FAILED, so branch 3 must test the state from BEFORE any branch ran or it deletes
+                // the in-flight tombstone the worker needs (e2e-21 erase_during_enrichment).
+                //
+                // A queue node is kept as a content-less tombstone whenever a twin could still
+                // exist that this erase does not cover: enrichment running (PENDING/ENRICHING), an
+                // unlinked tombstone whose worker may still publish (a repeat erase or replay,
+                // review B-2), or a twin linked after the erase resolved its targets (B-1). The
+                // late-twin case is flagged so compensation erases the twin.
+                WITH n, coalesce(n.processing_state, '') AS prior_state,
+                     n.resolved_episode_uuid AS prior_resolved,
+                     (n['erased_at'] IS NOT NULL
+                      OR coalesce(n.processing_substage, '') = 'deleted_by_user') AS prior_erased
+                WITH n, prior_state,
+                     (prior_resolved IS NOT NULL AND NOT prior_resolved IN $erased_uuids
+                      AND EXISTS {{ MATCH (lt:Episodic {{uuid: prior_resolved}}) }})
+                         AS late_twin,
+                     (prior_erased AND prior_resolved IS NULL) AS unlinked_tombstone,
+                     (prior_resolved IS NOT NULL AND prior_resolved IN $erased_uuids)
+                         AS drop_link
+                WITH n, late_twin, drop_link,
+                     (prior_state IN ['PENDING', 'ENRICHING'] OR unlinked_tombstone OR late_twin)
+                         AS keep_tombstone
                 CALL {{
-                    WITH n
+                    WITH n, late_twin, keep_tombstone, drop_link
                     WITH n WHERE n:Entity
                     DETACH DELETE n
                     RETURN 1 AS touched
                     UNION
-                    WITH n
-                    WITH n WHERE n:Episodic
-                      AND coalesce(n.processing_state, '') IN ['PENDING', 'ENRICHING']
-                    SET n.processing_state = 'FAILED',
+                    WITH n, late_twin, keep_tombstone, drop_link
+                    WITH n, late_twin, drop_link WHERE n:Episodic AND keep_tombstone
+                    FOREACH (_ IN CASE WHEN drop_link THEN [1] ELSE [] END |
+                        REMOVE n.resolved_episode_uuid)
+                    SET n.erasure_compensation_pending = CASE
+                            WHEN late_twin THEN true ELSE n.erasure_compensation_pending END,
+                        n.processing_state = 'FAILED',
                         n.processing_stage = 'failed',
                         n.processing_substage = 'deleted_by_user',
                         n.processing_substage_started_at = {self._erasure_clock_expression},
@@ -1649,22 +3041,57 @@ class MemoryQueryRepository:
                         n.processing_lease_expires_at = null,
                         n.processing_heartbeat_at = {self._erasure_clock_expression},
                         n.processing_error = 'deleted_by_user',
+                        n.erased_at = coalesce(n.erased_at, datetime()),
                         n.processing_llm_active_task = null,
                         n.processing_llm_active_kind = null,
                         n.processing_llm_active_model = null,
                         n.processing_llm_active_endpoint = null
                     // The node is kept so the queue stops. the erased text is not.
                     REMOVE n.content, n.content_embedding, n.content_embedding_model,
-                           n.ingest_key, n.ingest_request_sha256
+                           n.diff, n.ingest_key, n.ingest_request_sha256,
+                           n.ingest_source_capture_version, n.ingest_embedding_input_version,
+                           n.ingest_embedding_input_sha256, n.ingest_embedding_input_at,
+                           n.ingest_graphiti_receipt_schema_version,
+                           n.ingest_graphiti_replay_outcome,
+                           n.ingest_graphiti_request_digest_version,
+                           n.ingest_graphiti_request_log_status,
+                           n.ingest_graphiti_causal_prefix_sha256,
+                           n.ingest_graphiti_request_count,
+                           n.ingest_graphiti_requests_sha256,
+                           n.ingest_graphiti_request_models,
+                           n.ingest_graphiti_embed_status,
+                           n.ingest_graphiti_embed_inputs_sha256,
+                           n.ingest_graphiti_embed_vectors_sha256,
+                           n.ingest_graphiti_publish_seq,
+                           n.ingest_graphiti_candidate_status,
+                           n.ingest_graphiti_universe_sha256,
+                           n.ingest_graphiti_candidate_incomplete_reasons,
+                           n.ingest_graphiti_pending_capture_id,
+                           n.ingest_graphiti_replay_reason,
+                           n.ingest_graphiti_observation_sha256,
+                           n.ingest_graphiti_observation_schema_id,
+                           n.ingest_graphiti_effective_inputs_sha256,
+                           n.ingest_graphiti_finalize_universe_sha256,
+                           n.ingest_graphiti_source_revision_sha256,
+                           n.ingest_graphiti_stage_contract_version,
+                           n.ingest_graphiti_graphiti_build,
+                           n.ingest_graphiti_model_identities,
+                           n.ingest_graphiti_model_contract_sha256,
+                           n.ingest_graphiti_prompt_bundle_sha256,
+                           n.ingest_graphiti_menhir_build,
+                           n.ingest_graphiti_candidate_scope,
+                           n.ingest_graphiti_output_sha256,
+                           n.ingest_graphiti_observation_store_id,
+                           n.ingest_graphiti_replayed_from,
+                           n.ingest_graphiti_migrated_from
                     RETURN 1 AS touched
                     UNION
-                    WITH n
-                    WITH n WHERE n:Episodic
-                      AND NOT coalesce(n.processing_state, '') IN ['PENDING', 'ENRICHING']
+                    WITH n, late_twin, keep_tombstone
+                    WITH n WHERE n:Episodic AND NOT keep_tombstone
                     DETACH DELETE n
                     RETURN 1 AS touched
                     UNION
-                    WITH n
+                    WITH n, late_twin, keep_tombstone
                     WITH n WHERE n:TurnEvidence
                     DETACH DELETE n
                     RETURN 1 AS touched
@@ -1674,25 +3101,33 @@ class MemoryQueryRepository:
             WITH repairs, source_keys, assertions_deleted, memory_touched,
                  dependent_views_retired, dependent_views_scrubbed,
                  view_repairs_created, watermarks_reset,
-                 event_assertions_deleted, event_heads_deleted
+                 event_assertions_deleted, event_heads_deleted,
+                 edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
+                 entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             UNWIND CASE WHEN size(source_keys) = 0 THEN [null] ELSE source_keys END AS source_key
             OPTIONAL MATCH (h:TypedAssertionHead {{source_key: source_key}})
             WHERE source_key IS NOT NULL AND NOT (h)-[:HAS_VERSION]->(:TypedAssertion)
             WITH repairs, assertions_deleted, memory_touched, collect(h) AS orphan_heads,
                  dependent_views_retired, dependent_views_scrubbed,
                  view_repairs_created, watermarks_reset,
-                 event_assertions_deleted, event_heads_deleted
+                 event_assertions_deleted, event_heads_deleted,
+                 edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
+                 entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             FOREACH (h IN orphan_heads | DETACH DELETE h)
             RETURN assertions_deleted, memory_touched, repairs,
                    size([h IN orphan_heads WHERE h IS NOT NULL]) AS heads_deleted,
                    dependent_views_retired, dependent_views_scrubbed,
                    view_repairs_created, watermarks_reset,
-                   event_assertions_deleted, event_heads_deleted
+                   event_assertions_deleted, event_heads_deleted,
+                   edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
+                   entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             """,
             params={
                 "node_uuid": node_uuid,
                 "operation_id": operation_id,
                 "namespace_key": namespace_key,
+                "erased_uuids": erased,
+                "deletable_entity_uuids": deletable,
             },
         )
         if not rows:
@@ -1711,6 +3146,16 @@ class MemoryQueryRepository:
             "event_assertions_deleted": int(row.get("event_assertions_deleted", 0) or 0),
             "event_heads_deleted": int(row.get("event_heads_deleted", 0) or 0),
             "repairs": [dict(r) for r in (row.get("repairs") or [])],
+            "derived_edges_deleted": len(row.get("edges_deleted_uuids") or []),
+            "derived_edges_flagged": len(row.get("edges_flagged_uuids") or []),
+            "derived_entities_deleted": len(row.get("entities_deleted_uuids") or []),
+            "derived_entities_flagged": len(row.get("entities_flagged_uuids") or []),
+            "derived_unknown_provenance": int(row.get("derived_unknown_provenance", 0) or 0),
+            "derived_conflicts_deleted": int(row.get("conflicts_deleted", 0) or 0),
+            "derived_edges_deleted_uuids": list(row.get("edges_deleted_uuids") or []),
+            "derived_edges_flagged_uuids": list(row.get("edges_flagged_uuids") or []),
+            "derived_entities_deleted_uuids": list(row.get("entities_deleted_uuids") or []),
+            "derived_entities_flagged_uuids": list(row.get("entities_flagged_uuids") or []),
         }
 
     def delete_memory(self, node_uuid: str) -> bool:
@@ -1719,6 +3164,132 @@ class MemoryQueryRepository:
             node_uuid, operation_id=uuid4().hex
         )
         return bool(result["touched"])
+
+    def scrub_merge_audit_for_episodes(
+        self,
+        erased_uuids: Sequence[str],
+        deleted_entity_uuids: Sequence[str] = (),
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Tombstone merge_audit entries that copied erased content; such merges become irreversible.
+
+        Survivors are matched inside ``namespace`` only (``None`` is the legacy unscoped
+        behaviour). Needles must be canonical uuids; an entry is tombstoned only when one of its
+        parsed JSON string leaves EQUALS a needle. An entry that mentions a needle but cannot be
+        parsed is left in place and counted in ``merge_audits_unscrubbed``.
+        """
+        import json
+
+        from menhir.domain.erase_target import canonical_uuid_needles
+
+        needles = canonical_uuid_needles([*erased_uuids, *deleted_entity_uuids])
+        result: dict[str, Any] = {
+            "merge_audits_tombstoned": 0,
+            "merge_absorbed_uuids": [],
+            "merge_audits_unscrubbed": 0,
+        }
+        if not needles:
+            return result
+        needle_set = set(needles)
+
+        def _leaves(node: Any) -> Iterator[str]:
+            if isinstance(node, str):
+                yield node
+            elif isinstance(node, dict):
+                for key, val in node.items():
+                    yield str(key)
+                    yield from _leaves(val)
+            elif isinstance(node, (list, tuple)):
+                for val in node:
+                    yield from _leaves(val)
+
+        def _classify(entry: str) -> str:
+            """'keep' (no needle), 'match' (exact leaf hit) or 'unparseable' (mentions a needle)."""
+            try:
+                parsed = json.loads(entry)
+            except (TypeError, ValueError):
+                return "unparseable" if any(u in entry for u in needles) else "keep"
+            return "match" if any(leaf in needle_set for leaf in _leaves(parsed)) else "keep"
+
+        # CONTAINS is only a candidate prefilter over validated uuids; the exact decision is made
+        # per parsed entry in Python.
+        rows = self.neo4j.execute(
+            f"""
+            MATCH (s:Entity)
+            WHERE {tenant_scope_cypher("s")}
+              AND any(entry IN coalesce(s.merge_audit, [])
+                      WHERE any(u IN $all WHERE entry CONTAINS u))
+            RETURN s.uuid AS uuid, s.merge_audit AS merge_audit
+            """,
+            params={"all": needles, **tenant_scope_params(namespace)},
+        )
+        absorbed: list[str] = []
+        for row in rows or []:
+            suuid = row.get("uuid")
+            if not suuid:
+                continue
+            row_unparseable = 0
+            for attempt in range(2):
+                old = [str(e) for e in (row.get("merge_audit") or [])]
+                new: list[str] = []
+                tombstoned = 0
+                unparseable = 0
+                found: list[str] = []
+                for entry in old:
+                    kind = _classify(entry)
+                    if kind == "unparseable":
+                        unparseable += 1
+                    if kind != "match":
+                        new.append(entry)
+                        continue
+                    try:
+                        parsed = json.loads(entry)
+                    except (TypeError, ValueError):
+                        parsed = None
+                    parsed = parsed if isinstance(parsed, dict) else {}
+                    absorbed_uuid = parsed.get("absorbed_uuid")
+                    if absorbed_uuid:
+                        found.append(str(absorbed_uuid))
+                    new.append(json.dumps({
+                        "erased": True,
+                        "absorbed_uuid": absorbed_uuid,
+                        "survivor_uuid": parsed.get("survivor_uuid") or suuid,
+                        "reason": "source_erased",
+                    }))
+                    tombstoned += 1
+                row_unparseable = unparseable
+                if not tombstoned:
+                    break
+                written = self.neo4j.execute(
+                    """
+                    MATCH (s:Entity {uuid: $uuid})
+                    WHERE s.merge_audit = $old
+                    SET s.merge_audit = $new, s.merge_irreversible = true
+                    RETURN count(s) AS updated
+                    """,
+                    params={"uuid": suuid, "old": old, "new": new},
+                )
+                if written and int(written[0].get("updated", 0) or 0) > 0:
+                    result["merge_audits_tombstoned"] += tombstoned
+                    absorbed.extend(found)
+                    break
+                if attempt == 0:
+                    # merge_audit changed under us: re-read once and retry.
+                    again = self.neo4j.execute(
+                        "MATCH (s:Entity {uuid: $uuid}) RETURN s.merge_audit AS merge_audit",
+                        params={"uuid": suuid},
+                    )
+                    row = {"uuid": suuid, "merge_audit": (again[0].get("merge_audit") if again else [])}
+                else:
+                    logger.warning(
+                        "merge_audit scrub lost a compare-and-set twice for %s; entry left in place",
+                        suuid,
+                    )
+                    result["merge_audits_unscrubbed"] += 1
+            result["merge_audits_unscrubbed"] += row_unparseable
+        result["merge_absorbed_uuids"] = list(dict.fromkeys(absorbed))
+        return result
 
     def delete_namespace_with_scalar_cascade(
         self, group_id: str, namespace: str, *, operation_id: str
@@ -1811,18 +3382,10 @@ class MemoryQueryRepository:
             )
             WITH f, repairs
             OPTIONAL MATCH (n)
-            {'WITH f, repairs, collect(DISTINCT CASE WHEN' if native else 'WHERE'} n.group_id = $group_id
-               OR (n:Episodic AND n.namespace = $namespace)
-               OR (n:TypedAssertion AND n.namespace = $namespace)
-               OR (n:TypedAssertionHead AND n.namespace = $namespace)
-               OR (n:ScalarConsolidationWatermark AND n.namespace = $namespace)
-               OR (n:TurnEvidence AND n.namespace = $namespace)
-               OR (n:EventConsolidationWatermark AND n.group_id = $namespace)
-               OR (n:TypedEventAssertion AND n.namespace = $namespace)
-               OR (n:TypedEventAssertionHead
-                   AND {event_in_namespace}
-                   AND NOT {event_outside_namespace})
-            {'THEN n ELSE null END) AS doomed' if native else 'WITH f, repairs, collect(DISTINCT n) AS doomed'}
+            WHERE {NAMESPACE_ERASE_PREDICATE}
+            WITH f, repairs, collect(DISTINCT n) AS direct
+            {NAMESPACE_SUBORDINATES_CALL}
+            WITH f, repairs, direct + subs AS doomed
             WITH f, repairs, doomed,
                  [n IN doomed WHERE coalesce(n.uuid, n.turn_id) IS NOT NULL |
                     coalesce(n.uuid, n.turn_id)] AS doomed_uuids

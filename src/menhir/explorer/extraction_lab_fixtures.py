@@ -1,6 +1,6 @@
 """Fixtures for extraction lab testing.
 
-Contains the 7 required test messages from .agent/plans/menhir-extraction-prompt-recency-recall-research.md
+Contains the 7 required test messages from .agent/archive/plans/menhir-extraction-prompt-recency-recall-research.md
 plus the 3 real RCA cases (830ce83f, 852ce960, 2698e78f).
 
 Provenance: contains conversation data derived from the LongMemEval benchmark

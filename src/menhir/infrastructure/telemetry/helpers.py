@@ -18,9 +18,31 @@ from typing import Any
 from menhir.clock import utc_now_iso as _utc_now_iso
 from menhir.infrastructure.paths import telemetry_db_path
 
-__all__ = ["_utc_now_iso", "connect_telemetry_db", "default_telemetry_db_path", "timezone"]
+__all__ = [
+    "_utc_now_iso", "add_column_if_missing", "connect_telemetry_db", "default_telemetry_db_path",
+    "timezone",
+]
 
 logger = logging.getLogger(__name__)
+
+
+def add_column_if_missing(
+    conn: sqlite3.Connection, table: str, column: str, declaration: str, existing: set[str]
+) -> None:
+    """``ALTER TABLE ... ADD COLUMN`` unless ``existing`` (a prior PRAGMA read) already has it.
+
+    Required because two stores can migrate one file at once: both read the column as missing,
+    and the second ALTER then fails with "duplicate column name" (seen in CI as a failed
+    delete_memory). That error means the column now exists, which is the goal, so it is success.
+    ``table``/``column``/``declaration`` must be literals, never caller input.
+    """
+    if column in existing:
+        return
+    try:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+    except sqlite3.OperationalError as exc:
+        if "duplicate column name" not in str(exc).lower():
+            raise
 
 
 def default_telemetry_db_path() -> Path:
@@ -61,11 +83,34 @@ def connect_telemetry_db(db_path: Path) -> sqlite3.Connection:
         conn.execute(f"PRAGMA busy_timeout = {int(_SQLITE_BUSY_TIMEOUT_S * 1000)}")
     except sqlite3.Error:  # pragma: no cover - a pragma failure must never break a connect
         pass
+    # Freed pages are zeroed (not left readable in the file) and temp spill stays in memory, on
+    # every connection: erased content must not survive in a free page or a temp file.
+    for pragma in ("PRAGMA secure_delete=ON", "PRAGMA temp_store=MEMORY"):
+        try:
+            conn.execute(pragma)
+        except sqlite3.Error:  # pragma: no cover - a pragma failure must never break a connect
+            logger.debug("Could not apply %s on telemetry DB", pragma, exc_info=True)
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
+        journal_mode = str(conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]).lower()
     except sqlite3.Error:  # pragma: no cover - a pragma failure must never break a connect
+        journal_mode = ""
         logger.debug("Could not enable WAL on telemetry DB", exc_info=True)
+    if journal_mode == "wal" and _on_telemetry_writer_thread():
+        # Only the off-loop writer: it runs observability rows nothing reads to decide a
+        # transition (OffLoopObservabilityWritesMixin). In WAL, NORMAL skips the per-commit fsync
+        # and can lose only the latest commits on power loss, never corrupt. Leases, the
+        # operations journal, receipts and recovery rows share this seam and keep FULL.
+        try:
+            conn.execute("PRAGMA synchronous=NORMAL")
+        except sqlite3.Error:  # pragma: no cover - a pragma failure must never break a connect
+            pass
     return conn
+
+
+def _on_telemetry_writer_thread() -> bool:
+    from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
+
+    return TELEMETRY_WRITER.is_writer_thread()
 
 
 
@@ -87,9 +132,9 @@ def _span_days(first_seen: str | None, last_seen: str | None) -> float:
     try:
         start = datetime.fromisoformat(first_seen)
         end = datetime.fromisoformat(last_seen)
-    except ValueError:
+        return max((end - start).total_seconds() / 86400.0, 1.0)
+    except (TypeError, ValueError):
         return 1.0
-    return max((end - start).total_seconds() / 86400.0, 1.0)
 
 
 def _size_of(value: Any) -> int:
@@ -151,6 +196,9 @@ _SAFE_TELEMETRY_STRING_KEYS = frozenset(
         # Saga-journal identity on a commit-refused failure event (CF-271 F2): server-minted
         # op_id hex, the operation kind and the journal state are enum-shaped, never user text.
         "journal_state",
+        # #404/#406: enum outcome of an escalation and the CAS refusal reason (FR-7).
+        "escalation",
+        "refusal",
         "keep_uuid",
         "kind",
         "memory_uuid",
@@ -230,6 +278,13 @@ def _redact_telemetry_value(value: Any, *, key: str | None = None) -> Any:
         if not value:
             return value
         if key in _SAFE_TELEMETRY_STRING_KEYS and _STRUCTURAL_VALUE_RE.fullmatch(value):
+            # Safe-key membership is not enough for URI-shaped values: the authority may carry
+            # credentials that still match the structural alphabet. Preserve ordinary URLs and
+            # local identifiers byte-for-byte, but remove authority userinfo before persistence.
+            if "://" in value and "@" in value:
+                from menhir.config.settings_helpers import redact_uri_credentials
+
+                return redact_uri_credentials(value)
             return value
         return "[redacted]"
     if isinstance(value, (int, float, bool)) or value is None:

@@ -50,8 +50,24 @@ from menhir.services.enrichment_steps import (
     embed_episode_content,
     handle_enrichment_failure,
     run_graphiti_extraction,
+    finalize_from_link,
+    replay_capture_enabled,
     run_preflight_rejection,
-    try_reconcile_existing,
+)
+from menhir.infrastructure.graphiti_request_log import (
+    GraphitiRequestLog,
+    capture_graphiti_requests,
+)
+from menhir.infrastructure.graphiti_replay_serving import (
+    ReplayDiverged,
+    ReplayMiss,
+    active_replay_context,
+)
+from menhir.infrastructure.publish_fence import (
+    ClaimFence,
+    FenceLost,
+    PublishFenced,
+    requeue_fenced,
 )
 from menhir.services.enrichment_failures import EnrichmentDeadlineExceeded
 from menhir.services.ingest_gate import IngestGate
@@ -69,6 +85,18 @@ class LlmBudgetExceeded(LlmUsageControlSignal, RuntimeError):
     Raised from the usage callback at the moment a call is reserved, so the call never
     dispatches. Distinct from a provider error: nothing failed, the work was refused.
     """
+
+
+def _find_fence_exception(exc: BaseException) -> PublishFenced | FenceLost | None:
+    """The PublishFenced / FenceLost in ``exc``'s ``__cause__`` chain (a library may wrap it), or None."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, (PublishFenced, FenceLost)):
+            return current
+        seen.add(id(current))
+        current = current.__cause__
+    return None
 
 
 class IngestWorkerMixin:
@@ -100,6 +128,13 @@ class IngestWorkerMixin:
                 await self._process_pending_episode(episode_uuid)
             except asyncio.CancelledError:
                 raise
+            except (ReplayMiss, ReplayDiverged) as replay_exc:
+                # BaseExceptions: release the claim as failed and keep the loop alive (#469).
+                reason = (
+                    "replay_diverged" if isinstance(replay_exc, ReplayDiverged) else "replay_miss"
+                )
+                logger.warning("%s episode_id=%s; releasing the claim as failed", reason, episode_uuid)
+                await self._release_replay_failure(episode_uuid, reason)
             except (
                 Exception
             ):  # worker loop: log and continue to avoid killing the worker
@@ -111,7 +146,42 @@ class IngestWorkerMixin:
                 self._queued_episode_ids.discard(episode_uuid)
                 queue.task_done()
 
+    async def _release_replay_failure(self, episode_uuid: str, reason: str) -> None:
+        """Mark a claim FAILED with a replay reason; lease recovery retries if this fails."""
+        try:
+            await asyncio.to_thread(
+                self.graph_adapter.mark_episode_failed,
+                episode_uuid,
+                reason,
+                worker_id=self._worker_id,
+            )
+        except Exception:
+            logger.exception("%s release failed episode_id=%s; lease recovery retries", reason, episode_uuid)
+
     async def _process_pending_episode(self, episode_uuid: str) -> None:
+        # Single-process rule: only the scheduler-lease holder claims. The episode stays PENDING for
+        # the holder's own scan; nothing is dequeued-and-dropped from the graph.
+        if not await asyncio.to_thread(self._enrichment_allowed):
+            if not getattr(self, "_claim_gate_logged", False):
+                self._claim_gate_logged = True
+                logger.warning(
+                    "Enrichment claim skipped: this process does not hold the scheduler lease; "
+                    "episodes are left PENDING for the holder"
+                )
+            record_lifecycle_event(
+                component="ingest_worker",
+                event="claim_pending_episode",
+                state="skipped_not_lease_holder",
+                episode_uuid=episode_uuid,
+            )
+            return
+        self._claim_gate_logged = False
+        replay = active_replay_context()  # a replay reuses the source twin uuid (D5 seeding)
+        replay_claim = (
+            {"reserved_twin_uuid": replay.reference["replayed_from"]}
+            if replay is not None and replay.reference
+            else {}
+        )
         claimed = await asyncio.to_thread(
             self.graph_adapter.claim_pending_episode,
             episode_uuid,
@@ -119,6 +189,7 @@ class IngestWorkerMixin:
             context_retry_attempts=self._context_window_retry_attempts,
             worker_id=self._worker_id,
             lease_seconds=self._enrichment_lease_seconds,
+            **replay_claim,
         )
         if claimed is None:
             record_lifecycle_event(
@@ -135,6 +206,16 @@ class IngestWorkerMixin:
         heartbeat_task: asyncio.Task[None] | None = None
         usage_token = None
         ctx: EnrichmentContext | None = None
+        # Publish protocol 2 claims carry the reserved twin uuid; older claim shapes run unfenced.
+        claim_fence: ClaimFence | None = None
+        if claimed.get("reserved_twin_uuid"):
+            claim_fence = ClaimFence(
+                q_uuid=episode_uuid,
+                worker_id=self._worker_id,
+                claim_started_at=claimed.get("processing_started_at"),
+                namespace_key=str(claimed.get("fence_namespace_key") or "default"),
+                reserved_twin_uuid=str(claimed["reserved_twin_uuid"]),
+            )
         try:
             heartbeat_task = asyncio.create_task(
                 self._processing_heartbeat_loop(
@@ -176,7 +257,10 @@ class IngestWorkerMixin:
                 canonical_self_binding_mode=self._canonical_self_binding_mode,
                 inferred_self_mode=self._inferred_self_mode,
                 source_memories_enabled=self._source_memories_enabled,
+                graphiti_replay_capture=getattr(self, "_graphiti_replay_capture", None),
+                result_settings_sha256=getattr(self, "_result_settings_sha256", ""),
                 get_queue_depth=self.get_queue_depth,
+                claim_fence=claim_fence,
             )
 
             record_lifecycle_event(
@@ -208,7 +292,7 @@ class IngestWorkerMixin:
                         await embed_episode_content(ctx)
                         await self._finish_store_only(episode_uuid, claimed, by_turn_role=by_turn_role)
                         return
-                    if await try_reconcile_existing(ctx):
+                    if await finalize_from_link(ctx):
                         return
                     if await run_preflight_rejection(ctx):
                         return
@@ -253,7 +337,16 @@ class IngestWorkerMixin:
                     await embed_episode_content(ctx)
                     if await self._try_verbatim_skip(episode_uuid, claimed):
                         return
-                    await run_graphiti_extraction(ctx, finalize_under_gate=True)
+                    # #469 D0 (b): under replay capture (bench only for now), one request log for
+                    # the whole job, gate to READY, so post-publish calls are in it too. Without
+                    # capture, add_episode keeps its own per-call log.
+                    job_log = (
+                        capture_graphiti_requests(GraphitiRequestLog())
+                        if replay_capture_enabled(ctx)
+                        else contextlib.nullcontext()
+                    )
+                    with job_log:
+                        await run_graphiti_extraction(ctx, finalize_under_gate=True)
             except TimeoutError as timeout_exc:
                 if not deadline.expired():
                     raise
@@ -288,6 +381,23 @@ class IngestWorkerMixin:
             )
             return
         except Exception as exc:
+            fence_exc = _find_fence_exception(exc)
+            if fence_exc is not None and claim_fence is not None:
+                # A vetoed publish or a lost post-claim fence is not a failure: no attempt is
+                # burned, no FAILED write, no failure event. Back to PENDING (or silent when the
+                # queue node itself was erased) and stop.
+                try:
+                    await asyncio.to_thread(
+                        requeue_fenced,
+                        self.graph_adapter.neo4j,
+                        claim_fence,
+                        fence_exc.reason,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Fenced requeue failed episode_id=%s; lease recovery retries", episode_uuid
+                    )
+                return
             if ctx is None:
                 raise  # The worker logs setup failures; lease recovery can retry after cleanup.
             self._failed_enrichments += 1

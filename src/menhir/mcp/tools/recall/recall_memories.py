@@ -9,7 +9,10 @@ from types import SimpleNamespace
 from menhir.mcp.formatters import _compact_scored_item
 from menhir.mcp.service_access import get_request_session
 from menhir.mcp.tools.base import BaseJsonTool
+from menhir.domain.recall import InvalidQueryPresetError
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.namespace_note import namespace_note
+from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 
 def _resolve_compact(explicit: bool | None) -> bool:
@@ -58,7 +61,7 @@ def _bound_source_memories(entries: list) -> tuple[list, bool]:
 async def recall_memories(
     query: str,
     preset: str = "knowledge",
-    limit: int = 5,
+    limit: int | None = None,
     file_context: str = "",
     file_context_project: str = "",
     namespace: str = "",
@@ -73,7 +76,7 @@ async def recall_memories(
     Args:
         query: What to search for. Natural language works best.
         preset: Ranking strategy — "knowledge" (default), "recent", "connected". Also accepts "emotional" and "conflict" (partial — weight balance only, no domain signals yet).
-        limit: Max results to return (default: 5).
+        limit: Max results to return (default 5). An explicit limit overrides the default rerank cap, up to 50 results.
         file_context: Optional file path — boosts memories linked to this file and its structural neighbors. Accepts absolute or relative paths.
         file_context_project: Optional project name for file_context disambiguation. Auto-detected if omitted.
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
@@ -116,7 +119,7 @@ class RecallMemoriesTool(BaseJsonTool):
         self,
         query: str,
         preset: str = "knowledge",
-        limit: int = 5,
+        limit: int | None = None,
         file_context: str = "",
         file_context_project: str = "",
         namespace: str = "",
@@ -127,7 +130,8 @@ class RecallMemoriesTool(BaseJsonTool):
         include_warden_status: bool = False,
     ) -> str:
         """Name the component and decision in query. Start with one focused query;
-        rephrase if needed. limit defaults to 5. preset defaults to knowledge;
+        rephrase if needed. limit defaults to 5. An explicit limit overrides the
+        default rerank cap, up to 50 results. preset defaults to knowledge;
         recent and connected change ranking. emotional and conflict are also
         accepted ranking presets, not dedicated search modes.
 
@@ -154,6 +158,9 @@ class RecallMemoriesTool(BaseJsonTool):
         stale-anchor warnings and response notes. Empty results do not establish
         that no relevant memory exists.
         """
+        if limit is not None and limit < 1:
+            # #670: limit=0 used to return an empty list with nothing said.
+            raise McpToolRefusal(f"Invalid limit {limit!r}: limit must be at least 1.")
         backend = self.get_backend()
         compact = _resolve_compact(compact)
         count_reduced = False
@@ -171,7 +178,8 @@ class RecallMemoriesTool(BaseJsonTool):
             result = await backend.recall(
                 query,
                 preset=preset,
-                limit=limit,
+                limit=5 if limit is None else limit,
+                **({"limit_is_explicit": True} if limit is not None else {}),
                 include_session=True,
                 wait_for_pending=True,
                 file_context=file_context or None,
@@ -182,18 +190,8 @@ class RecallMemoriesTool(BaseJsonTool):
                 trace=trace,
                 source_memory_limit=backend_limit,
             )
-        except ValueError:
-            return self.render_json(
-                {
-                    "ok": False,
-                    "tool": self.operation,
-                    "error": {
-                        "message": (
-                            f"Invalid preset '{preset}'. Use: knowledge, recent, emotional, connected, conflict."
-                        )
-                    },
-                }
-            )
+        except InvalidQueryPresetError as exc:
+            raise McpToolRefusal(str(exc)) from exc
         now = datetime.now(timezone.utc)
         retrieved_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         elapsed_since_last_access: str | None = None
@@ -283,4 +281,11 @@ class RecallMemoriesTool(BaseJsonTool):
             payload["trace"] = result.get("trace")
         if elapsed_since_last_access is not None:
             payload["elapsed_since_last_access"] = elapsed_since_last_access
-        return self.render_recall_json(payload)
+        if not payload["items"] and not payload.get("source_memories"):
+            # #671: an empty result under a namespace that holds nothing is not "no history".
+            ns_note = await namespace_note(backend, namespace)
+            if ns_note:
+                payload["namespace_note"] = ns_note
+        return self.render_recall_json(
+            payload, log_context={"namespace": namespace or None, "limit": limit}
+        )

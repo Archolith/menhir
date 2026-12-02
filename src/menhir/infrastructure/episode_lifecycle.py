@@ -14,9 +14,10 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
-from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.domain.recall_visibility import default_recall_visibility_cypher, memory_retired_cypher
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
+from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION, ensure_scrubbed
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.structural_memory import non_structural_memory_cypher
@@ -24,6 +25,8 @@ from menhir.domain.utils import source_confidence_for
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository, decode_instant, encode_instant
 from menhir.infrastructure.cypher import (
+    EPISODE_NOT_ERASED,
+    EPISODE_NOT_MARKED,
     Cypher,
     EPISODE_PROCESSING_FIELDS,
     EPISODE_RETRY_FIELDS,
@@ -31,12 +34,110 @@ from menhir.infrastructure.cypher import (
     MEMORY_RETURN_FIELDS,
     non_derived_view_cypher,
 )
+from menhir.infrastructure.erasure_fence import (
+    fence_key_cypher,
+    fence_lock_cypher,
+    warn_if_on_event_loop,
+    marker_absent_for_param_cypher,
+)
+from menhir.domain.graphiti_replay_receipt import (
+    CONTEXT_TWIN_FIELDS,
+    FINALIZE_INTERRUPTED,
+    REUSABLE_TWIN_FIELDS,
+    TWIN_PREFIX,
+)
+from menhir.infrastructure.publish_fence import (
+    LINK_COMPLETION_OUTCOMES,
+    ClaimFence,
+    FenceLost,
+    GateFence,
+    run_fenced_call,
+)
 
 logger = logging.getLogger(__name__)
+
+# READY with receipt (#469): the twin read, the queue update (the same SET as ``mark_episode_ready``)
+# and the twin receipt write. They run after the fence lock and re-check, in one transaction.
+READY_TWIN_READ_CYPHER = (
+    "MATCH (t:Episodic {uuid: $twin_uuid}) WHERE " + fence_key_cypher("t") + " = $namespace_key "
+    "RETURN t." + TWIN_PREFIX + "pending_capture_id AS pending_capture_id, "
+    + marker_absent_for_param_cypher("twin_uuid") + " AS no_marker"
+)
+READY_QUEUE_CYPHER = (
+    "MATCH (n:Episodic) WHERE n.uuid = $episode_uuid AND " + EPISODE_NOT_MARKED + " "
+    "AND n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id "
+    "AND n.processing_started_at IS NOT NULL "
+    "AND n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds "
+    "AND n.processing_started_at.nanosecond = datetime($claim_started_at).nanosecond "
+    "SET n.processing_state = 'READY', n.processing_stage = 'ready', "
+    "n.processing_substage = 'complete', n.processing_substage_started_at = datetime(), "
+    "n.processing_progress = 100.0, "
+    "n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5), "
+    "n.processing_completed_at = datetime(), n.processing_owner = null, "
+    "n.processing_lease_expires_at = null, n.processing_heartbeat_at = datetime(), "
+    "n.processing_error = null, n.processing_llm_active_task = null, "
+    "n.processing_llm_active_kind = null, n.processing_llm_active_model = null, "
+    "n.processing_llm_active_endpoint = null, "
+    "n.resolved_episode_uuid = $resolved_episode_uuid, "
+    "n.enriched_nodes_touched = $nodes_touched, n.enriched_edges_touched = $edges_touched, "
+    "n.policy_empty_reason = $policy_empty_reason "
+    "RETURN count(n) AS updated"
+)
+#: Queue-guard failures: the claim is no longer ours. Anything else is an erase.
+_NOT_OWNER_REASONS = frozenset(
+    {"queue_node_missing", "not_enriching", "owner_changed", "claim_instant_changed"}
+)
+
+
+def _ready_twin_cypher() -> str:
+    names = ("replay_outcome", "replay_reason", *CONTEXT_TWIN_FIELDS, *REUSABLE_TWIN_FIELDS)
+    sets = ", ".join(f"t.{TWIN_PREFIX}{name} = ${name}" for name in names)
+    return f"MATCH (t:Episodic {{uuid: $twin_uuid}}) SET {sets} RETURN count(t) AS written"
 
 #: Canonical name for the per-namespace self :Entity (matches the extraction prompt's "user" subject
 #: convention, so a materialized first-person View reads naturally).
 _SELF_ENTITY_NAME = "user"
+
+#: An episode the source-embedding repair stopped listing (#921) is listed again after this long.
+SOURCE_EMBEDDING_FAILURE_COOLDOWN = "P7D"
+
+#: Version of the scrubbed queue episode as a source artifact (ADR 0011).
+QUEUE_SOURCE_CAPTURE_VERSION = 1
+
+
+def source_embedding_population_cypher() -> tuple[str, ...]:
+    """Predicates over ``n`` for the episodes that should carry a source-memory vector.
+
+    Shared by the embedding listing and the snapshot coverage read, so coverage counts exactly the
+    population the repair would ever embed. Tenancy is left to the caller.
+    """
+    return (
+        "(n:Episodic)",
+        "trim(coalesce(n.content, '')) <> ''",
+        menhir_queue_episode_cypher("n"),
+        "n.processing_state IS NOT NULL",
+        EPISODE_NOT_ERASED,
+        # Never send erase-sealed text to the embedder (the write would be refused anyway).
+        EPISODE_NOT_MARKED,
+        non_structural_memory_cypher("n"),
+        # A retired episode still needs its embedding, because recall_history and timeline
+        # query anchoring are vector searches over it.
+        default_recall_visibility_cypher("n", include_retired=True),
+    )
+
+
+#: A vector carries a current receipt only when the receipt was written with this vector.
+#: Required because a pre-receipt writer can replace the vector and leave the old receipt.
+#: Shared by snapshot coverage and the re-embed listing. Binds ``$embedding_version``.
+VECTOR_RECEIPT_CURRENT_CYPHER = (
+    "n.ingest_embedding_input_version = $embedding_version"
+    " AND toStringOrNull(n.ingest_embedding_input_sha256) =~ '^[0-9a-f]{64}$'"
+    " AND n.ingest_embedding_input_at IS NOT NULL"
+    " AND n.ingest_embedding_input_at = n.content_embedding_at"
+)
+
+#: Sentinel: the caller did not condition the write on the vector it observed.
+UNCHECKED = object()
 
 _PENDING_EPISODE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,}")
 
@@ -68,6 +169,60 @@ _PROVIDER_CONTEXT_LIMIT_MARKERS = (
 #: instead rides this separate, much larger counter — a permanently dead provider must still stop
 #: consuming claim cycles eventually.
 TRANSIENT_RETRY_CAP = 20
+
+#: The failure timestamp the retry job orders FAILED candidates by (#925). Every writer that moves
+#: an episode into FAILED stamps `processing_completed_at = datetime()`, so a fresh failure always
+#: changes this value.
+_FAILED_AT = "coalesce(n.processing_completed_at, n.processing_started_at, n.queued_at, n.created_at)"
+
+#: A parked retry candidate is re-examined after this long, so a raised attempt cap or a
+#: classifier change can still pick it up without an operator requeue (#925).
+RETRY_PARK_RECHECK_S = 24 * 3600
+
+#: The twin link finalize-from-link reads (`linked_twin_artifact`): the queue node names its twin
+#: and the twin exists. Shared with the retry candidate query so the two cannot drift (#1007).
+_TWIN_LINK_SET = "n.resolved_episode_uuid IS NOT NULL"
+_TWIN_LINK_MATCH = "(g:Episodic {uuid: n.resolved_episode_uuid})"
+#: #905: a link is a completion only when the publish recorded a completing extraction outcome or
+#: the twin MENTIONS an entity. An empty twin with a collapsed outcome, or with none (a link written
+#: before #905), is not; finalize-from-link clears it and re-extracts. Needs `n` and `g` bound.
+_TWIN_LINK_OUTCOME_OK = (
+    "coalesce(n.resolved_extraction_outcome, '') IN ["
+    + ", ".join(f"'{o}'" for o in LINK_COMPLETION_OUTCOMES)
+    + "]"
+)
+_TWIN_LINK_COMPLETE = f"({_TWIN_LINK_OUTCOME_OK} OR EXISTS {{ MATCH (g)-[:MENTIONS]->(:Entity) }})"
+_HAS_COMPLETED_TWIN_LINK = (
+    f"({_TWIN_LINK_SET} AND EXISTS {{ MATCH {_TWIN_LINK_MATCH} WHERE {_TWIN_LINK_COMPLETE} }})"
+)
+
+
+def twin_link_completed(artifact: dict[str, Any]) -> bool:
+    """Whether a ``linked_twin_artifact`` result is a completion (#905).
+
+    The repository computes ``completed`` with the same predicate the retry candidate tier uses.
+    An artifact without the key (an adapter predating #905) counts as a completion only when it
+    names an entity or an edge.
+    """
+    if "completed" in artifact:
+        return bool(artifact.get("completed"))
+    return bool(artifact.get("entity_uuids") or artifact.get("edge_uuids"))
+
+#: Retry candidate tier (#925, #1007). 0: not parked for this failure. 1: parked, but a completed
+#: twin link now exists, so finalize-from-link can close it (#905: a collapsed link is not one).
+#: A row parked as `exhausted` has no attempt left and the worker's claim would refuse it, so it
+#: waits for the normal recheck instead of being re-admitted every tick. 2: parked and due for its
+#: recheck. 3: parked (excluded). Rows are ordered by tier first, so a recheck herd cannot crowd
+#: out tiers 0 and 1.
+_RETRY_TIER = (
+    "CASE WHEN (properties(n)['retry_parked_for'] IS NULL"
+    f" OR properties(n)['retry_parked_for'] <> toString({_FAILED_AT})) THEN 0"
+    f" WHEN {_HAS_COMPLETED_TWIN_LINK}"
+    " AND coalesce(properties(n)['retry_parked_reason'], '') <> 'exhausted' THEN 1"
+    " WHEN properties(n)['retry_parked_at']"
+    " < datetime() - duration({seconds: $park_recheck_s}) THEN 2"
+    " ELSE 3 END"
+)
 
 
 def is_recoverable_context_window_error(error: object | None) -> bool:
@@ -135,21 +290,34 @@ class _EpisodeGraphTime:
             else "datetime() < n.processing_started_at + duration({seconds: $max_enrichment_seconds})"
         )
 
-    def _execute(self, query: str, params: dict[str, Any] | None = None, **kwargs: Any) -> list[dict[str, Any]]:
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            now = datetime.now(UTC)
-            params = dict(params or {})
-            params["episode_now"] = encode_instant(now)
-            if "lease_seconds" in params:
-                params["episode_deadline"] = encode_instant(now + timedelta(seconds=params["lease_seconds"]))
-            if "max_enrichment_seconds" in params:
-                params["episode_oldest_start"] = encode_instant(now - timedelta(seconds=params["max_enrichment_seconds"]))
-            if "native_retry_seconds" in params:
-                params["episode_retry_at"] = encode_instant(now + timedelta(seconds=params.pop("native_retry_seconds")))
-            for name in ("reference_time", "claim_started_at"):
-                if params.get(name) is not None:
-                    params[name] = encode_instant(params[name])
-        return self.neo4j.execute(query, params=params, **kwargs)
+    def _native_params(self, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        if not isinstance(self.neo4j, FalkorLiteRepository):
+            return params
+        now = datetime.now(UTC)
+        out = dict(params or {})
+        out["episode_now"] = encode_instant(now)
+        out["fence_now"] = out["episode_now"]
+        if "lease_seconds" in out:
+            out["episode_deadline"] = encode_instant(now + timedelta(seconds=out["lease_seconds"]))
+        if "max_enrichment_seconds" in out:
+            out["episode_oldest_start"] = encode_instant(now - timedelta(seconds=out["max_enrichment_seconds"]))
+        if "native_retry_seconds" in out:
+            out["episode_retry_at"] = encode_instant(now + timedelta(seconds=out.pop("native_retry_seconds")))
+        for name in ("reference_time", "claim_started_at"):
+            if out.get(name) is not None:
+                out[name] = encode_instant(out[name])
+        return out
+
+    def _execute(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        executor: Any = None,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        target = executor or self.neo4j
+        return target.execute(query, params=self._native_params(params), **kwargs)
 
 
 class EpisodeLifecycleRepository(_EpisodeGraphTime):
@@ -175,6 +343,8 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
     ) -> str:
+        content = ensure_scrubbed(content)
+        diff = ensure_scrubbed(diff)
         ingest_key_set = (
             "            , n.ingest_key = $ingest_key,\n"
             "                n.ingest_request_sha256 = $ingest_request_sha256\n"
@@ -196,6 +366,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             "namespace": namespace,
             "reference_time": reference_time,
             "extraction_mode": extraction_mode,
+            "source_capture_version": QUEUE_SOURCE_CAPTURE_VERSION,
         }
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
@@ -244,6 +415,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                 n.enrichment_priority = 'P1',
                 n.enriched_nodes_touched = 0,
                 n.enriched_edges_touched = 0,
+                n.ingest_source_capture_version = $source_capture_version,
                 n.extraction_mode = $extraction_mode
             """
             + ingest_key_set,
@@ -315,33 +487,98 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         model: str,
         *,
         expected_content: str | None = None,
+        embedding_input_sha256: str | None = None,
+        expected_embedding_at: Any = UNCHECKED,
     ) -> bool:
         """Stamp a content embedding onto Menhir's own `:Episodic` queue node.
+
+        ``expected_embedding_at`` (``toString`` of the listed ``content_embedding_at``, or None for
+        no vector) makes the write conditional on the vector being the one the caller listed, so a
+        replacement written by another process after listing is never overwritten.
 
         The evidence-projection guard in the WHERE clause is the backstop: evidence
         projections are an entity source, not memory (ADR 0001), and must never be
         embedded into the source-memory lane. With ``expected_content``, the write happens only
         while the node still holds exactly that content, so a vector computed from text read
-        earlier is never stamped onto changed text. Returns whether a node was written.
+        earlier is never stamped onto changed text. A worker-supplied prepared-input digest
+        is recorded with the vector only when that comparison is present. A replacement
+        without a digest removes the preceding vector's receipt. The receipt carries the
+        vector's write time, so a pre-receipt writer that replaces the vector without
+        touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
         rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $uuid}})
+            WITH n
+            {fence_lock_cypher(fence_key_cypher("n"))}
+            WITH n, f
             WHERE NOT coalesce(n.is_evidence_projection, false)
+              AND {menhir_queue_episode_cypher()}
+              AND coalesce(size(f.erasing_ops), 0) = 0
+              AND {EPISODE_NOT_ERASED}
+              AND {EPISODE_NOT_MARKED}
               AND ($expected_content IS NULL OR n.content = $expected_content)
+              AND ($check_embedding_at = false
+                   OR coalesce(toString(n.content_embedding_at), '')
+                      = coalesce($expected_embedding_at, ''))
+            WITH n, datetime() AS embedded_at
             SET n.content_embedding = $embedding,
                 n.content_embedding_model = $model,
-                n.content_embedding_at = {self._clock_expression}
+                n.content_embedding_at = embedded_at,
+                n.ingest_embedding_input_version = $embedding_input_version,
+                n.ingest_embedding_input_sha256 = $embedding_input_sha256,
+                n.ingest_embedding_input_at = CASE
+                    WHEN $embedding_input_version IS NULL THEN null ELSE embedded_at END
+            REMOVE n.source_embedding_failures, n.source_embedding_last_failed_at
             RETURN n.uuid AS uuid
             """,
             params={
                 "uuid": episode_uuid,
+                "fence_nonce": uuid.uuid4().hex,
                 "embedding": embedding,
                 "model": model,
                 "expected_content": expected_content,
+                "check_embedding_at": expected_embedding_at is not UNCHECKED,
+                "expected_embedding_at": (
+                    None if expected_embedding_at is UNCHECKED else expected_embedding_at
+                ),
+                "embedding_input_version": (
+                    SOURCE_EMBEDDING_INPUT_VERSION
+                    if expected_content is not None and embedding_input_sha256 is not None
+                    else None
+                ),
+                "embedding_input_sha256": (
+                    embedding_input_sha256 if expected_content is not None else None
+                ),
             },
         )
         return bool(rows)
+
+    def record_source_embedding_failures(
+        self, episode_uuids: list[str], limit: int | None = None,
+    ) -> dict[str, int]:
+        """Bump the repair-failure count and stamp the attempt time on each episode (#921).
+
+        Read by ``list_episodes_missing_content_embedding(max_failures=...)``; cleared by a
+        successful ``set_episode_content_embedding``. Returns ``{uuid: new count}`` for the episodes whose
+        count reached ``limit`` (just excluded from the listing); empty when ``limit`` is None.
+        """
+        if not episode_uuids:
+            return {}
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic)
+            WHERE n.uuid IN $uuids
+            SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                n.source_embedding_last_failed_at = datetime()
+            RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+            """,
+            params={"uuids": list(episode_uuids)},
+        )
+        if limit is None:
+            return {}
+        return {str(r["uuid"]): int(r["failures"]) for r in rows
+                if int(r.get("failures") or 0) >= limit}
 
     def episodic_twin_uuids(self, node_uuid: str) -> list[str]:
         """The other `:Episodic` node(s) of the same memory, in the same namespace (read-only).
@@ -383,7 +620,155 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             twins.append(str(twin))
         return twins
 
-    def erasure_evidence_uuids(self, node_uuid: str) -> list[str]:
+    def episode_erased_by_user(self, episode_uuid: str) -> bool:
+        """True when the queue node was flipped by an erase (substage deleted_by_user)."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def link_erased_twin(self, episode_uuid: str, resolved_episode_uuid: str) -> bool:
+        """Guarded write: link an erased queue node to its Graphiti twin and flag compensation."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+            SET n.resolved_episode_uuid = $resolved,
+                n.erasure_compensation_pending = true
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid, "resolved": resolved_episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def list_erased_twin_compensations(self, limit: int) -> list[dict]:
+        """Erased queue nodes whose linked twin still needs erasing."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic)
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.erasure_compensation_pending = true
+            RETURN n.uuid AS uuid, n.resolved_episode_uuid AS resolved_episode_uuid,
+                   n.namespace AS namespace
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [dict(row) for row in rows]
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE n.erasure_compensation_pending = true
+              AND EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE NOT EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            REMOVE n.erasure_compensation_pending
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def find_unlinked_erased_twin(self, episode_uuid: str) -> dict:
+        """Find the unlinked Graphiti twin of an erased queue node (crash backstop).
+
+        Returns {"match": uuid} for exactly one candidate, {"ambiguous": n} for several, {} for none.
+        """
+        node_rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+            RETURN n.namespace AS namespace, n.group_id AS group_id, n.name AS name,
+                   coalesce(n.processing_started_at, n.created_at) AS since
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        if not node_rows:
+            return {}
+        node = node_rows[0]
+        if node.get("name") is None or node.get("since") is None:
+            return {}
+        # Never None: an unscoped tenant fragment would match twins in every namespace. '' and
+        # 'default' are one silo, so the default namespace must still be searched.
+        tenant = str(node.get("namespace") or node.get("group_id") or "").strip() or "default"
+        rows = self.neo4j.execute(
+            f"""
+            MATCH (e:Episodic)
+            WHERE e.uuid <> $episode_uuid
+              AND {tenant_scope_cypher("e")}
+              AND e.name = $name
+              AND e.created_at >= $since
+              // Graphiti twins only: Menhir queue nodes always carry processing_state.
+              AND e.processing_state IS NULL
+              AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
+            RETURN e.uuid AS uuid
+            """,
+            params={
+                "episode_uuid": episode_uuid,
+                "name": node.get("name"),
+                "since": node.get("since"),
+                **tenant_scope_params(tenant),
+            },
+        )
+        uuids = sorted({str(row["uuid"]) for row in rows if row.get("uuid")})
+        if len(uuids) == 1:
+            return {"match": uuids[0]}
+        if len(uuids) > 1:
+            return {"ambiguous": len(uuids)}
+        return {}
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic)
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+              AND n.erasure_compensation_checked IS NULL
+              // A worker may still be inside add_episode; wait out any enrichment lease.
+              AND coalesce(n.erased_at, datetime('1970-01-01T00:00:00Z'))
+                  < datetime() - duration('PT1H')
+            RETURN n.uuid AS uuid
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [str(row["uuid"]) for row in rows if row.get("uuid")]
+
+    def mark_compensation_checked(self, episode_uuid: str, outcome: str) -> None:
+        """Record that the backstop examined this erased queue node."""
+        self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            SET n.erasure_compensation_checked = $outcome
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid, "outcome": outcome},
+        )
+
+    def erasure_evidence_uuids(
+        self, node_uuid: str, *, caller_namespace: str | None = None
+    ) -> list[str]:
         """The captured evidence that carries an erased memory's words (read-only).
 
         For an `:Episodic`: the turns it is `ADMITTED_ON`. For a `:TurnEvidence` (addressed by
@@ -394,6 +779,9 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         Without these, erasing a memory left its turn behind and the next Phase 3 pass re-perceived
         it, so the deleted claim came back (#170 item 5). A turn admitted by several memories is
         erased with any of them: the cascade already retracts that turn's assertions in that case.
+
+        ``caller_namespace`` (CF-326): when set and the target's home is another namespace, nothing
+        is returned, so a scoped caller never expands into a foreign silo.
         """
         rows = self._execute(
             """
@@ -418,8 +806,11 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
 
         turn_ids: list[str] = []
         projections: list[str] = []
+        scope = (caller_namespace or "").strip()
         for row in rows:
             home = silo(row.get("n_namespace"), row.get("n_group_id"))
+            if scope and home != normalize_namespace(scope):
+                return []
             turn_id = row.get("turn_id")
             if not turn_id or silo(row.get("t_namespace")) != home:
                 continue
@@ -436,6 +827,95 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                     episodes.append(twin)
         return turn_ids + episodes
 
+    def erasure_derived_preview(
+        self, erased_uuids: list[str], *, twin_found: bool | None = None
+    ) -> dict[str, Any]:
+        """Classify the derived facts/entities an erasure of ``erased_uuids`` would touch (read-only).
+
+        Mirrors the cascade's derived cleanup. ``erased_uuids[0]`` is the queue node.
+        ``twin_found`` says whether a Graphiti twin was resolved; when None it is inferred as
+        ``len(erased_uuids) > 1``. ``twin_missing`` is a READY queue node with no resolved episode
+        and no twin: its derived content cannot be traced.
+        """
+        erased = [str(u) for u in erased_uuids if u]
+        out: dict[str, Any] = {
+            "entities_delete": [],
+            "entities_flag": [],
+            "edges_delete": [],
+            "edges_flag": [],
+            "unknown_provenance": 0,
+            "twin_missing": False,
+        }
+        if not erased:
+            return out
+        edge_rows = self.neo4j.execute(
+            """
+            MATCH (:Entity)-[fe:RELATES_TO]->(:Entity)
+            WHERE fe.fact IS NOT NULL
+              AND any(u IN coalesce(fe.episodes, []) WHERE u IN $erased_uuids)
+            RETURN coalesce(fe.uuid, elementId(fe)) AS uuid,
+                   size([u IN coalesce(fe.episodes, []) WHERE NOT u IN $erased_uuids]) AS remaining
+            """,
+            params={"erased_uuids": erased},
+        )
+        for row in edge_rows or []:
+            key = "edges_flag" if int(row.get("remaining") or 0) > 0 else "edges_delete"
+            out[key].append(str(row["uuid"]))
+        entity_rows = self.neo4j.execute(
+            """
+            MATCH (t:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e:Entity)
+            WHERE t.uuid IN $erased_uuids
+              AND NOT (coalesce(e.is_view, false)
+                       OR coalesce(e.is_quantstate, false)
+                       OR e.view_kind IS NOT NULL)
+              AND NOT coalesce(e.is_artifact, false)
+              AND coalesce(e.type, '') <> 'TEMPORAL'
+              AND ("""
+            + non_structural_memory_cypher("e")
+            + """)
+              AND NOT e.uuid IN $erased_uuids
+            WITH DISTINCT e
+            RETURN e.uuid AS uuid,
+                   EXISTS {
+                       MATCH (e)-[r:RELATES_TO]-(:Entity)
+                       WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
+                   } AS unknown,
+                   (EXISTS {
+                       MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
+                       WHERE NOT o.uuid IN $erased_uuids
+                   } OR EXISTS {
+                       MATCH (e)-[r2:RELATES_TO]-(:Entity)
+                       WHERE r2.fact IS NOT NULL
+                         AND any(u IN coalesce(r2.episodes, []) WHERE NOT u IN $erased_uuids)
+                   }) AS shared
+            """,
+            params={"erased_uuids": erased},
+        )
+        for row in entity_rows or []:
+            if row.get("unknown"):
+                out["unknown_provenance"] += 1
+            elif row.get("shared"):
+                out["entities_flag"].append(str(row["uuid"]))
+            else:
+                out["entities_delete"].append(str(row["uuid"]))
+        if twin_found is None:
+            twin_found = len(erased) > 1
+        if not twin_found:
+            head = self.neo4j.execute(
+                """
+                MATCH (n:Episodic {uuid: $uuid})
+                WHERE n.processing_state = 'READY' AND n.resolved_episode_uuid IS NULL
+                  // verbatim_skipped/store_only rows are READY with no twin by design; only a
+                  // row that recorded extracted data but lost its link is untraceable.
+                  AND (coalesce(toInteger(n.enriched_nodes_touched), 0) > 0
+                       OR coalesce(toInteger(n.enriched_edges_touched), 0) > 0)
+                RETURN count(n) AS n
+                """,
+                params={"uuid": erased[0]},
+            )
+            out["twin_missing"] = bool(head and int(head[0].get("n") or 0) > 0)
+        return out
+
     def list_episodes_missing_content_embedding(
         self,
         namespace: str | None = None,
@@ -444,12 +924,21 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         after_uuid: str | None = None,
         model: str | None = None,
         ready_only: bool = False,
+        settled_only: bool = False,
+        max_failures: int | None = None,
     ) -> list[dict[str, object]]:
         """Page through Menhir `:Episodic` nodes that need a content embedding.
 
+        ``max_failures`` (opt-in, #921) skips episodes whose ``source_embedding_failures`` count has
+        reached it, so a repair job's repeatedly failing rows stop heading every run's listing. An
+        excluded episode is listed again once its last failure is older than
+        ``SOURCE_EMBEDDING_FAILURE_COOLDOWN``, so a transient fault never excludes it for good.
+
         Needs one = no embedding yet, or (with ``model``) an embedding stamped by a different
         model. ``ready_only`` keeps only finished (READY) episodes: the ingest step is still ahead
-        of PENDING/ENRICHING ones. Blank content is excluded IN the query and paging is by an exclusive ``after_uuid``
+        of PENDING/ENRICHING ones. ``settled_only`` keeps READY and FAILED ones: a FAILED episode
+        is recallable through the source-memory lane too (#662), and terminal failures are never
+        re-run by the retry job. Blank content is excluded IN the query and paging is by an exclusive ``after_uuid``
         cursor (``ORDER BY n.uuid``), so a page is short only at the true end and rows a caller
         skips are never re-listed ahead of the rest (audit F1).
 
@@ -457,30 +946,30 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         visibility predicates, the shared `tenant_scope_cypher` tenancy predicate ('' and
         'default' are the same silo; None is unscoped), `menhir_queue_episode_cypher` (only
         Menhir's own queue nodes -- never Graphiti's episodes, which the schema migration also
-        stamps with `processing_state`, #215), and the guard that excludes FAILED enrichments -- so
+        stamps with `processing_state`, #215), and the guard that excludes erase tombstones -- so
         the backfill writes embeddings only for episodes the recall lane would ever
         surface. Idempotent by construction: a node gains `content_embedding` and
         drops out of this listing.
         """
         safe_limit = max(1, min(limit, 500))
         where = [
-            "(n:Episodic)",
+            *source_embedding_population_cypher(),
             "(n.content_embedding IS NULL OR ($model IS NOT NULL"
             " AND coalesce(n.content_embedding_model, '') <> $model))",
-            "trim(coalesce(n.content, '')) <> ''",
             "($after_uuid IS NULL OR n.uuid > $after_uuid)",
-            menhir_queue_episode_cypher("n"),
-            "n.processing_state IS NOT NULL",
-            "n.processing_state <> 'FAILED'",
             "($ready_only = false OR n.processing_state = 'READY')",
-            non_structural_memory_cypher("n"),
-            default_recall_visibility_cypher("n"),
+            "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
+            "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
+            " OR n.source_embedding_last_failed_at < datetime() - duration($failure_cooldown))",
         ]
         params: dict[str, Any] = {
             "limit": safe_limit,
             "after_uuid": after_uuid,
             "model": model,
             "ready_only": bool(ready_only),
+            "settled_only": bool(settled_only),
+            "max_failures": max_failures,
+            "failure_cooldown": SOURCE_EMBEDDING_FAILURE_COOLDOWN,
             **tenant_scope_params(namespace),
         }
         where.append(tenant_scope_cypher("n"))
@@ -496,10 +985,84 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         )
         return list(rows)
 
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None = None,
+        after_uuid: str | None = None,
+        limit: int = 500,
+    ) -> list[dict[str, object]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair).
+
+        Current means a vector from ``model`` with a current receipt, the same test snapshot
+        coverage counts as complete. Scope is keyed like the erasure fence. ``uuids`` restricts
+        the listing to an approved target set. Each row carries ``content_embedding_at`` so the
+        write can be conditioned on the vector that was listed.
+        """
+        if not model:
+            raise ValueError("a re-embed listing needs a resolved embedder model")
+        rows = self.neo4j.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(source_embedding_population_cypher())}
+              AND {fence_key_cypher("n")} IN $namespaces
+              AND n.processing_state IN ['READY', 'FAILED']
+              AND ($uuids IS NULL OR n.uuid IN $uuids)
+              AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
+              AND NOT (coalesce(size(n.content_embedding), 0) > 0
+                       AND coalesce(n.content_embedding_model, '') = $model
+                       AND {VECTOR_RECEIPT_CURRENT_CYPHER})
+            RETURN n.uuid AS uuid, n.content AS content, {fence_key_cypher("n")} AS namespace,
+                   toString(n.content_embedding_at) AS content_embedding_at
+            ORDER BY n.uuid
+            LIMIT $limit
+            """,
+            params={
+                "namespaces": list(namespaces),
+                "model": model,
+                "uuids": list(uuids) if uuids is not None else None,
+                "after_uuid": after_uuid,
+                "limit": max(1, min(int(limit), 1000)),
+                "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
+            },
+            timeout_s=60.0,
+        )
+        return list(rows)
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        rows = self.neo4j.execute(
+            f"""
+            UNWIND $namespaces AS namespace
+            OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: namespace}})
+            WITH namespace, coalesce(size(f.erasing_ops), 0) AS erasing
+            CALL (namespace) {{
+                MATCH (n:Episodic)
+                WHERE {menhir_queue_episode_cypher()}
+                  AND n.processing_state IN ['PENDING', 'ENRICHING']
+                  AND {fence_key_cypher("n")} = namespace
+                RETURN count(n) AS in_flight
+            }}
+            RETURN namespace, erasing, in_flight
+            """,
+            params={"namespaces": list(namespaces)},
+            timeout_s=60.0,
+        )
+        return {
+            str(row["namespace"]): {
+                "erasing": int(row["erasing"]),
+                "in_flight": int(row["in_flight"]),
+            }
+            for row in rows
+        }
+
     def create_evidence_projection(
         self, *, turn_evidence_uuid: str, projection_uuid: str, name: str,
         session_id: str, user_id: str, namespace: str,
     ) -> str | None:
+        # No scrub here: content is copied from :TurnEvidence.text in-query, already scrubbed at record_turn_evidence (#577).
         """Mint a NON-RECALLABLE `:Episodic` carrying a captured turn's VERBATIM text, so entities
         exist in the user's own vocabulary. Returns the projection uuid, or None when nothing was
         created (turn absent, not user-declared, or already projected).
@@ -551,14 +1114,24 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         `namespace=None` does not filter, so an unpinned deployment reaches every turn exactly as
         before and each projection now lands in the right silo.
         """
+        warn_if_on_event_loop("create_evidence_projection")
+        # G-create: lock the turn's namespace fence in the same statement; refuse while an erase holds
+        # it or when the turn or projection uuid is marked. A refusal creates nothing (returns None).
         rows = self._execute(
             f"""
             MATCH (t:TurnEvidence {{turn_id: $turn_evidence_uuid}})
             WHERE t.role = 'user' AND t.declarant = 'user'
               AND t.text IS NOT NULL AND trim(t.text) <> ''
               AND ($namespace IS NULL OR coalesce(t.namespace, 'default') = $namespace)
+            WITH t
+            {fence_lock_cypher(fence_key_cypher("t"))}
+            WITH t, f
+            WHERE coalesce(size(f.erasing_ops), 0) = 0
+              AND {marker_absent_for_param_cypher("turn_evidence_uuid")}
+              AND {marker_absent_for_param_cypher("projection_uuid")}
             MERGE (p:Episodic {{evidence_projection_of: t.turn_id}})
             ON CREATE SET
+                p.created_epoch = coalesce(f.erasure_epoch, 0),
                 p.uuid = $projection_uuid,
                 p.name = $name,
                 p.type = 'EPISODIC',
@@ -603,6 +1176,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             RETURN p.uuid AS uuid, (p.uuid = $projection_uuid) AS created
             """,
             params={
+                "fence_nonce": uuid.uuid4().hex,
                 "turn_evidence_uuid": turn_evidence_uuid,
                 "projection_uuid": projection_uuid,
                 "name": name,
@@ -705,6 +1279,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                 "coalesce(toInteger(n.processing_attempts), 0) < $max_attempts",
                 "coalesce(toInteger(n.transient_retries), 0) < $transient_max",
                 f"coalesce(properties(n)['retry_after'], {self._clock_expression}) <= {self._clock_expression}",
+                EPISODE_NOT_MARKED,
             )
             .return_raw("n.uuid AS uuid")
             .order_by("coalesce(n.queued_at, n.created_at) ASC, n.uuid")
@@ -736,6 +1311,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             .where(
                 "n.processing_state = 'PENDING'",
                 "coalesce(toInteger(n.transient_retries), 0) >= $transient_max",
+                EPISODE_NOT_MARKED,
             )
             .set(
                 (
@@ -770,13 +1346,51 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         query = (
             Cypher()
             .match("(n:Episodic)")
-            .where("n.processing_state = 'FAILED'")
+            .where("n.processing_state = 'FAILED'", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
+            # #925: skip a row parked for THIS failure. The marker names the failure it was
+            # parked for, so a later failure (new timestamp) is a candidate again even if no
+            # requeue path cleared the marker. #1007: a parked row with a twin link is re-admitted.
+            .with_clause(f"n, {_RETRY_TIER} AS retry_tier")
+            .where("retry_tier < 3")
             .return_fields(EPISODE_RETRY_FIELDS)
-            .order_by("coalesce(n.processing_completed_at, n.processing_started_at, n.queued_at, n.created_at) ASC")
+            .order_by(f"retry_tier ASC, {_FAILED_AT} ASC")
             .limit()
             .build()
         )
-        return self._execute(query, params={"limit": safe_limit})
+        return self._execute(
+            query, params={"limit": safe_limit, "park_recheck_s": RETRY_PARK_RECHECK_S}
+        )
+
+    def park_failed_episode_retry(self, episode_uuid: str, *, failed_at: str, reason: str) -> bool:
+        """Mark a FAILED episode the retry job judged not retryable for this failure (#925).
+
+        Only the retry candidate query reads the marker; the episode stays FAILED for every
+        other reader. `failed_at` is the candidate row's `processing_completed_at` (the ordering
+        timestamp as a string): the write is a no-op if the episode has failed again since.
+        """
+        query = (
+            Cypher()
+            .match("(n:Episodic {uuid: $episode_uuid})")
+            .where(
+                "n.processing_state = 'FAILED'",
+                f"toString({_FAILED_AT}) = $failed_at",
+                EPISODE_NOT_MARKED,
+            )
+            .set(
+                (
+                    f"n.retry_parked_at = {self._clock_expression}",
+                    "n.retry_parked_for = $failed_at",
+                    "n.retry_parked_reason = $reason",
+                )
+            )
+            .return_raw("count(n) AS parked")
+            .build()
+        )
+        rows = self._execute(
+            query,
+            params={"episode_uuid": episode_uuid, "failed_at": failed_at, "reason": reason},
+        )
+        return bool(rows and int(rows[0].get("parked", 0)) > 0)
 
     def fetch_failed_error_signatures(self, limit: int = 25) -> list[dict[str, Any]]:
         """Group FAILED episodes by their error text, most common first.
@@ -802,73 +1416,114 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             params={"limit": safe_limit},
         )
 
-    def find_completed_episode_artifact(
-        self,
-        *,
-        anchor_uuid: str,
-        anchor_name: str,
-    ) -> dict[str, Any] | None:
+    def linked_twin_artifact(self, episode_uuid: str) -> dict[str, Any] | None:
+        """The artifact set of a queue node's linked twin, or None (finalize-from-link).
+
+        One read, G-q on the queue node: ``q.resolved_episode_uuid`` must be set and the twin must
+        exist. Returns the twin's uuid, the entities it MENTIONS, the RELATES_TO edges whose
+        ``episodes`` list contains the twin, and the queue node's namespace and fence key. A marked
+        queue node, a node with no link, or a link to a missing twin returns None.
+
+        #905/#906: also the extraction outcome recorded with the link, ``completed`` (the retry
+        tier's predicate), and per-uuid ``entity_details`` / ``edge_details`` (name, content, fact,
+        fact_source, endpoints) so the post-publish steps can run on the stored text.
+        """
         rows = self._execute(
-            (
-                Cypher()
-                .match("(e:Episodic)-[]-(n:Entity)")
-                .where("e.uuid <> $anchor_uuid", "e.name = $anchor_name")
-                .return_raw("e.uuid AS resolved_episode_uuid, collect(DISTINCT n.uuid) AS entity_uuids")
-                .limit("2")
-                .build()
-            ),
-            params={"anchor_uuid": anchor_uuid, "anchor_name": anchor_name},
+            f"""
+            MATCH (n:Episodic {{uuid: $episode_uuid}})
+            WHERE {_TWIN_LINK_SET} AND {EPISODE_NOT_MARKED}
+            MATCH {_TWIN_LINK_MATCH}
+            WITH n, g,
+                 [(g)-[:MENTIONS]->(e:Entity)
+                  | {{uuid: e.uuid, name: e.name, content: e.content}}] AS entities,
+                 [(s:Entity)-[r:RELATES_TO]->(t:Entity)
+                  WHERE g.uuid IN coalesce(r.episodes, [])
+                  | {{uuid: r.uuid, name: r.name, fact: r.fact, fact_source: r.fact_source,
+                     source_node_uuid: s.uuid, target_node_uuid: t.uuid}}] AS edges
+            RETURN g.uuid AS resolved_episode_uuid,
+                   [x IN entities | x.uuid] AS entity_uuids,
+                   [x IN edges | x.uuid] AS edge_uuids,
+                   entities, edges,
+                   n.resolved_extraction_outcome AS extraction_outcome,
+                   n.resolved_policy_empty_reason AS policy_empty_reason,
+                   coalesce(n.resolved_self_bound, false) AS self_bound,
+                   {_TWIN_LINK_COMPLETE} AS completed,
+                   n.namespace AS namespace,
+                   {fence_key_cypher("n")} AS fence_namespace_key
+            LIMIT 1
+            """,
+            params={"episode_uuid": episode_uuid},
         )
-        if len(rows) > 1:
-            logger.warning(
-                "Multiple completed episode artifacts found for anchor_name=%s anchor_uuid=%s - skipping reconciliation",
-                anchor_name,
-                anchor_uuid,
-            )
-        if len(rows) != 1:
+        if not rows:
             return None
-
-        resolved_episode_uuid = str(rows[0].get("resolved_episode_uuid") or "")
-        entity_uuids = [
-            str(entity_uuid)
-            for entity_uuid in (rows[0].get("entity_uuids") or [])
-            if str(entity_uuid)
-        ]
-        if not resolved_episode_uuid or not entity_uuids:
+        row = rows[0]
+        resolved = str(row.get("resolved_episode_uuid") or "")
+        if not resolved:
             return None
-
-        edge_uuids: list[str] = []
-        episode_edge_rows = self._execute(
-            (
-                Cypher()
-                .match("(:Episodic {uuid: $episode_uuid})-[r]-()")
-                .where("r.uuid IS NOT NULL")
-                .return_raw("collect(DISTINCT r.uuid) AS edge_uuids")
-                .build()
-            ),
-            params={"episode_uuid": resolved_episode_uuid},
-        )
-        if episode_edge_rows:
-            edge_uuids.extend(str(uuid) for uuid in (episode_edge_rows[0].get("edge_uuids") or []) if str(uuid))
-
-        entity_edge_rows = self._execute(
-            (
-                Cypher()
-                .match("(a:Entity)-[r]-(b:Entity)")
-                .where("a.uuid IN $entity_uuids", "b.uuid IN $entity_uuids", "r.uuid IS NOT NULL")
-                .return_raw("collect(DISTINCT r.uuid) AS edge_uuids")
-                .build()
-            ),
-            params={"entity_uuids": entity_uuids},
-        )
-        if entity_edge_rows:
-            edge_uuids.extend(str(uuid) for uuid in (entity_edge_rows[0].get("edge_uuids") or []) if str(uuid))
-
         return {
-            "resolved_episode_uuid": resolved_episode_uuid,
-            "entity_uuids": entity_uuids,
-            "edge_uuids": list(dict.fromkeys(edge_uuids)),
+            "resolved_episode_uuid": resolved,
+            "entity_uuids": list(dict.fromkeys(str(u) for u in (row.get("entity_uuids") or []) if u)),
+            "edge_uuids": list(dict.fromkeys(str(u) for u in (row.get("edge_uuids") or []) if u)),
+            "namespace": row.get("namespace"),
+            "fence_namespace_key": str(row.get("fence_namespace_key") or "default"),
+            "extraction_outcome": row.get("extraction_outcome"),
+            "policy_empty_reason": row.get("policy_empty_reason"),
+            "self_bound": bool(row.get("self_bound")),
+            "completed": bool(row.get("completed")),
+            "entity_details": {
+                str(x["uuid"]): dict(x) for x in (row.get("entities") or []) if x and x.get("uuid")
+            },
+            "edge_details": {
+                str(x["uuid"]): dict(x) for x in (row.get("edges") or []) if x and x.get("uuid")
+            },
         }
+
+    def clear_uncompleted_twin_link(
+        self, episode_uuid: str, resolved_episode_uuid: str, *, executor: Any = None
+    ) -> bool:
+        """Drop a link that is not a completion and delete its empty twin (#905).
+
+        A retry that must re-extract runs this first, under the claim fence (``executor``), so the
+        new publish is not refused as ``already_linked``. Only the named, still-uncompleted link is
+        cleared. The twin is deleted only when it is a Graphiti episode of this queue node alone,
+        nothing cites it (no MENTIONS, no RELATES_TO edge listing it) and its only relationships are
+        its own outgoing READ_CONTEXT edges; those edges and the node are then deleted with plain
+        DELETE. Otherwise the twin is left in place and only unlinked; it stays covered by the erase
+        closure through ``reserved_twin_uuids``. Returns True when the link was cleared.
+        """
+        rows = (executor or self.neo4j).execute(
+            f"""
+            MATCH (n:Episodic {{uuid: $episode_uuid}})
+            WHERE n.resolved_episode_uuid = $resolved AND {EPISODE_NOT_MARKED}
+            OPTIONAL MATCH {_TWIN_LINK_MATCH}
+            WITH n, g
+            WHERE g IS NULL OR NOT {_TWIN_LINK_COMPLETE}
+            OPTIONAL MATCH (d:Episodic {{uuid: $resolved}})
+            WHERE d.processing_state IS NULL
+              AND coalesce(d.menhir_memory_uuid, n.uuid) = n.uuid
+              AND NOT EXISTS {{ MATCH (d)-[:MENTIONS]->(:Entity) }}
+              AND NOT EXISTS {{
+                  MATCH (:Entity)-[r:RELATES_TO]->(:Entity) WHERE d.uuid IN coalesce(r.episodes, [])
+              }}
+              AND NOT EXISTS {{
+                  MATCH (o:Episodic) WHERE o.resolved_episode_uuid = d.uuid AND o.uuid <> n.uuid
+              }}
+              AND NOT EXISTS {{
+                  MATCH (d)-[x]-()
+                  WHERE NOT (type(x) = 'READ_CONTEXT' AND startNode(x) = d)
+              }}
+            REMOVE n.resolved_episode_uuid, n.resolved_extraction_outcome,
+                   n.resolved_policy_empty_reason, n.resolved_self_bound
+            WITH n, d
+            OPTIONAL MATCH (d)-[rc:READ_CONTEXT]->()
+            WITH n, d, collect(rc) AS read_context
+            FOREACH (r IN read_context | DELETE r)
+            FOREACH (x IN CASE WHEN d IS NULL THEN [] ELSE [d] END | DELETE x)
+            RETURN count(n) AS cleared
+            """,
+            params={"episode_uuid": episode_uuid, "resolved": resolved_episode_uuid},
+        )
+        return bool(rows and int(dict(rows[0]).get("cleared") or 0) > 0)
 
     def claim_pending_episode(
         self,
@@ -878,6 +1533,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         context_retry_attempts: int | None = None,
         worker_id: str,
         lease_seconds: int,
+        reserved_twin_uuid: str | None = None,
     ) -> dict[str, Any] | None:
         precheck_query = (
             Cypher()
@@ -900,6 +1556,8 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             .where(
                 "n.uuid = $episode_uuid",
                 "n.processing_state IN ['PENDING', 'FAILED']",
+                EPISODE_NOT_ERASED,
+                EPISODE_NOT_MARKED,
                 f"coalesce(properties(n)['retry_after'], {self._clock_expression}) <= {self._clock_expression}",
                 "(coalesce(toInteger(n.processing_attempts), 0) < $max_attempts"
                 " OR (n.processing_state = 'FAILED'"
@@ -931,6 +1589,14 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                     f"n.processing_heartbeat_at = {self._clock_expression}",
                     "n.processing_error = null",
                     "n.retry_after = null",
+                    # P4 publish fence: reserve the twin uuid this attempt will publish under.
+                    "n.reserved_twin_uuids = coalesce(n.reserved_twin_uuids, [])"
+                    " + $reserved_twin_uuid",
+                    "n.publish_protocol = 2",
+                    # CF-336: binds the protocol flag to this claim. datetime() is the statement
+                    # clock, so it equals processing_started_at above; a later old-code claim
+                    # changes processing_started_at only, and the seal then counts it unfenced.
+                    "n.publish_protocol_claimed_at = datetime()",
                 )
             )
             .with_clause(
@@ -1005,12 +1671,18 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                 "n.processing_owner AS processing_owner",
                 "n.processing_started_at AS processing_started_at",
                 "n.processing_lease_expires_at AS processing_lease_expires_at",
+                "$reserved_twin_uuid AS reserved_twin_uuid",
+                "n.resolved_episode_uuid AS resolved_episode_uuid",
+                f"{fence_key_cypher('n')} AS fence_namespace_key",
+                "n.publish_protocol AS publish_protocol",
             )
             .build()
         )
         rows = self._execute(
             claim_query,
             params={
+                # A replay (#469 4b) reuses the source twin uuid; every other claim mints one.
+                "reserved_twin_uuid": reserved_twin_uuid or str(uuid.uuid4()),
                 "episode_uuid": episode_uuid,
                 "max_attempts": max_attempts,
                 "context_retry_attempts": context_cap,
@@ -1076,6 +1748,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
+                EPISODE_NOT_MARKED,
                 "($required_state IS NULL OR n.processing_state = $required_state)",
                 "($worker_id IS NULL OR (n.processing_state = 'ENRICHING'"
                 " AND n.processing_owner = $worker_id"
@@ -1122,6 +1795,95 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         rows = self._execute(query, params=params)
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
+    def mark_episode_ready_with_receipt(
+        self,
+        episode_uuid: str,
+        *,
+        worker_id: str,
+        claim_started_at: Any,
+        twin_uuid: str,
+        namespace: str,
+        gate_epoch: int,
+        capture_id: str | None,
+        receipt_fields: dict[str, Any],
+        resolved_episode_uuid: str,
+        nodes_touched: int,
+        edges_touched: int,
+        policy_empty_reason: str | None = None,
+    ) -> str:
+        """READY plus the twin's receipt in one fenced transaction (#469, D0 (b)).
+
+        Runs sync: call it with ``asyncio.to_thread``. The transaction locks the namespace fence
+        first, then re-reads under the lock (epoch equals ``gate_epoch``, no active erasing_ops,
+        no marker on the queue node, queue guards as ``mark_episode_ready``), then checks the
+        twin (exists in ``namespace``, no marker), then writes. The receipt is reusable only when
+        the twin's ``pending_capture_id`` equals ``capture_id`` and ``receipt_fields`` carry no
+        ``unavailable_reason``; otherwise it is ``unavailable``. Returns ``"ready"`` or
+        ``"not_owner"`` (the claim is no longer ours; nothing written). Raises ``FenceLost`` when
+        an erase sealed the namespace or marked a node (nothing written).
+        """
+        claim = ClaimFence(
+            q_uuid=episode_uuid,
+            worker_id=worker_id,
+            claim_started_at=claim_started_at,
+            namespace_key=namespace,
+            reserved_twin_uuid=twin_uuid,
+        )
+        fields = dict(receipt_fields)
+
+        def write(ex: Any) -> str:
+            twin_rows = ex.execute(READY_TWIN_READ_CYPHER, {"twin_uuid": twin_uuid, "namespace_key": namespace})
+            if not twin_rows:
+                raise FenceLost("twin_missing")
+            twin = dict(twin_rows[0])
+            if not twin.get("no_marker"):
+                raise FenceLost("twin_erasure_marker")
+            reusable = (
+                capture_id is not None
+                and twin.get("pending_capture_id") == capture_id
+                and fields.get("unavailable_reason") is None
+                and bool(fields.get("observation_sha256"))
+            )
+            reason = None
+            if not reusable:
+                reason = (
+                    FINALIZE_INTERRUPTED
+                    if capture_id is None or twin.get("pending_capture_id") != capture_id
+                    else fields.get("unavailable_reason") or "observation_not_staged"
+                )
+            ready_rows = ex.execute(
+                READY_QUEUE_CYPHER,
+                {
+                    "episode_uuid": episode_uuid,
+                    "worker_id": worker_id,
+                    "claim_started_at": claim_started_at,
+                    "resolved_episode_uuid": resolved_episode_uuid,
+                    "nodes_touched": nodes_touched,
+                    "edges_touched": edges_touched,
+                    "policy_empty_reason": policy_empty_reason,
+                },
+            )
+            if not ready_rows or not int(dict(ready_rows[0]).get("updated") or 0):
+                raise FenceLost("not_enriching")
+            params: dict[str, Any] = {
+                "twin_uuid": twin_uuid,
+                "replay_outcome": fields.get("outcome") if reusable else "unavailable",
+                "replay_reason": reason,
+            }
+            for name in CONTEXT_TWIN_FIELDS:
+                params[name] = fields.get(name)
+            for name in REUSABLE_TWIN_FIELDS:
+                params[name] = fields.get(name) if reusable else None
+            ex.execute(_ready_twin_cypher(), params)
+            return "ready"
+
+        try:
+            return run_fenced_call(self.neo4j, claim, GateFence(epoch=int(gate_epoch)), write)
+        except FenceLost as exc:
+            if exc.reason in _NOT_OWNER_REASONS:
+                return "not_owner"
+            raise
+
     def mark_episode_verbatim_skipped(
         self, episode_uuid: str, *, worker_id: str, claim_started_at: object | None,
     ) -> str | None:
@@ -1139,6 +1901,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id
+              AND {EPISODE_NOT_MARKED}
               AND n.processing_started_at IS NOT NULL
               AND {self._claim_instant_expression}
               AND NOT coalesce(n.is_evidence_projection, false)
@@ -1213,6 +1976,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id
+              AND {EPISODE_NOT_MARKED}
               AND n.processing_started_at IS NOT NULL
               AND {self._claim_instant_expression}
               AND (n.extraction_mode = $store_only OR $by_turn_role)
@@ -1269,6 +2033,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             WHERE n.extraction_skipped_for IS NOT NULL
               AND ($projection_uuid IS NULL OR n.extraction_skipped_for = $projection_uuid)
               AND n.processing_state = 'READY'
+              AND {EPISODE_NOT_MARKED}
             OPTIONAL MATCH (p:Episodic {{uuid: n.extraction_skipped_for}})
             WITH n, p
             WHERE p IS NULL OR p.processing_state = 'FAILED'
@@ -1323,6 +2088,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
+                EPISODE_NOT_MARKED,
                 "(($worker_id IS NULL AND NOT $transient_requeue)"
                 " OR (n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id"
                 + owner_instant,
@@ -1391,6 +2157,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
+                EPISODE_NOT_MARKED,
                 f"(($worker_id IS NULL AND NOT $transient_requeue) OR (n.processing_state = 'ENRICHING' AND "
                 f"n.processing_owner = $worker_id AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL "
                 f"AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))",
@@ -1449,6 +2216,15 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         # The raw row is what work fences read. `extraction_skipped_for` and `skip_projection`
         # let status readers compute a verbatim-skipped client's effective state
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
+        source_eligible = " AND ".join((
+            menhir_queue_episode_cypher("n"),
+            "n.processing_state IS NOT NULL",
+            # Same as the source-memory read: FAILED stays searchable (#662).
+            EPISODE_NOT_ERASED,
+            EPISODE_NOT_MARKED,
+            non_structural_memory_cypher("n"),
+            default_recall_visibility_cypher("n"),
+        ))
         query = (
             Cypher()
             .match("(n:Episodic)")
@@ -1458,6 +2234,9 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                 MEMORY_RETURN_FIELDS,
                 "n.extraction_skipped_for AS extraction_skipped_for",
                 f"{skip_projection_map_cypher('p')} AS skip_projection",
+                f"coalesce(({source_eligible}), false) AS source_search_eligible",
+                "size(n.content_embedding) AS source_embedding_size",
+                "n.content_embedding_model AS source_embedding_model",
             )
             .limit("1")
             .build()
@@ -1483,6 +2262,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             .match("(n:Episodic)")
             .where(
                 "n.processing_state IN ['PENDING', 'ENRICHING']",
+                f"NOT {memory_retired_cypher('n')}",
                 "($namespace IS NULL OR n.namespace = $namespace)",
                 "((coalesce(n.scope, '') <> '' AND n.scope <> 'SESSION') OR "
                 "($include_session AND ($session_id IS NULL OR coalesce(n.session_id, '') = $session_id)))",
@@ -1555,7 +2335,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             if row.get("episode_uuid")
         }
 
-    def ensure_self_entity(self, namespace: str) -> str:
+    def ensure_self_entity(self, namespace: str) -> str | None:
         """Idempotently MERGE the ONE canonical self :Entity for `namespace` and return its uuid.
 
         The uuid is DETERMINISTIC per namespace (uuid5), so replay never forks a second self node and
@@ -1569,20 +2349,30 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
 NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If same-named
         forks exist it REPORTS them (`SELF_FORKS_REQUIRE_MIGRATION`) and leaves them untouched;
         consolidating them is an operator-only, journaled migration, never a side effect of a write."""
+        warn_if_on_event_loop("ensure_self_entity")
         if not namespace:
             raise ValueError("ensure_self_entity requires a non-empty namespace")
         self_uuid = self_uuid_for_namespace(namespace)
-        self._execute(
+        # G-create: lock the namespace fence in the same statement; refuse while an erase holds it.
+        # A refusal returns None (callers treat a falsy uuid as "self-binding skipped").
+        created = self._execute(
             f"""
-            MERGE (n:Entity {{uuid: $self_uuid}})
-            ON CREATE SET n.created_at = {self._clock_expression}, n.summary = $summary
-            SET n.name = $name,
-                n.namespace = $namespace,
-                n.group_id = $group_id,
-                n.is_self = true,
-                n.entity_role = 'self'
+            {fence_lock_cypher("$fence_key")}
+            WITH f, coalesce(size(f.erasing_ops), 0) = 0 AS open
+            FOREACH (_ IN CASE WHEN open THEN [1] ELSE [] END |
+                MERGE (n:Entity {{uuid: $self_uuid}})
+                ON CREATE SET n.created_at = {self._clock_expression}, n.summary = $summary
+                ON CREATE SET n.created_epoch = coalesce(f.erasure_epoch, 0)
+                SET n.name = $name,
+                    n.namespace = $namespace,
+                    n.group_id = $group_id,
+                    n.is_self = true,
+                    n.entity_role = 'self')
+            RETURN open AS open
             """,
             params={
+                "fence_nonce": uuid.uuid4().hex,
+                "fence_key": str(namespace).strip() or "default",
                 "self_uuid": self_uuid,
                 "name": _SELF_ENTITY_NAME,
                 "namespace": namespace,
@@ -1593,6 +2383,9 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
                 "summary": "Canonical first-person self identity for this namespace.",
             },
         )
+        if created and created[0].get("open") is False:
+            logger.info("ensure_self_entity refused namespace=%s: erase in progress", namespace)
+            return None
         forks = self.detect_self_forks(namespace=namespace, self_uuid=self_uuid)
         if forks:
             # DO NOT absorb here. The old path bulk-rewired and DETACH DELETEd every same-named
@@ -1605,7 +2398,7 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
             )
         return self_uuid
 
-    def link_self_tiers(self, namespace: str) -> bool:
+    def link_self_tiers(self, namespace: str, *, executor: Any = None) -> bool:
         """Link the anchored self to the inferred self with an INFERRED_VIEW_OF edge.
 
         Structural link only: created only when BOTH tiers already exist (MATCH-only, never

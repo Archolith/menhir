@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 
 from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.tools.base import BaseTextTool
+from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.contracts import ToolScope
 
 
@@ -50,6 +52,8 @@ async def ingest_document(
 
 
 class IngestDocumentTool(BaseTextTool):
+    writes_namespace = True
+    write_refusal_prefix = "Cannot ingest document"
     name = "ingest_document"
     # NAMESPACED, not OBJECT: the structure node this writes is deliberately shared (the
     # structure graph is an index of a codebase keyed by project, and `query_structure`
@@ -80,7 +84,7 @@ class IngestDocumentTool(BaseTextTool):
         adopt_project_id: str | None = None,
     ) -> str:
         if not await asyncio.to_thread(os.path.isfile, path):
-            return f"Error: not a file: {path}"
+            raise McpToolRefusal(f"not a file: {path}")
 
         backend = self.get_backend()
         session = get_mcp_session()
@@ -96,7 +100,7 @@ class IngestDocumentTool(BaseTextTool):
         )
 
         if result.get("status") == "needs_decision":
-            return json.dumps(result, sort_keys=True)
+            raise McpToolRefusal(json.dumps(result, sort_keys=True), code="needs_decision")
 
         structure_project = result.get("structure_project", "")
         structure_path = result.get("structure_path", "")
@@ -114,18 +118,36 @@ class IngestDocumentTool(BaseTextTool):
                         user_id=session.user_id,
                         session_id=session.session_id,
                         source="document-ingest",
+                        # Document-derived and free of occurred_at, so a re-run of the same
+                        # document replays the existing episode instead of adding a second.
+                        idempotency_key="document-ingest:"
+                        + hashlib.sha256(narrative.encode("utf-8")).hexdigest(),
                         # Forwarded only when set: byte-identical call when unpinned.
                         **({"namespace": namespace} if namespace else {}),
                     ),
                     timeout=10,
                 )
-                episode_status = (
-                    f"episode_id={ep_result.get('episode_id')}"
-                    if ep_result.get("episode_id")
-                    else "episode queue failed"
-                )
+                episode_id = ep_result.get("episode_id")
+                if (
+                    episode_id
+                    and ep_result.get("idempotent_replay")
+                    and str(ep_result.get("processing_state") or "").upper() == "FAILED"
+                ):
+                    episode_status = (
+                        f"episode queue failed (episode_id={episode_id}): the earlier "
+                        f"ingest's episode failed; re-ingesting replays it. "
+                        f"Retry it with force_reenrich(episode_uuid={episode_id})"
+                    )
+                else:
+                    episode_status = (
+                        f"episode_id={episode_id}" if episode_id else "episode queue failed"
+                    )
             except asyncio.TimeoutError:
-                episode_status = "episode queue deferred (enrichment pipeline busy)"
+                # The durable write runs in a thread that cancellation does not stop.
+                episode_status = (
+                    "episode queue outcome unknown (timed out; the episode may already be "
+                    "saved). Re-running the ingest is safe: it will not create a duplicate"
+                )
             except Exception as exc:
                 episode_status = f"episode queue error: {exc}"
         else:

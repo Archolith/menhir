@@ -16,8 +16,13 @@ from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_col
 logger = logging.getLogger(__name__)
 
 
+from menhir.infrastructure.telemetry.async_writer import (
+    TELEMETRY_WRITER,
+    OffLoopObservabilityWritesMixin,
+)
 from menhir.infrastructure.telemetry.event_store import TelemetryEventStoreMixin
 from menhir.infrastructure.telemetry.helpers import (
+    _SQLITE_BUSY_TIMEOUT_S,
     _json_default,
     _preview_of,
     _size_of,
@@ -39,10 +44,14 @@ from menhir.infrastructure.telemetry.operator_warnings_store import (
     initialize_operator_warnings_schema,
 )
 from menhir.infrastructure.telemetry.recall_store import TelemetryRecallStoreMixin
+from menhir.infrastructure.telemetry.recall_store_query_log import (
+    initialize_recall_query_log_schema,
+)
 
 
 @dataclass
 class McpTelemetryStore(
+    OffLoopObservabilityWritesMixin,
     TelemetryEventStoreMixin,
     TelemetryLifecycleStoreMixin,
     TelemetryRecallStoreMixin,
@@ -73,6 +82,16 @@ class McpTelemetryStore(
         sharing this database file calls it — an operator raising the timeout previously moved the
         ceiling for this store alone while six siblings kept failing at 5 s against the same
         file."""
+        # #527: see every write queued off-loop before this one. Skipped during schema init,
+        # where the writer may be waiting on this store's init lock.
+        if self._initialized and not TELEMETRY_WRITER.drain(_SQLITE_BUSY_TIMEOUT_S):
+            # The read still proceeds (a slow disk must not fail it), but it may miss queued
+            # writes; say so instead of returning a silently stale result.
+            logger.warning(
+                "Telemetry read on %s proceeding with %d off-loop write(s) still queued after "
+                "%.1fs; results may be missing them",
+                self.db_path, TELEMETRY_WRITER.pending(), _SQLITE_BUSY_TIMEOUT_S,
+            )
         return connect_telemetry_db(self.db_path)
 
     def _ensure_ready(self) -> None:
@@ -115,6 +134,12 @@ class McpTelemetryStore(
                     """
                     CREATE INDEX IF NOT EXISTS idx_mcp_events_operation_started
                     ON mcp_events (operation, started_at)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_mcp_events_started_at
+                    ON mcp_events (started_at DESC)
                     """
                 )
                 conn.execute(
@@ -174,6 +199,7 @@ class McpTelemetryStore(
                 initialize_llm_usage_schema(conn)
                 initialize_operator_warnings_schema(conn)
                 initialize_lifecycle_schema(conn)
+                initialize_recall_query_log_schema(conn)
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS memory_revisions (
@@ -196,7 +222,8 @@ class McpTelemetryStore(
                 )
                 # Durable merge audit. The graph also denormalizes this onto
                 # survivor.merge_audit, but that property dies with the node: decay
-                # (bridge_and_delete), orphan cleanup, and user deletes all DETACH DELETE
+                # (journaled DECAY_DELETE; its snapshot is pruned after a retention window),
+                # orphan cleanup, and user deletes all DETACH DELETE
                 # the survivor, destroying the recovery record for every node it ever
                 # absorbed. This sidecar outlives the graph node, so merge history --
                 # and the absorbed-node snapshot needed to unmerge -- survives.
@@ -338,7 +365,7 @@ class McpTelemetryStore(
                     """
                 )
                 # Durable Extraction Lab experiments (Recall Labs Phase 0 extension --
-                # see .agent/plans/menhir-belief-supersession-code-mapped-plan.md). Mirrors
+                # see .agent/archive/plans/menhir-belief-supersession-code-mapped-plan.md). Mirrors
                 # recall_lab_runs' shape; arms_json carries gold-score summaries instead of
                 # retrieval-hit summaries.
                 conn.execute(

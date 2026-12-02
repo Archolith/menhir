@@ -3,7 +3,7 @@
 **Purpose:** record every configurable LLM and embedding role Menhir invokes, where its
 code default is defined, and how an operator changes it without a silent model upgrade.
 
-**Verified against source:** 2026-11-08, package version `0.3.4`, Python `>=3.12`.
+**Verified against source:** 2026-12-01, package version `0.3.22`, Python `>=3.12`.
 
 This document records source behavior. It does not claim which models a live deployment
 currently uses. Deployment selection belongs in that deployment's protected environment
@@ -36,6 +36,7 @@ listed environment variables.
 | Graphiti extraction provider | `graphiti_provider` | `GRAPHITI_LLM_PROVIDER` / `MEMORY_GRAPHITI_PROVIDER` / `GRAPHITI_PROVIDER` | `local` |
 | Graphiti embedding provider | `graphiti_embed_provider` | `GRAPHITI_EMBED_PROVIDER` / `MEMORY_GRAPHITI_EMBED_PROVIDER` | inherits extraction provider |
 | Graphiti reranker provider | `graphiti_reranker_provider` | `GRAPHITI_RERANKER_PROVIDER` | inherits extraction provider |
+| Recall cross-encoder (local ONNX, default on) | `recall_rerank_model_dir` | `MENHIR_RECALL_RERANK_MODEL_DIR` | empty: the server downloads `cross-encoder/ms-marco-MiniLM-L6-v2` @233902d2 into the Hugging Face cache (`MENHIR_RECALL_RERANK_AUTO_DOWNLOAD`, default true; cache location `MENHIR_RECALL_RERANK_CACHE_DIR`, else `HF_HOME`); only a model whose sha256 is in `PINNED_MODELS` (`services/cross_encoder_rerank.py`) loads |
 | Personal-memory consolidation model | `personal_memory_consolidation_chat_model` | `MENHIR_PERSONAL_MEMORY_CHAT_MODEL` | empty; inherits global chat model |
 
 Provider-specific base URLs and credentials are configured separately. See
@@ -49,7 +50,7 @@ its generation. AI and graph client versions in that artifact are:
 | Library | Version |
 |---|---:|
 | `openai` | 2.45.0 |
-| `archolith-graphiti-core` | 0.31.2.post2 |
+| `archolith-graphiti-core` | 0.32.1.post5 |
 | `joserfc` | 1.7.7 |
 | `neo4j` | 6.2.0 |
 | `pydantic` | 2.13.4 |

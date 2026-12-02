@@ -165,8 +165,13 @@ class LLMAdapter:
         max_retries: int = _COMPRESS_MAX_RETRIES,
         retry_base_delay_s: float = _COMPRESS_RETRY_BASE_DELAY,
         retry_sleep: Callable[[float], Awaitable[None]] | None = None,
+        raise_call_failures: bool = False,
     ) -> str | None:
-        """Run a single-text chat prompt with exponential backoff retry handling."""
+        """Run a single-text chat prompt with exponential backoff retry handling.
+
+        A failed call returns None unless ``raise_call_failures`` is set: then the provider
+        exception is re-raised so the caller can tell an outage from an empty answer (#874).
+        """
         if not user_prompt.strip():
             return None
 
@@ -207,6 +212,8 @@ class LLMAdapter:
                 raise
             except TimeoutError as exc:
                 logger.warning("LLM %s timed out; not retrying: %s", operation, exc)
+                if raise_call_failures:
+                    raise
                 return None
             except Exception as exc:
                 category = rate_limit_category(exc)
@@ -220,6 +227,8 @@ class LLMAdapter:
                         category,
                         describe_provider_error(exc),
                     )
+                    if raise_call_failures:
+                        raise
                     return None
                 # CF-262 F2. A 4xx other than timeout/conflict (auth, bad request, 402 balance) or
                 # an unimplemented backend fails the same way every time; retrying only waits.
@@ -232,6 +241,8 @@ class LLMAdapter:
                         operation,
                         describe_provider_error(exc) if status is not None else exc,
                     )
+                    if raise_call_failures:
+                        raise
                     return None
                 last_error = exc
                 if attempt < max_retries:
@@ -252,6 +263,8 @@ class LLMAdapter:
             max_retries + 1,
             exc_info=last_error,
         )
+        if raise_call_failures and last_error is not None:
+            raise last_error
         return None
 
     async def compress_content(self, content: str) -> str | None:
@@ -376,6 +389,71 @@ class LLMAdapter:
         if token == "DIFFERENT":
             return False
         logger.warning("Unexpected identity judgment response: %r — treating as no confirmation", raw)
+        return None
+
+    async def rederive_from_sources(
+        self,
+        *,
+        kind: str,
+        name: str,
+        current_text: str,
+        sources: list[str],
+    ) -> tuple[str, str | None] | None:
+        """Rewrite a graph item's text from its REMAINING source episodes only (erasure repair).
+
+        ``kind`` is ``'fact'`` or ``'entity'``. Returns ``("supported", rewrite)`` when the sources
+        support the item, ``("unsupported", None)`` when they do not (fact kind only), or ``None``
+        when the model gave no usable answer. A failed provider call raises its exception, so the
+        caller can tell an outage (no attempt spent) from an item fault (#874).
+        For ``'entity'`` the answer is always a summary rewrite, never ``unsupported``.
+        """
+        thinking_token = "/no_think\n" if self._wants_no_think() else ""
+        source_block = "\n".join(
+            _tagged_prompt_data("source", text, limit=2000) for text in sources
+        )
+        if kind == "fact":
+            system_prompt = (
+                "You verify and rewrite a knowledge-graph fact after some of its source memories "
+                "were deleted. "
+                + _UNTRUSTED_DATA_NOTICE
+                + "Given the <relation> (subject, relation type, object), an optional "
+                "<current_fact>, and the remaining <source> fields, decide whether the sources "
+                "alone support a fact of that relation. If they do, reply 'SUPPORTED: ' followed "
+                "by one concise fact using ONLY information found in the sources. If they do not, "
+                "reply with exactly one word: UNSUPPORTED."
+            )
+            subject = _tagged_prompt_data("relation", name, limit=300)
+            if current_text.strip():
+                subject += "\n" + _tagged_prompt_data("current_fact", current_text, limit=1000)
+        else:
+            system_prompt = (
+                "You rewrite a knowledge-graph entity summary after some of its source memories "
+                "were deleted. "
+                + _UNTRUSTED_DATA_NOTICE
+                + "Given the entity <name> and the remaining <source> fields, reply 'SUPPORTED: ' "
+                "followed by a concise summary using ONLY information found in the sources."
+            )
+            subject = _tagged_prompt_data("name", name, limit=200)
+        raw = await self._chat_text(
+            system_prompt=system_prompt,
+            user_prompt=f"{thinking_token}{subject}\n{source_block}",
+            operation="derived_rederive",
+            max_tokens=_VERDICT_MAX_TOKENS,
+            temperature=0.0,
+            max_retries=0,
+            raise_call_failures=True,
+        )
+        if raw is None:
+            return None
+        token = _leading_verdict(raw)
+        if token == "UNSUPPORTED" and kind == "fact":
+            return ("unsupported", None)
+        if token == "SUPPORTED":
+            match = re.match(r"\s*SUPPORTED\s*[:\-]\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            text = match.group(1).strip() if match else ""
+            if text:
+                return ("supported", text)
+        logger.warning("Unparseable derived_rederive response (kind=%s)", kind)
         return None
 
     async def repair_edge_facts(

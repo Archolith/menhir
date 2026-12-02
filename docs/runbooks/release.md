@@ -15,6 +15,11 @@ workflow did not consult CI and shipped both. Both were yanked; v0.2.3 carried t
 ## Steps
 
 1. Land everything on `main` and push. Wait for `tests.yml` to go green on that commit.
+   Every fix meant for the release must be on `main` before the release branch is cut. Run
+   `stdio-e2e` on `main` first, so the release PR is not the first place it runs:
+
+       gh workflow run tests.yml --repo Archolith/menhir --ref main
+
 2. Open the version bump and get it merged. The gate requires HEAD == `origin/main`.
 
        python scripts/bump.py version X.Y.Z --summary "what this release does" --pr
@@ -22,23 +27,44 @@ workflow did not consult CI and shipped both. Both were yanked; v0.2.3 carried t
    This updates `pyproject.toml`, `uv.lock`, `sbom.json`, the docs that state the current
    version and `CHANGELOG.md`. It writes nothing if any expected line has moved. Check the
    CHANGELOG entry in the PR before merging. Without `--pr`, the edits stay in the working tree.
-3. Make sure the throwaway test Neo4j is up (`docker compose -f docker-compose.test.yml up -d`:
+   The branch is `release/X.Y.Z`, so `stdio-e2e` runs on the PR (about 13 minutes); on any other
+   branch name it is skipped and the required check still passes.
+   If a fix lands after the branch is cut, update the release branch by merging `main` into it.
+   Do not rebase or force-push. In the CHANGELOG conflict, keep the version entry on top, put the
+   fix's own entry below it, and add a one-line pointer to it in the version entry.
+3. Start the release image dry run on that commit, unless last night's run already covers it:
+
+       gh workflow run release-image-dryrun.yml --repo Archolith/menhir --ref main
+
+   It builds, scans, seals and re-verifies the image on ubuntu-24.04 and ubuntu-26.04 the way a
+   release does, and never logs in, pushes or attests. It also runs nightly and on PRs that touch
+   `deploy/`, the release workflows, `pyproject.toml` or `uv.lock`; PR runs build the merge
+   commit, so the gate only counts scheduled and dispatched runs. A tag whose image build fails
+   has already published to PyPI and burned the version (#613, #614).
+4. Make sure the throwaway test Neo4j is up (`docker compose -f docker-compose.test.yml up -d`:
    service `neo4j-test`, container `menhir-neo4j-test`, bolt://127.0.0.1:7688). The online lane is mandatory; an
-   unreachable instance is a failure, not a skip.
-4. Check:
+   unreachable instance is a failure, not a skip. Also set `MENHIR_TEST_BEACON_PYTHON` to the absolute path of an
+   interpreter with Beacon installed at the commit `tests.yml` pins, and install `ruff` into the
+   interpreter that runs the gate. The gate's first check, `preflight`, refuses in seconds when
+   any of these or `gh auth` is missing, and prints the command that fixes it.
+5. Check:
 
        python scripts/release.py vX.Y.Z
 
    It prints a PASS/FAIL table and stops at the first failure. Fix, push, re-run.
    `--only lint,offline` reruns a subset while iterating; `--only` is never allowed
-   with `--tag`.
-5. Release:
+   with `--tag`. A full passing run writes a receipt to `.release-gate/vX.Y.Z.json`.
+6. Release:
 
        python scripts/release.py vX.Y.Z --tag
 
-   Re-runs every check, creates an annotated tag whose message is the CHANGELOG heading,
-   pushes it, watches `Publish to PyPI` until all its jobs finish, and confirms the version
-   on PyPI.
+   Within two hours of the start of a passing check run, on the same commit, interpreter,
+   Beacon interpreter and test Neo4j URI, it reuses that receipt's offline and online results
+   instead of running them again, and re-runs every other check. Any later run that executes
+   either lane deletes the receipt first, pass or fail. Otherwise, or with `--fresh`, it re-runs everything. Then it creates an
+   annotated tag whose message is the CHANGELOG heading, pushes it, watches `Publish to PyPI`
+   until all its jobs finish, and confirms the version on PyPI. Going straight to `--tag`
+   without a check run is fine too; it runs the full gate once.
 
 Only repository admins can create `v*` tags (the `release-tags` ruleset), and that one tag
 publishes everything. In order, `publish-pypi.yml` runs the test gate, verifies the artifacts,
@@ -77,6 +103,31 @@ image build. An existing GitHub release is left alone. The run stops and asks fo
 if PyPI holds a different set of files than the build produced, or if the image tag names another
 digest.
 
+## Ingestion stage compatibility
+
+Before you cut a release that changes an ingestion stage contract (`QUEUE_SOURCE_CAPTURE_VERSION`,
+`SOURCE_EMBEDDING_INPUT_VERSION`, or the scalar projection definition version), add a reviewed
+`CompatibilityDecision` to `DECISIONS` in `src/menhir/services/ingest_stage_contracts.py`. Each
+decision names the from and to versions, the decision, the evidence and, for a migrating
+decision, the migration. `tests/test_ingest_stage_contracts.py` fails while a declared version
+differs from the baseline in `tests/fixtures/ingest-stage-baseline.json` and has no decision.
+After the release, move the baseline's `release` and versions forward in a commit of their own.
+Never edit the baseline in the same change as a version bump: that silences the check. Fingerprint
+tests pin the behaviour behind each declared version, so a behaviour change without a bump also
+fails. `scripts/release.py` does not run this check. It is
+enforced only by the offline test job, so a release cut without green CI can skip it.
+
+## Replay proof (bench only)
+
+1. Capture on the source (`MENHIR_GRAPHITI_REPLAY_CAPTURE=true`) and export the snapshot manifest.
+2. Start an EMPTY target Neo4j. Dry run: `menhir ingest-replay SOURCE.json SOURCE_BOLT TARGET_BOLT
+   --namespace NS`; it prints the approval SHA and refuses seq gaps and non-empty targets.
+3. Apply: add `--apply --approval-sha SHA --offline-snapshot --sidecar SOURCE_SIDECAR`. APPLIED means
+   every episode was `unchanged` with 0 misses and 0 network calls and the semantic digests match.
+   The digest covers the Graphiti stage's output (entities, twins and the edges between them), not
+   queue nodes, `TurnEvidence` or the bench's `scope` promotion.
+   A crash resumes at the first episode with no committed target twin.
+
 ## What the gate checks
 
 | check     | mirrors                                   |
@@ -90,6 +141,7 @@ digest.
 | offline   | `tests.yml` offline job                   |
 | online    | `tests.yml` online job                    |
 | ci        | `tests.yml` green on HEAD's SHA           |
+| image     | newest scheduled or dispatched `release-image-dryrun.yml` run on HEAD's SHA green, build and verify passed on both runners |
 
 Keep the `lint` command lines in `scripts/release.py` identical to `tests.yml`; that is the
 one place the two definitions can drift.

@@ -1,0 +1,293 @@
+{
+  "$defs": {
+    "BlockedOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": [
+            "failed",
+            "unavailable"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "title": "BlockedOutcome",
+      "type": "object"
+    },
+    "GraphitiReplayContract": {
+      "additionalProperties": false,
+      "properties": {
+        "graphiti_build": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+          "title": "Graphiti Build",
+          "type": "string"
+        },
+        "model_contract_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Model Contract Sha256",
+          "type": "string"
+        },
+        "model_identities": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Model Identities",
+          "type": "array"
+        },
+        "prompt_bundle_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Prompt Bundle Sha256",
+          "type": "string"
+        },
+        "stage_contract_version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+          "title": "Stage Contract Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage_contract_version",
+        "graphiti_build",
+        "model_identities",
+        "model_contract_sha256",
+        "prompt_bundle_sha256"
+      ],
+      "title": "GraphitiReplayContract",
+      "type": "object"
+    },
+    "ObservationReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "sha256"
+      ],
+      "title": "ObservationReference",
+      "type": "object"
+    },
+    "ReplayDependencies": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_scope": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+          "title": "Candidate Scope",
+          "type": "string"
+        },
+        "candidate_universe_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Candidate Universe Sha256",
+          "type": "string"
+        },
+        "causal_prefix_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Causal Prefix Sha256",
+          "type": "string"
+        },
+        "effective_inputs_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Effective Inputs Sha256",
+          "type": "string"
+        },
+        "finalize_universe_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finalize Universe Sha256"
+        }
+      },
+      "required": [
+        "effective_inputs_sha256",
+        "causal_prefix_sha256",
+        "candidate_scope",
+        "candidate_universe_sha256"
+      ],
+      "title": "ReplayDependencies",
+      "type": "object"
+    },
+    "ReplaySource": {
+      "additionalProperties": false,
+      "properties": {
+        "causal_position": {
+          "minimum": 0,
+          "title": "Causal Position",
+          "type": "integer"
+        },
+        "causal_scope": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+          "title": "Causal Scope",
+          "type": "string"
+        },
+        "episode_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+          "title": "Episode Id",
+          "type": "string"
+        },
+        "namespace": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+          "title": "Namespace",
+          "type": "string"
+        },
+        "source_revision_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Source Revision Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "episode_id",
+        "source_revision_sha256",
+        "causal_scope",
+        "causal_position"
+      ],
+      "title": "ReplaySource",
+      "type": "object"
+    },
+    "ReusableOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "dependencies": {
+          "$ref": "#/$defs/ReplayDependencies"
+        },
+        "observation": {
+          "$ref": "#/$defs/ObservationReference"
+        },
+        "outcome": {
+          "enum": [
+            "complete",
+            "no_output"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "output_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Sha256"
+        }
+      },
+      "required": [
+        "outcome",
+        "dependencies",
+        "observation"
+      ],
+      "title": "ReusableOutcome",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An ADR 0011 record with no inline payload or storage locator.",
+  "properties": {
+    "contract": {
+      "$ref": "#/$defs/GraphitiReplayContract"
+    },
+    "menhir_build": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\s/\\\\=\"\\[\\]{},]+$",
+      "title": "Menhir Build",
+      "type": "string"
+    },
+    "receipt_schema_version": {
+      "const": 1,
+      "title": "Receipt Schema Version",
+      "type": "integer"
+    },
+    "result": {
+      "discriminator": {
+        "mapping": {
+          "complete": "#/$defs/ReusableOutcome",
+          "failed": "#/$defs/BlockedOutcome",
+          "no_output": "#/$defs/ReusableOutcome",
+          "unavailable": "#/$defs/BlockedOutcome"
+        },
+        "propertyName": "outcome"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ReusableOutcome"
+        },
+        {
+          "$ref": "#/$defs/BlockedOutcome"
+        }
+      ],
+      "title": "Result"
+    },
+    "source": {
+      "$ref": "#/$defs/ReplaySource"
+    }
+  },
+  "required": [
+    "receipt_schema_version",
+    "source",
+    "menhir_build",
+    "contract",
+    "result"
+  ],
+  "title": "GraphitiReplayReceipt",
+  "type": "object"
+}

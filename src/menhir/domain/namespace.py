@@ -1,12 +1,19 @@
 """Memory namespace (silo) primitive.
 
-A menhir *namespace* is a tenant/isolation boundary for memory. It maps 1:1 onto graphiti's
-native ``group_id`` graph partition, which is the load-bearing isolation boundary at the engine
-layer (verified: graphiti scopes entity resolution and search to a node's group_id). Menhir
-additionally stamps the namespace onto nodes as defense-in-depth.
+A menhir *namespace* organizes memory by project or purpose and scopes recall to it. It maps 1:1
+onto graphiti's native ``group_id`` graph partition (graphiti scopes entity resolution and search
+to a node's group_id). Menhir additionally stamps the namespace onto nodes.
+
+**Namespace is not tenancy.** Owner decision 2026-11-15: namespaces are organization and
+relevance, not privacy. A recall scoped to one namespace should not surface another namespace's
+content, because that content is off-topic, not because the caller may not see it. Tenancy, an
+access boundary carried by the verified principal, is a separate concept that Menhir does not
+implement yet; until it does, run one instance per trust domain. Helpers here and elsewhere that
+say "tenant" (``tenant_scope_cypher``, ``canonical_tenant_cypher``, ``core/tenancy.py``) predate
+that decision and mean namespace scope. Do not build an access-control rule on them.
 
 Mapping rules (see Phase 0 evidence in
-``.agent/plans/menhir-memory-namespace-isolation-plan.md``):
+``.agent/archive/plans/menhir-memory-namespace-isolation-plan.md``):
 
 - ``DEFAULT_NAMESPACE`` ("default") maps to graphiti group_id "" (graphiti's Neo4j default
   group), which is where all pre-existing menhir data already lives -> full backward
@@ -137,6 +144,8 @@ def tenant_scope_params(namespace: str | None) -> dict[str, list[str] | None]:
 def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyScheme.MEMORY) -> str:
     """One Cypher predicate for "this row belongs to the caller's silo" (CF-127).
 
+    "Tenant" in the name means namespace scope, not an access boundary (see the module docstring).
+
     CF-127 counted 107 hand-written tenancy predicates across 23 files in seven parameter
     spellings, with no shared helper -- while the OTHER cross-cutting Cypher concern
     (``non_structural_memory_cypher``) had exactly the named, imported, reusable predicate this
@@ -182,6 +191,22 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
     return (
         f"(${_TENANT_PARAM} IS NULL OR "
         f"coalesce({variable}.namespace, {variable}.group_id, '') IN ${_TENANT_PARAM})"
+    )
+
+
+def silo_key_cypher(variable: str = "n") -> str:
+    """Cypher for node *variable*'s silo key: the ``EvidenceNamespaceFence.namespace_key`` an
+    erasure of that node locks (``namespace``, else ``group_id``, trimmed; blank is the default).
+
+    A writer that must serialize with a node's erasure locks the fence this names.
+    """
+    if not variable or not variable.isidentifier():
+        raise ValueError(f"variable must be a Cypher identifier, got {variable!r}")
+    v = variable
+    return (
+        f"CASE WHEN trim(toString(coalesce({v}.namespace, {v}.group_id, ''))) = '' "
+        f"THEN '{DEFAULT_NAMESPACE}'"
+        f" ELSE trim(toString(coalesce({v}.namespace, {v}.group_id))) END"
     )
 
 
@@ -240,8 +265,14 @@ def namespace_group_id_error(namespace: str | None) -> str | None:
     """
     if not namespace or namespace == DEFAULT_NAMESPACE:
         return None
-    if _GROUP_ID_SAFE_PATTERN.match(namespace):
+    if _GROUP_ID_SAFE_PATTERN.fullmatch(namespace):
         return None
+    stripped = namespace.strip()
+    if stripped != namespace and (not stripped or _GROUP_ID_SAFE_PATTERN.fullmatch(stripped)):
+        return (
+            f"namespace {namespace!r} has surrounding whitespace; namespaces are matched "
+            f"exactly. Did you mean {stripped or DEFAULT_NAMESPACE!r}?"
+        )
     return (
         f"namespace {namespace!r} must contain only alphanumeric characters, dashes, "
         "or underscores (it becomes the graphiti group_id on write). Did you mean to "

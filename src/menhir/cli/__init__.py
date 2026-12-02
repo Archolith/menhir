@@ -9,6 +9,12 @@ import typer
 from menhir.cli.artifacts import artifacts_app
 from menhir.cli.beacon import beacon_app
 from menhir.cli.hook import hook_app
+from menhir.cli.ingest_apply import ingest_apply
+from menhir.cli.ingest_replay import ingest_migrate, ingest_replay
+from menhir.cli.ingest_plan import ingest_export, ingest_plan
+from menhir.cli.retire_cmd import retire_app
+from menhir.cli.saga_ops import saga_app
+from menhir.cli.secrets_cmd import secrets_app
 from menhir.cli.serve_ops import (
     EXIT_EMBEDDING_MISMATCH,
     EXIT_PORT_IN_USE,
@@ -47,6 +53,9 @@ def _root(ctx: typer.Context) -> None:
 app.add_typer(hook_app)
 app.add_typer(artifacts_app)
 app.add_typer(beacon_app)
+app.add_typer(secrets_app)
+app.add_typer(retire_app)
+app.add_typer(saga_app)
 app.command("setup")(setup_command)
 app.command("sync")(sync_command)
 app.command("up")(up_command)
@@ -54,6 +63,11 @@ app.command("tool-usage")(tool_usage_command)
 
 
 app.command("ingest-wiki")(ingest_wiki)
+app.command("ingest-plan")(ingest_plan)
+app.command("ingest-export")(ingest_export)
+app.command("ingest-apply")(ingest_apply)
+app.command("ingest-replay")(ingest_replay)
+app.command("ingest-migrate")(ingest_migrate)
 
 
 @app.command("erasure-backfill")
@@ -78,7 +92,6 @@ def erasure_backfill(
     and opt-in: the alternative is retaining content that no erasure request can ever reach.
     """
     import json
-    import sqlite3
 
     configure_logging()
     from menhir.config import MemorySettings
@@ -89,7 +102,9 @@ def erasure_backfill(
     settings = MemorySettings.from_env()
     built = build_memory_services(settings)
     db_path = GraphOperationsJournal().db_path
-    conn = sqlite3.connect(db_path)
+    from menhir.infrastructure.telemetry import connect_telemetry_db
+
+    conn = connect_telemetry_db(db_path)
     try:
         report = run_backfill(
             conn,

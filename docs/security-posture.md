@@ -27,8 +27,9 @@ Primary threats considered:
 - DoS / resource amplification (JWKS refetch, rate-limit table growth, open DCR).
 - Reverse-proxy trust confusion (peer-address vs. real-client collapse).
 
-**Data removal limit (0.3.0, #423).** Deleting or erasing a memory does not remove the entities
-and fact edges extracted from it, which can restate its content. Namespace deletion removes a
+**Data removal limit (#423).** Since 0.3.9, erasing a memory deletes the entities and fact edges
+only it supports and blanks shared ones for re-derivation. Data with no recorded provenance is
+left and the reply says `erased_incomplete`. Namespace deletion removes a
 non-default namespace's memories and derived graph data, but refuses `default` and does not remove
 TODOs, WorkArtifacts or the shared structure graph (see [your data](your-data.md)). See
 [erasure](personal-memory-readiness.md#known-limitation-erasure-keeps-extracted-knowledge).
@@ -58,13 +59,30 @@ loopback posture, not by in-app controls** (operator checklist:
   (traffic never leaves the host). A non-loopback `NEO4J_URI` **must** use an encrypted scheme
   (`bolt+s://` / `neo4j+s://`) or a tunnel — a bare remote `bolt://` would send credentials and
   memory content in the clear. No code change for MVP; local posture is safe.
-- **Graph explorer (Finding B).** The explorer is mounted into the main app at `/explorer` on the
-  API port (default `127.0.0.1:8100`), sharing the runtime Neo4j pool. `BearerAuthMiddleware` now
+- **Graph explorer (Finding B).** The explorer is off by default. `MENHIR_EXPLORER_ENABLED=true`
+  mounts it into the main app at `/explorer` on the API port (default `127.0.0.1:8100`), sharing the runtime Neo4j pool. `BearerAuthMiddleware` now
   gates `/explorer` and `/explorer/candidates/*` exactly like `/api/*`: on a loopback bind in
   `AuthMode.NONE` it is open (unauthenticated localhost inspection, as before); on a non-loopback
   bind it requires the same bearer/OAuth/client-token credential as the API. Only `/explorer/static/*`
   (assets) is exempt. The standalone `menhir-explorer` process and port `8787` were removed. Keep the
   server on loopback for open access; a non-loopback bind is already auth-protected.
+- **Credentials in memory text (#577).** `MENHIR_SECRET_POLICY` is `redact` (default), `refuse` or
+  `off`. Under `redact`, text a client writes is scanned with `detect-secrets` (provider keys, JWTs,
+  PEM headers and `password =`-style assignments; no entropy detection) and each recognised value is
+  replaced with `[REDACTED:<kind>]` before it is queued, embedded, sent to the extraction LLM or
+  recorded as turn evidence. Under `refuse` the write is rejected. The same scan redacts ranked
+  recall results, their temporal facts and `source_memories` on the way out. Every other read is
+  covered too: MCP tool and resource results and `/internal/backend` pass one scrub, every JSON
+  `/api` response passes a second, and the CLI hook and the explorer scrub what they render. If
+  the scan itself fails, the output is withheld rather than returned unchecked. `off` stores and
+  returns text as given for deployments that want credentials kept.
+  `menhir secrets scan --namespace <ns>` counts what is already stored, by type and kind, without
+  printing values.
+  **This is defence in depth, not a guarantee.** It misses unlabelled random tokens, secrets in
+  formats with no plugin, and split or re-encoded values. Not covered: facts and summaries the
+  extraction LLM writes (it can restate a credential in new words), plaintext stored before the
+  scrub, non-JSON responses, the explorer's stored lab-run records, and a query a caller typed
+  into the opt-in recall query log.
 - **Memory-content privacy (Finding B, cont.).** `MENHIR_PRIVACY_REDACT=true` hides memory
   *contents* (content, summary, previews, names, graph node labels) in the explorer UI and the
   console dashboard's log tail — a display-time mask for screen-sharing/demos; log files and the
@@ -214,6 +232,10 @@ configured OAuth-only remote deployment starts normally. `menhir diagnostics` mi
 as offline preflight checks (bind host, auth mode, no-auth remote guard, admin-key status,
 AS consent secret, AS rate-limit proxy awareness) and never prints secret values.
 
+On a keyless loopback server, a request without credentials must also name a loopback `Host`, and
+a browser request must come from a loopback origin or one listed in `MENHIR_CORS_ORIGINS`.
+Cross-site browser writes with no `Origin` header are refused as well.
+
 ## 8. Reverse-proxy posture
 
 Behind a same-host proxy the peer socket address is always the proxy (e.g. `127.0.0.1`),
@@ -320,7 +342,7 @@ after any auth change; it is the fast regression net for the shapes.
 | `MENHIR_CLIENT_TOKENS_ENABLED` | Enable the per-client token tier |
 | `MENHIR_OPERATOR_KEY` / `MENHIR_AGENT_KEY` / `MENHIR_READONLY_KEY` / `MENHIR_API_KEY` | Static bearer keys by tier |
 | `MENHIR_TRUSTED_PROXY` | Trust the last `X-Forwarded-For` hop for AS rate-limit keys |
-| `MENHIR_CORS_ORIGINS` | Explicit CORS allow-list (no wildcard default) |
+| `MENHIR_CORS_ORIGINS` | Explicit CORS allow-list (no wildcard default). On a keyless loopback server it is also the list of non-loopback browser origins allowed to call the API |
 | `MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH` | Override the no-auth remote bind guard (unsafe) |
 | `MENHIR_OAUTH_AS_DIR` | Directory for the AS/client-token SQLite stores + signing key |
 

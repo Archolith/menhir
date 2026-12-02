@@ -36,9 +36,26 @@ Every MCP client receives a short version of this contract as the server instruc
 By default a recall response includes up to 10 raw source memories of up to 2000 characters each; these are
 deployment defaults (`MENHIR_FRONTIER_SOURCE_MEMORY_LIMIT`, `MENHIR_FRONTIER_SOURCE_MEMORY_MAX_CHARS`). Chat
 clients with tight context can set `MENHIR_RECALL_COMPACT=1` on the server, or pass `compact=true` per call.
-Compact mode drops per-item breakdowns and asks for at most 5 source memories, never more than the
-deployment default. An explicit `source_memory_limit` keeps its count and only the 1000-character cut
-applies. Cut entries end in "…" and carry `truncated: true`. Pass `compact=false` to get the full form.
+Compact mode drops per-item breakdowns and selects at most 5 source-memory hits by default, up to
+the deployment limit. An explicit `source_memory_limit` still controls hit selection. Compact mode
+cuts snippets to 1000 characters. Cut entries end in "…" and carry `truncated: true`.
+Pass `compact=false` to get the full form.
+
+On Neo4j, deployments can set `MENHIR_FRONTIER_SOURCE_MEMORY_SESSION_WINDOW` (default `0`, range
+`0..5`) to add up to that many earlier and later turns from the top cosine hit's session. Expansion
+requires session spreading to fill every source-memory slot without same-session backfill. Eligible
+neighbors share the namespace and source filter, and duplicate UUIDs or normalized snippets are
+skipped. They are additive to `source_memory_limit`, including an explicit limit in compact mode.
+Each neighbor uses the lower of the regular content cap and
+`MENHIR_FRONTIER_SOURCE_MEMORY_NEIGHBOR_MAX_CHARS` (default `800`, range `100..4000`), before any
+compact-mode truncation.
+
+Source memories are listed oldest first, and each carries a `rank` (1 = closest match to the query); `rank`
+is null where no ranking was computed, such as `recall_history`. `build_context` (`POST /api/context`)
+packs the ranked memories first, then adds source memories best rank first while they fit the remaining
+`max_tokens` budget, skipping any that do not fit; the ones admitted are shown oldest first. With the
+default budget of 2000 tokens the ranked memories usually leave little room, so pass a larger `max_tokens`
+(up to 10000) when the raw sources matter.
 
 ## Write discipline
 
@@ -48,6 +65,7 @@ applies. Cut entries end in "…" and carry `truncated: true`. Pass `compact=fal
 - For a recall-critical semantic write in the local-stdio MVP, choose `add_memory_and_track` as the
   original write. Plain `add_memory` is fire-and-forget and provides no immediate-recall guarantee.
 - `add_memory` returning `PENDING` means the write was accepted, not that it will certainly finish.
+  If the receipt says enrichment is pending queue recovery, the memory is already saved.
   Keep the returned episode ID. Never call `add_memory_and_track` afterward to wait on that write:
   it takes new text, not an existing episode ID, and would queue another write.
 - Use `TEMPORAL` with `valid_at` for time-bound reminders. Use workspace/namespace fields explicitly; a
@@ -202,6 +220,15 @@ after it republishes even though the scan fingerprint is unchanged.
   for a caller sending a bearer access token the MCP endpoint would accept. The built-in authorization
   server issues those only through the authorization code and refresh token grants, so use a token from a
   client's OAuth sign-in.
+- The same caller also gets a `provider` block. `provider.degraded` lists `provider_quota_exhausted`
+  when the LLM or embedding provider refused for billing (or a breaker is hard-open for it), and
+  `provider_auth_failure` when it rejected the credentials. Neither changes `status` or the 200/503
+  code: the server still answers recall from keyword search, and a restart does not fix billing. The
+  billing breaker probes the provider again every 5 minutes and closes once a call succeeds, so adding
+  credit needs no restart. The block reads the flags and breakers of the process that answers the
+  request. `menhir serve` runs one worker, and that worker also runs the ingest queue and the
+  maintenance scheduler, so the block reflects ingest and recall. A deployment that splits HTTP from
+  ingest across processes would see only the HTTP process's state there.
 - After a deploy, set `MENHIR_READYZ_TOKEN` to such a token and run
   `python scripts/release/check_served_metadata.py <base-url>` (add `--expect-commit <sha>`) to confirm
   the server serves the instructions and tools this package expects. The script sends the token only over

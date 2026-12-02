@@ -72,11 +72,16 @@ DRIFTED = "DRIFTED"
 FAILED = "FAILED"
 
 #: The row belongs to a different saga type than the coordinator asked. Mirrors SKIP in the
-#: forecast vocabulary and increments no counter.
+#: forecast vocabulary. The live outcome tally counts it as SKIPPED with zero replay progress.
 SKIPPED = "SKIPPED"
 
+#: The row moved under this reconciler's claim mid-replay (a compare-and-set was refused): a stale
+#: writer or another reconciler acted on it. Unlike LIVE_OWNER it is not a healthy peer, and it
+#: may follow graph work, so a live pass with one is not write-ready (#404 F-4).
+STALE = "STALE"
+
 #: Every live outcome. A replay result outside this set is a defect, not a new case.
-LIVE_OUTCOMES: frozenset[str] = frozenset({REPLAYED, DRIFTED, FAILED, SKIPPED})
+LIVE_OUTCOMES: frozenset[str] = frozenset({REPLAYED, DRIFTED, FAILED, SKIPPED, STALE})
 
 
 #: Every defined outcome. Useful for asserting a summary covers the whole vocabulary.
@@ -112,7 +117,7 @@ CF20A_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
 #: for outcomes that mode cannot produce, which reads as "checked and found none" rather than
 #: "not applicable here".
 LIVE_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
-    {REPLAYED, DRIFTED, FAILED, SKIPPED, LIVE_OWNER, OWNER_UNKNOWN, UNKNOWN_KIND}
+    {REPLAYED, DRIFTED, FAILED, SKIPPED, STALE, LIVE_OWNER, OWNER_UNKNOWN, UNKNOWN_KIND}
 )
 
 
@@ -138,8 +143,7 @@ def summarize_outcomes(outcomes: Sequence[Mapping[str, Any]]) -> dict[str, int]:
     Every CF-20a-reachable outcome appears with an explicit count, zero included. That matters
     for a preflight read: a reader must be able to tell "this coordinator saw no drifted rows"
     apart from "this coordinator does not report drift at all", and an absent key cannot express
-    the difference. The two CF-20b ownership outcomes are omitted until they are reachable, so a
-    20a summary never implies it checked ownership.
+    the difference. The CF-20b ownership outcomes appear only when a forecast emits them.
 
     Outcomes outside the vocabulary are counted under their own key rather than dropped -- a
     reconciler emitting something unrecognised is a defect that must be visible, not swallowed.
@@ -167,6 +171,7 @@ __all__ = [
     "DRIFTED",
     "FAILED",
     "SKIPPED",
+    "STALE",
     "LIVE_OUTCOMES",
     "LIVE_REACHABLE_OUTCOMES",
     "summarize_live_outcomes",

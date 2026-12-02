@@ -11,8 +11,8 @@ similarity map. They now live here as :data:`SOURCE_PRIORS`, keyed by an explici
 :class:`CandidateSource`, so BM25/facet/structure sources can be added the same
 way instead of overloading ``similarity`` further.
 
-See ``docs/research/retrieval-tuning-stack.md`` (hybrid alpha) and
-``docs/research/oracle-execution-and-performance.md`` §3 (priors / floor).
+See ``docs/research/retrieval/retrieval-tuning-stack.md`` (hybrid alpha) and
+``docs/research/retrieval/oracle-execution-and-performance.md`` §3 (priors / floor).
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ class RetrievalScoreKind(str, Enum):
 
 # Candidates below this score are noise and should be filtered before scoring.
 #
-# NOTE (verified live 2026-06-28, see .agent/plans/deferred-verification.md): the
+# NOTE (verified live 2026-06-28, see .agent/plans/backlog/deferred-verification.md): the
 # `similarity` this gates is graphiti's RRF node_reranker_score (search_scored),
 # NOT a cosine similarity. With graphiti's default rank_const=1 the score is
 # sum_methods 1/(rank+1) -- a dual-method top hit = 2.0, single-method top = 1.0 --
@@ -164,6 +164,16 @@ FLOOR_EXEMPT_SOURCES: frozenset[CandidateSource] = frozenset(
 )
 
 
+# How recall orders the post-floor candidates (plan menhir-rerank-as-oracle-plan-2026-11-09).
+RANKER_RERANKER_ONLY = "reranker_only"
+RANKER_ORACLE_ONLY = "oracle_only"
+RANKER_ORACLE_COMBINED = "oracle_combined"
+RANKING_STRATEGIES: tuple[str, ...] = (RANKER_RERANKER_ONLY, RANKER_ORACLE_ONLY, RANKER_ORACLE_COMBINED)
+ORACLE_WEIGHT_ROLES: tuple[str, ...] = (
+    "relevant", "current", "historical", "conflict", "blocked", "rerank",
+)
+
+
 @dataclass(frozen=True)
 class RetrievalTuningConfig:
     """Knobs for candidate generation and semantic tuning.
@@ -173,8 +183,30 @@ class RetrievalTuningConfig:
     graphiti's RRF reranker).
     """
 
-    enable_cross_encoder_rerank: bool = False
+    # Cross-encoder rerank (services/cross_encoder_rerank.py): order the first rerank_top_n
+    # candidates by a local cross-encoder instead of cutting them at the RRF rank floor.
+    # Default on (MENHIR_RECALL_RERANK_ENABLED); the model dir and device live on RecallService,
+    # and with no model dir the rerank does not run.
+    enable_cross_encoder_rerank: bool = True
     rerank_top_n: int = 50
+    # A reranked list skips the floor and so always fills the limit; cap it to hold context size.
+    rerank_max_results: int = 7
+    # Ranking strategy (MENHIR_RECALL_RANKING_STRATEGY):
+    # - reranker_only (default): cross-encoder order; the oracle residual blend is skipped and
+    #   wardens gate. The oracle combiner does not order a reranked list (tracked debt).
+    # - oracle_only: no rerank; rank floor + oracle residual blend (the rerank-off path).
+    # - oracle_combined: the combiner orders the reranked head, with the rerank logit as one
+    #   weighted role; candidates past rerank_top_n follow the head. Wardens gate.
+    # With no rerank model, or when the rerank fails, every strategy runs as oracle_only.
+    ranking_strategy: str = RANKER_RERANKER_ONLY
+    # Combiner role weights. 1.0 everywhere reproduces the unweighted log-space score; the
+    # rerank role exists only on packets carrying a rerank logit (oracle_combined).
+    oracle_weight_relevant: float = 1.0
+    oracle_weight_current: float = 1.0
+    oracle_weight_historical: float = 1.0
+    oracle_weight_conflict: float = 1.0
+    oracle_weight_blocked: float = 1.0
+    oracle_weight_rerank: float = 1.0
     embedding_dimensions: int | None = None
     # Observe-only: when a trace is requested, also run the AssertionPipeline (oracle +
     # warden) over the candidate set and attach the outcome to the trace. Never changes
@@ -236,6 +268,14 @@ class RetrievalTuningConfig:
     # memory before more from the same session (domain/source_memory_spread.py). On by default
     # since #168 freeze; kept as a per-request knob.
     source_memory_spread: bool = True
+    # Top-1 session neighbor window (#1057): when > 0 and spread filled effective_limit across
+    # distinct sessions, fetch up to +-N adjacent queue episodes in the #1 hit's session_id
+    # (Cypher-bounded LIMIT N before/after) so cross-turn coreference survives 50+ session
+    # haystacks. Default 0 (opt-in until measured on full o500).
+    source_memory_session_window: int = 0
+    # Per-neighbor content cap when source_memory_session_window > 0 (tighter than
+    # source_memory_max_chars to bound token overhead per #434/#478).
+    source_memory_neighbor_max_chars: int = 800
     # Put each fact edge's statement time (its reference_time) on recall temporal facts as
     # said_at, rendered as "said <time>". Presentation only. On by default since #168 freeze;
     # kept as a per-request knob.
@@ -246,6 +286,10 @@ class RetrievalTuningConfig:
     enable_anchored_time_expiry: bool = True
     # One observation per identical stated text in the observation lane (MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED).
     enable_observation_dedup: bool = False
+
+    @property
+    def oracle_role_weights(self) -> dict[str, float]:
+        return {role: getattr(self, f"oracle_weight_{role}") for role in ORACLE_WEIGHT_ROLES}
 
     def __post_init__(self) -> None:
         # NaN fails this too: it would otherwise silently disable the gate.
@@ -263,6 +307,21 @@ class RetrievalTuningConfig:
             raise ValueError(
                 f"facet_weight must be >= 0.0, got {self.facet_weight!r}"
             )
+        if self.ranking_strategy not in RANKING_STRATEGIES:
+            raise ValueError(
+                f"ranking_strategy must be one of {RANKING_STRATEGIES}, got {self.ranking_strategy!r}"
+            )
+        for role in ORACLE_WEIGHT_ROLES:
+            weight = getattr(self, f"oracle_weight_{role}")
+            # NaN fails this too.
+            if not 0.0 <= weight <= 10.0:
+                raise ValueError(f"oracle_weight_{role} must be in [0.0, 10.0], got {weight!r}")
+        if not 1 <= self.rerank_top_n <= 200:
+            raise ValueError(f"rerank_top_n must be in [1, 200], got {self.rerank_top_n!r}")
+        if not 1 <= self.rerank_max_results <= 200:
+            raise ValueError(
+                f"rerank_max_results must be in [1, 200], got {self.rerank_max_results!r}"
+            )
         if not 1 <= self.source_memory_limit <= 50:
             raise ValueError(
                 f"source_memory_limit must be in [1, 50], got {self.source_memory_limit!r}"
@@ -271,4 +330,14 @@ class RetrievalTuningConfig:
             raise ValueError(
                 "source_memory_max_chars must be in [100, 4000], "
                 f"got {self.source_memory_max_chars!r}"
+            )
+        if not 0 <= self.source_memory_session_window <= 5:
+            raise ValueError(
+                "source_memory_session_window must be in [0, 5], "
+                f"got {self.source_memory_session_window!r}"
+            )
+        if not 100 <= self.source_memory_neighbor_max_chars <= 4000:
+            raise ValueError(
+                "source_memory_neighbor_max_chars must be in [100, 4000], "
+                f"got {self.source_memory_neighbor_max_chars!r}"
             )

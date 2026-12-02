@@ -17,6 +17,7 @@ from openai import AsyncOpenAI
 
 from menhir.config import MemorySettings
 from menhir.infrastructure.dns_cache import CachingDNSTransport
+from menhir.infrastructure.graphiti_replay_serving import replay_context_bound, trip_network
 from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     find_quota_exhaustion,
@@ -79,6 +80,10 @@ _llm_usage_callback: ContextVar[LLMUsageCallback | None] = ContextVar(
     "menhir_llm_usage_callback",
     default=None,
 )
+_llm_operation_label: ContextVar[str | None] = ContextVar(
+    "menhir_llm_operation_label",
+    default=None,
+)
 _default_llm_usage_callback: LLMUsageCallback | None = None
 
 
@@ -92,6 +97,19 @@ def reset_llm_usage_callback(token: Token[LLMUsageCallback | None]) -> None:
     """Reset the request-scoped LLM usage callback to a previous token."""
 
     _llm_usage_callback.reset(token)
+
+
+def set_llm_operation_label(label: str | None) -> Token[str | None]:
+    """Install a request-scoped operation label (for example Graphiti ``prompt_name``)."""
+
+    normalized = label.strip() if isinstance(label, str) and label.strip() else None
+    return _llm_operation_label.set(normalized)
+
+
+def reset_llm_operation_label(token: Token[str | None]) -> None:
+    """Reset the request-scoped LLM operation label to its previous token."""
+
+    _llm_operation_label.reset(token)
 
 
 def set_default_llm_usage_callback(callback: LLMUsageCallback | None) -> None:
@@ -522,12 +540,18 @@ class _InstrumentedEndpoint:
         self._retry_rate_limits = retry_rate_limits
 
     async def create(self, *args: Any, **kwargs: Any) -> Any:
+        trip_network(self._endpoint)  # replay verify: nothing may leave the process
         model = kwargs.get("model")
+        operation = (
+            (_llm_operation_label.get() or self._endpoint)
+            if self._event_type == "chat"
+            else self._endpoint
+        )
         handle = start_llm_usage_call(
             kind=self._event_type,
             model=model,
             endpoint=self._endpoint,
-            operation=self._endpoint,
+            operation=operation,
         )
         try:
             if self._retry_rate_limits:
@@ -536,7 +560,11 @@ class _InstrumentedEndpoint:
                 )
             else:
                 result = await self._inner.create(*args, **kwargs)
-        except Exception as exc:
+        except BaseException as exc:
+            # BaseException because asyncio.CancelledError is one: a call cancelled in flight
+            # (siblings of an aborting episode) otherwise emits no terminal event, so the
+            # per-job reservation taken at "started" has no matching usage row. Safe during
+            # cancellation: the budget callback reserves only on "started", and we re-raise.
             fail_llm_usage_call(handle, exc)
             raise
         complete_llm_usage_call(handle, result=result)
@@ -567,7 +595,11 @@ class _CachingEmbeddingsEndpoint:
     async def create(self, *args: Any, **kwargs: Any) -> Any:
         # Extract input texts from the OpenAI embeddings contract
         input_val = kwargs.get("input") or (args[0] if args else None)
-        if input_val is None or self._cache is None:
+        # Cache keys describe default-size vectors only.
+        if (
+            input_val is None or self._cache is None or kwargs.get("dimensions") is not None
+            or replay_context_bound()  # replay never reads or fills the embedding cache
+        ):
             return await self._inner.create(*args, **kwargs)
 
         # Normalize to list
@@ -644,7 +676,7 @@ class _CachingEmbeddingsEndpoint:
             return upstream_result
 
         # If we had no cache hits, just return upstream directly (preserves exact contract)
-        if not any(i in cached_vectors for i in range(len(texts)) if i not in miss_indices):
+        if len(miss_indices) == len(texts):
             return upstream_result
 
         # Rebuild merged response

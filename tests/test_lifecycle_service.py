@@ -17,8 +17,8 @@ from menhir.services.lifecycle_service import (
     LifecycleService,
     SHARPNESS_PROMOTE_THRESHOLD,
     PERSISTENT_EDGE_PROMOTE_THRESHOLD,
-    SIMILARITY_CONFLICT_THRESHOLD,
 )
+from menhir.services.correlation_service_types import CORRELATION_CONFLICT_THRESHOLD
 
 
 @dataclass
@@ -522,7 +522,7 @@ async def test_skipped_pending_zero_when_none_pending(stub_memory_graph_adapter,
 def test_thresholds_match_design_doc():
     assert SHARPNESS_PROMOTE_THRESHOLD == 0.5
     assert PERSISTENT_EDGE_PROMOTE_THRESHOLD == 3
-    assert SIMILARITY_CONFLICT_THRESHOLD == 0.85
+    assert CORRELATION_CONFLICT_THRESHOLD == 0.85
 
 
 # --- Decay orchestration ---
@@ -990,7 +990,8 @@ async def test_rehydrate_node_queues_pending_when_llm_fails(
     assert len(pending) == 1
     assert pending[0]["node_uuid"] == "compressed-1"
     assert pending[0]["action"] == "rehydrate"
-    assert pending[0]["context"] == "fresh detail"
+    # R2 CF-329: the episode is named by source_uuid; its text is never persisted.
+    assert pending[0]["context"] is None
     assert pending[0]["source_uuid"] == "episode-1"
     assert pending[0]["failure_reason"] == "llm_failed"
 
@@ -1018,7 +1019,9 @@ async def test_rehydrate_node_marks_pending_failure_when_graph_update_fails(
     ]
     stub_memory_graph_adapter.node_freshness["compressed-1"] = "COMPRESSED"
 
-    def _fail_complete_rehydration(node_uuid: str, updated_content: str | None = None) -> bool:
+    def _fail_complete_rehydration(
+        node_uuid: str, updated_content: str | None = None, **_fence: object
+    ) -> bool:
         stub_memory_graph_adapter.rehydrated_nodes.append({"uuid": node_uuid, "content": updated_content})
         return False
 
@@ -1044,7 +1047,7 @@ async def test_rehydrate_node_marks_pending_failure_when_graph_update_fails(
         {
             "node_uuid": "compressed-1",
             "action": "rehydrate",
-            "context": "fresh detail",
+            "context": None,  # R2 CF-329: never the episode text
             "source_uuid": "episode-1",
             "failure_reason": "complete_rehydration_failed",
         }

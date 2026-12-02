@@ -62,6 +62,8 @@ async def add_candidate(
 
 
 class AddCandidateTool(BaseTextTool):
+    writes_namespace = True
+    write_refusal_prefix = "Cannot stage candidate"
     name = "add_candidate"
     scope = ToolScope.NAMESPACED
     description = "Stage a low-trust memory/friction candidate for human review (not recalled until approved)."
@@ -109,7 +111,6 @@ class AddCandidateTool(BaseTextTool):
             Confirmation with the candidate uuid, cluster_id, and review status.
         """
         backend = self.get_backend()
-
         # CF-33 step 4 resolved this as a MISDECLARATION, not a missing guard: `cluster_id`
         # is an emitter-side grouping label on a NEW write, not the address of an existing
         # object, so OBJECT never described this tool. It stages tenant memory -- an approved

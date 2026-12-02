@@ -9,10 +9,14 @@ from typing import Any
 from menhir.config import MemorySettings
 from menhir.config.authority_gates import scalar_view_authority_effective
 from menhir.config.feature_flags import warn_retired_settings_set_false
+from menhir.config.result_settings import result_settings_sha256
 from menhir.core.runtime_preflight import RuntimeCapabilities
+from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter, Neo4jRepository
+from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.services import CandidateService, ContextBuilderService, IngestService, RecallService, ScoringService, LifecycleService
+from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
 
 
 class UnavailableGraphitiClient:
@@ -140,6 +144,26 @@ class BuildArtifacts:
     lifecycle_service: LifecycleService
     context_builder: ContextBuilderService
     candidate_service: CandidateService
+    projection_registrations: tuple[ProjectionWorkerRegistration, ...] = ()
+
+
+def build_graph_adapter(
+    neo4j: Neo4jRepository,
+    settings: MemorySettings,
+    *,
+    extensions: RuntimeExtensions | None = None,
+    embedding_dimensions: int | None = None,
+) -> MemoryGraphAdapter:
+    registry = resolve_graph_extensions(extensions, bind=True)
+    return MemoryGraphAdapter(
+        neo4j=neo4j,
+        counting_enabled=bool(
+            getattr(settings, "personal_memory_counting_enabled", False)
+            and getattr(settings, "personal_memory_scalar_state_enabled", False)
+        ),
+        **({"embedding_dimensions": embedding_dimensions} if embedding_dimensions is not None else {}),
+        **({"extensions": registry} if registry else {}),
+    )
 
 
 def build_memory_services(
@@ -147,17 +171,34 @@ def build_memory_services(
     *,
     capabilities: RuntimeCapabilities | None = None,
     read_only: bool = False,
+    require_scheduler_lease: bool = False,
+    projection_registrations: tuple[ProjectionWorkerRegistration, ...] = (),
+    extensions: RuntimeExtensions | None = None,
     graph_repository: FalkorLiteRepository | None = None,
 ) -> BuildArtifacts:
-    """Build collaborators; optional repository injection is an unreleased integration seam.
+    """Build collaborators for the v1 memory pipeline.
 
-    The caller owns an injected Lite repository and must close its Graphiti client first. If
-    construction raises, the caller must close any driver already created on that repository.
+    Optional ``graph_repository`` injection is an unreleased integration seam. The caller owns an
+    injected Lite repository and must close its Graphiti client first.
     """
+    proposed = resolve_graph_extensions(extensions)
+    if proposed and projection_registrations:
+        raise ValueError("supply runtime extensions or direct worker registrations")
+    if read_only and (proposed or projection_registrations):
+        raise ValueError("projection workers require a writable runtime")
     settings = settings or MemorySettings.from_env()
     warn_retired_settings_set_false()
-    neo4j = (
-        graph_repository if graph_repository is not None else Neo4jRepository(
+    extensions = resolve_graph_extensions(extensions, bind=True)
+    if extensions:
+        if projection_registrations:
+            raise ValueError("supply runtime extensions or direct worker registrations")
+        projection_registrations = extensions.projection_workers()
+    if read_only and projection_registrations:
+        raise ValueError("projection workers require a writable runtime")
+    neo4j: Neo4jRepository | FalkorLiteRepository = (
+        graph_repository
+        if graph_repository is not None
+        else Neo4jRepository(
             uri=settings.neo4j_uri,
             database=settings.neo4j_database,
             user=settings.neo4j_user,
@@ -198,12 +239,11 @@ def build_memory_services(
             llm = UnavailableLLMAdapter(f"{llm_reason} ({exc})")
     else:
         llm = UnavailableLLMAdapter(llm_reason)
-    graph_adapter = MemoryGraphAdapter(
-        neo4j=neo4j,
-        counting_enabled=bool(
-            settings.personal_memory_counting_enabled
-            and settings.personal_memory_scalar_state_enabled
-        ),
+    graph_adapter = build_graph_adapter(
+        neo4j,
+        settings,
+        embedding_dimensions=expected_graphiti_embedding_dimension(settings),
+        extensions=extensions,
     )
     scoring_service = ScoringService()
     lifecycle_service = LifecycleService(
@@ -217,6 +257,7 @@ def build_memory_services(
         graph_adapter=graph_adapter,
         llm=llm,
         lifecycle_service=lifecycle_service,
+        require_scheduler_lease=require_scheduler_lease,
     )
     ingest_service.configure(
         graphiti_add_episode_timeout_s=float(settings.graphiti_add_episode_timeout_seconds),
@@ -228,6 +269,8 @@ def build_memory_services(
         max_llm_calls_per_enrichment_job=settings.max_llm_calls_per_enrichment_job,
         ingest_concurrency=settings.ingest_concurrency,
         record_detailed_revisions=settings.record_detailed_revisions,
+        graphiti_replay_capture=bool(getattr(settings, "graphiti_replay_capture", False)),
+        result_settings_sha256=result_settings_sha256(settings),
         enrichment_enabled=(capabilities.enrichment_ready if capabilities is not None else True),
         enrichment_disabled_reason=(
             "Graphiti/LLM enrichment is unavailable in the current startup mode."
@@ -235,6 +278,11 @@ def build_memory_services(
             else ""
         ),
     )
+    # Fails startup when a rerank model dir is set but cannot load (files, digest, runtime, CUDA).
+    # With no model dir, core/runtime.py starts the pinned background fetch.
+    from menhir.services.cross_encoder_rerank import preload_for_settings
+
+    preload_for_settings(settings)
     recall_service = RecallService(
         graphiti_client=graphiti_client,
         graph_adapter=graph_adapter,
@@ -249,6 +297,9 @@ def build_memory_services(
             and settings.personal_memory_scalar_state_enabled
         ),
         read_only=read_only,
+        # Off means no model dir: tunings that default the rerank on (Lab, view-entropy) stay off.
+        rerank_model_dir=settings.recall_rerank_model_dir if settings.recall_rerank_enabled else "",
+        rerank_device=settings.recall_rerank_device,
     )
     context_builder = ContextBuilderService(
         recall_service=recall_service,
@@ -273,7 +324,24 @@ def build_memory_services(
         lifecycle_service=lifecycle_service,
         context_builder=context_builder,
         candidate_service=candidate_service,
+        projection_registrations=tuple(projection_registrations),
     )
+
+
+async def _duplicate_values_suffix(graph_adapter: Any) -> str:
+    """Name the constraints blocked by duplicate values (#742). Diagnostic only: a failure here
+    must never replace the refusal it decorates."""
+    probe = getattr(graph_adapter, "phase_one_constraint_duplicates", None)
+    if probe is None:
+        return ""
+    try:
+        counts = await asyncio.to_thread(probe)
+    except Exception as exc:  # noqa: BLE001 - diagnostic must not mask the refusal
+        return f" Duplicate-value check failed: {type(exc).__name__}."
+    if not counts:
+        return ""
+    detail = ", ".join(f"{name}={count}" for name, count in sorted(counts.items()))
+    return f" Duplicate values block uniqueness constraints (values held by more than one node): {detail}."
 
 
 async def prepare_memory_runtime(
@@ -306,6 +374,9 @@ async def prepare_memory_runtime(
         logging.getLogger(__name__).warning(
             "Dropping retired indexes failed, continuing: %s", "; ".join(retired_index_failures)
         )
+    # #574: also every start. Not part of schema readiness: a populating index must not block
+    # writers, and searches scan until it is ONLINE.
+    vector_indexes = await asyncio.to_thread(artifacts.graph_adapter.ensure_vector_indexes)
     schema_ready = await asyncio.to_thread(
         artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play
     )
@@ -335,6 +406,7 @@ async def prepare_memory_runtime(
         if not schema_ready:
             failure_detail = "; ".join(str(item) for item in bootstrap_result.failures)
             suffix = f" Bootstrap failures: {failure_detail}" if failure_detail else ""
+            suffix += await _duplicate_values_suffix(artifacts.graph_adapter)
             raise RuntimeError(
                 "Phase-one schema remains absent or wrong-shaped after bootstrap; refusing "
                 f"writer startup.{suffix}"
@@ -345,6 +417,12 @@ async def prepare_memory_runtime(
             "failures": bootstrap_result.failures,
             "skipped": False,
         }
+
+    # #603: every start, and before any writer: the fence writers' MERGE is only atomic against
+    # concurrent first writers once the uniqueness constraint exists. Raises if it can't.
+    evidence_lifecycle_schema = await asyncio.to_thread(
+        artifacts.graph_adapter.ensure_evidence_lifecycle_schema
+    )
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
     # reads. This is a full-graph recount in one transaction, so any single damaged
@@ -369,6 +447,8 @@ async def prepare_memory_runtime(
         "graphiti": "ok" if graphiti_in_play else "skipped",
         "schema": schema,
         "retired_index_failures": retired_index_failures,
+        "vector_indexes": vector_indexes,
+        "evidence_lifecycle_schema": evidence_lifecycle_schema,
         "edge_count_sync": edge_count_sync,
         "edge_count_sync_error": edge_count_sync_error,
     }

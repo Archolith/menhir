@@ -325,6 +325,8 @@ Episode nodes are provenance anchors created by each ingestion call. Label: `Epi
 | `bootstrap_scope` | string or null | Requested startup selector carried through enrichment only when `user_flagged=true`; null means retention-only. |
 | `created_at` | timestamp | When the episode node was written |
 | `content` | string | Original episode text |
+| `ingest_source_capture_version` | integer or null | ADR 0011 version of the scrubbed queue source artifact. Written only with initial queue creation. Legacy rows and evidence projections may lack this field. |
+| `ingest_embedding_input_version` / `ingest_embedding_input_sha256` / `ingest_embedding_input_at` | integer / string / datetime or null | Version and SHA-256 of the exact redacted, bounded text passed to the source-memory embedder, plus the vector's write time. Stored on the same write as the vector and model label, and cleared when an unreceipted writer replaces the vector. A receipt counts only while `ingest_embedding_input_at` equals `content_embedding_at`, so a pre-receipt writer that replaces the vector invalidates it. Erasure removes these fields with the source artifact. |
 | `processing_state` | string | `PENDING`, `ENRICHING`, `READY`, `FAILED` |
 | `processing_stage` | string | Coarse stage label (`queued`, `graphiti_extracting`, `stamping`, `rehydrating`, `finalizing`, etc.) |
 | `processing_substage` | string | Finer-grained live marker inside a coarse stage (`lease_acquired`, `awaiting_graphiti_response`, `llm_activity_observed`, `graphiti_response_received`, etc.) |
@@ -354,6 +356,20 @@ Episode nodes are provenance anchors created by each ingestion call. Label: `Epi
 | `diff` | string or null | Optional git diff attached at ingest time; appended to episode body during enrichment so Graphiti can reason about code changes |
 
 Episode nodes are included in graph traversal and provenance queries but excluded from default memory recall/ranking.
+
+The [Graphiti replay receipt](../docs/graphiti-replay-receipt.schema.json) is a separate
+versioned contract for the coupled extraction and resolution stage. It binds the generated
+observation reference to source identity, causal position, and effective dependencies. The
+schema defines an offline contract. The linked Graphiti twin may store
+`ingest_graphiti_receipt_schema_version` (integer) and `ingest_graphiti_replay_outcome` (`failed`
+or `unavailable`). These fields record the fenced publish outcome for replay planning.
+The twin also stores digests of its dependencies: `ingest_graphiti_causal_prefix_sha256`,
+`ingest_graphiti_request_count`, `ingest_graphiti_requests_sha256`,
+`ingest_graphiti_request_models`, `ingest_graphiti_request_digest_version` and
+`ingest_graphiti_request_log_status` (`complete`, `incomplete` or `not_captured`). The request
+fields are null unless the status is `complete`; a complete log with no requests has count 0. Its `READ_CONTEXT {kind: 'previous_episode'}`
+edges carry `position`, the order Graphiti presented them in.
+A full replay receipt and observation artifact need their own retention design.
 
 Enrichment records `(:Episodic)-[:RETENTION_SOURCE]->(:Entity)` from the Menhir source episode
 to each eligible extracted semantic entity, whether or not the source is currently flagged. A
@@ -483,6 +499,7 @@ are stored; boring prompts are dropped and never reach Menhir.
 | `occurred_at` | timestamp or null | Optional source/world time supplied by replay and import producers. Live hooks omit it. The fold uses this as `valid_at` when present |
 | `recorded_at` | timestamp | Server receive time. Always present and used for dirty discovery and consolidation cursor ordering; it is the `valid_at` fallback when `occurred_at` is absent |
 | `metadata` | string | JSON-serialized producer metadata (Neo4j can't store nested maps) |
+| `scalar_evaluated_perceiver_version` / `scalar_evaluated_inputs_sha256` / `scalar_evaluated_receipt_version` / `scalar_evaluated_at` | string / string / integer / datetime | ADR 0011 consolidation evaluation receipt, written only with `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED`. It is written in the statement that advances the scalar cursor, and only on turns every extraction sample read in full, with the whole turn text. A truncated or dropped sample, or a turn the episode builder cut, leaves the turn unstamped; an exact duplicate the builder dropped is stamped through the copy it read. `scalar_evaluated_inputs_sha256` digests the extraction settings (k, threshold, approximate, reconcile flags, canonical self, embed version). It records evaluation, not output, and is not yet counted as coverage. It holds structural fields only and is deleted with the node |
 
 Written via `POST /api/turn-evidence` (agent tier) -> `MemoryGraphAdapter.record_turn_evidence` ->
 `TurnEvidenceRepository` (`infrastructure/turn_evidence_repository.py`). Phase 3 consumption:
@@ -512,7 +529,14 @@ from ordinary memory compression/deletion. Explicit memory, TurnEvidence, or nam
 atomically retires dependent current Views (`retired_reason=contributing_evidence_erased`), removes
 the erased identifiers from all retained View receipts, and clears the affected counter/scalar/event
 watermarks so surviving evidence may rebuild the projection. Direct UUID inspection may still show
-retired history; generic recent/bootstrap/scored recall does not. Optional schema activation and
+retired history; generic recent/bootstrap/scored recall does not. Explicit memory erasure also
+removes Graphiti `RELATES_TO` facts and `:Entity` nodes derived only from the erased episodes; shared
+ones have their `fact` / `summary` / `content` blanked and get
+`rederive_pending/rederive_reason/rederive_flagged_at` plus a
+`(:DerivedRederiveRepair {repair_key, item_uuid, item_kind, namespace, status})` that the
+`derived_rederive` job resolves (`done|deleted|obsolete|failed`, or `embed_pending` -> `done|embed_failed`
+for a fact rewritten without a vector, tracked by `embed_attempts`; `failed` is requeued to `pending`
+after a cooldown, at most 3 times, tracked by `requeued_at`/`requeue_count`). Optional schema activation and
 legacy reconciliation have not run, and replay tombstones remain non-operational until an HMAC key
 ring and producer checks are provided.
 
@@ -737,8 +761,14 @@ Concept id: `model.conflict`
 | Field | Type | Notes |
 |-------|------|-------|
 | `conflict_group_id` | string | Groups mutually conflicting node pairs |
-| `conflict_status` | string | `pending_llm_review`, `unresolved`, `false_positive`, `resolved`, `auto-resolved` |
+| `conflict_status` | string | Per member. `pending_llm_review` (recall flags `possible_conflict`), `unresolved` (LLM-confirmed or PROMOTED pair; recall refuses under current intent, flags otherwise), `false_positive`, `resolved`, `auto-resolved` (confirmed, aged out after 14 days undecided; recall flags `unsettled_conflict`) |
 | `conflict_created_at` | timestamp | First conflict detection time |
+| `conflict_confirmed_at` | timestamp | When the member became `unresolved` (review or PROMOTED routing); drives the `conflicts` warning |
+| `conflict_pending_since` | timestamp | When the member last entered `pending_llm_review`; a member pending over 24h counts as stuck |
+
+A new pair never downgrades a confirmed (`unresolved`) member, and merging groups keeps each live
+member's status; a node joining fresh starts a new `conflict_created_at` (#654). The 14-day
+auto-resolve skips any group that still holds a pending member. Conflicts are queued at enrichment time as well as at consolidation (#655).
 
 ## Recall Lab experiment history
 
@@ -801,11 +831,20 @@ the source of truth for "done". `op_id` and `request_json` are immutable once PR
 | Column | Notes |
 |--------|-------|
 | `op_id` | Primary key. |
-| `operation_kind` | Closed enum: `METRIC_WRITE`, `METRIC_MIGRATE`, `METRIC_REVERSE`, `ENTITY_MERGE`, `ENTITY_UNMERGE`, `LEGACY_ENTITY_UNMERGE`, `ENTITY_DELETE`, `SESSION_TTL_DELETE`. |
+| `operation_kind` | Closed enum: `METRIC_WRITE`, `METRIC_MIGRATE`, `METRIC_REVERSE`, `ENTITY_MERGE`, `ENTITY_UNMERGE`, `LEGACY_ENTITY_UNMERGE`, `ENTITY_DELETE`, `SESSION_TTL_DELETE`, `DECAY_DELETE`, `EXPLICIT_ERASURE`. |
 | `target_uuid` / `target_key` | `target_key` is the order-independent pair key for merge/unmerge; the partial unique index fences it while `PREPARED`/`NEEDS_REVIEW`. Deletes pass `target_key=NULL`. |
 | `before_snapshot_json` | The complete lossless recovery snapshot, committed BEFORE any destruction (invariant 3). |
 | `expected_after_sha256` | Postcondition fingerprint frozen at PREPARE; only an exact match may COMMIT (invariant 5). |
 | `state` | `PREPARED` → `COMMITTED` \| `NEEDS_REVIEW` \| `FAILED` \| `REVERSED`. `FAILED` = terminal, no graph mutation occurred (releases the fence). `NEEDS_REVIEW` = drift, operator-only escape. |
+| `owner_token` | The claim that may move a `PREPARED` row: `label:host:pid:nonce-<32hex>`, minted per claim (`operation_owner.new_claim_token`). The `-<32hex>` suffix makes two claims by one process distinct, so a stale writer cannot match a row this process re-claimed (#404 F-3). Every mark requires it. |
+| `resolved_by_token` | The claim (or `operator:<name>`) that made the last transition (#406 FR-3). |
+| `commit_graph_work` | `1` when the committer itself mutated the graph, `0` when it only observed the after-state, `NULL` for rows committed by an older binary. Decides whether a refused writer commit is one application or a possible double apply (#404). |
+
+### Table: `graph_operation_claims`
+
+Every token that has held a claim on an op: `(op_id, claim_token, claim_kind, claimed_at)`, primary
+key `(op_id, claim_token)`, `claim_kind` `prepare` or `takeover`. A writer whose commit was refused
+may escalate its row back to `NEEDS_REVIEW` only if its token is listed here for that op.
 
 ### Lossless snapshot envelope (`domain/merge_snapshot.py`)
 
@@ -817,7 +856,8 @@ non-Entity peers included). A snapshot over `MAX_SNAPSHOT_BYTES` (8 MiB) abstain
 ### Merge-owned survivor delta (`domain/merge_delta.py`)
 
 An exact unmerge reverses what the merge wrote to the SURVIVOR, so
-`MERGE_OWNED_SURVIVOR_PROPERTIES` must list every property the merge's SET clause touches:
+`MERGE_OWNED_SURVIVOR_PROPERTIES` must list every content and provenance property the merge's SET
+clause touches (retention -- `scope`, `ttl_expires`, `promoted_at` -- is never lowered by an unmerge):
 `summary`, `content`, `source`, `source_confidence`, `sources`, `corroboration`. Three surfaces have
 to agree on that set or exact unmerge silently stops working:
 

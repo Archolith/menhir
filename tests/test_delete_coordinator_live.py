@@ -159,7 +159,7 @@ def test_ttl_sweep_audits_what_happened_not_what_was_intended(coord, live_repo, 
     real_delete = coord.graph_adapter.delete_entities_returning_uuids
 
     def promote_then_delete(
-        node_uuids, *, require_scope=None, protect_retention=False
+        node_uuids, *, require_scope=None, protect_retention=False, require_expired_ttl=False
     ):
         live_repo.execute(
             "MATCH (n:Entity {uuid:$u}) SET n.scope = 'PERSISTENT'", params={"u": nodes["other"]}
@@ -168,6 +168,7 @@ def test_ttl_sweep_audits_what_happened_not_what_was_intended(coord, live_repo, 
             node_uuids,
             require_scope=require_scope,
             protect_retention=protect_retention,
+            require_expired_ttl=require_expired_ttl,
         )
 
     coord.graph_adapter.delete_entities_returning_uuids = promote_then_delete  # type: ignore[method-assign]
@@ -196,10 +197,17 @@ def test_crash_after_delete_commits_on_reconcile(coord, live_repo, nodes):
     """Crash between the delete and COMMITTED: reconcile observes the targets are gone and commits.
     It must NOT re-run the delete -- that could destroy nodes a crash spared."""
     real_commit = coord.journal.mark_committed
-    coord.journal.mark_committed = lambda op_id, owner_token=None: (_ for _ in ()).throw(RuntimeError("crash"))
+    seen: list[tuple] = []
+
+    def _crash(op_id, *, owner_token, after_graph_work=True):
+        seen.append((owner_token, coord.journal.get(op_id)["owner_token"]))
+        raise RuntimeError("crash")
+
+    coord.journal.mark_committed = _crash  # type: ignore[method-assign]
     with pytest.raises(RuntimeError):
         coord.delete_entity(nodes["target"])
     coord.journal.mark_committed = real_commit  # type: ignore[method-assign]
+    assert seen and all(got == stored for got, stored in seen), seen
 
     assert not _exists(live_repo, nodes["target"]), "the delete landed"
     assert len(coord.journal.list_by_state("PREPARED")) == 1

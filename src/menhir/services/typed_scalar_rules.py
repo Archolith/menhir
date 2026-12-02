@@ -13,11 +13,20 @@ from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any, Callable
 
+from menhir.domain.assertion_operations import (
+    APPROXIMATE_OPERATION,
+    MODEL_OPERATIONS,
+    adjusts_value,
+    approximates_value,
+    ends_value,
+    is_counting_occurrence,
+    is_value_claim,
+    sets_value,
+)
 from menhir.domain.typed_assertion import (
     COUNTABLE_KINDS,
     IMPORTANCE_LEVELS,
     NUMERIC_KINDS,
-    OPERATIONS,
     TypedAssertion,
     VALUE_KINDS,
     build_source_key,
@@ -248,7 +257,14 @@ TYPED_SCALAR_SYSTEM_PROMPT = (
     "system. Read the numbered episodes and emit one observation per concrete fact that states or "
     "changes a CURRENT PROPERTY of some subject the user might later ask about (a status, a count, a "
     "time, an amount, a duration). Do NOT emit an observation for a one-off happening that is not a "
-    "standing property. Each observation is an object: "
+    "standing property. Emit only values the episode itself presents as TRUE. SARCASM or irony is not "
+    "a value: when the episode contradicts its own literal claim ('oh sure, I'm a brilliant "
+    "gardener, every plant I own is dead', 'I'm such a patient driver, I honked at a green light'), "
+    "emit only the literal events or nothing, never the ironic claim. ANOTHER PERSON'S CLAIM ('my "
+    "neighbor says she sold her motorbike', 'the plumber claims the heating is fixed') is not a value "
+    "unless the speaker affirms it; when the speaker doubts or contradicts it ('but it is still in "
+    "her driveway', 'but the flat is freezing'), emit nothing for that claim. "
+    "Each observation is an object: "
     "{\"subject\": <WHOSE/WHICH thing has this property. Decide carefully: "
     "if the property belongs to the SPEAKER THEMSELF — 'I', 'me', or 'my <personal attribute>' such as "
     "'my height', 'my wake time', 'my day off', 'my commute' — use exactly 'user'. But if 'my'/'their' "
@@ -405,6 +421,53 @@ TYPED_SCALAR_SYSTEM_PROMPT = (
     "observations array when that episode has no qualifying state fact. Do not omit an episode, and "
     "do not repeat the episode number inside each observation."
 )
+
+#: #519, flag on: the two sentences that tell the model to emit NOTHING for an approximate value,
+#: and what replaces each. The flag-off prompt above is never edited; this variant is derived from it.
+#: The model still emits operation=absolute with the stated number; code relabels it `approximate`.
+_PROMPT_ACTIVITY_NO_APPROXIMATE = (
+    "Tentative, hypothetical, approximate, vague, or alternative totals "
+    "('I might wear them six times', 'about six times', 'a few times', 'six or seven times') emit "
+    "NOTHING rather than an exact scalar. "
+)
+_PROMPT_ACTIVITY_APPROXIMATE = (
+    "Tentative, hypothetical, vague, or alternative totals "
+    "('I might wear them six times', 'a few times', 'six or seven times') emit "
+    "NOTHING rather than an exact scalar. An APPROXIMATE single total ('about six times') is "
+    "emitted as operation=absolute with the stated number (6); an approximate change ('about two "
+    "more times') emits NOTHING. "
+)
+_PROMPT_UNDERDETERMINED_NO_APPROXIMATE = (
+    "But if it gives DISCRETE alternatives ('30 or 40', 'maybe 1500 or 1600'), an APPROXIMATION "
+    "('about 30', 'around 7:30'), a VAGUE quantity ('a few times', 'several'), or MULTIPLE contextual "
+    "values ('usually 7, sometimes 7:30'), emit NOTHING for that value -- it has no single current "
+    "scalar. "
+)
+_PROMPT_UNDERDETERMINED_APPROXIMATE = (
+    "But if it gives DISCRETE alternatives ('30 or 40', 'maybe 1500 or 1600'), a VAGUE quantity "
+    "('a few times', 'several'), or MULTIPLE contextual values ('usually 7, sometimes 7:30'), emit "
+    "NOTHING for that value -- it has no single current scalar. An APPROXIMATION of ONE number for a "
+    "count, money, measurement, duration or frequency ('about 400,000', 'close to 1300', 'nearly 50', "
+    "'I think it is 50') is emitted as operation=absolute with the stated number (400000, 1300, 50); "
+    "the system marks it approximate. An approximate clock time ('around 7:30') or an approximate "
+    "change ('about 5 more') still emits NOTHING. "
+)
+
+
+def _approximate_prompt(base: str) -> str:
+    out = base
+    for old, new in (
+        (_PROMPT_ACTIVITY_NO_APPROXIMATE, _PROMPT_ACTIVITY_APPROXIMATE),
+        (_PROMPT_UNDERDETERMINED_NO_APPROXIMATE, _PROMPT_UNDERDETERMINED_APPROXIMATE),
+    ):
+        if out.count(old) != 1:
+            raise AssertionError("typed-scalar prompt no longer contains the approximate-value rule")
+        out = out.replace(old, new)
+    return out
+
+
+#: the scalar-lane prompt with personal_memory_scalar_approximate_enabled on.
+TYPED_SCALAR_SYSTEM_PROMPT_APPROXIMATE = _approximate_prompt(TYPED_SCALAR_SYSTEM_PROMPT)
 
 
 @dataclass(frozen=True)
@@ -573,7 +636,7 @@ def _coerce_value(value_kind: str, operation: str, raw: Any) -> Any:
             return raw.strip().lower() == "true"
         return raw  # let validate_value reject anything else
     if value_kind in NUMERIC_KINDS:
-        if operation == "delta":
+        if adjusts_value(operation):
             return _as_number(raw)
         if isinstance(raw, (list, tuple)) and len(raw) == 2:
             return [_as_number(raw[0]), _as_number(raw[1])]
@@ -644,14 +707,14 @@ def _normalize_colon_duration_value(raw: Any, operation: str) -> tuple[Any, bool
     point. A mixed range (one colon endpoint and one ordinary number) is deliberately not converted:
     changing its unit to seconds would silently reinterpret the numeric endpoint.
     """
-    if operation != "delta" and isinstance(raw, (list, tuple)) and len(raw) == 2:
+    if not adjusts_value(operation) and isinstance(raw, (list, tuple)) and len(raw) == 2:
         normalized_range = [
             _duration_colon_seconds(endpoint, allow_signed=False) for endpoint in raw
         ]
         if all(endpoint is not None for endpoint in normalized_range):
             return normalized_range, True
         return raw, False
-    normalized = _duration_colon_seconds(raw, allow_signed=operation == "delta")
+    normalized = _duration_colon_seconds(raw, allow_signed=adjusts_value(operation))
     return (normalized, True) if normalized is not None else (raw, False)
 
 
@@ -679,7 +742,7 @@ def _decimal_number(raw: Any) -> Decimal | None:
 
 def _money_value(raw: Any, operation: str) -> Any:
     """Return a Decimal money point/range, or the original shape for fail-closed validation."""
-    if operation != "delta" and isinstance(raw, (list, tuple)) and len(raw) == 2:
+    if not adjusts_value(operation) and isinstance(raw, (list, tuple)) and len(raw) == 2:
         values = [_decimal_number(item) for item in raw]
         return values if all(item is not None for item in values) else raw
     parsed = _decimal_number(raw)
@@ -804,7 +867,7 @@ def _count_value_from_source(stated_span: str, operation: str, model_value: Any)
     # Calendar numbers describe validity, not quantity. Temporal resolution owns them.
     span = _SRC_ISO_RE.sub(" ", _SRC_MONTH_DAY_YEAR_RE.sub(" ", stated_span or ""))
     range_match = _COUNT_RANGE_RE.search(span)
-    if operation != "delta" and range_match is not None:
+    if not adjusts_value(operation) and range_match is not None:
         if any(
             _joined_to_number(span, range_match.start(g), range_match.end(g)) for g in ("low", "high")
         ):
@@ -819,7 +882,7 @@ def _count_value_from_source(stated_span: str, operation: str, model_value: Any)
         return None
     tokens = [matches[0].group("token")]
     value = _count_token_value(tokens[0])
-    if operation != "delta":
+    if not adjusts_value(operation):
         return value
     magnitude = abs(value)
     if _COUNT_NEGATIVE_DELTA_RE.search(span):
@@ -1252,7 +1315,9 @@ def _scalar_source_mismatch(
     An `expire` row is exempt: it ends a value the quote need not restate ("I quit my job" ends
     `employed`), and dropping it would leave the stale value current.
     """
-    if value_kind not in _SOURCE_CHECKED_KINDS or operation not in ("absolute", "delta"):
+    if value_kind not in _SOURCE_CHECKED_KINDS or not (
+        sets_value(operation) or adjusts_value(operation) or approximates_value(operation)
+    ):
         return None
     quote = content[span_start:span_end]
     if value_kind == "duration":
@@ -1286,7 +1351,7 @@ def _scalar_source_mismatch(
             _SOURCE_ASPIRATION_RE.search(clause) and not _STATED_RECORD_RE.search(clause)
         )
         is_negated = bool(_SOURCE_NEGATION_RE.search(clause))
-        if value_kind in ("boolean", "status") and subject_text.strip().lower() == "user":
+        if value_kind in ("boolean", "status") and _is_self_reference(subject_text):
             sentence = _sentence_before(leading)
             if _THIRD_PARTY_CLAUSE_RE.search(sentence) or (
                 value_kind == "boolean" and not _FIRST_PERSON_RE.search(sentence)
@@ -1327,16 +1392,21 @@ def extract_typed_scalars_once(
     episodes: list[Any], llm_complete: LlmComplete,
     *, on_drop: "Callable[[str], None] | None" = None,
     system_prompt: "str | None" = TYPED_SCALAR_SYSTEM_PROMPT,
-    allowed_operations: "frozenset[str] | None" = OPERATIONS,
+    allowed_operations: "frozenset[str] | None" = MODEL_OPERATIONS,
     claim_ordinal: int = 0,
     context: str = "",
     counting_v2: bool = False,
     on_unclean: "Callable[[int | None], None] | None" = None,
+    approximate: bool = False,
 ) -> list[TypedScalarProposal]:
     """One typed-scalar extraction pass: prose -> validated, grounded `TypedScalarProposal`s.
 
     `on_unclean` (optional, counting re-version) is called with each episode index this pass did not
     fully read (a dropped row, a missing or bad envelope), or None when the whole pass is unreadable.
+
+    `approximate` (#519, default off) keeps a hedged single number as an `approximate` row instead of
+    dropping it, and swaps the scalar-lane default prompt for the one that asks for the stated number.
+    The model never names `approximate`: it is not in `allowed_operations`.
 
     `episodes` are objects with `.uuid` and `.content` (e.g. `perception.Episode`). A row survives
     ONLY if every required field is an actual non-blank string (`subject`, `attribute`, `operation`,
@@ -1361,10 +1431,11 @@ def extract_typed_scalars_once(
     if not episodes:
         return []
     # None means "scalar lane defaults" (callers forward optional lane selectors unchanged).
-    if system_prompt is None:
-        system_prompt = TYPED_SCALAR_SYSTEM_PROMPT
+    if system_prompt is None or (approximate and system_prompt is TYPED_SCALAR_SYSTEM_PROMPT):
+        system_prompt = (
+            TYPED_SCALAR_SYSTEM_PROMPT_APPROXIMATE if approximate else TYPED_SCALAR_SYSTEM_PROMPT)
     if allowed_operations is None:
-        allowed_operations = OPERATIONS
+        allowed_operations = MODEL_OPERATIONS
 
     def _drop(reason: str) -> None:
         if on_drop is not None:
@@ -1387,7 +1458,7 @@ def extract_typed_scalars_once(
         proposal = parse_scalar_row(
             row, episodes, row_drop,
             allowed_operations=allowed_operations, claim_ordinal=claim_ordinal,
-            counting_v2=counting_v2)
+            counting_v2=counting_v2, approximate=approximate)
         if proposal is not None:
             out.append(proposal)
     return out
@@ -1507,8 +1578,8 @@ def _clean_count_text(raw: Any) -> str:
 
 def parse_scalar_row(
     row: Any, episodes: list[Any], drop: "Callable[[str], None]",
-    *, allowed_operations: frozenset[str] = OPERATIONS, claim_ordinal: int = 0,
-    counting_v2: bool = False,
+    *, allowed_operations: frozenset[str] = MODEL_OPERATIONS, claim_ordinal: int = 0,
+    counting_v2: bool = False, approximate: bool = False,
 ) -> "TypedScalarProposal | None":
     """Validate ONE raw model row into a grounded proposal, or None with a `drop` reason.
 
@@ -1567,10 +1638,10 @@ def parse_scalar_row(
     count_object = count_item = count_action = ""
     normalized_frequency = (
         _normalize_interval_frequency(stated_span)
-        if value_kind == "frequency" and operation != "delta"
+        if value_kind == "frequency" and not adjusts_value(operation)
         else None
     )
-    if operation == "occurrence":
+    if is_counting_occurrence(operation):
         if value_kind not in COUNTABLE_KINDS:
             drop("occurrence_kind_not_countable")
             return None
@@ -1626,8 +1697,9 @@ def parse_scalar_row(
         if value is None:
             drop("clock_time_unresolved")
             return None
-    elif (value_kind == "count" and operation in ("absolute", "expire")
-          and "absolute" in allowed_operations and _numberless_count_stop(stated_span)):
+    elif (value_kind == "count" and (sets_value(operation) or ends_value(operation))
+          and any(sets_value(o) for o in allowed_operations)
+          and _numberless_count_stop(stated_span)):
         # "I don't have cats anymore" states no number, so the count is now 0. Whatever number the
         # model supplied is ignored: it is not in the source (#170 item 5).
         operation, value, unit, numberless_stop = "absolute", 0, "", True
@@ -1686,7 +1758,7 @@ def parse_scalar_row(
     # typed schema for a hypothetical total or a single event, but those are not durable cumulative
     # scalars.  Use only the punctuation-delimited clause prefix ending at the grounded span so a
     # modal in trailing text cannot veto an otherwise valid observation.
-    activity_rejection = None if operation == "occurrence" else _activity_scalar_admission_reason(
+    activity_rejection = None if is_counting_occurrence(operation) else _activity_scalar_admission_reason(
         attribute=attribute,
         value_kind=value_kind,
         operation=operation,
@@ -1699,7 +1771,7 @@ def parse_scalar_row(
     # An occurrence must be a happening that took place. Planned, hypothetical or negated wording in
     # the grounded clause ("I'm going to visit", "if I visit", "I didn't visit") is not one, whatever
     # the model emitted. Fails closed: a dropped row can only undercount.
-    if operation == "occurrence":
+    if is_counting_occurrence(operation):
         occurrence_context = _activity_source_context(content, span_start, span_end)
         if counting_v2:
             not_happened = _occurrence_vetoed_v2(content, span_start, span_end)
@@ -1716,14 +1788,22 @@ def parse_scalar_row(
     # 7:30") must not become an exact scalar. Drop it here (span-local + deterministic) so the gate
     # sees no vote for it and the claim abstains, rather than admitting an over-confident value the k
     # samples happened to agree on. A genuine [lo, hi] range value is exempt.
-    if is_ambiguous_exact(stated_span, value, operation):
+    # #519, flag on: a single number hedged ONLY by an approximation cue ("about 400,000") is kept
+    # as an `approximate` claim instead of dropped. A pure function of span, value and kind, so all k
+    # samples agree. Every other hedge still drops here, and so do the checks below.
+    if approximate and not numberless_stop and _approximate_relabel(
+            stated_span, value, operation, value_kind):
+        operation = APPROXIMATE_OPERATION
+    elif is_ambiguous_exact(stated_span, value, operation):
         drop("hedged_value")
         return None
 
     # Ended-state framing ("I no longer have 3 cars", "I used to weigh 90 kg") states a value that is
     # NOT current. The contract for that is operation=expire (kept), never an absolute/delta current
     # value; booleans are handled by source polarity above (ended -> false).
-    if (value_kind != "boolean" and operation in ("absolute", "delta") and not numberless_stop
+    if (value_kind != "boolean"
+            and (sets_value(operation) or adjusts_value(operation) or approximates_value(operation))
+            and not numberless_stop
             and _ended_state(stated_span)):
         drop("ended_state")
         return None
@@ -1906,9 +1986,11 @@ def _claim_groups(
 
     `align_spans=True`: group by same episode + a COMMON span intersection, at most one proposal per
     sample. Common intersection rather than chained pairwise overlap -- chaining drags
-    non-overlapping A and C together through a long B that touches both. Ambiguous groups (two
-    proposals from ONE sample in the same component) are left ungrouped, so the worst case is the
-    status quo, never a wrong merge. Singletons pass through unchanged.
+    non-overlapping A and C together through a long B that touches both. An ambiguous component
+    (two proposals from ONE sample) is first split by claim kind, (value_kind, unit), because one
+    sample often reads a span as both a status and an amount (#564); any part that is still
+    ambiguous is left ungrouped, so the worst case is the status quo, never a wrong merge.
+    Singletons pass through unchanged.
 
     `resolve_bridges=True` (counting match lane): an ambiguous component first sets aside its
     bridges (`_drop_bridges`), so one sample's list-wide quote no longer vetoes the item-level
@@ -1935,7 +2017,8 @@ def _claim_groups(
             if len(component) < 2:
                 continue
             parts = [component]
-            if split_by_attribute and len({flat[i][0] for i in component}) != len(component):
+            ambiguous = len({flat[i][0] for i in component}) != len(component)
+            if split_by_attribute and ambiguous:
                 # v2 (F12): one sample read the span as two happenings. Split the component by
                 # attribute so each reading is its own claim, instead of leaving all ungrouped.
                 by_attr: dict[str, list[int]] = {}
@@ -1943,6 +2026,19 @@ def _claim_groups(
                     by_attr.setdefault(flat[i][1].attribute, []).append(i)
                 if len(by_attr) > 1:
                     parts = [p for p in by_attr.values() if len(p) >= 2]
+            elif ambiguous:
+                # #564: one sample read the span as claims of different KINDS ("pre-approved" as a
+                # status and "$350,000" as money). Split by (value_kind, unit), which the samples
+                # agree on even when they name the attribute differently, so the other samples'
+                # agreement on the amount still forms a group. A kind that one sample still read
+                # twice stays ungrouped below, so the worst case remains the status quo.
+                by_kind: dict[tuple[str, str], list[int]] = {}
+                for i in component:
+                    p = flat[i][1]
+                    key = (str(p.value_kind).strip().lower(), str(p.unit or "").strip().lower())
+                    by_kind.setdefault(key, []).append(i)
+                if len(by_kind) > 1:
+                    parts = [p for p in by_kind.values() if len(p) >= 2]
             if resolve_bridges:
                 parts = [sub for part in parts for sub in _drop_bridges(flat, part)]
             for part in parts:
@@ -2181,7 +2277,11 @@ def gate_typed_scalars(
             )
         if align_spans:
             proposal = _canonical_aligned_proposal(proposal, candidates)
-        if proposal.operation == "occurrence":
+            # Each sample kept a source-time prefix because ITS quote had the cue; the aligned quote
+            # may not, so re-ground the name against the quote committed (#519: current_x vs x).
+            proposal = replace(
+                proposal, attribute=_canon_attribute(proposal.attribute, proposal.stated_span))
+        if is_counting_occurrence(proposal.operation):
             levels = Counter(c.importance for c in candidates)
             rank = {"tracked": 2, "notable": 1, "routine": 0}
             best = max(levels, key=lambda lv: (levels[lv], rank.get(lv, -1)))
@@ -2259,7 +2359,7 @@ def classify_absolute_semantics(stated_span: str, operation: str = "absolute") -
     modifier can stay OUT of assertion identity. Only `absolute` operations can be corrections; deltas
     and expires are always 'ordinary'. Conservative on purpose: a missed correction merely leaves the
     tie AMBIGUOUS_ANCHOR (safe), whereas a false correction would grant unearned authority."""
-    if operation != "absolute":
+    if not sets_value(operation):
         return "ordinary"
     span = (stated_span or "").strip().lower()
     if not span:
@@ -2293,6 +2393,13 @@ _NON_QUANTIFYING_AROUND_RE = re.compile(
 #: interval framing -- an interval was stated; a [lo,hi] RANGE value captures it, an EXACT value does not
 #: (also forces abstention for kinds with no range support, e.g. "between 7:00 and 7:30" clock_time).
 _AMBIG_RANGE_RE = re.compile(r"\bbetween\b|\bfrom\b.*\bto\b|\d\s*(?:-|–|—|to)\s*\d", re.I)
+#: approximation cues added for #519; they count only with personal_memory_scalar_approximate_enabled,
+#: and only to relabel a single number as `approximate` (they never add a drop).
+_AMBIG_APPROX_EXTRA_RE = re.compile(r"\b(?:close\s+to|nearly|almost|i\s+think)\b", re.I)
+#: the part of _AMBIG_APPROX_RE that is tentative, contextual or vague rather than an approximation of
+#: one number ("maybe 30", "5 miles, sometimes 6", "a few"): it always drops, flag on or off.
+_AMBIG_TENTATIVE_RE = re.compile(
+    r"\b(?:maybe|possibly|perhaps|sometimes|several|a\s+few|a\s+couple)\b", re.I)
 
 # Activity totals are intentionally admitted from the typed scalar path, but only when the source
 # actually reports a completed/current total.  The LLM can still emit an otherwise well-formed row
@@ -2446,7 +2553,7 @@ def _activity_scalar_admission_reason(
     modal/conditional totals fail closed.
     """
     if (
-        operation not in {"absolute", "delta"}
+        not (sets_value(operation) or adjusts_value(operation))
         or value_kind != "count"
         or not _ACTIVITY_COUNT_ATTRIBUTE_RE.search(attribute or "")
     ):
@@ -2456,7 +2563,7 @@ def _activity_scalar_admission_reason(
     count_cue = _ACTIVITY_EXACT_COUNT_CUE_RE.search(context)
     if modal is not None and count_cue is not None and modal.start() < count_cue.start():
         return "activity_modal_or_hypothetical"
-    if operation != "absolute":
+    if not sets_value(operation):
         return None
     activity_context = (event_context or context).strip()
     if not _ACTIVITY_TOTAL_TOKEN_RE.search(activity_context):
@@ -2488,26 +2595,52 @@ def is_ambiguous_exact(stated_span: str, value: Any, operation: str) -> bool:
     an expire carries the OLD value as provenance only. Conservative: a missed hedge merely admits a
     value the unanimous gate already vetted; a false reject would silently drop a good value, so the
     signals are word-boundary and span-local to avoid firing on ordinary prose."""
-    if operation not in ("absolute", "delta"):
+    if not (sets_value(operation) or adjusts_value(operation)):
         return False
+    return bool(_hedge_signals(stated_span, value))
+
+
+def _hedge_signals(stated_span: str, value: Any, *, extra_cues: bool = False) -> frozenset[str]:
+    """Which hedges the grounded span carries: ``discrete`` ("30 or 40"), ``range`` (an interval
+    stated for a non-range value), ``approx`` (an approximation or vagueness cue) and ``tentative``
+    (the "maybe"/"sometimes"/"a few" part of ``approx``, never relabelled). Empty when the
+    span states a definite value. ``extra_cues`` adds the #519 cues ("close to", "nearly", "almost",
+    "I think") to ``approx``; off, the result is exactly what ``is_ambiguous_exact`` always used."""
     span = (stated_span or "").strip()
     if not span:
-        return False
+        return frozenset()
+    signals: set[str] = set()
     if _AMBIG_DISCRETE_RE.search(span):
-        return True
-    is_range = isinstance(value, (list, tuple))
-    if not is_range:
+        signals.add("discrete")
+    if not isinstance(value, (list, tuple)):
         # A calendar date is never a VALUE range; strip explicit dates first so an ISO date
         # ("2026-03-04") or "Month D, YYYY" does not trip the numeric-range detector via its internal
         # digit-dash-digit ("03-04"). Dates are handled by the temporal resolver, not hedged-abstention.
         span_no_date = _SRC_ISO_RE.sub(" ", _SRC_MONTH_DAY_YEAR_RE.sub(" ", span))
         span_for_approx = _NON_QUANTIFYING_AROUND_RE.sub(" ", span_no_date)
-        if (
-            _AMBIG_APPROX_RE.search(span_for_approx)
-            or _AMBIG_RANGE_RE.search(span_no_date)
-        ):
-            return True
-    return False
+        if _AMBIG_APPROX_RE.search(span_for_approx) or (
+                extra_cues and _AMBIG_APPROX_EXTRA_RE.search(span_for_approx)):
+            signals.add("approx")
+        if _AMBIG_TENTATIVE_RE.search(span_for_approx):
+            signals.add("tentative")  # always alongside "approx": the drop decision is unchanged
+        if _AMBIG_RANGE_RE.search(span_no_date):
+            signals.add("range")
+    return frozenset(signals)
+
+
+def _approximate_relabel(stated_span: str, value: Any, operation: str, value_kind: str) -> bool:
+    """True when a stated ABSOLUTE is hedged only by an approximation cue and is one finite number of
+    a numeric kind, so it is kept as `approximate` rather than dropped. Alternatives, ranges, deltas,
+    non-numeric kinds and a fractional count all stay with `is_ambiguous_exact`. Pure."""
+    if not sets_value(operation):
+        return False
+    if _hedge_signals(stated_span, value, extra_cues=True) != {"approx"}:
+        return False
+    try:
+        validate_value(value_kind, APPROXIMATE_OPERATION, value)
+    except (ValueError, OverflowError):
+        return False
+    return True
 
 
 # --- deterministic temporal resolution (when-discipline) ------------------------------------------
@@ -2643,7 +2776,7 @@ def resolve_temporal_disposition(
       * ``unsupported_date``     no resolvable source date but the model supplied one -> IGNORE it
                                  (-> episode reference), so a hallucinated date never reaches valid_at;
       * ``current_observation``  dateless present-state -> episode reference (trusted_when=None)."""
-    if operation not in ("absolute", "delta", "expire"):
+    if not (is_value_claim(operation) or approximates_value(operation)):
         return ("current_observation", True, None)   # unknown op: never trust a model date
     span = (stated_span or "").strip()
     if not span:

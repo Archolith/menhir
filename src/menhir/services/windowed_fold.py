@@ -1,6 +1,6 @@
 """σ WINDOW — the READ-TIME half of Lever A: windowed counts over a lossless timeline View.
 
-Design of record: `.agent/plans/perception-window-and-triangulation.md` (Lever A) and the fold-algebra
+Design of record: `.agent/archive/plans/perception-window-and-triangulation.md` (Lever A) and the fold-algebra
 WINDOW note. The binding invariant: **a relative window ("last month") is NEVER materialized into a
 View** — its meaning drifts with time. So the write side stores a lossless, dated TIMELINE
 (`event_fold.fold_events_to_timeline`), and a query like "how many X did I acquire in the last month?"

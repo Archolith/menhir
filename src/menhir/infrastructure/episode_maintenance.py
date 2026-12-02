@@ -6,8 +6,12 @@ from typing import Any
 
 from menhir.domain.namespace import namespace_to_group_id
 from menhir.infrastructure.episode_lifecycle import _EpisodeGraphTime
+from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.domain.secret_scrub import ensure_scrubbed, non_refusing_policy
 from menhir.domain.verbatim_skip_status import skip_projection_lookup_cypher, skip_projection_map_cypher
 from menhir.infrastructure.cypher import (
+    EPISODE_NOT_ERASED,
+    EPISODE_NOT_MARKED,
     Cypher,
     EPISODE_PROCESSING_FIELDS,
     LLM_RESET_SET,
@@ -81,6 +85,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .where(
                 "n.processing_state = 'PENDING'",
                 "coalesce(toInteger(n.processing_attempts), 0) >= $max_attempts",
+                EPISODE_NOT_MARKED,
             )
             .set(
                 (
@@ -114,7 +119,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         query = (
             Cypher()
             .match("(n:Episodic {uuid: $uuid})")
-            .where("n.processing_state IN ['FAILED', 'PENDING']")
+            .where("n.processing_state IN ['FAILED', 'PENDING']", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
             .set(
                 (
                     "n.processing_state = 'PENDING'",
@@ -254,6 +259,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                 " AND n.extraction_skipped_for IS NOT NULL)",
                 # Store-only episodes are never extracted; resetting one would loop forever.
                 "coalesce(n.extraction_mode, '') <> 'store_only'",
+                EPISODE_NOT_MARKED,
             )
             .set(
                 (
@@ -290,6 +296,32 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         rows = self._execute(query, params=params)
         return int(rows[0].get("pending", 0)) if rows else 0
 
+    def _orphan_episode_query(self, session_id: str | None) -> tuple[Cypher, dict[str, Any]]:
+        """The one predicate for orphan-episode eligibility, shared by the sweep and its preview."""
+        params: dict[str, Any] = {}
+        if session_id is not None:
+            params["session_id"] = session_id
+        query_builder = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where(
+                "n.scope = 'SESSION'",
+                "n.processing_state = 'READY'",
+                "coalesce(n.user_flagged, false) = false",
+                "NOT EXISTS { MATCH (n)-[]-(e:Entity) }",
+                "coalesce(trim(n.content), '') = ''",
+                f"n.created_at < datetime() - duration({{days: {_ORPHAN_EPISODE_MIN_AGE_DAYS}}})",
+            )
+            .where_if(session_id is not None, "n.session_id = $session_id")
+        )
+        return query_builder, params
+
+    def fetch_orphan_episode_uuids(self, session_id: str | None = None) -> list[str]:
+        """Read-only: uuids ``cleanup_orphan_episodes`` would delete now (same predicate)."""
+        query_builder, params = self._orphan_episode_query(session_id)
+        rows = self.neo4j.execute(query_builder.return_raw("n.uuid AS uuid").build(), params=params)
+        return [str(r["uuid"]) for r in rows or [] if r.get("uuid")]
+
     def cleanup_orphan_episodes(self, session_id: str | None = None, *, dry_run: bool = False) -> int:
         """Delete SESSION episodes that are edgeless, empty, and old, from the daily job.
 
@@ -317,22 +349,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         """
         import logging
 
-        params: dict[str, Any] = {}
-        if session_id is not None:
-            params["session_id"] = session_id
-        query_builder = (
-            Cypher()
-            .match("(n:Episodic)")
-            .where(
-                "n.scope = 'SESSION'",
-                "n.processing_state = 'READY'",
-                "coalesce(n.user_flagged, false) = false",
-                "NOT EXISTS { MATCH (n)-[]-(e:Entity) }",
-                "coalesce(trim(n.content), '') = ''",
-                f"n.created_at < datetime() - duration({{days: {_ORPHAN_EPISODE_MIN_AGE_DAYS}}})",
-            )
-            .where_if(session_id is not None, "n.session_id = $session_id")
-        )
+        query_builder, params = self._orphan_episode_query(session_id)
         if dry_run:
             query = query_builder.return_raw("count(n) AS eligible").build()
             rows = self._execute(query, params=params)
@@ -366,6 +383,8 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         session_id: str,
         user_id: str,
         source: str,
+        *,
+        read_epoch: int | None = None,
     ) -> str | None:
         """Create a degraded raw-capture Entity for a failed episode with memorable content.
 
@@ -381,15 +400,35 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             user_id: User ID for stamping.
             source: Source for stamping.
 
+            read_epoch: the namespace fence epoch read together with ``content`` (G-copy,
+                CF-327). ``None`` reads it here, after the content: the episode's erase marker
+                and the tombstone check still refuse a copy of an erased episode, but a
+                namespace erase that completed in between is then not detected by the epoch.
+
         Returns:
-            UUID of the created raw-capture Entity, or None if creation failed.
-            (Idempotent on re-failure: MERGE on raw_capture_for = episode_uuid.)
+            UUID of the created raw-capture Entity, or None if creation failed or the erasure
+            fence refused it. (Idempotent on re-failure: MERGE on raw_capture_for = episode_uuid.)
         """
         from uuid import uuid4
 
+        from menhir.infrastructure.publish_fence import (
+            CopyFenced,
+            execute_copy_fenced,
+            read_copy_epoch,
+        )
+
+        name = ensure_scrubbed(name, policy=non_refusing_policy())
+        content = ensure_scrubbed(content, policy=non_refusing_policy())
         entity_uuid = str(uuid4())
+        # One statement (CF-327): the entity and its MENTIONS provenance exist together or not at
+        # all, and only while the episode exists and is not an erase tombstone.
         query = (
             Cypher()
+            .match("(ep:Episodic { uuid: $episode_uuid })")
+            .where(
+                "ep.erased_at IS NULL",
+                "coalesce(ep.processing_substage, '') <> 'deleted_by_user'",
+            )
             .merge(
                 "(n:Entity { raw_capture_for: $episode_uuid })"
             )
@@ -417,41 +456,44 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                     "n.freshness = 'ACTIVE'",
                 )
             )
+            .merge("(ep)-[:MENTIONS]->(n)")
             .return_raw("n.uuid AS entity_uuid")
             .build()
         )
+        params = {
+            "episode_uuid": episode_uuid,
+            "entity_uuid": entity_uuid,
+            "name": name,
+            "content": content,
+            "namespace": namespace,
+            "group_id": namespace_to_group_id(namespace),
+            "session_id": session_id,
+            "user_id": user_id,
+            "source": source,
+        }
+        import logging
+
+        log = logging.getLogger(__name__)
+        fence_key = str(namespace or "").strip() or "default"
         try:
-            rows = self._execute(
-                query,
-                params={
-                    "episode_uuid": episode_uuid,
-                    "entity_uuid": entity_uuid,
-                    "name": name,
-                    "content": content,
-                    "namespace": namespace,
-                    "group_id": namespace_to_group_id(namespace),
-                    "session_id": session_id,
-                    "user_id": user_id,
-                    "source": source,
-                },
+            epoch = read_copy_epoch(self.neo4j, fence_key) if read_epoch is None else read_epoch
+            exec_params = self._native_params(params)
+            rows = execute_copy_fenced(
+                self.neo4j, fence_key, epoch, [episode_uuid],
+                lambda tx: tx.execute(query, exec_params),
             )
             if rows:
                 captured_uuid = rows[0].get("entity_uuid")
-                # Link episode to raw-capture entity for provenance
-                self._execute(
-                    """
-                    MATCH (ep:Episodic {uuid: $episode_uuid})
-                    MATCH (entity:Entity {uuid: $entity_uuid})
-                    MERGE (ep)-[:MENTIONS]->(entity)
-                    """,
-                    params={"episode_uuid": episode_uuid, "entity_uuid": captured_uuid},
-                )
                 return str(captured_uuid) if captured_uuid else None
+        except CopyFenced as fenced:
+            log.info(
+                "Raw capture for episode %s refused by the erasure fence (%s)",
+                episode_uuid,
+                fenced.reason,
+            )
         except (OSError, RuntimeError) as e:
             # Capture failure must not break the failure handling itself
-            import logging
-
-            logging.getLogger(__name__).warning(
+            log.warning(
                 "Failed to create raw-capture entity for episode %s: %s",
                 episode_uuid,
                 e,
@@ -502,11 +544,16 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .where(
                 "n.processing_state = 'PENDING'",
                 "coalesce(toInteger(n.processing_attempts), 0) >= $max_attempts",
+                EPISODE_NOT_MARKED,
             )
+            # The fence epoch is read with the content it guards (G-copy, CF-327).
             .return_raw(
                 "n.uuid AS episode_uuid, n.content AS content, "
                 "n.session_id AS session_id, n.user_id AS user_id, "
-                "n.source AS source, n.namespace AS namespace"
+                "n.source AS source, n.namespace AS namespace, "
+                "head(COLLECT { MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key = "
+                + fence_key_cypher("n")
+                + " RETURN coalesce(f.erasure_epoch, 0) }) AS fence_epoch"
             )
             .order_by("coalesce(n.queued_at, n.created_at) ASC, n.uuid")
             .limit()

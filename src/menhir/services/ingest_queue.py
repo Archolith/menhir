@@ -46,9 +46,9 @@ from menhir.services.enrichment_steps import (
     run_graphiti_extraction,
     run_preflight_rejection,
     stamp_and_finalize,
-    try_reconcile_existing,
 )
 from menhir.services.ingest_gate import IngestGate
+from menhir.services.scheduler_lease import enrichment_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,8 @@ class IngestQueueMixin:
         ingest_concurrency: int | None = None,
         source_memories_enabled: bool | None = None,
         assistant_turns_store_only: bool | None = None,
+        graphiti_replay_capture: bool | None = None,
+        result_settings_sha256: str | None = None,
     ) -> None:
         """Apply runtime configuration values derived from MemorySettings."""
         if graphiti_add_episode_timeout_s is not None:
@@ -121,6 +123,10 @@ class IngestQueueMixin:
             self._source_memories_enabled = bool(source_memories_enabled)
         if assistant_turns_store_only is not None:
             self._assistant_turns_store_only = bool(assistant_turns_store_only)
+        if graphiti_replay_capture is not None:
+            self._graphiti_replay_capture = bool(graphiti_replay_capture)
+        if result_settings_sha256 is not None:
+            self._result_settings_sha256 = str(result_settings_sha256)
 
     def _gate(self) -> IngestGate:
         """The ingestion gate (bounded concurrency + per-namespace serialization)."""
@@ -171,9 +177,30 @@ class IngestQueueMixin:
 
         return self._budget_settings_window_s
 
-    async def _ensure_enrichment_worker(self) -> None:
+    def _enrichment_allowed(self) -> bool:
+        """Single-process gate: may this process run enrichment now? One SQLite read, no caching."""
+        return enrichment_allowed(strict=self.require_scheduler_lease)
+
+    def _enrichment_gate_passes(self) -> bool:
+        """`_enrichment_allowed()` plus a log line once per open/closed transition."""
+        allowed = self._enrichment_allowed()
+        if allowed != self._enrichment_gate_open:
+            self._enrichment_gate_open = allowed
+            if allowed:
+                logger.info("Enrichment workers permitted (scheduler lease gate open)")
+            else:
+                logger.warning(
+                    "Enrichment workers not started: this process does not hold a provable "
+                    "scheduler lease (single-process rule)"
+                )
+        return allowed
+
+    async def _ensure_enrichment_worker(self) -> bool:
+        """Start the worker pool; return False when this process has no consumer for the queue."""
         if not self._enrichment_enabled:
-            return
+            return False
+        if not self._enrichment_gate_passes():
+            return False
         self._queue()
         # Prune finished loops, then top up to the configured concurrency. Each loop is an
         # independent consumer of the shared queue; per-episode claims are atomic, so N
@@ -186,13 +213,19 @@ class IngestQueueMixin:
                     name=f"menhir-enrichment-{len(self._worker_tasks)}",
                 )
             )
+        return True
 
-    async def _enqueue_pending_episode(self, episode_uuid: str) -> None:
+    async def _enqueue_pending_episode(self, episode_uuid: str) -> bool:
+        """Put the id on the in-memory queue; False when it was already queued (#879)."""
         if episode_uuid in self._queued_episode_ids:
-            return
-        self._queued_episode_ids.add(episode_uuid)
+            return False
         queue = self._queue()
-        await queue.put(episode_uuid)
+        self._queued_episode_ids.add(episode_uuid)
+        try:
+            await queue.put(episode_uuid)
+        except BaseException:
+            self._queued_episode_ids.discard(episode_uuid)
+            raise
         record_lifecycle_event(
             component="ingest_queue",
             event="episode_enqueued",
@@ -203,10 +236,13 @@ class IngestQueueMixin:
         queue_depth = queue.qsize()
         if queue_depth > self._queue_warning_depth:
             logger.warning("Pending enrichment queue backlog depth=%s", queue_depth)
+        return True
 
     async def _recover_stale_episode_leases(self, limit: int = 100) -> tuple[int, int]:
         """Reset expired ENRICHING leases and enqueue all retryable episodes."""
 
+        if not self._enrichment_gate_passes():
+            return 0, 0
         exhausted_pending = await asyncio.to_thread(
             self.graph_adapter.fail_exhausted_pending_episodes,
             max_attempts=self._max_enrichment_attempts,
@@ -239,8 +275,11 @@ class IngestQueueMixin:
             max_attempts=self._max_enrichment_attempts,
             limit=limit,
         )
+        enqueued = 0
         for episode_uuid in episode_ids:
-            await self._enqueue_pending_episode(episode_uuid)
+            # Count only ids this sweep actually put on the queue.
+            if await self._enqueue_pending_episode(episode_uuid):
+                enqueued += 1
         if orphaned_resets > 0:
             logger.warning(
                 "Recovered %d orphaned ENRICHING rows for worker=%s",
@@ -265,7 +304,7 @@ class IngestQueueMixin:
                 transient_exhausted,
                 self._worker_id,
             )
-        return stale_resets + orphaned_resets, len(episode_ids)
+        return stale_resets + orphaned_resets, enqueued
 
     async def _check_session_budget(
         self, episode_uuid: str, session_id: str | None
@@ -349,6 +388,14 @@ class IngestQueueMixin:
             details={"limit": limit},
         )
         await self._ensure_enrichment_worker()
+        if not self._enrichment_gate_passes():
+            record_lifecycle_event(
+                component="ingest_queue",
+                event="resume_pending_episodes_service",
+                state="skipped",
+                details={"limit": limit, "reason": "no_scheduler_lease"},
+            )
+            return 0
         _, queued = await self._recover_stale_episode_leases(limit=limit)
         record_lifecycle_event(
             component="ingest_queue",
@@ -376,11 +423,13 @@ class IngestQueueMixin:
         row = self.graph_adapter.fetch_episode_processing(episode_uuid)
         if row is None or row.get("processing_state") != ProcessingState.PENDING:
             return False
-        await self._ensure_enrichment_worker()
+        # No consumer in this process: an in-memory enqueue nothing drains is not a success. The
+        # durable row stays, so the lease holder's recovery picks it up (#879).
+        if not await self._ensure_enrichment_worker():
+            return False
         if episode_uuid in self._queued_episode_ids:
             return False
-        await self._enqueue_pending_episode(episode_uuid)
-        return True
+        return await self._enqueue_pending_episode(episode_uuid)
 
     async def requeue_failed_episode(self, episode_uuid: str) -> bool:
         """Enqueue one already-failed episode for an explicit retry attempt."""
@@ -390,26 +439,35 @@ class IngestQueueMixin:
         row = self.graph_adapter.fetch_episode_processing(episode_uuid)
         if row is None or row.get("processing_state") != ProcessingState.FAILED:
             return False
-        await self._ensure_enrichment_worker()
+        # No consumer in this process: an in-memory enqueue nothing drains is not a success. The
+        # durable row stays, so the lease holder's recovery picks it up (#879).
+        if not await self._ensure_enrichment_worker():
+            return False
         if episode_uuid in self._queued_episode_ids:
             return False
-        await self._enqueue_pending_episode(episode_uuid)
-        return True
+        return await self._enqueue_pending_episode(episode_uuid)
 
     async def shutdown(self) -> int:
         """Stop the in-process worker and release leases owned by this runtime."""
 
-        released = self.graph_adapter.release_worker_episode_leases(
-            self._worker_id,
-            max_attempts=self._max_enrichment_attempts,
-        )
+        # Stop the workers first, then release off the loop. The release writes the in-flight
+        # episode, which an open publish locks inside an async transaction only this loop can
+        # commit; releasing on the loop before cancelling hung shutdown (#601).
+        # test_shutdown_does_not_block_the_loop_on_a_locked_episode exercises that race.
         workers = self._worker_tasks
-        for worker in workers:
-            if not worker.done():
-                worker.cancel()
-        for worker in workers:
-            with contextlib.suppress(asyncio.CancelledError):
-                await worker
+        try:
+            for worker in workers:
+                if not worker.done():
+                    worker.cancel()
+            for worker in workers:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await worker
+        finally:
+            released = await asyncio.to_thread(
+                self.graph_adapter.release_worker_episode_leases,
+                self._worker_id,
+                max_attempts=self._max_enrichment_attempts,
+            )
         self._worker_tasks = []
         self._pending_queue = None
         self._queued_episode_ids.clear()

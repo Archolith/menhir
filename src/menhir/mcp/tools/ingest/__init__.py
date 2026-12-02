@@ -4,11 +4,16 @@ from .add_candidate import AddCandidateTool
 from .add_memory import AddMemoryTool
 from .add_memory_and_track import AddMemoryAndTrackTool
 from .close_memory import CloseMemoryTool
+from .delete_memories import DeleteMemoriesTool
 from .delete_memory import DeleteMemoryTool
 from .flag_memory import FlagMemoryTool
 from .ingest_document import IngestDocumentTool
 from .ingest_project import IngestProjectTool
+from .list_candidates import ListCandidatesTool
 from .promote_memory import PromoteMemoryTool
+from .restore_memory import RestoreMemoryTool
+from .retire_memory import RetireMemoryTool
+from .review_candidate import ReviewCandidateTool
 from .unflag_memory import UnflagMemoryTool
 
-INGEST_TOOLS = [AddMemoryTool, AddMemoryAndTrackTool, FlagMemoryTool, UnflagMemoryTool, PromoteMemoryTool, DeleteMemoryTool, IngestProjectTool, IngestDocumentTool, CloseMemoryTool, AddCandidateTool]
+INGEST_TOOLS = [AddMemoryTool, AddMemoryAndTrackTool, FlagMemoryTool, UnflagMemoryTool, PromoteMemoryTool, RetireMemoryTool, RestoreMemoryTool, DeleteMemoryTool, DeleteMemoriesTool, IngestProjectTool, IngestDocumentTool, CloseMemoryTool, AddCandidateTool, ListCandidatesTool, ReviewCandidateTool]

@@ -10,6 +10,7 @@ is retried on later passes.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Protocol
 
 from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
@@ -18,7 +19,7 @@ from menhir.infrastructure.view_projection_repair import ViewProjectionRepairCla
 class RepairStore(Protocol):
     def claim_pending(
         self, *, owner_id: str, limit: int, lease_seconds: int,
-        namespaces: list[str] | None = None,
+        namespaces: list[str] | None = None, operation_id: str | None = None,
     ) -> list[ViewProjectionRepairClaim]: ...
 
     def complete(self, claim: ViewProjectionRepairClaim) -> bool: ...
@@ -32,11 +33,13 @@ class RepairStore(Protocol):
 
 class ScalarProjectionRebuilder(Protocol):
     def rebuild_scalar_state(
-        self, subject_uuid: str, *, namespace: str | None = None, source: str = "scalar-state"
+        self, subject_uuid: str, *, namespace: str | None = None, source: str = "scalar-state",
+        as_of: datetime | None = None,
     ) -> dict[str, Any]: ...
 
     def rebuild_scalar_history(
-        self, subject_uuid: str, *, namespace: str | None = None, source: str = "scalar-history"
+        self, subject_uuid: str, *, namespace: str | None = None, source: str = "scalar-history",
+        as_of: datetime | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -61,19 +64,25 @@ class ViewProjectionRepairService:
         limit: int = 25,
         lease_seconds: int = 300,
         namespaces: list[str] | None = None,
+        operation_id: str | None = None,
+        as_of: datetime | None = None,
     ) -> dict[str, Any]:
         """Run one bounded, idempotent claim/dispatch pass.
 
         Repeating the pass is safe: completed/terminal rows are not claimable, failures retain
         retry accounting, and all dispatched rebuild APIs are deterministic.  A stale owner cannot
         finalize after lease loss because every transition is token- and lease-conditional.
-        ``namespaces`` limits the pass to those namespaces' receipts.
+        ``namespaces`` limits the pass to those namespaces' receipts, ``operation_id`` to one
+        producer's. ``as_of`` pins the scalar evaluation time (default: now, as the live fold).
         """
         claim_kwargs: dict[str, Any] = {
             "owner_id": owner_id, "limit": limit, "lease_seconds": lease_seconds,
         }
         if namespaces is not None:
             claim_kwargs["namespaces"] = list(namespaces)
+        if operation_id is not None:
+            claim_kwargs["operation_id"] = operation_id
+        pinned: dict[str, Any] = {} if as_of is None else {"as_of": as_of}
         claims = self._store.claim_pending(**claim_kwargs)
         summary: dict[str, Any] = {
             "claimed": len(claims),
@@ -84,7 +93,7 @@ class ViewProjectionRepairService:
             "results": [],
         }
         for claim in claims:
-            outcome, detail = self._dispatch(claim)
+            outcome, detail = self._dispatch(claim, pinned)
             transitioned = self._transition(claim, outcome, detail)
             if transitioned:
                 summary[outcome] += 1
@@ -98,7 +107,10 @@ class ViewProjectionRepairService:
             })
         return summary
 
-    def _dispatch(self, claim: ViewProjectionRepairClaim) -> tuple[str, str]:
+    def _dispatch(
+        self, claim: ViewProjectionRepairClaim, pinned: dict[str, Any] | None = None
+    ) -> tuple[str, str]:
+        pinned = pinned or {}
         kind = claim.view_kind.strip().lower()
         try:
             if kind in {"scalar_state", "scalar_history"}:
@@ -110,12 +122,14 @@ class ViewProjectionRepairService:
                         claim.subject_uuid,
                         namespace=claim.namespace,
                         source="view-projection-repair",
+                        **pinned,
                     )
                 else:
                     result = self._scalar.rebuild_scalar_history(
                         claim.subject_uuid,
                         namespace=claim.namespace,
                         source="view-projection-repair",
+                        **pinned,
                     )
                 return self._rebuild_outcome(result)
 

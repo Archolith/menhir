@@ -54,7 +54,7 @@ def _build_app(api_key: str) -> TestClient:
         return JSONResponse({"other": True})
 
     wrapped = BearerAuthMiddleware(app, api_key=api_key)
-    return TestClient(wrapped)
+    return TestClient(wrapped, base_url="http://127.0.0.1")
 
 
 def test_dev_mode_skips_auth_when_key_empty():
@@ -76,7 +76,7 @@ def test_no_auth_loopback_binds_the_operator_tier():
     async def tier():
         return JSONResponse({"tier": get_request_tier()})
 
-    client = TestClient(BearerAuthMiddleware(app, api_key=""))
+    client = TestClient(BearerAuthMiddleware(app, api_key=""), base_url="http://127.0.0.1")
     resp = client.get("/api/tier")
     assert resp.status_code == 200
     assert resp.json()["tier"] == "operator"
@@ -190,7 +190,7 @@ def _build_tiered_app(
         agent_key=agent_key,
         readonly_key=readonly_key,
     )
-    return TestClient(wrapped)
+    return TestClient(wrapped, base_url="http://127.0.0.1")
 
 
 def test_resolve_tier_maps_all_keys():
@@ -336,7 +336,7 @@ def _build_oauth_app(
         oauth_verifier=verifier,
         client_policy=client_policy,
     )
-    return TestClient(wrapped)
+    return TestClient(wrapped, base_url="http://127.0.0.1")
 
 
 def test_oauth_disabled_preserves_static_auth():
@@ -356,7 +356,7 @@ def test_oauth_disabled_preserves_static_auth():
         api_key="static-key",
         oauth_config=OAuthConfig(enabled=False),
     )
-    client = TestClient(wrapped)
+    client = TestClient(wrapped, base_url="http://127.0.0.1")
 
     resp = client.get("/api/secure", headers={"Authorization": "Bearer static-key"})
     assert resp.status_code == 200
@@ -615,7 +615,7 @@ def test_oauth_dev_mode_with_no_static_keys_and_no_oauth():
         app,
         oauth_config=OAuthConfig(enabled=False),
     )
-    client = TestClient(wrapped)
+    client = TestClient(wrapped, base_url="http://127.0.0.1")
 
     resp = client.get("/api/secure")
     assert resp.status_code == 200
@@ -758,7 +758,7 @@ def test_static_bearer_ignores_the_removed_x_yawn_headers():
         })
 
     wrapped = BearerAuthMiddleware(app, api_key="static-key")
-    client = TestClient(wrapped)
+    client = TestClient(wrapped, base_url="http://127.0.0.1")
 
     resp = client.get(
         "/api/secure",
@@ -788,7 +788,7 @@ def _identity_echo_client(api_key: str = "static-key") -> TestClient:
             "client_id": session.client_id if session else "",
         })
 
-    return TestClient(BearerAuthMiddleware(app, api_key=api_key))
+    return TestClient(BearerAuthMiddleware(app, api_key=api_key), base_url="http://127.0.0.1")
 
 
 def test_canonical_menhir_identity_headers_are_read():
@@ -901,7 +901,7 @@ def _build_oauth_mcp_app(*, static_api_key: str = "") -> TestClient:
         oauth_config=_oauth_config(),
         oauth_verifier=verifier,
     )
-    return TestClient(wrapped)
+    return TestClient(wrapped, base_url="http://127.0.0.1")
 
 
 def test_oauth_enabled_rejects_api_key_on_mcp():
@@ -963,7 +963,7 @@ def _build_cors_preflight_client() -> TestClient:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    return TestClient(BearerAuthMiddleware(app, api_key="secret"))
+    return TestClient(BearerAuthMiddleware(app, api_key="secret"), base_url="http://127.0.0.1")
 
 
 def test_cors_preflight_passes_through_auth():
@@ -1017,7 +1017,7 @@ def _build_explorer_test_app(
         return JSONResponse({"ok": True})
 
     wrapped = BearerAuthMiddleware(app, api_key=api_key, loopback_bound=loopback_bound)
-    return TestClient(wrapped, client=(client_host, 50000))
+    return TestClient(wrapped, client=(client_host, 50000), base_url="http://127.0.0.1")
 
 
 def test_explorer_home_open_on_loopback_even_in_static_mode():
@@ -1123,3 +1123,140 @@ def test_explorer_in_dev_mode_no_auth_required():
     resp = client.get("/explorer")
     assert resp.status_code == 200
     assert resp.json()["explorer"] == "home"
+
+
+# ── Control characters in the request path (#944) ────────────────────────────────
+
+_CONTROL_CHAR_PATHS = [
+    "/mcp-http%0A",
+    "/mcp-http%0D%0A",
+    "/mcp%0A",
+    "/mcp/x%0A",
+    "/api/secure%0A",
+    "/api/health%0A",
+    "/explorer%0A",
+    "/explorer/static%0A",
+    "/other%0A",
+    "/mcp-http%00",
+    "/mcp-http%7F",
+]
+
+
+def _recording_asgi_app() -> tuple[list[dict], object]:
+    seen: list[dict] = []
+
+    async def inner(scope, receive, send):
+        seen.append(scope)
+        if scope["type"] == "http":
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"inner"})
+
+    return seen, inner
+
+
+def _control_char_client(api_key: str) -> tuple[list[dict], TestClient]:
+    seen, inner = _recording_asgi_app()
+    wrapped = BearerAuthMiddleware(inner, api_key=api_key)
+    return seen, TestClient(wrapped, base_url="http://127.0.0.1")
+
+
+def test_test_client_delivers_decoded_control_character_in_scope_path():
+    """Guards the tests below against passing vacuously."""
+    seen, inner = _recording_asgi_app()
+    client = TestClient(inner, base_url="http://127.0.0.1")
+
+    client.get("/mcp-http%0A")
+    client.get("/mcp-http%0D%0A")
+    client.get("/mcp-http%00")
+    client.get("/mcp-http%7F")
+
+    assert [scope["path"] for scope in seen] == [
+        "/mcp-http\n",
+        "/mcp-http\r\n",
+        "/mcp-http\x00",
+        "/mcp-http\x7f",
+    ]
+
+
+@pytest.mark.parametrize("path", _CONTROL_CHAR_PATHS)
+@pytest.mark.parametrize("api_key", ["static-key", ""], ids=["static-mode", "no-auth-mode"])
+def test_control_character_path_is_refused_without_credential(path, api_key):
+    seen, client = _control_char_client(api_key)
+
+    resp = client.get(path)
+
+    assert resp.status_code == 400
+    body = resp.json()
+    assert body["code"] == "invalid_path"
+    assert "\n" not in resp.text
+    assert "\\n" not in resp.text
+    assert "mcp" not in resp.text.replace("invalid_path", "")
+    assert seen == []
+
+
+@pytest.mark.parametrize("path", _CONTROL_CHAR_PATHS)
+def test_control_character_path_is_refused_with_valid_bearer_key(path):
+    seen, client = _control_char_client("static-key")
+
+    resp = client.get(path, headers={"Authorization": "Bearer static-key"})
+
+    assert resp.status_code == 400
+    assert resp.json()["code"] == "invalid_path"
+    assert seen == []
+
+
+def test_starlette_route_dollar_matches_before_trailing_newline():
+    """The reason for the refusal: a route regex matches a path this gate does not recognise."""
+    from starlette.routing import Match, Route
+
+    async def endpoint(request):
+        return JSONResponse({})
+
+    route = Route("/mcp-http", endpoint)
+    match, _ = route.matches({"type": "http", "path": "/mcp-http\n", "method": "GET"})
+
+    assert match == Match.FULL, (
+        "Starlette no longer matches '/mcp-http\\n' against Route('/mcp-http'); "
+        "the control-character refusal in BearerAuthMiddleware may no longer be needed"
+    )
+
+
+def test_ordinary_percent_encoded_paths_are_not_refused():
+    client = _build_app("static-key")
+
+    @client.app.app.get("/other/{name}")
+    async def other_named(name: str):
+        return JSONResponse({"name": name})
+
+    spaced = client.get("/other/a%20b")
+    non_ascii = client.get("/other/caf%C3%A9")
+    mcp = client.get("/mcp-http", headers={"Authorization": "Bearer static-key"})
+
+    assert spaced.status_code == 200
+    assert spaced.json() == {"name": "a b"}
+    assert non_ascii.status_code == 200
+    assert non_ascii.json() == {"name": "café"}
+    assert mcp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_websocket_scope_with_control_character_path_never_reaches_inner_app():
+    seen, inner = _recording_asgi_app()
+    wrapped = BearerAuthMiddleware(inner, api_key="static-key")
+    sent: list[dict] = []
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "websocket",
+        "path": "/mcp-http\n",
+        "headers": [(b"authorization", b"Bearer static-key")],
+        "client": ("127.0.0.1", 50000),
+    }
+    await wrapped(scope, receive, send)
+
+    assert seen == []

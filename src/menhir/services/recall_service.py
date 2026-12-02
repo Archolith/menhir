@@ -97,6 +97,8 @@ class RecallService(RecallSupportMixin):
     inferred_self_mode: str = "off"  # MENHIR_INFERRED_SELF_MODE; not "off": recall reads both self tiers
     #: Candidate-readonly: never reinforce retrieval via access timestamps, edge weights or lifecycle.
     read_only: bool = False
+    rerank_model_dir: str = ""  # MENHIR_RECALL_RERANK_MODEL_DIR; used when tuning enables rerank
+    rerank_device: str = "auto"  # MENHIR_RECALL_RERANK_DEVICE: auto | cpu | cuda
     _rehydration_tasks: set[asyncio.Task[None]] = field(default_factory=set)
 
     async def recall(
@@ -105,6 +107,7 @@ class RecallService(RecallSupportMixin):
         *,
         preset: QueryPreset = QueryPreset.KNOWLEDGE,
         limit: int = 10,
+        limit_is_explicit: bool = False,
         candidate_k: int = 50,
         context_node_ids: list[str] | None = None,
         include_session: bool = False,
@@ -127,6 +130,7 @@ class RecallService(RecallSupportMixin):
             self, query,
             preset=preset,
             limit=limit,
+            limit_is_explicit=limit_is_explicit,
             candidate_k=candidate_k,
             context_node_ids=context_node_ids,
             include_session=include_session,

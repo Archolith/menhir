@@ -11,6 +11,12 @@ import threading
 from typing import Any, Protocol, runtime_checkable
 
 from menhir.config import MemorySettings
+from menhir.infrastructure.graphiti_request_log import (
+    active_request_log,
+    capture_sent_request,
+    record_failed_attempt,
+    record_sent_request,
+)
 from menhir.infrastructure.observability import (
     build_async_openai_client,
     complete_llm_usage_call,
@@ -100,20 +106,24 @@ class ProviderConfig:
         kind = parse_provider_kind(settings.chat_provider)
         return cls._base_for_kind(kind, settings)
 
+    @staticmethod
+    def _for_graphiti_kind(
+        provider: str | ProviderKind | None,
+        settings: MemorySettings,
+    ) -> ProviderKind:
+        if provider is None or not str(provider).strip():
+            return parse_provider_kind(settings.chat_provider)
+        return parse_provider_kind(provider)
+
     @classmethod
     def for_graphiti_llm(cls, settings: MemorySettings) -> "ProviderConfig":
-        kind = parse_provider_kind(
-            settings.graphiti_provider,
-            default=parse_provider_kind(settings.chat_provider),
-        )
+        kind = cls._for_graphiti_kind(settings.graphiti_provider, settings)
         return cls._base_for_kind(kind, settings)
 
     @classmethod
     def for_graphiti_embedder(cls, settings: MemorySettings) -> "ProviderConfig":
-        kind = parse_provider_kind(
-            settings.graphiti_embed_provider or settings.graphiti_provider,
-            default=parse_provider_kind(settings.chat_provider),
-        )
+        provider = settings.graphiti_embed_provider or settings.graphiti_provider
+        kind = cls._for_graphiti_kind(provider, settings)
         base = cls._base_for_kind(kind, settings)
         # Local embed may use a separate base URL (different port/server)
         if kind is ProviderKind.LOCAL and settings.local_llm_embed_base_url:
@@ -128,10 +138,8 @@ class ProviderConfig:
 
     @classmethod
     def for_graphiti_reranker(cls, settings: MemorySettings) -> "ProviderConfig":
-        kind = parse_provider_kind(
-            settings.graphiti_reranker_provider or settings.graphiti_provider,
-            default=parse_provider_kind(settings.chat_provider),
-        )
+        provider = settings.graphiti_reranker_provider or settings.graphiti_provider
+        kind = cls._for_graphiti_kind(provider, settings)
         return cls._base_for_kind(kind, settings)
 
     def supports_graphiti_openai_contract(self) -> bool:
@@ -272,14 +280,13 @@ class OpenAIStyleChatBackend:
         )
         with _openai_client_cache_lock:
             client = _openai_client_cache.get(cache_key)
-        if client is None:
-            client = self.dependencies.openai_client_factory(
-                base_url=base_url,
-                api_key=self.provider.api_key,
-                settings=self.settings,
-                request_timeout_s=self.dependencies.request_timeout_s,
-            )
-            with _openai_client_cache_lock:
+            if client is None:
+                client = self.dependencies.openai_client_factory(
+                    base_url=base_url,
+                    api_key=self.provider.api_key,
+                    settings=self.settings,
+                    request_timeout_s=self.dependencies.request_timeout_s,
+                )
                 _openai_client_cache[cache_key] = client
         # CF-234: this backend announced nothing, so every `LLMAdapter` call it served was
         # invisible to both LLM budgets -- including the judge fan-out (3 calls per proposal per
@@ -312,16 +319,22 @@ class OpenAIStyleChatBackend:
             # 429s are retried here because the judges call with max_retries=0, and a None
             # verdict from a throttle reads as "model unavailable" and changes merge decisions.
             # Use the raw endpoint: this backend's handle is the only one, else the call is recorded twice.
-            response = await acreate_chat_completion(
-                getattr(client, "_inner", client).chat.completions.create,
-                request,
-                base_url=base_url,
-                label=operation,
-                sleep=self.dependencies.retry_sleep,
-            )
+            with capture_sent_request() as sent:
+                response = await acreate_chat_completion(
+                    getattr(client, "_inner", client).chat.completions.create,
+                    request,
+                    base_url=base_url,
+                    label=operation,
+                    sleep=self.dependencies.retry_sleep,
+                )
         except BaseException as exc:
+            if isinstance(exc, Exception) and active_request_log() is not None:
+                # No response came back: incomplete unless an identical resend follows (#469).
+                record_failed_attempt(prompt_name=operation, slot=sent, got_response=False)
             fail_llm_usage_call(handle, exc)
             raise
+        if active_request_log() is not None:
+            record_sent_request(prompt_name=operation, slot=sent)
         complete_llm_usage_call(handle, result=response)
         choices = response.choices or []
         if not choices:

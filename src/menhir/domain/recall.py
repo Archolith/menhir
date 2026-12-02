@@ -11,6 +11,8 @@ import menhir.domain.retrieval_trace_models as retrieval_trace_models
 from menhir.domain.retrieval_tuning import CandidateSource, RetrievalScoreKind
 from menhir.domain.truth.labels import WardenLabel
 
+MAX_EXPLICIT_RECALL_RESULTS = 50
+
 
 class InvalidQueryPresetError(ValueError):
     """Raised when a caller supplies an unsupported recall preset."""
@@ -241,6 +243,16 @@ class ScalarAuthorityContributor:
 
 
 @dataclass(frozen=True)
+class NewerApproximateValue:
+    """A hedged same-slot value ("about 1300") newer than a View; listed beside it, never folded."""
+
+    assertion_id: str
+    value: Any
+    quote: str
+    valid_at: str | None
+
+
+@dataclass(frozen=True)
 class ScalarAuthorityVerdict:
     """Structured current/expired/as-of authority, distinct from ranked memory candidates."""
 
@@ -267,6 +279,8 @@ class ScalarAuthorityVerdict:
     count_uncertain: float | None = None
     count_actions: str | None = None
     count_items: str | None = None
+    # Same-slot hedged values newer than the View that kept it advisory (#519); never the value.
+    newer_approximate: tuple[NewerApproximateValue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -275,6 +289,12 @@ class SourceMemory:
 
     Never a ranked candidate: `results` and `candidates_evaluated` are identical with
     the lane on or off. Ordered oldest-first by `reference_time`, then uuid.
+
+    ``rank`` is the entry's relevance position within its section (1 = best match, by
+    cosine; ties keep the lane's search order). Display order stays chronological, so a
+    consumer that must cut the section (``build_context`` under its token budget) keeps the
+    lowest ranks first. ``None`` where no ranking was computed (``recall_history``, payloads
+    from older servers).
     """
 
     uuid: str
@@ -282,6 +302,8 @@ class SourceMemory:
     reference_time: str | None
     cosine: float
     source: str | None
+    rank: int | None = None
+    retired: bool = False
 
 
 MAX_SOURCE_MEMORY_SOURCES = 20
@@ -385,8 +407,8 @@ class RecallResult:
     # memories next to `results`, oldest first. None when the lane is off or failed;
     # `results`/`candidates_evaluated` are identical either way.
     source_memories: tuple[SourceMemory, ...] | None = None
-    # MENHIR_COUNT_ANCHOR_HINT: deterministic query-text hint for anchored count questions.
-    # None when the flag is off or the query does not match; preserves flag-off wire output.
+    # Deterministic query-text hint for anchored count questions.
+    # None when the query does not match; omitted from wire output when None.
     query_hint: str | None = None
 
 

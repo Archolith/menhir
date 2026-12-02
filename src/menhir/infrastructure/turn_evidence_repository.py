@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
+from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.namespace import (
     TURN_EVIDENCE_NULL_NAMESPACE_KEY,
     normalize_namespace,
@@ -64,6 +66,41 @@ def advance_keys_cypher(carry: str = "") -> str:
         w.cursor_uuid = CASE WHEN forward THEN $cu ELSE w.cursor_uuid END,
         w.perceiver_version = $pv, w.last_run_at = datetime($at)
 """
+
+#: Version of the scalar evaluation receipt on :TurnEvidence (ADR 0011 consolidation stage).
+SCALAR_EVALUATION_RECEIPT_VERSION = 1
+
+
+def evaluation_receipt_cypher() -> str:
+    """Appended after ``advance_keys_cypher``: stamp the page's fully read turns in the cursor
+    statement, so both commit or neither does. The cursor may already sit past the page (a
+    concurrent pass); the stamp still records an evaluation that happened.
+
+    ``inputs_sha256`` digests the extraction settings beyond the perceiver version, so a
+    settings-only change is visible to a reader."""
+    return f"""
+    WITH count(*) AS _advanced
+    CALL () {{
+        UNWIND $evaluated AS e
+        MATCH (t:TurnEvidence {{turn_id: e.turn_id}})
+        WHERE {_TE_IN_KEYS} AND t.recorded_at = datetime(e.recorded_at)
+        SET t.scalar_evaluated_perceiver_version = $pv,
+            t.scalar_evaluated_inputs_sha256 = e.inputs_sha256,
+            t.scalar_evaluated_receipt_version = $evaluation_receipt_version,
+            t.scalar_evaluated_at = datetime($at)
+    }}
+"""
+
+
+def evaluation_receipt_params(
+    namespace: str, evaluated: list[dict[str, str]]
+) -> dict[str, Any]:
+    return {
+        "evaluated": evaluated,
+        "evaluation_receipt_version": SCALAR_EVALUATION_RECEIPT_VERSION,
+        **tenant_scope_params(stamped_namespace(namespace)),
+    }
+
 
 # Only rows the scalar lane has finished, judged against the scalar cursor of the row's own spelling.
 _SCALAR_GATE = """
@@ -247,6 +284,7 @@ class TurnEvidenceRepository:
         text = (text or "").strip()
         if not text:
             raise ValueError("record_turn_evidence requires non-empty text")
+        text = ensure_scrubbed(text)
         if role not in EVIDENCE_ROLES:
             raise ValueError(f"role must be one of {EVIDENCE_ROLES}, got {role!r}")
         declarant = declarant or role
@@ -329,7 +367,7 @@ class TurnEvidenceRepository:
                 "prompt_length": len(text),
                 "prompt_hash": derive_prompt_hash(text),
                 "prompt_id": (prompt_id or None),
-                "metadata_json": json.dumps(metadata or {}, ensure_ascii=False),
+                "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
         row = rows[0] if rows else {}
@@ -429,7 +467,7 @@ class TurnEvidenceRepository:
             WITH prior
             ORDER BY prior.recorded_at DESC, prior.turn_key DESC
             LIMIT $limit
-            RETURN prior.role AS role, prior.text AS text,
+            RETURN prior.turn_id AS turn_id, prior.role AS role, prior.text AS text,
                    toString(prior.recorded_at) AS recorded_at
             """,
             params={"turn_id": turn_id, "limit": safe_limit, "namespace": namespace},
@@ -650,7 +688,8 @@ class TurnEvidenceRepository:
             """
             MATCH (h:TypedAssertionHead)-[:CURRENT]->(a:TypedAssertion)
             WHERE """ + tenant_scope_cypher("a") + """
-                  AND a.operation = 'occurrence' AND coalesce(a.claim_ordinal, 0) = 1
+                  AND a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+                  AND coalesce(a.claim_ordinal, 0) = 1
                   AND a.episode_uuid IN $turn_ids
                   AND coalesce(a.perceiver_version, '') <> $pv
             RETURN a.assertion_id AS assertion_id, h.source_key AS source_key,
@@ -677,7 +716,8 @@ class TurnEvidenceRepository:
             """
             MATCH (a:TypedAssertion)
             WHERE """ + tenant_scope_cypher("a") + """
-                  AND a.operation = 'occurrence' AND coalesce(a.claim_ordinal, 0) = 1
+                  AND a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+                  AND coalesce(a.claim_ordinal, 0) = 1
                   AND a.episode_uuid IN $turn_ids AND a.perceiver_version = $pv
                   AND NOT coalesce(a.binding_pending, false)
                   AND (EXISTS { MATCH (:TypedAssertionHead)-[:CURRENT]->(a) }
@@ -712,7 +752,8 @@ class TurnEvidenceRepository:
             WITH w, w IS NOT NULL AS fence_ok
             OPTIONAL MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion)
             WHERE fence_ok AND """ + tenant_scope_cypher("a") + """
-                  AND a.operation = 'occurrence' AND coalesce(a.claim_ordinal, 0) = 1
+                  AND a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+                  AND coalesce(a.claim_ordinal, 0) = 1
                   AND a.episode_uuid IN $turn_ids
                   AND coalesce(a.perceiver_version, '') <> $pv
                   AND NOT a.assertion_id IN $keep
@@ -783,8 +824,9 @@ class TurnEvidenceRepository:
         params = {"namespaces": None if namespaces is None else [str(n) for n in namespaces]}
         self._neo4j.execute(
             """
-            MATCH (h:TypedAssertionHead)-[:CURRENT]->(a:TypedAssertion {operation: 'occurrence'})
-            WHERE coalesce(a.claim_ordinal, 0) = 1
+            MATCH (h:TypedAssertionHead)-[:CURRENT]->(a:TypedAssertion)
+            WHERE a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+              AND coalesce(a.claim_ordinal, 0) = 1
             WITH DISTINCT a.namespace AS ns
             WHERE ns IS NOT NULL AND ns <> ''
               AND ($namespaces IS NULL OR ns IN $namespaces)
@@ -819,7 +861,8 @@ class TurnEvidenceRepository:
             CALL {
                 MATCH (h:TypedAssertionHead)-[:CURRENT]->(a:TypedAssertion)
                 WHERE """ + tenant_scope_cypher("a") + """
-                      AND a.operation = 'occurrence' AND coalesce(a.claim_ordinal, 0) = 1
+                      AND a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+                      AND coalesce(a.claim_ordinal, 0) = 1
                       AND a.subject_uuid IS NOT NULL
                 RETURN DISTINCT a.subject_uuid AS subject_uuid
                 UNION
@@ -852,7 +895,7 @@ class TurnEvidenceRepository:
             MATCH (h:TypedAssertionHead)-[:CURRENT]->(a:TypedAssertion)
             WHERE a.episode_uuid IN $ids AND """ + tenant_scope_cypher("a") + """
                   AND coalesce(a.claim_ordinal, 0) = 0
-                  AND a.operation IN ['absolute', 'delta', 'expire']
+                  AND a.operation IN """ + VALUE_CLAIM_OPS_CYPHER + """
             RETURN a.episode_uuid AS episode_uuid, a.subject_display AS subject,
                    a.attribute AS attribute, a.scope AS scope, a.unit AS unit,
                    a.operation AS operation, a.value_json AS value_json,

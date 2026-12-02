@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -18,11 +19,50 @@ from menhir.infrastructure.memory_graph_adapter import is_context_window_error_t
 
 
 # Several tests need tmp_path to be outside the Git checkout so they can model
-# a directory that is not a repository. Keep the old location without changing
-# process-wide tempfile settings or replacing pytest's built-in tmp_path.
-_LOCAL_PYTEST_TEMP = Path.home() / ".codex" / "memories" / "pytest_tmp"
+# a directory that is not a repository. Use a Menhir-owned folder under the system
+# temp dir, not another tool's state dir (#1115), without changing process-wide
+# tempfile settings or replacing pytest's built-in tmp_path.
+_LOCAL_PYTEST_TEMP = Path(tempfile.gettempdir()) / "menhir-pytest"
 _LOCAL_PYTEST_TEMP.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(_LOCAL_PYTEST_TEMP))
+# Runtime init starts a background rerank model download when no model dir is set; tests must
+# never reach the network for it. A test of the fetch passes its own downloader.
+os.environ.setdefault("MENHIR_RECALL_RERANK_AUTO_DOWNLOAD", "false")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
+
+def _install_unsynced_sqlite_connect():
+    """Open every test SQLite connection with `synchronous=OFF`; return the real connect.
+
+    Each commit otherwise flushes to disk; on Windows that is a real flush per commit and made
+    SQLite-heavy files 2-3x slower than on Linux. Only an OS crash can lose unflushed writes, and
+    no test simulates one. Installed at import so modules see it before any test runs.
+    """
+    import sqlite3
+
+    original = sqlite3.connect
+
+    def connect(*args, **kwargs):
+        conn = original(*args, **kwargs)
+        try:
+            conn.execute("PRAGMA synchronous=OFF")
+        except sqlite3.Error:
+            pass
+        return conn
+
+    sqlite3.connect = connect
+    return original
+
+
+_REAL_SQLITE_CONNECT = _install_unsynced_sqlite_connect()
+
+
+@pytest.fixture
+def real_sqlite_connect(monkeypatch):
+    """Undo the test-wide `synchronous=OFF` for a test that checks production pragmas."""
+    import sqlite3
+
+    monkeypatch.setattr(sqlite3, "connect", _REAL_SQLITE_CONNECT)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -51,6 +91,17 @@ def pytest_configure(config: pytest.Config) -> None:
     ``override=False``, so an already-set environment variable wins over the .env file.
     """
     import os
+
+    from tests._full_suite_guard import MESSAGE, is_full_local_run
+
+    if is_full_local_run(
+        config.args,
+        rootdir=config.rootpath,
+        invocation_dir=config.invocation_params.dir,
+        env=os.environ,
+        keyword=config.getoption("keyword", ""),
+    ):
+        raise pytest.UsageError(MESSAGE)
 
     from menhir.config import MemorySettings
 
@@ -125,6 +176,20 @@ def _isolate_client_restrictions(monkeypatch):
     """
     for var in ("MENHIR_CLIENT_NAMESPACES", "MENHIR_CLIENT_TOOLS", "MENHIR_KNOWN_CLIENTS"):
         monkeypatch.setenv(var, "")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _auto_mutation_modes_on():
+    """Existing tests exercise the merge and delete mechanisms, so run them with both switches on.
+
+    The shipped defaults are merge=propose and delete=off. A test of the gate itself overrides
+    these with `monkeypatch.setenv`/`delenv` inside the test. Session-scoped with its own patcher
+    because a test that calls `monkeypatch.undo()` would undo a function-scoped one.
+    """
+    with pytest.MonkeyPatch.context() as patcher:
+        patcher.setenv("MENHIR_AUTO_MERGE_MODE", "on")
+        patcher.setenv("MENHIR_AUTO_DELETE_MODE", "on")
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -211,11 +276,80 @@ def live_dotenv():
     try:
         yield
     finally:
-        for key in set(os.environ) - set(saved):
-            del os.environ[key]
-        for key, value in saved.items():
-            if os.environ.get(key) != value:
-                os.environ[key] = value
+        _restore_environ(saved)
+
+
+def _restore_environ(saved: dict[str, str]) -> None:
+    for key in set(os.environ) - set(saved):
+        del os.environ[key]
+    for key, value in saved.items():
+        if os.environ.get(key) != value:
+            os.environ[key] = value
+
+
+@pytest.fixture
+def restore_process_env():
+    """Restore `os.environ` exactly after a test that loads a `.env` into the process.
+
+    Required under xdist: `load_menhir_env()` writes provider keys into `os.environ`, and a later
+    file on the same worker then built settings from them (test_release_config_upgrade leaked
+    into test_openai_rate_limit, test_cf190_sync_llm_fail_fast and test_graphiti_telemetry_default).
+    """
+    saved = dict(os.environ)
+    try:
+        yield
+    finally:
+        _restore_environ(saved)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_llm_usage_callback():
+    """No test may inherit a neighbour's LLM usage callback (ContextVar or process default).
+
+    Required because a sync test that sets the ContextVar without resetting it leaves the value in
+    the worker's context: test_llm_budget_execution_count left an ep-1 budget counter installed,
+    which refused test_provider_auth_failure_surfacing's calls under xdist.
+    """
+    from menhir.infrastructure import observability
+
+    token = observability._llm_usage_callback.set(None)
+    default = observability._default_llm_usage_callback
+    try:
+        yield
+    finally:
+        observability._llm_usage_callback.reset(token)
+        observability._default_llm_usage_callback = default
+
+
+@pytest.fixture(autouse=True)
+def _quiesce_telemetry_writer(isolated_telemetry_db):
+    """Start each test with no off-loop telemetry writes queued, and end it the same way.
+
+    The writer is process-wide, so without this an earlier test's writes landed mid-test: extra
+    warnings in test_cf162_neo4j_guards, a read missing rows in test_telemetry_off_loop_writer,
+    and -wal/-shm files changing under test_check_writes_no_archive. Requesting
+    isolated_telemetry_db makes the teardown drain run before that test's DB is torn down.
+    """
+    from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
+
+    TELEMETRY_WRITER.drain(10.0)
+    yield
+    TELEMETRY_WRITER.drain(10.0)
+
+
+@pytest.fixture(autouse=True)
+def isolated_project_index(tmp_path, monkeypatch):
+    """Point the structure watcher's project index at a temp file for EVERY test.
+
+    ``refresh_structure_graphs`` rewrites ``_PROJECT_INDEX_PATH`` (the operator's real
+    ~/.claude/hooks/project-index.json, fixed at import) with whatever projects it scanned;
+    test_beacon_provider's watcher test once replaced it with a single temp "shop" entry.
+    """
+    from menhir.services import scheduler_tasks
+
+    index = tmp_path / "project-index.json"
+    monkeypatch.setattr(scheduler_tasks, "_PROJECT_INDEX_PATH", index)
+    yield index
 
 
 @pytest.fixture(autouse=True)
@@ -334,7 +468,7 @@ class StubMemoryGraphAdapter:
     )
     flagged_nodes: list[str] = field(default_factory=list)
     deleted_nodes: list[str] = field(default_factory=list)
-    completed_episode_artifacts: dict[tuple[str, str], dict[str, object]] = field(default_factory=dict)
+    completed_episode_artifacts: dict[str, dict[str, object]] = field(default_factory=dict)
     weighted_edges: list[str] = field(default_factory=list)
     candidate_metadata: list[dict[str, object]] = field(default_factory=list)
     candidate_provenance_rows: list[dict[str, object]] = field(default_factory=list)
@@ -506,6 +640,7 @@ class StubMemoryGraphAdapter:
         *,
         limit: int = 10,
         namespace: str | None = None,
+        include_retired: bool = False,
     ) -> list[dict[str, object]]:
         self.episode_embedding_calls.append(
             {"query_vector": query_vector, "limit": limit, "namespace": namespace}
@@ -516,7 +651,8 @@ class StubMemoryGraphAdapter:
         return episode_uuid in self.episode_embeddings_written
 
     def set_episode_content_embedding(
-        self, episode_uuid: str, embedding: list[float], model: str
+        self, episode_uuid: str, embedding: list[float], model: str, *,
+        expected_content: str | None = None, embedding_input_sha256: str | None = None,
     ) -> bool:
         self.episode_embeddings_written[episode_uuid] = (embedding, model)
         return True
@@ -551,7 +687,7 @@ class StubMemoryGraphAdapter:
     ) -> list[dict[str, object]]:
         return [dict(row) for row in self.decay_candidates_by_freshness.get(freshness, [])]
 
-    def compress_node(self, node_uuid: str, compressed_summary: str) -> bool:
+    def compress_node(self, node_uuid: str, compressed_summary: str, **_fence: object) -> bool:
         self.compressed_nodes.append(
             {"uuid": node_uuid, "summary": compressed_summary}
         )
@@ -575,7 +711,23 @@ class StubMemoryGraphAdapter:
                 freshness_map[node_uuid] = metadata_by_uuid[node_uuid]
         return freshness_map
 
-    def complete_rehydration(self, node_uuid: str, updated_content: str | None = None) -> bool:
+    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
+        for row in self.candidate_metadata:
+            if str(row.get("uuid")) == node_uuid:
+                return {
+                    "content": row.get("content"),
+                    "original_content": row.get("original_content"),
+                    "compressed_summary_sha256": row.get("compressed_summary_sha256"),
+                    "rehydration_count": row.get("rehydration_count", 0),
+                    "absorbed_count": row.get("absorbed_count", 0),
+                    "fence_key": row.get("fence_key"),
+                    "fence_epoch": row.get("fence_epoch"),
+                }
+        return {"content": None, "original_content": None}
+
+    def complete_rehydration(
+        self, node_uuid: str, updated_content: str | None = None, **_fence: object
+    ) -> bool:
         self.rehydrated_nodes.append({"uuid": node_uuid, "content": updated_content})
         self.node_freshness[node_uuid] = FreshnessState.ACTIVE
         for row in self.candidate_metadata:
@@ -672,13 +824,8 @@ class StubMemoryGraphAdapter:
         ]
         return rows[:limit]
 
-    def find_completed_episode_artifact(
-        self,
-        *,
-        anchor_uuid: str,
-        anchor_name: str,
-    ) -> dict[str, object] | None:
-        artifact = self.completed_episode_artifacts.get((anchor_uuid, anchor_name))
+    def linked_twin_artifact(self, episode_uuid: str) -> dict[str, object] | None:
+        artifact = self.completed_episode_artifacts.get(episode_uuid)
         if artifact is None:
             return None
         return dict(artifact)
@@ -1237,6 +1384,7 @@ class StubMemoryGraphAdapter:
     sharpness_updates: dict[str, float] = field(default_factory=dict)
     conflict_calls: list[dict[str, object]] = field(default_factory=list)
     conflict_groups: dict[str, dict[str, object]] = field(default_factory=dict)
+    removed_conflict_members: list[tuple[str, str, str]] = field(default_factory=list)
     resolve_conflict_calls: list[dict[str, object]] = field(default_factory=list)
     merge_entity_calls: list[dict[str, object]] = field(default_factory=list)
     related_edge_calls: list[dict[str, object]] = field(default_factory=list)
@@ -1261,15 +1409,15 @@ class StubMemoryGraphAdapter:
     def count_persistent_edges(self, node_uuid: str) -> int:
         return self.persistent_edge_counts.get(node_uuid, 0)
 
-    def promote_to_persistent(self, node_uuids: list[str]) -> int:
+    def promote_to_persistent(self, node_uuids: list[str]) -> list[str]:
         self.promoted_nodes.extend(node_uuids)
-        return len(node_uuids)
+        return list(node_uuids)
 
     def delete_session_nodes(self, node_uuids: list[str]) -> int:
         self.deleted_session_nodes.extend(node_uuids)
         return len(node_uuids)
 
-    def set_demote_ttl(self, node_uuids: list[str], ttl_days: int) -> int:
+    def set_demote_ttl(self, node_uuids: list[str], ttl_days: int) -> list[str]:
         """Stub for F5 demote-with-TTL: record call and return demoted count."""
         self.set_demote_ttl_calls.append({
             "node_uuids": node_uuids,
@@ -1278,7 +1426,7 @@ class StubMemoryGraphAdapter:
         # Track newly demoted (for test assertions)
         newly_demoted = [u for u in node_uuids if u not in self.demoted_uuids]
         self.demoted_uuids.extend(newly_demoted)
-        return len(newly_demoted)
+        return newly_demoted
 
     def fetch_ttl_expired_session_uuids(self, session_id: str | None = None) -> list[dict[str, object]]:
         """Stub for F5: return programmed expired uuids."""
@@ -1328,6 +1476,7 @@ class StubMemoryGraphAdapter:
         *,
         require_scope: str | None = None,
         protect_retention: bool = False,
+        require_expired_ttl: bool = False,
     ) -> list[str]:
         """Return the uuids ACTUALLY deleted, mirroring the real scope filter.
 
@@ -1450,6 +1599,57 @@ class StubMemoryGraphAdapter:
             member["status"] = status
         return len(group["members"])
 
+    def set_conflict_member_status(
+        self, group_id: str, node_uuid: str, *, from_status: str, to_status: str,
+        namespace: str | None = None,
+    ) -> bool:
+        group = self.conflict_groups.get(group_id)
+        for member in (group or {}).get("members", []):
+            if str(member.get("uuid")) == node_uuid and member.get("status") == from_status:
+                member["status"] = to_status
+                # Mirror the members in the group-level status the older stubs read.
+                if group is not None and {m.get("status") for m in group["members"]} == {to_status}:
+                    group["status"] = to_status
+                return True
+        return False
+
+    def auto_resolve_settled_conflict_group(self, group_id: str) -> list[str]:
+        group = self.conflict_groups.get(group_id)
+        members = (group or {}).get("members", [])
+        if not members or any(m.get("status") != "unresolved" for m in members):
+            return []
+        uuids = [str(m.get("uuid")) for m in members]
+        group["status"] = "auto-resolved"
+        members.clear()
+        self.resolve_conflict_calls.append({
+            "group_id": group_id, "action": "keep_both", "resolution_status": "auto-resolved",
+        })
+        return uuids
+
+    def remove_conflict_member(
+        self, group_id: str, node_uuid: str, *, from_status: str,
+        resolution_status: str = "false_positive", namespace: str | None = None,
+        reviewed_uuids: list[str] | None = None,
+    ) -> dict[str, object]:
+        group = self.conflict_groups.get(group_id)
+        members = (group or {}).get("members", [])
+        target = next(
+            (m for m in members if str(m.get("uuid")) == node_uuid and m.get("status") == from_status),
+            None,
+        )
+        if target is None:
+            return {"removed": False, "dissolved": False, "remaining_uuids": []}
+        others = {str(m.get("uuid")) for m in members if m is not target}
+        if reviewed_uuids is not None and not others <= set(reviewed_uuids):
+            return {"removed": False, "dissolved": False, "remaining_uuids": []}
+        members.remove(target)
+        self.removed_conflict_members.append((group_id, node_uuid, resolution_status))
+        remaining = [str(m.get("uuid")) for m in members]
+        dissolved = len(members) < 2
+        if dissolved:
+            members.clear()
+        return {"removed": True, "dissolved": dissolved, "remaining_uuids": remaining}
+
     def list_conflict_groups(
         self,
         *,
@@ -1458,10 +1658,18 @@ class StubMemoryGraphAdapter:
         namespace: str | None = None,
         created_before: object | None = None,
         oldest_first: bool = False,
+        include_all_members: bool = False,
     ) -> list[dict[str, object]]:
         results = []
         for group in self.conflict_groups.values():
-            if status is not None and group.get("status") != status:
+            if include_all_members:
+                if not group.get("members"):
+                    continue
+                if status is not None and not any(
+                    m.get("status") == status for m in group.get("members", [])
+                ):
+                    continue
+            elif status is not None and group.get("status") != status:
                 continue
             results.append({
                 "group_id": group["group_id"],

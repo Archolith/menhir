@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PINNED_FIRST_PARTY = {
     "archolith-oauth": "0.3.1",
     "archolith-mcp-framework": "0.2.0",
-    "archolith-graphiti-core": "0.31.2.post2",
+    "archolith-graphiti-core": "0.32.1.post5",
 }
 
 
@@ -73,6 +73,14 @@ def test_no_dependency_is_resolved_from_a_repository() -> None:
 
     vcs = [d for d in _dependencies() if "@" in d and "://" in d]
     assert vcs == [], f"dependencies resolved from a repository: {vcs}"
+
+
+def test_openai_is_bounded_below_the_httpx2_major() -> None:
+    """#1108: nothing else bounds openai, so a fresh install took 3.x and every model call
+    failed. Remove only together with an httpx2-compatible DNS transport."""
+
+    matching = [d.replace(" ", "") for d in _dependencies() if d.lower().startswith("openai")]
+    assert matching == ["openai>=2.45,<3"], f"openai must be declared as openai>=2.45,<3; found {matching}"
 
 
 def test_upstream_graphiti_distribution_is_not_installed_alongside_the_fork() -> None:

@@ -7,6 +7,8 @@ Graphiti — so the project skeleton is always complete and reliable.
 from __future__ import annotations
 
 import logging
+import re
+import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +16,12 @@ from typing import Any
 from uuid import UUID, uuid4, uuid5
 
 from menhir.domain.namespace import namespace_to_group_ids
+from menhir.domain.secret_scrub import ensure_scrubbed, redact, resolve_policy
+from menhir.domain.structure_paths import (
+    is_absolute_spelling,
+    normalize_query_path,
+    normalize_query_paths,
+)
 from menhir.domain.todo_location import (
     DEFAULT_TODO_NAMESPACE as _DEFAULT_TODO_NAMESPACE,
 )
@@ -21,7 +29,11 @@ from menhir.domain.truth.kinds import SOURCE_CONFIDENCE_AGENT
 from menhir.domain.utils import source_confidence_for, symbol_structure_path
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.neo4j import Neo4jRepository
-from menhir.infrastructure.project_scanner import ProjectScanResult, SymbolEntry
+from menhir.infrastructure.project_scanner import (
+    SCANNER_SCHEMA_VERSION,
+    ProjectScanResult,
+    SymbolEntry,
+)
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleStructureScan,
@@ -30,18 +42,107 @@ from menhir.infrastructure.structure_write_fence import (
 
 logger = logging.getLogger(__name__)
 
+#: Rows blast_radius returns before it reports truncation (#683).
+_FUNCTION_CALLER_CAP = 30
+_RELATED_MEMORY_CAP = 10
+
+
+_TEST_FILE_NAME = re.compile(
+    r"^(test_.+\.py|.+_test\.py|.+_test\.go|.+\.(test|spec)\.(ts|tsx|js|jsx))$"
+)
+#: Runners that take no file arguments: they run their stack root's suite.
+_SUITE_RUNNERS = frozenset({"cargo test", "mvn test"})
+
+
+def _is_suite_runner(runner: str) -> bool:
+    # Gradle task paths (`./gradlew :app:test`) select a sub-project, not files.
+    return runner in _SUITE_RUNNERS or runner.startswith(("./gradlew", "gradle "))
+
+
+def _test_selection(test_path: str) -> str | None:
+    """What to run for a test-role file reached through imports (#681).
+
+    A test file runs itself; a `conftest.py` affects every test beneath it, so its directory
+    runs; any other helper under tests/ selects nothing itself -- the tests importing it are
+    reached by the same traversal.
+    """
+    name = test_path.rsplit("/", 1)[-1]
+    if _TEST_FILE_NAME.match(name):
+        return test_path
+    if name == "conftest.py":
+        parent = test_path.rsplit("/", 1)[0] if "/" in test_path else ""
+        return f"{parent}/" if parent else "./"
+    return None
+
+
+def _runner_by_extension(test_path: str) -> str:
+    """Fallback for graphs written before the scanner stamped runners."""
+    if test_path.endswith((".py", "/")):
+        return "pytest"
+    return ""
+
+
+def _cd(stack_root: str, body: str) -> str:
+    if stack_root in ("", "."):
+        return body
+    return f"cd {shlex.quote(stack_root.rstrip('/'))} && {body}"
+
+
+def _command_for(stack_root: str, runner: str, tests: list[str]) -> str:
+    """One runnable command: from the stack root, with (shell-quoted) paths relative to it."""
+    prefix = "" if stack_root in ("", ".") else stack_root.rstrip("/") + "/"
+
+    def rel(path: str) -> str:
+        if path == "./":
+            return "."
+        return path[len(prefix):] if prefix and path.startswith(prefix) else path
+
+    if _is_suite_runner(runner):
+        body = runner
+    elif runner == "go test":
+        # Go selects packages (directories), never files.
+        dirs = sorted(
+            {"./" + rel(t).rsplit("/", 1)[0] if "/" in rel(t) else "." for t in tests}
+        )
+        body = "go test " + " ".join(shlex.quote(d) for d in dirs)
+    else:
+        body = f"{runner} " + " ".join(shlex.quote(rel(t)) for t in sorted(tests))
+    return _cd(stack_root, body)
+
+
+def _suite_command(stack_root: str, runner: str) -> str:
+    """The whole suite at one stack root, for when no specific test was selected."""
+    if runner == "go test":
+        body = "go test ./..."
+    elif runner == "npm test --":
+        body = "npm test"
+    else:
+        body = runner
+    return _cd(stack_root, body)
+
 
 def _normalize_structure_path(path: str) -> str:
-    """Normalize a caller-supplied path to the stored `structure_path` spelling.
+    """Stored `structure_path` spelling of a caller path, with no project root known.
 
-    Stored paths are forward-slashed and repo-relative with no leading `./`. Callers pass
-    paths through verbatim, so without this a Windows-style or dot-prefixed path silently
-    fails to match an indexed file.
+    Kept as the one entry point older code and tests use; it is `normalize_query_path`, so there
+    is a single normalizer and the coverage check cannot drift from the traversal (#679).
     """
-    p = str(path).strip().replace("\\", "/")
-    while p.startswith("./"):
-        p = p[2:]
-    return p.lstrip("/").rstrip("/")
+    return normalize_query_path(path)
+
+
+
+def _scrub_signature(signature: str) -> str:
+    """Redact recognised credentials in a symbol signature before it is stored.
+
+    The scanner already elides text literals from defaults; this covers signatures that reach
+    the writer another way (caller-built structure payloads). A signature with no quote has no
+    string literal left to hold a credential, so the detector is skipped for speed.
+    """
+    if not signature or ("'" not in signature and '"' not in signature):
+        return signature
+    if resolve_policy() == "off":
+        return signature
+    return redact(signature)[0]
 
 
 def _set_properties(record: dict[str, Any], keys: tuple[str, ...]) -> dict[str, str]:
@@ -173,6 +274,12 @@ class StructureGraphWriter:
                 for p, mtime in scan_mtime_map.items()
                 if stored_mtimes.get(p) != mtime
             }
+            edited_paths = set(changed_paths)
+            # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
+            # literals from signatures), so an unchanged mtime no longer proves the stored
+            # symbols are current: rewrite every scanned file once. Heat still counts edits only.
+            if self._stored_scanner_schema(scan.name, project_id) != SCANNER_SCHEMA_VERSION:
+                changed_paths = set(scan_mtime_map)
             deleted_paths = set(stored_mtimes.keys()) - set(scan_mtime_map.keys())
             logger.debug(
                 "Incremental diff: project=%s changed=%s deleted=%s",
@@ -191,8 +298,8 @@ class StructureGraphWriter:
                     scan.name,
                     len(deleted_paths),
                 )
-            if changed_paths:
-                self._increment_heat(scan.name, list(changed_paths))
+            if edited_paths:
+                self._increment_heat(scan.name, list(edited_paths))
         else:
             # A first complete scan can replace all symbols. A partial scan cannot: older
             # symbols may lack file_mtime, so an empty mtime map does not prove that no
@@ -276,6 +383,8 @@ class StructureGraphWriter:
                 "name": f.rel_path.split("/")[-1],
                 "content": f.description or f.rel_path,
                 "file_mtime": f.file_mtime,
+                "structure_stack_root": getattr(f, "stack_root", "") or "",
+                "structure_test_runner": getattr(f, "test_runner", "") or "",
                 "session_id": session_id,
                 "user_id": user_id,
                 "now": now,
@@ -445,6 +554,20 @@ class StructureGraphWriter:
         ]
         edge_count += self._write_edges_batch("IMPORTS", import_edges, scan.name)
 
+        # 9b. #680: replace, not accumulate. A file that drops an import, or a test whose name
+        #     now points at a better-ranked source, must lose the old edge.
+        scanned_paths = [f.rel_path for f in scan.files]
+        unread = set(getattr(scan, "import_sources_unread", None) or [])
+        sources = [p for p in scanned_paths if p not in unread]
+        for rel_type, edges in (("TESTS", test_edges), ("IMPORTS", import_edges)):
+            stale = self._delete_stale_derived_edges(
+                scan.name, rel_type, scanned_paths, edges, project_id, sources=sources
+            )
+            if stale:
+                logger.info(
+                    "Pruned %d stale %s edges for project=%s", stale, rel_type, scan.name
+                )
+
         # 10. EXPOSES edges: project→endpoint
         exposes_edges = [
             {"source_path": ".", "target_path": f"endpoint:{ep.name}"}
@@ -511,6 +634,7 @@ class StructureGraphWriter:
             MATCH (p:Entity {structure_project: $name, structure_role: 'project'})
             WHERE p.structure_project_id = $project_id
             SET p.scan_fingerprint = $fingerprint,
+                p.scanner_schema = $scanner_schema,
                 p.files_discovered = $discovered,
                 p.files_eligible = $eligible,
                 p.files_indexed = $indexed,
@@ -522,6 +646,7 @@ class StructureGraphWriter:
             """,
             {"name": scan.name, "project_id": project_id,
              "fingerprint": scan.scan_fingerprint,
+             "scanner_schema": SCANNER_SCHEMA_VERSION,
              "discovered": scan.files_discovered, "eligible": scan.files_eligible,
              "indexed": scan.files_indexed, "partial": scan.partial_index,
              "commit": getattr(scan, "indexed_commit", "") or "",
@@ -573,6 +698,7 @@ class StructureGraphWriter:
                 f"Refusing to write document structure for {project!r} with no "
                 "structure_project_id."
             )
+        content = ensure_scrubbed(content)
         now = datetime.now(timezone.utc).isoformat()
         name = Path(file_path).name
         self._merge_entity(
@@ -623,33 +749,24 @@ class StructureGraphWriter:
         }
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
-        """Subset of *file_paths* that exist as indexed entities for *project*.
+        """Subset of *file_paths* that exist as indexed entities for *project*, matched EXACTLY.
 
-        Matching is on the caller's ORIGINAL string, but each path is also probed in its
-        normalized form. `structure_path` is stored forward-slashed and repo-relative, while
-        callers pass paths through verbatim -- a Windows `src\\a.py` or a `./src/a.py` would
-        otherwise miss and be reported as un-indexed, producing a false refusal for a file
-        that is present.
+        Callers pass the spellings their traversal used (normalized by
+        `domain.structure_paths`). Normalizing again here, differently, is what let
+        `/src/a.py` count as indexed while the traversal matched nothing (#679).
         """
         if not file_paths:
             return set()
-        variants: dict[str, str] = {}
-        for original in file_paths:
-            variants.setdefault(_normalize_structure_path(original), original)
         rows = self.neo4j.execute(
             """
             UNWIND $paths AS p
             MATCH (n:Entity {structure_project: $proj, structure_path: p})
             RETURN DISTINCT n.structure_path AS path
             """,
-            {"proj": project, "paths": list(variants)},
+            {"proj": project, "paths": list(dict.fromkeys(file_paths))},
         )
-        # Map hits back to the caller's spelling so the caller can compare against its input.
-        return {
-            variants[str(r["path"])]
-            for r in rows
-            if str(r.get("path") or "") in variants
-        }
+        wanted = set(file_paths)
+        return {str(r["path"]) for r in rows if str(r.get("path") or "") in wanted}
 
     def get_scan_fingerprint(
         self, project_name: str, *, project_id: str | None = None
@@ -666,6 +783,20 @@ class StructureGraphWriter:
         if rows and rows[0].get("fp"):
             return str(rows[0]["fp"])
         return None
+
+    def _query_path(self, project: str, path: str, *, prefix: bool = False) -> str:
+        """Caller spelling -> stored `structure_path` spelling (#679). Reads root_path only
+        for an absolute spelling, so relative queries cost no extra round trip."""
+        root = self.get_project_root_path(project) if is_absolute_spelling(path) else None
+        return normalize_query_path(path, root or "", prefix=prefix)
+
+    def _query_paths(self, project: str, paths: list[str]) -> list[str]:
+        root = (
+            self.get_project_root_path(project)
+            if any(is_absolute_spelling(p) for p in paths)
+            else None
+        )
+        return normalize_query_paths(list(paths), root or "")[0]
 
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the directory a project was last scanned from, or None if unknown.
@@ -910,6 +1041,19 @@ class StructureGraphWriter:
         """The parameters both arms read. Values stay parameterised; only the predicate is spliced."""
         return {"project": project_name, "project_id": project_id}
 
+    def _stored_scanner_schema(self, project_name: str, project_id: str | None) -> int | None:
+        """The scanner schema the project's stored symbols were written with (None: unknown)."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (p:Entity {structure_project: $name, structure_role: 'project'})
+            WHERE p.structure_project_id = $project_id
+            RETURN p.scanner_schema AS schema
+            """,
+            {"name": project_name, "project_id": project_id},
+        )
+        value = rows[0].get("schema") if rows else None
+        return int(value) if value is not None else None
+
     def get_file_mtimes(
         self, project_name: str, project_id: str | None = None
     ) -> dict[str, float]:
@@ -1025,6 +1169,52 @@ class StructureGraphWriter:
                     **self._owner_params(project_name, project_id),
                     "roles": roles,
                     "keep": keep_paths,
+                },
+            )
+            deleted += int(rows[0].get("deleted", 0)) if rows else 0
+        return deleted
+
+    def _delete_stale_derived_edges(
+        self,
+        project_name: str,
+        rel_type: str,
+        scanned_paths: list[str],
+        current: list[dict[str, str]],
+        project_id: str | None = None,
+        *,
+        sources: list[str] | None = None,
+    ) -> int:
+        """Delete `rel_type` edges between scanned files that this scan no longer derives (#680).
+
+        Only edges from a file in `sources` (default: every scanned file) into a file in
+        `scanned_paths` are candidates. The scan read every such source and saw every such
+        target, so absence from `current` is evidence the edge is gone -- even on a capped scan,
+        where an edge into a file the cap dropped stays untouched. A file the scan listed but
+        could not read is left out of `sources`, so its stored edges survive. Relationships only; nodes are pruned elsewhere. One keep set per relationship
+        type: a test's TESTS edge must not keep a dropped IMPORTS edge to the same file alive.
+        """
+        if rel_type not in ("IMPORTS", "TESTS"):
+            raise ValueError(f"not a derived file edge: {rel_type}")
+        keep = sorted({(e["source_path"], e["target_path"]) for e in current})
+        keep_pairs = [list(pair) for pair in keep]
+        deleted = 0
+        for owner in self._owner_arms("a", project_id):
+            rows = self.neo4j.execute(
+                f"""
+                UNWIND $sources AS sp
+                MATCH (a:Entity {{structure_path: sp}})
+                WHERE {owner}
+                MATCH (a)-[r:{rel_type}]->(b:Entity)
+                WHERE b.structure_path IN $scanned
+                  AND NOT [a.structure_path, b.structure_path] IN $keep
+                DELETE r
+                RETURN count(*) AS deleted
+                """,
+                {
+                    **self._owner_params(project_name, project_id),
+                    "sources": scanned_paths if sources is None else sources,
+                    "scanned": scanned_paths,
+                    "keep": keep_pairs,
                 },
             )
             deleted += int(rows[0].get("deleted", 0)) if rows else 0
@@ -1202,6 +1392,8 @@ class StructureGraphWriter:
     def query_files(self, project: str, path_filter: str = "") -> list[dict[str, str]]:
         """List files in a project, optionally filtered by path prefix."""
         if path_filter:
+            path_filter = self._query_path(project, path_filter, prefix=True)
+        if path_filter:
             rows = self.neo4j.execute(
                 """
                 MATCH (n:Entity {structure_project: $p})
@@ -1283,75 +1475,9 @@ class StructureGraphWriter:
             for r in rows
         ]
 
-    def link_episode_to_documents(
-        self,
-        episode_uuid: str,
-        entity_names: list[str],
-        project: str,
-        max_links: int = 5,
-    ) -> int:
-        """Link an episode to up to max_links wiki/reference document entities by name match.
-
-        Creates RELATES_TO edges from the episode to matching document entities.
-
-        Args:
-            episode_uuid: The episode node UUID to link from.
-            entity_names: Extracted entity names from the episode content.
-            project: Project to search documents in.
-            max_links: Maximum number of links to create (default 5).
-
-        Returns:
-            Number of links created.
-        """
-        if not entity_names:
-            return 0
-
-        # Find matching document entities by name overlap (case-insensitive)
-        rows = self.neo4j.execute(
-            """
-            UNWIND $names AS name
-            MATCH (d:Entity {structure_project: $p, structure_role: 'document'})
-            WHERE d.document_type IN ['wiki_article', 'reference_article']
-              AND (toLower(d.name) CONTAINS toLower(name)
-                OR toLower(d.root_path) CONTAINS toLower(name))
-            WITH d LIMIT $limit
-            MATCH (e:Entity {id: $episode_id})
-            MERGE (e)-[r:RELATES_TO]->(d)
-            ON CREATE SET r.created_at = timestamp(), r.weight = 1.0
-            RETURN count(r) AS links
-            """,
-            {
-                "names": entity_names,
-                "p": project,
-                "episode_id": episode_uuid,
-                "limit": max_links,
-            },
-        )
-        return rows[0].get("links", 0) if rows else 0
-
-    def get_linked_documents(self, episode_uuids: list[str]) -> list[dict[str, str]]:
-        """Get wiki/reference documents linked to episodes via RELATES_TO."""
-        if not episode_uuids:
-            return []
-        rows = self.neo4j.execute(
-            """
-            MATCH (e:Entity)-[:RELATES_TO]->(d:Entity {structure_role: 'document'})
-            WHERE e.id IN $uuids AND d.document_type IN ['wiki_article', 'reference_article']
-            RETURN DISTINCT d.name AS name, d.root_path AS root_path, d.document_type AS doc_type
-            ORDER BY d.name
-            """,
-            {"uuids": episode_uuids},
-        )
-        return [
-            {
-                "name": str(r["name"]),
-                **_set_properties(r, ("root_path", "doc_type")),
-            }
-            for r in rows
-        ]
-
     def query_imports(self, project: str, file_path: str) -> dict[str, list[str]]:
         """Return what a file imports and what imports it."""
+        file_path = self._query_path(project, file_path)
         outgoing = self.neo4j.execute(
             """
             MATCH (a:Entity {structure_project: $p, structure_path: $f})-[:IMPORTS]->(b:Entity)
@@ -1373,6 +1499,8 @@ class StructureGraphWriter:
 
     def query_tests(self, project: str, file_path: str = "") -> list[dict[str, str]]:
         """Return test→source mappings, optionally filtered to a source file."""
+        if file_path:
+            file_path = self._query_path(project, file_path)
         if file_path:
             rows = self.neo4j.execute(
                 """
@@ -1461,37 +1589,86 @@ class StructureGraphWriter:
             "cross_project_refs": [...],
         }
         """
-        # Transitive reverse-import traversal with depth tracking
-        # depth=1 → direct importers, depth>1 → transitive
-        rows = self.neo4j.execute(
-            """
-            UNWIND $paths AS changed_path
-            MATCH (changed:Entity {structure_project: $p, structure_path: changed_path})
-            OPTIONAL MATCH path = (importer:Entity)-[:IMPORTS*1..]->(changed)
-            WHERE ALL(n IN nodes(path) WHERE n.structure_project = $p)
-              AND length(path) <= $depth
-            RETURN DISTINCT importer.structure_path AS importer_path,
-                   length(path) AS hop_distance
-            """,
-            {"p": project, "paths": file_paths, "depth": max_depth},
-        )
+        # #679: every sub-query below matches the stored spelling. Normalizing here, once,
+        # keeps changed_set, all_impacted, the caller query and the coverage check in step.
+        file_paths = self._query_paths(project, list(file_paths))
 
-        direct: set[str] = set()
-        transitive: set[str] = set()
+        # Reverse-import BFS, one single-hop query per level. A variable-length path match
+        # enumerates every path, and the import graph has cycles (package `__init__` edges):
+        # one call ran 16+ minutes on menhir's own graph. Each node is expanded at most once.
         changed_set = set(file_paths)
+        min_hop: dict[str, int] = {}
+        # #681: a test that imports changed code is affected whatever its name says. Only a
+        # test that imports it directly, or through test helpers alone, is selected: reaching
+        # `tests/conftest.py` through five source hops would select the whole suite for over a
+        # third of the files in a real project, which is "run everything" with extra steps.
+        # value: (hop, changed file it reaches through a chain of tests only)
+        importing_tests: dict[str, tuple[int, str]] = {}
+        # layer: path -> changed file it was first reached from (smallest at that hop)
+        layer: dict[str, str] = {p: p for p in file_paths}
+        test_layer: dict[str, str] = dict(layer)  # nodes reached through tests only
+        visited = set(changed_set)
+        test_visited = set(changed_set)
+        for hop in range(1, max_depth + 1):
+            if not layer and not test_layer:
+                break
+            rows = self.neo4j.execute(
+                """
+                UNWIND $layer AS lp
+                MATCH (t:Entity {structure_project: $p, structure_path: lp})
+                OPTIONAL MATCH (t)<-[:IMPORTS]-(i:Entity {structure_project: $p})
+                RETURN lp AS target, t.structure_role AS target_role,
+                       i.structure_path AS importer_path, i.structure_role AS importer_role
+                """,
+                {"p": project, "layer": sorted(set(layer) | set(test_layer))},
+            )
+            next_layer: dict[str, str] = {}
+            next_test: dict[str, str] = {}
+            for row in rows:
+                target = row.get("target")
+                if hop == 1 and target in changed_set and row.get("target_role") == "test":
+                    importing_tests[target] = (0, target)
+                imp = row.get("importer_path")
+                if not imp or imp in changed_set:
+                    continue
+                if target in layer and imp not in visited:
+                    origin = layer[target]
+                    next_layer[imp] = min(origin, next_layer.get(imp, origin))
+                if target in test_layer and imp not in test_visited and row.get("importer_role") == "test":
+                    origin = test_layer[target]
+                    next_test[imp] = min(origin, next_test.get(imp, origin))
+            for imp in next_layer:
+                min_hop[imp] = hop
+            for imp, origin in next_test.items():
+                importing_tests.setdefault(imp, (hop, origin))
+            visited |= next_layer.keys()
+            test_visited |= next_test.keys()
+            layer, test_layer = next_layer, next_test
 
-        for row in rows:
-            imp = row.get("importer_path")
-            if not imp or imp in changed_set:
-                continue
-            dist = row.get("hop_distance", 1)
-            if dist == 1:
-                direct.add(imp)
-            else:
-                transitive.add(imp)
+        direct = {p for p, hop in min_hop.items() if hop == 1}
+        transitive = set(min_hop) - direct
 
-        # Don't double-count: if a file is both direct and transitive, keep it as direct
-        transitive -= direct
+        # #683: say when max_depth cut the traversal. Only files first reached AT the limit can
+        # have importers beyond it; one single-hop look from them is enough.
+        frontier = sorted(p for p, hop in min_hop.items() if hop >= max_depth)
+        depth_truncated = False
+        if frontier:
+            beyond = self.neo4j.execute(
+                """
+                UNWIND $frontier AS fp
+                MATCH (f:Entity {structure_project: $p, structure_path: fp})
+                      <-[:IMPORTS]-(nxt:Entity {structure_project: $p})
+                WHERE NOT nxt.structure_path IN $seen
+                RETURN nxt.structure_path AS path
+                LIMIT 1
+                """,
+                {
+                    "p": project,
+                    "frontier": frontier,
+                    "seen": sorted(changed_set | direct | transitive),
+                },
+            )
+            depth_truncated = bool(beyond)
 
         # Find affected tests: tests that cover any changed/affected file
         all_impacted = list(changed_set | direct | transitive)
@@ -1505,10 +1682,17 @@ class StructureGraphWriter:
             {"p": project, "paths": all_impacted},
         )
         affected_tests = [
-            {"test": str(r["test_file"]), "covers": str(r["covers"])}
+            {"test": str(r["test_file"]), "covers": str(r["covers"]), "via": "name"}
             for r in test_rows
             if r.get("test_file")
         ]
+        named = {t["test"] for t in affected_tests}
+        for test_path, (dist, covers) in sorted(importing_tests.items()):
+            target = _test_selection(test_path)
+            if target and target not in named:
+                named.add(target)
+                via = "changed" if dist == 0 else "imports"
+                affected_tests.append({"test": target, "covers": covers, "via": via})
 
         # Cross-project impact: check if any changed file is an endpoint or has CALLS edges
         xref_rows = self.neo4j.execute(
@@ -1524,9 +1708,12 @@ class StructureGraphWriter:
         ]
 
         # Related memories: semantic memories anchored to impacted files
+        # One past the cap so the caller can be told more exist (#683).
         related_memories = self.query_linked_memories(
-            project, all_impacted, limit=10, namespace=namespace
+            project, all_impacted, limit=_RELATED_MEMORY_CAP + 1, namespace=namespace
         )
+        related_memories_truncated = len(related_memories) > _RELATED_MEMORY_CAP
+        related_memories = related_memories[:_RELATED_MEMORY_CAP]
 
         # Open TODOs at any impacted location. Matched on the todo's own
         # normalized :TodoLocation (exact project + path) rather than the
@@ -1595,10 +1782,12 @@ class StructureGraphWriter:
                 callee_sym.name AS callee_name,
                 callee_sym.symbol_parent AS callee_class
             ORDER BY caller_file.structure_path, caller_sym.name
-            LIMIT 30
+            LIMIT $limit
             """,
-            {"p": project, "paths": file_paths},
+            {"p": project, "paths": file_paths, "limit": _FUNCTION_CALLER_CAP + 1},
         )
+        function_callers_truncated = len(fn_caller_rows) > _FUNCTION_CALLER_CAP
+        fn_caller_rows = fn_caller_rows[:_FUNCTION_CALLER_CAP]
         function_callers = [
             {
                 "caller": f"{r['caller_class']}.{r['caller_name']}"
@@ -1624,8 +1813,12 @@ class StructureGraphWriter:
             "affected_tests": affected_tests,
             "cross_project_refs": cross_refs,
             "related_memories": related_memories,
+            "related_memories_truncated": related_memories_truncated,
             "open_todos": open_todos,
             "function_callers": function_callers,
+            "function_callers_truncated": function_callers_truncated,
+            "max_depth": max_depth,
+            "depth_truncated": depth_truncated,
             "unindexed_paths": sorted(p for p in file_paths if p not in indexed),
             "coverage": self.get_project_coverage(project),
         }
@@ -1642,19 +1835,34 @@ class StructureGraphWriter:
         }
         """
         if not file_paths:
-            return {"changed_files": [], "test_files": [], "test_command": "pytest"}
+            # Nothing named: the whole project's suites, one per stack root the scan found.
+            suites = self._suite_commands(self._project_stamps(project))
+            return {
+                "changed_files": [],
+                "test_files": [],
+                "test_command": "\n".join(suites) if suites else "pytest",
+                "test_commands": suites,
+            }
 
         # Get the full blast radius first
         radius = self.query_blast_radius(project, file_paths, max_depth=max_depth)
+        file_paths = radius["changed"]  # the stored spellings it actually matched (#679)
 
         # Collect unique test files
         test_files = sorted({t["test"] for t in radius["affected_tests"]})
 
-        # Build pytest command
-        if test_files:
-            test_cmd = "pytest " + " ".join(test_files)
+        # #681: one command per (stack root, runner), run from that root.
+        test_commands = self._test_commands(project, test_files)
+        if test_commands:
+            test_cmd = "\n".join(test_commands)
         else:
-            test_cmd = "pytest  # no specific tests found — run full suite"
+            # No tests selected: the suites of the stacks the changed files belong to.
+            stamps = self._stamps(project, file_paths)
+            suites = self._suite_commands(set(stamps.values()))
+            test_commands = []
+            test_cmd = "\n".join(
+                f"{cmd}  # no specific tests found — run full suite" for cmd in suites
+            ) or "pytest  # no specific tests found — run full suite"
 
         return {
             "changed_files": file_paths,
@@ -1663,67 +1871,104 @@ class StructureGraphWriter:
             ),
             "test_files": test_files,
             "test_command": test_cmd,
+            "test_commands": test_commands,
             # Carried through from the blast-radius traversal: an empty test set is only
             # meaningful when the inputs were indexed and the project index is complete.
             "unindexed_paths": radius.get("unindexed_paths", []),
             "coverage": radius.get("coverage", {}),
+            "max_depth": max_depth,
+            "depth_truncated": radius.get("depth_truncated", False),
         }
+
+    def _stamps(self, project: str, paths: list[str]) -> dict[str, tuple[str, str]]:
+        """(stack root, runner) the scan stamped on each of *paths*; unstamped paths are absent."""
+        if not paths:
+            return {}
+        rows = self.neo4j.execute(
+            """
+            UNWIND $paths AS tp
+            MATCH (t:Entity {structure_project: $p, structure_path: tp})
+            RETURN t.structure_path AS path,
+                   t.structure_stack_root AS stack_root,
+                   t.structure_test_runner AS runner
+            """,
+            {"p": project, "paths": sorted(set(paths))},
+        )
+        return {
+            str(r["path"]): (str(r.get("stack_root") or "."), str(r["runner"]))
+            for r in rows
+            if r.get("path") and r.get("runner")
+        }
+
+    def _project_stamps(self, project: str) -> set[tuple[str, str]]:
+        rows = self.neo4j.execute(
+            """
+            MATCH (t:Entity {structure_project: $p})
+            WHERE coalesce(t.structure_test_runner, '') <> ''
+            RETURN DISTINCT t.structure_stack_root AS stack_root,
+                   t.structure_test_runner AS runner
+            """,
+            {"p": project},
+        )
+        return {(str(r.get("stack_root") or "."), str(r["runner"])) for r in rows if r.get("runner")}
+
+    @staticmethod
+    def _suite_commands(pairs: set[tuple[str, str]]) -> list[str]:
+        return [_suite_command(root, runner) for root, runner in sorted(pairs)]
+
+    def _test_commands(self, project: str, test_files: list[str]) -> list[str]:
+        """Commands that run *test_files*, grouped by the stack root and runner the scan stamped.
+
+        A directory selection (from a `conftest.py`) carries no stamp of its own; it takes the
+        stamp of the conftest that selected it, so it runs from the same root as its siblings.
+        """
+        if not test_files:
+            return []
+        source = {t: (f"{t}conftest.py" if t != "./" else "conftest.py") if t.endswith("/") else t
+                  for t in test_files}
+        stamped = self._stamps(project, list(source.values()))
+        groups: dict[tuple[str, str], list[str]] = {}
+        for test in test_files:
+            root, runner = stamped.get(source[test]) or (".", _runner_by_extension(test))
+            if not runner:
+                continue
+            groups.setdefault((root, runner), []).append(test)
+        return [_command_for(root, runner, tests) for (root, runner), tests in sorted(groups.items())]
 
     def resolve_structural_neighbors(self, project: str, file_path: str) -> list[str]:
         """Return the file's UUID plus UUIDs of its imports, importers, and testers."""
+        result = self.resolve_structural_neighbors_bulk([project], file_path)
+        return result[1] if result else []
+
+    def resolve_structural_neighbors_bulk(
+        self, projects: list[str], file_path: str
+    ) -> tuple[str, list[str]] | None:
+        """Return neighbors only if the reference identifies one file across the supplied projects."""
+        from menhir.infrastructure.structural_anchoring import resolve_structural_entities
+
+        matches = resolve_structural_entities(self.neo4j, [file_path], project_filter=projects)
+        if len(matches) != 1:
+            return None
+        file = matches[0]
         rows = self.neo4j.execute(
             """
-            MATCH (f:Entity {structure_project: $p, structure_path: $path})
-            // CF-224: these UUIDs are consumed by recall_support, so a foreign uuid does not
-            // merely display -- it selects another project's node for retrieval.
-            OPTIONAL MATCH (f)-[:IMPORTS]->(imp:Entity {structure_project: $p})
-            OPTIONAL MATCH (importer:Entity {structure_project: $p})-[:IMPORTS]->(f)
-            OPTIONAL MATCH (tester:Entity {structure_project: $p})-[:TESTS]->(f)
+            MATCH (f:Entity {uuid: $uuid, structure_project: $project, structure_path: $path})
+            // CF-224: neighbors supply recall candidates, so every branch stays in the project.
+            OPTIONAL MATCH (f)-[:IMPORTS]->(imp:Entity {structure_project: $project})
+            WHERE imp.structure_project_id = f.structure_project_id
+               OR (imp.structure_project_id IS NULL AND f.structure_project_id IS NULL)
+            OPTIONAL MATCH (importer:Entity {structure_project: $project})-[:IMPORTS]->(f)
+            WHERE importer.structure_project_id = f.structure_project_id
+               OR (importer.structure_project_id IS NULL AND f.structure_project_id IS NULL)
+            OPTIONAL MATCH (tester:Entity {structure_project: $project})-[:TESTS]->(f)
+            WHERE tester.structure_project_id = f.structure_project_id
+               OR (tester.structure_project_id IS NULL AND f.structure_project_id IS NULL)
             RETURN f.uuid AS file_uuid,
                    collect(DISTINCT imp.uuid) AS import_uuids,
                    collect(DISTINCT importer.uuid) AS importer_uuids,
                    collect(DISTINCT tester.uuid) AS tester_uuids
             """,
-            {"p": project, "path": file_path},
-        )
-        if not rows:
-            return []
-        row = rows[0]
-        file_uuid = row.get("file_uuid")
-        if not file_uuid:
-            return []
-        uuids: set[str] = {str(file_uuid)}
-        for key in ("import_uuids", "importer_uuids", "tester_uuids"):
-            for uuid in row.get(key) or []:
-                if uuid:
-                    uuids.add(str(uuid))
-        return sorted(uuids)
-
-    def resolve_structural_neighbors_bulk(
-        self, projects: list[str], file_path: str
-    ) -> tuple[str, list[str]] | None:
-        """Return the first matched project and its file's UUID plus UUIDs of its imports, importers, and testers."""
-        if not projects:
-            return None
-        rows = self.neo4j.execute(
-            """
-            UNWIND $projects AS p
-            MATCH (f:Entity {structure_project: p, structure_path: $path})
-            // CF-224: scoped to `p`, the UNWIND variable -- NOT `$p`, which does not exist on
-            // this query and made it fail with ParameterMissing rather than leak. The two
-            // sibling queries look identical and bind their project differently; a copied
-            // predicate is wrong in exactly one of them.
-            OPTIONAL MATCH (f)-[:IMPORTS]->(imp:Entity {structure_project: p})
-            OPTIONAL MATCH (importer:Entity {structure_project: p})-[:IMPORTS]->(f)
-            OPTIONAL MATCH (tester:Entity {structure_project: p})-[:TESTS]->(f)
-            RETURN p AS matched_project,
-                   f.uuid AS file_uuid,
-                   collect(DISTINCT imp.uuid) AS import_uuids,
-                   collect(DISTINCT importer.uuid) AS importer_uuids,
-                   collect(DISTINCT tester.uuid) AS tester_uuids
-            LIMIT 1
-            """,
-            {"projects": projects, "path": file_path},
+            file,
         )
         if not rows:
             return None
@@ -1732,13 +1977,12 @@ class StructureGraphWriter:
         if not file_uuid:
             return None
 
-        matched_project = row["matched_project"]
         uuids: set[str] = {str(file_uuid)}
         for key in ("import_uuids", "importer_uuids", "tester_uuids"):
             for uuid in row.get(key) or []:
                 if uuid:
                     uuids.add(str(uuid))
-        return matched_project, sorted(uuids)
+        return file["project"], sorted(uuids)
 
     def query_linked_memories(
         self,
@@ -1853,6 +2097,8 @@ class StructureGraphWriter:
 
     def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
         """Return symbols for a file (exact path), directory prefix (trailing /), or whole project."""
+        if path:
+            path = self._query_path(project, path, prefix=True)
         if not path:
             sym_rows = self.neo4j.execute(
                 """
@@ -1938,6 +2184,7 @@ class StructureGraphWriter:
         """Return full context for a single file: summary, symbols, imports, imported_by, tested_by."""
         if not path:
             raise ValueError("path is required for context query")
+        path = self._query_path(project, path)
 
         # CF-73: one round trip, not five. The five statements this replaces all anchored on
         # the same `(f:Entity {structure_project, structure_path})` pattern and were independent
@@ -2125,7 +2372,7 @@ class StructureGraphWriter:
                 "content": sym.docstring[:120] if sym.docstring else "",
                 "symbol_kind": sym.kind,
                 "symbol_line": sym.line_no,
-                "symbol_signature": sym.signature,
+                "symbol_signature": _scrub_signature(sym.signature),
                 "symbol_parent": sym.parent,
                 "symbol_decorator": sym.decorator,
                 "session_id": session_id,
@@ -2239,6 +2486,8 @@ class StructureGraphWriter:
                 n.structure_project_id = row.structure_project_id,
                 n.structure_path = row.structure_path,
                 n.file_mtime = coalesce(row.file_mtime, 0.0),
+                n.structure_stack_root = row.structure_stack_root,
+                n.structure_test_runner = row.structure_test_runner,
                 n.hot_count = 0,
                 n.session_id = row.session_id,
                 n.user_id = row.user_id,
@@ -2251,7 +2500,9 @@ class StructureGraphWriter:
                 n.last_accessed = row.now,
                 n.structure_role = row.structure_role,
                 n.name = row.name,
-                n.file_mtime = coalesce(row.file_mtime, n.file_mtime)
+                n.file_mtime = coalesce(row.file_mtime, n.file_mtime),
+                n.structure_stack_root = row.structure_stack_root,
+                n.structure_test_runner = row.structure_test_runner
             """,
             {"rows": rows, "sc": STRUCTURE_SOURCE_CONFIDENCE},
         )

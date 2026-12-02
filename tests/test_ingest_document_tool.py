@@ -37,9 +37,12 @@ def test_rejects_nonexistent_file() -> None:
     from menhir.mcp.tools.ingest.ingest_document import IngestDocumentTool
 
     tool = IngestDocumentTool()
-    result = asyncio.run(tool.endpoint(path="/nonexistent/file.md"))
+    from tests.mcp.error_contract import error_of, text_of
 
-    assert result.startswith("Error: not a file:")
+    result = asyncio.run(tool.execute(path="/nonexistent/file.md"))
+
+    error_of(result, code="invalid_argument")
+    assert text_of(result).startswith("not a file:")
 
 
 # ---------------------------------------------------------------------------
@@ -145,8 +148,14 @@ def test_needs_decision_is_rendered_without_episode_queue_eligibility(tmp_path) 
 
     tool = _make_tool(backend)
     with patch("menhir.mcp.tools.ingest.ingest_document.get_mcp_session", return_value=_mock_session()):
-        result = asyncio.run(tool.endpoint(path=str(doc), project="proj"))
+        outcome = asyncio.run(tool.execute(path=str(doc), project="proj"))
 
+    from tests.mcp.error_contract import text_of
+
+    # error_of() would parse this JSON message as the envelope, so check the envelope directly.
+    assert outcome.isError is True
+    assert outcome.structuredContent["error"]["code"] == "needs_decision"
+    result = text_of(outcome)
     assert '"status": "needs_decision"' in result
     assert '"decision_type": "project_identity"' in result
     assert '"project_id": "existing-id"' in result
@@ -187,7 +196,14 @@ def test_empty_file_skips_episode(tmp_path) -> None:
 
 
 @pytest.mark.unit
-def test_episode_queue_timeout(tmp_path) -> None:
+def test_episode_queue_timeout(tmp_path, monkeypatch) -> None:
+    # The tool's queue timeout is 10s; cap it so the real timeout path fires without the wait.
+    real_wait_for = asyncio.wait_for
+
+    async def short_wait_for(aw, timeout=None):
+        return await real_wait_for(aw, timeout=min(timeout, 0.05))
+
+    monkeypatch.setattr(asyncio, "wait_for", short_wait_for)
     doc = tmp_path / "big.md"
     doc.write_text("content", encoding="utf-8")
 
@@ -209,7 +225,8 @@ def test_episode_queue_timeout(tmp_path) -> None:
     with patch("menhir.mcp.tools.ingest.ingest_document.get_mcp_session", return_value=_mock_session()):
         result = asyncio.run(tool.endpoint(path=str(doc)))
 
-    assert "deferred" in result
+    assert "outcome unknown" in result
+    assert "deferred" not in result
 
 
 # ---------------------------------------------------------------------------

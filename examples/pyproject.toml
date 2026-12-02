@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "menhir-decision-timeline-example"
+version = "0.1.0"
+description = "Experimental out-of-tree Menhir projection example and conformance check"
+requires-python = ">=3.12"
+
+[tool.setuptools]
+py-modules = ["decision_timeline", "projection_conformance"]

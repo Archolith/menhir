@@ -32,7 +32,7 @@ VIEW_SUMMARY_MAX_CHARS = 1000
 MEMORY_NODE_LABELS = ("Entity", "Episodic")
 EDGE_LABELS = ("RELATES_TO", "NEXT_EPISODE", "HAS_MEMBER", "HAS_EPISODE", "MENTIONS")
 
-# L4 institutional artifacts (domain/artifacts.py; plan .agent/plans/l4-artifact-loop-v0.md).
+# L4 institutional artifacts (domain/artifacts.py; plan .agent/archive/plans/l4-artifact-loop-v0.md).
 # Artifacts are :Entity nodes carrying artifact_* fields; Evidence is a FIRST-CLASS node
 # linked by SUPPORTED_BY. Evidence is deliberately NOT in MEMORY_NODE_LABELS — it must not
 # inherit the full Entity backfill (type/scope/freshness/...); it only needs its own indexes.
@@ -52,7 +52,9 @@ ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS = (
 
 
 def get_artifact_reconciliation_schema_queries() -> list[str]:
-    """DDL activated only after the source-v2 preparation preflight passes."""
+    """Artifact reconciliation DDL. Phase one runs it at every bootstrap (and startup requires
+    these constraints, #742); `activate_artifact_reconciliation_schema` runs it again after the
+    source-v2 preparation preflight."""
     return [
         "DROP INDEX work_artifact_uuid_idx IF EXISTS",
         "CREATE CONSTRAINT work_artifact_uuid_unique IF NOT EXISTS "
@@ -134,6 +136,14 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "project_identity_root_unique",
     "structure_project_path_unique",
     "episodic_ingest_key_unique",
+    # #742: every constraint phase one creates is required, so a CREATE that fails (e.g. over
+    # duplicate values) refuses writers instead of being swallowed in bootstrap failures.
+    "work_artifact_uuid_unique",
+    "artifact_source_uuid_unique",
+    "artifact_source_locator_unique",
+    "artifact_reconcile_cursor_repository_unique",
+    "metric_uuid_unique",
+    "turn_evidence_key_unique",
 )
 
 # Name, constraint type, entity type, labels/types, ordered properties. Index names alone are not
@@ -168,6 +178,18 @@ PHASE_ONE_REQUIRED_CONSTRAINTS = (
         ("Episodic",),
         ("ingest_key",),
     ),
+    ("work_artifact_uuid_unique", "UNIQUENESS", "NODE", ("WorkArtifact",), ("artifact_uuid",)),
+    ("artifact_source_uuid_unique", "UNIQUENESS", "NODE", ("ArtifactSource",), ("source_uuid",)),
+    ("artifact_source_locator_unique", "UNIQUENESS", "NODE", ("ArtifactSource",), ("current_locator_key",)),
+    (
+        "artifact_reconcile_cursor_repository_unique",
+        "UNIQUENESS",
+        "NODE",
+        ("ArtifactReconciliationCursor",),
+        ("repository",),
+    ),
+    ("metric_uuid_unique", "UNIQUENESS", "NODE", ("Metric",), ("uuid",)),
+    ("turn_evidence_key_unique", "UNIQUENESS", "NODE", ("TurnEvidence",), ("turn_key",)),
 )
 
 
@@ -227,6 +249,9 @@ def _node_index_queries() -> list[str]:
             # Unindexed that is a full :Entity label scan on the highest-cardinality label to find a
             # handful of verifiers. Measured: 44,013 -> 7 dbHits for 3 verifiers among 22,003.
             "CREATE INDEX entity_is_verifier_idx IF NOT EXISTS FOR (n:Entity) ON (n.is_verifier)",
+            # Erase markers (G-q) are probed by uuid on every guarded write and by op_id on release.
+            "CREATE INDEX erasure_marker_subject_uuid_idx IF NOT EXISTS FOR (n:ErasureMarker) ON (n.subject_uuid)",
+            "CREATE INDEX erasure_marker_op_id_idx IF NOT EXISTS FOR (n:ErasureMarker) ON (n.op_id)",
         ]
     )
     # :Todo and its owned :TodoLocation value objects. Before these, :Todo had no

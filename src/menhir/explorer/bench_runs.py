@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from menhir.domain.assertion_operations import adjusts_value, sets_value
 from menhir.explorer.recall_packet_prototype import build_typed_recall_packet
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,20 @@ def _safe_int(value: object, default: int = 0) -> int:
         return int(str(value))
     except (ValueError, TypeError, OverflowError):
         return default
+
+def _safe_score(raw_score: object, correct: bool) -> float:
+    """Coerce a checkpoint score to a finite float; fall back to *correct*."""
+    import math
+    fallback = 1.0 if correct else 0.0
+    if raw_score is None:
+        return fallback
+    try:
+        value = float(raw_score)  # type: ignore[arg-type]
+    except (ValueError, TypeError, OverflowError):
+        logger.debug("Malformed checkpoint score %r; using correct flag", raw_score)
+        return fallback
+    return value if math.isfinite(value) else fallback
+
 
 _SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -283,7 +298,7 @@ def _parse_checkpoint_record(rec: dict[str, Any]) -> dict[str, Any] | None:
         task_id = str(result.get("task_id") or rec.get("task_id") or "")
         correct = bool(result.get("correct"))
         raw_score = result.get("score")
-        score = float(raw_score) if raw_score is not None else (1.0 if correct else 0.0)
+        score = _safe_score(raw_score, correct)
         return {
             "arm": str(rec.get("arm", "")),
             "task_id": task_id,
@@ -298,7 +313,7 @@ def _parse_checkpoint_record(rec: dict[str, Any]) -> dict[str, Any] | None:
         }
     correct = bool(rec.get("correct"))
     raw_score = rec.get("score")
-    score = float(raw_score) if raw_score is not None else (1.0 if correct else 0.0)
+    score = _safe_score(raw_score, correct)
     return {
         "arm": str(rec.get("arm", "")),
         "task_id": str(rec.get("task_id", "")),
@@ -362,11 +377,6 @@ def _read_checkpoint_scores(path: Path) -> dict[str, list[dict[str, Any]]]:
 # ---------------------------------------------------------------------------
 
 
-def _is_bare_real_directory(path: Path) -> bool:
-    """Return True if path is a real directory (not a symlink) and exists."""
-    return path.exists() and path.is_dir() and not path.is_symlink() and not path.resolve().is_symlink()
-
-
 def _safe_resolve(root: Path, *parts: str) -> Path | None:
     """Resolve *parts* under *root*; return the resolved path.
 
@@ -391,27 +401,6 @@ def _safe_resolve(root: Path, *parts: str) -> Path | None:
         final.relative_to(root_resolved)
     except ValueError:
         logger.warning("Path escapes root: %s", final)
-        return None
-    if not final.exists():
-        return None
-    return final
-
-
-def _safe_resolve_file(root: Path, *parts: str) -> Path | None:
-    """Like _safe_resolve but for files (does not require is_dir)."""
-    root_resolved = root.resolve()
-    current = root_resolved
-    for part in parts:
-        candidate = current / part
-        if candidate.is_symlink():
-            return None
-        current = candidate
-    final = current.resolve()
-    if final.is_symlink():
-        return None
-    try:
-        final.relative_to(root_resolved)
-    except ValueError:
         return None
     if not final.exists():
         return None
@@ -780,9 +769,9 @@ def _build_memory_inventory(
                     for assertion_id in view.get("contributor_ids") or []
                 }
             operations.discard("")
-            if operations == {"absolute"}:
+            if operations and all(sets_value(o) for o in operations):
                 derivation = "absolute"
-            elif operations == {"delta"}:
+            elif operations and all(adjusts_value(o) for o in operations):
                 derivation = "delta"
             elif operations:
                 derivation = "mixed"
@@ -863,6 +852,10 @@ class BenchRunCatalog:
         if not self._run_dirs and self._root is not None:
             self._run_dirs = _discover_run_dirs(self._root)
 
+    def _rediscover(self) -> None:
+        if self._root is not None:
+            self._run_dirs = _discover_run_dirs(self._root)
+
     def _run_dir(self, run_id: str) -> Path | None:
         if self._root is None:
             return None
@@ -871,13 +864,16 @@ class BenchRunCatalog:
         self._ensure_discovered()
         rel = self._run_dirs.get(run_id)
         if rel is None:
+            self._rediscover()
+            rel = self._run_dirs.get(run_id)
+        if rel is None:
             return None
         return _safe_resolve(self._root, *rel.parts)
 
     def list_runs(self) -> list[BenchRun]:
         if self._root is None:
             return []
-        self._ensure_discovered()
+        self._rediscover()
         entries: list[tuple[float, str, Path]] = []
         for rid, rel in self._run_dirs.items():
             run_dir = _safe_resolve(self._root, *rel.parts)
@@ -887,7 +883,7 @@ class BenchRunCatalog:
             entries.append((mtime, rid, run_dir))
         entries.sort(key=lambda x: x[0], reverse=True)
         runs: list[BenchRun] = []
-        for mtime, rid, run_dir in entries:
+        for _mtime, rid, run_dir in entries:
             manifest = _read_json(run_dir / "manifest.json")
             if not isinstance(manifest, list):
                 continue

@@ -130,7 +130,7 @@ def build_similarity_lab_rows() -> list[SimilarityLabRow]:
     family_message: dict[str, str] = {
         qid: scenarios[0].current_message for qid, scenarios in families.items()
     }
-    for qid, scenarios in families.items():
+    for qid, _scenarios in families.items():
         other_candidates: list[tuple[str, str]] = []
         for other_qid, other_scenarios in families.items():
             if other_qid == qid:

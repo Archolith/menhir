@@ -156,9 +156,59 @@ Behaviors that surprise callers:
   defense in depth, and it stops small models from spending prompt budget on — and
   mis-selecting from — tools they cannot invoke. An **empty** tier (local stdio trust,
   CT-002; or no-auth loopback) is deliberately **not** filtered, matching the invocation gate.
-  Note the gateway's `always_visible` pinning in `mcp/server.py` does **not** apply here: the
-  remote surface uses the MCP SDK's `FastMCP` (`mcp.server.fastmcp`), which has no
-  tool-transform hook, whereas the gateway uses the separate `fastmcp` v2 package.
+  The remote surface uses the MCP SDK's `FastMCP` (`mcp.server.fastmcp`), which has no
+  tool-transform hook, so the gateway's pinning in `mcp/server.py` is reimplemented here as
+  **tool-search mode**: `tools/list` returns the pinned tools (`ALWAYS_VISIBLE_TOOLS`) plus
+  `search_tools` and `call_tool`. Off by default; on per request with the
+  `X-Menhir-Tool-Search: 1` header or `?tool_search=1`, or server-wide with
+  `MENHIR_REMOTE_TOOL_SEARCH=1` (header, then query, then env). Search and `call_tool` run over
+  the same tier- and allowlist-filtered catalog as `tools/list`, and `BaseTool.execute` still
+  gates the call. Direct `tools/call` of an unlisted but permitted tool keeps working.
+
+### Production client policy (OAuth)
+
+In production, each OAuth `client_id` must appear in the digest-bound client policy
+(`MENHIR_CLIENT_POLICY_PATH` + `MENHIR_CLIENT_POLICY_DIGEST`, loaded by
+`src/menhir/api/client_policy.py`). The policy fixes the client's exact scopes, its
+`maximum_tier`, and its tool allowlist. Versions 1 and 2 spell the allowlist out as
+`allowed_tools`/`denied_tools`. Version 3 builds it from named tool profiles
+(`src/menhir/mcp/tool_profiles.py`, mirrored in `mcp-tools.yaml`):
+
+| Profile | What it covers |
+|---------|----------------|
+| `core` | recall, context, structure, provenance, `add_memory`, everyday todos |
+| `curate` | flagging, promotion, deletion, candidates, conflicts, artifacts, todo lifecycle, ingest |
+| `operate` | stats, entropy, enrichment and scheduler control |
+| `admin` | `list_clients`, `mint_client`, `revoke_client`, `delete_namespace` |
+
+A v3 client lists `profiles`, plus optional `allow` and `deny` tool names. Resolution:
+
+- Profile tools above the client's `maximum_tier` are left out and logged at INFO. An
+  explicit `allow` above the tier fails the load.
+- The policy's top-level `profile_catalog` pins the catalog version it was written for.
+  Tools added to a profile in a later catalog are withheld from it and logged as a WARNING;
+  startup continues. A policy pinned to a catalog newer than the build fails the load.
+- A v3 client's `scopes` must equal its tier's: readonly `menhir:read`, agent adds
+  `menhir:write`, operator adds `menhir:admin`.
+
+The `access_contract.products` map is the deployment's own: any product names, each with
+a role of `readonly`, `agent` or `operator` (v2 allows only `agent` and `operator`). Every
+client of a product must sit at that tier, and in v3 a product client never resolves an
+`admin` tool. Clients outside any product, such as an operator CLI, may hold `admin`.
+
+Changing a client's tier changes its scopes, so the client must reauthorize: refresh
+tokens carry the old scopes and are refused. Changing only its tools takes effect once the
+server restarts with the new policy, and existing tokens keep working.
+
+When a build adds MCP tools, a v1/v2 policy fails startup until every client decides them.
+`scripts/update_client_policy.py <policy>` prints what it would add (operator: allowed
+unless operator-denied; agent: allowed only if in the agent set; readonly: denied) and the
+new `MENHIR_CLIENT_POLICY_DIGEST`; `--out <file>` writes it after loading it as startup
+does. For v3, `--profile-catalog N` re-pins the catalog so newer profile tools are granted.
+Deploy the new file and the new digest together.
+
+Agent Smith client-metadata documents advertise the scopes the policy gives that client,
+falling back to the built-in table when the client is not in the policy.
 
 Throwaway/benchmark recipe (unauthenticated, local only):
 
@@ -228,7 +278,7 @@ Ingest a single document or text file into the memory graph.
 Concept id: `mcp.tool.add_candidate`
 
 Stage a low-trust memory/friction candidate for human review — not recalled until
-approved via `resolve_conflict`/the Explorer's candidate approval flow.
+approved with `review_candidate` (or the Explorer's candidate approval flow).
 - **`content`** (str): The candidate content to stage for review.
 - **`source`** (str): Source label for where this candidate originated.
 - **`cluster_id`** (str): Cluster identifier for grouping related candidates.
@@ -242,6 +292,35 @@ approved via `resolve_conflict`/the Explorer's candidate approval flow.
 - **`notes`** (list[str], optional): Supporting notes or context.
 - **`source_confidence`** (float, optional): Confidence level from 0.0 to 1.0 (default: 0.5).
 - Returns confirmation with the candidate uuid, cluster_id, and review status.
+
+### `list_candidates`
+Concept id: `mcp.tool.list_candidates`
+
+Read-only list of candidates awaiting review, newest activity first (#431).
+- **`namespace`** (str, optional): Silo. Empty spans all, and each candidate shows its
+  `namespace=`. A pinned client always gets its own silo.
+- **`limit`** (int, optional): Max rows (default 20, clamped to 1..100).
+- **`source`** (str, optional): Filter on the `add_candidate` source label.
+- Each candidate shows uuid, label, kind, type, source, evidence, sessions, last seen, a
+  content excerpt and up to three notes. The list opens with a line marking its text as
+  unreviewed and untrusted.
+
+### `review_candidate`
+Concept id: `mcp.tool.review_candidate`
+
+Approve or reject one candidate (operator tier, #431).
+- **`uuid`** (str): The candidate's uuid.
+- **`decision`** (str): `approve` or `reject`.
+- **`namespace`** (str, optional): Silo. A candidate that exists in another silo is refused;
+  the backend write is scoped in the same statement, so the read is never the authority.
+- `approve` embeds the candidate's name (candidates are written without `name_embedding`, the
+  property vector recall reads) and writes it with the `PERSISTENT` flip in one statement,
+  then runs the contradiction check consolidation uses. The embed (bounded at 30 s) and the
+  check are best-effort: the reply says when the name could not be embedded and how many
+  possible contradictions were found.
+- `reject` deletes the candidate. No suppression is recorded, so the same emitter can stage
+  it again.
+- A candidate that is already approved, rejected or missing reads as not found.
 
 ### `get_enrichment_status`
 Concept id: `mcp.tool.get_enrichment_status`
@@ -376,8 +455,10 @@ Scan persistent entity nodes for similarity-based conflicts.
 Concept id: `mcp.tool.run_llm_conflict_review`
 
 Run LLM contradiction confirmation on `pending_llm_review` conflicts immediately.
-- **`limit`** (int, optional): Max groups to process (default: 20).
-- Confirmed contradictions become `unresolved` (visible in `list_conflicts`), false positives are cleared.
+- **`limit`** (int, optional): Max groups to process, and max LLM calls (default: 20).
+- Each pending member is compared with the rest of its group. A confirmed member becomes
+  `unresolved` (visible in `list_conflicts`); a member whose every pair is rejected leaves the group
+  as `false_positive`, and a group left with one member is dissolved.
 
 ### `requeue_conflicts_for_llm_review`
 Concept id: `mcp.tool.requeue_conflicts_for_llm_review`
@@ -406,11 +487,13 @@ restart the loop.
 Concept id: `mcp.tool.acknowledge_warning`
 Required tier: `operator`
 
-Silence an operator warning (`provider_auth`, `provider_billing` or `failed_episodes`) in
-`add_memory`, `add_memory_and_track`, `recall_context_memories`, `read_flagged_memories` and
-`build_context` output. The ack covers the current incident only: a provider warning comes back
-after the condition clears and recurs, and `failed_episodes` comes back when an episode fails
-after the ack. `get_memory_stats` keeps listing acknowledged warnings while they are active.
+Silence an operator warning (`provider_auth`, `provider_billing`, `failed_episodes` or
+`conflicts`) in `add_memory`, `add_memory_and_track`, `recall_context_memories`,
+`read_flagged_memories` and `build_context` output. The ack covers the current incident only: a
+provider warning comes back after the condition clears and recurs, `failed_episodes` comes back
+when an episode fails after the ack, and `conflicts` comes back when a conflict is confirmed, or
+has waited over 24h for LLM review, after the ack. `failed_episodes` and `conflicts` count every
+silo, so a namespace-pinned caller does not see them. `get_memory_stats` keeps listing acknowledged warnings while they are active.
 - `subject`: LLM call kind (`chat`, `embedding`, `response`) for provider kinds; empty acks all.
 - Returns what was acknowledged, or that nothing was active.
 
@@ -543,17 +626,75 @@ ordinary symmetric conflict.
   results.
 - Idempotent: promoting an already-promoted memory succeeds.
 
+### `retire_memory`
+Concept id: `mcp.tool.retire_memory`
+Required tier: `operator`
+
+Hide a memory from default recall without changing anything else. Visibility only: edges,
+typed assertions, scalar Views, counts, history and erasure reach are untouched. `recall_history`
+and `recall_timeline` still list it, labelled `retired: true`; decay, TTL deletion and merging skip
+it. Refused (distinct codes) for Views, CANDIDATE memories, PENDING/ENRICHING episodes, and
+flagged or retention-protected memories.
+- **`node_uuid`** (str): UUID of the memory to retire.
+- **`reason`** (str, optional): Why it is retired.
+- Idempotent: retiring a retired memory succeeds and keeps its first `retired_at`.
+
+### `restore_memory`
+Concept id: `mcp.tool.restore_memory`
+Required tier: `operator`
+
+Undo `retire_memory`: the memory returns to exactly its prior visibility.
+- **`node_uuid`** (str): UUID of the memory to restore.
+- Idempotent: restoring a memory that is not retired returns `not_retired`.
+
 ### `delete_memory`
 Concept id: `mcp.tool.delete_memory`
 
 Delete a specific memory node and all its relationships.
 - **`node_uuid`** (str): The UUID of the memory node to delete.
+- Also deletes facts/entities derived only from it. Shared ones are stripped of the erased episode
+  and flagged `rederive_pending`; their text is blanked at erase time and hidden from recall until
+  the `derived_rederive` job rebuilds it from the remaining sources. Reasons include `prepare_failed` (did not run) and `erased_incomplete` (items without
+  provenance, or a missing twin).
+
+### `delete_memories`
+Concept id: `mcp.tool.delete_memories`
+Required tier: `operator`
+
+Erase up to 100 ids, each exactly as `delete_memory` erases one: the same ownership guard, erase
+path and messages. This is how the `default` namespace is cleared, since `delete_namespace` refuses it (#476).
+- **`node_uuids`** (list[str]): 1-100 canonical uuids (memory, entity, TurnEvidence turn or
+  typed-assertion ids). More than 100, or any invalid id, refuses the whole call with nothing run.
+- **`namespace`** (str, optional): An id proven to be in another silo is refused; pinned clients
+  have this forced.
+- **`dry_run`** (bool, optional): Defaults to **true**, which reports what each id resolves to
+  without erasing. Pass false to erase.
+- Returns `results` (one per distinct id: `id`, `reason`, `message`) and `totals` by reason. Ids
+  run sequentially, and a failure on one id does not stop the rest. Once the 90 s budget is spent,
+  the remaining ids are reported as `not_run`.
+
+### `list_namespace_memories`
+Concept id: `mcp.tool.list_namespace_memories`
+Required tier: `operator`
+
+Read-only. Pages a namespace's erasable records and returns the ids `delete_memories` accepts.
+Silo membership uses the erase's own rule (namespace, else group_id, blank = `default`), so
+`default` covers all its stored spellings. Never lists structure rows, artifacts, Todos,
+WorkArtifacts, evidence projections or Graphiti twins.
+- **`namespace`** (str, optional): Defaults to `default`. Pinned clients have this forced.
+- **`kind`** (str, optional): `memory` (default), `turn_evidence` or `typed_assertion`.
+- **`limit`** (int, optional): Page size, 1-100 (default 50).
+- **`after_id`** (str, optional): The previous page's `next_after_id`.
+- **`source`** (str, optional): Memories from this source only.
+- Results are ordered by id, not time. `next_after_id` is null on the last page.
 
 ### `delete_namespace`
 Concept id: `mcp.tool.delete_namespace`
 Required tier: `operator`
 
 Tear down a throwaway/eval namespace silo. Refuses the default/shared namespace.
+Includes the namespace's TODOs and WorkArtifacts and their unshared subordinates; not the
+structure graph. Results carry `by_label`; dry runs also list `not_covered`.
 - **`namespace`** (str): The namespace silo to delete.
 - **`max_nodes`** (int, optional): Safety gate — refuses deletion if the namespace has
   more nodes than this (default: 200).
@@ -678,7 +819,8 @@ One read-only view of everything waiting on the owner's decision.
   none stale reads `unknown` and points at `list_todos` rather than claiming `none`.
 - Each section's read is bounded at 20s. A failing or hung section renders
   `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render.
-- The candidates section opens with a line marking its text as unreviewed and untrusted.
+- The candidates section opens with a line marking its text as unreviewed and untrusted, and
+  points at `review_candidate` to act.
 
 ### `get_artifact_relationships`
 Concept id: `mcp.tool.get_artifact_relationships`
@@ -706,13 +848,16 @@ Declare a relationship between two artifacts.
 Concept id: `mcp.tool.supersede_artifact`
 
 Record that one artifact replaces another.
-- **`new_uuid`** (str): The replacing artifact.
+- **`new_uuid`** (str): The replacing artifact. Must not be `SUPERSEDED` or `DEFERRED`.
 - **`old_uuid`** (str): The artifact being replaced.
 - Writes the `SUPERSEDES` edge and moves the old artifact to `SUPERSEDED` in one statement:
   an edge pointing at an artifact still marked `APPROVED`, or a `SUPERSEDED` artifact with
   no record of what replaced it, are both states the graph must never hold.
 - Same-type only. An already-terminal artifact is refused rather than re-superseded, so the
   recorded replacement stays the one that applied.
+- A terminal replacement is refused too, so `SUPERSEDES` never forms a cycle (#678). Record a
+  chain oldest first: once v3 supersedes v2, `supersede_artifact(v2, v1)` is refused and v1
+  stays live. Supersede v1 with v3 directly instead.
 
 ### `transition_artifact`
 Concept id: `mcp.tool.transition_artifact`

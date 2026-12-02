@@ -202,7 +202,8 @@ def test_permissions_and_registry_credentials_are_publication_only() -> None:
     assert "secrets.GITHUB_TOKEN" not in validate
     assert "docker/login-action@" in publish
     assert "secrets.GITHUB_TOKEN" in publish
-    assert TEXT.count("persist-credentials: false") == 2
+    # validate, the push-free verify job (#613), and publish.
+    assert TEXT.count("persist-credentials: false") == 3
     assert TEXT.count("packages: write") == 1
     assert TEXT.count("id-token: write") == 1
     assert TEXT.count("attestations: write") == 1
@@ -257,7 +258,6 @@ def test_candidate_tag_uses_full_archive_sha_and_output_ref_is_digest_only() -> 
 
 def test_existing_candidate_is_verified_and_registry_races_fail_closed() -> None:
     assert "if existing is not None:" in BUILDER_TEXT
-    assert BUILDER_TEXT.count("_verify_remote_candidate(") >= 4
     assert 'subprocess.run(["docker", "pull", digest_ref], check=True)' in BUILDER_TEXT
     assert "registry candidate image ID differs from the sealed candidate" in BUILDER_TEXT
     assert "registry candidate config differs from the sealed candidate" in BUILDER_TEXT

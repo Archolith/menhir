@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
+import re
 from collections.abc import Callable, Sequence
 from typing import Any
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from menhir.api.client_policy import ClientPolicyAuthority
 from menhir.api.client_token_store import ClientTokenStore
@@ -40,6 +42,7 @@ type Receive = Callable
 type Send = Callable
 
 _EXEMPT_PATHS = frozenset({"/api/health", "/api/ready"})
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 _EXEMPT_PATH_PREFIXES = frozenset({"/explorer/static"})
 _ADMIN_PATH_PREFIX = "/api/admin/"
 # The only admin capability an unauthenticated loopback caller may bootstrap.
@@ -195,8 +198,17 @@ class BearerAuthMiddleware:
         auth_mode: AuthMode | None = None,
         force_readonly: bool = False,
         client_policy: ClientPolicyAuthority | None = None,
+        loopback_tool_allowlist: frozenset[str] | None = None,
+        allowed_origins: Sequence[str] = (),
     ) -> None:
         self.app = app
+        # Browser origins a credential-free loopback grant accepts besides loopback ones
+        # (MENHIR_CORS_ORIGINS). Compared exactly, case-insensitively, without a trailing slash.
+        self._allowed_origins = frozenset(
+            o.strip().lower().rstrip("/") for o in allowed_origins if o.strip()
+        )
+        # #439: the MCP tools a keyless loopback caller may see and call; None is every tool.
+        self._loopback_tool_allowlist = loopback_tool_allowlist
         self._operator_key = operator_key or api_key  # backwards compat: api_key -> operator
         self._agent_key = agent_key
         self._readonly_key = readonly_key
@@ -273,6 +285,64 @@ class BearerAuthMiddleware:
         client = scope.get("client")
         host = client[0] if client else ""
         return is_loopback_host(host)
+
+    @staticmethod
+    def _host_header_is_loopback(headers: dict[bytes, bytes]) -> bool:
+        """Return True unless the request names a non-loopback host.
+
+        DNS rebinding: a web page whose own hostname re-resolves to 127.0.0.1 reaches a
+        loopback-bound server from the user's browser, from a loopback peer, with no forwarding
+        header, but its Host header still names the attacker's domain. Every credential-free
+        loopback grant must therefore also see a loopback Host. A request without Host is not
+        a browser request and is left to the peer and forwarding checks.
+        """
+        raw = headers.get(b"host")
+        if raw is None:
+            return True
+        host = raw.decode("latin-1").strip().lower()
+        if host.startswith("["):
+            host = host[1:host.find("]")] if "]" in host else host[1:]
+        elif host.count(":") == 1:
+            host = host.rsplit(":", 1)[0]
+        if host == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return False
+
+    def _is_cross_origin_browser_request(
+        self, scope: Scope, headers: dict[bytes, bytes]
+    ) -> bool:
+        """Return True when a browser page on another origin sent this request.
+
+        The Host check stops DNS rebinding, but a page on any site can still send a body-less
+        cross-site POST to http://localhost:<port>/ (Host is localhost). Every credential-free
+        loopback grant must refuse it. Non-browser clients (stdio bridge, CLI, BackendClient)
+        send no Origin and no Sec-Fetch-Site, so they are unaffected.
+        """
+        raw_origin = headers.get(b"origin")
+        if raw_origin is not None:
+            origin = raw_origin.decode("latin-1").strip().lower().rstrip("/")
+            if origin in self._allowed_origins:
+                return False
+            parts = urlsplit(origin)
+            host = parts.hostname or ""
+            if parts.scheme not in ("http", "https") or not host:
+                return True  # includes the opaque "null" origin
+            if host == "localhost":
+                return False
+            try:
+                return not ipaddress.ip_address(host).is_loopback
+            except ValueError:
+                return True
+        # Origin can be absent on older browsers; Sec-Fetch-Site still marks a cross-site
+        # request. GET/HEAD are excluded so following a link to the explorer keeps working.
+        site = headers.get(b"sec-fetch-site", b"").decode("latin-1").strip().lower()
+        if site != "cross-site":
+            return False
+        method = str(scope.get("method", "GET")).upper()
+        return scope.get("type") == "websocket" or method not in ("GET", "HEAD")
 
     @staticmethod
     def _has_proxy_forwarding_header(headers: dict[bytes, bytes]) -> bool:
@@ -385,6 +455,17 @@ class BearerAuthMiddleware:
             return
 
         path: str = scope.get("path", "")
+        # Route regexes end in `$`, which also matches before a trailing newline, so the
+        # router can match a path this gate did not recognise. Refuse control characters.
+        if _CONTROL_CHAR_RE.search(path):
+            await self._send_auth_error(
+                scope,
+                send,
+                status_code=400,
+                detail="Request path contains a control character",
+                code="invalid_path",
+            )
+            return
         is_mcp = _is_mcp_path(path)
         is_api = path.startswith("/api/")
         is_explorer = path == "/explorer" or path.startswith("/explorer/")
@@ -440,9 +521,14 @@ class BearerAuthMiddleware:
         # stricter three-way `and` broke all three. The mint path is stricter because it issues
         # credentials; this one has a different contract, and the defect was only ever the
         # unevaluated forwarding term.
+        # A loopback Host is also required: a DNS-rebound page is a loopback peer with no
+        # forwarding header, and only its Host names the attacker's domain.
         explorer_loopback_ok = (
-            self._loopback_admin_ok or self._client_is_loopback(scope)
-        ) and not self._has_proxy_forwarding_header(headers)
+            (self._loopback_admin_ok or self._client_is_loopback(scope))
+            and not self._has_proxy_forwarding_header(headers)
+            and self._host_header_is_loopback(headers)
+            and not self._is_cross_origin_browser_request(scope, headers)
+        )
         if is_explorer and explorer_loopback_ok:
             await self.app(scope, receive, send)
             return
@@ -507,11 +593,40 @@ class BearerAuthMiddleware:
                     code="proxied_request_without_auth",
                 )
                 return
+            # DNS rebinding: a browser page can reach a loopback bind with a non-loopback Host.
+            if not self._host_header_is_loopback(headers):
+                await self._send_auth_error(
+                    scope,
+                    send,
+                    status_code=401,
+                    detail=(
+                        "This server runs with authentication disabled and only answers requests "
+                        "addressed to localhost, 127.0.0.1 or [::1]. This request names another "
+                        "host. Configure an API key or per-client tokens to serve other hosts."
+                    ),
+                    code="non_loopback_host_without_auth",
+                )
+                return
+            # A page on another site can reach a loopback bind from the user's browser with a
+            # loopback Host; only its Origin (or Sec-Fetch-Site) says where it came from.
+            if self._is_cross_origin_browser_request(scope, headers):
+                await self._send_auth_error(
+                    scope,
+                    send,
+                    status_code=403,
+                    detail=(
+                        "This server runs with authentication disabled and does not accept "
+                        "requests from web pages on other origins. Add the origin to "
+                        "MENHIR_CORS_ORIGINS, or configure an API key or per-client tokens."
+                    ),
+                    code="cross_origin_without_auth",
+                )
+                return
 
             # Loopback no-auth: no tokens, but still capture self-declared per-client
             # identity for provenance/telemetry. Safe because startup guarantees a
             # loopback bind (bind-safety guard). Labels are cooperative, not an
-            # enforced security boundary. Access/tier behavior is unchanged.
+            # enforced security boundary.
             user_id, session_id, client_id, client_name = self._request_session_headers(
                 headers, path=path, api_key="", qs=qs, trust_identity_headers=True
             )
@@ -524,9 +639,18 @@ class BearerAuthMiddleware:
             # deployment -- the same authority the loopback bootstrap mint grants -- still
             # clamped to readonly while the candidate fence is active.
             tier_token = bind_request_tier(self._effective_tier("operator"))
+            # #439: on MCP paths a keyless caller gets the loopback tool set, not every tool.
+            # /api/* keeps the operator tier for the CLI and explorer.
+            allowlist_token = (
+                bind_request_tool_allowlist(self._loopback_tool_allowlist)
+                if is_mcp and self._loopback_tool_allowlist is not None
+                else None
+            )
             try:
                 await self.app(scope, receive, send)
             finally:
+                if allowlist_token is not None:
+                    reset_request_tool_allowlist(allowlist_token)
                 reset_request_tier(tier_token)
                 reset_request_session(session_token)
             return
@@ -621,6 +745,8 @@ class BearerAuthMiddleware:
                 self._loopback_admin_ok
                 and self._client_is_loopback(scope)
                 and not self._has_proxy_forwarding_header(headers)
+                and self._host_header_is_loopback(headers)
+                and not self._is_cross_origin_browser_request(scope, headers)
             )
 
             admin_identity: tuple[str, str] | None = None  # (client_id, client_name)
