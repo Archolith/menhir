@@ -535,7 +535,9 @@ def _follow_uuid_reseed(report: Any) -> None:
 
     ``uuid_seed`` makes the fork replace every extracted edge uuid in place after the extraction
     hook returned; without this the results keep the old uuids, ``decide_edge_expiry`` finds no
-    classification and the persist step drops every contract row.
+    classification and the persist step drops every contract row. A result anchored on another
+    fact of the episode names that fact's edge in ``anchor_ref``; it follows the reseed too, or the
+    persisted ``time_anchor_ref`` names an edge that does not exist (and differs on every run).
     """
     import dataclasses
 
@@ -546,7 +548,12 @@ def _follow_uuid_reseed(report: Any) -> None:
     if all(old == new for old, new in current.items()):
         return
     report.results = tuple(
-        dataclasses.replace(r, edge_uuid=current.get(r.edge_uuid, r.edge_uuid)) for r in report.results
+        dataclasses.replace(
+            r,
+            edge_uuid=current.get(r.edge_uuid, r.edge_uuid),
+            anchor_ref=current.get(r.anchor_ref, r.anchor_ref) if r.anchor_ref else r.anchor_ref,
+        )
+        for r in report.results
     )
     report._edge_refs = [(current[old], edge) for old, edge in refs]
 

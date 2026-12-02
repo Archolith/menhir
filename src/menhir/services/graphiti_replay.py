@@ -398,6 +398,8 @@ async def replay_episode(
         return ReplayResult(DIFFERS, "chat_requests")
     if ctx.served_vectors != set(ctx.vectors):
         return ReplayResult(DIFFERS, "embed_requests")
+    if ctx.served_rankings != set(ctx.rankings):
+        return ReplayResult(DIFFERS, "fulltext_rankings")
     result = prepared.receipt.result
     assert isinstance(result, ReusableOutcome)
     out, state = _target_output_sha(target_graph, source.queue_uuid, source.twin_uuid)

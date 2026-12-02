@@ -1,3 +1,7 @@
+## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
+
+- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.
+
 ## 2026-12-01 - The replay digest compares the Graphiti stage only (#469)
 
 - `src/menhir/cli/ingest_replay.py`: `semantic_rows` keeps entities and twins (nodes with `group_id`)

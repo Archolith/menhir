@@ -1,8 +1,9 @@
 """Replay serving for Graphiti observations (#469 Phase 4b).
 
 A ``ReplayContext`` bound on a ContextVar makes the provider choke points answer from a retained
-observation: chat by (request digest, ordinal), embeddings by input sha256. In ``verify`` mode any
-call that would leave the process raises ``ReplayMiss`` and is counted. Every hook here is a no-op
+observation: chat by (request digest, ordinal), embeddings by input sha256, and the fork's BM25 lane
+rankings by (key digest, ordinal). In ``verify`` mode any call that would leave the process, and
+any ranking the observation does not hold, raises ``ReplayMiss`` and is counted. Every hook here is a no-op
 unless a context is bound, so non-replay paths are unchanged.
 """
 
@@ -22,9 +23,11 @@ __all__ = [
     "ReplayMiss",
     "active_replay_context",
     "bound_replay_context",
+    "fulltext_ranking_unavailable",
     "replay_context_bound",
     "serve_chat",
     "serve_embeddings",
+    "serve_fulltext_ranking",
     "trip_network",
 ]
 
@@ -63,7 +66,13 @@ class ReplayContext:
     attempts: dict[tuple[str, int], tuple[str, Any]] = field(default_factory=dict)
     #: input_sha256 -> (model, dimensions, float32 little-endian bytes)
     vectors: dict[str, tuple[str, int, bytes]] = field(default_factory=dict)
+    #: (fulltext key sha256, ordinal) -> ranked uuids
+    rankings: dict[tuple[str, int], tuple[str, ...]] = field(default_factory=dict)
+    #: Chat ordinals per request digest; their sum is the number of chat requests served.
     ordinals: dict[str, int] = field(default_factory=dict)
+    #: Ranking ordinals per key digest, kept apart from the chat count.
+    ranking_ordinals: dict[str, int] = field(default_factory=dict)
+    served_rankings: set[tuple[str, int]] = field(default_factory=set)
     served_vectors: set[str] = field(default_factory=set)
     misses: int = 0
     network_calls: int = 0
@@ -85,6 +94,8 @@ class ReplayContext:
             ctx.attempts[(attempt.request_sha256, int(attempt.ordinal))] = (
                 attempt.outcome, attempt.response,
             )
+        for ranking in getattr(observation, "fulltext_rankings", ()):
+            ctx.rankings[(ranking.key_sha256, int(ranking.ordinal))] = tuple(ranking.uuids)
         for ref in observation.vectors:
             blob = vectors.get(ref.input_sha256)
             if blob is not None:
@@ -207,3 +218,35 @@ def serve_embeddings(texts: Sequence[str], dimensions: int | None) -> list[list[
         ctx.served_vectors.add(sha)
         out.append(list(struct.unpack(f"<{len(blob) // 4}f", blob)))
     return out
+
+
+def serve_fulltext_ranking(lane: str, key_sha256: str) -> tuple[str, ...] | None:
+    """The source's ranked uuids for this BM25 lane call, or None when no replay context is bound.
+
+    A ranking the observation does not hold raises ``ReplayMiss`` in verify mode; in pay mode it
+    returns None so the search runs live.
+    """
+    ctx = _ACTIVE.get()
+    if ctx is None:
+        return None
+    with ctx._lock:
+        ordinal = ctx.ranking_ordinals.get(key_sha256, 0)
+        ctx.ranking_ordinals[key_sha256] = ordinal + 1
+    held = ctx.rankings.get((key_sha256, ordinal))
+    if held is None:
+        if ctx.verify:
+            raise ctx.miss(f"fulltext:{lane}:{key_sha256[:12]}#{ordinal}")
+        return None
+    with ctx._lock:
+        ctx.served_rankings.add((key_sha256, ordinal))
+    return held
+
+
+def fulltext_ranking_unavailable(lane: str, key_sha256: str, missing: int) -> None:
+    """A served ranking names items the target does not hold: the target's candidates differ."""
+    ctx = _ACTIVE.get()
+    if ctx is None:
+        return
+    raise ctx.note_divergence(
+        "candidates", f"fulltext {lane} ranking {key_sha256[:12]} names {missing} items the target lacks"
+    )

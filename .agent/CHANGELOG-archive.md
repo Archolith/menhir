@@ -2,6 +2,11 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-11-26 - Preserve pending projection work across version changes (#725)
+
+- Keep the exact pending generations from the outgoing definition version available for review. Requeue settled targets under the new version.
+- Refuse ordinary target updates that would replace retained work. Report retained targets as stale and keep them out of worker queues.
+
 ## 2026-11-26 - Schedule registered projection workers (#725)
 
 - Give each explicitly registered projection definition a separate maintenance job with a 100-item batch. An empty registration set adds no jobs.

@@ -426,22 +426,24 @@ def test_anchored_time_results_follow_a_uuid_reseed():
     from menhir.infrastructure.anchored_time import AnchoredTimeReport, AnchoredTimeResult
     from menhir.infrastructure.graphiti_extraction_policy import _follow_uuid_reseed
 
-    def result(uuid: str) -> AnchoredTimeResult:
+    def result(uuid: str, anchor_ref: str | None = None) -> AnchoredTimeResult:
         return AnchoredTimeResult(
             edge_uuid=uuid, fact_index=0, expression=None, basis="b", kind="point_event", granularity=None,
-            window_start=None, window_end=None, anchor_ref=None, anchor_offset=None, planned_window=None,
+            window_start=None, window_end=None, anchor_ref=anchor_ref, anchor_offset=None, planned_window=None,
             guard=None, written=False, reason="plan", graphiti_valid_at=None, new_valid_at=None,
         )
 
-    edge = SimpleNamespace(uuid="old-1")
+    edge, other = SimpleNamespace(uuid="old-1"), SimpleNamespace(uuid="old-2")
     report = AnchoredTimeReport(status="ok", expiry=True)
-    report.results = (result("old-1"),)
-    report._edge_refs = [("old-1", edge)]
-    edge.uuid = "seeded-1"  # what the fork's reseed does, in place
+    # old-2 is anchored on the fact of old-1; an "event" anchor is free text and stays as it is.
+    report.results = (result("old-1"), result("old-2", anchor_ref="old-1"), result("old-3", "the wedding"))
+    report._edge_refs = [("old-1", edge), ("old-2", other)]
+    edge.uuid, other.uuid = "seeded-1", "seeded-2"  # what the fork's reseed does, in place
     _follow_uuid_reseed(report)
-    assert [r.edge_uuid for r in report.results] == ["seeded-1"]
+    expected = [("seeded-1", None), ("seeded-2", "seeded-1"), ("old-3", "the wedding")]
+    assert [(r.edge_uuid, r.anchor_ref) for r in report.results] == expected
     _follow_uuid_reseed(report)  # idempotent
-    assert [r.edge_uuid for r in report.results] == ["seeded-1"]
+    assert [(r.edge_uuid, r.anchor_ref) for r in report.results] == expected
 
 
 # -- setting --------------------------------------------------------------------------------------

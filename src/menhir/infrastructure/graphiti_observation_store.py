@@ -28,6 +28,7 @@ from menhir.domain.graphiti_observation import (
     ObservationCapture,
     ObservationCaptureItem,
     ObservationChatAttempt,
+    ObservationFulltextRanking,
     ObservationVectorRef,
 )
 from menhir.infrastructure.erasure_fence import warn_if_on_event_loop
@@ -109,8 +110,10 @@ def build_observation(
         for e in embeds
     ]
     sections = ObservationCapture()
+    rankings: list[ObservationFulltextRanking] = []
     roles: dict[str, str] = {str(source_episode_uuid): "source"}
     if capture is not None:
+        rankings = [ObservationFulltextRanking(**r) for r in capture.ranking_items()]
         sections = ObservationCapture(
             add_episode=[ObservationCaptureItem(**i) for i in capture.keyed_items("add_episode")],
             finalize=[ObservationCaptureItem(**i) for i in capture.keyed_items("finalize")],
@@ -125,6 +128,7 @@ def build_observation(
         capture_id=capture_id,
         chat_attempts=attempts,
         vectors=refs,
+        fulltext_rankings=rankings,
         capture=sections,
     )
     subjects = [ObservationSubject(u, r) for u, r in sorted(roles.items())]
