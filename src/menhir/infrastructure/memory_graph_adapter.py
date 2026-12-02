@@ -92,45 +92,40 @@ class MemoryGraphAdapter:
         return self.extensions.view_kinds if self.extensions else None
 
     def __post_init__(self) -> None:
+        from menhir.infrastructure.build_report_queries import BuildReportQueries
+        from menhir.infrastructure.graph_backend import build_graph_backend
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
         from menhir.infrastructure.structure_queries import StructureGraphWriter
-        from menhir.infrastructure.todo_repository import TodoRepository
         from menhir.infrastructure.temporal_repository import TemporalRepository
-        from menhir.infrastructure.candidate_repository import CandidateRepository
-        from menhir.infrastructure.artifact_repository import ArtifactRepository
-        from menhir.infrastructure.view_repository import build_view_repository
-        from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
-        from menhir.infrastructure.personal_memory_queries import PersonalMemoryRepository
         from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
+        from menhir.infrastructure.view_repository import build_view_repository
 
+        self._backend = build_graph_backend(self.neo4j)
         self._memory_queries = MemoryQueryRepository(self.neo4j, vector_catalog=VectorIndexCatalog())
         self._episodes = EpisodeRepository(self.neo4j)
         self._consolidation = ConsolidationRepository(self.neo4j)
         self._correlation = CorrelationRepository(self.neo4j)
         self._structure = StructureGraphWriter(self.neo4j)
-        self._todos = TodoRepository(self.neo4j)
+        self._todos = self._backend.todos()
         self._temporal = TemporalRepository(self.neo4j)
-        self._candidates = CandidateRepository(self.neo4j)
+        self._candidates = self._backend.candidates()
         # _artifacts is the L4 institutional loop (Decision/Failure/Incident);
         # _work_artifacts is the engineering-document model. Different classes
         # answering different questions -- see domain/work_artifact.py.
-        self._artifacts = ArtifactRepository(self.neo4j)
-        self._work_artifacts = WorkArtifactRepository(self.neo4j)
+        self._artifacts = self._backend.artifacts()
+        self._work_artifacts = self._backend.work_artifacts()
         from menhir.extensions import resolve_graph_extensions
 
         self.extensions = resolve_graph_extensions(self.extensions, bind=True)
         self._views = build_view_repository(self.neo4j, extensions=self.extensions)
-        self._personal_memory = PersonalMemoryRepository(self.neo4j)
+        self._personal_memory = self._backend.personal_memory()
         self._turn_evidence = TurnEvidenceRepository(self.neo4j)
-        from menhir.infrastructure.build_report_queries import BuildReportQueries
-
         self._build_report = BuildReportQueries(self.neo4j)
         from menhir.infrastructure.tool_event_repository import ToolEventRepository
         self._tool_events = ToolEventRepository(self.neo4j)
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
         self._typed_assertions = TypedAssertionRepository(self.neo4j)
-        from menhir.infrastructure.reversion_repository import PerceptionReversionRepository
-        self._reversion = PerceptionReversionRepository(self.neo4j)
+        self._reversion = self._backend.reversion()
 
     # -------------------------------------------------------------------------
     # Schema bootstrap (stays here — uses SHOW INDEXES admin query)

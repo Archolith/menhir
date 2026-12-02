@@ -1,0 +1,176 @@
+"""Self-contained FalkorDBLite implementations for PersonalMemoryRepository and structural anchoring."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+
+from menhir.domain.namespace import (
+    stamped_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+    turn_evidence_cursor_keys,
+)
+from menhir.infrastructure.falkor_backend.clock import falkor_now
+
+_TE_IN_KEYS = tenant_scope_cypher("t")
+
+
+def _sanitize_keys(keys: list[str]) -> list[str]:
+    return [k.replace("\x00", "__nul__") if "\x00" in k else k for k in keys]
+
+
+class FalkorPersonalMemoryRepository:
+    """Self-contained FalkorDBLite watermark repository for personal-memory consolidation."""
+
+    def __init__(self, repo: Any) -> None:
+        self._repo = repo
+
+    def mark_consolidated(self, namespace: str, *, at: str) -> None:
+        self._repo.execute(
+            """
+            MERGE (w:ConsolidationWatermark {group_id: $ns})
+            SET w.last_run_at = $at
+            """,
+            params={"ns": namespace, "at": at},
+        )
+
+    def advance_scalar_cursor(
+        self,
+        namespace: str,
+        *,
+        cursor_at: str,
+        cursor_uuid: str,
+        perceiver_version: str,
+        at: str,
+        evaluated: list[dict[str, str]] | None = None,
+    ) -> None:
+        query = """
+            UNWIND $keys AS k
+            MERGE (w:ScalarConsolidationWatermark {group_id: k})
+            WITH w, $cursor_at AS pos
+            WITH w, pos, (w.cursor_at IS NULL OR w.perceiver_version IS NULL
+                          OR w.perceiver_version <> $pv OR pos > w.cursor_at
+                          OR (pos = w.cursor_at AND $cu > coalesce(w.cursor_uuid, ''))) AS forward
+            SET w.cursor_at = CASE WHEN forward THEN pos ELSE w.cursor_at END,
+                w.cursor_uuid = CASE WHEN forward THEN $cu ELSE w.cursor_uuid END,
+                w.perceiver_version = $pv, w.last_run_at = $at
+        """
+        params: dict[str, Any] = {
+            "keys": _sanitize_keys(turn_evidence_cursor_keys(namespace)),
+            "cursor_at": cursor_at,
+            "cu": cursor_uuid,
+            "pv": str(perceiver_version),
+            "at": at,
+        }
+        if evaluated:
+            query += f"""
+            WITH count(*) AS _advanced
+            CALL {{
+                WITH _advanced
+                UNWIND $evaluated AS e
+                MATCH (t:TurnEvidence {{turn_id: e.turn_id}})
+                WHERE {_TE_IN_KEYS} AND t.recorded_at = e.recorded_at
+                SET t.scalar_evaluated_perceiver_version = $pv,
+                    t.scalar_evaluated_inputs_sha256 = e.inputs_sha256,
+                    t.scalar_evaluated_receipt_version = 1,
+                    t.scalar_evaluated_at = $at
+                RETURN count(t) AS _stamped
+            }}
+            """
+            params["evaluated"] = evaluated
+            params.update(tenant_scope_params(stamped_namespace(namespace)))
+        self._repo.execute(query, params=params)
+
+
+def resolve_structural_entities_falkor(
+    repo: Any,
+    project: str | list[str] | None,
+    file_paths: list[str],
+    *,
+    limit: int = 50,
+) -> list[dict[str, str]]:
+    """Self-contained FalkorDBLite structural reference resolution."""
+    if not file_paths:
+        return []
+    projects = [project] if isinstance(project, str) else project
+    project_clause = "AND n.structure_project IN $projects" if projects is not None else ""
+    rows = repo.execute(
+        f"""
+        UNWIND $paths AS reference
+        WITH reference, CASE WHEN reference STARTS WITH './' THEN substring(reference, 2)
+                             ELSE reference END AS candidate
+        CALL {{
+            WITH reference, candidate
+            MATCH (n:Entity)
+            WHERE n.structure_role IN ['file', 'File', 'entrypoint', 'config', 'test']
+              AND n.uuid IS NOT NULL
+              AND (n.structure_path = candidate
+                   OR (NOT (reference CONTAINS '/') AND n.structure_path ENDS WITH ('/' + candidate)))
+              {project_clause}
+            WITH n LIMIT 2
+            RETURN collect(n) AS matches
+        }}
+        WITH matches WHERE size(matches) = 1
+        WITH matches[0] AS n
+        RETURN DISTINCT n.uuid AS uuid,
+               n.structure_project AS project,
+               n.structure_path AS path
+        ORDER BY project, path, uuid
+        LIMIT $limit
+        """,
+        params={
+            "paths": list(dict.fromkeys(file_paths)),
+            "limit": int(limit),
+            **({"projects": projects} if projects is not None else {}),
+        },
+    )
+    return [
+        {"uuid": str(r["uuid"]), "project": str(r["project"]), "path": str(r["path"])}
+        for r in rows
+        if r.get("uuid")
+    ]
+
+
+def create_anchor_edges_falkor(
+    repo: Any,
+    memory_uuid: str,
+    structural_uuids: list[str],
+    *,
+    confidence: float = 0.9,
+    source: str = "structural_anchoring",
+) -> int:
+    """Self-contained FalkorDBLite anchor edge creation."""
+    if not structural_uuids:
+        return 0
+    pairs = [
+        {
+            "sem": memory_uuid,
+            "struct": su,
+            "edge_uuid": uuid4().hex,
+            "anchor_source": source,
+            "weight": float(confidence),
+        }
+        for su in dict.fromkeys(structural_uuids)
+        if su
+    ]
+    if not pairs:
+        return 0
+    rows = repo.execute(
+        """
+        UNWIND $pairs AS pair
+        MATCH (sem:Entity {uuid: pair.sem}), (struct:Entity {uuid: pair.struct})
+        WHERE sem.structure_role IS NULL AND struct.structure_role IS NOT NULL
+        MERGE (sem)-[r:ANCHORED_TO]->(struct)
+        ON CREATE SET
+            r.uuid = pair.edge_uuid,
+            r.source = 'structural-anchor',
+            r.anchor_source = pair.anchor_source,
+            r.weight = pair.weight,
+            r.created_at = $now,
+            r.fact = 'Memory linked to code file: ' + struct.structure_path
+        RETURN count(r) AS created
+        """,
+        params={"pairs": pairs, "now": falkor_now()},
+    )
+    return int(rows[0].get("created", 0)) if rows else 0

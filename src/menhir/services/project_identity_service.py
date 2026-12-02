@@ -31,7 +31,6 @@ from menhir.domain.project_identity_resolution import (
 from menhir.infrastructure.git_binding import read_origin
 from menhir.infrastructure.project_identity_binding import (
     RootBinding,
-    bind_project_identity,
     binding_host,
     root_binding,
     root_key_for,
@@ -196,8 +195,9 @@ def settle_project_identity(
     # abandons the one this directory holds. Treating only adopt as a transfer left `new` minting
     # a fresh id while the old binding still claimed the root -- two active bindings for one
     # directory, which is the erosion the root constraint exists to stop.
-    binding = bind_project_identity(
-        neo4j,
+    from menhir.infrastructure.graph_backend import build_graph_backend
+
+    binding = build_graph_backend(neo4j).project_identity_bindings().bind_project_identity(
         project_id=project_id,
         root_path=str(root_path),
         rebind=action is not None,

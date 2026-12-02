@@ -247,9 +247,9 @@ def _run_projections(
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter
     from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.graph_backend import build_graph_backend
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
     from menhir.infrastructure.neo4j import Neo4jRepository
-    from menhir.infrastructure.view_projection_repair import ViewProjectionRepairRepository
     from menhir.services import ingest_apply as embeddings
     from menhir.services import ingest_apply_projections as service
     from menhir.services.view_projection_repair import ViewProjectionRepairService
@@ -270,7 +270,7 @@ def _run_projections(
                 count_match=adapter.counting_match_enabled,
                 scalar_history=history,
             )
-            repairs = ViewProjectionRepairRepository(graph)
+            repairs = build_graph_backend(graph).view_projection_repairs()
             scope_repo = EpisodeRepository(graph)
             snapshot = embeddings.snapshot_identity(
                 graph,
