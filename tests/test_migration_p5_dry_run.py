@@ -71,3 +71,23 @@ def test_an_embedding_change_refuses_the_dry_run(monkeypatch: pytest.MonkeyPatch
 def test_snapshot_suffix_strip() -> None:
     assert strip_snapshot_suffix("gpt-4o-2024-08-06") == "gpt-4o"
     assert strip_snapshot_suffix("gpt-6-luna") == "gpt-6-luna"
+
+
+def test_hard_erasures_explain_gaps_from_the_sidecar_journal(tmp_path: Any) -> None:
+    import sqlite3
+
+    from menhir.cli.ingest_replay import hard_erasures
+
+    side = tmp_path / "side.db"
+    assert hard_erasures(side, "n") == 0  # no journal table
+    with sqlite3.connect(side) as conn:
+        conn.execute(
+            "CREATE TABLE graph_operations (op_id TEXT, operation_kind TEXT, state TEXT, request_json TEXT)"
+        )
+        conn.executemany("INSERT INTO graph_operations VALUES (?, ?, ?, ?)", [
+            ("a", "EXPLICIT_ERASURE", "COMMITTED", '{"caller_namespace": "n"}'),
+            ("b", "EXPLICIT_ERASURE", "PREPARED", '{"caller_namespace": "n"}'),
+            ("c", "EXPLICIT_ERASURE", "COMMITTED", '{"caller_namespace": "other"}'),
+            ("d", "DECAY_DELETE", "COMMITTED", '{"caller_namespace": "n"}'),
+        ])
+    assert hard_erasures(side, "n") == 1

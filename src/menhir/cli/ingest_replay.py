@@ -150,6 +150,26 @@ def refuse_sidecar_writes(
 class MigrateOptions:
     max_spend_usd: float
     run_db: Path
+    #: SHA-256 of the exported snapshot manifest: the run's identity covers it, not the live
+    #: episode list, so an erasure between a stop and its resume continues the same run.
+    export_sha256: str = ""
+
+
+def hard_erasures(sidecar: Path, namespace: str) -> int:
+    """Committed explicit erasures of ``namespace`` in the source sidecar (read-only)."""
+    import sqlite3
+
+    uri = f"file:{Path(sidecar).resolve().as_posix()}?mode=ro"
+    try:
+        with sqlite3.connect(uri, uri=True) as conn:
+            row = conn.execute(
+                "SELECT count(*) FROM graph_operations WHERE operation_kind = 'EXPLICIT_ERASURE' "
+                "AND state = 'COMMITTED' AND json_extract(request_json, '$.caller_namespace') = ?",
+                (namespace,),
+            ).fetchone()
+    except sqlite3.OperationalError:  # no journal table: nothing was erased through it
+        return 0
+    return int(row[0])
 
 
 def _store_id(graph: Any) -> str:
@@ -248,6 +268,9 @@ def _run(
                 if migrate is None:  # a migration pays for a model change instead
                     svc.refuse_model_mismatch(twin_rows, configured_models)
                 erased = int(src.execute(_ERASED, params=tenant_scope_params(ns))[0]["n"])
+                # A hard erasure deletes the twin and leaves no graph marker; its committed
+                # journal op in the source sidecar explains the gap instead.
+                erased += hard_erasures(sidecar, ns) if sidecar is not None else 0
                 seqs = [int(dict(r["twin"])["ingest_graphiti_publish_seq"]) for r in rows]
                 gaps = svc.check_gaps(seqs, set())
                 if len(gaps) > erased:
@@ -307,8 +330,11 @@ def _run(
                 # cap-free id, so two applies with different caps cannot run side by side, and a
                 # resume with a higher cap continues the same run.
                 run_id = svc.approval_sha(
-                    store_id=str(snapshot["store_id"]), scope=scope, entries=entries,
-                    build={k: v for k, v in build.items() if k != "max_spend_usd"},
+                    store_id=str(snapshot["store_id"]), scope=scope, entries=[],
+                    build={
+                        **{k: v for k, v in build.items() if k != "max_spend_usd"},
+                        "export_sha256": migrate.export_sha256,
+                    },
                     target_id=target_id,
                 )
             db = journal_db
@@ -484,7 +510,12 @@ def ingest_migrate(
         if missing:
             raise typer.BadParameter(f"--apply needs {', '.join(missing)}")
     refuse_sidecar_writes(sidecar, journal_db, run_db)
+    import hashlib
+
     raise typer.Exit(_run(
         exported, source_bolt, target_bolt, scope, apply_, approval_sha, sidecar, journal_db,
-        migrate=MigrateOptions(max_spend_usd=max_spend, run_db=run_db),
+        migrate=MigrateOptions(
+            max_spend_usd=max_spend, run_db=run_db,
+            export_sha256=hashlib.sha256(Path(source).read_bytes()).hexdigest(),
+        ),
     ))
