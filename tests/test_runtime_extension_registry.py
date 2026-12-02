@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from enum import IntEnum
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,10 @@ def test_product_adapter_and_view_constructors_are_owned_by_the_factories() -> N
     assert calls == {name: [owner] for name, owner in owners.items()}
 
 
+class _ApiVersion(IntEnum):
+    ONE = 1
+
+
 @pytest.mark.parametrize(
     ("declared", "error", "message"),
     [
@@ -116,12 +121,17 @@ def test_product_adapter_and_view_constructors_are_owned_by_the_factories() -> N
         (True, TypeError, "extension_api must be an int"),
         (float(extension_module.EXTENSION_API_VERSION), TypeError, "extension_api must be an int"),
         ("1", TypeError, "extension_api must be an int"),
+        (None, TypeError, "extension_api must be an int, got NoneType"),
+        (False, TypeError, "extension_api must be an int, got bool"),
+        (_ApiVersion.ONE, TypeError, "extension_api must be an int, got _ApiVersion"),
     ],
 )
 def test_registration_refuses_an_unsupported_extension_api(declared, error, message) -> None:
     from dataclasses import replace
 
     with pytest.raises(error, match=message):
+        RuntimeExtensions((replace(EXTENSION, extension_api=declared),))
+    with pytest.raises(error, match=repr(EXTENSION.definition.definition_id)):
         RuntimeExtensions((replace(EXTENSION, extension_api=declared),))
 
 
