@@ -173,6 +173,13 @@ class ReplayContext:
     paid_failure: str | None = None
     #: Keys loaded by ``add_paid_answers``: answers this run paid for, not the source's.
     paid_keys: set[tuple[str, int]] = field(default_factory=set)
+    #: How many of ``paid_keys`` were served (a resumed episode re-serving its own paid answers).
+    paid_served: int = 0
+    #: Called with the reason when the namespace leaves the source-identical state (journal).
+    on_leave: Callable[[str], None] | None = None
+    #: Called with (kind, usd) right after every charge, so a crash cannot lose spend. Kinds:
+    #: ``chat``, ``chat_unsettled`` (cancelled or timed out), ``embedding``.
+    spend_sink: Callable[[str, float], None] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
@@ -210,15 +217,31 @@ class ReplayContext:
 
     def leave_source_identical(self, reason: str) -> None:
         with self._lock:
-            if self.source_identical:
-                self.source_identical = False
-                self.left_source_identical = reason
+            if not self.source_identical:
+                return
+            self.source_identical = False
+            self.left_source_identical = reason
+        if self.on_leave is not None:
+            self.on_leave(reason)
 
     def reserve(self, amount_usd: float, what: str) -> float:
         """Reserve against the budget; a migrate context without one refuses to pay."""
         if self.budget is None:
             raise self.miss(f"unbudgeted:{what}")
         return self.budget.reserve(amount_usd)
+
+    def charged(self, kind: str, usd: float) -> None:
+        """Count a charge and journal it through ``spend_sink`` (a failure stops the job)."""
+        with self._lock:
+            self.paid_usd += usd
+        if self.spend_sink is None:
+            return
+        try:
+            self.spend_sink(kind, usd)
+        except Exception as exc:  # noqa: BLE001 - re-raised as a ReplayMiss
+            with self._lock:
+                self.paid_failure = f"spend_sink:{type(exc).__name__}"
+            raise self.miss(f"spend_sink:{kind}") from exc
 
     def miss(self, reason: str) -> ReplayMiss:
         with self._lock:
@@ -354,6 +377,8 @@ def begin_chat(request: Mapping[str, Any], base_url: Any) -> tuple[Any, PaidChat
         from openai.types.chat import ChatCompletion
 
         if (digest, ordinal) in ctx.paid_keys:
+            with ctx._lock:
+                ctx.paid_served += 1
             ctx.leave_source_identical(f"paid_{what}")  # this run paid for it before a resume
         return ChatCompletion.model_validate(held[1]), None
     if ctx.verify:
@@ -400,15 +425,15 @@ def settle_paid_chat(paid: PaidChat | None, response: Any) -> None:
         ctx.budget.settle(paid.reserved_usd, cost)
     with ctx._lock:
         ctx.paid_chat_calls += 1
-        ctx.paid_usd += cost
-    if ctx.paid_sink is None:
-        return
     try:
-        ctx.paid_sink(paid.digest, paid.ordinal, response_json(response), cost)
+        if ctx.paid_sink is not None:
+            ctx.paid_sink(paid.digest, paid.ordinal, response_json(response), cost)
     except Exception as exc:  # noqa: BLE001 - re-raised as a ReplayMiss below
         with ctx._lock:
             ctx.paid_failure = f"paid_sink:{type(exc).__name__}"
         raise ctx.miss(f"paid_sink:{paid.digest[:12]}#{paid.ordinal}") from exc
+    finally:
+        ctx.charged("chat", cost)  # spent whether or not the answer could be kept
 
 
 def _maybe_billed(error: BaseException) -> bool:
@@ -437,15 +462,19 @@ def release_paid_chat(paid: PaidChat | None, error: BaseException | None) -> Non
     if ctx.budget is not None:
         if error is not None and _maybe_billed(error):
             ctx.budget.settle(paid.reserved_usd, paid.reserved_usd)
-            with ctx._lock:
-                ctx.paid_usd += paid.reserved_usd
+            billed = True
         else:
             ctx.budget.release(paid.reserved_usd)
+            billed = False
+    else:
+        billed = False
     with ctx._lock:
         if ctx.ordinals.get(paid.digest) == paid.ordinal + 1:
             ctx.ordinals[paid.digest] = paid.ordinal
         if error is not None:
             ctx.paid_failure = f"{type(error).__name__}:{paid.digest[:12]}#{paid.ordinal}"
+    if billed:
+        ctx.charged("chat_unsettled", paid.reserved_usd)
 
 
 def serve_embeddings(texts: Sequence[str], dimensions: int | None) -> list[list[float]] | None:
@@ -522,7 +551,7 @@ def charge_embedding_texts(model: str, texts: Sequence[str]) -> None:
         ctx.budget.settle(reserved, cost)
     with ctx._lock:
         ctx.paid_embedding_texts += len(texts)
-        ctx.paid_usd += cost
+    ctx.charged("embedding", cost)
 
 
 def charge_embedding_request(request: Mapping[str, Any]) -> None:

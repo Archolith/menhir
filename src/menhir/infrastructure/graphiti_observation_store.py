@@ -196,7 +196,7 @@ def stage(
     """
     warn_if_on_event_loop("graphiti_observation_store.stage")
     ctx = active_replay_context()
-    if ctx is not None:  # a replay writes no observation rows anywhere
+    if ctx is not None and not ctx.migrate:  # a replay writes no observation rows anywhere
         raise ctx.miss("stage")
     digest = observation.digest()
     namespace = observation.namespace

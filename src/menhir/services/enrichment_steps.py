@@ -1258,7 +1258,11 @@ async def _mark_ready(
     log = None if from_link else active_request_log()
     namespace = ctx.claim_fence.namespace_key
     reason = capture_unavailable_reason(log, capture)
-    if replay is not None:
+    if replay is not None and replay.migrate:
+        # #469 migration: the same finalize checks as a replay, then the normal staging path below
+        # writes the target's own observation and a full receipt (F-B), plus ``migrated_from``.
+        _replay_finalize_checks(replay, reason, capture)
+    elif replay is not None:
         return await _mark_ready_replayed(
             ctx, replay, reason=reason, capture=capture, log=log,
             resolved_episode_uuid=resolved_episode_uuid, nodes_touched=nodes_touched,
@@ -1278,6 +1282,8 @@ async def _mark_ready(
                 twin_uuid=resolved_episode_uuid, queue_uuid=ctx.episode_uuid,
             )
         except ObservationIncomplete:
+            if replay is not None:  # a migration's output must be a full snapshot
+                raise replay.note_divergence("observation", "observation_incomplete") from None
             reason = "observation_incomplete"
     fields = build_receipt_fields(
         outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
@@ -1290,6 +1296,9 @@ async def _mark_ready(
             node_uuids, edge_uuids, nodes_touched, edges_touched, policy_empty_reason
         ),
     )
+    if replay is not None:
+        source = replay.reference or {}
+        fields["migrated_from"] = f"{source.get('store_id')}:{source.get('observation_sha256')}"
     committed = False
     try:
         result = await asyncio.to_thread(
@@ -1324,6 +1333,19 @@ async def _mark_ready(
     return committed
 
 
+def _replay_finalize_checks(replay: Any, reason: str | None, capture: Any) -> None:
+    """A replay or migration with an incomplete capture diverges; then verification point 2."""
+    if reason is not None:
+        if reason.startswith("request_log"):
+            raise replay.note_divergence("chat_requests", reason)
+        if reason.startswith("embed_log"):
+            raise replay.note_divergence("embed_requests", reason)
+        raise replay.note_divergence("candidates", reason)
+    replay.check_universe(
+        "finalize", finalize_universe_sha256(capture), CANDIDATE_SCOPE, None
+    )
+
+
 async def _mark_ready_replayed(
     ctx: EnrichmentContext,
     replay: Any,
@@ -1339,15 +1361,7 @@ async def _mark_ready_replayed(
     policy_empty_reason: str | None,
 ) -> bool:
     """READY under a ReplayContext: verification point 2, then a REFERENCE receipt (no staging)."""
-    if reason is not None:
-        if reason.startswith("request_log"):
-            raise replay.note_divergence("chat_requests", reason)
-        if reason.startswith("embed_log"):
-            raise replay.note_divergence("embed_requests", reason)
-        raise replay.note_divergence("candidates", reason)
-    replay.check_universe(
-        "finalize", finalize_universe_sha256(capture), CANDIDATE_SCOPE, None
-    )
+    _replay_finalize_checks(replay, reason, capture)
     reference = replay.reference or {}
     fields = build_receipt_fields(
         outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),

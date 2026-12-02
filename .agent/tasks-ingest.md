@@ -421,6 +421,33 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   the run journal, not the paid store, carries spend across a resume; a cancelled or timed-out
   paid call is charged at its reservation (it may have been billed); an older build cannot parse
   an observation carrying `settings_sha256` and refuses it (fail closed on a rollback).
+- Version migration, Phase 4 (#469): `menhir ingest-migrate` (`cli/ingest_replay.py`, sharing
+  `ingest-replay`'s run) migrates a captured snapshot into an empty target in publish order, under
+  a hard `--max-spend`. The dry run prints the approval SHA (it covers the cap, the settings
+  fingerprint and the price table) and `estimate_migration`: the recorded cost of attempts whose
+  prompt fingerprint changed (`direct_usd`) and of everything from the first change on in each
+  namespace (`cascade_ceiling_usd`). At READY a migration takes the normal capture path: it stages
+  its own observation in the process sidecar and writes a full receipt plus
+  `ingest_graphiti_migrated_from` (`<source store id>:<source observation sha>`); an incomplete
+  capture or observation stops it instead of writing an unavailable receipt. Its output is a
+  source for the next migration (`refuse_reference_source` refuses only replay targets).
+  Outcomes: `reused` (nothing paid), `partial`, `paid`; `stopped` (spend cap, a paid call that
+  failed after retries, not READY), `differs`, `miss` stop the namespace. `APPLIED` needs every
+  episode migrated; the semantic digest is reported, not required. The run store (`--run-db`)
+  holds paid answers (dropped per episode once staged, and for the run once applied), an
+  append-only spend journal that seeds a resumed run's cap, and the namespaces that left the
+  source-identical state (journaled the moment it leaves). The lease, the run journal and the run
+  store are keyed without the cap, so two applies with different caps cannot run side by side
+  and a resume with a higher cap keeps its spend, answers and state; a settings or price-table
+  change is a new run. A paid failure stops the episode only if it did not reach READY (a retry
+  may recover it). A migration's semantic rows leave out every `ingest_graphiti_` property
+  (receipt provenance); a replay's still compare them. `--max-spend` must be finite. The
+  estimate counts attempts without usage as unpriced and sees prompt changes only. Open, not
+  traced: a stop after the publish tx leaves a `pending_finalize` twin that the resume reuses
+  by `reserved_twin_uuid`; `StageRefused` (a `PublishFenced`) takes the worker's fence path.
+  Erasure: the target's observations are in the process sidecar and purge
+  with it; an erased source episode is refused by the access probe; the run store's paid rows
+  need `drop_namespace` (not wired to the erasure path, as the store is a per-run file).
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
   last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
   only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.
