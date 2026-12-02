@@ -61,22 +61,27 @@ def token_dict(token: ProjectionWorkToken) -> dict[str, Any]:
 def list_definitions(queue: ProjectionOperatorQueue) -> dict[str, Any]:
     """Definitions with their counts and each host's latest retained-work pass (#1154).
 
-    ``attention`` lists the passes an operator should look at: a policy that failed on some
-    items, retained work that could not be read, or a pass cut short by a newer publication.
+    ``attention`` lists the passes at the current version an operator should look at: a policy
+    that failed on some items, or retained work that could not be read. Reports from hosts at an
+    older version (``older_than_shared``, ``superseded_during_startup``) are history and stay
+    out of it; hosts that have not reported for 30 days drop out of the list.
     """
+    summaries = queue.definition_summaries()
+    current = {str(row["definition_id"]): row.get("current_version") for row in summaries}
     reports: dict[str, list[dict[str, Any]]] = {}
     attention: list[str] = []
     for report in queue.preparation_reports():
-        reports.setdefault(str(report.get("definition_id")), []).append(report)
+        definition_id = str(report.get("definition_id"))
+        reports.setdefault(definition_id, []).append(report)
         failed, note = int(report.get("failed") or 0), str(report.get("note") or "")
-        if failed or note:
+        if (failed or note) and report.get("installed_version") == current.get(definition_id):
             attention.append(
                 f"{report.get('definition_id')} on {report.get('host')} (v{report.get('installed_version')}, "
                 f"{report.get('state')}): failed={failed}" + (f" note={note}" if note else "")
             )
     definitions = [
         {**summary, "preparation": reports.get(str(summary["definition_id"]), [])}
-        for summary in queue.definition_summaries()
+        for summary in summaries
     ]
     return {"ok": True, "definitions": definitions, "attention": attention}
 

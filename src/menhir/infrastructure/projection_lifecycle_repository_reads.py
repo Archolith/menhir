@@ -99,8 +99,10 @@ class _ProjectionLifecycleReadsMixin:
         accept: still pending, marked for review at their own version, and not quarantined.
         Callers page with ``after_work_key`` (the last key of the previous page), so work a
         caller leaves pending does not hide the rest. A malformed row is quarantined, exactly
-        as a scoped pending read does, and the read continues past it (#1146); a page shorter
-        than ``limit`` still means the retained set is exhausted.
+        as a scoped pending read does, and the read continues past it (#1146), so this read
+        writes when it meets one; a page shorter than ``limit`` still means the retained set is
+        exhausted. After more than ``max(1000, 10 * limit)`` quarantines in one call it raises,
+        and a retry continues past what it quarantined.
         """
 
         definition_id = _require_nonblank("definition_id", definition_id)
@@ -110,8 +112,8 @@ class _ProjectionLifecycleReadsMixin:
         if not isinstance(after_work_key, str):
             raise TypeError("after_work_key must be a string")
         tokens: list[ProjectionWorkToken] = []
-        scanned = 0
-        scan_budget = max(1_000, limit * 10)
+        quarantined = 0
+        quarantine_budget = max(1_000, limit * 10)
         after = after_work_key
         while len(tokens) < limit:
             requested = limit - len(tokens)
@@ -145,14 +147,14 @@ class _ProjectionLifecycleReadsMixin:
                         "retained projection work has no usable work_key to quarantine"
                     )
                 after = work_key
-                scanned += 1
                 try:
                     tokens.append(_work_token_from_row(row))
                 except ProjectionLifecycleCorruptionError as exc:
+                    quarantined += 1
                     self._quarantine_pending_generation({**row, "retained_for_review": True}, reason=str(exc))
             if len(rows) < requested:
                 break
-            if scanned >= scan_budget and len(tokens) < limit:
+            if quarantined >= quarantine_budget:
                 raise ProjectionLifecycleCorruptionError(
                     "projection retained scan budget exhausted; "
                     "retry after quarantined work is inspected"
@@ -160,7 +162,10 @@ class _ProjectionLifecycleReadsMixin:
         return tuple(tokens)
 
     def retained_count(self, *, definition_id: str, below_version: int) -> int:
-        """How many generations ``retained_work`` would page through, in one query. Parses nothing."""
+        """How many generations ``retained_work`` would page through, in one query.
+
+        Parses nothing, so a malformed row that no read has quarantined yet is counted too.
+        """
 
         definition_id = _require_nonblank("definition_id", definition_id)
         _require_retained_version(below_version)

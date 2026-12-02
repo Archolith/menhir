@@ -184,6 +184,9 @@ def test_list_shows_each_hosts_last_pass_and_flags_failures_and_notes() -> None:
         f"{DEFINITION_ID} on c (v2, running): failed=0 note=retained_read_failed",
     ]
     assert projection_operator.list_definitions(FakeQueue(reports=(_report("a"),)))["attention"] == []
+    # Hosts at an older version are history: a superseded or outdated host is not a problem now.
+    old = (_report("old", installed_version=1, failed=3, note="superseded_during_startup"),)
+    assert projection_operator.list_definitions(FakeQueue(reports=old))["attention"] == []
 
 
 def test_quarantined_pages_in_work_key_order() -> None:
@@ -401,6 +404,15 @@ def test_a_malformed_held_row_is_quarantined_listed_and_healed_by_the_next_write
     assert (report.held, report.failed, report.note) == (4, 0, "") and sorted(seen) == keys[:2] + keys[3:]
     queue.record_preparation_report({**report.as_dict(), "failed": 2}, host="host-a")
     queue.record_preparation_report(report.as_dict(), host="host-a")
+    # A standby or restarted host's `running` report does not erase that host's finished pass.
+    queue.record_preparation_report({**report.as_dict(), "state": "running", "held": 0}, host="host-a")
+    (kept,) = [row for row in queue.preparation_reports(definition_id=DEFINITION_ID) if row["host"] == "host-a"]
+    assert (kept["state"], kept["held"]) == ("done", 4)
+    graph.execute(
+        "CREATE (:ProjectionPreparationReport {report_key:'stale', definition_id:$id, host:'gone', "
+        "installed_version:2, state:'done', failed:9, note:'', updated_at: datetime() - duration({days: 31})})",
+        {"id": DEFINITION_ID},
+    )
     queue.record_preparation_report({**report.as_dict(), "failed": 1, "note": "retained_read_failed"}, host="host-b")
     code, listed = run("list")
     (summary,) = [row for row in listed["definitions"] if row["definition_id"] == DEFINITION_ID]

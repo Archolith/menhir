@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import math
+import json
 from dataclasses import replace
 from datetime import date
 from functools import partial
@@ -343,7 +343,7 @@ def test_publication_resolves_nothing_and_marks_upgrades_as_running() -> None:
     assert not any(call[0] in {"retained", "count", "migrate", "retire"} for call in queue.calls)
 
 
-def test_a_budget_pauses_the_pass_after_a_page_and_the_next_run_resumes_without_asking_again(monkeypatch) -> None:
+def test_a_spent_budget_pauses_after_each_item_and_the_next_run_resumes_without_asking_again(monkeypatch) -> None:
     monkeypatch.setattr("menhir.services.projection_upgrade._PAGE", 2)
     asked: list[str] = []
 
@@ -351,16 +351,50 @@ def test_a_budget_pauses_the_pass_after_a_page_and_the_next_run_resumes_without_
         asked.append(token.work_key)
         return None
 
+    queue = FakeQueue([_token(key, "x") for key in "abcde"])
+    resolver = RetainedWorkResolver(queue, _registration(policy))
+    states = []
+    while not resolver.done:
+        states.append(resolver.run(budget_s=0).state)
+    assert states == [RUNNING] * 5 + [DONE]
+    assert asked == list("abcde") and resolver.report.held == 5
+    assert resolver.run() is resolver.report and asked == list("abcde")
+
+
+def test_progress_is_reported_after_every_full_page_and_at_the_end(monkeypatch) -> None:
+    monkeypatch.setattr("menhir.services.projection_upgrade._PAGE", 2)
     progress: list[ProjectionUpgradeReport] = []
     queue = FakeQueue([_token(key, "x") for key in "abcde"])
-    resolver = RetainedWorkResolver(queue, _registration(policy), on_progress=progress.append)
-    first = resolver.run(budget_s=0)
-    assert (first.state, first.held, asked) == (RUNNING, 2, ["a", "b"])
-    assert [report.state for report in progress] == [RUNNING]
-    second = resolver.run()
-    assert (second.state, second.held, asked) == (DONE, 5, list("abcde"))
-    assert [report.held for report in progress] == [2, 4, 5]
-    assert resolver.run() is second and asked == list("abcde")
+    RetainedWorkResolver(queue, _registration(lambda _t: None), on_progress=progress.append).run()
+    assert [(report.state, report.held) for report in progress] == [(RUNNING, 2), (RUNNING, 4), (DONE, 5)]
+
+
+def test_an_unreadable_page_is_retried_and_the_pass_continues() -> None:
+    class Flaky(FakeQueue):
+        failures = 2
+
+        def retained_work(self, **kwargs):
+            if self.failures:
+                self.failures -= 1
+                raise ProjectionLifecycleCorruptionError("scan budget exhausted")
+            return super().retained_work(**kwargs)
+
+    queue = Flaky([_token("a", "x")])
+    report = RetainedWorkResolver(queue, _registration(lambda _t: "migrate")).run()
+    assert (report.migrated, report.failed, report.note, report.state) == (1, 0, "", DONE)
+
+
+def test_a_run_while_another_is_running_does_nothing() -> None:
+    queue = FakeQueue([_token(key, "x") for key in "ab"])
+    inner = []
+
+    def policy(token):
+        inner.append(resolver.run())  # as a second lane thread would, mid-item
+        return "migrate"
+
+    resolver = RetainedWorkResolver(queue, _registration(policy))
+    report = resolver.run()
+    assert report.migrated == 2 and all(r.state == RUNNING for r in inner) and len(inner) == 2
 
 
 def test_should_stop_pauses_between_items_and_the_pass_resumes_at_the_next_item() -> None:
@@ -435,8 +469,10 @@ async def test_the_lane_runs_the_retained_pass_in_the_background_then_retires_th
                 await asyncio.sleep(0.01)
     finally:
         await scheduler.stop()
-    assert scheduler.status_snapshot()["jobs"][name]["last_result"]["migrated"] == 3
-    assert lane._jobs[name].interval_s == math.inf
+    status = scheduler.status_snapshot()
+    assert status["jobs"][name]["last_result"]["migrated"] == 3
+    assert lane._jobs[name].retired
+    json.dumps(status, allow_nan=False)  # the status is served as JSON; a finished job must not break it
     assert [call[1] for call in queue.calls if call[0] == "migrate"] == ["a", "b", "c"]
 
 

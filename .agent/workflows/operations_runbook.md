@@ -89,9 +89,11 @@ name (printable, at most 100 characters) is recorded as the work's reason
 While work is held, a new write that dirties the same target is refused, so resolve held work
 promptly. `list` shows, per definition and host, what the last upgrade pass did (`state`
 running, stopped or done; migrated, retired, held, failed) and lists under `attention` every pass
-where the policy failed on some items or that ended with a note: `retained_read_failed` (retained
-work could not be read) or `superseded_during_startup` (a newer version was published meanwhile,
-so that host left the rest to it).
+at the current version where the policy failed on some items or that ended with
+`retained_read_failed` (retained work could not be read, five times in a row). Reports from hosts
+at an older version (`older_than_shared`, `superseded_during_startup`) are shown but not flagged.
+A host's `running` report never replaces its finished one at the same version, and reports not
+updated for 30 days are removed.
 
 A held row that cannot be parsed is quarantined when it is read, and the pass and `held` continue
 past it. `quarantined` lists it as stored. Quarantined work is never materialized: the next write

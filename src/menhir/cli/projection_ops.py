@@ -82,7 +82,10 @@ def held_cmd(
     after: Annotated[str, typer.Option("--after", help="Continue after this work key.")] = "",
     limit: Annotated[int, typer.Option("--limit", min=1, max=500)] = 50,
 ) -> None:
-    """List work held for review at older versions of one definition, in work-key order. Read-only."""
+    """List work held for review at older versions of one definition, in work-key order.
+
+    Changes nothing except that a malformed held row it meets is quarantined.
+    """
     from menhir.services import projection_operator
 
     _run(lambda queue: projection_operator.list_held(queue, definition_id=definition, after=after, limit=limit))

@@ -47,8 +47,10 @@ class _ProjectionLifecycleWritesMixin:
     def record_preparation_report(self, report: Mapping[str, Any], *, host: str) -> None:
         """Store one host's latest publication/retained-work report for a definition (#1154).
 
-        One node per definition and host, overwritten each time; operators read it through
-        ``preparation_reports`` and ``menhir projections list``.
+        One node per definition and host, read through ``preparation_reports`` and
+        ``menhir projections list``. A report that is not ``done`` never overwrites a ``done``
+        one at the same version, so a standby or restarted host does not erase a finished pass
+        it has not redone. Reports of the definition untouched for 30 days are removed.
         """
 
         definition_id = _require_nonblank("definition_id", str(report.get("definition_id") or ""))
@@ -56,10 +58,17 @@ class _ProjectionLifecycleWritesMixin:
         self._neo4j.execute(
             """
             MERGE (p:ProjectionPreparationReport {report_key:$report_key})
+            WITH p
+            WHERE p.state IS NULL OR $state = 'done' OR p.state <> 'done'
+               OR p.installed_version <> $installed_version
             SET p.definition_id=$definition_id, p.host=$host,
                 p.installed_version=$installed_version, p.published=$published, p.state=$state,
                 p.migrated=$migrated, p.retired=$retired, p.held=$held,
                 p.concurrent=$concurrent, p.failed=$failed, p.note=$note, p.updated_at=datetime()
+            WITH count(p) AS written
+            MATCH (old:ProjectionPreparationReport {definition_id:$definition_id})
+            WHERE old.updated_at < datetime() - duration({days: 30})
+            DETACH DELETE old
             """,
             {
                 "report_key": f"{definition_id}\x1f{host}",

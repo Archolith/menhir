@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import math
 import os
 import socket
 import time
@@ -94,6 +93,8 @@ class _JobState:
     last_success: bool | None = None
     last_result: dict[str, object] | None = None
     runs: int = 0
+    # A one-shot job that has finished: never due again; its last result stays in status.
+    retired: bool = False
 
 
 @dataclass
@@ -737,6 +738,8 @@ class MaintenanceScheduler:
                     self._jobs_blocked_until - time.monotonic(),
                 )
                 return
+            if job.retired:
+                continue
             if job.last_started_at is not None:
                 last_started = datetime.fromisoformat(job.last_started_at)
                 if (now - last_started).total_seconds() < job.interval_s:
@@ -809,8 +812,7 @@ class MaintenanceScheduler:
             elif name in self._retained_jobs:
                 resolver = self._retained_jobs[name]
                 await self._run_job(job, f"scheduler_{name}", self._resolve_retained(resolver, f"scheduler_{name}"))
-                if resolver.done:
-                    job.interval_s = math.inf  # the pass is over; its last result stays in status
+                job.retired = resolver.done
             elif name in self._projection_jobs:
                 operation = f"scheduler_{name}"
                 await self._run_job(

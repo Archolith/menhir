@@ -19,6 +19,7 @@ resolves nothing: its lane reads only work at its own version, so it idles until
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
@@ -39,6 +40,9 @@ logger = logging.getLogger(__name__)
 RETAINED_WORK_ACTIONS = frozenset({"migrate", "retire"})
 _PAGE = 100
 _SUPERSEDED = "superseded"
+#: Consecutive unreadable pages before the pass gives up. A read that hits the scan budget has
+#: already quarantined what it scanned, so retrying makes progress.
+_MAX_READ_FAILURES = 5
 
 #: Report states. ``running``: retained work is still to be asked about; ``stopped``: the lane
 #: stopped mid-pass and the pass resumes where it left off; ``done``: finished (see ``note``).
@@ -153,7 +157,10 @@ class RetainedWorkResolver:
 
     ``run`` works until the pass finishes, ``should_stop()`` turns true, or ``budget_s``
     runs out, checking between items, and keeps its place for the next call: this resolver
-    does not ask again about items it has already left held. ``on_progress`` receives the
+    does not ask again about items it has already left held. Only one ``run`` works at a time:
+    a call made while another is still running (a lane's thread can outlive its abandoned job)
+    returns the current report and does nothing. An unreadable page is retried, up to
+    ``_MAX_READ_FAILURES`` times in a row, before the pass ends with ``retained_read_failed``. ``on_progress`` receives the
     report after every full page and whenever the pass ends or pauses; a failure there is
     logged and never stops the pass. Without a policy the pass is one count query, and
     everything stays held. Repository errors other than a corrupt read propagate, and the
@@ -173,6 +180,8 @@ class RetainedWorkResolver:
         self._registration = registration
         self._on_progress = on_progress
         self._after = ""
+        self._read_failures = 0
+        self._lock = threading.Lock()
         self._report = published or ProjectionUpgradeReport(
             definition.definition_id, definition.version, published=True,
             state=RUNNING if definition.version > 1 else DONE,
@@ -193,8 +202,14 @@ class RetainedWorkResolver:
     def run(
         self, *, should_stop: Callable[[], bool] = lambda: False, budget_s: float | None = None,
     ) -> ProjectionUpgradeReport:
-        if self.done:
+        if self.done or not self._lock.acquire(blocking=False):
             return self._report
+        try:
+            return self._run(should_stop, budget_s)
+        finally:
+            self._lock.release()
+
+    def _run(self, should_stop: Callable[[], bool], budget_s: float | None) -> ProjectionUpgradeReport:
         deadline = None if budget_s is None else time.monotonic() + budget_s
         definition = self._registration.definition
         self._report = replace(self._report, state=RUNNING)
@@ -210,11 +225,19 @@ class RetainedWorkResolver:
                     after_work_key=self._after, limit=_PAGE,
                 )
             except ProjectionLifecycleCorruptionError:
+                self._read_failures += 1
+                if self._read_failures < _MAX_READ_FAILURES:
+                    logger.warning(
+                        "Projection %s: retained work could not be read (attempt %s); retrying",
+                        definition.definition_id, self._read_failures, exc_info=True,
+                    )
+                    continue
                 logger.exception(
                     "Projection %s: retained work could not be read; the rest stays pending for review",
                     definition.definition_id,
                 )
                 return self._finish(failed=self._report.failed + 1, note="retained_read_failed")
+            self._read_failures = 0
             for token in page:
                 if should_stop():
                     return self._pause(STOPPED)
@@ -228,14 +251,15 @@ class RetainedWorkResolver:
                     )
                 name = _REPORT_FIELD[outcome]
                 self._report = replace(self._report, **{name: getattr(self._report, name) + 1})
+                # Checked after each item, so every slice makes progress however small its budget.
+                if deadline is not None and time.monotonic() >= deadline:
+                    return self._pause(RUNNING)
             if len(page) < _PAGE:
                 return self._finish()
             logger.info(
                 "Projection %s v%s retained work in progress: %s",
                 definition.definition_id, definition.version, _counts(self._report),
             )
-            if deadline is not None and time.monotonic() >= deadline:
-                return self._pause(RUNNING)
             self._progress()
 
     def _pause(self, state: str) -> ProjectionUpgradeReport:
