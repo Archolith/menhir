@@ -423,6 +423,10 @@ async def prepare_memory_runtime(
     evidence_lifecycle_schema = await asyncio.to_thread(
         artifacts.graph_adapter.ensure_evidence_lifecycle_schema
     )
+    if isinstance(getattr(artifacts, "neo4j", None), FalkorLiteRepository):
+        from menhir.infrastructure.falkor import sweep_unlinked_reserved_twins
+
+        await asyncio.to_thread(sweep_unlinked_reserved_twins, artifacts.neo4j)
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
     # reads. This is a full-graph recount in one transaction, so any single damaged

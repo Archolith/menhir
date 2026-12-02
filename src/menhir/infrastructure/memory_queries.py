@@ -34,7 +34,6 @@ from menhir.domain.namespace import (
 from menhir.domain.recall_visibility import (
     default_recall_visibility_cypher,
     memory_retired_cypher,
-    view_live_provenance_cypher,
 )
 from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
@@ -314,9 +313,11 @@ class MemoryQueryRepository:
             return self.neo4j.execute(query, *args, **kwargs)
         params = dict((args[0] if args else kwargs.get("params")) or {})
         params["erasure_now"] = encode_instant(datetime.now(UTC))
-        if args:
-            return self.neo4j.execute(query, params, *args[1:], **kwargs)
-        return self.neo4j.execute(query, **{**kwargs, "params": params})
+        ns_key = params.get("namespace_key") or params.get("namespace") or "default"
+        with self.neo4j.fence_locks.hold([str(ns_key)]):
+            if args:
+                return self.neo4j.execute(query, params, *args[1:], **kwargs)
+            return self.neo4j.execute(query, **{**kwargs, "params": params})
 
     @property
     def _fact_text_present(self) -> str:
@@ -775,9 +776,6 @@ class MemoryQueryRepository:
         evidence_lookup = (
             "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence } WITH n, view_evidence"
             if native else ""
-        )
-        visibility = default_recall_visibility_cypher(
-            "n", incoming_evidence="view_evidence" if native else None
         )
         where = [
             "n.content_embedding IS NOT NULL",
@@ -3041,7 +3039,7 @@ class MemoryQueryRepository:
                         n.processing_lease_expires_at = null,
                         n.processing_heartbeat_at = {self._erasure_clock_expression},
                         n.processing_error = 'deleted_by_user',
-                        n.erased_at = coalesce(n.erased_at, datetime()),
+                        n.erased_at = coalesce(n.erased_at, {self._erasure_clock_expression}),
                         n.processing_llm_active_task = null,
                         n.processing_llm_active_kind = null,
                         n.processing_llm_active_model = null,

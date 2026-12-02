@@ -385,6 +385,8 @@ class MemoryGraphAdapter:
     def ensure_vector_indexes(self) -> dict[str, str]:
         """Create missing similarity-search vector indexes (#574); never raises. Every start, like
         `retire_obsolete_indexes`, so existing installs get them on upgrade."""
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return {}
         try:
             dimensions = resolve_vector_dimensions(self.embedding_dimensions, self.neo4j.execute)
         except Exception as exc:  # pragma: no cover - external dependency behavior

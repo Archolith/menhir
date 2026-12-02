@@ -393,3 +393,78 @@ def activate_scalar_state(repo: FalkorLiteRepository) -> dict[str, int]:
             )
         time.sleep(0.02)
     return {"queries_executed": executed}
+
+
+EVIDENCE_LIFECYCLE_UNIQUE_NODES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("EvidenceNamespaceFence", ("namespace_key",)),
+    ("EvidencePublicationIntent", ("intent_key",)),
+    ("EvidenceTombstone", ("tombstone_key",)),
+    ("ViewProjectionRepair", ("repair_key",)),
+)
+
+
+def evidence_lifecycle_schema_ready(repo: FalkorLiteRepository) -> bool:
+    """True when all four evidence-lifecycle UNIQUE constraints are OPERATIONAL on Falkor."""
+    constraints = repo.execute("CALL db.constraints()", timeout_s=3)
+    return all(
+        any(
+            row.get("type") == "UNIQUE"
+            and row.get("entitytype") == "NODE"
+            and row.get("label") == label
+            and set(row.get("properties", [])) == set(props)
+            and row.get("status") == "OPERATIONAL"
+            for row in constraints
+        )
+        for label, props in EVIDENCE_LIFECYCLE_UNIQUE_NODES
+    )
+
+
+def ensure_evidence_lifecycle_schema(repo: FalkorLiteRepository) -> dict[str, Any]:
+    """Install native evidence-lifecycle UNIQUE constraints and wait until OPERATIONAL."""
+    if evidence_lifecycle_schema_ready(repo):
+        return {"status": "ok", "skipped": True, "merged_fences": [], "failures": []}
+    graph = repo._get_db().select_graph(repo.database)
+    indexes = repo.execute("CALL db.indexes()", timeout_s=3)
+    for label, props in EVIDENCE_LIFECYCLE_UNIQUE_NODES:
+        existing = {
+            prop
+            for row in indexes
+            if row.get("label") == label and row.get("entitytype") == "NODE"
+            for prop, kinds in row.get("types", {}).items()
+            if "RANGE" in kinds
+        }
+        missing = set(props) - existing
+        if missing:
+            graph.create_node_range_index(label, *sorted(missing))
+    constraints = repo.execute("CALL db.constraints()", timeout_s=3)
+    for label, props in EVIDENCE_LIFECYCLE_UNIQUE_NODES:
+        if any(
+            row.get("type") == "UNIQUE"
+            and row.get("entitytype") == "NODE"
+            and row.get("label") == label
+            and set(row.get("properties", [])) == set(props)
+            for row in constraints
+        ):
+            continue
+        repo._get_db().client.execute_command(
+            "GRAPH.CONSTRAINT",
+            "CREATE",
+            repo.database,
+            "UNIQUE",
+            "NODE",
+            label,
+            "PROPERTIES",
+            len(props),
+            *props,
+        )
+    deadline = time.monotonic() + 10
+    while not evidence_lifecycle_schema_ready(repo):
+        if any(
+            row.get("status") == "FAILED"
+            for row in repo.execute("CALL db.constraints()", timeout_s=3)
+        ):
+            raise RuntimeError("Native evidence-lifecycle constraints refused existing data")
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Native evidence-lifecycle schema did not become operational")
+        time.sleep(0.02)
+    return {"status": "ok", "skipped": False, "merged_fences": [], "failures": []}

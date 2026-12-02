@@ -187,6 +187,8 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
     """Wrap ``FalkorDriverSession`` with ``.data()`` results and namespace-fenced ``execute_write``."""
 
     class _SharedFalkorSession(base_cls):  # type: ignore[valid-type,misc]
+        _falkor_repo = repo
+
         async def run(self, query: str | list, **kwargs: Any) -> _FalkorQueryResult:
             from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
 

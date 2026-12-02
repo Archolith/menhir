@@ -138,7 +138,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "(plan 2.2 G-create)",
     ),
     CopierEntry(
-        _I + "typed_assertion_write_repository", "TypedAssertionWriteMixin.record_assertion",
+        _I + "typed_assertion_models", "_record_cypher",
         "stated span and value of a turn read before the seal", Gate.UNFENCED,
         "P5 lane G O-2: marker predicate only (G-q half of G-copy); no lock, no epoch check, "
         "so a commit-race leaves an assertion. Plan 3.6 wants G-copy with source turn and episode uuids",
@@ -182,6 +182,18 @@ COPIERS: tuple[CopierEntry, ...] = (
         "episode content replayed from a file into new Episodic nodes", Gate.UNFENCED,
         "P5 plan v2 3.6 operator script (replay_fold_flags.py:226): needs G-copy or an "
         "owner-accepted reason",
+    ),
+    CopierEntry(
+        "scripts.falkordblite_prepared_materialization", "real_view_statement",
+        "synthetic view materialization proof query on disposable FalkorDBLite temp graph",
+        Gate.EXEMPT,
+        "isolated #109 compatibility proof helper; never invoked by production runtime",
+    ),
+    CopierEntry(
+        "scripts.falkordblite_prepared_proof", "production_schema_proofs",
+        "synthetic schema proof query on disposable FalkorDBLite temp graph",
+        Gate.EXEMPT,
+        "isolated #109 compatibility proof helper; never invoked by production runtime",
     ),
     # ------------------------------------------------------------------ exempt: erase path
     CopierEntry(
