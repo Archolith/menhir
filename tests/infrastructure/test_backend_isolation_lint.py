@@ -6,6 +6,7 @@ import ast
 from pathlib import Path
 
 _INFRA = Path(__file__).resolve().parents[2] / "src" / "menhir" / "infrastructure"
+_BASE_DIR = _INFRA / "base"
 _NEO4J_DIR = _INFRA / "neo4j_backend"
 _FALKOR_DIR = _INFRA / "falkor_backend"
 
@@ -81,4 +82,84 @@ def test_falkor_backend_has_zero_neo4j_backend_or_driver_imports() -> None:
 def test_legacy_falkor_queries_package_is_removed() -> None:
     assert not (_INFRA / "falkor_queries").exists(), (
         "Legacy procedural falkor_queries/ package must not exist; use falkor_backend/ OOP classes"
+    )
+
+
+def test_base_repositories_are_backend_neutral() -> None:
+    if not _BASE_DIR.is_dir():
+        return
+    violations: list[str] = []
+    for py in sorted(_BASE_DIR.rglob("*.py")):
+        mods = _imported_modules(py)
+        for m in mods:
+            if (
+                "falkor" in m.lower()
+                or m == "neo4j"
+                or m.startswith("neo4j.")
+                or m.startswith("menhir.infrastructure.neo4j")
+            ):
+                violations.append(f"{py.name}: forbidden backend import {m!r}")
+    assert not violations, "Base repositories must be backend-neutral:\n" + "\n".join(violations)
+
+
+def test_falkor_backend_satisfies_neo4j_backend_public_method_contract() -> None:
+    import inspect
+
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    class _DummyStore:
+        pass
+
+    nb = Neo4jBackend(_DummyStore())
+    fb = FalkorBackend(_DummyStore())
+
+    repo_factories = (
+        "todos",
+        "artifacts",
+        "work_artifacts",
+        "personal_memory",
+        "candidates",
+        "verifiers",
+        "reversion",
+        "episode_maintenance",
+        "typed_assertion_repairs",
+        "view_projection_repairs",
+        "project_identity_bindings",
+        "publication_intents",
+        "count_decisions",
+        "turn_evidence",
+        "build_reports",
+        "consolidation",
+        "projection_lifecycle",
+    )
+    missing_report: list[str] = []
+    param_report: list[str] = []
+    for factory in repo_factories:
+        nr = getattr(nb, factory)()
+        fr = getattr(fb, factory)()
+        n_pub = {k for k in dir(nr) if not k.startswith("_") and callable(getattr(nr, k))}
+        f_pub = {k for k in dir(fr) if not k.startswith("_") and callable(getattr(fr, k))}
+        missing = sorted(n_pub - f_pub)
+        if missing:
+            missing_report.append(f"{factory} ({type(nr).__name__} vs {type(fr).__name__}): {missing}")
+            continue
+        for method_name in sorted(n_pub):
+            nsig = inspect.signature(getattr(nr, method_name))
+            fsig = inspect.signature(getattr(fr, method_name))
+            if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in fsig.parameters.values()):
+                continue
+            missing_params = [
+                pname
+                for pname, p in nsig.parameters.items()
+                if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+                and pname not in fsig.parameters
+            ]
+            if missing_params:
+                param_report.append(f"{factory}.{method_name}: missing params {missing_params}")
+    assert not missing_report, "FalkorBackend missing Neo4jBackend public methods:\n" + "\n".join(
+        missing_report
+    )
+    assert not param_report, "FalkorBackend missing Neo4jBackend parameters:\n" + "\n".join(
+        param_report
     )
