@@ -1,6 +1,6 @@
 # Review: menhir #469 migration Phase 3 (commit 5837b266), 2026-12-01
 
-Scope: `git diff HEAD~1 HEAD` in the menhir-469-proof worktree, 21 files, +1479/-30. Read-only review. The test file passes (56 passed). Probes ran under `C:/Users/thron/.claude/jobs/ac673c62/tmp/probe1.py`.
+Scope: `git diff HEAD~1 HEAD` in the menhir-469-proof worktree, 21 files, +1479/-30. Read-only review. The test file passes (56 passed). Probes ran as throwaway scripts in the session's job directory.
 
 ## Findings
 
