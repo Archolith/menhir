@@ -33,6 +33,7 @@ from menhir.domain.graphiti_observation import (
 )
 from menhir.infrastructure.erasure_fence import warn_if_on_event_loop
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture
+from menhir.infrastructure.graphiti_prompt_fingerprints import prompt_fingerprints
 from menhir.infrastructure.graphiti_replay_serving import active_replay_context
 from menhir.infrastructure.graphiti_request_log import GraphitiRequestLog
 from menhir.infrastructure.publish_fence import PublishFenced
@@ -87,7 +88,8 @@ def build_observation(
     capture_id: str,
     repair_turn_ids: Sequence[str] = (),
 ) -> tuple[GraphitiObservation, list[ObservationVector], list[ObservationSubject]]:
-    """Assemble the payload, the vector rows and the subject index rows. Pure: no I/O.
+    """Assemble the payload, the vector rows and the subject index rows. No graph or store I/O;
+    the prompt fingerprints read the (cached) prompt module sources.
 
     Raises ``ObservationIncomplete`` when an attempt has no retained response or an input no
     retained vector (retention off, or a body that could not be serialized).
@@ -130,6 +132,7 @@ def build_observation(
         vectors=refs,
         fulltext_rankings=rankings,
         capture=sections,
+        prompt_fingerprints=prompt_fingerprints(a.prompt_name for a in attempts),
     )
     subjects = [ObservationSubject(u, r) for u, r in sorted(roles.items())]
     return observation, vectors, subjects

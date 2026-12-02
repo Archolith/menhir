@@ -298,7 +298,7 @@ def test_retention_off_keeps_nothing_and_on_keeps_ordinals() -> None:
     off.record(prompt_name="p", model="m", digest="d", response={"a": 1})
     off.record_embeds(model="m", dimensions=2, base_url="u", inputs=["t"], vectors=[[1.0, 2.0]], source="s")
     assert off.retained_attempts() == [
-        {"request_sha256": "d", "ordinal": 0, "outcome": "ok", "response": None}
+        {"request_sha256": "d", "ordinal": 0, "outcome": "ok", "prompt_name": "p", "response": None}
     ]
     assert off.retained_embeds()[0]["vector"] is None
 

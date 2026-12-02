@@ -4,6 +4,13 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-01 - Migration match key and prompt fingerprints (#469)
+
+- `graphiti_request_log.py`: request digest version 5 leaves out the answer-neutral `service_tier` and transport `timeout`; attempts keep their `prompt_name`.
+- `graphiti_observation.py`: `ObservationChatAttempt.prompt_name` and `GraphitiObservation.prompt_fingerprints` (additive; older observations parse).
+- `graphiti_prompt_fingerprints.py` (new): per-prompt fingerprints of the CRLF-folded rendering sources, for migration dry-run estimates.
+- `tasks-ingest.md`: the Phase 2 rules.
+
 ## 2026-12-01 - ADR 0011 amendment: version-to-version migration (#469)
 
 - `adr/0011-deterministic-versioned-replayable-ingestion.md`: a captured snapshot migrates to a newer build by reusing answers per request (match key without answer-neutral transport fields), running the new code, serving state-dependent inputs only while the namespace is source-identical, fingerprinting rendered prompts instead of files, and writing a full snapshot with `migrated_from` lineage under a reserved spend cap.
@@ -51,7 +58,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - Use one graph adapter factory and one View repository factory across Menhir's product paths. HTTP, hook and Explorer hosts can pass the same validated registry.
 - Hook and Explorer inherit a starting or running backend's registry in the same process. Conflicting registries are refused before those surfaces open graph resources. Stdio continues to use its HTTP backend.
-
-## 2026-11-26 - Add a decision timeline usefulness test (#725)
-
-- Project the sourced D5 decision history through the example extension and provide a timed comparison with finding the approval in the issue thread.

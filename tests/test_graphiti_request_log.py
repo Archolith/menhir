@@ -52,12 +52,16 @@ def test_sent_request_digest_is_stable_for_equal_requests() -> None:
         {"max_completion_tokens": 101},
         {"response_format": None},
         {"extra_body": None},
-        {"service_tier": None},
         {"temperature": 0.0},
     ],
 )
 def test_sent_request_digest_changes_with_any_sent_field(overrides: dict[str, Any]) -> None:
     assert sent_request_digest(_request(**overrides), BASE) != sent_request_digest(_request(), BASE)
+
+
+def test_sent_request_digest_ignores_the_answer_neutral_service_tier() -> None:
+    # #469 migration M1 (digest version 5); test_migration_p2_match_key_fingerprints covers more.
+    assert sent_request_digest(_request(service_tier=None), BASE) == sent_request_digest(_request(), BASE)
 
 
 def test_sent_request_digest_binds_the_endpoint() -> None:

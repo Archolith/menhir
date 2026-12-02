@@ -2,6 +2,10 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-11-26 - Add a decision timeline usefulness test (#725)
+
+- Project the sourced D5 decision history through the example extension and provide a timed comparison with finding the approval in the issue thread.
+
 ## 2026-11-26 - Register a project decision timeline through HTTP startup (#725)
 
 - Validate host-supplied projection extensions before constructing the server. The HTTP runtime shares the registered View kinds with its scheduler materializers.

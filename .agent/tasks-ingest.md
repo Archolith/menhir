@@ -390,6 +390,14 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   CLI: `menhir ingest-replay SOURCE.json SOURCE_BOLT TARGET_BOLT --namespace NS [--apply
   --approval-sha SHA --offline-snapshot --sidecar PATH]`. Outcomes: `unchanged | differs | unavailable
   | miss | not_reached`, stored in `graphiti_replay_outcomes`.
+- Version migration, Phase 2 (#469): the request digest (version 5) leaves out
+  `ANSWER_NEUTRAL_REQUEST_FIELDS` (`service_tier`, transport `timeout`), so a snapshot built on one
+  service tier is reused on another; every other kwarg and the endpoint stay in. Each observation
+  attempt carries its `prompt_name`, and the observation carries `prompt_fingerprints`
+  (`infrastructure/graphiti_prompt_fingerprints.py`: the CRLF-folded sources that render each
+  prompt, with shared helpers, the Graphiti adapter and the model profiles). Fingerprints only
+  estimate what a migration will pay again; the request digest decides reuse. Snapshots captured
+  under digest version 4 replay only under their own build.
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
   last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
   only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.
