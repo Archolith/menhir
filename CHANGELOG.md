@@ -1,3 +1,11 @@
+## 2026-12-02 - `menhir projections`: list and resolve projection work held after an upgrade (#725)
+
+- `src/menhir/cli/projection_ops.py` (new): `menhir projections list|held|migrate|retire`. Reaches the graph from the Neo4j settings, like `menhir saga`, and needs no extension code.
+- `src/menhir/services/projection_operator.py` (new): JSON results with `ok`; `migrate` and `retire` act only on the exact generation the operator saw (`--generation`) and record `operator_<action>:<name>` as the reason.
+- `ProjectionLifecycleRepository`: `resolve_retained_work_at_current` (by definition id and the shared-current version, rechecked under the definition lock), `retained_token`, `definition_summaries`. `migrate_retained_work` and `retire_retained_work` keep their signatures.
+- `.agent/workflows/operations_runbook.md`: a section on held projection work.
+- `tests/test_projection_operator.py`: refusals, operator attribution, CLI registration, and the whole path on Neo4j.
+
 ## 2026-12-02 - Extensions publish at startup and resolve work left at an older version (#725)
 
 - `src/menhir/extensions.py`: `ProjectionExtension` gains a required `semantic_hash` and an optional synchronous `on_retained_work(token) -> "migrate" | "retire" | None`.
@@ -99,13 +107,3 @@
 - `ReplayMiss(BaseException)` in `graphiti_replay_serving.py`: the worker releases the claim as
   failed (`replay_miss`) and keeps running; the circuit breaker frees a half-open probe without
   counting a failure. Nothing raises it yet (Phase 4b).
-
-## 2026-12-01 - Replay stays bench-only (#469 replay foundation)
-
-- `prompt_attributes='declared'` (D9) is passed only under replay capture; production prompts
-  are as before #469 (two `test_graphiti_client.py` expectations restored).
-- The worker binds the job-wide request log only under capture; otherwise `add_episode` keeps
-  its per-call log. The anchored-time caches are skipped only under capture (restores the two
-  pre-Phase-1 cache expectations).
-- Production declares `graphiti` stage contract 1 again; the capture contract is
-  `GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION` = 2, for receipts.

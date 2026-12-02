@@ -354,35 +354,70 @@ class _ProjectionLifecycleWritesMixin:
         self, definition: ProjectionDefinition, token: ProjectionWorkToken, *, reason: str,
     ) -> ProjectionWorkToken:
         """Requeue one retained generation under the current definition with its existing membership."""
-        return self._resolve_retained_work(definition, token, reason=reason, retire=False)
+        if not isinstance(definition, ProjectionDefinition):
+            raise TypeError("definition must be a ProjectionDefinition")
+        return self._resolve_retained_work(
+            definition.definition_id, definition.version, token, reason=reason, retire=False,
+        )
 
     def retire_retained_work(
         self, definition: ProjectionDefinition, token: ProjectionWorkToken, *, reason: str,
     ) -> ProjectionWorkToken:
         """Queue removal of one retained target for the current materializer."""
-        return self._resolve_retained_work(definition, token, reason=reason, retire=True)
+        if not isinstance(definition, ProjectionDefinition):
+            raise TypeError("definition must be a ProjectionDefinition")
+        return self._resolve_retained_work(
+            definition.definition_id, definition.version, token, reason=reason, retire=True,
+        )
+
+    def resolve_retained_work_at_current(
+        self, token: ProjectionWorkToken, *, retire: bool, reason: str,
+    ) -> ProjectionWorkToken:
+        """Migrate or retire one retained generation under whatever version is shared-current.
+
+        For an operator who has no extension code loaded: only the definition id and the
+        shared-current version are needed. The current version is read first and rechecked
+        under the definition lock, so a publication in between raises
+        ``StaleProjectionDefinitionError`` and nothing changes.
+        """
+        if not isinstance(token, ProjectionWorkToken):
+            raise TypeError("token must be a ProjectionWorkToken")
+        rows = self._neo4j.execute(
+            "MATCH (d:ProjectionDefinitionState {definition_id:$definition_id}) "
+            "RETURN d.current_version AS current_version",
+            {"definition_id": token.definition_id},
+        )
+        if not rows:
+            raise ProjectionDefinitionNotPublishedError(
+                f"projection definition {token.definition_id!r} is not published"
+            )
+        if len(rows) != 1:
+            raise ProjectionLifecycleCorruptionError("projection definition identity is not unique")
+        current_version = int(rows[0].get("current_version", 0) or 0)
+        return self._resolve_retained_work(
+            token.definition_id, current_version, token, reason=reason, retire=retire,
+        )
 
     def _resolve_retained_work(
         self,
-        definition: ProjectionDefinition,
+        definition_id: str,
+        definition_version: int,
         token: ProjectionWorkToken,
         *,
         reason: str,
         retire: bool,
     ) -> ProjectionWorkToken:
-        if not isinstance(definition, ProjectionDefinition):
-            raise TypeError("definition must be a ProjectionDefinition")
         if not isinstance(token, ProjectionWorkToken):
             raise TypeError("token must be a ProjectionWorkToken")
-        if token.definition_id != definition.definition_id or token.definition_version >= definition.version:
+        if token.definition_id != definition_id or token.definition_version >= definition_version:
             raise ValueError("token must name an older generation of the same projection definition")
         reason = _require_nonblank("reason", reason)
 
         def work(tx: Neo4jTransaction) -> ProjectionWorkToken:
             self._require_current_definition(
                 tx,
-                definition_id=definition.definition_id,
-                definition_version=definition.version,
+                definition_id=definition_id,
+                definition_version=definition_version,
             )
             # Quarantine also locks this row. Recheck its state after taking the
             # lock, and release the hold in the same transaction as the requeue.
@@ -424,8 +459,8 @@ class _ProjectionLifecycleWritesMixin:
                 raise StaleProjectionWorkError("retained work target disagrees with the requested target")
             (queued,) = self._dirty_targets_tx(
                 tx,
-                definition_id=definition.definition_id,
-                definition_version=definition.version,
+                definition_id=definition_id,
+                definition_version=definition_version,
                 targets=(token.target,),
                 target_present=token.target_present and not retire,
                 reason=reason,

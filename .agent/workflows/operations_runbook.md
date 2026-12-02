@@ -57,6 +57,26 @@ a dead PID prove this without an attestation. `resolve` takes the reconciliation
 pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure:
 complete a partial erasure with live replay instead. Rows with no owner token need direct repair.
 
+## Projection work held after an upgrade
+
+When a registered projection extension moves to a new definition version, pending work queued under
+the older version is held for review instead of run or dropped (#725 D5). The extension's
+`on_retained_work` policy decides it at scheduler start; whatever it leaves stays held until an
+operator decides. The commands reach the graph from the configured Neo4j settings and need no
+extension code:
+
+```bash
+menhir projections list                                   # definitions: current version, pending, held, quarantined
+menhir projections held --definition DEF_ID               # held work, oldest version first, by work key
+menhir projections migrate WORK_KEY --generation N --by NAME   # requeue under the current version
+menhir projections retire WORK_KEY --generation N --by NAME    # queue removal of that target
+```
+
+`--generation` must match what `held` showed, so a target that changed since is refused. Migrate
+only when the current version's materializer can rebuild that target; retire when the target
+should no longer have a View. The definition's regular worker finishes both. The operator name is
+recorded as the work's reason (`operator_migrate:NAME`).
+
 For MCP connection details, see [backend-first-mcp.md](backend-first-mcp.md).
 For log files, request IDs, and error envelopes, see
 [logging-and-troubleshooting.md](logging-and-troubleshooting.md). For

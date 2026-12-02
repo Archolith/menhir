@@ -1,3 +1,13 @@
+## 2026-12-01 - Replay stays bench-only (#469 replay foundation)
+
+- `prompt_attributes='declared'` (D9) is passed only under replay capture; production prompts
+  are as before #469 (two `test_graphiti_client.py` expectations restored).
+- The worker binds the job-wide request log only under capture; otherwise `add_episode` keeps
+  its per-call log. The anchored-time caches are skipped only under capture (restores the two
+  pre-Phase-1 cache expectations).
+- Production declares `graphiti` stage contract 1 again; the capture contract is
+  `GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION` = 2, for receipts.
+
 ## 2026-12-01 - Observation retention store and erasure (#469 replay foundation, Phase 3)
 
 - New `graphiti_observation_store.py` and `domain/graphiti_observation.py` (`graphiti-observation.1`):

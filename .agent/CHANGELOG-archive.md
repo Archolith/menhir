@@ -2,6 +2,11 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-11-27 - Check separately installed projection extensions (#725)
+
+- Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
+- Run the installed example through Menhir’s HTTP lifespan with disposable Neo4j.
+
 ## 2026-11-27 - Verify projection extension upgrades and removal (#725)
 
 - Teach the fence-lock writer census to follow typed repository factories, including the admission audit View writer.
