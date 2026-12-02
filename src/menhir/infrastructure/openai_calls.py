@@ -19,7 +19,13 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from menhir.infrastructure.graphiti_request_log import note_sent_request, note_sent_response
-from menhir.infrastructure.graphiti_replay_serving import serve_chat, trip_network
+from menhir.infrastructure.graphiti_replay_serving import (
+    begin_chat,
+    charge_embedding_request,
+    release_paid_chat,
+    settle_paid_chat,
+    trip_network,
+)
 from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     await_with_backoff_aware_timeout,
@@ -55,13 +61,18 @@ async def acreate_chat_completion(
     """Shape ``request`` for its model and endpoint, then ``create(**request)`` with 429 backoff."""
     kwargs = _shaped(request, base_url, shape)
     note_sent_request(kwargs, base_url)  # fingerprint evidence (#469); a no-op unless captured
-    served = serve_chat(kwargs, base_url)  # None unless a replay context is bound
+    served, paid = begin_chat(kwargs, base_url)  # (None, None) unless a replay context is bound
     if served is not None:
         note_sent_response(served)
         return served
-    response = await acall_with_rate_limit_backoff(
-        lambda: create(**kwargs), label=label, sleep=sleep
-    )
+    try:
+        response = await acall_with_rate_limit_backoff(
+            lambda: create(**kwargs), label=label, sleep=sleep
+        )
+    except BaseException as exc:
+        release_paid_chat(paid, exc)  # migrate only: free the reservation, note the failure
+        raise
+    settle_paid_chat(paid, response)  # migrate only: settle the cost, persist the answer
     note_sent_response(response)  # the raw completion, kept only by a retaining log
     return response
 
@@ -77,11 +88,16 @@ def create_chat_completion(
     """Sync ``acreate_chat_completion``."""
     kwargs = _shaped(request, base_url, shape)
     note_sent_request(kwargs, base_url)
-    served = serve_chat(kwargs, base_url)
+    served, paid = begin_chat(kwargs, base_url)
     if served is not None:
         note_sent_response(served)
         return served
-    response = call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+    try:
+        response = call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
+    except BaseException as exc:
+        release_paid_chat(paid, exc)
+        raise
+    settle_paid_chat(paid, response)
     note_sent_response(response)
     return response
 
@@ -92,6 +108,7 @@ def create_embedding(
     """``create(**request)`` for an embeddings endpoint, with 429 backoff."""
     kwargs = dict(request)
     trip_network("embeddings")
+    charge_embedding_request(kwargs)  # migrate only: charged against the cap before it is sent
     return call_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
 
 
@@ -101,6 +118,7 @@ async def acreate_embedding(
     """Async ``create_embedding``."""
     kwargs = dict(request)
     trip_network("embeddings")
+    charge_embedding_request(kwargs)
     return await acall_with_rate_limit_backoff(lambda: create(**kwargs), label=label)
 
 

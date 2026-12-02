@@ -398,6 +398,25 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   prompt, with shared helpers, the Graphiti adapter and the model profiles). Fingerprints only
   estimate what a migration will pay again; the request digest decides reuse. Snapshots captured
   under digest version 4 replay only under their own build.
+- Version migration, Phase 3 (#469): `ReplayContext` mode `migrate` (`graphiti_replay_serving.py`)
+  runs the current code over a source snapshot. A held answer (match key and ordinal) is served;
+  a miss reserves its cost bound (`infrastructure/model_prices.py`, standard-tier rates, an
+  upper bound on Flex) against the run's `MigrationBudget` before it is sent
+  (`ReplayBudgetExhausted`, a `BaseException`, past the cap), settles from the response's usage,
+  and goes to the run's `PaidAnswerStore` (`graphiti_migrate_paid_store.py`) before the caller sees
+  it; a resume loads those answers first, so nothing is paid twice. Embeddings are served per
+  text for the same model and dimensions; only the gaps are paid. Rankings are served (and now
+  recorded into the target capture, F-A) only while the namespace is source-identical; any paid
+  call or a ranking the source did not run leaves that state for good. At the verification
+  points a mismatch under changed code leaves it, under unchanged code it is a divergence; a served
+  ranking naming items the target lacks stays a divergence (fail closed). The migrate gate
+  (`authorize_migration` plus `_migration_changes`) refuses source, access, observation integrity,
+  stage contract, another request digest version and another embedding model or dimensions (M8);
+  build, prompt bundle, Menhir build, chat model, effective inputs and the settings fingerprint
+  (`config/result_settings.py`, an allow-list kept on the observation as `settings_sha256`) mark
+  the code changed instead. A candidate digest version is not recorded on its own; a bump changes
+  effective inputs, so it counts as changed code. Embedding paths outside the Graphiti embedder and
+  `openai_calls.create_embedding` are not charged.
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
   last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
   only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.

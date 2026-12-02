@@ -87,6 +87,7 @@ def build_observation(
     source_episode_uuid: str,
     capture_id: str,
     repair_turn_ids: Sequence[str] = (),
+    settings_sha256: str = "",
 ) -> tuple[GraphitiObservation, list[ObservationVector], list[ObservationSubject]]:
     """Assemble the payload, the vector rows and the subject index rows. No graph or store I/O;
     the prompt fingerprints read the (cached) prompt module sources.
@@ -133,6 +134,7 @@ def build_observation(
         fulltext_rankings=rankings,
         capture=sections,
         prompt_fingerprints=prompt_fingerprints(a.prompt_name for a in attempts),
+        settings_sha256=settings_sha256,
     )
     subjects = [ObservationSubject(u, r) for u, r in sorted(roles.items())]
     return observation, vectors, subjects

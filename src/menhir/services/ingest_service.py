@@ -130,3 +130,4 @@ class IngestService(IngestQueueMixin, IngestWorkerMixin, IngestIntakeMixin):
     _assistant_turns_store_only: bool = field(default=True, init=False, repr=False)
     # #469 replay capture from MemorySettings; None leaves the context to read the env var.
     _graphiti_replay_capture: bool | None = field(default=None, init=False, repr=False)
+    _result_settings_sha256: str = field(default="", init=False, repr=False)

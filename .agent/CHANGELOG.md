@@ -4,6 +4,13 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-01 - Migrate serving, spend cap and gate (#469)
+
+- `graphiti_replay_serving.py`: mode `migrate` with `MigrationBudget`, `ReplayBudgetExhausted`, `begin_chat`/`settle_paid_chat`/`release_paid_chat`, per-text `serve_embeddings_partial`, the source-identical state and the migrate verification-point rule.
+- `openai_calls.py`, `graphiti_client.py`, `graphiti_candidate_capture.py`: paid calls are reserved, settled and kept; embeddings pay only the missing texts; a served ranking is recorded into the target capture.
+- `model_prices.py`, `graphiti_migrate_paid_store.py`, `config/result_settings.py` (new); the observation carries `settings_sha256`.
+- `graphiti_replay_receipt.authorize_migration` and `services/graphiti_replay.MigrationSetup`: the migrate gate table.
+
 ## 2026-12-01 - Migration match key and prompt fingerprints (#469)
 
 - `graphiti_request_log.py`: request digest version 5 leaves out the answer-neutral `service_tier` and transport `timeout`; attempts keep their `prompt_name`.
@@ -53,8 +60,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - Give extension Views kind-scoped keys and keep deployed built-in keys compatible.
 - Run each installed projection definition and version under its own lease and job loop. A stalled materializer or a backend holding the general maintenance lock can leave its own work pending while other projection lanes keep running.
 - Bind one registry for the life of the process. Validate synchronous materializers and required View read fields during registration, and document the host and author responsibilities for scope.
-
-## 2026-11-26 - Share extension registration across graph surfaces (#725)
-
-- Use one graph adapter factory and one View repository factory across Menhir's product paths. HTTP, hook and Explorer hosts can pass the same validated registry.
-- Hook and Explorer inherit a starting or running backend's registry in the same process. Conflicting registries are refused before those surfaces open graph resources. Stdio continues to use its HTTP backend.

@@ -2,6 +2,11 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-11-26 - Share extension registration across graph surfaces (#725)
+
+- Use one graph adapter factory and one View repository factory across Menhir's product paths. HTTP, hook and Explorer hosts can pass the same validated registry.
+- Hook and Explorer inherit a starting or running backend's registry in the same process. Conflicting registries are refused before those surfaces open graph resources. Stdio continues to use its HTTP backend.
+
 ## 2026-11-26 - Add a decision timeline usefulness test (#725)
 
 - Project the sourced D5 decision history through the example extension and provide a timed comparison with finding the approval in the issue thread.

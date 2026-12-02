@@ -362,9 +362,19 @@ class _FulltextRankingHook:
         self._capture = capture
 
     def ranking(self, lane: str, key: Mapping[str, Any]) -> Sequence[str] | None:
-        from menhir.infrastructure.graphiti_replay_serving import serve_fulltext_ranking
+        from menhir.infrastructure.graphiti_replay_serving import (
+            active_replay_context,
+            serve_fulltext_ranking,
+        )
 
-        return serve_fulltext_ranking(lane, fulltext_ranking_key_sha256(key))
+        key_sha256 = fulltext_ranking_key_sha256(key)
+        served = serve_fulltext_ranking(lane, key_sha256)
+        replay = active_replay_context()
+        if served is not None and replay is not None and replay.migrate:
+            # A migration's output is a full snapshot (F-A): the fork does not call ``observed``
+            # for a served ranking, so record it here or the target cannot be replayed.
+            self._capture.record_ranking(key_sha256, served)
+        return served
 
     def observed(self, lane: str, key: Mapping[str, Any], uuids: Sequence[str]) -> None:
         self._capture.record_ranking(fulltext_ranking_key_sha256(key), uuids)

@@ -80,6 +80,9 @@ class GraphitiObservation(_Model):
     #: attempts name. A migration dry run compares them to estimate what will be paid again;
     #: they never decide reuse (the request digest does). Empty before migration Phase 2.
     prompt_fingerprints: dict[str, str] = {}
+    #: Fingerprint of the result-affecting settings (``menhir.config.result_settings``). A
+    #: migration treats a difference as a code change; empty means unknown (before Phase 3).
+    settings_sha256: str = ""
 
     def canonical_bytes(self) -> bytes:
         """Sorted-key, compact, ASCII JSON of the whole payload."""

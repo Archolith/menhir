@@ -315,6 +315,19 @@ def authorize_observation(
         raise ReplayBlocked("effective inputs changed")
     if result.dependencies.causal_prefix_sha256 != current.causal_prefix_sha256:
         raise ReplayBlocked("causal prefix changed")
+    return _read_verified_observation(receipt, current, read_current_pre, read_artifact, adapters)
+
+
+def _read_verified_observation(
+    receipt: GraphitiReplayReceipt,
+    current: PreExecutionState,
+    read_current_pre: Callable[[], PreExecutionState],
+    read_artifact: Callable[[ReplaySource, ObservationReference], bytes | None],
+    adapters: Mapping[str, TypeAdapter[Any]],
+) -> Any:
+    """Schema, adapter, read, digest and parse; then re-read the state, which must not move."""
+    result = receipt.result
+    assert isinstance(result, ReusableOutcome)
     if result.observation.schema_id != current.observation_schema_id:
         raise ReplayBlocked("observation schema changed")
     adapter = adapters.get(current.observation_schema_id)
@@ -341,6 +354,55 @@ def authorize_observation(
     if latest != current:
         raise ReplayBlocked("replay state changed during observation lookup")
     return observation
+
+
+#: Contract fields a migration answers by running the current code and paying for what no
+#: longer matches. A difference marks the code as changed; it never refuses.
+MIGRATION_PAID_CONTRACT_FIELDS = (
+    "graphiti_build",
+    "prompt_bundle_sha256",
+    "model_identities",
+    "model_contract_sha256",
+)
+
+
+def authorize_migration(
+    receipt: GraphitiReplayReceipt,
+    read_current_pre: Callable[[], PreExecutionState],
+    read_artifact: Callable[[ReplaySource, ObservationReference], bytes | None],
+    adapters: Mapping[str, TypeAdapter[Any]],
+) -> tuple[Any, tuple[str, ...]]:
+    """The migrate gate (ADR 0011 amendment, gate table): ``(observation, changed fields)``.
+
+    Refuses on evidence access, a blocked outcome, the source identity, revision or causal
+    position, the stage contract, and the observation's schema, adapter, digest or parse.
+    Build, prompt bundle, model and effective-input differences are returned, not refused: the
+    migration runs the current code and pays for each request that no longer matches. The
+    causal prefix is not compared; publish order and the verification points replace it.
+    """
+    try:
+        current = read_current_pre()
+    except Exception:
+        raise ReplayBlocked("current replay state is unavailable") from None
+    if current.evidence_access != "allowed":
+        raise ReplayBlocked(f"evidence access is {current.evidence_access}")
+    result = receipt.result
+    if not isinstance(result, ReusableOutcome):
+        raise ReplayBlocked(f"receipt outcome is {result.outcome}")
+    if receipt.source != current.source:
+        raise ReplayBlocked("source identity, revision, or causal position changed")
+    if receipt.contract.stage_contract_version != current.contract.stage_contract_version:
+        raise ReplayBlocked("stage contract changed; no registered migration declares it compatible")
+    changed = [
+        name for name in MIGRATION_PAID_CONTRACT_FIELDS
+        if getattr(receipt.contract, name) != getattr(current.contract, name)
+    ]
+    if result.dependencies.effective_inputs_sha256 != current.effective_inputs_sha256:
+        changed.append("effective_inputs_sha256")
+    observation = _read_verified_observation(
+        receipt, current, read_current_pre, read_artifact, adapters
+    )
+    return observation, tuple(changed)
 
 
 def verify_candidate_universe(

@@ -122,7 +122,7 @@ def causal_prefix_sha256(previous_episode_uuids: Sequence[str]) -> str:
     })
 
 
-def _response_json(response: Any) -> Any:
+def response_json(response: Any) -> Any:
     """The response as JSON data: a dict is kept as returned, an SDK object is dumped."""
     try:
         dump = getattr(response, "model_dump", None)
@@ -204,7 +204,7 @@ class GraphitiRequestLog:
         response: Any = None,
     ) -> int:
         """Record one attempt that returned a response; returns its ordinal for ``digest``."""
-        body = _response_json(response) if self.retain_bodies and response is not None else None
+        body = response_json(response) if self.retain_bodies and response is not None else None
         with self._lock:
             ordinal = self._ordinals.get(digest, 0)
             self._ordinals[digest] = ordinal + 1
