@@ -72,6 +72,58 @@ class _ProjectionLifecycleReadsMixin:
             definition_id=definition_id, definition_version=definition_version, limit=limit,
         )
 
+    def retained_work(
+        self,
+        *,
+        definition_id: str,
+        below_version: int,
+        after_work_key: str = "",
+        limit: int = 100,
+    ) -> tuple[ProjectionWorkToken, ...]:
+        """Return pending generations retained for review below ``below_version``, by work key.
+
+        These are the exact generations ``migrate_retained_work`` and ``retire_retained_work``
+        accept: still pending, marked for review at their own version, and not quarantined.
+        Callers page with ``after_work_key`` (the last key of the previous page), so work a
+        caller leaves pending does not hide the rest. A malformed row raises.
+        """
+
+        definition_id = _require_nonblank("definition_id", definition_id)
+        if not isinstance(below_version, int) or isinstance(below_version, bool) or below_version < 2:
+            raise ValueError("below_version must be an integer >= 2")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("limit must be an integer >= 1")
+        if not isinstance(after_work_key, str):
+            raise TypeError("after_work_key must be a string")
+        rows = self._neo4j.execute(
+            """
+            MATCH (w:ProjectionWorkState)
+            WHERE w.definition_id = $definition_id
+              AND w.definition_version < $below_version
+              AND w.generation > coalesce(w.applied_generation,0)
+              AND w.review_definition_version = w.definition_version
+              AND w.review_generation = w.generation
+              AND (w.quarantine_generation IS NULL OR w.quarantine_generation <> w.generation)
+              AND w.work_key > $after_work_key
+            RETURN w.work_key AS work_key,
+                   w.definition_id AS definition_id,
+                   w.definition_version AS definition_version,
+                   w.target_json AS target_json,
+                   w.generation AS generation,
+                   w.target_present AS target_present,
+                   w.reason AS reason
+            ORDER BY w.work_key ASC
+            LIMIT $limit
+            """,
+            {
+                "definition_id": definition_id,
+                "below_version": below_version,
+                "after_work_key": after_work_key,
+                "limit": limit,
+            },
+        )
+        return tuple(_work_token_from_row(dict(row)) for row in rows)
+
     @staticmethod
     def _pending_token(row: dict[str, Any]) -> ProjectionWorkToken:
         current_version = row.get("current_definition_version")

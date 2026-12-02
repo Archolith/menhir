@@ -4,6 +4,10 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-02 - #725 upgrade orchestration, declarative half (#725)
+
+- Owner chose declarative plus an operator CLI. This change is the declarative half: `semantic_hash` and `on_retained_work` on `ProjectionExtension`, applied at scheduler start by `services/projection_upgrade.py`. The operator CLI for held work is the next PR.
+
 ## 2026-12-02 - #725 D3, D4 and D7 decided; `extension_api` implemented (#725)
 
 - Owner decisions recorded on #725: D3 no payload schemas in v1; D4 an explicit integer `extension_api` checked at registration; D7 the Phase 5 client ships as a separate `archolith-menhir-client` package.
@@ -55,8 +59,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
 - Run the installed example through Menhir’s HTTP lifespan with disposable Neo4j.
-
-## 2026-11-27 - Verify projection extension upgrades and removal (#725)
-
-- Teach the fence-lock writer census to follow typed repository factories, including the admission audit View writer.
-- Exercise an old worker holding a batch during a definition upgrade. Verify that a host without the extension preserves pending work and Views, and that the upgraded worker applies explicit migration and retirement while retaining undecided work.

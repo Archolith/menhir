@@ -155,7 +155,11 @@ def _materialize(views: ViewRepository, token: ProjectionWorkToken) -> str:
     return VIEW_KIND.signature({"entries": current["entries"]})
 
 
-EXTENSION = ProjectionExtension(DEFINITION, VIEW_KIND, _materialize, extension_api=EXTENSION_API_VERSION)
+EXTENSION = ProjectionExtension(
+    DEFINITION, VIEW_KIND, _materialize,
+    extension_api=EXTENSION_API_VERSION,
+    semantic_hash="example-project-decisions-v1",
+)
 
 
 class DecisionTimeline:

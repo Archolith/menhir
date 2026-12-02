@@ -1,3 +1,21 @@
+## 2026-12-01 - Observation retention store and erasure (#469 replay foundation, Phase 3)
+
+- New `graphiti_observation_store.py` and `domain/graphiti_observation.py` (`graphiti-observation.1`):
+  `stage` (one sqlite transaction, read back, `StageRefused` routes as a publish fence), `read`
+  (hash check, 64 MiB cap, twin bound), `delete`, `drop_purged`, `sweep`, and a pure
+  `build_observation` that refuses (`ObservationIncomplete`) when a body or vector was not kept.
+  Nothing calls `stage` yet (Phase 4).
+- Sidecar tables `graphiti_observations`, `graphiti_replay_vectors`, `graphiti_replay_subjects`,
+  `erasure_namespace_floor`, with BEFORE INSERT triggers: a denylisted subject or a gate epoch
+  below the namespace floor drops the observation; a vector needs a live parent payload.
+- Erasure: two `INDEXED_SUBJECT` inventory entries (`via_bucket`, `extra_key_columns`); the purge
+  ORs the namespace key clause with the subject index; the coordinator raises the floor on a
+  namespace erase and on saga replay, and drops purged observations after residuals read zero.
+  Existing `graph_operations` purge SQL is unchanged.
+- Under replay capture the job's request log keeps each attempt's raw completion (taken at
+  `openai_calls`, valid or not) and each embedded vector. Off by default.
+- `ingest-plan` receipt inventory: observation and vector counts per namespace.
+
 ## 2026-12-01 - Candidate universe capture (#469 replay foundation, Phase 2, Menhir half)
 
 - New `graphiti_candidate_capture.py` (`CandidateCapture`, a `ResolutionTrace`): per-candidate
