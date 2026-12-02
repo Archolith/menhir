@@ -287,6 +287,67 @@ identify the dependencies of a changed interpretation.
 Rejected as the general replay contract. Agreement can be a perception policy, but it is
 neither evidence authority nor a substitute for preserving an accepted result.
 
+## Amendment 2026-12-01: version-to-version migration of captured snapshots
+
+**Context.** The #469 replay foundation proves a captured Graphiti-stage snapshot replays at $0
+under the *same* build. Its receipt contract pins the exact fork build and one byte digest over
+every fork prompt file, so any fork release, prompt edit, or even a CRLF checkout of the same
+release refuses the whole snapshot. That contradicts section 2 ("a fork bump is not
+automatically a full re-ingest") and section 3 (reuse compatible output). Owner decision
+2026-12-01: the ingest hold stays until a snapshot survives from one version to the next,
+paying again only for work whose result-affecting inputs changed.
+
+**Decision.**
+
+1. **Model answers are reused by request.**
+   - A recorded answer is reused when the new build sends a request with the same match key.
+   - The match key is the request as sent, minus answer-neutral transport fields. Those fields
+     are named explicitly and tested: today `service_tier` and the transport `timeout`.
+   - The model, messages, response schema, sampling and reasoning parameters, and the endpoint
+     stay in the key.
+   - Request text carries the upstream state it was built from. A changed answer upstream
+     therefore changes the dependent requests downstream, and they are paid. That is the
+     dependency propagation of section 3, item 5, for chat stages.
+2. **Code runs, it is not compared.**
+   - A migration runs the new build's real code on the reused answers.
+   - A logic change costs nothing unless it changes a request.
+   - Its effect on the graph is accepted as the new version's behaviour, not treated as a
+     divergence.
+3. **Inputs that do not appear in a request are served only while the namespace is
+   source-identical.**
+   - This covers search rankings and candidate pools.
+   - Source-identical means no call in the namespace has been paid and every verification
+     digest has matched. The state is persisted in the run journal.
+   - After that point these inputs run live and are recorded.
+   - While the namespace is source-identical and the code fingerprint is unchanged, a digest
+     mismatch is non-determinism, and the namespace stops (fail closed).
+4. **Fingerprints describe rendered prompts, not files.**
+   - Each prompt function is fingerprinted by its rendered text over a fixed input. This covers
+     Graphiti and Menhir prompts, model-profile instructions and retry text.
+   - A dry run uses them to estimate direct and cascade cost before any money is spent.
+   - The estimates are not bounds: code effects and retries are counted as they happen.
+5. **What still refuses**, and what pays instead:
+   - These refuse: source identity, revision and erasure; observation integrity and schema;
+     digest-scheme versions; embedding model or dimensions; an incompatible stage contract.
+   - Build, prompt, chat-model and settings differences pay for what no longer matches.
+   - Model identity is taken from each response, not copied from the old receipt.
+6. **A migration's output is a full snapshot.** It writes full observations and receipts under
+   the new contract, records `migrated_from` lineage, and is accepted as a migration source.
+   Erasure purges every sidecar the run wrote.
+7. **Spend is bounded.**
+   - Cost is reserved before each paid call against a hard cap, using a versioned price table.
+   - Paid answers are kept durably the moment they arrive, so a resume never pays twice.
+
+**Consequences.**
+- Same-build replay remains the determinism proof.
+- Migration is a separate mode. It does not claim equivalence with the previous version. It
+  claims "the new version's result, paying only for changed requests".
+- A fresh-ingest control under the new build is compared statistically, because model output
+  is not deterministic.
+- Snapshots captured before the per-prompt fingerprints exist replay only under their own build.
+
+**Status.** Tracked in #469. Bench-only first. Production execution remains governed by open decision 6.
+
 ## Consequences
 
 - Changes to ingestion contracts carry a compatibility, coverage and migration obligation.

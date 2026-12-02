@@ -4,6 +4,10 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-01 - ADR 0011 amendment: version-to-version migration (#469)
+
+- `adr/0011-deterministic-versioned-replayable-ingestion.md`: a captured snapshot migrates to a newer build by reusing answers per request (match key without answer-neutral transport fields), running the new code, serving state-dependent inputs only while the namespace is source-identical, fingerprinting rendered prompts instead of files, and writing a full snapshot with `migrated_from` lineage under a reserved spend cap.
+
 ## 2026-12-01 - Replay refuses a model mismatch up front (#469)
 
 - `services/graphiti_replay.py`: `configured_model_identities` and `refuse_model_mismatch`. `ingest-replay` refuses, in the dry run and `--apply`, a source whose receipts name a model the replay's configuration does not call, and names both sides. Before, a replay without the build's provider environment stopped only at its first miss.
@@ -51,9 +55,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 ## 2026-11-26 - Add a decision timeline usefulness test (#725)
 
 - Project the sourced D5 decision history through the example extension and provide a timed comparison with finding the approval in the issue thread.
-
-## 2026-11-26 - Register a project decision timeline through HTTP startup (#725)
-
-- Validate host-supplied projection extensions before constructing the server. The HTTP runtime shares the registered View kinds with its scheduler materializers.
-- Add a synthetic decision timeline whose source changes and projection work are atomic. Erasing a source removes its historical Views before the scheduler rebuilds the surviving timeline.
-- Let the shared View writer run inside an existing Neo4j transaction while preserving statement timeouts for standalone writes.
