@@ -2,6 +2,13 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-01 - Migration match key and prompt fingerprints (#469)
+
+- `graphiti_request_log.py`: request digest version 5 leaves out the answer-neutral `service_tier` and transport `timeout`; attempts keep their `prompt_name`.
+- `graphiti_observation.py`: `ObservationChatAttempt.prompt_name` and `GraphitiObservation.prompt_fingerprints` (additive; older observations parse).
+- `graphiti_prompt_fingerprints.py` (new): per-prompt fingerprints of the CRLF-folded rendering sources, for migration dry-run estimates.
+- `tasks-ingest.md`: the Phase 2 rules.
+
 ## 2026-12-01 - ADR 0011 amendment: version-to-version migration (#469)
 
 - `adr/0011-deterministic-versioned-replayable-ingestion.md`: a captured snapshot migrates to a newer build by reusing answers per request (match key without answer-neutral transport fields), running the new code, serving state-dependent inputs only while the namespace is source-identical, fingerprinting rendered prompts instead of files, and writing a full snapshot with `migrated_from` lineage under a reserved spend cap.

@@ -258,6 +258,41 @@ def test_pypi_outage_is_not_read_as_unpublished(tmp_path: Path) -> None:
         pipeline.adopt_published_distributions(FakePyPI(None, status=503), "0.3.3", dist)
 
 
+class RecordingPyPI(FakePyPI):
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.urls: list[str] = []
+
+    def __call__(self, method, url, headers, body):
+        self.urls.append(url)
+        return super().__call__(method, url, headers, body)
+
+
+def test_pypi_state_asks_about_the_project_it_is_given(tmp_path: Path, monkeypatch) -> None:
+    # The client release (#1156) must not read the server's PyPI page as its own, or the reverse.
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    dist = _dist(tmp_path, "archolith_menhir_client-0.1.0-py3-none-any.whl")
+    server, client = RecordingPyPI(None), RecordingPyPI(None)
+    assert pipeline.main(["pypi-state", "--version", "0.1.0", "--dist-dir", str(dist)], server) == 0
+    assert pipeline.main(["pypi-state", "--project", "archolith-menhir-client", "--version", "0.1.0",
+                          "--dist-dir", str(dist)], client) == 0
+    assert server.urls == ["https://pypi.org/pypi/archolith-menhir/0.1.0/json"]
+    assert client.urls == ["https://pypi.org/pypi/archolith-menhir-client/0.1.0/json"]
+    assert output.read_text(encoding="ascii").splitlines() == ["already_published=false"] * 2
+
+
+def test_pypi_state_refuses_a_project_this_repository_does_not_publish(tmp_path: Path) -> None:
+    dist = _dist(tmp_path, WHEEL)
+    pypi = RecordingPyPI(None)
+    with pytest.raises(pipeline.ReleasePipelineError, match="not a project this repository publishes"):
+        pipeline.adopt_published_distributions(pypi, "0.3.3", dist, "someone-else")
+    with pytest.raises(SystemExit):
+        pipeline.main(["pypi-state", "--project", "someone-else", "--version", "0.3.3",
+                       "--dist-dir", str(dist)], pypi)
+    assert pypi.urls == []
+
+
 # ---- workflow wiring --------------------------------------------------------
 
 

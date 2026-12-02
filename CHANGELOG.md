@@ -1,3 +1,10 @@
+## 2026-12-02 - archolith-menhir-client releases on its own tags (#1156)
+
+- `.github/workflows/publish-client.yml`: a `client-vX.Y.Z` tag publishes `client/` to PyPI as `archolith-menhir-client`. It uses the same exact-commit `tests.yml` gate as the server release, checks the tag against `client/pyproject.toml` and `menhir_client.__version__`, installs the wheel on its own and refuses it if it pulls in the server, Graphiti or the web stack, then publishes with trusted publishing and creates a GitHub release not marked Latest. `v*` tags and `publish-pypi.yml` are unchanged.
+- `deploy/release_pipeline.py`: `pypi-state --project` (the server or the client; default the server) so a retried client release adopts the client files PyPI already has.
+- `docs/runbooks/release.md`: client release steps and the one-time setup (PyPI trusted publisher, `client-v*` in the `release-tags` ruleset). `client/README.md`: install from PyPI; versioning.
+- Tests: `tests/test_publish_client_workflow.py` (tags never cross, the test gate matches the server's, version checks, isolation smoke, token only in the publish job, pinned actions); `pypi-state` asks PyPI about the project it is given and refuses others.
+
 ## 2026-12-02 - Projection upgrades resolve held work in the background, quarantine bad rows and report per host (#1145, #1146, #1154)
 
 - `src/menhir/services/projection_upgrade.py`: scheduler start only publishes (`publish_projection_definitions`). The retained-work policy runs in `RetainedWorkResolver`, a resumable pass that stops between items, keeps its place, runs in time slices checked after every item, retries an unreadable page up to five times, and ignores a second concurrent `run`. Without a policy the pass is one count query. `prepare_projection_definitions` remains as the blocking form for tools and tests. `ProjectionUpgradeReport` gains `state` (`running`, `stopped`, `done`) and `as_dict()`. (#1145)
@@ -72,11 +79,3 @@
   `incomplete`); the erasure tombstone removes it.
 - Graphiti capture contract stays at version 2: it already defines seeded uuids under capture, and
   no complete receipt can change, since these calls were `incomplete` before.
-
-## 2026-12-01 - Replay digests keep only whether an edge expired (#469)
-
-- `expired_at` joins the presence-only keys, on edges and in node attributes. Graphiti stamps
-  `utc_now()` when it invalidates an edge, so a replay that invalidated the same edge a few minutes
-  later diverged at verification point 1 (D8 episode 8). Graphiti's decisions only test it for null.
-  `valid_at` and `invalid_at` come from model output and stay hashed by value.
-- `CANDIDATE_DIGEST_VERSION` is 4.
