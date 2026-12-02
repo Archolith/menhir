@@ -46,7 +46,15 @@ from typing import Any
 #: 4: the combined digest is a sorted set over (digest, ordinal); embeddings are fingerprinted.
 #: Library versions are not in the request digest: a retry prompt's exception text is already in
 #: it, and versions belong in the receipt's effective inputs (Phase 4), checked before a replay.
-GRAPHITI_REQUEST_DIGEST_VERSION = "4"
+#: 5: the answer-neutral transport fields (``ANSWER_NEUTRAL_REQUEST_FIELDS``) are left out, so a
+#: snapshot built on one service tier is reused on another (#469 version migration, M1).
+GRAPHITI_REQUEST_DIGEST_VERSION = "5"
+
+#: Request kwargs that never change the model's answer: the service tier and the client-side
+#: transport timeout. These are the only answer-neutral names Menhir sends (#469 migration
+#: Phase 0: every call site sends ``max_completion_tokens, messages, model, response_format,
+#: service_tier``, and ``timeout`` on the Flex tier). Anything not listed stays in the digest.
+ANSWER_NEUTRAL_REQUEST_FIELDS = frozenset({"service_tier", "timeout"})
 
 #: Request ``outcome`` values.
 OUTCOME_OK = "ok"
@@ -87,11 +95,12 @@ def _sha256(value: object) -> str:
 
 
 def sent_request_digest(request: Mapping[str, Any], base_url: Any) -> str:
-    """Digest of one request exactly as handed to the provider, with its endpoint."""
+    """Digest of one request as handed to the provider, with its endpoint, without the
+    answer-neutral transport fields. A recorded answer is reused when this digest matches."""
     return _sha256({
         "v": GRAPHITI_REQUEST_DIGEST_VERSION,
         "base_url": str(base_url or ""),
-        "request": dict(request),
+        "request": {k: v for k, v in request.items() if k not in ANSWER_NEUTRAL_REQUEST_FIELDS},
     })
 
 
@@ -181,6 +190,7 @@ class GraphitiRequestLog:
     #: the retained observation. Off by default; off changes nothing about entries or summaries.
     retain_bodies: bool = False
     _responses: dict[tuple[str, int], Any] = field(default_factory=dict, repr=False)
+    _prompt_names: dict[tuple[str, int], str] = field(default_factory=dict, repr=False)
     _vectors: dict[str, tuple[str, int, bytes]] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -200,6 +210,7 @@ class GraphitiRequestLog:
             self._ordinals[digest] = ordinal + 1
             self._entries.append((str(prompt_name or ""), str(model or ""), digest))
             self._attempts.append((digest, ordinal, outcome))
+            self._prompt_names[(digest, ordinal)] = str(prompt_name or "")
             if body is not None:
                 self._responses[(digest, ordinal)] = body
             if digest in self._dangling:
@@ -221,6 +232,7 @@ class GraphitiRequestLog:
         with self._lock:
             return [
                 {"request_sha256": d, "ordinal": o, "outcome": out,
+                 "prompt_name": self._prompt_names.get((d, o), ""),
                  "response": self._responses.get((d, o))}
                 for d, o, out in sorted(self._attempts)
             ]

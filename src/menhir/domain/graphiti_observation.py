@@ -35,6 +35,9 @@ class ObservationChatAttempt(_Model):
     outcome: str
     #: The response JSON as the call returned it; None when none was kept (an invalid response).
     response: Any = None
+    #: The prompt that built the request (``group.method`` for Graphiti, the operation for
+    #: Menhir). Empty on observations captured before #469 version migration Phase 2.
+    prompt_name: str = ""
 
 
 class ObservationVectorRef(_Model):
@@ -73,6 +76,10 @@ class GraphitiObservation(_Model):
     vectors: list[ObservationVectorRef] = []
     fulltext_rankings: list[ObservationFulltextRanking] = []
     capture: ObservationCapture = ObservationCapture()
+    #: ``prompt_name`` -> fingerprint of the sources that render it, for every prompt the
+    #: attempts name. A migration dry run compares them to estimate what will be paid again;
+    #: they never decide reuse (the request digest does). Empty before migration Phase 2.
+    prompt_fingerprints: dict[str, str] = {}
 
     def canonical_bytes(self) -> bytes:
         """Sorted-key, compact, ASCII JSON of the whole payload."""
