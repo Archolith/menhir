@@ -1,0 +1,73 @@
+"""#469 Phase 5 proof 7: a migration's dry run refuses an embedding change and prices a chat-model
+change as direct."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from menhir.domain.graphiti_observation import (
+    GraphitiObservation,
+    ObservationChatAttempt,
+    ObservationVectorRef,
+)
+from menhir.infrastructure import graphiti_observation_store as observation_store
+from menhir.infrastructure.graphiti_prompt_fingerprints import prompt_fingerprint
+from menhir.infrastructure.model_prices import strip_snapshot_suffix
+from menhir.services import graphiti_replay as svc
+
+D = "d" * 64
+NAME = "extract_nodes.extract_message"
+
+
+def _observation(model: str, vectors: list[Any] | None = None) -> GraphitiObservation:
+    return GraphitiObservation(
+        namespace="n", source_episode_uuid="q", capture_id="c",
+        chat_attempts=[ObservationChatAttempt(
+            request_sha256=D, ordinal=0, outcome="ok", prompt_name=NAME,
+            response={"model": model, "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 0}},
+        )],
+        prompt_fingerprints={NAME: prompt_fingerprint(NAME)},
+        vectors=vectors or [],
+    )
+
+
+def _estimate(monkeypatch: pytest.MonkeyPatch, observation: GraphitiObservation, **kw: Any) -> dict[str, Any]:
+    monkeypatch.setattr(
+        observation_store, "read_readonly", lambda *_a, **_k: (observation.canonical_bytes(), {}),
+    )
+    source = svc.SourceEpisode(namespace="n", queue_uuid="q", twin_uuid="t", queue={},
+                               twin_row={"ingest_graphiti_observation_sha256": D})
+    return svc.estimate_migration([source], "s.db", **kw)
+
+
+def test_a_chat_model_change_prices_every_attempt_as_direct(monkeypatch: pytest.MonkeyPatch) -> None:
+    got = _estimate(monkeypatch, _observation("gpt-6-luna"), chat_models={"gpt-5-mini"})
+    assert got["changed_attempts"] == 1 and got["changed_models"] == ["gpt-6-luna"]
+    assert got["changed_prompts"] == [] and got["direct_usd"] == pytest.approx(0.10)
+
+
+def test_a_dated_alias_answer_is_the_same_model_and_shows_as_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got = _estimate(monkeypatch, _observation("gpt-6-luna-2026-10-15"), chat_models={"gpt-6-luna"})
+    assert got["changed_attempts"] == 0
+    assert got["recorded_models"] == {"gpt-6-luna-2026-10-15": 1}
+
+
+def test_an_embedding_change_refuses_the_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    vector = ObservationVectorRef(
+        input_sha256=D, model="text-embedding-3-small", dimensions=1536, vector_sha256=D,
+    )
+    observation = _observation("gpt-6-luna", [vector])
+    with pytest.raises(svc.ReplayRefused, match="embedding model changed"):
+        _estimate(monkeypatch, observation, embedding_model="text-embedding-3-large",
+                  embedding_dimensions=3072)
+    assert _estimate(monkeypatch, observation, embedding_model="text-embedding-3-small",
+                     embedding_dimensions=1536)["attempts"] == 1
+
+
+def test_snapshot_suffix_strip() -> None:
+    assert strip_snapshot_suffix("gpt-4o-2024-08-06") == "gpt-4o"
+    assert strip_snapshot_suffix("gpt-6-luna") == "gpt-6-luna"

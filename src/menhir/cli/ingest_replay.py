@@ -276,41 +276,31 @@ def _run(
                         ns, ep.queue_uuid, ep.twin_uuid, int(ep.seq or 0),
                         twin.get("ingest_graphiti_observation_sha256"),
                     ))
-            if int(tgt.execute(_TARGET_EMPTY)[0]["n"]) and not apply_:
-                raise svc.ReplayRefused("the target is not empty")
+            target_empty = not int(tgt.execute(_TARGET_EMPTY)[0]["n"])
             target_id = _store_id(tgt)
             if target_id == _store_id(src):
                 raise svc.ReplayRefused("the target is the source graph")
             build = svc.current_build()
             if migrate is not None:
                 from menhir.config.result_settings import result_settings_sha256
+                from menhir.infrastructure.embedding_dimensions import (
+                    configured_embedding_dimension,
+                )
                 from menhir.infrastructure.model_prices import PRICE_TABLE_VERSION
+                from menhir.infrastructure.providers import ProviderConfig
 
+                # The models are in the approval: a model change is a new approval and run.
                 build = {
                     **build, "mode": "migrate", "max_spend_usd": f"{migrate.max_spend_usd:.6f}",
                     "settings_sha256": result_settings_sha256(settings),
                     "price_table": PRICE_TABLE_VERSION,
+                    "chat_models": ",".join(sorted(configured_models)),
+                    "embedding_model": ProviderConfig.for_graphiti_embedder(settings).embed_model,
                 }
             sha = svc.approval_sha(
                 store_id=str(snapshot["store_id"]), scope=scope, entries=entries,
                 build=build, target_id=target_id,
             )
-            if not apply_:
-                plan: dict[str, Any] = {
-                    "approval_sha": sha, "episodes": len(entries), "namespaces": scope,
-                    "target_id": target_id, "build": build,
-                }
-                if migrate is not None and sidecar is not None:
-                    ordered = [sources[e.queue_uuid] for e in entries]
-                    plan["estimate"] = svc.estimate_migration(ordered, sidecar)
-                typer.echo(json.dumps(plan, indent=2))
-                return 0
-            if approval != sha:
-                raise svc.ReplayRefused(
-                    "the approval SHA does not match the plan (the source, scope, build or "
-                    "target changed since the dry run)"
-                )
-            db = journal_db
             run_id = sha
             if migrate is not None:
                 # One run whatever its cap: the lease, the journal and the run store all use the
@@ -321,8 +311,39 @@ def _run(
                     build={k: v for k, v in build.items() if k != "max_spend_usd"},
                     target_id=target_id,
                 )
-            owner = f"ingest-replay:{uuid.uuid4().hex}"
+            db = journal_db
             journal = IngestApplyRunStore(db_path=db) if db else IngestApplyRunStore()
+            # A non-empty target is a resume only for a migration whose run (cap-free id) the
+            # journal already holds: it may be re-approved with another cap.
+            resume = not target_empty and migrate is not None and journal.get(run_id) is not None
+            if not target_empty and not apply_ and not resume:
+                raise svc.ReplayRefused("the target is not empty")
+            if not apply_:
+                plan: dict[str, Any] = {
+                    "approval_sha": sha, "episodes": len(entries), "namespaces": scope,
+                    "target_id": target_id, "build": build,
+                }
+                if resume:
+                    plan["resume"] = run_id
+                if migrate is not None and sidecar is not None:
+                    ordered = [sources[e.queue_uuid] for e in entries]
+                    plan["estimate"] = svc.estimate_migration(
+                        ordered, sidecar,
+                        chat_models={
+                            ProviderConfig.for_graphiti_llm(settings).chat_model,
+                            ProviderConfig.for_graphiti_reranker(settings).chat_model,
+                        },
+                        embedding_model=build["embedding_model"],
+                        embedding_dimensions=configured_embedding_dimension(build["embedding_model"]),
+                    )
+                typer.echo(json.dumps(plan, indent=2))
+                return 0
+            if approval != sha:
+                raise svc.ReplayRefused(
+                    "the approval SHA does not match the plan (the source, scope, build or "
+                    "target changed since the dry run)"
+                )
+            owner = f"ingest-replay:{uuid.uuid4().hex}"
             journal.begin(
                 manifest_sha256=run_id, snapshot_sha256=run_id, model="none",
                 stage="graphiti_migrate" if migrate is not None else "graphiti_verify",
@@ -338,13 +359,9 @@ def _run(
 
             run: svc.MigrationRun | None = None
             if migrate is not None:
-                from menhir.infrastructure.embedding_dimensions import (
-                    configured_embedding_dimension,
-                )
                 from menhir.infrastructure.graphiti_migrate_paid_store import PaidAnswerStore
-                from menhir.infrastructure.providers import ProviderConfig
 
-                embed_model = ProviderConfig.for_graphiti_embedder(settings).embed_model
+                embed_model = build["embedding_model"]
                 run = svc.MigrationRun.open(
                     run_id, PaidAnswerStore(migrate.run_db),
                     max_spend_usd=migrate.max_spend_usd,
@@ -382,7 +399,8 @@ def _run(
 
             async def go() -> dict[str, Any]:
                 # Indexes and constraints only (no nodes): Graphiti's search needs them.
-                await prepare_memory_runtime(artifacts)
+                # No maintenance writes: a resume must see the target exactly as the run left it.
+                await prepare_memory_runtime(artifacts, sync_edge_counts=False)
                 return await svc.apply_replay(
                     entries, run_episode=run_episode, target_has_twin=has_twin, record=record,
                     heartbeat=lambda: journal.heartbeat(run_id, owner),
