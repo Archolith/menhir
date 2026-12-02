@@ -96,3 +96,6 @@ first_party_sets.db-journal
 
 # scripts/release.py: gate receipts and the Beacon test venv (#606, #607)
 .release-gate/
+
+# Projection stress harness runs (scripts/projection_stress)
+/results/projection-stress/
