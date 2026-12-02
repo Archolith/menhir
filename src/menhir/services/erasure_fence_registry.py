@@ -89,6 +89,14 @@ COPIERS: tuple[CopierEntry, ...] = (
         "needs the bench gate); the source erase markers are checked at plan time and the target "
         "is never a production store (#469 Phase 4b)",
     ),
+    CopierEntry(
+        _S + "graphiti_replay", "carry_verbatim",
+        "verbatim-skipped queue nodes and unadmitted TurnEvidence of a source namespace",
+        Gate.EXEMPT,
+        "bench-only migration into the same disposable target as seed_target; it reads the source "
+        "at copy time, so an erased node is absent, and copies a node only once its projection is "
+        "READY in the target (#469 proof 8)",
+    ),
     # ------------------------------------------------------------------ R2 / P5 violators
     CopierEntry(
         _I + "episode_maintenance", "EpisodeMaintenanceRepository.create_raw_capture_entity",

@@ -55,6 +55,11 @@ class UnknownModelPrice(LookupError):
     """No rate is recorded for this model."""
 
 
+def strip_snapshot_suffix(model: str) -> str:
+    """``gpt-4o-2024-08-06`` -> ``gpt-4o``; a name without a dated suffix is returned as is."""
+    return _SNAPSHOT_SUFFIX.sub("", str(model or ""), count=1)
+
+
 def rates_for(model: str) -> ModelRates:
     """Rates for ``model``; a dated snapshot suffix is stripped. Raises ``UnknownModelPrice``."""
     name = str(model or "")

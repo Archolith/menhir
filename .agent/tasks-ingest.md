@@ -448,6 +448,36 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   Erasure: the target's observations are in the process sidecar and purge
   with it; an erased source episode is refused by the access probe; the run store's paid rows
   need `drop_namespace` (not wired to the erasure path, as the store is a per-run file).
+- Version migration, Phase 5 proof fixes (#469): the dry run refuses an embedding model or
+  dimension change (`refuse_embedding_change`, shared with the gate) and prices a chat-model
+  change: an attempt is direct when its recorded model (dated snapshot suffix stripped) is not
+  the Graphiti LLM or reranker model. It reports `changed_models` and `recorded_models`. The
+  approval SHA also covers `chat_models` and `embedding_model`. The estimate does not see logic
+  changes (a candidate limit, a code path), so such a change estimates $0 and pays as it goes.
+  Replay and migrate start with `prepare_memory_runtime(sync_edge_counts=False)`: the bootstrap
+  recount wrote `edge_count` into a resumed target and changed the candidate universe. The run
+  id hashes the exported source manifest (`export_sha256`) instead of the live entries, so a
+  resume survives a source change; a non-empty target is accepted only when the run journal
+  knows the run id. The gap check counts committed `EXPLICIT_ERASURE` operations in the target
+  sidecar (`hard_erasures`), so a hard erasure between stop and resume does not read as an
+  unexplained `publish_seq` gap. A namespace whose source lost an episode to erasure stops
+  `unavailable` (fail closed) and the run ends INCOMPLETE.
+- Version migration, carried records (#469, proof 8): after the episodes run, `ingest-migrate`
+  copies each namespace's verbatim-skipped queue nodes (with their `ADMITTED_ON` turns) once
+  the projection they were skipped for is READY in the target, and the turns no episode
+  admitted (store-only context turns). This is `carry_verbatim`, it costs $0, and the result's
+  `verbatim_carried` reports it. Recall serves these nodes as source memories; without them a
+  migrated snapshot answered with an empty source-memory section. Build post-steps are not part
+  of the migration: a bench build promotes its namespaces SESSION -> PERSISTENT
+  (`promote_namespace_scope`) after ingest, and a migrated snapshot needs the same step, since
+  recall drops SESSION nodes.
+  Proof 8 (10 LME items, dedupe prompt change):
+  - a fresh ingest cost $0.203 and the migration $0.0365;
+  - after the carry and promotion, both graphs scored 10/10, with 10 source memories per answer;
+  - entity counts were 282 (fresh) and 295 (migrated), and RELATES_TO edges 407 and 426;
+  - exact fact-text overlap between two independent ingests is low (Jaccard 0.06 both fresh
+    against migrated and fresh against the original build), so model wording drift dominates;
+  - the digests are not expected to match.
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
   last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
   only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.

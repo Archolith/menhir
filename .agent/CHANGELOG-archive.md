@@ -2,6 +2,15 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-01 - Replay digest bookkeeping note (#469)
+
+- `tasks-ingest.md`: noted the presence-only digest keys, `CANDIDATE_DIGEST_VERSION` 3, and the `outcome: reason` form of a `differs` reason.
+
+## 2026-11-27 - Check separately installed projection extensions (#725)
+
+- Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
+- Run the installed example through Menhir’s HTTP lifespan with disposable Neo4j.
+
 ## 2026-11-27 - Verify projection extension upgrades and removal (#725)
 
 - Teach the fence-lock writer census to follow typed repository factories, including the admission audit View writer.
@@ -533,6 +542,7 @@ Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a 
 - Registries: `AGENT_ALLOWED_TOOLS`, feature taxonomy `retrieve`,
   `RATABLE_OPERATIONS`, `get_memory_stats` user ops, `.agent/concept-ids.yaml`
   (`mcp.tool.recall_history`), `endpoints.md`, `tasks-mcp.md`.
+
 ## 2026-09-30 - Source-memory lane on by default
 
 - `frontier_source_memories` now defaults to `True` in `MemorySettings` (owner-approved
@@ -585,7 +595,6 @@ Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a 
 - Fork baseline is now 0.30.2. Default-on readiness (#169 and siblings) still requires
   outstanding source-grounding fixes and current graph/model quality evidence; this
   integration does not itself qualify a feature for default enablement.
-
 
 ## 2026-09-16 - Snapshot ingest: owner decisions, P2 split into P2A/P2B
 
