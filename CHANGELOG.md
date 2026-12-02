@@ -1,3 +1,9 @@
+## 2026-12-02 - A stress harness for projection extensions (#725)
+
+- `scripts/projection_stress/` (new): runs a strict ledger extension (three versions with different semantics) against a disposable Neo4j. It uses separate writer, host and sampler processes, and covers warmup, host kills and materializer chaos, a poison record, a rolling v1 to v2 upgrade under traffic, the `menhir projections` CLI, a drain, and a large retained backlog with a planted malformed row. Verification is exact: no lost or phantom writes, every View equals its fold at its version, and each generation has one receipt. `report.md` lists the gaps the run hit, each with a number. The harness refuses the shared ports and any non-empty DB that it did not create.
+- `tests/test_projection_stress_ledger.py` (new): the fold semantics and upgrade policy the verifier relies on.
+- `.gitignore`: `results/projection-stress/`.
+
 ## 2026-12-02 - `menhir projections`: list and resolve projection work held after an upgrade (#725)
 
 - `src/menhir/cli/projection_ops.py` (new): `menhir projections list|held|migrate|retire`. Loads Menhir's `.env`, connects with the Neo4j settings and closes the connection on every path; needs no extension code. JSON output; exit 0 done, 1 refused, 2 usage error, 3 failed. `retire` is a dry run until `--apply`.
