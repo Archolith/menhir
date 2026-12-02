@@ -72,6 +72,140 @@ class _ProjectionLifecycleReadsMixin:
             definition_id=definition_id, definition_version=definition_version, limit=limit,
         )
 
+    def retained_work(
+        self,
+        *,
+        definition_id: str,
+        below_version: int,
+        after_work_key: str = "",
+        limit: int = 100,
+    ) -> tuple[ProjectionWorkToken, ...]:
+        """Return pending generations retained for review below ``below_version``, by work key.
+
+        These are the exact generations ``migrate_retained_work`` and ``retire_retained_work``
+        accept: still pending, marked for review at their own version, and not quarantined.
+        Callers page with ``after_work_key`` (the last key of the previous page), so work a
+        caller leaves pending does not hide the rest. A malformed row raises.
+        """
+
+        definition_id = _require_nonblank("definition_id", definition_id)
+        if not isinstance(below_version, int) or isinstance(below_version, bool) or below_version < 2:
+            raise ValueError("below_version must be an integer >= 2")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("limit must be an integer >= 1")
+        if not isinstance(after_work_key, str):
+            raise TypeError("after_work_key must be a string")
+        rows = self._neo4j.execute(
+            """
+            MATCH (w:ProjectionWorkState)
+            WHERE w.definition_id = $definition_id
+              AND w.definition_version < $below_version
+              AND w.generation > coalesce(w.applied_generation,0)
+              AND w.review_definition_version = w.definition_version
+              AND w.review_generation = w.generation
+              AND (w.quarantine_generation IS NULL OR w.quarantine_generation <> w.generation)
+              AND w.work_key > $after_work_key
+            RETURN w.work_key AS work_key,
+                   w.definition_id AS definition_id,
+                   w.definition_version AS definition_version,
+                   w.target_json AS target_json,
+                   w.generation AS generation,
+                   w.target_present AS target_present,
+                   w.reason AS reason
+            ORDER BY w.work_key ASC
+            LIMIT $limit
+            """,
+            {
+                "definition_id": definition_id,
+                "below_version": below_version,
+                "after_work_key": after_work_key,
+                "limit": limit,
+            },
+        )
+        return tuple(_work_token_from_row(dict(row)) for row in rows)
+
+    def retained_token(self, work_key: str) -> ProjectionWorkToken | None:
+        """Return the retained generation stored under ``work_key``, or None if it is not retained.
+
+        Retained means what ``retained_work`` returns: pending, marked for review at its own
+        version, not quarantined, and older than the shared-current definition.
+        """
+        work_key = _require_nonblank("work_key", work_key)
+        rows = self._neo4j.execute(
+            """
+            MATCH (w:ProjectionWorkState {work_key:$work_key})
+            MATCH (d:ProjectionDefinitionState {definition_id:w.definition_id})
+            WHERE w.definition_version < d.current_version
+              AND w.generation > coalesce(w.applied_generation,0)
+              AND w.review_definition_version = w.definition_version
+              AND w.review_generation = w.generation
+              AND (w.quarantine_generation IS NULL OR w.quarantine_generation <> w.generation)
+            RETURN w.work_key AS work_key,
+                   w.definition_id AS definition_id,
+                   w.definition_version AS definition_version,
+                   w.target_json AS target_json,
+                   w.generation AS generation,
+                   w.target_present AS target_present,
+                   w.reason AS reason
+            """,
+            {"work_key": work_key},
+        )
+        if len(rows) > 1:
+            raise ProjectionLifecycleCorruptionError("projection work identity is not unique")
+        return _work_token_from_row(dict(rows[0])) if rows else None
+
+    def definition_current_version(self, definition_id: str) -> int | None:
+        """The shared-current version of one definition, or None when it is not published."""
+        rows = self._neo4j.execute(
+            "MATCH (d:ProjectionDefinitionState {definition_id:$definition_id}) "
+            "RETURN d.current_version AS current_version",
+            {"definition_id": definition_id},
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise ProjectionLifecycleCorruptionError("projection definition identity is not unique")
+        return int(rows[0].get("current_version", 0) or 0)
+
+    def definition_summaries(self) -> tuple[dict[str, Any], ...]:
+        """Per published definition: shared-current version and pending, held and quarantined counts.
+
+        ``pending`` is work at the shared-current version a worker can drain; ``held`` is work
+        retained for review at an older version; ``quarantined`` is pending work set aside as
+        corrupt. Read-only.
+        """
+        rows = self._neo4j.execute(
+            """
+            MATCH (d:ProjectionDefinitionState)
+            OPTIONAL MATCH (w:ProjectionWorkState {definition_id:d.definition_id})
+              WHERE w.generation > coalesce(w.applied_generation,0)
+            WITH d, w,
+                 (w IS NOT NULL AND coalesce(w.quarantine_generation = w.generation, false)) AS quarantined
+            WITH d,
+                 sum(CASE WHEN w IS NOT NULL AND NOT quarantined
+                           AND w.definition_version = d.current_version THEN 1 ELSE 0 END) AS pending,
+                 sum(CASE WHEN w IS NOT NULL AND NOT quarantined
+                           AND w.definition_version < d.current_version
+                           AND w.review_definition_version = w.definition_version
+                           AND w.review_generation = w.generation THEN 1 ELSE 0 END) AS held,
+                 sum(CASE WHEN quarantined THEN 1 ELSE 0 END) AS quarantined
+            RETURN d.definition_id AS definition_id,
+                   d.current_version AS current_version,
+                   pending, held, quarantined
+            ORDER BY definition_id
+            """
+        )
+        return tuple(
+            {
+                "definition_id": str(row["definition_id"]),
+                "current_version": int(row.get("current_version") or 0),
+                "pending": int(row.get("pending") or 0),
+                "held": int(row.get("held") or 0),
+                "quarantined": int(row.get("quarantined") or 0),
+            }
+            for row in rows
+        )
+
     @staticmethod
     def _pending_token(row: dict[str, Any]) -> ProjectionWorkToken:
         current_version = row.get("current_definition_version")

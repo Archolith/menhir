@@ -9,6 +9,20 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - `client/` holds `archolith-menhir-client` (D7: a separate package). Scope decided 2026-12-02: the `core` tool profile only; curate, operate and admin stay on MCP and the CLI.
 - No PyPI publish yet: a release workflow for the client needs approval first.
 
+## 2026-12-02 - #725 operator CLI for held projection work; Phase 5 scope decided (#725)
+
+- `menhir projections` completes the owner's "declarative plus operator CLI" choice for upgrade orchestration. It talks to the graph directly, like `menhir saga`, so it adds no REST route or auth surface.
+- Phase 5 scope (owner, 2026-12-02): `archolith-menhir-client` v1 exposes the `core` tool profile only.
+
+## 2026-12-02 - #725 upgrade orchestration, declarative half (#725)
+
+- Owner chose declarative plus an operator CLI. This change is the declarative half: `semantic_hash` and `on_retained_work` on `ProjectionExtension`, applied at scheduler start by `services/projection_upgrade.py`. The operator CLI for held work is the next PR.
+
+## 2026-12-02 - #725 D3, D4 and D7 decided; `extension_api` implemented (#725)
+
+- Owner decisions recorded on #725: D3 no payload schemas in v1; D4 an explicit integer `extension_api` checked at registration; D7 the Phase 5 client ships as a separate `archolith-menhir-client` package.
+- D4 is implemented in `src/menhir/extensions.py` (see the root changelog). The roadmap's remaining #725 items: host-facing upgrade orchestration, the installed check against a release, Menhir-wide namespace erasure for extension data, and Phase 5.
+
 ## 2026-12-02 - Migration carries verbatim memories and loose turns (#469)
 
 - `services/graphiti_replay.py`: `carry_verbatim` copies a namespace's verbatim-skipped queue nodes once their projection is READY in the target, along with their turns and the store-only context turns; `cli/ingest_replay.py` runs it after a migration and reports `verbatim_carried`.
@@ -43,20 +57,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 ## 2026-12-01 - ADR 0011 amendment: version-to-version migration (#469)
 
 - `adr/0011-deterministic-versioned-replayable-ingestion.md`: a captured snapshot migrates to a newer build by reusing answers per request (match key without answer-neutral transport fields), running the new code, serving state-dependent inputs only while the namespace is source-identical, fingerprinting rendered prompts instead of files, and writing a full snapshot with `migrated_from` lineage under a reserved spend cap.
-
-## 2026-12-01 - Replay refuses a model mismatch up front (#469)
-
-- `services/graphiti_replay.py`: `configured_model_identities` and `refuse_model_mismatch`. `ingest-replay` refuses, in the dry run and `--apply`, a source whose receipts name a model the replay's configuration does not call, and names both sides. Before, a replay without the build's provider environment stopped only at its first miss.
-- `tasks-ingest.md`: the refusal and its limit (base URL is not on the receipt).
-
-## 2026-12-01 - Replay serves the source's BM25 rankings (#469)
-
-- `graphiti_candidate_capture.py`: `capture_candidates` binds the fork's `FulltextRanking` hook; the capture records each BM25 lane call's ranked uuids by key digest and ordinal. A fork without the seam marks the capture `incomplete`.
-- `graphiti_observation.py`, `graphiti_observation_store.py`: the observation carries `fulltext_rankings`.
-- `graphiti_replay_serving.py`: `serve_fulltext_ranking` and `fulltext_ranking_unavailable`; ranking ordinals are counted apart from chat ordinals, and a replay that leaves a held ranking unused is `differs: fulltext_rankings`.
-- `graphiti_extraction_policy._follow_uuid_reseed`: `anchor_ref` follows the uuid reseed too. Before, under capture, `time_anchor_ref` kept the edge's pre-reseed uuid, an edge that does not exist and a fresh random value on every run.
-- `tasks-ingest.md`: why rankings are a replay dependency.
-
-## 2026-12-01 - Replay digest bookkeeping note (#469)
-
-- `tasks-ingest.md`: noted the presence-only digest keys, `CANDIDATE_DIGEST_VERSION` 3, and the `outcome: reason` form of a `differs` reason.

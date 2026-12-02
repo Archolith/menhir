@@ -1,3 +1,72 @@
+## 2026-12-01 - Replay side: serve, verify, ingest-replay (#469 replay foundation, Phase 4b)
+
+- `ReplayContext` (ContextVar, mode `verify|pay`) in `graphiti_replay_serving.py`: chat is served by
+  (request digest, ordinal) at `openai_calls`, embeddings by input sha256 at
+  `BreakerGuardedEmbedder`; both caches are bypassed while bound. Verify mode trips (and counts) any
+  call that would leave the process: `create_embedding`, `_InstrumentedEndpoint.create`. A miss
+  raises `ReplayMiss` and bumps a sticky counter the runner checks, so a swallowed miss still fails.
+  `observation_store.stage` raises `ReplayMiss` under a context. Every hook is a no-op unbound.
+- Verification point 1 (`MenhirPublishFence.after_write`, raises `ReplayDiverged` inside the
+  publish transaction) and point 2 (before the READY write). Replay READY writes a reference receipt
+  (`observation_store_id`, `replayed_from` twin fields; schema version unchanged) and stages nothing.
+- Fixes found by the live run: the receipt outcome is now `complete`/`no_output` (it wrote `reusable`,
+  which `receipt_from_twin` rejects); candidate digests reduce wall-clock `created_at`/`last_accessed`
+  row keys to null-ness (`CANDIDATE_DIGEST_VERSION` 2, so earlier receipts differ on inputs);
+  replay needs a target with indexes (the CLI runs `prepare_memory_runtime`).
+- A replay without a capture fails closed: the fence refuses to publish and READY is not written
+  (`replay_without_capture`). `--apply` refuses a target that is the source graph and a process
+  telemetry DB or `--journal-db` that is the source sidecar.
+- Known limit: a source attempt that got no response (a timeout) replays as a miss. Flex 429
+  retries stay inside the backoff and do not count as attempts.
+- `claim_pending_episode(reserved_twin_uuid=)` lets a replay reuse the source twin uuid.
+- `services/graphiti_replay.py`, `menhir ingest-replay`, sidecar table `graphiti_replay_outcomes`
+  (structural, listed as non-content in the erasure inventory), read-only `read_readonly`.
+
+## 2026-12-01 - Replay receipt capture side (#469 replay foundation, Phase 4a)
+
+- With capture on, the publish writes `BlockedOutcome(unavailable, pending_finalize)` plus the
+  capture id on the twin; the READY write (`mark_episode_ready_with_receipt`, one fenced
+  transaction via `run_fenced_call`, returns `ready | not_owner`, a fenced one raises `FenceLost`)
+  turns it into a reusable receipt only when the capture id matches and the capture and request
+  log are complete. A twin finalized under another claim is `unavailable: finalize_interrupted`.
+- `stamp_and_finalize` builds and stages the observation off the loop before READY, deletes the
+  staged row when READY did not commit, and indexes the written uuids afterwards. The conflict
+  cooldown answer is recorded on the capture. Capture off still calls `mark_episode_ready`.
+- `receipt_from_twin`, `authorize_observation` and `verify_candidate_universe` (the split of
+  `load_graphiti_observation`); optional additive receipt fields keep the schema at version 1;
+  `docs/graphiti-replay-receipt.schema.json` regenerated.
+- `ReplayMiss(BaseException)` in `graphiti_replay_serving.py`: the worker releases the claim as
+  failed (`replay_miss`) and keeps running; the circuit breaker frees a half-open probe without
+  counting a failure. Nothing raises it yet (Phase 4b).
+
+## 2026-12-01 - Replay stays bench-only (#469 replay foundation)
+
+- `prompt_attributes='declared'` (D9) is passed only under replay capture; production prompts
+  are as before #469 (two `test_graphiti_client.py` expectations restored).
+- The worker binds the job-wide request log only under capture; otherwise `add_episode` keeps
+  its per-call log. The anchored-time caches are skipped only under capture (restores the two
+  pre-Phase-1 cache expectations).
+- Production declares `graphiti` stage contract 1 again; the capture contract is
+  `GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION` = 2, for receipts.
+
+## 2026-12-01 - Observation retention store and erasure (#469 replay foundation, Phase 3)
+
+- New `graphiti_observation_store.py` and `domain/graphiti_observation.py` (`graphiti-observation.1`):
+  `stage` (one sqlite transaction, read back, `StageRefused` routes as a publish fence), `read`
+  (hash check, 64 MiB cap, twin bound), `delete`, `drop_purged`, `sweep`, and a pure
+  `build_observation` that refuses (`ObservationIncomplete`) when a body or vector was not kept.
+  Nothing calls `stage` yet (Phase 4).
+- Sidecar tables `graphiti_observations`, `graphiti_replay_vectors`, `graphiti_replay_subjects`,
+  `erasure_namespace_floor`, with BEFORE INSERT triggers: a denylisted subject or a gate epoch
+  below the namespace floor drops the observation; a vector needs a live parent payload.
+- Erasure: two `INDEXED_SUBJECT` inventory entries (`via_bucket`, `extra_key_columns`); the purge
+  ORs the namespace key clause with the subject index; the coordinator raises the floor on a
+  namespace erase and on saga replay, and drops purged observations after residuals read zero.
+  Existing `graph_operations` purge SQL is unchanged.
+- Under replay capture the job's request log keeps each attempt's raw completion (taken at
+  `openai_calls`, valid or not) and each embedded vector. Off by default.
+- `ingest-plan` receipt inventory: observation and vector counts per namespace.
+
 ## 2026-12-01 - Candidate universe capture (#469 replay foundation, Phase 2, Menhir half)
 
 - New `graphiti_candidate_capture.py` (`CandidateCapture`, a `ResolutionTrace`): per-candidate
@@ -123,7 +192,6 @@
   `call_tool` refuses tools outside the allowlist and the synthetic names; the switch order;
   the pinned list matches the stdio gateway.
 - `.env.example`, `.agent/endpoints.md`: document the switch.
-
 
 ## 2026-11-29 - A conformance check for separately installed projection extensions (#725)
 

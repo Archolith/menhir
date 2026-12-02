@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from enum import IntEnum
 from pathlib import Path
 
 import pytest
@@ -106,3 +107,52 @@ def test_product_adapter_and_view_constructors_are_owned_by_the_factories() -> N
             if name in owners:
                 calls[name].append(path.relative_to(source).as_posix())
     assert calls == {name: [owner] for name, owner in owners.items()}
+
+
+class _ApiVersion(IntEnum):
+    ONE = 1
+
+
+@pytest.mark.parametrize(
+    ("declared", "error", "message"),
+    [
+        (extension_module.EXTENSION_API_VERSION + 1, ValueError, "this Menhir implements extension_api"),
+        (0, ValueError, "this Menhir implements extension_api"),
+        (True, TypeError, "extension_api must be an int"),
+        (float(extension_module.EXTENSION_API_VERSION), TypeError, "extension_api must be an int"),
+        ("1", TypeError, "extension_api must be an int"),
+        (None, TypeError, "extension_api must be an int, got NoneType"),
+        (False, TypeError, "extension_api must be an int, got bool"),
+        (_ApiVersion.ONE, TypeError, "extension_api must be an int, got _ApiVersion"),
+    ],
+)
+def test_registration_refuses_an_unsupported_extension_api(declared, error, message) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(error, match=message):
+        RuntimeExtensions((replace(EXTENSION, extension_api=declared),))
+    with pytest.raises(error, match=repr(EXTENSION.definition.definition_id)):
+        RuntimeExtensions((replace(EXTENSION, extension_api=declared),))
+
+
+def test_extension_api_must_be_declared() -> None:
+    from menhir.extensions import ProjectionExtension
+
+    with pytest.raises(TypeError, match="extension_api"):
+        ProjectionExtension(EXTENSION.definition, EXTENSION.view_kind, EXTENSION.materialize)
+    assert EXTENSION.extension_api == extension_module.EXTENSION_API_VERSION
+
+
+def test_an_unsupported_extension_api_fails_before_the_runtime_connects(monkeypatch) -> None:
+    from dataclasses import replace
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("an unsupported extension must fail before constructing a repository")
+
+    monkeypatch.setattr(server, "create_mcp_streamable_http_app", unexpected)
+    monkeypatch.setattr(hook_bootstrap, "Neo4jRepository", unexpected)
+    bad = replace(EXTENSION, extension_api=extension_module.EXTENSION_API_VERSION + 1)
+    settings = MemorySettings(backend_url="")
+    with pytest.raises(ValueError, match="extension_api"):
+        server.create_app(settings=settings, extensions=(bad,))
+    assert extension_module._process_registry is extension_module._UNBOUND

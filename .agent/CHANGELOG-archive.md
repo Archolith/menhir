@@ -2,6 +2,23 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-01 - Replay refuses a model mismatch up front (#469)
+
+- `services/graphiti_replay.py`: `configured_model_identities` and `refuse_model_mismatch`. `ingest-replay` refuses, in the dry run and `--apply`, a source whose receipts name a model the replay's configuration does not call, and names both sides. Before, a replay without the build's provider environment stopped only at its first miss.
+- `tasks-ingest.md`: the refusal and its limit (base URL is not on the receipt).
+
+## 2026-12-01 - Replay serves the source's BM25 rankings (#469)
+
+- `graphiti_candidate_capture.py`: `capture_candidates` binds the fork's `FulltextRanking` hook; the capture records each BM25 lane call's ranked uuids by key digest and ordinal. A fork without the seam marks the capture `incomplete`.
+- `graphiti_observation.py`, `graphiti_observation_store.py`: the observation carries `fulltext_rankings`.
+- `graphiti_replay_serving.py`: `serve_fulltext_ranking` and `fulltext_ranking_unavailable`; ranking ordinals are counted apart from chat ordinals, and a replay that leaves a held ranking unused is `differs: fulltext_rankings`.
+- `graphiti_extraction_policy._follow_uuid_reseed`: `anchor_ref` follows the uuid reseed too. Before, under capture, `time_anchor_ref` kept the edge's pre-reseed uuid, an edge that does not exist and a fresh random value on every run.
+- `tasks-ingest.md`: why rankings are a replay dependency.
+
+## 2026-12-01 - Replay digest bookkeeping note (#469)
+
+- `tasks-ingest.md`: noted the presence-only digest keys, `CANDIDATE_DIGEST_VERSION` 3, and the `outcome: reason` form of a `differs` reason.
+
 ## 2026-11-27 - Check separately installed projection extensions (#725)
 
 - Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
