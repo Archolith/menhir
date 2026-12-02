@@ -202,3 +202,102 @@ class FalkorBackend(GraphBackend):
             source=source,
             max_edges=max_edges,
         )
+
+    def mark_structure_files_dirty(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> int:
+        from menhir.infrastructure.falkor_backend.queries import mark_structure_files_dirty_falkor
+
+        return mark_structure_files_dirty_falkor(
+            self._store, paths, project, op, after_hash, mtime, source_client
+        )
+
+    def mark_structure_files_dirty_unknown_project(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int]:
+        from menhir.infrastructure.falkor_backend.queries import (
+            mark_structure_files_dirty_unknown_project_falkor,
+        )
+
+        return mark_structure_files_dirty_unknown_project_falkor(
+            self._store, paths, project, op, after_hash, mtime, source_client
+        )
+
+    def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
+        from menhir.infrastructure.falkor_backend.queries import fetch_memory_overview_falkor
+
+        return fetch_memory_overview_falkor(self._store, namespace=namespace)
+
+    def get_session_episode_neighbors(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Any = None,
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.falkor_backend.queries import (
+            get_session_episode_neighbors_falkor,
+        )
+
+        return get_session_episode_neighbors_falkor(
+            self._store,
+            session_id,
+            anchor_uuid,
+            window=window,
+            namespace=namespace,
+            sources=sources,
+        )
+
+    def timeline_page(
+        self,
+        *,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+        after: tuple[str, str | None, str] | None = None,
+        before: tuple[str, str | None, str] | None = None,
+        window_from: str | None = None,
+        window_to: str | None = None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.falkor_backend.queries import timeline_page_falkor
+
+        return timeline_page_falkor(
+            self._store,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            after=after,
+            before=before,
+            window_from=window_from,
+            window_to=window_to,
+            limit=limit,
+        )
+
+    def timeline_anchor(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        from menhir.infrastructure.falkor_backend.queries import timeline_anchor_falkor
+
+        return timeline_anchor_falkor(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+        )

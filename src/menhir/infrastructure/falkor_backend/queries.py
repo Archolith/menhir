@@ -1,0 +1,592 @@
+"""Self-contained FalkorDBLite query/write helpers for memory reads and structural dirtying.
+
+Pure FalkorDB 4.22.1 Cypher: no ``datetime()``/``duration()`` temporal functions and no
+``CALL () { ... }`` or ``EXISTS { MATCH ... }`` subqueries. Instants are canonical UTC
+ISO-8601 strings (``encode_instant`` / ``falkor_now``), so every temporal comparison here is
+a plain lexicographic string comparison and every "now + delta" is computed in Python.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.namespace import (
+    namespace_spellings,
+    tenant_scope_cypher,
+    tenant_scope_params,
+    tenant_scope_prefilter_cypher,
+)
+from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.domain.verbatim_skip_status import effective_state_cypher
+from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.falkor import encode_instant
+from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
+from menhir.infrastructure.memory_queries import (
+    STALE_PENDING_CONFLICT_SECONDS,
+    admission_provenance_state,
+)
+
+_EPOCH = "1970-01-01T00:00:00Z"
+
+_NEIGHBOR_RETURN = (
+    "n.uuid AS uuid, n.content AS content, n.source AS source, n.session_id AS session_id, "
+    "toString(coalesce(n.reference_time, n.created_at)) AS reference_time, 0.0 AS cosine"
+)
+
+_TIMELINE_RETURN = (
+    "n.uuid AS uuid, toString(n.valid_at) AS valid_at, toString(n.created_at) AS created_at, "
+    "n.content AS content, n.session_id AS session_id, n.source AS source, "
+    "(coalesce(n.memory_retired, false) OR any(rq IN qs WHERE coalesce(rq.memory_retired, false))) "
+    "AS memory_retired"
+)
+
+
+def _canonical_instant(value: Any) -> str | None:
+    """Normalise an ISO-8601 instant to the canonical FalkorDBLite string form."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return encode_instant(parsed.astimezone(UTC))
+
+
+def _iso_or_none(value: Any) -> str | None:
+    """Pass an already-canonical stored instant through, mapping blank/absent to None."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _shift_instant(value: Any, delta: timedelta) -> str | None:
+    """Return ``value + delta`` as a canonical instant string, or None when absent."""
+    canonical = _canonical_instant(value)
+    if canonical is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(canonical.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return encode_instant(parsed.astimezone(UTC) + delta)
+
+
+def _latest_instant(values: list[str | None]) -> str | None:
+    """The lexicographically greatest of the given canonical instants, ignoring None."""
+    present = [value for value in values if value]
+    return max(present) if present else None
+
+
+def _timeline_match(subject_uuid: str | None) -> str:
+    """MENTIONS join when a subject thread is requested, plain episodes otherwise."""
+    if subject_uuid:
+        return "(s:Entity {uuid:$subject_uuid})<-[:MENTIONS]-(n:Episodic)"
+    return "(n:Episodic)"
+
+
+def _episodic_visibility_falkor(variable: str = "n", *, include_retired: bool = False) -> str:
+    """FalkorDB-native recall visibility for :Episodic nodes (no EXISTS or pattern comprehension)."""
+    retired = "" if include_retired else f"AND NOT coalesce({variable}.memory_retired, false) "
+    return (
+        f"coalesce({variable}.scope, 'PERSISTENT') <> 'CANDIDATE' "
+        f"AND coalesce({variable}.freshness, 'ACTIVE') <> 'GONE' "
+        f"{retired}"
+        f"AND NOT coalesce({variable}.is_view, false)"
+    )
+
+
+def _timeline_episode_where(*, namespace: str | None, params: dict[str, Any]) -> list[str]:
+    """The visible-episode predicates shared by `timeline_page_falkor` and `timeline_anchor_falkor`."""
+    where = [
+        "n.valid_at IS NOT NULL",
+        "coalesce(n.processing_state, '') <> 'FAILED'",
+        non_structural_memory_cypher("n"),
+        _episodic_visibility_falkor("n", include_retired=True),
+    ]
+    params.update(tenant_scope_params(namespace))
+    if namespace_spellings(namespace) is not None:
+        where.insert(0, tenant_scope_prefilter_cypher("n"))
+    where.append(tenant_scope_cypher("n"))
+    return where
+
+
+def _timeline_projection_cypher() -> str:
+    """The memory-still-exists check, spelled without an ``EXISTS { MATCH ... }`` subquery."""
+    visibility = _episodic_visibility_falkor("q", include_retired=True)
+    non_structural = non_structural_memory_cypher("q")
+    return (
+        "OPTIONAL MATCH (q:Episodic) "
+        f"WHERE q.resolved_episode_uuid = n.uuid AND {visibility} AND {non_structural} "
+        "WITH n, collect(q) AS qs WHERE size(qs) > 0"
+    )
+
+
+def mark_structure_files_dirty_falkor(
+    repo: Any,
+    paths: list[str],
+    project: str | None,
+    op: str,
+    after_hash: str | None,
+    mtime: str | None,
+    source_client: str | None,
+) -> int:
+    """Flag the structural file entities for ``paths`` as dirty after a filesystem event."""
+    if not paths:
+        return 0
+    rows = repo.execute(
+        """
+        UNWIND $paths AS p
+        MATCH (f:Entity {structure_role: 'file', structure_path: p})
+        WHERE $project IS NULL OR f.structure_project = $project
+        SET f.structure_dirty = true,
+            f.dirty_at = $dirty_at,
+            f.last_event_op = $op,
+            f.last_event_after_hash = $after_hash,
+            f.last_event_mtime = $mtime,
+            f.last_event_source_client = $source_client
+        RETURN count(f) AS matched
+        """,
+        params={
+            "paths": list(paths),
+            "project": project,
+            "op": op,
+            "after_hash": after_hash,
+            "mtime": mtime,
+            "source_client": source_client,
+            "dirty_at": falkor_now(),
+        },
+    )
+    return int(rows[0]["matched"]) if rows else 0
+
+
+def mark_structure_files_dirty_unknown_project_falkor(
+    repo: Any,
+    paths: list[str],
+    project: str,
+    op: str,
+    after_hash: str | None,
+    mtime: str | None,
+    source_client: str | None,
+) -> tuple[bool, int]:
+    """Dirty files for ``project`` only when that project has no structural entities yet.
+
+    Returns ``(project_known, matched)``: ``project_known`` is True when the project already
+    owns structural entities (nothing is written), otherwise the candidate files are marked
+    dirty only when they all resolve to exactly one project.
+    """
+    known_rows = repo.execute(
+        """
+        MATCH (k:Entity {structure_project: $project})
+        WHERE k.structure_path IS NOT NULL
+        RETURN count(k) AS cnt
+        """,
+        params={"project": project},
+    )
+    if known_rows and int(known_rows[0].get("cnt") or 0) > 0:
+        return (True, 0)
+    if not paths:
+        return (False, 0)
+    rows = repo.execute(
+        """
+        MATCH (f:Entity {structure_role: 'file'})
+        WHERE f.structure_path IN $paths
+        RETURN collect(DISTINCT coalesce(f.structure_project, '')) AS projects, count(f) AS cnt
+        """,
+        params={"paths": list(paths)},
+    )
+    if not rows:
+        return (False, 0)
+    projects = list(rows[0].get("projects") or [])
+    cnt = int(rows[0].get("cnt") or 0)
+    if len(projects) != 1 or cnt == 0:
+        return (False, 0)
+    marked = repo.execute(
+        """
+        UNWIND $paths AS p
+        MATCH (f:Entity {structure_role: 'file'})
+        WHERE f.structure_path = p
+        SET f.structure_dirty = true,
+            f.dirty_at = $dirty_at,
+            f.last_event_op = $op,
+            f.last_event_after_hash = $after_hash,
+            f.last_event_mtime = $mtime,
+            f.last_event_source_client = $source_client
+        RETURN count(f) AS matched
+        """,
+        params={
+            "paths": list(paths),
+            "op": op,
+            "after_hash": after_hash,
+            "mtime": mtime,
+            "source_client": source_client,
+            "dirty_at": falkor_now(),
+        },
+    )
+    return (False, int(marked[0]["matched"]) if marked else 0)
+
+
+def get_session_episode_neighbors_falkor(
+    repo: Any,
+    session_id: str,
+    anchor_uuid: str,
+    *,
+    window: int = 2,
+    namespace: str | None = None,
+    sources: Sequence[str] | None = None,
+) -> list[dict[str, object]]:
+    """Up to ``+-window`` adjacent queue :Episodic turns around the anchor in ``session_id``.
+
+    Two bounded queries (one per side of the anchor) replace the ``CALL (anchor, anchor_ts)
+    { ... }`` subqueries of the Neo4j shape, so long sessions never transfer whole.
+    """
+    safe_window = max(0, min(int(window), 5))
+    if not session_id or not anchor_uuid or safe_window <= 0:
+        return []
+
+    where = [
+        "n.session_id = $session_id",
+        menhir_queue_episode_cypher("n"),
+        "n.processing_state IS NOT NULL",
+        "n.processing_state <> 'FAILED'",
+        non_structural_memory_cypher("n"),
+        _episodic_visibility_falkor("n"),
+    ]
+    params: dict[str, Any] = {
+        "session_id": session_id,
+        "anchor_uuid": anchor_uuid,
+        "window": safe_window,
+        **tenant_scope_params(namespace),
+    }
+    if sources is not None:
+        where.append("n.source IN $sources")
+        params["sources"] = list(sources)
+    if namespace_spellings(namespace) is not None:
+        where.insert(0, tenant_scope_prefilter_cypher("n"))
+    where.append(tenant_scope_cypher("n"))
+    base_where = " AND ".join(where)
+
+    anchor_where = [
+        "anchor.uuid = $anchor_uuid",
+        "anchor.session_id = $session_id",
+    ]
+    if namespace_spellings(namespace) is not None:
+        anchor_where.insert(0, tenant_scope_prefilter_cypher("anchor"))
+    anchor_where.append(tenant_scope_cypher("anchor"))
+
+    anchor_rows = repo.execute(
+        f"""
+        MATCH (anchor:Episodic)
+        WHERE {" AND ".join(anchor_where)}
+        RETURN coalesce(anchor.created_at, anchor.reference_time) AS anchor_ts
+        LIMIT 1
+        """,
+        params=params,
+    )
+    anchor_ts = anchor_rows[0].get("anchor_ts") if anchor_rows else None
+    if anchor_ts is None:
+        return []
+    params["anchor_ts"] = anchor_ts
+
+    before_rows = repo.execute(
+        f"""
+        MATCH (n:Episodic)
+        WHERE {base_where}
+          AND (coalesce(n.created_at, n.reference_time) < $anchor_ts
+               OR (coalesce(n.created_at, n.reference_time) = $anchor_ts
+                   AND n.uuid < $anchor_uuid))
+        WITH n
+        ORDER BY coalesce(n.created_at, n.reference_time) DESC, n.uuid DESC
+        LIMIT $window
+        RETURN {_NEIGHBOR_RETURN}
+        """,
+        params=params,
+    )
+    after_rows = repo.execute(
+        f"""
+        MATCH (n:Episodic)
+        WHERE {base_where}
+          AND (coalesce(n.created_at, n.reference_time) > $anchor_ts
+               OR (coalesce(n.created_at, n.reference_time) = $anchor_ts
+                   AND n.uuid > $anchor_uuid))
+        WITH n
+        ORDER BY coalesce(n.created_at, n.reference_time) ASC, n.uuid ASC
+        LIMIT $window
+        RETURN {_NEIGHBOR_RETURN}
+        """,
+        params=params,
+    )
+    return list(reversed(before_rows)) + list(after_rows)
+
+
+def timeline_page_falkor(
+    repo: Any,
+    *,
+    namespace: str | None,
+    subject_uuid: str | None = None,
+    after: tuple[str, str | None, str] | None = None,
+    before: tuple[str, str | None, str] | None = None,
+    window_from: str | None = None,
+    window_to: str | None = None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """One page of the recorded-time total order over visible episodes.
+
+    Order key is ``(n.valid_at, coalesce(n.created_at, epoch), n.uuid)`` compared as canonical
+    instant strings. ``before`` queries DESC with LIMIT and the rows are reversed so the caller
+    always receives ASC. Read-only.
+    """
+    safe_limit = max(1, min(int(limit), 50))
+    params: dict[str, Any] = {
+        "limit": safe_limit,
+        "epoch": _EPOCH,
+        "subject_uuid": subject_uuid,
+    }
+    where = _timeline_episode_where(namespace=namespace, params=params)
+    if after is not None:
+        where.append(
+            "(n.valid_at > $after_valid_at "
+            "OR (n.valid_at = $after_valid_at AND "
+            "(coalesce(n.created_at, $epoch) > coalesce($after_created_at, $epoch) OR "
+            "(coalesce(n.created_at, $epoch) = coalesce($after_created_at, $epoch) AND "
+            "n.uuid > $after_uuid))))"
+        )
+        params["after_valid_at"] = _canonical_instant(after[0])
+        params["after_created_at"] = _canonical_instant(after[1])
+        params["after_uuid"] = after[2]
+    if before is not None:
+        where.append(
+            "(n.valid_at < $before_valid_at "
+            "OR (n.valid_at = $before_valid_at AND "
+            "(coalesce(n.created_at, $epoch) < coalesce($before_created_at, $epoch) OR "
+            "(coalesce(n.created_at, $epoch) = coalesce($before_created_at, $epoch) AND "
+            "n.uuid < $before_uuid))))"
+        )
+        params["before_valid_at"] = _canonical_instant(before[0])
+        params["before_created_at"] = _canonical_instant(before[1])
+        params["before_uuid"] = before[2]
+    if window_from is not None:
+        where.append("n.valid_at >= $window_from")
+        params["window_from"] = _canonical_instant(window_from)
+    if window_to is not None:
+        where.append("n.valid_at <= $window_to")
+        params["window_to"] = _canonical_instant(window_to)
+    desc = before is not None
+    direction = "DESC" if desc else "ASC"
+    query = f"""
+        MATCH {_timeline_match(subject_uuid)}
+        WHERE {" AND ".join(where)}
+        {_timeline_projection_cypher()}
+        RETURN {_TIMELINE_RETURN}
+        ORDER BY n.valid_at {direction},
+                 coalesce(n.created_at, $epoch) {direction},
+                 n.uuid {direction}
+        LIMIT $limit
+    """
+    rows = repo.execute(query, params=params)
+    if desc:
+        rows.reverse()
+    return rows
+
+
+def timeline_anchor_falkor(
+    repo: Any,
+    *,
+    uuid: str,
+    namespace: str | None,
+    subject_uuid: str | None = None,
+) -> dict[str, Any] | None:
+    """The anchor episode for ``around`` navigation, only if it is visible.
+
+    ``uuid`` may be the Graphiti episode uuid or the memory's receipt uuid; a receipt resolves
+    through ``resolved_episode_uuid`` only when that queue node is itself visible, non-FAILED
+    and in the caller's silo. Read-only.
+    """
+    params: dict[str, Any] = {
+        "anchor_uuid": uuid,
+        "epoch": _EPOCH,
+        "subject_uuid": subject_uuid,
+        **tenant_scope_params(namespace),
+    }
+    resolve = " AND ".join([
+        "a.uuid = $anchor_uuid",
+        menhir_queue_episode_cypher("a"),
+        "coalesce(a.processing_state, '') <> 'FAILED'",
+        _episodic_visibility_falkor("a", include_retired=True),
+        tenant_scope_cypher("a"),
+    ])
+    resolve_rows = repo.execute(
+        f"""
+        MATCH (a:Episodic)
+        WHERE {resolve}
+        RETURN a.resolved_episode_uuid AS target
+        LIMIT 1
+        """,
+        params=params,
+    )
+    target_uuid = resolve_rows[0].get("target") if resolve_rows else None
+    if not target_uuid:
+        target_uuid = uuid
+    params["target_uuid"] = target_uuid
+
+    where = _timeline_episode_where(namespace=namespace, params=params)
+    where.append("n.uuid = $target_uuid")
+    query = f"""
+        MATCH {_timeline_match(subject_uuid)}
+        WHERE {" AND ".join(where)}
+        {_timeline_projection_cypher()}
+        RETURN {_TIMELINE_RETURN}
+        LIMIT 1
+    """
+    rows = repo.execute(query, params=params)
+    return rows[0] if rows else None
+
+
+def fetch_memory_overview_falkor(repo: Any, namespace: str | None = None) -> dict[str, Any]:
+    """High-level graph counts, optionally scoped to one silo.
+
+    FalkorDBLite shape of ``MemoryQueryRepository.fetch_memory_overview``: the skip-projection
+    lookup is a plain ``OPTIONAL MATCH`` + ``head(collect(...))``, the stale-pending cutoff is a
+    canonical instant parameter instead of ``datetime() - duration(...)``, and the two
+    ``:TurnEvidence`` counts run as separate simple statements instead of ``CALL () { ... }``.
+    ``latest_conflict_attention_at`` is assembled in Python from the unresolved and stale-pending
+    maxima, because FalkorDBLite has no instant arithmetic.
+    """
+    params: dict[str, Any] = {
+        "stale_cutoff": falkor_cutoff(seconds=STALE_PENDING_CONFLICT_SECONDS),
+    }
+    node_filter = ""
+    if namespace_spellings(namespace) is not None:
+        node_filter = f" AND {tenant_scope_cypher('n')}"
+        params.update(tenant_scope_params(namespace))
+
+    rows = repo.execute(
+        f"""
+        MATCH (n)
+        WHERE (n:Entity OR n:Episodic){node_filter}
+        OPTIONAL MATCH (p:Episodic)
+        WHERE n.extraction_skipped_for IS NOT NULL AND p.uuid = n.extraction_skipped_for
+        WITH n, head(collect(p)) AS p
+        OPTIONAL MATCH (n)-[:MENTIONS]->(rv:Entity)
+        WHERE coalesce(rv.is_view, false)
+          AND coalesce(rv.view_current, rv.qs_current, true)
+          AND NOT coalesce(rv.retired, false)
+        WITH n, p, count(rv) AS retaining_views
+        WITH n, {effective_state_cypher("n", "p")} AS effective_state,
+             CASE WHEN n:Entity AND n.conflict_group_id IS NOT NULL
+                  THEN ({non_derived_view_cypher("n")} AND retaining_views = 0)
+                  ELSE false END AS conflict_live,
+             coalesce(n.conflict_pending_since, n.conflict_created_at) AS pending_since
+        RETURN count(n) AS total_memories,
+               count(CASE WHEN n:Entity THEN 1 END) AS entity_count,
+               count(CASE WHEN n:Episodic THEN 1 END) AS episode_count,
+               count(CASE WHEN coalesce(n.user_flagged, false) THEN 1 END) AS flagged_count,
+               count(CASE WHEN n.scope = 'SESSION' THEN 1 END) AS session_count,
+               count(CASE WHEN n.scope = 'PERSISTENT' THEN 1 END) AS persistent_count,
+               count(CASE WHEN n.scope = 'PROMOTED' THEN 1 END) AS promoted_count,
+               count(CASE WHEN n:Episodic AND effective_state = 'PENDING' THEN 1 END)
+                   AS pending_count,
+               count(CASE WHEN n:Episodic AND effective_state = 'ENRICHING' THEN 1 END)
+                   AS enriching_count,
+               count(CASE WHEN n:Episodic AND effective_state = 'READY' THEN 1 END)
+                   AS ready_count,
+               count(CASE WHEN n:Episodic AND effective_state = 'FAILED' THEN 1 END)
+                   AS failed_count,
+               max(CASE WHEN n:Episodic AND effective_state = 'FAILED'
+                        THEN n.processing_completed_at END) AS latest_failed_at,
+               count(DISTINCT CASE WHEN conflict_live
+                                    AND n.conflict_status = 'pending_llm_review'
+                                   THEN n.conflict_group_id END) AS pending_conflict_groups,
+               min(CASE WHEN conflict_live AND n.conflict_status = 'pending_llm_review'
+                        THEN pending_since END) AS oldest_pending_conflict_at,
+               count(DISTINCT CASE WHEN conflict_live AND n.conflict_status = 'unresolved'
+                                   THEN n.conflict_group_id END) AS unresolved_conflict_groups,
+               count(DISTINCT CASE WHEN conflict_live
+                                    AND n.conflict_status = 'pending_llm_review'
+                                    AND pending_since < $stale_cutoff
+                                   THEN n.conflict_group_id END) AS stale_pending_conflict_groups,
+               max(CASE WHEN conflict_live AND n.conflict_status = 'unresolved'
+                        THEN CASE WHEN n.conflict_confirmed_at IS NOT NULL
+                                       AND (n.conflict_created_at IS NULL
+                                            OR n.conflict_confirmed_at > n.conflict_created_at)
+                                  THEN n.conflict_confirmed_at ELSE n.conflict_created_at END
+                    END) AS latest_unresolved_at,
+               max(CASE WHEN conflict_live AND n.conflict_status = 'pending_llm_review'
+                        AND pending_since < $stale_cutoff
+                        THEN pending_since END) AS latest_stale_pending_since
+        """,
+        params=params,
+    )
+
+    # :TurnEvidence is neither :Entity nor :Episodic, so it cannot be folded into the CASE
+    # aggregation above. Scoped on `namespace`, NOT `group_id`: :TurnEvidence carries no group_id.
+    turn_spellings = namespace_spellings(namespace)
+    admission_params: dict[str, Any] = {}
+    turn_filter = edge_filter = ""
+    if turn_spellings is not None:
+        turn_filter = " WHERE t.namespace IN $ns"
+        edge_filter = " WHERE t.namespace IN $ns"
+        admission_params["ns"] = turn_spellings
+    turn_rows = repo.execute(
+        f"MATCH (t:TurnEvidence){turn_filter} RETURN count(t) AS cnt",
+        params=admission_params,
+    )
+    edge_rows = repo.execute(
+        f"MATCH ()-[r:ADMITTED_ON]->(t:TurnEvidence){edge_filter} RETURN count(r) AS cnt",
+        params=admission_params,
+    )
+    turn_evidence_count = int(turn_rows[0]["cnt"]) if turn_rows else 0
+    admission_edge_count = int(edge_rows[0]["cnt"]) if edge_rows else 0
+
+    overview = dict(rows[0]) if rows else {
+        "total_memories": 0,
+        "entity_count": 0,
+        "episode_count": 0,
+        "flagged_count": 0,
+        "session_count": 0,
+        "persistent_count": 0,
+        "promoted_count": 0,
+        "pending_count": 0,
+        "enriching_count": 0,
+        "ready_count": 0,
+        "failed_count": 0,
+        "latest_failed_at": None,
+        "pending_conflict_groups": 0,
+        "oldest_pending_conflict_at": None,
+        "unresolved_conflict_groups": 0,
+        "stale_pending_conflict_groups": 0,
+        "latest_conflict_attention_at": None,
+    }
+    overview["latest_failed_at"] = _iso_or_none(overview.get("latest_failed_at"))
+    overview["pending_conflict_groups"] = int(overview.get("pending_conflict_groups") or 0)
+    overview["oldest_pending_conflict_at"] = _iso_or_none(
+        overview.get("oldest_pending_conflict_at")
+    )
+    overview["unresolved_conflict_groups"] = int(overview.get("unresolved_conflict_groups") or 0)
+    overview["stale_pending_conflict_groups"] = int(
+        overview.get("stale_pending_conflict_groups") or 0
+    )
+    # When a group began needing attention: a member's confirmation (or detection, for a PROMOTED
+    # pair or a pre-stamp graph), or a pending member going stale. A new conflict needing
+    # attention moves this past an acknowledgement.
+    unresolved_at = _iso_or_none(overview.pop("latest_unresolved_at", None))
+    stale_since = _iso_or_none(overview.pop("latest_stale_pending_since", None))
+    stale_attention = _shift_instant(stale_since, timedelta(seconds=STALE_PENDING_CONFLICT_SECONDS))
+    overview["latest_conflict_attention_at"] = _latest_instant([unresolved_at, stale_attention])
+    overview["turn_evidence_count"] = turn_evidence_count
+    overview["admission_edge_count"] = admission_edge_count
+    overview["admission_provenance"] = admission_provenance_state(
+        turn_evidence_count=turn_evidence_count,
+        admission_edge_count=admission_edge_count,
+    )
+    return overview

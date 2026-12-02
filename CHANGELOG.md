@@ -1,9 +1,9 @@
-## 2026-12-02 - Route erasure previews through the selected graph backend (#1158)
+## 2026-12-02 - Decouple graph access boundary and FalkorDB runtime paths through GraphBackend (#1158)
 
-- `graph_backend.py` and `memory_graph_adapter.py`: route the preview through the backend and raise a named error when its implementation is missing.
-- `neo4j_backend/` and `falkor_backend/`: retain Neo4j's preview and implement the same read-only classification using native Falkor queries.
-- `memory_queries.py`: classify Falkor erasure candidates per entity so a fact or surviving episode on a different entity cannot keep a single-source entity alive.
-- `tests/infrastructure/test_graph_erasure_parity.py`: exercise refusal, dry run, erasure, and retained evidence through the runtime on both engines.
+- `graph_backend.py`, `neo4j_backend/`, `falkor_backend/`: routed `erasure_derived_preview`, `resolve_structural_entities`, `create_anchor_edges`, `episode_maintenance`, `mark_structure_files_dirty*`, `fetch_memory_overview`, `get_session_episode_neighbors`, `timeline_page`, and `timeline_anchor` through `GraphBackend` with `GraphOperationNotImplemented` defaults and native FalkorDB 4.22.1 implementations (`falkor_backend/queries.py`, `falkor_backend/misc.py`, `falkor_backend/episodes.py`).
+- `memory_graph_adapter.py`, `memory_queries.py`, `structure_queries.py`, `tool_event_repository.py`: delegated structural anchoring, orphan recovery, file-dirty marking, overview stats, session neighbors, and timeline reads to `GraphBackend`; fixed Falkor per-entity erasure candidate classification.
+- `services/enrichment_steps.py`, `services/lifecycle_consolidation.py`, `services/recall_pipeline.py`: propagate `GraphOperationNotImplemented` instead of swallowing it in best-effort handlers.
+- `tests/infrastructure/test_graph_access_boundary.py`, `tests/infrastructure/test_graph_backend_decoupling.py`, `tests/infrastructure/test_graph_erasure_parity.py`: added monotonic AST graph-access boundary ratchet (27-file allowlist) and live FalkorDBLite tests for all newly decoupled paths.
 
 ## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
 

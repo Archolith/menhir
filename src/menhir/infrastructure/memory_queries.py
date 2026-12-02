@@ -388,6 +388,12 @@ class MemoryQueryRepository:
     # --- Overview & listing -------------------------------------------------
 
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
+        """Return high-level graph counts, optionally scoped to one silo (CF-33)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_memory_overview(namespace=namespace)
+
+    def _fetch_memory_overview_neo4j(self, namespace: str | None = None) -> dict[str, Any]:
         """Return high-level graph counts, optionally scoped to one silo (CF-33).
 
         ``namespace=None`` counts every silo and is the default, because most callers of this are
@@ -996,6 +1002,26 @@ class MemoryQueryRepository:
         namespace: str | None = None,
         sources: Sequence[str] | None = None,
     ) -> list[dict[str, object]]:
+        """Fetch up to ``+-window`` adjacent queue :Episodic turns in ``session_id`` (#1057)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).get_session_episode_neighbors(
+            session_id,
+            anchor_uuid,
+            window=window,
+            namespace=namespace,
+            sources=sources,
+        )
+
+    def _get_session_episode_neighbors_neo4j(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Sequence[str] | None = None,
+    ) -> list[dict[str, object]]:
         """Fetch up to ``+-window`` adjacent queue :Episodic turns in ``session_id`` (#1057).
 
         Cypher-bounded via ``LIMIT $window`` on both sides of the anchor so long coding-agent
@@ -1169,6 +1195,29 @@ class MemoryQueryRepository:
         window_to: str | None = None,
         limit: int,
     ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).timeline_page(
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            after=after,
+            before=before,
+            window_from=window_from,
+            window_to=window_to,
+            limit=limit,
+        )
+
+    def _timeline_page_neo4j(
+        self,
+        *,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+        after: tuple[str, str | None, str] | None = None,
+        before: tuple[str, str | None, str] | None = None,
+        window_from: str | None = None,
+        window_to: str | None = None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
         """One page of the recorded-time total order over visible episodes (A1/A3).
 
         Order key is `(n.valid_at, coalesce(n.created_at, epoch), n.uuid)`; only
@@ -1233,6 +1282,21 @@ class MemoryQueryRepository:
         return rows
 
     def timeline_anchor(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).timeline_anchor(
+            uuid=uuid,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+        )
+
+    def _timeline_anchor_neo4j(
         self,
         *,
         uuid: str,

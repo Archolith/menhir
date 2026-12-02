@@ -126,6 +126,66 @@ class GraphBackend(ABC):
     ) -> int:
         raise GraphOperationNotImplemented(self.name, "structural.create_anchor_edges")
 
+    def mark_structure_files_dirty(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> int:
+        raise GraphOperationNotImplemented(self.name, "structural.mark_structure_files_dirty")
+
+    def mark_structure_files_dirty_unknown_project(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int]:
+        raise GraphOperationNotImplemented(
+            self.name, "structural.mark_structure_files_dirty_unknown_project"
+        )
+
+    def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_memory_overview")
+
+    def get_session_episode_neighbors(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Any = None,
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.get_session_episode_neighbors")
+
+    def timeline_page(
+        self,
+        *,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+        after: tuple[str, str | None, str] | None = None,
+        before: tuple[str, str | None, str] | None = None,
+        window_from: str | None = None,
+        window_to: str | None = None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.timeline_page")
+
+    def timeline_anchor(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "queries.timeline_anchor")
+
 
 def build_graph_backend(store: Any) -> GraphBackend:
     """Return the self-contained ``GraphBackend`` matching ``store``."""

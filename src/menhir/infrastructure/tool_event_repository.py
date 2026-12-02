@@ -100,7 +100,10 @@ class ToolEventRepository:
     handle. No content, no LLM, no schema change."""
 
     def __init__(self, neo4j: Any) -> None:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         self._neo4j = neo4j
+        self._backend = build_graph_backend(neo4j)
 
     # ---- write (dirty marking) ---------------------------------------------------------------
 
@@ -113,29 +116,9 @@ class ToolEventRepository:
         mtime: str | None,
         source_client: str | None,
     ) -> int:
-        rows = self._neo4j.execute(
-            """
-            UNWIND $paths AS p
-            MATCH (f:Entity {structure_role: 'file', structure_path: p})
-            WHERE $project IS NULL OR f.structure_project = $project
-            SET f.structure_dirty = true,
-                f.dirty_at = datetime(),
-                f.last_event_op = $op,
-                f.last_event_after_hash = $after_hash,
-                f.last_event_mtime = $mtime,
-                f.last_event_source_client = $source_client
-            RETURN count(f) AS matched
-            """,
-            params={
-                "paths": paths,
-                "project": project,
-                "op": op,
-                "after_hash": after_hash,
-                "mtime": mtime,
-                "source_client": source_client,
-            },
+        return self._backend.mark_structure_files_dirty(
+            paths, project, op, after_hash, mtime, source_client
         )
-        return int(rows[0]["matched"]) if rows else 0
 
     def _mark_dirty_for_unknown_project(
         self,
@@ -146,49 +129,10 @@ class ToolEventRepository:
         mtime: str | None,
         source_client: str | None,
     ) -> tuple[bool, int]:
-        """Path-only fallback for a `project` the graph has no entities for (#964).
-
-        One statement, always one row. `known` = some entity carries this structure_project; then
-        nothing is marked (the scoped query already had its say). Otherwise the matching file
-        nodes are collected and marked only when they all belong to ONE project, so a renamed or
-        worktree directory still resolves without marking README.md in every project. For a
-        rename the union of both paths is judged together. Returns `(known, matched)`."""
-        rows = self._neo4j.execute(
-            """
-            // structure_path IS NOT NULL lets the (project, path) index serve this; without it: label scan
-            WITH EXISTS {
-                MATCH (k:Entity {structure_project: $project}) WHERE k.structure_path IS NOT NULL
-            } AS known
-            CALL {
-                WITH known
-                MATCH (f:Entity {structure_role: 'file'})
-                WHERE NOT known AND f.structure_path IN $paths
-                RETURN collect(f) AS files,
-                       count(DISTINCT coalesce(f.structure_project, '')) AS nproj
-            }
-            FOREACH (f IN CASE WHEN nproj = 1 THEN files ELSE [] END |
-                SET f.structure_dirty = true,
-                    f.dirty_at = datetime(),
-                    f.last_event_op = $op,
-                    f.last_event_after_hash = $after_hash,
-                    f.last_event_mtime = $mtime,
-                    f.last_event_source_client = $source_client
-            )
-            RETURN known, CASE WHEN nproj = 1 THEN size(files) ELSE 0 END AS matched
-            """,
-            params={
-                "paths": paths,
-                "project": project,
-                "op": op,
-                "after_hash": after_hash,
-                "mtime": mtime,
-                "source_client": source_client,
-            },
+        """Path-only fallback for a `project` the graph has no entities for (#964)."""
+        return self._backend.mark_structure_files_dirty_unknown_project(
+            paths, project, op, after_hash, mtime, source_client
         )
-        if not rows:
-            return False, 0
-        row = rows[0]
-        return bool(row.get("known")), int(row.get("matched") or 0)
 
     def record_file_event(
         self,

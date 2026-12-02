@@ -231,3 +231,144 @@ class Neo4jBackend(GraphBackend):
             weight=confidence,
             max_edges=max_edges,
         )
+
+    def mark_structure_files_dirty(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> int:
+        rows = self._store.execute(
+            """
+            UNWIND $paths AS p
+            MATCH (f:Entity {structure_role: 'file', structure_path: p})
+            WHERE $project IS NULL OR f.structure_project = $project
+            SET f.structure_dirty = true,
+                f.dirty_at = datetime(),
+                f.last_event_op = $op,
+                f.last_event_after_hash = $after_hash,
+                f.last_event_mtime = $mtime,
+                f.last_event_source_client = $source_client
+            RETURN count(f) AS matched
+            """,
+            params={
+                "paths": paths,
+                "project": project,
+                "op": op,
+                "after_hash": after_hash,
+                "mtime": mtime,
+                "source_client": source_client,
+            },
+        )
+        return int(rows[0]["matched"]) if rows else 0
+
+    def mark_structure_files_dirty_unknown_project(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int]:
+        rows = self._store.execute(
+            """
+            // structure_path IS NOT NULL lets the (project, path) index serve this; without it: label scan
+            WITH EXISTS {
+                MATCH (k:Entity {structure_project: $project}) WHERE k.structure_path IS NOT NULL
+            } AS known
+            CALL {
+                WITH known
+                MATCH (f:Entity {structure_role: 'file'})
+                WHERE NOT known AND f.structure_path IN $paths
+                RETURN collect(f) AS files,
+                       count(DISTINCT coalesce(f.structure_project, '')) AS nproj
+            }
+            FOREACH (f IN CASE WHEN nproj = 1 THEN files ELSE [] END |
+                SET f.structure_dirty = true,
+                    f.dirty_at = datetime(),
+                    f.last_event_op = $op,
+                    f.last_event_after_hash = $after_hash,
+                    f.last_event_mtime = $mtime,
+                    f.last_event_source_client = $source_client
+            )
+            RETURN known, CASE WHEN nproj = 1 THEN size(files) ELSE 0 END AS matched
+            """,
+            params={
+                "paths": paths,
+                "project": project,
+                "op": op,
+                "after_hash": after_hash,
+                "mtime": mtime,
+                "source_client": source_client,
+            },
+        )
+        if not rows:
+            return False, 0
+        row = rows[0]
+        return bool(row.get("known")), int(row.get("matched") or 0)
+
+    def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_memory_overview_neo4j(namespace=namespace)
+
+    def get_session_episode_neighbors(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Any = None,
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._get_session_episode_neighbors_neo4j(
+            session_id,
+            anchor_uuid,
+            window=window,
+            namespace=namespace,
+            sources=sources,
+        )
+
+    def timeline_page(
+        self,
+        *,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+        after: tuple[str, str | None, str] | None = None,
+        before: tuple[str, str | None, str] | None = None,
+        window_from: str | None = None,
+        window_to: str | None = None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._timeline_page_neo4j(
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            after=after,
+            before=before,
+            window_from=window_from,
+            window_to=window_to,
+            limit=limit,
+        )
+
+    def timeline_anchor(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._timeline_anchor_neo4j(
+            uuid=uuid,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+        )
