@@ -3312,16 +3312,6 @@ class MemoryQueryRepository:
         of the partition, which is the only way that durability argument holds."""
         namespace_key = normalize_namespace(namespace)
         native = isinstance(self.neo4j, FalkorLiteRepository)
-        event_in_namespace = (
-            "any(ev IN [(n)-[:HAS_VERSION]->(ev:TypedEventAssertion) | ev] WHERE ev.namespace = $namespace)"
-            if native else """EXISTS { MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion)
-                                WHERE ev.namespace = $namespace }"""
-        )
-        event_outside_namespace = (
-            "any(ev IN [(n)-[:HAS_VERSION]->(ev:TypedEventAssertion) | ev] WHERE ev.namespace <> $namespace)"
-            if native else """EXISTS { MATCH (n)-[:HAS_VERSION]->(ev2:TypedEventAssertion)
-                                    WHERE ev2.namespace <> $namespace }"""
-        )
         doomed_mentions_view = (
             "any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE evidence IN doomed)"
             if native else """EXISTS {
