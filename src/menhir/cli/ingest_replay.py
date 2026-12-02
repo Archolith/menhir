@@ -33,12 +33,15 @@ _ERASED = (
 )
 _TARGET_EMPTY = "MATCH (n) RETURN count(n) AS n"
 #: Queue-node bookkeeping that legitimately differs between source and target.
-#: ``ingest_graphiti_`` covers every receipt property: provenance (build, digests, lineage), not
-#: Graphiti output, and a migration to another build changes it by design.
 _VOLATILE = (
     "processing_", "reserved_twin_uuids", "publish_protocol", "retry_after", "lock_nonce",
-    "ingest_graphiti_",
+    "ingest_graphiti_pending_capture_id", "ingest_graphiti_observation_store_id",
+    "ingest_graphiti_replayed_from",
 )
+#: A migration compares output only: every receipt property (build, digests, lineage) is
+#: provenance and a migration to another build changes it by design. A replay keeps comparing
+#: them (``publish_seq``, ``requests_sha256`` and the digests must match the source).
+_VOLATILE_MIGRATE = (*_VOLATILE, "ingest_graphiti_")
 
 
 #: Written to Graphiti output nodes by a stage outside the Graphiti replay unit, so a replay into an
@@ -48,12 +51,12 @@ _OTHER_STAGE_KEYS: dict[str, str] = {
 }
 
 
-def semantic_digest(graph: Any, namespace: str) -> str:
+def semantic_digest(graph: Any, namespace: str, *, migrate: bool = False) -> str:
     """Digest of the Graphiti stage's output in one namespace (see ``semantic_rows``)."""
     import hashlib
 
     return hashlib.sha256(
-        json.dumps(semantic_rows(graph, namespace), sort_keys=True).encode("utf-8")
+        json.dumps(semantic_rows(graph, namespace, migrate=migrate), sort_keys=True).encode("utf-8")
     ).hexdigest()
 
 
@@ -67,7 +70,7 @@ def _is_graphiti_output(labels: list[str], node: dict[str, Any]) -> bool:
     return node.get("group_id") is not None and ("Entity" in labels or "Episodic" in labels)
 
 
-def semantic_rows(graph: Any, namespace: str) -> dict[str, list[str]]:
+def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[str, list[str]]:
     """The sorted normalized node and edge lines ``semantic_digest`` hashes.
 
     Scope is the Graphiti replay unit (#469 hold-lift criterion 2): entity and twin nodes and the
@@ -76,6 +79,8 @@ def semantic_rows(graph: Any, namespace: str) -> dict[str, list[str]]:
     candidate digest; ``_OTHER_STAGE_KEYS`` are left out.
     """
     from menhir.infrastructure.graphiti_candidate_capture import _PRESENCE_ONLY_KEYS
+
+    volatile = _VOLATILE_MIGRATE if migrate else _VOLATILE
 
     def norm(value: Any) -> Any:
         if value is None or isinstance(value, (bool, int, float, str)):
@@ -88,7 +93,7 @@ def semantic_rows(graph: Any, namespace: str) -> dict[str, list[str]]:
         return {
             k: (v is not None) if k in _PRESENCE_ONLY_KEYS else norm(v)
             for k, v in sorted(dict(item).items())
-            if not k.startswith(_VOLATILE) and k != "queued_at" and k not in _OTHER_STAGE_KEYS
+            if not k.startswith(volatile) and k != "queued_at" and k not in _OTHER_STAGE_KEYS
         }
 
     nodes = [
@@ -307,10 +312,19 @@ def _run(
                 )
             db = journal_db
             run_id = sha
+            if migrate is not None:
+                # One run whatever its cap: the lease, the journal and the run store all use the
+                # cap-free id, so two applies with different caps cannot run side by side, and a
+                # resume with a higher cap continues the same run.
+                run_id = svc.approval_sha(
+                    store_id=str(snapshot["store_id"]), scope=scope, entries=entries,
+                    build={k: v for k, v in build.items() if k != "max_spend_usd"},
+                    target_id=target_id,
+                )
             owner = f"ingest-replay:{uuid.uuid4().hex}"
             journal = IngestApplyRunStore(db_path=db) if db else IngestApplyRunStore()
             journal.begin(
-                manifest_sha256=sha, snapshot_sha256=sha, model="none",
+                manifest_sha256=run_id, snapshot_sha256=run_id, model="none",
                 stage="graphiti_migrate" if migrate is not None else "graphiti_verify",
                 targets=[e.twin_uuid for e in entries], owner_token=owner,
             )
@@ -331,15 +345,8 @@ def _run(
                 from menhir.infrastructure.providers import ProviderConfig
 
                 embed_model = ProviderConfig.for_graphiti_embedder(settings).embed_model
-                # The run store is keyed without the cap: a resume with a higher cap is a new
-                # approval but the same run, so its spend, paid answers and state carry over.
-                migration_run_id = svc.approval_sha(
-                    store_id=str(snapshot["store_id"]), scope=scope, entries=entries,
-                    build={k: v for k, v in build.items() if k != "max_spend_usd"},
-                    target_id=target_id,
-                )
                 run = svc.MigrationRun.open(
-                    migration_run_id, PaidAnswerStore(migrate.run_db),
+                    run_id, PaidAnswerStore(migrate.run_db),
                     max_spend_usd=migrate.max_spend_usd,
                     settings_sha256=build["settings_sha256"], embedding_model=embed_model,
                     embedding_dimensions=configured_embedding_dimension(embed_model),
@@ -378,9 +385,9 @@ def _run(
                 await prepare_memory_runtime(artifacts)
                 return await svc.apply_replay(
                     entries, run_episode=run_episode, target_has_twin=has_twin, record=record,
-                    heartbeat=lambda: journal.heartbeat(sha, owner),
-                    semantic_digest_matches=lambda ns: semantic_digest(src, ns)
-                    == semantic_digest(tgt, ns),
+                    heartbeat=lambda: journal.heartbeat(run_id, owner),
+                    semantic_digest_matches=lambda ns: semantic_digest(src, ns, migrate=run is not None)
+                    == semantic_digest(tgt, ns, migrate=run is not None),
                     migrate=run is not None,
                 )
 
@@ -391,7 +398,7 @@ def _run(
                 result["left_source_identical"] = dict(run.left)
                 if result["state"] == "APPLIED":
                     run.store.drop_run_answers(run.run_id)
-            journal.finish(sha, owner, complete=result["state"] == "APPLIED")
+            journal.finish(run_id, owner, complete=result["state"] == "APPLIED")
             typer.echo(json.dumps(result, indent=2))
             return 0 if result["state"] == "APPLIED" else 3
     except (svc.ReplayRefused, ia.ApplyRefused, IngestApplyRunError) as refused:
@@ -437,8 +444,10 @@ def ingest_migrate(
 
     require_direct_bolt_uri(source_bolt)
     require_direct_bolt_uri(target_bolt)
-    if max_spend < 0:
-        raise typer.BadParameter("--max-spend must not be negative")
+    import math
+
+    if not math.isfinite(max_spend) or max_spend < 0:
+        raise typer.BadParameter("--max-spend must be a finite, non-negative amount")
     try:
         exported = load_snapshot(source)
     except (OSError, ValueError, RecursionError) as error:

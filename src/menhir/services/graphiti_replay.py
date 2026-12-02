@@ -125,6 +125,9 @@ class MigrationSetup:
     paid_answers: Callable[[str, str], list[tuple[str, int, Any]]] | None = None
     #: ``(namespace, queue_uuid) -> spend journal sink`` (every charge, crash-safe).
     spend_sink: Callable[[str, str], Callable[[str, float], None]] | None = None
+    #: Called with the reason the moment the namespace leaves the source-identical state, so a
+    #: crash before the episode ends cannot let a resume serve stale rankings.
+    on_leave: Callable[[str], None] | None = None
 
 
 @dataclass
@@ -457,6 +460,7 @@ def prepare(
             context.paid_sink = migration.paid_sink(*key)
         if migration.spend_sink is not None:
             context.spend_sink = migration.spend_sink(*key)
+        context.on_leave = migration.on_leave
     context.reference = {
         "store_id": identifier(source.store_id or "unknown"),
         "observation_sha256": result.observation.sha256,
@@ -606,6 +610,7 @@ class MigrationRun:
             embedding_dimensions=self.embedding_dimensions,
             model_identities=self.model_identities,
             source_identical=namespace not in self.left,
+            on_leave=lambda reason: self._left(namespace, reason),
             paid_sink=lambda ns, q: store.sink(run, ns, q),
             paid_answers=lambda ns, q: store.answers(run, ns, q),
             spend_sink=lambda ns, q: store.spend_sink(run, ns, q),
@@ -613,18 +618,25 @@ class MigrationRun:
 
     def note(self, namespace: str, context: ReplayContext) -> None:
         """Journal a namespace leaving the source-identical state (first reason kept)."""
-        if not context.source_identical and namespace not in self.left:
-            reason = context.left_source_identical or "left"
+        if not context.source_identical:
+            self._left(namespace, context.left_source_identical or "left")
+
+    def _left(self, namespace: str, reason: str) -> None:
+        if namespace not in self.left:
             self.left[namespace] = reason
             self.store.note_left_source_identical(self.run_id, namespace, reason)
 
 
 def _migrated_outcome(ctx: ReplayContext) -> str:
-    paid = ctx.paid_chat_calls + ctx.paid_embedding_texts + len(ctx.paid_keys)
+    paid = ctx.paid_chat_calls + ctx.paid_embedding_texts + ctx.paid_served
     if paid == 0:
         return REUSED
-    served = sum(ctx.ordinals.values()) - ctx.paid_chat_calls + len(ctx.served_vectors)
-    return PARTIAL if served > 0 else PAID
+    # Answers this run paid for (now or before a resume) are not served from the source.
+    from_source = (
+        sum(ctx.ordinals.values()) - ctx.paid_chat_calls - ctx.paid_served
+        + len(ctx.served_vectors)
+    )
+    return PARTIAL if from_source > 0 else PAID
 
 
 async def migrate_episode(
@@ -664,11 +676,12 @@ async def migrate_episode(
             result = ReplayResult(DIFFERS, _diverged_reason(ctx.diverged), ctx.misses)
         elif ctx.misses:
             result = ReplayResult(MISS, (ctx.miss_reasons or ["miss"])[0][:120], ctx.misses)
-        elif ctx.paid_failure is not None:
-            result = ReplayResult(STOPPED, f"paid_call_failed: {ctx.paid_failure}"[:120])
         else:
+            # READY first: a paid call that failed and was then retried successfully is not a stop.
             _out, state = _target_output_sha(target_graph, source.queue_uuid, source.twin_uuid)
-            if state != "READY":
+            if state != "READY" and ctx.paid_failure is not None:
+                result = ReplayResult(STOPPED, f"paid_call_failed: {ctx.paid_failure}"[:120])
+            elif state != "READY":
                 result = ReplayResult(STOPPED, f"not_ready: {state}")
             else:
                 run.store.drop_episode(run.run_id, source.namespace, source.queue_uuid)
@@ -686,8 +699,9 @@ def estimate_migration(
 
     ``direct_usd``: the attempts whose prompt sources changed (what a change re-pays at least).
     ``cascade_ceiling_usd``: per namespace, every attempt from the first changed one on, through
-    the namespace's later episodes (a change can alter every later request). Attempts whose
-    model has no price are counted in ``unpriced_attempts``. Reuse is still decided per request
+    the namespace's later episodes (a change can alter every later request). Attempts with no
+    price or no recorded usage are counted in ``unpriced_attempts``. Only prompt changes are
+    seen: a chat-model, settings or Graphiti logic change re-pays more than ``direct_usd``. Reuse is still decided per request
     at run time; these numbers only size the approval.
     """
     from menhir.infrastructure.graphiti_prompt_fingerprints import prompt_fingerprint
@@ -713,10 +727,12 @@ def estimate_migration(
             changed = not attempt.prompt_name or held != prompt_fingerprint(attempt.prompt_name)
             response = attempt.response if isinstance(attempt.response, dict) else {}
             try:
-                cost = chat_cost_usd(str(response.get("model") or ""), response.get("usage")) or 0.0
+                priced = chat_cost_usd(str(response.get("model") or ""), response.get("usage"))
             except UnknownModelPrice:
-                cost = 0.0
+                priced = None
+            if priced is None:  # no price or no recorded usage
                 unpriced += 1
+            cost = priced or 0.0
             if changed:
                 changed_attempts += 1
                 direct += cost

@@ -436,9 +436,16 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   episode migrated; the semantic digest is reported, not required. The run store (`--run-db`)
   holds paid answers (dropped per episode once staged, and for the run once applied), an
   append-only spend journal that seeds a resumed run's cap, and the namespaces that left the
-  source-identical state. The run store is keyed without the cap, so a resume with a higher cap
-  keeps its spend, answers and state. Semantic rows leave out every `ingest_graphiti_` property
-  (receipt provenance). Erasure: the target's observations are in the process sidecar and purge
+  source-identical state (journaled the moment it leaves). The lease, the run journal and the run
+  store are keyed without the cap, so two applies with different caps cannot run side by side
+  and a resume with a higher cap keeps its spend, answers and state; a settings or price-table
+  change is a new run. A paid failure stops the episode only if it did not reach READY (a retry
+  may recover it). A migration's semantic rows leave out every `ingest_graphiti_` property
+  (receipt provenance); a replay's still compare them. `--max-spend` must be finite. The
+  estimate counts attempts without usage as unpriced and sees prompt changes only. Open, not
+  traced: a stop after the publish tx leaves a `pending_finalize` twin that the resume reuses
+  by `reserved_twin_uuid`; `StageRefused` (a `PublishFenced`) takes the worker's fence path.
+  Erasure: the target's observations are in the process sidecar and purge
   with it; an erased source episode is refused by the access probe; the run store's paid rows
   need `drop_namespace` (not wired to the erasure path, as the store is a per-run file).
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,

@@ -256,7 +256,8 @@ def _migrate(
 
     def prepare(source: Any, _sidecar: Any, *, mode: str, migration: svc.MigrationSetup) -> Any:
         ctx = ReplayContext(mode=mode, budget=migration.budget,
-                            source_identical=migration.source_identical)
+                            source_identical=migration.source_identical,
+                            on_leave=migration.on_leave)
         ctx.attempts[("held", 0)] = ("ok", {"x": 1})
         return SimpleNamespace(context=ctx)
 
@@ -456,7 +457,9 @@ def test_semantic_rows_ignore_receipt_provenance() -> None:
                 }}]
             return []
 
-    assert semantic_rows(_Graph("1"), "n") == semantic_rows(_Graph("2"), "n")
+    assert semantic_rows(_Graph("1"), "n", migrate=True) == semantic_rows(_Graph("2"), "n", migrate=True)
+    # A replay must reproduce its receipt: a provenance difference still fails verification.
+    assert semantic_rows(_Graph("1"), "n") != semantic_rows(_Graph("2"), "n")
 
 
 def test_budget_cap_is_unaffected_by_spend_from_other_runs(tmp_path: Path) -> None:
@@ -468,3 +471,114 @@ def test_budget_cap_is_unaffected_by_spend_from_other_runs(tmp_path: Path) -> No
     )
     assert isinstance(run.budget, MigrationBudget) and run.budget.spent_usd == 0
     store.close()
+
+
+# --------------------------------------------------------------------------- review fixes
+
+
+def test_a_paid_failure_that_a_retry_recovered_does_not_stop_a_ready_episode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def job(ctx: ReplayContext) -> None:
+        _serve(ctx, paid=1)
+        ctx.paid_failure = "APIError:abc#0"  # an earlier attempt failed; the retry paid and kept
+
+    result, _run, _w = _migrate(tmp_path, monkeypatch, job)
+    assert result.outcome == svc.PARTIAL
+
+
+def test_a_resumed_episode_serving_only_its_own_paid_answers_is_paid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def job(ctx: ReplayContext) -> None:
+        ctx.ordinals["kept"] = 1
+        ctx.paid_served = 1
+
+    result, _run, _w = _migrate(tmp_path, monkeypatch, job)
+    assert result.outcome == svc.PAID
+
+
+def test_loaded_paid_answers_that_were_not_served_do_not_make_an_episode_paid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def job(ctx: ReplayContext) -> None:
+        ctx.paid_keys.add(("unused", 0))
+        _serve(ctx)
+
+    result, _run, _w = _migrate(tmp_path, monkeypatch, job)
+    assert result.outcome == svc.REUSED
+
+
+def test_leaving_source_identical_is_journaled_at_once_not_at_episode_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, str] = {}
+
+    def job(ctx: ReplayContext) -> None:
+        ctx.leave_source_identical("chat:x")
+        seen.update(ctx_store.left_source_identical("r"))  # before the episode returns
+        raise RuntimeError("crash")
+
+    ctx_store = PaidAnswerStore(tmp_path / "run.db")
+    with pytest.raises(RuntimeError):
+        _migrate(tmp_path, monkeypatch, job)
+    assert seen == {"n": "chat:x"}
+    ctx_store.close()
+
+
+def test_a_charge_is_journaled_even_when_the_paid_answer_cannot_be_kept() -> None:
+    from menhir.infrastructure.graphiti_replay_serving import PaidChat, settle_paid_chat
+
+    spent: list[tuple[str, float]] = []
+
+    def broken(*_a: Any) -> None:
+        raise OSError("disk")
+
+    ctx = ReplayContext(
+        mode=MODE_MIGRATE, budget=MigrationBudget(1.0), paid_sink=broken,
+        spend_sink=lambda k, u: spent.append((k, u)),
+    )
+    ctx.budget.reserve(0.5)
+    response = SimpleNamespace(
+        model="gpt-6-luna", usage={"prompt_tokens": 1_000_000, "completion_tokens": 0},
+        model_dump=lambda **_k: {"model": "gpt-6-luna"},
+    )
+    with pytest.raises(ReplayMiss):
+        settle_paid_chat(PaidChat(ctx, D, 0, "gpt-6-luna", 0.5), response)
+    assert spent == [("chat", pytest.approx(0.10))]
+    assert ctx.paid_failure == "paid_sink:OSError"
+
+
+@pytest.mark.parametrize("cap", ["nan", "inf"])
+def test_a_non_finite_cap_is_refused(tmp_path: Path, cap: str) -> None:
+    from typer.testing import CliRunner
+
+    from menhir.cli import app
+
+    result = CliRunner().invoke(app, [
+        "ingest-migrate", str(tmp_path / "m.json"), "bolt://a:1", "bolt://b:2",
+        "--namespace", "n", "--max-spend", cap, "--sidecar", str(tmp_path / "s.db"),
+        "--run-db", str(tmp_path / "r.db"),
+    ])
+    assert result.exit_code != 0 and "finite" in result.output
+
+
+def test_the_estimate_counts_attempts_without_usage_as_unpriced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = "dedupe_nodes.nodes"
+    attempt = ObservationChatAttempt(
+        request_sha256=D, ordinal=0, outcome="ok", prompt_name=name,
+        response={"model": "gpt-6-luna"},
+    )
+    observation = GraphitiObservation(
+        namespace="n", source_episode_uuid="q1", capture_id="c", chat_attempts=[attempt],
+        prompt_fingerprints={name: "stale"},
+    )
+    monkeypatch.setattr(
+        observation_store, "read_readonly",
+        lambda *_a, **_k: (observation.canonical_bytes(), {}),
+    )
+    source = svc.SourceEpisode(namespace="n", queue_uuid="q1", twin_uuid="t1", queue={},
+                               twin_row={"ingest_graphiti_observation_sha256": D})
+    assert svc.estimate_migration([source], "s.db")["unpriced_attempts"] == 1
