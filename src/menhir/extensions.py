@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from inspect import isasyncgenfunction, iscoroutinefunction
 from threading import Lock
 from types import MappingProxyType
@@ -15,6 +15,12 @@ from menhir.infrastructure.view_repository import ViewKind, ViewRepository, buil
 from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
 from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
 
+#: Version of the extension contract this Menhir implements: the fields of
+#: ``ProjectionExtension``, the materializer call, and the ``ViewRepository`` and
+#: ``ProjectionWorkToken`` behaviour a materializer relies on. It is separate from the
+#: package version and goes up only when that contract changes incompatibly (#725 D4).
+EXTENSION_API_VERSION = 1
+
 
 @dataclass(frozen=True)
 class ProjectionExtension:
@@ -23,11 +29,15 @@ class ProjectionExtension:
     The author must scope every read and write to the work token's target and
     namespace, and apply any caller access policy before creating that work.
     Namespaces organize memory. Authorization belongs to the host.
+
+    ``extension_api`` is the extension contract version the author built against.
+    Registration refuses any value other than ``EXTENSION_API_VERSION``.
     """
 
     definition: ProjectionDefinition
     view_kind: ViewKind
     materialize: Callable[[ViewRepository, ProjectionWorkToken], str]
+    extension_api: int = field(kw_only=True)
 
 
 class RuntimeExtensions:
@@ -39,6 +49,13 @@ class RuntimeExtensions:
         for extension in extensions:
             if not isinstance(extension, ProjectionExtension):
                 raise TypeError("extensions must contain ProjectionExtension values")
+            if type(extension.extension_api) is not int:
+                raise TypeError("extension_api must be an int")
+            if extension.extension_api != EXTENSION_API_VERSION:
+                raise ValueError(
+                    f"extension declares extension_api {extension.extension_api}; "
+                    f"this Menhir implements extension_api {EXTENSION_API_VERSION}"
+                )
             if not isinstance(extension.definition, ProjectionDefinition):
                 raise TypeError("extension definition must be a ProjectionDefinition")
             if not isinstance(extension.view_kind, ViewKind) or not callable(extension.materialize):

@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-02 - #725 D3, D4 and D7 decided; `extension_api` implemented (#725)
+
+- Owner decisions recorded on #725: D3 no payload schemas in v1; D4 an explicit integer `extension_api` checked at registration; D7 the Phase 5 client ships as a separate `archolith-menhir-client` package.
+- D4 is implemented in `src/menhir/extensions.py` (see the root changelog). The roadmap's remaining #725 items: host-facing upgrade orchestration, the installed check against a release, Menhir-wide namespace erasure for extension data, and Phase 5.
+
 ## 2026-12-01 - ingest-migrate: snapshot output, run journal and outcomes (#469)
 
 - `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; a migration's semantic rows leave out receipt provenance (a replay's still compare it); lease, journal and run store share the cap-free run id.
@@ -55,9 +60,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - Teach the fence-lock writer census to follow typed repository factories, including the admission audit View writer.
 - Exercise an old worker holding a batch during a definition upgrade. Verify that a host without the extension preserves pending work and Views, and that the upgraded worker applies explicit migration and retirement while retaining undecided work.
-
-## 2026-11-27 - Coordinate extension runtime startup and shutdown (#725)
-
-- Bind the HTTP runtime extension registry after preflight succeeds, allowing failed startup to be retried with an explicit registry.
-- Include active projection lanes in scheduler status and pause or resume results. Drain scheduler jobs before closing graph clients.
-- Use a single extension View key for omitted, empty, and explicit default namespaces.
