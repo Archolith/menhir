@@ -183,6 +183,38 @@ def refuse_reference_source(twin_rows: list[Mapping[str, Any]]) -> None:
             )
 
 
+def configured_model_identities(settings: Any) -> set[str]:
+    """Receipt identities of every chat model this configuration can call during an ingest."""
+    from menhir.infrastructure.providers import ProviderConfig
+
+    chat = ProviderConfig.for_graphiti_llm(settings).chat_model
+    models = {chat, ProviderConfig.for_graphiti_reranker(settings).chat_model}
+    if getattr(settings, "anchored_time_resolver_enabled", False):
+        resolver = getattr(settings, "anchored_time_resolver_model", "") or chat
+        models |= {resolver, getattr(settings, "anchored_time_attach_model", "") or resolver}
+    return {identifier(m) for m in models if m}
+
+
+def refuse_model_mismatch(twin_rows: list[Mapping[str, Any]], configured: set[str]) -> None:
+    """Refuse before any work when the source called a model this configuration would not.
+
+    The model, provider and base URL are inside every request digest, so a replay with another
+    provider's environment would only fail later on its first miss. Base URL is not on the
+    receipt; a different endpoint for the same model still stops at that first miss.
+    """
+    held: set[str] = set()
+    for row in twin_rows:
+        held |= {str(m) for m in (row.get("ingest_graphiti_model_identities") or [])}
+    held.discard("no_model_calls")
+    missing = sorted(held - configured)
+    if missing:
+        raise ReplayRefused(
+            f"the source episodes called model(s) {missing}, which this configuration does not "
+            f"use (it calls {sorted(configured)}); run the replay with the build's provider "
+            "and model environment"
+        )
+
+
 async def apply_replay(
     entries: list[PlanEntry],
     *,

@@ -2,6 +2,11 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-11-26 - Resolve retained projection work explicitly (#725)
+
+- Let an extension requeue an exact retained generation under the current version or queue its removal. The worker still materializes and certifies the new generation.
+- Reject stale, quarantined, and already-resolved generations. Concurrent decisions on one generation can advance it once.
+
 ## 2026-11-26 - Preserve pending projection work across version changes (#725)
 
 - Keep the exact pending generations from the outgoing definition version available for review. Requeue settled targets under the new version.

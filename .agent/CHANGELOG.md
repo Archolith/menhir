@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-01 - Replay refuses a model mismatch up front (#469)
+
+- `services/graphiti_replay.py`: `configured_model_identities` and `refuse_model_mismatch`. `ingest-replay` refuses, in the dry run and `--apply`, a source whose receipts name a model the replay's configuration does not call, and names both sides. Before, a replay without the build's provider environment stopped only at its first miss.
+- `tasks-ingest.md`: the refusal and its limit (base URL is not on the receipt).
+
 ## 2026-12-01 - Replay serves the source's BM25 rankings (#469)
 
 - `graphiti_candidate_capture.py`: `capture_candidates` binds the fork's `FulltextRanking` hook; the capture records each BM25 lane call's ranked uuids by key digest and ordinal. A fork without the seam marks the capture `incomplete`.
@@ -52,8 +57,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - Validate host-supplied projection extensions before constructing the server. The HTTP runtime shares the registered View kinds with its scheduler materializers.
 - Add a synthetic decision timeline whose source changes and projection work are atomic. Erasing a source removes its historical Views before the scheduler rebuilds the surviving timeline.
 - Let the shared View writer run inside an existing Neo4j transaction while preserving statement timeouts for standalone writes.
-
-## 2026-11-26 - Resolve retained projection work explicitly (#725)
-
-- Let an extension requeue an exact retained generation under the current version or queue its removal. The worker still materializes and certifies the new generation.
-- Reject stale, quarantined, and already-resolved generations. Concurrent decisions on one generation can advance it once.

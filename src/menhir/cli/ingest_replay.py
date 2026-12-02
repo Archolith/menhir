@@ -218,11 +218,14 @@ def _run(
                 database=settings.neo4j_database,
             )
             _check_store(exported, snapshot, ia.ApplyRefused)
+            configured_models = svc.configured_model_identities(settings)
             sources: dict[str, svc.SourceEpisode] = {}
             entries: list[svc.PlanEntry] = []
             for ns in scope:
                 rows = src.execute(_SOURCE_LIST, params=tenant_scope_params(ns))
-                svc.refuse_reference_source([{k: v for k, v in dict(r["twin"]).items()} for r in rows])
+                twin_rows = [dict(r["twin"]) for r in rows]
+                svc.refuse_reference_source(twin_rows)
+                svc.refuse_model_mismatch(twin_rows, configured_models)
                 erased = int(src.execute(_ERASED, params=tenant_scope_params(ns))[0]["n"])
                 seqs = [int(dict(r["twin"])["ingest_graphiti_publish_seq"]) for r in rows]
                 gaps = svc.check_gaps(seqs, set())
