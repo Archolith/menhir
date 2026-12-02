@@ -106,24 +106,25 @@ class GraphBackend(ABC):
         embedding_model: str | None = None,
     ) -> tuple[Any, Any]: ...
 
-    @abstractmethod
     def resolve_structural_entities(
         self,
-        project: str,
+        project: str | list[str] | None,
         file_paths: list[str],
         *,
-        limit: int = 50,
-    ) -> list[dict[str, Any]]: ...
+        limit: int | None = 50,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "structural.resolve_structural_entities")
 
-    @abstractmethod
     def create_anchor_edges(
         self,
-        memory_uuid: str,
+        memory_uuid: str | list[str],
         structural_uuids: list[str],
         *,
         confidence: float = 0.9,
         source: str = "structural_anchoring",
-    ) -> int: ...
+        max_edges: int = 256,
+    ) -> int:
+        raise GraphOperationNotImplemented(self.name, "structural.create_anchor_edges")
 
 
 def build_graph_backend(store: Any) -> GraphBackend:

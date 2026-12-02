@@ -71,9 +71,10 @@ class Neo4jBackend(GraphBackend):
                 return repo.fetch_orphan_episode_uuids(session_id=session_id)
 
             def cleanup_orphan_episodes(
-                self, *, session_id: str | None = None, min_age_days: int = 7
+                self, *, session_id: str | None = None, min_age_days: int = 7, dry_run: bool = False
             ) -> int:
-                return repo.cleanup_orphan_episodes(session_id=session_id)
+                _ = min_age_days
+                return repo.cleanup_orphan_episodes(session_id=session_id, dry_run=dry_run)
 
         return _Neo4jEpisodeMaintenanceFacade()
 
@@ -196,10 +197,10 @@ class Neo4jBackend(GraphBackend):
 
     def resolve_structural_entities(
         self,
-        project: str,
+        project: str | list[str] | None,
         file_paths: list[str],
         *,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[dict[str, Any]]:
         from menhir.infrastructure.structural_anchoring import resolve_structural_entities
 
@@ -208,22 +209,25 @@ class Neo4jBackend(GraphBackend):
             file_paths,
             project_filter=project,
         )
-        return results[: int(limit)]
+        return results if limit is None else results[: int(limit)]
 
     def create_anchor_edges(
         self,
-        memory_uuid: str,
+        memory_uuid: str | list[str],
         structural_uuids: list[str],
         *,
         confidence: float = 0.9,
         source: str = "structural_anchoring",
+        max_edges: int = 256,
     ) -> int:
         from menhir.infrastructure.structural_anchoring import create_anchor_edges
 
+        semantic_uuids = [memory_uuid] if isinstance(memory_uuid, str) else list(memory_uuid)
         return create_anchor_edges(
             self._store,
-            [memory_uuid],
+            semantic_uuids,
             structural_uuids,
             anchor_source=source,
             weight=confidence,
+            max_edges=max_edges,
         )

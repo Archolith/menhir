@@ -22,6 +22,7 @@ from menhir.infrastructure.llm import LLMAdapter
 if TYPE_CHECKING:
     from menhir.core.bootstrap import UnavailableGraphitiClient, UnavailableLLMAdapter
     from menhir.services.correlation_service import CorrelationService
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.pending_actions import PendingActionStore
 from menhir.infrastructure.telemetry import record_lifecycle_action, record_memory_revision, record_mcp_event
@@ -166,6 +167,8 @@ class LifecycleConsolidationMixin:
                 uuids = await asyncio.to_thread(
                     self.graph_adapter.fetch_orphan_episode_uuids, session_id
                 )
+            except GraphOperationNotImplemented:
+                raise
             except Exception:  # noqa: BLE001 -- a proposal read must never abort consolidation
                 logger.warning("could not read orphan episodes to propose", exc_info=True)
                 return 0

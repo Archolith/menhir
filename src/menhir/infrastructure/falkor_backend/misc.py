@@ -88,13 +88,14 @@ def resolve_structural_entities_falkor(
     project: str | list[str] | None,
     file_paths: list[str],
     *,
-    limit: int = 50,
+    limit: int | None = 50,
 ) -> list[dict[str, str]]:
     """Self-contained FalkorDBLite structural reference resolution."""
-    if not file_paths:
+    if not file_paths or project == []:
         return []
     projects = [project] if isinstance(project, str) else project
     project_clause = "AND n.structure_project IN $projects" if projects is not None else ""
+    limit_clause = "LIMIT $limit" if limit is not None else ""
     rows = repo.execute(
         f"""
         UNWIND $paths AS reference
@@ -117,11 +118,11 @@ def resolve_structural_entities_falkor(
                n.structure_project AS project,
                n.structure_path AS path
         ORDER BY project, path, uuid
-        LIMIT $limit
+        {limit_clause}
         """,
         params={
             "paths": list(dict.fromkeys(file_paths)),
-            "limit": int(limit),
+            **({"limit": int(limit)} if limit is not None else {}),
             **({"projects": projects} if projects is not None else {}),
         },
     )
@@ -134,25 +135,33 @@ def resolve_structural_entities_falkor(
 
 def create_anchor_edges_falkor(
     repo: Any,
-    memory_uuid: str,
+    memory_uuid: str | list[str],
     structural_uuids: list[str],
     *,
     confidence: float = 0.9,
     source: str = "structural_anchoring",
+    max_edges: int = 256,
 ) -> int:
     """Self-contained FalkorDBLite anchor edge creation."""
-    if not structural_uuids:
+    from itertools import islice, product
+
+    semantic = (
+        [memory_uuid]
+        if isinstance(memory_uuid, str)
+        else list(dict.fromkeys(str(u) for u in memory_uuid if u))
+    )
+    structural = list(dict.fromkeys(str(u) for u in structural_uuids if u))
+    if not semantic or not structural or max_edges <= 0:
         return 0
     pairs = [
         {
-            "sem": memory_uuid,
-            "struct": su,
+            "sem": sem_uuid,
+            "struct": struct_uuid,
             "edge_uuid": uuid4().hex,
             "anchor_source": source,
             "weight": float(confidence),
         }
-        for su in dict.fromkeys(structural_uuids)
-        if su
+        for struct_uuid, sem_uuid in islice(product(structural, semantic), max_edges)
     ]
     if not pairs:
         return 0

@@ -31,6 +31,7 @@ from menhir.domain.self_identity import (
     self_context_for_pending_episode,
     self_subject_endpoint_for_claim,
 )
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.self_binding import (
     InvalidSelfSubjectDeclarationError,
     SelfBindMode,
@@ -1149,6 +1150,8 @@ def _anchor_to_structural_entities(
                 "Structural anchoring created %d edges (narrative=%d, diff=%d) episode=%s",
                 total, counts["narrative"], counts["diff"], ctx.episode_uuid,
             )
+    except GraphOperationNotImplemented:
+        raise
     except Exception:
         logger.debug("Structural anchoring failed (non-fatal) episode=%s", ctx.episode_uuid, exc_info=True)
 

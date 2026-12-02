@@ -1629,16 +1629,20 @@ class MemoryGraphAdapter:
         )
 
     def reset_zero_extraction_episodes(self) -> int:
-        return self._episodes.reset_zero_extraction_episodes()
+        return self._backend.episode_maintenance().reset_zero_extraction_episodes()
 
     def count_pending_episodes(self, session_id: str | None = None) -> int:
         return self._episodes.count_pending_episodes(session_id)
 
     def cleanup_orphan_episodes(self, session_id: str | None = None, *, dry_run: bool = False) -> int:
-        return self._episodes.cleanup_orphan_episodes(session_id, dry_run=dry_run)
+        return self._backend.episode_maintenance().cleanup_orphan_episodes(
+            session_id=session_id, dry_run=dry_run
+        )
 
     def fetch_orphan_episode_uuids(self, session_id: str | None = None) -> list[str]:
-        return self._episodes.fetch_orphan_episode_uuids(session_id)
+        return self._backend.episode_maintenance().fetch_orphan_episode_uuids(
+            session_id=session_id
+        )
 
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         return self._consolidation.increment_edge_weight(edge_uuid)
@@ -2333,23 +2337,17 @@ class MemoryGraphAdapter:
         max_edges: int,
     ) -> int:
         """Resolve file paths and create ANCHORED_TO edges from semantic entities."""
-        from menhir.infrastructure.structural_anchoring import (
-            resolve_structural_entities,
-            create_anchor_edges,
-        )
-
-        resolved = resolve_structural_entities(
-            self.neo4j, candidate_paths, project_filter
+        resolved = self._backend.resolve_structural_entities(
+            project_filter, candidate_paths, limit=None
         )
         if not resolved:
             return 0
         structural_uuids = [r["uuid"] for r in resolved]
-        return create_anchor_edges(
-            self.neo4j,
+        return self._backend.create_anchor_edges(
             semantic_uuids,
             structural_uuids,
-            anchor_source=anchor_source,
-            weight=weight,
+            confidence=weight,
+            source=anchor_source,
             max_edges=max_edges,
         )
 

@@ -1944,9 +1944,11 @@ class StructureGraphWriter:
         self, projects: list[str], file_path: str
     ) -> tuple[str, list[str]] | None:
         """Return neighbors only if the reference identifies one file across the supplied projects."""
-        from menhir.infrastructure.structural_anchoring import resolve_structural_entities
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        matches = resolve_structural_entities(self.neo4j, [file_path], project_filter=projects)
+        matches = build_graph_backend(self.neo4j).resolve_structural_entities(
+            projects, [file_path], limit=None
+        )
         if len(matches) != 1:
             return None
         file = matches[0]

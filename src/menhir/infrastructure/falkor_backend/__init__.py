@@ -170,10 +170,10 @@ class FalkorBackend(GraphBackend):
 
     def resolve_structural_entities(
         self,
-        project: str,
+        project: str | list[str] | None,
         file_paths: list[str],
         *,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[dict[str, Any]]:
         from menhir.infrastructure.falkor_backend.misc import (
             resolve_structural_entities_falkor,
@@ -185,11 +185,12 @@ class FalkorBackend(GraphBackend):
 
     def create_anchor_edges(
         self,
-        memory_uuid: str,
+        memory_uuid: str | list[str],
         structural_uuids: list[str],
         *,
         confidence: float = 0.9,
         source: str = "structural_anchoring",
+        max_edges: int = 256,
     ) -> int:
         from menhir.infrastructure.falkor_backend.misc import create_anchor_edges_falkor
 
@@ -199,4 +200,5 @@ class FalkorBackend(GraphBackend):
             structural_uuids,
             confidence=confidence,
             source=source,
+            max_edges=max_edges,
         )
