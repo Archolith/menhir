@@ -448,6 +448,20 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   Erasure: the target's observations are in the process sidecar and purge
   with it; an erased source episode is refused by the access probe; the run store's paid rows
   need `drop_namespace` (not wired to the erasure path, as the store is a per-run file).
+- Version migration, Phase 5 proof fixes (#469): the dry run refuses an embedding model or
+  dimension change (`refuse_embedding_change`, shared with the gate) and prices a chat-model
+  change: an attempt is direct when its recorded model (dated snapshot suffix stripped) is not
+  the Graphiti LLM or reranker model. It reports `changed_models` and `recorded_models`. The
+  approval SHA also covers `chat_models` and `embedding_model`. The estimate does not see logic
+  changes (a candidate limit, a code path), so such a change estimates $0 and pays as it goes.
+  Replay and migrate start with `prepare_memory_runtime(sync_edge_counts=False)`: the bootstrap
+  recount wrote `edge_count` into a resumed target and changed the candidate universe. The run
+  id hashes the exported source manifest (`export_sha256`) instead of the live entries, so a
+  resume survives a source change; a non-empty target is accepted only when the run journal
+  knows the run id. The gap check counts committed `EXPLICIT_ERASURE` operations in the target
+  sidecar (`hard_erasures`), so a hard erasure between stop and resume does not read as an
+  unexplained `publish_seq` gap. A namespace whose source lost an episode to erasure stops
+  `unavailable` (fail closed) and the run ends INCOMPLETE.
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
   last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
   only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.
