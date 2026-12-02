@@ -9,6 +9,16 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - `client/` holds `archolith-menhir-client` (D7: a separate package). Scope decided 2026-12-02: the `core` tool profile only; curate, operate and admin stay on MCP and the CLI.
 - No PyPI publish yet: a release workflow for the client needs approval first.
 
+## 2026-12-02 - Migration carries verbatim memories and loose turns (#469)
+
+- `services/graphiti_replay.py`: `carry_verbatim` copies a namespace's verbatim-skipped queue nodes once their projection is READY in the target, along with their turns and the store-only context turns; `cli/ingest_replay.py` runs it after a migration and reports `verbatim_carried`.
+- Proof 8: the fresh control and the migrated snapshot (after the carry and the bench's SESSION -> PERSISTENT promotion) both score 10/10; the migration costs $0.0365, against $0.203 fresh.
+
+## 2026-12-02 - Migration dry-run gates and resume fixes (#469)
+
+- `services/graphiti_replay.py`: the dry run refuses an embedding change and prices a chat-model change (`changed_models`, `recorded_models`); the approval SHA covers `chat_models` and `embedding_model`; the estimate does not see logic changes.
+- `cli/ingest_replay.py`, `core/bootstrap.py`: replay and migrate skip the bootstrap `edge_count` recount; the run id hashes the exported manifest; a resume into a non-empty target needs a journaled run; committed hard erasures explain `publish_seq` gaps, and a namespace that lost a source episode stops `unavailable`.
+
 ## 2026-12-01 - ingest-migrate: snapshot output, run journal and outcomes (#469)
 
 - `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; a migration's semantic rows leave out receipt provenance (a replay's still compare it); lease, journal and run store share the cap-free run id.
@@ -50,13 +60,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 ## 2026-12-01 - Replay digest bookkeeping note (#469)
 
 - `tasks-ingest.md`: noted the presence-only digest keys, `CANDIDATE_DIGEST_VERSION` 3, and the `outcome: reason` form of a `differs` reason.
-
-## 2026-11-27 - Check separately installed projection extensions (#725)
-
-- Package the synthetic decision timeline separately and add an author-run helper for namespace isolation, correction, and source and View history erasure.
-- Run the installed example through Menhir’s HTTP lifespan with disposable Neo4j.
-
-## 2026-11-27 - Verify projection extension upgrades and removal (#725)
-
-- Teach the fence-lock writer census to follow typed repository factories, including the admission audit View writer.
-- Exercise an old worker holding a batch during a definition upgrade. Verify that a host without the extension preserves pending work and Views, and that the upgraded worker applies explicit migration and retirement while retaining undecided work.

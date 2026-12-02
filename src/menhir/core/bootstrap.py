@@ -330,8 +330,14 @@ async def prepare_memory_runtime(
     artifacts: BuildArtifacts,
     *,
     force_graphiti: bool = False,
+    sync_edge_counts: bool = True,
 ) -> dict[str, object]:
-    """Prepare Graphiti and policy schema prerequisites before runtime ingestion."""
+    """Prepare Graphiti and policy schema prerequisites before runtime ingestion.
+
+    ``sync_edge_counts=False`` skips the edge-count recount. An offline replay or migration
+    must not write maintenance state into its target: ``edge_count`` is a node attribute that
+    Graphiti shows in candidates, so a resumed run would see what a fresh run never does (#469).
+    """
 
     graphiti_ready = bool(getattr(artifacts.capabilities, "graphiti_ready", True))
     # Only build Graphiti indices when the graphiti client is actually usable.
@@ -407,7 +413,10 @@ async def prepare_memory_runtime(
     # server start with stale counts rather than refusing to boot, matching the
     # Graphiti/LLM degradation above.
     try:
-        edge_count_sync = await asyncio.to_thread(artifacts.graph_adapter.sync_edge_counts)
+        edge_count_sync = (
+            await asyncio.to_thread(artifacts.graph_adapter.sync_edge_counts)
+            if sync_edge_counts else 0
+        )
         edge_count_sync_error = None
     except Exception as exc:
         import logging
