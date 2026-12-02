@@ -8,7 +8,8 @@ The store is the run's own SQLite file, not a telemetry table: it is scratch sta
 The answers it holds are model output about episode content, so the run drops an episode's rows
 once its target observation is staged, and an erasure must drop a namespace's rows
 (``drop_namespace``). Writes commit with ``synchronous=FULL`` before the caller sees the answer.
-Each write is one small row, so it runs inline on the event loop by design.
+Each write is one small row, so it runs inline on the event loop by design. The run's spend
+is not read back from here (rows are dropped once staged); the run journal carries it.
 """
 
 from __future__ import annotations
@@ -88,14 +89,6 @@ class PaidAnswerStore:
                 (run_id, namespace, queue_uuid),
             ).fetchall()
         return [(r[0], int(r[1]), json.loads(r[2])) for r in rows]
-
-    def spent_usd(self, run_id: str) -> float:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT COALESCE(SUM(cost_usd), 0) FROM graphiti_migrate_paid WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-        return float(row[0])
 
     def drop_episode(self, run_id: str, namespace: str, queue_uuid: str) -> int:
         with self._lock:

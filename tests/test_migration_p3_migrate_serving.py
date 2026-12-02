@@ -72,6 +72,7 @@ def _completion(text: str, usage: dict[str, Any] | None = None) -> dict[str, Any
 
 
 def _migrate(cap: float = 1.0, **kw: Any) -> ReplayContext:
+    kw.setdefault("paid_sink", lambda *row: None)
     return ReplayContext(mode=MODE_MIGRATE, budget=MigrationBudget(cap_usd=cap), **kw)
 
 
@@ -202,6 +203,61 @@ def test_a_source_answer_wins_over_a_paid_answer_for_the_same_key() -> None:
     ctx.attempts[("d", 0)] = ("ok", _completion("source"))
     assert ctx.add_paid_answers([("d", 0, _completion("paid")), ("d", 1, None)]) == 0
     assert ctx.attempts[("d", 0)][1]["choices"][0]["message"]["content"] == "source"
+
+
+def test_a_paid_answer_replaces_a_source_attempt_with_no_body() -> None:
+    ctx = _migrate()
+    ctx.attempts[("d", 0)] = ("invalid_response", None)
+    assert ctx.add_paid_answers([("d", 0, _completion("paid"))]) == 1
+
+
+def test_serving_a_resumed_paid_answer_leaves_source_identical() -> None:
+    digest = sent_request_digest(REQ, BASE)
+    ctx = _migrate()
+    ctx.add_paid_answers([(digest, 0, _completion("paid before"))])
+    _call(ctx, _Create())
+    assert not ctx.source_identical and ctx.left_source_identical.startswith("paid_chat:")
+
+
+def test_a_failed_paid_call_gives_its_ordinal_back_so_the_retry_keeps_the_resume_key() -> None:
+    kept: list[tuple[str, int, Any, float]] = []
+    ctx = _migrate(paid_sink=lambda *row: kept.append(row))
+    with pytest.raises(RuntimeError):
+        _call(ctx, _Create(error=RuntimeError("provider down")))
+    _call(ctx, _Create(_completion("retry")))
+    assert [row[1] for row in kept] == [0]
+
+
+@pytest.mark.parametrize("error", [asyncio.CancelledError(), TimeoutError()])
+def test_a_cancelled_or_timed_out_paid_call_is_charged_at_its_reservation(error: BaseException) -> None:
+    ctx = _migrate()
+    with pytest.raises(type(error)):
+        _call(ctx, _Create(error=error))
+    assert ctx.budget.reserved_usd == 0
+    assert ctx.budget.spent_usd == pytest.approx(model_prices.chat_reservation_usd(REQ))
+
+
+def test_a_sink_failure_cannot_be_swallowed_and_is_noted() -> None:
+    def broken(*_row: Any) -> None:
+        raise OSError("disk full")
+
+    ctx = _migrate(paid_sink=broken)
+    with pytest.raises(ReplayMiss):
+        _call(ctx, _Create(_completion("paid")))
+    assert ctx.paid_failure == "paid_sink:OSError"
+
+
+def test_a_migrate_context_without_a_sink_refuses_to_pay() -> None:
+    ctx = ReplayContext(mode=MODE_MIGRATE, budget=MigrationBudget(cap_usd=1.0))
+    create = _Create(_completion("x"))
+    with pytest.raises(ReplayMiss):
+        _call(ctx, create)
+    assert create.calls == 0 and ctx.miss_reasons[0].startswith("unkept:")
+
+
+def test_a_setup_outside_migrate_mode_is_refused(tmp_path: Any) -> None:
+    with pytest.raises(ValueError, match="only migrate mode"):
+        svc.prepare(_source(), tmp_path / "x.db", mode="verify", migration=_setup())
 
 
 # --------------------------------------------------------------------------- embeddings
@@ -554,7 +610,6 @@ def test_the_paid_store_keeps_answers_per_run_and_episode_across_reopen(tmp_path
     (row,) = store.answers("run1", "n", "e")
     assert row[:2] == ("d", 0) and row[2]["choices"][0]["message"]["content"] == "one"
     assert store.answers("run2", "n", "e") == []
-    assert store.spent_usd("run1") == pytest.approx(0.003)
     assert store.drop_namespace("n") == 2 and store.answers("run1", "n", "e") == []
     store.close()
 
@@ -602,10 +657,11 @@ def test_cached_input_is_priced_at_the_cached_rate() -> None:
     assert model_prices.chat_cost_usd("gpt-6-luna", None) is None
 
 
-def test_a_reservation_bounds_the_cost_of_its_request() -> None:
-    request = {**REQ, "messages": [{"role": "user", "content": "x" * 4000}]}
+def test_a_reservation_bounds_the_cost_of_its_request_in_any_script() -> None:
+    request = {**REQ, "messages": [{"role": "user", "content": "漢" * 4000}],
+               "tools": [{"type": "function", "function": {"name": "f" * 500}}]}
     worst = model_prices.chat_cost_usd(
-        "gpt-6-luna", {"prompt_tokens": 4000 // 3, "completion_tokens": 100}
+        "gpt-6-luna", {"prompt_tokens": 4000 + 500, "completion_tokens": 100}
     )
     assert model_prices.chat_reservation_usd(request) >= worst
 

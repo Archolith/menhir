@@ -416,7 +416,11 @@ receipt stays `failed` or `unavailable`. Keep the ingest hold in place.
   (`config/result_settings.py`, an allow-list kept on the observation as `settings_sha256`) mark
   the code changed instead. A candidate digest version is not recorded on its own; a bump changes
   effective inputs, so it counts as changed code. Embedding paths outside the Graphiti embedder and
-  `openai_calls.create_embedding` are not charged.
+  `openai_calls.create_embedding` are not charged (`trip_network` is a verify-only backstop).
+  Accepted limits: paid vectors are not kept, so a resumed episode pays its embedding gaps again;
+  the run journal, not the paid store, carries spend across a resume; a cancelled or timed-out
+  paid call is charged at its reservation (it may have been billed); an older build cannot parse
+  an observation carrying `settings_sha256` and refuses it (fail closed on a rollback).
 - Digest bookkeeping (#469): `_PRESENCE_ONLY_KEYS` in `graphiti_candidate_capture.py` (created_at,
   last_accessed, expired_at, conflict_group_id/created_at/confirmed_at/pending_since) are null-ness
   only; `CANDIDATE_DIGEST_VERSION` 4. A `differs` reason is `outcome: reason`, truncated to 120.

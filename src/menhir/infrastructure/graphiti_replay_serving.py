@@ -171,6 +171,8 @@ class ReplayContext:
     paid_usd: float = 0.0
     #: The last paid call that failed after retries (M9: the namespace stops, paid answers stay).
     paid_failure: str | None = None
+    #: Keys loaded by ``add_paid_answers``: answers this run paid for, not the source's.
+    paid_keys: set[tuple[str, int]] = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
@@ -192,13 +194,18 @@ class ReplayContext:
         return ctx
 
     def add_paid_answers(self, rows: Iterable[tuple[str, int, Any]]) -> int:
-        """Load answers an earlier attempt of this run paid for; a source answer wins a tie."""
+        """Load answers an earlier attempt of this run paid for. A source answer with a body wins
+        a tie; a source attempt without one (it was paid for again) yields to the paid answer.
+        Serving a loaded answer leaves the source-identical state, as paying for it did."""
         added = 0
         for digest, ordinal, response in rows:
             key = (str(digest), int(ordinal))
-            if key not in self.attempts and response is not None:
-                self.attempts[key] = ("ok", response)
-                added += 1
+            held = self.attempts.get(key)
+            if response is None or (held is not None and held[1] is not None):
+                continue
+            self.attempts[key] = ("ok", response)
+            self.paid_keys.add(key)
+            added += 1
         return added
 
     def leave_source_identical(self, reason: str) -> None:
@@ -342,15 +349,19 @@ def begin_chat(request: Mapping[str, Any], base_url: Any) -> tuple[Any, PaidChat
     digest = sent_request_digest(request, base_url)
     ordinal = ctx.next_ordinal(digest)
     held = ctx.attempts.get((digest, ordinal))
+    what = f"chat:{digest[:12]}#{ordinal}"
     if held is not None and held[1] is not None:
         from openai.types.chat import ChatCompletion
 
+        if (digest, ordinal) in ctx.paid_keys:
+            ctx.leave_source_identical(f"paid_{what}")  # this run paid for it before a resume
         return ChatCompletion.model_validate(held[1]), None
-    what = f"chat:{digest[:12]}#{ordinal}"
     if ctx.verify:
         raise ctx.miss(what)
     if not ctx.migrate:
         return None, None
+    if ctx.paid_sink is None:
+        raise ctx.miss(f"unkept:{what}")  # a paid answer that cannot be kept would be paid again
     from menhir.infrastructure.model_prices import UnknownModelPrice, chat_reservation_usd
 
     model = str(request.get("model") or "")
@@ -358,8 +369,9 @@ def begin_chat(request: Mapping[str, Any], base_url: Any) -> tuple[Any, PaidChat
         bound = chat_reservation_usd(dict(request))
     except UnknownModelPrice:
         raise ctx.miss(f"unpriced:{model}") from None
-    reserved = ctx.reserve(bound, what)
+    # Leave first: no search may be served a source ranking while this call is in flight.
     ctx.leave_source_identical(what)
+    reserved = ctx.reserve(bound, what)
     return None, PaidChat(ctx, digest, ordinal, model, reserved)
 
 
@@ -372,8 +384,9 @@ def _usage(response: Any) -> Any:
 def settle_paid_chat(paid: PaidChat | None, response: Any) -> None:
     """Settle a paid chat call from its usage and persist the answer through ``paid_sink``.
 
-    A response without usage settles at its reservation (an upper bound). A sink failure
-    propagates: an answer that cannot be kept is not used, or a resume would pay for it again.
+    A response without usage settles at its reservation (an upper bound). A sink failure is
+    raised as a ``ReplayMiss`` (a ``BaseException``, so no best-effort handler can swallow it)
+    and noted as the paid failure: an answer that cannot be kept is not used.
     """
     if paid is None:
         return
@@ -388,19 +401,50 @@ def settle_paid_chat(paid: PaidChat | None, response: Any) -> None:
     with ctx._lock:
         ctx.paid_chat_calls += 1
         ctx.paid_usd += cost
-    if ctx.paid_sink is not None:
+    if ctx.paid_sink is None:
+        return
+    try:
         ctx.paid_sink(paid.digest, paid.ordinal, response_json(response), cost)
+    except Exception as exc:  # noqa: BLE001 - re-raised as a ReplayMiss below
+        with ctx._lock:
+            ctx.paid_failure = f"paid_sink:{type(exc).__name__}"
+        raise ctx.miss(f"paid_sink:{paid.digest[:12]}#{paid.ordinal}") from exc
+
+
+def _maybe_billed(error: BaseException) -> bool:
+    """A failure after the request may have reached the provider: a cancellation or timeout."""
+    import asyncio
+
+    if isinstance(error, (asyncio.CancelledError, TimeoutError)):
+        return True
+    try:
+        from openai import APITimeoutError
+    except ImportError:  # pragma: no cover - openai is a dependency
+        return False
+    return isinstance(error, APITimeoutError)
 
 
 def release_paid_chat(paid: PaidChat | None, error: BaseException | None) -> None:
-    """A paid call that did not return: free its reservation and note the failure (M9)."""
+    """A paid call that did not return. Notes the failure (M9) and gives the ordinal back when
+    it is still the latest for its digest, so the retry takes the same key a resume will use.
+
+    A cancellation or timeout may have been billed, so it is settled at its reservation (the
+    cap must hold); any other failure frees the reservation.
+    """
     if paid is None:
         return
     ctx = paid.context
     if ctx.budget is not None:
-        ctx.budget.release(paid.reserved_usd)
-    if error is not None:
-        with ctx._lock:
+        if error is not None and _maybe_billed(error):
+            ctx.budget.settle(paid.reserved_usd, paid.reserved_usd)
+            with ctx._lock:
+                ctx.paid_usd += paid.reserved_usd
+        else:
+            ctx.budget.release(paid.reserved_usd)
+    with ctx._lock:
+        if ctx.ordinals.get(paid.digest) == paid.ordinal + 1:
+            ctx.ordinals[paid.digest] = paid.ordinal
+        if error is not None:
             ctx.paid_failure = f"{type(error).__name__}:{paid.digest[:12]}#{paid.ordinal}"
 
 
@@ -458,7 +502,9 @@ def charge_embedding_texts(model: str, texts: Sequence[str]) -> None:
     """Migrate only: charge the cost bound of embedding ``texts`` before they are sent.
 
     Embeddings report no per-input usage, so the bound is the charge. The namespace leaves the
-    source-identical state. A no-op outside a migration.
+    source-identical state. Paid vectors are not kept for a resume (they cost a fraction of a
+    chat call): a resumed episode pays its embedding gaps again, and the charge counts again.
+    A no-op outside a migration.
     """
     ctx = _ACTIVE.get()
     if ctx is None or not ctx.migrate or not texts:
@@ -470,13 +516,13 @@ def charge_embedding_texts(model: str, texts: Sequence[str]) -> None:
     except UnknownModelPrice:
         raise ctx.miss(f"unpriced:{model}") from None
     what = f"embed:{len(texts)}"
+    ctx.leave_source_identical(what)
     reserved = ctx.reserve(cost, what)
     if ctx.budget is not None:
         ctx.budget.settle(reserved, cost)
     with ctx._lock:
         ctx.paid_embedding_texts += len(texts)
         ctx.paid_usd += cost
-    ctx.leave_source_identical(what)
 
 
 def charge_embedding_request(request: Mapping[str, Any]) -> None:

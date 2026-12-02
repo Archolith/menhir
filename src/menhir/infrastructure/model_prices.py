@@ -45,9 +45,10 @@ RATES_PER_1M: dict[str, ModelRates] = {
 
 _SNAPSHOT_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 
-#: Characters per token used to bound a request's input tokens before it is sent. Real English
-#: and JSON run about 4; 3 over-reserves, which only makes the cap stop earlier.
-CHARS_PER_TOKEN_BOUND = 3
+#: Characters per token used to bound a request's input tokens before it is sent. English and
+#: JSON run about 4, CJK text near 1. A bound of 1 holds for every script, so a settled cost
+#: never passes its reservation; input is the cheap side, so the over-reservation is small.
+CHARS_PER_TOKEN_BOUND = 1
 
 
 class UnknownModelPrice(LookupError):
@@ -67,7 +68,9 @@ def chat_reservation_usd(request: dict[str, Any], *, default_max_output: int = 1
     """An upper bound on what ``request`` can cost: its text at the input rate plus its output
     limit at the output rate."""
     rates = rates_for(request.get("model", ""))
-    text = len(repr(request.get("messages", ""))) + len(repr(request.get("response_format", "")))
+    text = sum(
+        len(repr(request.get(name, ""))) for name in ("messages", "response_format", "tools")
+    )
     input_tokens = -(-text // CHARS_PER_TOKEN_BOUND)
     output = request.get("max_completion_tokens") or request.get("max_tokens") or default_max_output
     return (input_tokens * rates.input + int(output) * rates.output) / 1_000_000

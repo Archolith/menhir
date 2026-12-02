@@ -106,7 +106,7 @@ class MigrationSetup:
     model_identities: frozenset[str] = frozenset()
     #: The namespace's state before this episode (the runner carries it between episodes).
     source_identical: bool = True
-    #: ``(namespace, queue_uuid) -> paid-answer sink``; None keeps paid answers in memory only.
+    #: ``(namespace, queue_uuid) -> paid-answer sink``. Without one a migration refuses to pay.
     paid_sink: Callable[[str, str], Callable[[str, int, Any, float], None]] | None = None
     #: ``(namespace, queue_uuid) -> answers an earlier attempt of this run paid for``.
     paid_answers: Callable[[str, str], list[tuple[str, int, Any]]] | None = None
@@ -342,6 +342,8 @@ def _migration_changes(
                 f"{setup.embedding_model}/{setup.embedding_dimensions}); a migration does not re-embed"
             )
     changed: list[str] = []
+    # The contract's model fields cannot show a change: ``_current_contract`` copies them, since
+    # the models are known only after a run. The configured set stands in for them here.
     if receipt.menhir_build != identifier(MENHIR_VERSION):
         changed.append("menhir_build")
     held_models = set(receipt.contract.model_identities) - {"no_model_calls"}
@@ -365,8 +367,8 @@ def prepare(
     needs a ``MigrationSetup``. Raises ``ReplayBlocked`` for anything that makes the observation
     unusable.
     """
-    if mode == MODE_MIGRATE and migration is None:
-        raise ValueError("migrate mode needs a MigrationSetup")
+    if (mode == MODE_MIGRATE) != (migration is not None):
+        raise ValueError("migrate mode needs a MigrationSetup, and only migrate mode takes one")
     receipt = receipt_from_twin(source.twin_row)
     result = receipt.result
     if isinstance(result, BlockedOutcome):
