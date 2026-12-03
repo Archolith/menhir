@@ -1,3 +1,8 @@
+## 2026-12-03 - Keep backend refactor checks on the active query and artifact paths (#1159)
+
+- Reuse the shared derived-view exclusion in Falkor erasure preview.
+- Verify artifact domain rules at the shared repository, and retain coverage of injected Graphiti drivers and the structure pruning queries.
+
 ## 2026-12-03 - Embedded FalkorDBLite on GraphBackend (#1159)
 
 - Wire the embedded store to the named graph operations and keep the standard runtime on Neo4j.

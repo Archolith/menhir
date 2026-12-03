@@ -15,6 +15,7 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 
 
@@ -553,9 +554,7 @@ class FalkorEpisodeMaintenanceRepository:
             f"""
             MATCH (t:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e:Entity)
             WHERE t.uuid IN $erased AND NOT (e.uuid IN $erased)
-              AND NOT coalesce(e.is_view, false)
-              AND NOT coalesce(e.is_quantstate, false)
-              AND e.view_kind IS NULL
+              AND ({non_derived_view_cypher("e")})
               AND NOT coalesce(e.is_artifact, false)
               AND coalesce(e.type, '') <> 'TEMPORAL'
               AND ({non_structural_memory_cypher("e")})
