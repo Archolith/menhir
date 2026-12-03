@@ -2,6 +2,11 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-02 - Migration carries verbatim memories and loose turns (#469)
+
+- `services/graphiti_replay.py`: `carry_verbatim` copies a namespace's verbatim-skipped queue nodes once their projection is READY in the target, along with their turns and the store-only context turns; `cli/ingest_replay.py` runs it after a migration and reports `verbatim_carried`.
+- Proof 8: the fresh control and the migrated snapshot (after the carry and the bench's SESSION -> PERSISTENT promotion) both score 10/10; the migration costs $0.0365, against $0.203 fresh.
+
 ## 2026-12-02 - Migration dry-run gates and resume fixes (#469)
 
 - `services/graphiti_replay.py`: the dry run refuses an embedding change and prices a chat-model change (`changed_models`, `recorded_models`); the approval SHA covers `chat_models` and `embedding_model`; the estimate does not see logic changes.
