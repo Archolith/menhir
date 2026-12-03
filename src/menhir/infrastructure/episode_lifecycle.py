@@ -2647,34 +2647,11 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
             can never bind to a projection;
           * EXCLUDES blank-uuid rows.
         """
-        safe_spellings = [s for s in (spellings or []) if isinstance(s, str) and s.strip()]
-        if not (namespace and namespace.strip()) or not safe_spellings:
-            return []
-        rows = self._execute(
-            f"""
-            MATCH (n:Entity)
-            WHERE {tenant_scope_cypher("n")}
-              AND toLower(trim(n.name)) IN $spellings
-              AND n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> ''
-              AND {non_derived_view_cypher("n")}
-            RETURN DISTINCT n.uuid AS uuid, n.name AS name,
-                   coalesce(n.is_view, false) AS is_view,
-                   coalesce(n.is_quantstate, false) AS is_quantstate,
-                   n.view_kind AS view_kind
-            """,
-            params={
-                **tenant_scope_params(namespace),
-                "spellings": [s.strip() for s in safe_spellings],
-            },
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).lookup_entities_by_normalized_names(
+            namespace, spellings
         )
-        out: list[dict[str, str]] = []
-        for row in rows:
-            if not row.get("uuid"):
-                continue
-            if row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"):
-                continue  # defense-in-depth: never surface a derived View node
-            out.append({"uuid": str(row["uuid"]), "name": str(row.get("name") or "")})
-        return out
 
     def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
         """Surviving REAL entities linked to an episode as {uuid, name} rows — the post-finalization

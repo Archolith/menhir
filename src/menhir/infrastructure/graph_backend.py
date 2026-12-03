@@ -478,6 +478,42 @@ class GraphBackend(ABC):
     def _fetch_linked_entity_rows(self, episode_uuid: str) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "episodes.fetch_linked_entities_for_episode")
 
+    def lookup_entities_by_normalized_names(
+        self, namespace: str, spellings: list[str],
+    ) -> list[dict[str, str]]:
+        """Exact same-namespace :Entity lookup by bounded normalized name spellings."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.cypher import non_derived_view_cypher
+
+        safe_spellings = [s for s in (spellings or []) if isinstance(s, str) and s.strip()]
+        if not (namespace and namespace.strip()) or not safe_spellings:
+            return []
+        rows = self.store.execute(
+            f"""
+            MATCH (n:Entity)
+            WHERE {tenant_scope_cypher("n")}
+              AND toLower(trim(n.name)) IN $spellings
+              AND n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> ''
+              AND {non_derived_view_cypher("n")}
+            RETURN DISTINCT n.uuid AS uuid, n.name AS name,
+                   coalesce(n.is_view, false) AS is_view,
+                   coalesce(n.is_quantstate, false) AS is_quantstate,
+                   n.view_kind AS view_kind
+            """,
+            params={
+                **tenant_scope_params(namespace),
+                "spellings": [s.strip() for s in safe_spellings],
+            },
+        )
+        out: list[dict[str, str]] = []
+        for row in rows:
+            if not row.get("uuid"):
+                continue
+            if row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"):
+                continue
+            out.append({"uuid": str(row["uuid"]), "name": str(row.get("name") or "")})
+        return out
+
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the last scanned root. A cross-project reference alone has no root."""
         rows = self.store.execute(
@@ -535,6 +571,89 @@ class GraphBackend(ABC):
             {"name": str(r["name"]), "entities": int(r.get("entities", 0))}
             for r in rows
         ]
+
+    def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
+        """Return symbols for a normalized file path, directory prefix (trailing /), or whole project."""
+        if not path:
+            sym_rows = self.store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.structure_path, sym.symbol_line
+                """,
+                {"p": project},
+            )
+            trunc_rows = self.store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
+                RETURN count(f) > 0 AS any_truncated
+                """,
+                {"p": project},
+            )
+        elif path.endswith("/"):
+            sym_rows = self.store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                WHERE sym.structure_path STARTS WITH $prefix
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.structure_path, sym.symbol_line
+                """,
+                {"p": project, "prefix": path},
+            )
+            trunc_rows = self.store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
+                WHERE f.structure_path STARTS WITH $prefix
+                RETURN count(f) > 0 AS any_truncated
+                """,
+                {"p": project, "prefix": path},
+            )
+        else:
+            sym_rows = self.store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                WHERE sym.structure_path STARTS WITH $prefix
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.symbol_line
+                """,
+                {"p": project, "prefix": path + "::"},
+            )
+            trunc_rows = self.store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, structure_path: $file_path})
+                RETURN coalesce(f.symbols_truncated, false) AS any_truncated
+                """,
+                {"p": project, "file_path": path},
+            )
+
+        symbols = [
+            {
+                "name": str(r.get("name", "")),
+                "kind": str(r.get("kind", "")),
+                "sig": str(r.get("sig", "")),
+                "doc": str(r.get("doc", "")),
+                "line": int(r["line"]) if r.get("line") is not None else 0,
+                "parent": str(r.get("parent", "")),
+                "decorator": str(r.get("decorator", "")),
+            }
+            for r in sym_rows
+        ]
+        any_truncated = (
+            bool(trunc_rows[0].get("any_truncated", False)) if trunc_rows else False
+        )
+        return {"symbols": symbols, "truncated": any_truncated}
 
     def list_dirty_files(
         self, *, project: str | None = None, limit: int = 200
@@ -634,6 +753,46 @@ class GraphBackend(ABC):
         self, node_uuids: list[str], *, namespace: str | None = None
     ) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_temporal_facts")
+
+    def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
+
+    def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_fact_edges")
+
+    def timeline_facts(
+        self, *, episode_uuids: list[str], namespace: str | None
+    ) -> dict[str, list[dict[str, Any]]]:
+        """RELATES_TO facts attached to the page's episodes, grouped per episode."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
+
+        safe_uuids = [u for u in episode_uuids if u][:50]
+        if not safe_uuids:
+            return {}
+        query = f"""
+            UNWIND $episode_uuids AS episode_uuid
+            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
+                  -[r:RELATES_TO]-(:Entity)
+            WHERE episode_uuid IN coalesce(r.episodes, [])
+              AND {FACT_NOT_REDERIVE_PENDING}
+              AND {tenant_scope_cypher("r")}
+            WITH DISTINCT episode_uuid, r
+            ORDER BY r.valid_at
+            WITH episode_uuid, collect({{
+                fact: r.fact,
+                valid_at: toString(r.valid_at),
+                invalid_at: toString(r.invalid_at),
+                expired_at: toString(r.expired_at)
+            }})[0..20] AS facts
+            RETURN episode_uuid, facts
+        """
+        params: dict[str, Any] = {
+            "episode_uuids": safe_uuids,
+            **tenant_scope_params(namespace),
+        }
+        rows = self.store.execute(query, params=params)
+        return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}
 
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_memory_overview")

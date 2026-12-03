@@ -2052,88 +2052,11 @@ class StructureGraphWriter:
 
     def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
         """Return symbols for a file (exact path), directory prefix (trailing /), or whole project."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         if path:
             path = self._query_path(project, path, prefix=True)
-        if not path:
-            sym_rows = self.neo4j.execute(
-                """
-                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
-                RETURN sym.name AS name, sym.symbol_kind AS kind,
-                       sym.symbol_signature AS sig, sym.content AS doc,
-                       sym.symbol_line AS line, sym.symbol_parent AS parent,
-                       sym.symbol_decorator AS decorator,
-                       sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
-                """,
-                {"p": project},
-            )
-            trunc_rows = self.neo4j.execute(
-                """
-                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
-                RETURN count(f) > 0 AS any_truncated
-                """,
-                {"p": project},
-            )
-        elif path.endswith("/"):
-            sym_rows = self.neo4j.execute(
-                """
-                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
-                WHERE sym.structure_path STARTS WITH $prefix
-                RETURN sym.name AS name, sym.symbol_kind AS kind,
-                       sym.symbol_signature AS sig, sym.content AS doc,
-                       sym.symbol_line AS line, sym.symbol_parent AS parent,
-                       sym.symbol_decorator AS decorator,
-                       sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
-                """,
-                {"p": project, "prefix": path},
-            )
-            trunc_rows = self.neo4j.execute(
-                """
-                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
-                WHERE f.structure_path STARTS WITH $prefix
-                RETURN count(f) > 0 AS any_truncated
-                """,
-                {"p": project, "prefix": path},
-            )
-        else:
-            sym_rows = self.neo4j.execute(
-                """
-                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
-                WHERE sym.structure_path STARTS WITH $prefix
-                RETURN sym.name AS name, sym.symbol_kind AS kind,
-                       sym.symbol_signature AS sig, sym.content AS doc,
-                       sym.symbol_line AS line, sym.symbol_parent AS parent,
-                       sym.symbol_decorator AS decorator,
-                       sym.structure_path AS fqpath
-                ORDER BY sym.symbol_line
-                """,
-                {"p": project, "prefix": path + "::"},
-            )
-            trunc_rows = self.neo4j.execute(
-                """
-                MATCH (f:Entity {structure_project: $p, structure_path: $file_path})
-                RETURN coalesce(f.symbols_truncated, false) AS any_truncated
-                """,
-                {"p": project, "file_path": path},
-            )
-
-        symbols = [
-            {
-                "name": str(r.get("name", "")),
-                "kind": str(r.get("kind", "")),
-                "sig": str(r.get("sig", "")),
-                "doc": str(r.get("doc", "")),
-                "line": int(r["line"]) if r.get("line") is not None else 0,
-                "parent": str(r.get("parent", "")),
-                "decorator": str(r.get("decorator", "")),
-            }
-            for r in sym_rows
-        ]
-        any_truncated = (
-            bool(trunc_rows[0].get("any_truncated", False)) if trunc_rows else False
-        )
-        return {"symbols": symbols, "truncated": any_truncated}
+        return build_graph_backend(self.neo4j).query_symbols(project, path)
 
     def query_context(self, project: str, path: str = "") -> dict[str, Any]:
         """Return full context for a single file: summary, symbols, imports, imported_by, tested_by."""

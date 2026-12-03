@@ -823,7 +823,7 @@ class MemoryGraphAdapter:
         fallback for typed-scalar binding after exact local episode matching fails (C.4.3). Fail-closed
         on nonblank namespace, group_id equality, View exclusion, and blank uuids (see
         EpisodeLifecycleRepository.lookup_entities_by_normalized_names)."""
-        return self._episodes.lookup_entities_by_normalized_names(namespace, spellings)
+        return self._backend.lookup_entities_by_normalized_names(namespace, spellings)
 
     def ensure_self_entity(self, namespace: str) -> str | None:
         """Idempotently MERGE the canonical per-namespace self :Entity and return its (deterministic)

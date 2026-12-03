@@ -1365,32 +1365,11 @@ class MemoryQueryRepository:
         at most 50 episodes (clamped here) and 20 facts per episode, ordered by
         `r.valid_at`. Read-only.
         """
-        safe_uuids = [u for u in episode_uuids if u][:50]
-        if not safe_uuids:
-            return {}
-        query = f"""
-            UNWIND $episode_uuids AS episode_uuid
-            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
-                  -[r:RELATES_TO]-(:Entity)
-            WHERE episode_uuid IN coalesce(r.episodes, [])
-              AND {FACT_NOT_REDERIVE_PENDING}
-              AND {tenant_scope_cypher("r")}
-            WITH DISTINCT episode_uuid, r
-            ORDER BY r.valid_at
-            WITH episode_uuid, collect({{
-                fact: r.fact,
-                valid_at: toString(r.valid_at),
-                invalid_at: toString(r.invalid_at),
-                expired_at: toString(r.expired_at)
-            }})[0..20] AS facts
-            RETURN episode_uuid, facts
-        """
-        params: dict[str, Any] = {
-            "episode_uuids": safe_uuids,
-            **tenant_scope_params(namespace),
-        }
-        rows = self.neo4j.execute(query, params=params)
-        return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).timeline_facts(
+            episode_uuids=episode_uuids, namespace=namespace
+        )
 
     def resolve_timeline_subject(
         self, *, subject: str, namespace: str | None
@@ -1503,6 +1482,13 @@ class MemoryQueryRepository:
 
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch scoring-relevant fields for candidate nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_candidate_metadata(node_uuids)
+
+    def _fetch_candidate_metadata_impl(
+        self, node_uuids: list[str], *, native: bool = False
+    ) -> list[dict[str, object]]:
         if not node_uuids:
             return []
         # belief_commit is an optional frontier-era property. Parameterized dynamic
@@ -1515,7 +1501,7 @@ class MemoryQueryRepository:
             for field in ENTITY_METADATA_FIELDS
         )
         params: dict[str, Any] = {"uuids": node_uuids, "belief_commit_key": "belief_commit"}
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if native:
             metadata_fields = tuple(
                 view_provenance_live_field(incoming_evidence="view_evidence")
                 if field.endswith(" AS view_provenance_live") else
@@ -1527,7 +1513,7 @@ class MemoryQueryRepository:
             )
             params["today"] = datetime.now(UTC).date().isoformat()
         builder = Cypher().match("(n:Entity)").where("n.uuid IN $uuids")
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if native:
             builder.raw("CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence }")
         query = builder.return_fields((*metadata_fields, candidate_verifier_evidence_cypher())).build()
         return self.neo4j.execute(
@@ -1593,9 +1579,15 @@ class MemoryQueryRepository:
         node_uuid. This returns the edge's own uuid plus both endpoints' uuid/name so a
         caller can tell which specific claim was selected.
         """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_candidate_fact_edges(node_uuids)
+
+    def _fetch_candidate_fact_edges_impl(
+        self, node_uuids: list[str], *, native: bool = False
+    ) -> list[dict[str, object]]:
         if not node_uuids:
             return []
-        native = isinstance(self.neo4j, FalkorLiteRepository)
         if native:
             query = (Cypher()
                 .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")

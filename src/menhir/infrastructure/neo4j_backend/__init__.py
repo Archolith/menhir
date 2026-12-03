@@ -460,6 +460,20 @@ class Neo4jBackend(GraphBackend):
             node_uuids, namespace=namespace, native=False
         )
 
+    def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_candidate_metadata_impl(
+            node_uuids, native=False
+        )
+
+    def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_candidate_fact_edges_impl(
+            node_uuids, native=False
+        )
+
     def stale_anchored_memories(
         self,
         *,

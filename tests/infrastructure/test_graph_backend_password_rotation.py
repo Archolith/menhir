@@ -172,6 +172,11 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter._tool_events.stale_anchored_memories(limit=5), list)
         assert isinstance(adapter.search_episode_embeddings([0.1, 0.2], limit=5), list)
         assert isinstance(adapter.fetch_temporal_facts([node_id]), list)
+        assert isinstance(adapter.fetch_candidate_metadata([node_id]), list)
+        assert isinstance(adapter._memory_queries.fetch_candidate_fact_edges([node_id]), list)
+        assert isinstance(adapter.timeline_facts(episode_uuids=[node_id], namespace=None), dict)
+        assert isinstance(adapter._structure.query_symbols(f"rotation-{node_id}"), dict)
+        assert isinstance(adapter.lookup_entities_by_normalized_names("default", ["probe"]), list)
 
 
 def _exercise_reused_connection(settings: MemorySettings, audit: Neo4jBoundaryAudit) -> None:
