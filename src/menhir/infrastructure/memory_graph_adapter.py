@@ -148,54 +148,7 @@ class MemoryGraphAdapter:
         Graphiti index there still refuses the writer, because there it means the build failed
         rather than never ran.
         """
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            from menhir.infrastructure.falkor_schema import phase_one_schema_ready
-
-            return phase_one_schema_ready(self.neo4j, require_graphiti=require_graphiti)
-        required = [
-            name
-            for name in PHASE_ONE_REQUIRED_INDEXES
-            if require_graphiti or name not in GRAPHITI_OWNED_INDEXES
-        ]
-        rows = self.neo4j.execute(
-            """
-            SHOW INDEXES YIELD name, state
-            WHERE name IN $names AND state = 'ONLINE'
-            RETURN collect(name) AS names
-            """,
-            params={"names": required},
-        )
-        online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
-        if not all(name in online for name in required):
-            return False
-
-        required_constraints = {
-            name: (constraint_type, entity_type, labels, properties)
-            for name, constraint_type, entity_type, labels, properties
-            in PHASE_ONE_REQUIRED_CONSTRAINTS
-        }
-        constraint_rows = self.neo4j.execute(
-            """
-            SHOW CONSTRAINTS
-            YIELD name, type, entityType, labelsOrTypes, properties
-            WHERE name IN $names
-            RETURN name, type, entityType, labelsOrTypes, properties
-            """,
-            params={"names": list(required_constraints)},
-        )
-        actual_constraints = {
-            str(row.get("name") or ""): (
-                str(row.get("type") or ""),
-                str(row.get("entityType") or ""),
-                tuple(str(value) for value in (row.get("labelsOrTypes") or [])),
-                tuple(str(value) for value in (row.get("properties") or [])),
-            )
-            for row in constraint_rows
-        }
-        return all(
-            actual_constraints.get(name) == expected
-            for name, expected in required_constraints.items()
-        )
+        return self._backend.phase_one_schema_ready(require_graphiti=require_graphiti)
 
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
         """Per required uniqueness constraint, how many values are held by more than one node.
@@ -203,19 +156,7 @@ class MemoryGraphAdapter:
         Diagnostic for a refused startup (#742): a CREATE CONSTRAINT over duplicate values fails,
         so the count tells the operator what to repair. Only nonzero counts are returned.
         """
-        counts: dict[str, int] = {}
-        for name, _type, _entity, labels, properties in PHASE_ONE_REQUIRED_CONSTRAINTS:
-            label = ":".join(f"`{item}`" for item in labels)
-            present = " AND ".join(f"n.`{prop}` IS NOT NULL" for prop in properties)
-            keys = ", ".join(f"n.`{prop}` AS k{idx}" for idx, prop in enumerate(properties))
-            rows = self.neo4j.execute(
-                f"MATCH (n:{label}) WHERE {present} "
-                f"WITH {keys}, count(*) AS n WHERE n > 1 RETURN count(*) AS duplicates"
-            )
-            value = int(rows[0].get("duplicates", 0)) if rows else 0
-            if value:
-                counts[name] = value
-        return counts
+        return self._backend.phase_one_constraint_duplicates()
 
     def scalar_state_schema_ready(self) -> bool:
         """Return True when the ScalarStateView typed-assertion DDL is online. Feature-scoped: a
@@ -223,20 +164,7 @@ class MemoryGraphAdapter:
         constraints/indexes are ACTIVATION-created (via `activate_scalar_state`, behind the
         identity-version gate) — NOT created by `bootstrap_phase_one` — and are excluded from
         PHASE_ONE_REQUIRED_INDEXES. So this returns False until activation has run successfully."""
-        from menhir.infrastructure.falkor import FalkorLiteRepository
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            from menhir.infrastructure.falkor_schema import scalar_state_schema_ready
-            return scalar_state_schema_ready(self.neo4j)
-        rows = self.neo4j.execute(
-            """
-            SHOW INDEXES YIELD name, state
-            WHERE name IN $names AND state = 'ONLINE'
-            RETURN collect(name) AS names
-            """,
-            params={"names": list(SCALAR_STATE_REQUIRED_INDEXES)},
-        )
-        online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
-        return all(name in online for name in SCALAR_STATE_REQUIRED_INDEXES)
+        return self._backend.scalar_state_schema_ready()
 
     def activate_scalar_state(self) -> dict[str, Any]:
         """Gated scalar-state activation (ScalarStateView Piece C.3). Refuses over a legacy store
@@ -337,55 +265,24 @@ class MemoryGraphAdapter:
 
     def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> PhaseOneSchemaResult:
         """Apply phase-1 schema fields and indexes in an idempotent manner."""
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            from menhir.infrastructure.falkor_schema import bootstrap_phase_one
-
-            return bootstrap_phase_one(self.neo4j, require_graphiti=require_graphiti)
-        queries = get_phase1_bootstrap_queries()
-        failures: list[str] = []
-        for query in queries:
-            try:
-                self.neo4j.execute(query)
-            except Exception as exc:  # pragma: no cover - external dependency behavior
-                failures.append(str(exc))
-        return PhaseOneSchemaResult(
-            success=len(failures) == 0,
-            queries_executed=len(queries),
-            failures=failures,
-        )
+        return self._backend.bootstrap_phase_one(require_graphiti=require_graphiti)
 
     def retire_obsolete_indexes(self) -> list[str]:
         """Drop RETIRED_INDEXES; return failure messages. Separate from bootstrap_phase_one
         because that is skipped once the required set is online, i.e. on every existing install."""
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            # Retired Neo4j index names have no native counterpart; never drop Graphiti's
-            # label-shared Falkor index to emulate a Neo4j DROP INDEX by name.
-            return []
-        failures: list[str] = []
-        for query in get_retired_index_queries():
-            try:
-                self.neo4j.execute(query)
-            except Exception as exc:  # pragma: no cover - external dependency behavior
-                failures.append(str(exc))
-        return failures
+        return self._backend.retire_obsolete_indexes()
 
     def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
         """Merge duplicate fences and bring the evidence-lifecycle constraints online (#603).
         Every start; raises EvidenceLifecycleSchemaError when they cannot come online."""
-        from menhir.infrastructure.evidence_lifecycle_schema import ensure_evidence_lifecycle_schema
-        return ensure_evidence_lifecycle_schema(self.neo4j)
+        return self._backend.ensure_evidence_lifecycle_schema()
 
     def ensure_vector_indexes(self) -> dict[str, str]:
         """Create missing similarity-search vector indexes (#574); never raises. Every start, like
         `retire_obsolete_indexes`, so existing installs get them on upgrade."""
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            return {}
-        try:
-            dimensions = resolve_vector_dimensions(self.embedding_dimensions, self.neo4j.execute)
-        except Exception as exc:  # pragma: no cover - external dependency behavior
-            logger.warning("Vector index dimension lookup failed: %s", exc)
-            dimensions = None
-        return ensure_vector_indexes(self.neo4j.execute, dimensions)
+        return self._backend.ensure_vector_indexes(
+            embedding_dimensions=self.embedding_dimensions
+        )
 
     # -------------------------------------------------------------------------
     # Episode lifecycle delegates → EpisodeRepository
@@ -931,16 +828,7 @@ class MemoryGraphAdapter:
         legacy event log (event-history lane archived): every :TypedEventAssertion in the namespace and every
         :TypedEventAssertionHead that HAS_VERSION to an event assertion in the namespace.
         """
-        # Same predicate and subordinate expansion as the delete, so count == deleted.
-        # With namespace=None every namespace term is null-false, leaving the group_id partition.
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
-            + " WITH collect(DISTINCT n) AS direct "
-            + NAMESPACE_SUBORDINATES_CALL
-            + " RETURN size(direct) + size(subs) AS total",
-            params={"group_id": group_id, "namespace": namespace},
-        )
-        return int(rows[0].get("total", 0)) if rows else 0
+        return self._backend.count_namespace(group_id, namespace=namespace)
 
     def count_namespace_by_label(
         self, group_id: str, *, namespace: str | None = None
@@ -951,19 +839,7 @@ class MemoryGraphAdapter:
         the known labels), falling back to head(labels(n)); never a bare head(labels(n)) for
         known labels, since multi-label nodes make that order arbitrary.
         """
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
-            + " WITH collect(DISTINCT n) AS direct "
-            + NAMESPACE_SUBORDINATES_CALL
-            + " UNWIND direct + subs AS n "
-            "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
-            params={"group_id": group_id, "namespace": namespace},
-        )
-        return {
-            str(r["label"]): int(r.get("total", 0) or 0)
-            for r in (rows or [])
-            if r.get("label")
-        }
+        return self._backend.count_namespace_by_label(group_id, namespace=namespace)
 
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
         """Map uuid -> namespace for nodes that still exist. Missing uuids are absent.
@@ -972,20 +848,7 @@ class MemoryGraphAdapter:
         row here has no provable namespace, and the backfill must leave it NULL rather than
         guess one.
         """
-        wanted = [str(u) for u in uuids if u]
-        if not wanted:
-            return {}
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE n.uuid IN $uuids "
-            "RETURN n.uuid AS uuid, "
-            "coalesce(n.namespace, n.group_id) AS namespace",
-            params={"uuids": wanted},
-        )
-        return {
-            str(r["uuid"]): str(r["namespace"])
-            for r in (rows or [])
-            if r.get("uuid") and r.get("namespace")
-        }
+        return self._backend.fetch_node_namespaces(uuids)
 
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
@@ -997,15 +860,7 @@ class MemoryGraphAdapter:
         ``delete_namespace`` is about to destroy. If the two predicates drifted, an erasure
         would delete graph nodes whose sidecar content it never recorded a subject for.
         """
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
-            + " WITH collect(DISTINCT n) AS direct "
-            + NAMESPACE_SUBORDINATES_CALL
-            + " UNWIND direct + subs AS n "
-            "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
-            params={"group_id": group_id, "namespace": namespace},
-        )
-        return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+        return self._backend.capture_namespace_uuids(group_id, namespace=namespace)
 
     def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
         """Delete every node in the given graphiti group partition; returns the count.
@@ -2525,14 +2380,7 @@ class MemoryGraphAdapter:
         if source_uuid is None:
             return {"applied": False, "reason": reason}
 
-        owner = self._work_artifacts.neo4j.execute(
-            """
-            MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
-            RETURN a.artifact_uuid AS artifact_uuid
-            """,
-            {"source_uuid": source_uuid},
-        )
-        owner_uuid = owner[0].get("artifact_uuid") if owner else None
+        owner_uuid = self._backend.fetch_artifact_source_owner(source_uuid)
         if owner_uuid != artifact_uuid:
             return {
                 "applied": False,

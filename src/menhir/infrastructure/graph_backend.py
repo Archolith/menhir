@@ -1087,6 +1087,125 @@ class GraphBackend(ABC):
 
         return TypedAssertionRepository(self.store)
 
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+        raise GraphOperationNotImplemented(self.name, "schema.phase_one_schema_ready")
+
+    def phase_one_constraint_duplicates(self) -> dict[str, int]:
+        from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS
+
+        counts: dict[str, int] = {}
+        for name, _type, _entity, labels, properties in PHASE_ONE_REQUIRED_CONSTRAINTS:
+            label = ":".join(f"`{item}`" for item in labels)
+            present = " AND ".join(f"n.`{prop}` IS NOT NULL" for prop in properties)
+            keys = ", ".join(f"n.`{prop}` AS k{idx}" for idx, prop in enumerate(properties))
+            rows = self.store.execute(
+                f"MATCH (n:{label}) WHERE {present} "
+                f"WITH {keys}, count(*) AS n WHERE n > 1 RETURN count(*) AS duplicates"
+            )
+            value = int(rows[0].get("duplicates", 0)) if rows else 0
+            if value:
+                counts[name] = value
+        return counts
+
+    def scalar_state_schema_ready(self) -> bool:
+        raise GraphOperationNotImplemented(self.name, "schema.scalar_state_schema_ready")
+
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+        raise GraphOperationNotImplemented(self.name, "schema.bootstrap_phase_one")
+
+    def retire_obsolete_indexes(self) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "schema.retire_obsolete_indexes")
+
+    def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
+        from menhir.infrastructure.evidence_lifecycle_schema import ensure_evidence_lifecycle_schema
+
+        return ensure_evidence_lifecycle_schema(self.store)
+
+    def ensure_vector_indexes(self, *, embedding_dimensions: int | None = None) -> dict[str, str]:
+        raise GraphOperationNotImplemented(self.name, "schema.ensure_vector_indexes")
+
+    def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        rows = self.store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " RETURN size(direct) + size(subs) AS total",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return int(rows[0].get("total", 0)) if rows else 0
+
+    def count_namespace_by_label(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> dict[str, int]:
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_PRIMARY_LABEL_CASE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        rows = self.store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return {
+            str(r["label"]): int(r.get("total", 0) or 0)
+            for r in (rows or [])
+            if r.get("label")
+        }
+
+    def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
+        wanted = [str(u) for u in uuids if u]
+        if not wanted:
+            return {}
+        rows = self.store.execute(
+            "MATCH (n) WHERE n.uuid IN $uuids "
+            "RETURN n.uuid AS uuid, "
+            "coalesce(n.namespace, n.group_id) AS namespace",
+            params={"uuids": wanted},
+        )
+        return {
+            str(r["uuid"]): str(r["namespace"])
+            for r in (rows or [])
+            if r.get("uuid") and r.get("namespace")
+        }
+
+    def capture_namespace_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        rows = self.store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+
+    def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
+        rows = self.store.execute(
+            """
+            MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
+            RETURN a.artifact_uuid AS artifact_uuid
+            """,
+            {"source_uuid": source_uuid},
+        )
+        return rows[0].get("artifact_uuid") if rows else None
+
     def nominate_retire_candidates(
         self,
         *,

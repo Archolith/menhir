@@ -201,6 +201,14 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter._views.list_views(namespace="default"), list)
         assert isinstance(adapter._typed_assertions.orphaned_subject_uuids(limit=5), list)
         assert isinstance(adapter.episode_is_store_only(node_id), bool)
+        assert isinstance(adapter.phase_one_schema_ready(require_graphiti=False), bool)
+        assert isinstance(adapter.phase_one_constraint_duplicates(), dict)
+        assert isinstance(adapter.scalar_state_schema_ready(), bool)
+        assert isinstance(adapter.count_namespace("default", namespace="default"), int)
+        assert isinstance(adapter.count_namespace_by_label("default", namespace="default"), dict)
+        assert isinstance(adapter.fetch_node_namespaces([node_id]), dict)
+        assert isinstance(adapter.capture_namespace_uuids("default", namespace="default"), list)
+        assert adapter.backend.fetch_artifact_source_owner(f"missing-{node_id}") is None
         assert isinstance(adapter.lookup_entities_by_normalized_names("default", ["probe"]), list)
 
 

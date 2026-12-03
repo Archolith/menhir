@@ -385,6 +385,100 @@ class FalkorBackend(GraphBackend):
             item_kind, item_uuid, native=True
         )
 
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+        from menhir.infrastructure.falkor_schema import phase_one_schema_ready
+
+        return phase_one_schema_ready(self._store, require_graphiti=require_graphiti)
+
+    def scalar_state_schema_ready(self) -> bool:
+        from menhir.infrastructure.falkor_schema import scalar_state_schema_ready
+
+        return scalar_state_schema_ready(self._store)
+
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+        from menhir.infrastructure.falkor_schema import bootstrap_phase_one
+
+        return bootstrap_phase_one(self._store, require_graphiti=require_graphiti)
+
+    def retire_obsolete_indexes(self) -> list[str]:
+        return []
+
+    def ensure_vector_indexes(self, *, embedding_dimensions: int | None = None) -> dict[str, str]:
+        return {}
+
+    @staticmethod
+    def _namespace_doomed_prefix() -> str:
+        return """
+            MATCH (n)
+            OPTIONAL MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion)
+            WITH n, collect(ev.namespace) AS _ev_ns
+            WHERE n.group_id = $group_id
+               OR (n:Episodic AND n.namespace = $namespace)
+               OR (n:TypedAssertion AND n.namespace = $namespace)
+               OR (n:TypedAssertionHead AND n.namespace = $namespace)
+               OR (n:ScalarConsolidationWatermark AND n.namespace = $namespace)
+               OR (n:TurnEvidence AND n.namespace = $namespace)
+               OR (n:EventConsolidationWatermark AND n.group_id = $namespace)
+               OR (n:TypedEventAssertion AND n.namespace = $namespace)
+               OR (n:TypedEventAssertionHead
+                   AND any(ns IN _ev_ns WHERE ns = $namespace)
+                   AND NOT any(ns IN _ev_ns WHERE ns <> $namespace))
+               OR (n:Todo AND n.namespace = $namespace)
+               OR (n:WorkArtifact AND n.namespace = $namespace)
+            WITH collect(DISTINCT n) AS direct
+            CALL {
+                WITH direct
+                UNWIND CASE WHEN size(direct) = 0 THEN [null] ELSE direct END AS d
+                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                OPTIONAL MATCH (o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                WITH direct, d, s, collect(DISTINCT o) AS owners
+                RETURN collect(DISTINCT CASE WHEN s IS NOT NULL AND (
+                        (d:Todo AND s:TodoLocation)
+                        OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
+                                                OR s:OpenQuestion OR s:ArtifactDeclaration))
+                      )
+                  AND NOT (s IN direct)
+                  AND NOT any(o IN owners WHERE NOT (o IN direct))
+                THEN s ELSE null END) AS raw_subs
+            }
+            WITH direct, [x IN raw_subs WHERE x IS NOT NULL] AS subs
+        """
+
+    def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+        rows = self._store.execute(
+            self._namespace_doomed_prefix() + " RETURN size(direct) + size(subs) AS total",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return int(rows[0].get("total", 0)) if rows else 0
+
+    def count_namespace_by_label(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> dict[str, int]:
+        from menhir.infrastructure.memory_queries import NAMESPACE_PRIMARY_LABEL_CASE
+
+        rows = self._store.execute(
+            self._namespace_doomed_prefix()
+            + " UNWIND direct + subs AS n "
+            "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return {
+            str(r["label"]): int(r.get("total", 0) or 0)
+            for r in (rows or [])
+            if r.get("label")
+        }
+
+    def capture_namespace_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        rows = self._store.execute(
+            self._namespace_doomed_prefix()
+            + " UNWIND direct + subs AS n "
+            "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+
     def stale_anchored_memories(
         self,
         *,

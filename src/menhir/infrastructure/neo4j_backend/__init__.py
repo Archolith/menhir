@@ -506,6 +506,117 @@ class Neo4jBackend(GraphBackend):
             item_kind, item_uuid, native=False
         )
 
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+        from menhir.infrastructure.schema import (
+            GRAPHITI_OWNED_INDEXES,
+            PHASE_ONE_REQUIRED_CONSTRAINTS,
+            PHASE_ONE_REQUIRED_INDEXES,
+        )
+
+        required = [
+            name
+            for name in PHASE_ONE_REQUIRED_INDEXES
+            if require_graphiti or name not in GRAPHITI_OWNED_INDEXES
+        ]
+        rows = self._store.execute(
+            """
+            SHOW INDEXES YIELD name, state
+            WHERE name IN $names AND state = 'ONLINE'
+            RETURN collect(name) AS names
+            """,
+            params={"names": required},
+        )
+        online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
+        if not all(name in online for name in required):
+            return False
+
+        required_constraints = {
+            name: (constraint_type, entity_type, labels, properties)
+            for name, constraint_type, entity_type, labels, properties
+            in PHASE_ONE_REQUIRED_CONSTRAINTS
+        }
+        constraint_rows = self._store.execute(
+            """
+            SHOW CONSTRAINTS
+            YIELD name, type, entityType, labelsOrTypes, properties
+            WHERE name IN $names
+            RETURN name, type, entityType, labelsOrTypes, properties
+            """,
+            params={"names": list(required_constraints)},
+        )
+        actual_constraints = {
+            str(row.get("name") or ""): (
+                str(row.get("type") or ""),
+                str(row.get("entityType") or ""),
+                tuple(str(value) for value in (row.get("labelsOrTypes") or [])),
+                tuple(str(value) for value in (row.get("properties") or [])),
+            )
+            for row in constraint_rows
+        }
+        return all(
+            actual_constraints.get(name) == expected
+            for name, expected in required_constraints.items()
+        )
+
+    def scalar_state_schema_ready(self) -> bool:
+        from menhir.infrastructure.schema import SCALAR_STATE_REQUIRED_INDEXES
+
+        rows = self._store.execute(
+            """
+            SHOW INDEXES YIELD name, state
+            WHERE name IN $names AND state = 'ONLINE'
+            RETURN collect(name) AS names
+            """,
+            params={"names": list(SCALAR_STATE_REQUIRED_INDEXES)},
+        )
+        online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
+        return all(name in online for name in SCALAR_STATE_REQUIRED_INDEXES)
+
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+        from menhir.infrastructure.schema import (
+            PhaseOneSchemaResult,
+            get_phase1_bootstrap_queries,
+        )
+
+        queries = get_phase1_bootstrap_queries()
+        failures: list[str] = []
+        for query in queries:
+            try:
+                self._store.execute(query)
+            except Exception as exc:  # pragma: no cover - external dependency behavior
+                failures.append(str(exc))
+        return PhaseOneSchemaResult(
+            success=len(failures) == 0,
+            queries_executed=len(queries),
+            failures=failures,
+        )
+
+    def retire_obsolete_indexes(self) -> list[str]:
+        from menhir.infrastructure.schema import get_retired_index_queries
+
+        failures: list[str] = []
+        for query in get_retired_index_queries():
+            try:
+                self._store.execute(query)
+            except Exception as exc:  # pragma: no cover - external dependency behavior
+                failures.append(str(exc))
+        return failures
+
+    def ensure_vector_indexes(self, *, embedding_dimensions: int | None = None) -> dict[str, str]:
+        import logging
+
+        from menhir.infrastructure.vector_indexes import (
+            ensure_vector_indexes,
+            resolve_vector_dimensions,
+        )
+
+        try:
+            dimensions = resolve_vector_dimensions(embedding_dimensions, self._store.execute)
+        except Exception as exc:  # pragma: no cover - external dependency behavior
+            logging.getLogger(__name__).warning("Vector index dimension lookup failed: %s", exc)
+            dimensions = None
+        return ensure_vector_indexes(self._store.execute, dimensions)
+
     def stale_anchored_memories(
         self,
         *,
