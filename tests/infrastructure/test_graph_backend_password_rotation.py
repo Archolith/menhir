@@ -164,8 +164,14 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter.fetch_recent_memories(limit=5), list)
         assert isinstance(adapter.fetch_flagged_memories(limit=5), list)
         assert isinstance(adapter.fetch_flagged_pin_counts(), dict)
+        assert isinstance(adapter.fetch_flagged_memory_bootstrap_version(), str)
         assert adapter.count_pending_episodes() >= 0
         assert isinstance(adapter.list_structure_projects(), list)
+        assert isinstance(adapter.list_orphan_structure_projects(), list)
+        assert isinstance(adapter._tool_events.list_dirty_files(limit=5), list)
+        assert isinstance(adapter._tool_events.stale_anchored_memories(limit=5), list)
+        assert isinstance(adapter.search_episode_embeddings([0.1, 0.2], limit=5), list)
+        assert isinstance(adapter.fetch_temporal_facts([node_id]), list)
 
 
 def _exercise_reused_connection(settings: MemorySettings, audit: Neo4jBoundaryAudit) -> None:

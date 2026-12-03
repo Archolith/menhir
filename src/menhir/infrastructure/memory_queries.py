@@ -663,14 +663,21 @@ class MemoryQueryRepository:
         *,
         namespace: str | None = None,
     ) -> str:
-        """Return a deterministic version fingerprint for the flagged-memory set.
+        """Return a deterministic version fingerprint for the flagged-memory set."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        Excludes structural graph nodes so the version only changes when
-        semantic flagged memories change.
-        """
+        return build_graph_backend(self.neo4j).fetch_flagged_memory_bootstrap_version(
+            workspace=workspace, namespace=namespace
+        )
 
+    def _fetch_flagged_memory_bootstrap_version_impl(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+        native: bool = False,
+    ) -> str:
         selection_key, _allowed_scopes = bootstrap_selection(workspace)
-        native = isinstance(self.neo4j, FalkorLiteRepository)
         where, params = _flagged_pin_filter(workspace, namespace, include_visibility=not native)
         vis_clause = (
             f"WITH n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis WHERE _vis"
@@ -855,38 +862,35 @@ class MemoryQueryRepository:
         sources: Sequence[str] | None = None,
         include_retired: bool = False,
     ) -> list[dict[str, object]]:
-        """Cosine hits over Menhir `:Episodic` content embeddings (source-memory lane).
+        """Cosine hits over Menhir `:Episodic` content embeddings (source-memory lane)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        ``include_retired`` admits memories carrying the ``memory_retired`` marker (historical
-        lookups: recall_history, recall_timeline); the default source lane hides them. Each row
-        carries ``memory_retired`` so historical callers can label it.
+        return build_graph_backend(self.neo4j).search_episode_embeddings(
+            query_vector,
+            limit=limit,
+            namespace=namespace,
+            model=model,
+            subject_uuid=subject_uuid,
+            resolved_only=resolved_only,
+            sources=sources,
+            include_retired=include_retired,
+            vector_catalog=self._vector_catalog,
+        )
 
-        With ``resolved_only``, only receipts whose resolved Graphiti episode can anchor a timeline
-        are searched (store-only receipts and hidden/FAILED/foreign episodes have no position).
-
-        With ``model``, only vectors stamped by that embedder are compared: a different model of
-        the same dimension lives in a different space (audit F2). With ``subject_uuid``, only
-        receipts whose resolved episode mentions that entity are searched, so the constraint
-        applies before ``LIMIT`` (recall_timeline query + subject).
-
-        With ``sources``, only episodes whose ingest ``source`` is one of those exact strings
-        match, before the limit is applied. An empty sequence matches nothing; ``None`` is no filter.
-
-        Read-only; pairs with the ingest-side `set_episode_content_embedding` write.
-        Uses the same shared structural/visibility predicates and the shared
-        `tenant_scope_cypher` tenancy predicate as the rest of the domain ('' and 'default' are
-        the same silo; None is unscoped), so only memories generic recall could surface are
-        searched. Only
-        Menhir's own queue nodes match (`menhir_queue_episode_cypher`; `processing_state` alone
-        does not identify them -- the schema migration stamps it on Graphiti's episodes too, #215).
-        A FAILED enrichment stays searchable (#662); erase tombstones and episodes with an erase
-        marker (sealed, delete not yet applied) are excluded. A
-        stale-dimension embedding is skipped by the size guard instead of erroring
-        the query. Evidence projections are excluded by
-        `non_structural_memory_cypher`.
-        """
+    def _search_episode_embeddings_impl(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 10,
+        namespace: str | None = None,
+        model: str | None = None,
+        subject_uuid: str | None = None,
+        resolved_only: bool = False,
+        sources: Sequence[str] | None = None,
+        include_retired: bool = False,
+        native: bool = False,
+    ) -> list[dict[str, object]]:
         safe_limit = max(1, min(limit, 50))
-        native = isinstance(self.neo4j, FalkorLiteRepository)
         evidence_lookup = (
             "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence } "
             "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) WITH n, view_evidence, _em"
@@ -1534,18 +1538,18 @@ class MemoryQueryRepository:
     def fetch_temporal_facts(
         self, node_uuids: list[str], *, namespace: str | None = None,
     ) -> list[dict[str, object]]:
-        """Fetch bi-temporal fact-edge state for candidate entity nodes.
+        """Fetch bi-temporal fact-edge state for candidate entity nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        Only edges with fact text count: link edges without it would take the per-node slots
-        (and mark a node as having temporal facts for the belief gate).
+        return build_graph_backend(self.neo4j).fetch_temporal_facts(
+            node_uuids, namespace=namespace
+        )
 
-        ``namespace`` scopes the fact edge itself, as ``timeline_facts`` does: an entity
-        admitted in the caller's namespace can still carry a fact written from another
-        namespace's episode, and a scoped recall must not show it. ``None`` = no filter.
-        """
+    def _fetch_temporal_facts_impl(
+        self, node_uuids: list[str], *, namespace: str | None = None, native: bool = False,
+    ) -> list[dict[str, object]]:
         if not node_uuids:
             return []
-        native = isinstance(self.neo4j, FalkorLiteRepository)
         if native:
             query = (Cypher()
                 .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")

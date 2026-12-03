@@ -203,60 +203,25 @@ class ToolEventRepository:
 
     def list_dirty_files(self, *, project: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         """Files currently marked dirty by an event — minimal recall/diagnostic visibility."""
-        rows = self._neo4j.execute(
-            f"""
-            {_DIRTY_FILES_MATCH}
-            RETURN f.structure_project AS project, f.structure_path AS path,
-                   toString(f.dirty_at) AS dirty_at, f.last_event_op AS operation,
-                   f.last_event_source_client AS source_client
-            ORDER BY f.dirty_at DESC
-            LIMIT $limit
-            """,
-            params={"project": project, "limit": int(limit)},
-        )
-        return [dict(r) for r in rows]
+        return self._backend.list_dirty_files(project=project, limit=limit)
 
     def stale_anchored_memories(
         self, *, project: str | None = None, limit: int = 200, namespace: str | None = None,
         memory_uuids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Memories anchored to a file that changed AFTER they were anchored — the stale-reference
-        signal. `(sem)-[a:ANCHORED_TO]->(f:file)` where `f.structure_dirty` and
-        `f.dirty_at > a.created_at`. Read-only detection; recall can down-rank / label these.
-
-        CF-106: this returns `sem.name` — a memory's own name — so an unscoped read hands one
-        tenant's memory names to another. Two readonly HTTP routes return it directly and recall
-        uses it to label results.
-
-        THE PREDICATE GOES ON `sem`, NOT ON `f`, and that is the whole subtlety of this join. `f`
-        is a STRUCTURE entity: single shared silo, keyed on `(structure_project, structure_path)`,
-        written with `group_id = ''` and no `namespace` at all (owner ruling 2026-08-21, encoded in
-        `tenant_scope_cypher`, which refuses to emit a predicate for that scheme). Scoping the file
-        side would match nothing and look like a working filter. Only the memory side carries a
-        tenant.
-
-        `namespace` is opt-in (``None`` reads every silo, matching `list_in_window` and
-        `list_todos`), and the predicate comes from `tenant_scope_cypher` rather than being written
-        by hand. **That is not a style preference.** The hand-written version tried first here
-        coalesced the namespace property against the literal default, which matches a node whose
-        property is ABSENT but not one stored as the empty string -- and those two are the same
-        legacy silo by owner ruling, so such memories would have been invisible to the tenant that
-        owns them. That is the identical blind spot CF-127 measured at 33,442 rows. The builder
-        expands both spellings and coalesces through ``group_id``; CF-127's ratchet caught the
-        hand-written version on its first suite run, which is what that ratchet is for.
-
-        (The bad predicate is described rather than quoted on purpose: the ratchet scans source
-        text and cannot tell a docstring from a query, so quoting it re-trips the guard.)
-
-        ``memory_uuids`` (opt-in, ``None`` = every memory) restricts the rows to those memories.
-        Recall passes the uuids it returns, so a memory outside the most recently dirtied
-        ``limit`` rows is still labeled stale (#923).
-        """
-        stale_match = (
-            _STALE_ANCHORS_MATCH_NATIVE
-            if isinstance(self._neo4j, FalkorLiteRepository)
-            else _STALE_ANCHORS_MATCH
+        """Memories anchored to a file that changed AFTER they were anchored."""
+        return self._backend.stale_anchored_memories(
+            project=project,
+            limit=limit,
+            namespace=namespace,
+            memory_uuids=memory_uuids,
         )
+
+    def _stale_anchored_memories_impl(
+        self, *, project: str | None = None, limit: int = 200, namespace: str | None = None,
+        memory_uuids: list[str] | None = None, native: bool = False,
+    ) -> list[dict[str, Any]]:
+        stale_match = _STALE_ANCHORS_MATCH_NATIVE if native else _STALE_ANCHORS_MATCH
         rows = self._neo4j.execute(
             f"""
             {stale_match}

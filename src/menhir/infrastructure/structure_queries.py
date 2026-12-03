@@ -2045,29 +2045,10 @@ class StructureGraphWriter:
         return build_graph_backend(self.neo4j).list_structure_projects()
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
-        """Return structure_project values that have entities but no project entity.
+        """Return structure_project values that have entities but no project entity."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        `list_projects` can only see projects that still have a project node, so an entity set
-        whose project node was deleted becomes invisible: it appears in no listing, and every
-        staleness check runs off the listing. Live graph carried 3,580 such entities across 11
-        names, the largest being yawn.bot (1,255) and cth.context-engine (1,156).
-        """
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity)
-            WHERE n.structure_project IS NOT NULL
-            WITH n.structure_project AS name,
-                 collect(DISTINCT n.structure_role) AS roles,
-                 count(*) AS entities
-            WHERE NOT 'project' IN roles
-            RETURN name, entities
-            ORDER BY entities DESC, name
-            """,
-        )
-        return [
-            {"name": str(r["name"]), "entities": int(r.get("entities", 0))}
-            for r in rows
-        ]
+        return build_graph_backend(self.neo4j).list_orphan_structure_projects()
 
     def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
         """Return symbols for a file (exact path), directory prefix (trailing /), or whole project."""

@@ -1381,7 +1381,7 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
     ) -> str:
         """Return a deterministic version fingerprint for the flagged-memory set."""
-        return self._memory_queries.fetch_flagged_memory_bootstrap_version(
+        return self._backend.fetch_flagged_memory_bootstrap_version(
             workspace=workspace, namespace=namespace
         )
 
@@ -2001,7 +2001,7 @@ class MemoryGraphAdapter:
         return self._backend.list_structure_projects()
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
-        return self._structure.list_orphan_structure_projects()
+        return self._backend.list_orphan_structure_projects()
 
     # --- personal-memory consolidation (perception) ---
     # Discovery reads role=user :TurnEvidence only. The legacy `user:`-prefixed Episodic fallback

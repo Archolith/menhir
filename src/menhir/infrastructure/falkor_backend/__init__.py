@@ -289,6 +289,74 @@ class FalkorBackend(GraphBackend):
             workspace=workspace, namespace=namespace, native=True
         )
 
+    def fetch_flagged_memory_bootstrap_version(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> str:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_flagged_memory_bootstrap_version_impl(
+            workspace=workspace, namespace=namespace, native=True
+        )
+
+    def search_episode_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 10,
+        namespace: str | None = None,
+        model: str | None = None,
+        subject_uuid: str | None = None,
+        resolved_only: bool = False,
+        sources: Any = None,
+        include_retired: bool = False,
+        vector_catalog: Any = None,
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(
+            self._store, vector_catalog=vector_catalog
+        )._search_episode_embeddings_impl(
+            query_vector,
+            limit=limit,
+            namespace=namespace,
+            model=model,
+            subject_uuid=subject_uuid,
+            resolved_only=resolved_only,
+            sources=sources,
+            include_retired=include_retired,
+            native=True,
+        )
+
+    def fetch_temporal_facts(
+        self, node_uuids: list[str], *, namespace: str | None = None
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_temporal_facts_impl(
+            node_uuids, namespace=namespace, native=True
+        )
+
+    def stale_anchored_memories(
+        self,
+        *,
+        project: str | None = None,
+        limit: int = 200,
+        namespace: str | None = None,
+        memory_uuids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.tool_event_repository import ToolEventRepository
+
+        return ToolEventRepository(self._store)._stale_anchored_memories_impl(
+            project=project,
+            limit=limit,
+            namespace=namespace,
+            memory_uuids=memory_uuids,
+            native=True,
+        )
+
     def get_session_episode_neighbors(
         self,
         session_id: str,

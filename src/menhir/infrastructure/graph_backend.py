@@ -517,6 +517,54 @@ class GraphBackend(ABC):
             if r.get("name")
         ]
 
+    def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
+        """Return structure_project values that have entities but no project entity."""
+        rows = self.store.execute(
+            """
+            MATCH (n:Entity)
+            WHERE n.structure_project IS NOT NULL
+            WITH n.structure_project AS name,
+                 collect(DISTINCT n.structure_role) AS roles,
+                 count(*) AS entities
+            WHERE NOT ('project' IN roles)
+            RETURN name, entities
+            ORDER BY entities DESC, name
+            """,
+        )
+        return [
+            {"name": str(r["name"]), "entities": int(r.get("entities", 0))}
+            for r in rows
+        ]
+
+    def list_dirty_files(
+        self, *, project: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Files currently marked dirty by a filesystem/tool event."""
+        rows = self.store.execute(
+            """
+            MATCH (f:Entity {structure_role: 'file'})
+            WHERE f.structure_dirty = true
+              AND ($project IS NULL OR f.structure_project = $project)
+            RETURN f.structure_project AS project, f.structure_path AS path,
+                   toString(f.dirty_at) AS dirty_at, f.last_event_op AS operation,
+                   f.last_event_source_client AS source_client
+            ORDER BY f.dirty_at DESC
+            LIMIT $limit
+            """,
+            params={"project": project, "limit": int(limit)},
+        )
+        return [dict(r) for r in rows]
+
+    def stale_anchored_memories(
+        self,
+        *,
+        project: str | None = None,
+        limit: int = 200,
+        namespace: str | None = None,
+        memory_uuids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "structural.stale_anchored_memories")
+
     def count_pending_episodes(self, session_id: str | None = None) -> int:
         """Count SESSION-scoped episodes currently in PENDING or ENRICHING state."""
         from menhir.infrastructure.cypher import Cypher
@@ -556,6 +604,36 @@ class GraphBackend(ABC):
         namespace: str | None = None,
     ) -> dict[str, int]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_flagged_pin_counts")
+
+    def fetch_flagged_memory_bootstrap_version(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> str:
+        raise GraphOperationNotImplemented(
+            self.name, "queries.fetch_flagged_memory_bootstrap_version"
+        )
+
+    def search_episode_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 10,
+        namespace: str | None = None,
+        model: str | None = None,
+        subject_uuid: str | None = None,
+        resolved_only: bool = False,
+        sources: Any = None,
+        include_retired: bool = False,
+        vector_catalog: Any = None,
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.search_episode_embeddings")
+
+    def fetch_temporal_facts(
+        self, node_uuids: list[str], *, namespace: str | None = None
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_temporal_facts")
 
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_memory_overview")
