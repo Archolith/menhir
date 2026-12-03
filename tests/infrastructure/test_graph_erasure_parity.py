@@ -1,0 +1,290 @@
+"""Exercise single-memory erasure through the runtime provider on both engines."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from menhir.core.backend_runtime import RuntimeProvider
+from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
+from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.graph_backend import (
+    GraphBackend,
+    GraphOperationNotImplemented,
+    build_graph_backend,
+)
+from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.services.erasure_coordinator import ERASED, ERASED_INCOMPLETE, ErasureCoordinator
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def erasure_repo(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> Iterator[Neo4jRepository | FalkorLiteRepository]:
+    if request.param == "neo4j":
+        yield request.getfixturevalue("test_neo4j_repo")
+    else:
+        pytest.importorskip("redislite.falkordb_client")
+        repo = FalkorLiteRepository(tmp_path / "erasure.rdb")
+        try:
+            yield repo
+        finally:
+            repo.close()
+
+
+def test_erasure_fence_requires_write_support() -> None:
+    with pytest.raises(GraphOperationNotImplemented) as error:
+        build_graph_backend(object()).erasure_fence()
+    assert error.value.operation == "erasure.fence"
+
+
+@pytest.mark.online
+def test_retained_projection_operations_on_both_engines(erasure_repo) -> None:
+    from dataclasses import replace
+
+    from menhir.domain.projection import ProjectionDefinition, ProjectionTarget
+    from menhir.domain.projection_lifecycle import StaleProjectionDefinitionError
+
+    definition = ProjectionDefinition(
+        definition_id=f"retained-parity-{uuid4().hex}",
+        version=1,
+        input_assertion_types=frozenset({"scalar"}),
+        output_view_kind="scalar_state",
+        assertion_id_resolver=str,
+        assertion_type_resolver=lambda _: "scalar",
+        target_resolver=lambda _: (),
+        fold=lambda *_: None,
+    )
+    queue = build_graph_backend(erasure_repo).projection_lifecycle()
+    queue.activate()
+    queue.publish_definition(definition, semantic_hash="v1")
+    original = queue.dirty_targets(
+        definition,
+        [ProjectionTarget(subject_id=key, key=(key,), namespace="parity") for key in ("good", "bad")],
+        reason="test",
+    )
+    good, bad = sorted(original, key=lambda token: token.target.subject_id, reverse=True)
+    queue.publish_definition(replace(definition, version=2), semantic_hash="v2")
+    erasure_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key:$key}) SET w.target_json = 'invalid'",
+        {"key": bad.work_key},
+    )
+
+    assert queue.definition_current_version(definition.definition_id) == 2
+    assert queue.retained_count(definition_id=definition.definition_id, below_version=2) == 2
+    (token,) = queue.retained_work(definition_id=definition.definition_id, below_version=2)
+    assert token.work_key == good.work_key
+    assert queue.retained_token(good.work_key) == token
+    assert queue.retained_token(bad.work_key) is None
+    (quarantined,) = queue.quarantined_work(definition_id=definition.definition_id)
+    assert quarantined["work_key"] == bad.work_key and quarantined["retained"] is True
+
+    with pytest.raises(StaleProjectionDefinitionError):
+        queue.resolve_retained_work_at_version(token, current_version=3, retire=False, reason="stale")
+    assert queue.retained_token(good.work_key) == token
+    resolved = queue.resolve_retained_work_at_version(token, current_version=2, retire=False, reason="migrate")
+    assert (resolved.definition_version, resolved.generation) == (2, token.generation + 1)
+    (summary,) = [r for r in queue.definition_summaries() if r["definition_id"] == definition.definition_id]
+    assert (summary["pending"], summary["held"], summary["quarantined"]) == (1, 0, 1)
+
+    report = {"definition_id": definition.definition_id, "installed_version": 2, "state": "done"}
+    queue.record_preparation_report(report, host="parity-test")
+    queue.record_preparation_report({**report, "state": "running"}, host="parity-test")
+    (recorded,) = queue.preparation_reports(definition_id=definition.definition_id)
+    assert recorded["state"] == "done" and recorded["host"] == "parity-test"
+
+
+@pytest.mark.online
+def test_named_graph_operations_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    backend = build_graph_backend(erasure_repo)
+    queue, twin, candidate, project = (str(uuid4()) for _ in range(4))
+    namespace = f"named-operations-{candidate}"
+    root = f"/test/{project}"
+    erasure_repo.execute(
+        """
+        CREATE (:Episodic {uuid: $queue})
+        CREATE (:Episodic {uuid: $twin, group_id: $ns, ingest_graphiti_publish_seq: 3,
+                           ingest_graphiti_output_sha256: 'digest'})
+        CREATE (:Entity {uuid: $candidate, namespace: $ns, scope: 'PERSISTENT',
+                         freshness: 'CURRENT', name: 'candidate', summary: 'summary'})
+        CREATE (:Entity {uuid: $project, structure_role: 'project', structure_project_id: $project,
+                         structure_project: 'example', root_path: $root})
+        """,
+        {"queue": queue, "twin": twin, "candidate": candidate, "ns": namespace, "project": project, "root": root},
+    )
+    assert backend.find_conflict_scan_candidates(limit=5, cursor=None, namespace=namespace) == [
+        {"uuid": candidate, "name": "candidate", "content": "summary", "namespace": namespace}
+    ]
+    assert backend.find_conflict_scan_candidates(limit=5, cursor=candidate, namespace=namespace) == []
+    identities = [row for row in backend.list_project_identity_candidates() if row["id"] == project]
+    assert identities == [{"id": project, "name": "example", "root": root, "last_scan": None, "entities": 1}]
+    assert backend.replay_source_access(queue, twin)["seq"] == 3
+    backend.restore_replay_episode_metadata(
+        queue,
+        {"processing_state": "PENDING", "resolved_episode_uuid": twin},
+        ({"turn_id": queue, "role": " User ", "namespace": namespace},),
+    )
+    assert backend.read_turn_evidence_roles([queue]) == {queue: "user"}
+    assert backend.read_replay_output(queue, twin) == ("digest", "PENDING")
+    assert backend.replay_admitted_turns(queue)[0]["turn_id"] == queue
+    assert [(row["twin"]["uuid"], row["queue"]["uuid"]) for row in backend.replay_published_sources(namespace)] == [
+        (twin, queue)
+    ]
+    assert [row["id"] for row in backend.read_bench_graph_snapshot(namespace)["evidence"]] == [queue]
+    assert {row["uuid"] for row in backend.subject_export_nodes(namespace) if row["uuid"]} == {candidate, twin}
+    assert not backend.replay_target_is_empty()
+    backend.reset_incomplete_replay_episode(queue)
+    assert backend.read_replay_output(queue, twin) == ("digest", "PENDING")
+    erasure_repo.execute(
+        "MATCH (q:Episodic {uuid: $queue}) REMOVE q.resolved_episode_uuid",
+        {"queue": queue},
+    )
+    backend.reset_incomplete_replay_episode(queue)
+    assert backend.read_replay_output(queue, twin) == (None, None)
+
+
+@pytest.mark.online
+def test_audited_reads_through_adapter_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    ids = {key: str(uuid4()) for key in ("queue", "twin", "turn", "entity", "view", "placeholder", "unrelated")}
+    project = f"audited-root-{ids['queue']}"
+    namespace = f"audited-silo-{ids['queue']}"
+    root = f"/test/{project}"
+    erasure_repo.execute(
+        """
+        CREATE (q:Episodic {uuid: $queue, namespace: '', resolved_episode_uuid: $twin})
+        CREATE (g:Episodic {uuid: $twin, namespace: $ns})
+        CREATE (t:TurnEvidence {turn_id: $turn})
+        CREATE (n:Entity {uuid: $entity, namespace: $ns, name: 'linked entity'})
+        CREATE (v:Entity {uuid: $view, namespace: $ns, view_kind: 'scalar_state'})
+        CREATE (:Entity {structure_project: $project, structure_role: 'project', root_path: $root})
+        CREATE (:Entity {structure_project: $placeholder, structure_role: 'project'})
+        CREATE (:Activity {uuid: $unrelated})
+        CREATE (q)-[:ADMITTED_ON]->(t), (g)-[:MENTIONS]->(n), (g)-[:MENTIONS]->(v)
+        """,
+        {**ids, "project": project, "ns": namespace, "root": root},
+    )
+    adapter = MemoryGraphAdapter(erasure_repo)
+    legacy_memory = adapter.fetch_memory_by_uuid(ids["queue"], namespace=" default ")
+    assert legacy_memory is not None and legacy_memory["uuid"] == ids["queue"]
+    assert adapter.fetch_memory_by_uuid(ids["queue"], namespace=namespace) is None
+    entity = adapter.fetch_memory_by_uuid(ids["entity"], namespace=namespace)
+    assert entity is not None and entity["name"] == "linked entity"
+    assert adapter.fetch_memory_by_uuid(ids["unrelated"]) is None
+    for anchor in (ids["queue"], ids["twin"], ids["turn"]):
+        assert adapter.fetch_linked_entities_for_episode(anchor) == [
+            {"uuid": ids["entity"], "name": "linked entity"}
+        ]
+    assert adapter.fetch_linked_entities_for_episode("missing") == []
+    assert adapter.get_project_root_path(project) == root
+    assert adapter.get_project_root_path(ids["placeholder"]) is None
+    assert adapter.get_project_root_path(f"missing-{project}") is None
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_single_memory_erasure_through_runtime_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = ("queue", "twin", "survivor", "sole", "shared", "endpoint", "sole_fact", "shared_fact")
+    ids = {name: str(uuid4()) for name in names}
+    namespace = "erasure-parity"
+    erasure_repo.execute(
+        """
+        CREATE (:Episodic {uuid: $queue, namespace: $ns, resolved_episode_uuid: $twin,
+                           processing_state: 'READY', content: 'erase me'})
+        CREATE (twin:Episodic {uuid: $twin, group_id: $ns, content: 'erase me'})
+        CREATE (survivor:Episodic {uuid: $survivor, group_id: $ns, content: 'retain me'})
+        CREATE (sole:Entity {uuid: $sole, group_id: $ns, name: 'sole source'})
+        CREATE (shared:Entity {uuid: $shared, group_id: $ns, name: 'shared source'})
+        CREATE (endpoint:Entity {uuid: $endpoint, group_id: $ns, name: 'endpoint'})
+        CREATE (twin)-[:MENTIONS]->(sole), (twin)-[:MENTIONS]->(shared), (survivor)-[:MENTIONS]->(shared)
+        CREATE (sole)-[:RELATES_TO {uuid: $sole_fact, fact: 'erase me',
+                                   group_id: $ns, episodes: [$twin]}]->(endpoint)
+        CREATE (shared)-[:RELATES_TO {uuid: $shared_fact, fact: 'shared fact',
+                                     group_id: $ns, episodes: [$twin, $survivor]}]->(endpoint)
+        """,
+        {**ids, "ns": namespace},
+    )
+    db = tmp_path / "erasure.sqlite"
+    adapter = MemoryGraphAdapter(erasure_repo)
+    coordinator = ErasureCoordinator(
+        graph_adapter=adapter,
+        journal=GraphOperationsJournal(db_path=db),
+        subjects=ErasureSubjectStore(db_path=db),
+    )
+    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=adapter), process_session=None)
+    runtime._erasure_coordinator = coordinator
+
+    with sqlite3.connect(db) as conn:
+        conn.executemany(
+            "INSERT INTO memory_revisions (recorded_at, node_uuid, field, old_value, new_value, changed_by) "
+            "VALUES ('parity', ?, 'content', 'before', 'after', 'parity')",
+            [(ids["queue"],), (ids["survivor"],)],
+        )
+
+    def states() -> tuple[list[str], dict[str, tuple[str | None, str | None]]]:
+        with sqlite3.connect(db) as conn:
+            journal = [row[0] for row in conn.execute("SELECT state FROM graph_operations")]
+            revisions = {
+                node: (old, new)
+                for node, old, new in conn.execute("SELECT node_uuid, old_value, new_value FROM memory_revisions")
+            }
+        return journal, revisions
+
+    names_by_id = {value: name for name, value in ids.items()}
+
+    def present_nodes() -> set[str]:
+        rows = erasure_repo.execute(
+            "MATCH (n) WHERE n.uuid IN $ids RETURN n.uuid AS uuid", {"ids": list(ids.values())}
+        )
+        return {names_by_id[row["uuid"]] for row in rows}
+
+    original_nodes = present_nodes()
+    original_states = states()
+    # Removing the implementation at the backend boundary must surface the named error.
+    with monkeypatch.context() as missing:
+        missing.setattr(type(adapter._backend), "erasure_derived_preview", GraphBackend.erasure_derived_preview)
+        with pytest.raises(GraphOperationNotImplemented) as unsupported:
+            await runtime.erase_memory(ids["queue"], namespace=namespace)
+    assert unsupported.value.backend == adapter._backend.name
+    assert unsupported.value.operation == "episodes.erasure_derived_preview"
+    refusal = await runtime.erase_memory(ids["queue"], namespace="another-silo")
+    assert refusal["reason"] == ERASED_INCOMPLETE
+    assert refusal["incomplete_reasons"] == ["foreign_target"]
+    assert present_nodes() == original_nodes
+    assert states() == original_states
+
+    preview = adapter.erasure_derived_preview([ids["queue"], ids["twin"]], twin_found=True)
+    assert preview == {
+        "entities_delete": [ids["sole"]],
+        "entities_flag": [ids["shared"]],
+        "edges_delete": [ids["sole_fact"]],
+        "edges_flag": [ids["shared_fact"]],
+        "unknown_provenance": 0,
+        "twin_missing": False,
+    }
+    assert coordinator.erase_memory(ids["queue"], dry_run=True, caller_namespace=namespace)["dry_run"] is True
+    assert present_nodes() == original_nodes
+    assert states() == original_states
+
+    outcome = await runtime.erase_memory(ids["queue"], namespace=namespace)
+    assert outcome["reason"] == ERASED, outcome
+    assert present_nodes() == {"survivor", "shared", "endpoint"}, outcome
+    assert erasure_repo.execute(
+        "MATCH ()-[r:RELATES_TO]->() WHERE r.uuid IN $ids RETURN r.uuid AS uuid, r.episodes AS episodes",
+        {"ids": [ids["sole_fact"], ids["shared_fact"]]},
+    ) == [{"uuid": ids["shared_fact"], "episodes": [ids["survivor"]]}]
+    assert states() == (["COMMITTED"], {ids["queue"]: (None, None), ids["survivor"]: ("before", "after")})

@@ -174,6 +174,11 @@ class VectorIndexCatalog:
 def refresh_catalog_sync(catalog: VectorIndexCatalog, execute: Callable[[str], list[dict[str, Any]]]) -> None:
     if not catalog.needs_refresh():
         return
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(getattr(execute, "__self__", None), FalkorLiteRepository):
+        catalog.mark_unavailable()
+        return
     try:
         catalog.update(execute(SHOW_VECTOR_INDEXES))
     except Exception as exc:
@@ -225,6 +230,10 @@ def index_backed_rows_sync(
     ``hydrate(index_name, k)`` runs ``ann_call`` with the caller's own filters, recomputes the
     exact score, and returns rows best first, at most ``limit``, each carrying ``score_key``.
     """
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(getattr(execute, "__self__", None), FalkorLiteRepository):
+        return None
     refresh_catalog_sync(catalog, lambda query: execute(query, {}))
     status = catalog.usable(spec, len(vector))
     if status is None:

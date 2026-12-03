@@ -1,3 +1,9 @@
+## 2026-12-03 - Embedded FalkorDBLite on GraphBackend (#1159)
+
+- Wire the embedded store to the named graph operations and keep the standard runtime on Neo4j.
+- Implement Falkor projection upgrade reporting, retained-work inspection, and version-checked operator resolution.
+- Exercise both engines through named operations, erasure and retained projection work against disposable graphs.
+
 ## 2026-12-03 - Route application graph access through GraphBackend (#1158)
 
 - Move graph operations, connection settings, and probes behind named backend methods. Keep Neo4j as the graph store.

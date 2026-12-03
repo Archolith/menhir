@@ -10,7 +10,7 @@ if _TYPE_CHECKING:
 import logging
 import re
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from menhir.domain.namespace import (
@@ -28,6 +28,7 @@ from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.utils import source_confidence_for
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
+from menhir.infrastructure.falkor import FalkorLiteRepository, decode_instant, encode_instant
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -67,6 +68,12 @@ READY_TWIN_READ_CYPHER = (
     "RETURN t." + TWIN_PREFIX + "pending_capture_id AS pending_capture_id, "
     + marker_absent_for_param_cypher("twin_uuid") + " AS no_marker"
 )
+_READY_TWIN_READ_CYPHER_NATIVE = (
+    "MATCH (t:Episodic {uuid: $twin_uuid}) WHERE " + fence_key_cypher("t") + " = $namespace_key "
+    "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: $twin_uuid}) "
+    "RETURN t." + TWIN_PREFIX + "pending_capture_id AS pending_capture_id, "
+    "count(_em) = 0 AS no_marker"
+)
 READY_QUEUE_CYPHER = (
     "MATCH (n:Episodic) WHERE n.uuid = $episode_uuid AND " + EPISODE_NOT_MARKED + " "
     "AND n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id "
@@ -79,6 +86,26 @@ READY_QUEUE_CYPHER = (
     "n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5), "
     "n.processing_completed_at = datetime(), n.processing_owner = null, "
     "n.processing_lease_expires_at = null, n.processing_heartbeat_at = datetime(), "
+    "n.processing_error = null, n.processing_llm_active_task = null, "
+    "n.processing_llm_active_kind = null, n.processing_llm_active_model = null, "
+    "n.processing_llm_active_endpoint = null, "
+    "n.resolved_episode_uuid = $resolved_episode_uuid, "
+    "n.enriched_nodes_touched = $nodes_touched, n.enriched_edges_touched = $edges_touched, "
+    "n.policy_empty_reason = $policy_empty_reason "
+    "RETURN count(n) AS updated"
+)
+_READY_QUEUE_CYPHER_NATIVE = (
+    "MATCH (n:Episodic {uuid: $episode_uuid}) "
+    "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) "
+    "WITH n, _em WHERE _em IS NULL "
+    "AND n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id "
+    "AND n.processing_started_at IS NOT NULL AND n.processing_started_at = $claim_started_at "
+    "SET n.processing_state = 'READY', n.processing_stage = 'ready', "
+    "n.processing_substage = 'complete', n.processing_substage_started_at = $episode_now, "
+    "n.processing_progress = 100.0, "
+    "n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5), "
+    "n.processing_completed_at = $episode_now, n.processing_owner = null, "
+    "n.processing_lease_expires_at = null, n.processing_heartbeat_at = $episode_now, "
     "n.processing_error = null, n.processing_llm_active_task = null, "
     "n.processing_llm_active_kind = null, n.processing_llm_active_model = null, "
     "n.processing_llm_active_endpoint = null, "
@@ -262,11 +289,86 @@ def is_context_window_error_text(error: object | None) -> bool:
     )
 
 
-class EpisodeLifecycleRepository:
-    """Episode creation, claiming, and state transitions."""
+class _EpisodeGraphTime:
+    """Shared clocks for the episode owners' explicit native query templates."""
 
     neo4j: Any
     _backend: GraphBackend | None = None
+
+    @property
+    def _clock_expression(self) -> str:
+        return "$episode_now" if isinstance(self.neo4j, FalkorLiteRepository) else "datetime()"
+
+    @property
+    def _lease_deadline_expression(self) -> str:
+        return (
+            "$episode_deadline" if isinstance(self.neo4j, FalkorLiteRepository)
+            else "datetime() + duration({seconds: $lease_seconds})"
+        )
+
+    @property
+    def _claim_instant_expression(self) -> str:
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return "n.processing_started_at = $claim_started_at"
+        return (
+            "n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds"
+            " AND n.processing_started_at.nanosecond = datetime($claim_started_at).nanosecond"
+        )
+
+    @property
+    def _within_enrichment_window_expression(self) -> str:
+        return (
+            "n.processing_started_at > $episode_oldest_start" if isinstance(self.neo4j, FalkorLiteRepository)
+            else "datetime() < n.processing_started_at + duration({seconds: $max_enrichment_seconds})"
+        )
+
+    def _native_params(self, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        if not isinstance(self.neo4j, FalkorLiteRepository):
+            return params
+        now = datetime.now(UTC)
+        out = dict(params or {})
+        out["episode_now"] = encode_instant(now)
+        out["fence_now"] = out["episode_now"]
+        if "lease_seconds" in out:
+            out["episode_deadline"] = encode_instant(now + timedelta(seconds=out["lease_seconds"]))
+        if "max_enrichment_seconds" in out:
+            out["episode_oldest_start"] = encode_instant(now - timedelta(seconds=out["max_enrichment_seconds"]))
+        if "native_retry_seconds" in out:
+            out["episode_retry_at"] = encode_instant(now + timedelta(seconds=out.pop("native_retry_seconds")))
+        for name in ("reference_time", "claim_started_at"):
+            if out.get(name) is not None:
+                out[name] = encode_instant(out[name])
+        return out
+
+    @staticmethod
+    def _native_not_marked_query(query: str) -> str:
+        """Rewrite EPISODE_NOT_MARKED on MATCH (n:Episodic...) queries for FalkorDB 4.22.1."""
+        if EPISODE_NOT_MARKED not in query:
+            return query
+        rewritten = re.sub(
+            r"(MATCH\s*\(\s*n\s*:\s*Episodic(?:\s*\{[^}]*\})?\s*\))",
+            r"\1 OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) WITH n, _em",
+            query,
+            count=1,
+        )
+        return rewritten.replace(EPISODE_NOT_MARKED, "_em IS NULL")
+
+    def _execute(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        executor: Any = None,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        target = executor or self.neo4j
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            query = self._native_not_marked_query(query)
+        return target.execute(query, params=self._native_params(params), **kwargs)
+
+
+class EpisodeLifecycleRepository(_EpisodeGraphTime):
+    """Episode creation, claiming, and state transitions."""
 
     def create_pending_episode(
         self,
@@ -316,13 +418,13 @@ class EpisodeLifecycleRepository:
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
             params["ingest_request_sha256"] = ingest_request_sha256
-        self.neo4j.execute(
-            """
+        self._execute(
+            f"""
             // CF-158 criterion 1, sibling label. `:Episodic.uuid` has no uniqueness constraint
             // either -- the duplicate census in that finding counted BOTH labels -- so this
             // carries the identical hazard as the TEMPORAL `:Entity` writes. Fixing one and
             // leaving this one is trap T26 exactly: the instance gets fixed, the class does not.
-            MERGE (n:Episodic {uuid: $episode_uuid})
+            MERGE (n:Episodic {{uuid: $episode_uuid}})
             ON CREATE SET
                 n.name = $name,
                 n.type = 'EPISODIC',
@@ -337,8 +439,8 @@ class EpisodeLifecycleRepository:
                 n.session_id = $session_id,
                 n.user_id = $user_id,
                 n.namespace = $namespace,
-                n.created_at = datetime(),
-                n.last_accessed = datetime(),
+                n.created_at = {self._clock_expression},
+                n.last_accessed = {self._clock_expression},
                 n.sharpness = 0.0,
                 n.edge_count = 0,
                 n.processing_state = 'PENDING',
@@ -350,11 +452,11 @@ class EpisodeLifecycleRepository:
                 n.processing_llm_tasks_total = 0,
                 n.processing_llm_last_task_at = null,
                 n.processing_attempts = 0,
-                n.queued_at = datetime(),
+                n.queued_at = {self._clock_expression},
                 n.reference_time = $reference_time,
                 n.processing_owner = null,
                 n.processing_lease_expires_at = null,
-                n.processing_heartbeat_at = datetime(),
+                n.processing_heartbeat_at = {self._clock_expression},
                 n.processing_error = null,
                 n.resolved_episode_uuid = null,
                 n.enrichment_priority = 'P1',
@@ -372,7 +474,7 @@ class EpisodeLifecycleRepository:
         """The anchor `:Episodic` stamped with this ingest key, or None (unique by constraint)."""
         # The replay REPORTS the anchor's status, so it carries what effective_processing_row
         # needs to project a verbatim-skipped client onto its evidence projection.
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             MATCH (n:Episodic {{ingest_key: $ingest_key}})
             OPTIONAL MATCH (p:Episodic {{uuid: n.extraction_skipped_for}})
@@ -407,7 +509,7 @@ class EpisodeLifecycleRepository:
         step re-embeds it instead of keeping a vector from another space (audit F2).
         """
         if model is None:
-            rows = self.neo4j.execute(
+            rows = self._execute(
                 """
                 MATCH (n:Episodic {uuid: $uuid})
                 RETURN n.content_embedding IS NOT NULL AS has_embedding
@@ -415,7 +517,7 @@ class EpisodeLifecycleRepository:
                 params={"uuid": episode_uuid},
             )
         else:
-            rows = self.neo4j.execute(
+            rows = self._execute(
                 """
                 MATCH (n:Episodic {uuid: $uuid})
                 RETURN n.content_embedding IS NOT NULL
@@ -451,22 +553,30 @@ class EpisodeLifecycleRepository:
         vector's write time, so a pre-receipt writer that replaces the vector without
         touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
-        rows = self.neo4j.execute(
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        marker_lookup = (
+            "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid})\n"
+            "            WITH n, f, _em"
+            if native else ""
+        )
+        not_marked_expr = "_em IS NULL" if native else EPISODE_NOT_MARKED
+        rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $uuid}})
             WITH n
-            {fence_lock_cypher(fence_key_cypher("n"))}
+            {fence_lock_cypher(fence_key_cypher("n"), now_expression=self._clock_expression)}
             WITH n, f
+            {marker_lookup}
             WHERE NOT coalesce(n.is_evidence_projection, false)
               AND {menhir_queue_episode_cypher()}
               AND coalesce(size(f.erasing_ops), 0) = 0
               AND {EPISODE_NOT_ERASED}
-              AND {EPISODE_NOT_MARKED}
+              AND {not_marked_expr}
               AND ($expected_content IS NULL OR n.content = $expected_content)
               AND ($check_embedding_at = false
                    OR coalesce(toString(n.content_embedding_at), '')
                       = coalesce($expected_embedding_at, ''))
-            WITH n, datetime() AS embedded_at
+            WITH n, {self._clock_expression} AS embedded_at
             SET n.content_embedding = $embedding,
                 n.content_embedding_model = $model,
                 n.content_embedding_at = embedded_at,
@@ -510,16 +620,28 @@ class EpisodeLifecycleRepository:
         """
         if not episode_uuids:
             return {}
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Episodic)
-            WHERE n.uuid IN $uuids
-            SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                n.source_embedding_last_failed_at = datetime()
-            RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-            """,
-            params={"uuids": list(episode_uuids)},
-        )
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            rows = self._execute(
+                f"""
+                MATCH (n:Episodic)
+                WHERE n.uuid IN $uuids
+                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                    n.source_embedding_last_failed_at = {self._clock_expression}
+                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+                """,
+                params={"uuids": list(episode_uuids)},
+            )
+        else:
+            rows = self.neo4j.execute(
+                """
+                MATCH (n:Episodic)
+                WHERE n.uuid IN $uuids
+                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                    n.source_embedding_last_failed_at = datetime()
+                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+                """,
+                params={"uuids": list(episode_uuids)},
+            )
         if limit is None:
             return {}
         return {str(r["uuid"]): int(r["failures"]) for r in rows
@@ -534,7 +656,7 @@ class EpisodeLifecycleRepository:
         queue node(s) for a Graphiti episode; nothing for any other uuid. A twin in a different
         canonical namespace is never returned -- the erasure was authorized for the target's silo.
         """
-        rows = self.neo4j.execute(
+        rows = self._execute(
             """
             MATCH (n:Episodic {uuid: $uuid})
             OPTIONAL MATCH (g:Episodic)
@@ -609,6 +731,12 @@ class EpisodeLifecycleRepository:
 
     def erasure_compensation_pending(self, episode_uuid: str) -> bool:
         """True when an erased queue node still links a twin that needs erasing."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            erasure_compensation_pending_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return erasure_compensation_pending_falkor(self.neo4j, episode_uuid)
         rows = self.neo4j.execute(
             """
             MATCH (n:Episodic {uuid: $episode_uuid})
@@ -622,6 +750,12 @@ class EpisodeLifecycleRepository:
 
     def clear_erasure_compensation(self, episode_uuid: str) -> bool:
         """Clear the pending flag once the twin no longer exists."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            clear_erasure_compensation_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return clear_erasure_compensation_falkor(self.neo4j, episode_uuid)
         rows = self.neo4j.execute(
             """
             MATCH (n:Episodic {uuid: $episode_uuid})
@@ -656,25 +790,38 @@ class EpisodeLifecycleRepository:
         # Never None: an unscoped tenant fragment would match twins in every namespace. '' and
         # 'default' are one silo, so the default namespace must still be searched.
         tenant = str(node.get("namespace") or node.get("group_id") or "").strip() or "default"
-        rows = self.neo4j.execute(
-            f"""
-            MATCH (e:Episodic)
-            WHERE e.uuid <> $episode_uuid
-              AND {tenant_scope_cypher("e")}
-              AND e.name = $name
-              AND e.created_at >= $since
-              // Graphiti twins only: Menhir queue nodes always carry processing_state.
-              AND e.processing_state IS NULL
-              AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
-            RETURN e.uuid AS uuid
-            """,
-            params={
-                "episode_uuid": episode_uuid,
-                "name": node.get("name"),
-                "since": node.get("since"),
-                **tenant_scope_params(tenant),
-            },
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            find_unlinked_erased_twin_falkor,
         )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            rows = find_unlinked_erased_twin_falkor(
+                self.neo4j,
+                episode_uuid=episode_uuid,
+                name=node.get("name"),
+                since=node.get("since"),
+                tenant=tenant,
+            )
+        else:
+            rows = self.neo4j.execute(
+                f"""
+                MATCH (e:Episodic)
+                WHERE e.uuid <> $episode_uuid
+                  AND {tenant_scope_cypher("e")}
+                  AND e.name = $name
+                  AND e.created_at >= $since
+                  // Graphiti twins only: Menhir queue nodes always carry processing_state.
+                  AND e.processing_state IS NULL
+                  AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
+                RETURN e.uuid AS uuid
+                """,
+                params={
+                    "episode_uuid": episode_uuid,
+                    "name": node.get("name"),
+                    "since": node.get("since"),
+                    **tenant_scope_params(tenant),
+                },
+            )
         uuids = sorted({str(row["uuid"]) for row in rows if row.get("uuid")})
         if len(uuids) == 1:
             return {"match": uuids[0]}
@@ -684,6 +831,12 @@ class EpisodeLifecycleRepository:
 
     def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
         """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            list_unlinked_erased_queue_nodes_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return list_unlinked_erased_queue_nodes_falkor(self.neo4j, limit)
         rows = self.neo4j.execute(
             """
             MATCH (n:Episodic)
@@ -728,7 +881,7 @@ class EpisodeLifecycleRepository:
         ``caller_namespace`` (CF-326): when set and the target's home is another namespace, nothing
         is returned, so a scoped caller never expands into a foreign silo.
         """
-        rows = self.neo4j.execute(
+        rows = self._execute(
             """
             MATCH (n)
             WHERE (n:Episodic AND n.uuid = $uuid) OR (n:TurnEvidence AND n.turn_id = $uuid)
@@ -897,6 +1050,23 @@ class EpisodeLifecycleRepository:
         drops out of this listing.
         """
         safe_limit = max(1, min(limit, 500))
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                list_episodes_missing_content_embedding_falkor,
+            )
+
+            return list_episodes_missing_content_embedding_falkor(
+                self.neo4j,
+                population_clauses=source_embedding_population_cypher(),
+                namespace=namespace,
+                model=model,
+                after_uuid=after_uuid,
+                ready_only=ready_only,
+                settled_only=settled_only,
+                max_failures=max_failures,
+                failure_cooldown_s=3600.0,
+                limit=safe_limit,
+            )
         where = [
             *source_embedding_population_cypher(),
             "(n.content_embedding IS NULL OR ($model IS NOT NULL"
@@ -918,7 +1088,7 @@ class EpisodeLifecycleRepository:
             **tenant_scope_params(namespace),
         }
         where.append(tenant_scope_cypher("n"))
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             MATCH (n)
             WHERE {" AND ".join(where)}
@@ -948,6 +1118,20 @@ class EpisodeLifecycleRepository:
         """
         if not model:
             raise ValueError("a re-embed listing needs a resolved embedder model")
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                list_episodes_needing_reembed_falkor,
+            )
+
+            return list_episodes_needing_reembed_falkor(
+                self.neo4j,
+                population_clauses=source_embedding_population_cypher(),
+                namespaces=list(namespaces),
+                model=model,
+                uuids=list(uuids) if uuids is not None else None,
+                after_uuid=after_uuid,
+                limit=max(1, min(int(limit), 1000)),
+            )
         rows = self.neo4j.execute(
             f"""
             MATCH (n)
@@ -978,6 +1162,12 @@ class EpisodeLifecycleRepository:
 
     def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
         """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                reembed_scope_state_falkor,
+            )
+
+            return reembed_scope_state_falkor(self.neo4j, namespaces)
         rows = self.neo4j.execute(
             f"""
             UNWIND $namespaces AS namespace
@@ -1062,18 +1252,31 @@ class EpisodeLifecycleRepository:
         warn_if_on_event_loop("create_evidence_projection")
         # G-create: lock the turn's namespace fence in the same statement; refuse while an erase holds
         # it or when the turn or projection uuid is marked. A refusal creates nothing (returns None).
-        rows = self.neo4j.execute(
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        marker_lookup = (
+            "OPTIONAL MATCH (_em_t:ErasureMarker {subject_uuid: $turn_evidence_uuid})\n"
+            "            OPTIONAL MATCH (_em_p:ErasureMarker {subject_uuid: $projection_uuid})\n"
+            "            WITH t, f, _em_t, _em_p"
+            if native else ""
+        )
+        marker_guard = (
+            "_em_t IS NULL AND _em_p IS NULL"
+            if native
+            else f"{marker_absent_for_param_cypher('turn_evidence_uuid')}\n"
+            f"              AND {marker_absent_for_param_cypher('projection_uuid')}"
+        )
+        rows = self._execute(
             f"""
             MATCH (t:TurnEvidence {{turn_id: $turn_evidence_uuid}})
             WHERE t.role = 'user' AND t.declarant = 'user'
               AND t.text IS NOT NULL AND trim(t.text) <> ''
               AND ($namespace IS NULL OR coalesce(t.namespace, 'default') = $namespace)
             WITH t
-            {fence_lock_cypher(fence_key_cypher("t"))}
+            {fence_lock_cypher(fence_key_cypher("t"), now_expression=self._clock_expression)}
             WITH t, f
+            {marker_lookup}
             WHERE coalesce(size(f.erasing_ops), 0) = 0
-              AND {marker_absent_for_param_cypher("turn_evidence_uuid")}
-              AND {marker_absent_for_param_cypher("projection_uuid")}
+              AND {marker_guard}
             MERGE (p:Episodic {{evidence_projection_of: t.turn_id}})
             ON CREATE SET
                 p.created_epoch = coalesce(f.erasure_epoch, 0),
@@ -1091,8 +1294,8 @@ class EpisodeLifecycleRepository:
                 p.session_id = $session_id,
                 p.user_id = $user_id,
                 p.namespace = coalesce(t.namespace, 'default'),
-                p.created_at = datetime(),
-                p.last_accessed = datetime(),
+                p.created_at = {self._clock_expression},
+                p.last_accessed = {self._clock_expression},
                 p.sharpness = 0.0,
                 p.edge_count = 0,
                 p.processing_state = 'PENDING',
@@ -1104,11 +1307,11 @@ class EpisodeLifecycleRepository:
                 p.processing_llm_tasks_total = 0,
                 p.processing_llm_last_task_at = null,
                 p.processing_attempts = 0,
-                p.queued_at = datetime(),
+                p.queued_at = {self._clock_expression},
                 p.reference_time = coalesce(t.occurred_at, t.recorded_at),
                 p.processing_owner = null,
                 p.processing_lease_expires_at = null,
-                p.processing_heartbeat_at = datetime(),
+                p.processing_heartbeat_at = {self._clock_expression},
                 p.processing_error = null,
                 p.resolved_episode_uuid = null,
                 p.enrichment_priority = 'P1',
@@ -1173,7 +1376,7 @@ class EpisodeLifecycleRepository:
         someone else's captured turn, which is the direction that leaks.
         """
         ns = str(namespace).strip() if namespace is not None else ""
-        rows = self.neo4j.execute(
+        rows = self._execute(
             """
             MATCH (e:Episodic {uuid: $episode_uuid})
             WHERE $namespace IS NULL OR coalesce(e.namespace, 'default') = $namespace
@@ -1195,7 +1398,7 @@ class EpisodeLifecycleRepository:
     ) -> str | None:
         """Return the existing pending projection for an idempotent admission retry."""
 
-        rows = self.neo4j.execute(
+        rows = self._execute(
             """
             MATCH (p:Episodic {evidence_projection_of: $turn_evidence_uuid})
             WHERE coalesce(p.is_evidence_projection, false)
@@ -1223,7 +1426,7 @@ class EpisodeLifecycleRepository:
                 "n.processing_state = 'PENDING'",
                 "coalesce(toInteger(n.processing_attempts), 0) < $max_attempts",
                 "coalesce(toInteger(n.transient_retries), 0) < $transient_max",
-                "coalesce(properties(n)['retry_after'], datetime()) <= datetime()",
+                f"coalesce(properties(n)['retry_after'], {self._clock_expression}) <= {self._clock_expression}",
                 EPISODE_NOT_MARKED,
             )
             .return_raw("n.uuid AS uuid")
@@ -1231,7 +1434,7 @@ class EpisodeLifecycleRepository:
             .limit()
             .build()
         )
-        rows = self.neo4j.execute(
+        rows = self._execute(
             query,
             params={
                 "limit": safe_limit,
@@ -1263,7 +1466,7 @@ class EpisodeLifecycleRepository:
                     "n.processing_state = 'FAILED'",
                     "n.processing_stage = 'failed'",
                     "n.processing_substage = 'pending_transient_exhausted'",
-                    "n.processing_substage_started_at = datetime()",
+                    f"n.processing_substage_started_at = {self._clock_expression}",
                     "n.processing_progress = 100.0",
                     "n.processing_steps_completed = coalesce("
                     " toInteger(n.processing_steps_total),"
@@ -1271,9 +1474,9 @@ class EpisodeLifecycleRepository:
                     *LLM_RESET_SET,
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
-                    "n.processing_heartbeat_at = datetime()",
+                    f"n.processing_heartbeat_at = {self._clock_expression}",
                     "n.processing_started_at = null",
-                    "n.processing_completed_at = datetime()",
+                    f"n.processing_completed_at = {self._clock_expression}",
                     "n.processing_error = CASE"
                     " WHEN n.processing_error IS NULL OR trim(toString(n.processing_error)) = ''"
                     " THEN 'pending_transient_exhausted'"
@@ -1283,7 +1486,7 @@ class EpisodeLifecycleRepository:
             .return_raw("count(n) AS failed")
             .build()
         )
-        rows = self.neo4j.execute(query, params={"transient_max": max(1, transient_max)})
+        rows = self._execute(query, params={"transient_max": max(1, transient_max)})
         return int(rows[0].get("failed", 0)) if rows else 0
 
     def fetch_failed_episode_retry_candidates(self, limit: int = 100) -> list[dict[str, Any]]:
@@ -1302,7 +1505,7 @@ class EpisodeLifecycleRepository:
             .limit()
             .build()
         )
-        return self.neo4j.execute(
+        return self._execute(
             query, params={"limit": safe_limit, "park_recheck_s": RETRY_PARK_RECHECK_S}
         )
 
@@ -1323,7 +1526,7 @@ class EpisodeLifecycleRepository:
             )
             .set(
                 (
-                    "n.retry_parked_at = datetime()",
+                    f"n.retry_parked_at = {self._clock_expression}",
                     "n.retry_parked_for = $failed_at",
                     "n.retry_parked_reason = $reason",
                 )
@@ -1331,7 +1534,7 @@ class EpisodeLifecycleRepository:
             .return_raw("count(n) AS parked")
             .build()
         )
-        rows = self.neo4j.execute(
+        rows = self._execute(
             query,
             params={"episode_uuid": episode_uuid, "failed_at": failed_at, "reason": reason},
         )
@@ -1348,7 +1551,7 @@ class EpisodeLifecycleRepository:
         rather than being reimplemented in Cypher, so the marker lists cannot drift apart.
         """
         safe_limit = max(1, min(limit, 200))
-        return self.neo4j.execute(
+        return self._execute(
             """
             MATCH (e:Episodic) WHERE e.processing_state = 'FAILED'
             WITH coalesce(e.processing_error, '(no error recorded)') AS error,
@@ -1373,7 +1576,7 @@ class EpisodeLifecycleRepository:
         tier's predicate), and per-uuid ``entity_details`` / ``edge_details`` (name, content, fact,
         fact_source, endpoints) so the post-publish steps can run on the stored text.
         """
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE {_TWIN_LINK_SET} AND {EPISODE_NOT_MARKED}
@@ -1436,7 +1639,16 @@ class EpisodeLifecycleRepository:
         DELETE. Otherwise the twin is left in place and only unlinked; it stays covered by the erase
         closure through ``reserved_twin_uuids``. Returns True when the link was cleared.
         """
-        rows = (executor or self.neo4j).execute(
+        target_exec = executor or self.neo4j
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+                clear_uncompleted_twin_link_falkor,
+            )
+
+            return clear_uncompleted_twin_link_falkor(
+                target_exec, episode_uuid, resolved_episode_uuid
+            )
+        rows = target_exec.execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE n.resolved_episode_uuid = $resolved AND {EPISODE_NOT_MARKED}
@@ -1493,7 +1705,7 @@ class EpisodeLifecycleRepository:
             )
             .build()
         )
-        precheck_rows = self.neo4j.execute(precheck_query, params={"episode_uuid": episode_uuid})
+        precheck_rows = self._execute(precheck_query, params={"episode_uuid": episode_uuid})
         context_cap = max(max_attempts, int(context_retry_attempts if context_retry_attempts is not None else max_attempts))
         claim_query = (
             Cypher()
@@ -1503,7 +1715,7 @@ class EpisodeLifecycleRepository:
                 "n.processing_state IN ['PENDING', 'FAILED']",
                 EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
-                "coalesce(properties(n)['retry_after'], datetime()) <= datetime()",
+                f"coalesce(properties(n)['retry_after'], {self._clock_expression}) <= {self._clock_expression}",
                 "(coalesce(toInteger(n.processing_attempts), 0) < $max_attempts"
                 " OR (n.processing_state = 'FAILED'"
                 " AND coalesce(toInteger(n.processing_attempts), 0) < $context_retry_attempts"
@@ -1516,7 +1728,7 @@ class EpisodeLifecycleRepository:
                     "n.processing_state = 'ENRICHING'",
                     "n.processing_stage = 'claiming'",
                     "n.processing_substage = 'lease_acquired'",
-                    "n.processing_substage_started_at = datetime()",
+                    f"n.processing_substage_started_at = {self._clock_expression}",
                     "n.processing_progress = 5.0",
                     "n.processing_steps_total = coalesce(toInteger(n.processing_steps_total), 5)",
                     "n.processing_steps_completed = 0",
@@ -1526,12 +1738,12 @@ class EpisodeLifecycleRepository:
                     "n.processing_llm_active_kind = null",
                     "n.processing_llm_active_model = null",
                     "n.processing_llm_active_endpoint = null",
-                    "n.processing_started_at = datetime()",
+                    f"n.processing_started_at = {self._clock_expression}",
                     "n.processing_completed_at = null",
                     "n.processing_attempts = coalesce(toInteger(n.processing_attempts), 0) + 1",
                     "n.processing_owner = $worker_id",
-                    "n.processing_lease_expires_at = datetime() + duration({seconds: $lease_seconds})",
-                    "n.processing_heartbeat_at = datetime()",
+                    f"n.processing_lease_expires_at = {self._lease_deadline_expression}",
+                    f"n.processing_heartbeat_at = {self._clock_expression}",
                     "n.processing_error = null",
                     "n.retry_after = null",
                     # P4 publish fence: reserve the twin uuid this attempt will publish under.
@@ -1541,7 +1753,7 @@ class EpisodeLifecycleRepository:
                     # CF-336: binds the protocol flag to this claim. datetime() is the statement
                     # clock, so it equals processing_started_at above; a later old-code claim
                     # changes processing_started_at only, and the seal then counts it unfenced.
-                    "n.publish_protocol_claimed_at = datetime()",
+                    f"n.publish_protocol_claimed_at = {self._clock_expression}",
                 )
             )
             .with_clause(
@@ -1623,7 +1835,7 @@ class EpisodeLifecycleRepository:
             )
             .build()
         )
-        rows = self.neo4j.execute(
+        rows = self._execute(
             claim_query,
             params={
                 # A replay (#469 4b) reuses the source twin uuid; every other claim mints one.
@@ -1638,7 +1850,12 @@ class EpisodeLifecycleRepository:
             },
         )
         if rows:
-            return rows[0]
+            claimed = dict(rows[0])
+            if isinstance(self.neo4j, FalkorLiteRepository):
+                for field in ("reference_time", "queued_at", "processing_started_at", "processing_lease_expires_at"):
+                    if claimed.get(field) is not None:
+                        claimed[field] = decode_instant(claimed[field])
+            return claimed
 
         if not precheck_rows:
             logger.debug("claim_pending_episode skipped uuid=%s reason=missing", episode_uuid)
@@ -1679,9 +1896,7 @@ class EpisodeLifecycleRepository:
         # from the attempt that made it READY, never from an earlier one.
         fence_instant = claim_started_at is not None and worker_id is not None
         instant_clause = (
-            " AND n.processing_started_at IS NOT NULL"
-            " AND n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds"
-            " AND n.processing_started_at.nanosecond = datetime($claim_started_at).nanosecond"
+            f' AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}'
             if fence_instant
             else ""
         )
@@ -1702,13 +1917,13 @@ class EpisodeLifecycleRepository:
                     "n.processing_state = 'READY'",
                     "n.processing_stage = 'ready'",
                     "n.processing_substage = 'complete'",
-                    "n.processing_substage_started_at = datetime()",
+                    f"n.processing_substage_started_at = {self._clock_expression}",
                     "n.processing_progress = 100.0",
                     "n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5)",
-                    "n.processing_completed_at = datetime()",
+                    f"n.processing_completed_at = {self._clock_expression}",
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
-                    "n.processing_heartbeat_at = datetime()",
+                    f"n.processing_heartbeat_at = {self._clock_expression}",
                     "n.processing_error = null",
                     "n.processing_llm_active_task = null",
                     "n.processing_llm_active_kind = null",
@@ -1734,7 +1949,7 @@ class EpisodeLifecycleRepository:
         }
         if fence_instant:
             params["claim_started_at"] = claim_started_at
-        rows = self.neo4j.execute(query, params=params)
+        rows = self._execute(query, params=params)
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
     def mark_episode_ready_with_receipt(
@@ -1773,8 +1988,13 @@ class EpisodeLifecycleRepository:
         )
         fields = dict(receipt_fields)
 
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+
         def write(ex: Any) -> str:
-            twin_rows = ex.execute(READY_TWIN_READ_CYPHER, {"twin_uuid": twin_uuid, "namespace_key": namespace})
+            twin_rows = ex.execute(
+                _READY_TWIN_READ_CYPHER_NATIVE if native else READY_TWIN_READ_CYPHER,
+                {"twin_uuid": twin_uuid, "namespace_key": namespace},
+            )
             if not twin_rows:
                 raise FenceLost("twin_missing")
             twin = dict(twin_rows[0])
@@ -1793,17 +2013,22 @@ class EpisodeLifecycleRepository:
                     if capture_id is None or twin.get("pending_capture_id") != capture_id
                     else fields.get("unavailable_reason") or "observation_not_staged"
                 )
+            ready_params: dict[str, Any] = {
+                "episode_uuid": episode_uuid,
+                "worker_id": worker_id,
+                "claim_started_at": (
+                    encode_instant(claim_started_at) if native and claim_started_at is not None else claim_started_at
+                ),
+                "resolved_episode_uuid": resolved_episode_uuid,
+                "nodes_touched": nodes_touched,
+                "edges_touched": edges_touched,
+                "policy_empty_reason": policy_empty_reason,
+            }
+            if native:
+                ready_params["episode_now"] = encode_instant(datetime.now(UTC))
             ready_rows = ex.execute(
-                READY_QUEUE_CYPHER,
-                {
-                    "episode_uuid": episode_uuid,
-                    "worker_id": worker_id,
-                    "claim_started_at": claim_started_at,
-                    "resolved_episode_uuid": resolved_episode_uuid,
-                    "nodes_touched": nodes_touched,
-                    "edges_touched": edges_touched,
-                    "policy_empty_reason": policy_empty_reason,
-                },
+                _READY_QUEUE_CYPHER_NATIVE if native else READY_QUEUE_CYPHER,
+                ready_params,
             )
             if not ready_rows or not int(dict(ready_rows[0]).get("updated") or 0):
                 raise FenceLost("not_enriching")
@@ -1839,14 +2064,13 @@ class EpisodeLifecycleRepository:
         """
         if not worker_id or claim_started_at is None:
             return None
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id
               AND {EPISODE_NOT_MARKED}
               AND n.processing_started_at IS NOT NULL
-              AND n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds
-              AND n.processing_started_at.nanosecond = datetime($claim_started_at).nanosecond
+              AND {self._claim_instant_expression}
               AND NOT coalesce(n.is_evidence_projection, false)
               AND n.evidence_projection_of IS NULL
               AND n.diff IS NULL
@@ -1872,13 +2096,13 @@ class EpisodeLifecycleRepository:
             SET n.processing_state = 'READY',
                 n.processing_stage = 'ready',
                 n.processing_substage = 'verbatim_skipped',
-                n.processing_substage_started_at = datetime(),
+                n.processing_substage_started_at = {self._clock_expression},
                 n.processing_progress = 100.0,
                 n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5),
-                n.processing_completed_at = datetime(),
+                n.processing_completed_at = {self._clock_expression},
                 n.processing_owner = null,
                 n.processing_lease_expires_at = null,
-                n.processing_heartbeat_at = datetime(),
+                n.processing_heartbeat_at = {self._clock_expression},
                 n.processing_error = null,
                 n.processing_llm_active_task = null,
                 n.processing_llm_active_kind = null,
@@ -1915,26 +2139,25 @@ class EpisodeLifecycleRepository:
         """
         if not worker_id or claim_started_at is None:
             return False
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id
               AND {EPISODE_NOT_MARKED}
               AND n.processing_started_at IS NOT NULL
-              AND n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds
-              AND n.processing_started_at.nanosecond = datetime($claim_started_at).nanosecond
+              AND {self._claim_instant_expression}
               AND (n.extraction_mode = $store_only OR $by_turn_role)
             SET n.extraction_mode = $store_only,
                 n.processing_state = 'READY',
                 n.processing_stage = 'ready',
                 n.processing_substage = $store_only,
-                n.processing_substage_started_at = datetime(),
+                n.processing_substage_started_at = {self._clock_expression},
                 n.processing_progress = 100.0,
                 n.processing_steps_completed = coalesce(toInteger(n.processing_steps_total), 5),
-                n.processing_completed_at = datetime(),
+                n.processing_completed_at = {self._clock_expression},
                 n.processing_owner = null,
                 n.processing_lease_expires_at = null,
-                n.processing_heartbeat_at = datetime(),
+                n.processing_heartbeat_at = {self._clock_expression},
                 n.processing_error = null,
                 n.processing_llm_active_task = null,
                 n.processing_llm_active_kind = null,
@@ -1956,7 +2179,7 @@ class EpisodeLifecycleRepository:
         return bool(rows)
 
     def episode_is_store_only(self, episode_uuid: str) -> bool:
-        rows = self.neo4j.execute(
+        rows = self._execute(
             "MATCH (n:Episodic {uuid: $uuid}) RETURN n.extraction_mode = $store_only AS store_only",
             params={"uuid": episode_uuid, "store_only": EXTRACTION_MODE_STORE_ONLY},
         )
@@ -1971,7 +2194,7 @@ class EpisodeLifecycleRepository:
         (the pre-feature behavior, collapsed at recall) but never leaves it unextracted.
         Returns the re-enabled client uuids for enqueueing.
         """
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             MATCH (n:Episodic)
             WHERE n.extraction_skipped_for IS NOT NULL
@@ -1988,13 +2211,13 @@ class EpisodeLifecycleRepository:
                 n.processing_state = 'PENDING',
                 n.processing_stage = 'queued',
                 n.processing_substage = 'verbatim_skip_revoked',
-                n.processing_substage_started_at = datetime(),
+                n.processing_substage_started_at = {self._clock_expression},
                 n.processing_progress = 0.0,
                 n.processing_steps_completed = 0,
                 n.processing_attempts = 0,
                 n.processing_owner = null,
                 n.processing_lease_expires_at = null,
-                n.processing_heartbeat_at = datetime(),
+                n.processing_heartbeat_at = {self._clock_expression},
                 n.processing_started_at = null,
                 n.processing_completed_at = null,
                 n.processing_error = null,
@@ -2021,20 +2244,11 @@ class EpisodeLifecycleRepository:
         # path already does); without one the legacy text is unchanged.
         if claim_started_at is not None and not transient_requeue:
             owner_instant = (
-                " AND n.processing_started_at IS NOT NULL"
-                " AND n.processing_started_at.epochSeconds"
-                " = datetime($claim_started_at).epochSeconds"
-                " AND n.processing_started_at.nanosecond"
-                " = datetime($claim_started_at).nanosecond))"
+                f' AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))'
             )
         else:
             owner_instant = (
-                " AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL"
-                " AND n.processing_started_at IS NOT NULL"
-                " AND n.processing_started_at.epochSeconds"
-                " = datetime($claim_started_at).epochSeconds"
-                " AND n.processing_started_at.nanosecond"
-                " = datetime($claim_started_at).nanosecond))))"
+                f' AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))'
             )
         query = (
             Cypher()
@@ -2058,14 +2272,14 @@ class EpisodeLifecycleRepository:
                     "n.processing_state = 'FAILED'",
                     "n.processing_stage = 'failed'",
                     "n.processing_substage = 'failed'",
-                    "n.processing_substage_started_at = datetime()",
+                    f"n.processing_substage_started_at = {self._clock_expression}",
                     "n.processing_progress = CASE"
                     " WHEN n.processing_progress IS NULL THEN 100.0"
                     " ELSE n.processing_progress END",
-                    "n.processing_completed_at = datetime()",
+                    f"n.processing_completed_at = {self._clock_expression}",
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
-                    "n.processing_heartbeat_at = datetime()",
+                    f"n.processing_heartbeat_at = {self._clock_expression}",
                     "n.processing_error = $error",
                     "n.processing_llm_active_task = null",
                     "n.processing_llm_active_kind = null",
@@ -2076,7 +2290,7 @@ class EpisodeLifecycleRepository:
             .return_raw("count(n) AS updated")
             .build()
         )
-        rows = self.neo4j.execute(
+        rows = self._execute(
             query,
             params={
                 "episode_uuid": episode_uuid,
@@ -2102,20 +2316,18 @@ class EpisodeLifecycleRepository:
             if retry_after_s > 0
             else "n.retry_after = null"
         )
+        native_retry = isinstance(self.neo4j, FalkorLiteRepository) and retry_after_s > 0
+        if native_retry:
+            retry_clause = "n.retry_after = $episode_retry_at"
         query = (
             Cypher()
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
                 EPISODE_NOT_MARKED,
-                "(($worker_id IS NULL AND NOT $transient_requeue)"
-                " OR (n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id"
-                " AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL"
-                " AND n.processing_started_at IS NOT NULL"
-                " AND n.processing_started_at.epochSeconds"
-                " = datetime($claim_started_at).epochSeconds"
-                " AND n.processing_started_at.nanosecond"
-                " = datetime($claim_started_at).nanosecond))))",
+                f"(($worker_id IS NULL AND NOT $transient_requeue) OR (n.processing_state = 'ENRICHING' AND "
+                f"n.processing_owner = $worker_id AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL "
+                f"AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))",
             )
             .set(
                 (
@@ -2129,10 +2341,10 @@ class EpisodeLifecycleRepository:
                     "n.processing_state = 'PENDING'",
                     "n.processing_stage = 'queued'",
                     "n.processing_substage = 'circuit_breaker_requeue'",
-                    "n.processing_substage_started_at = datetime()",
+                    f"n.processing_substage_started_at = {self._clock_expression}",
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
-                    "n.processing_heartbeat_at = datetime()",
+                    f"n.processing_heartbeat_at = {self._clock_expression}",
                     "n.processing_error = null",
                     "n.processing_llm_active_task = null",
                     "n.processing_llm_active_kind = null",
@@ -2144,13 +2356,14 @@ class EpisodeLifecycleRepository:
             .return_raw("count(n) AS updated")
             .build()
         )
-        rows = self.neo4j.execute(
+        rows = self._execute(
             query,
             params={
                 "episode_uuid": episode_uuid,
                 "worker_id": worker_id,
                 "transient_requeue": transient_requeue,
                 "claim_started_at": claim_started_at,
+                **({"native_retry_seconds": int(max(0, retry_after_s))} if native_retry else {}),
             },
         )
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
@@ -2170,6 +2383,7 @@ class EpisodeLifecycleRepository:
         # The raw row is what work fences read. `extraction_skipped_for` and `skip_projection`
         # let status readers compute a verbatim-skipped client's effective state
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
+        native = isinstance(self.neo4j, FalkorLiteRepository)
         source_eligible = " AND ".join((
             menhir_queue_episode_cypher("n"),
             "n.processing_state IS NOT NULL",
@@ -2177,7 +2391,7 @@ class EpisodeLifecycleRepository:
             EPISODE_NOT_ERASED,
             EPISODE_NOT_MARKED,
             non_structural_memory_cypher("n"),
-            default_recall_visibility_cypher("n"),
+            default_recall_visibility_cypher("n", native=native),
         ))
         query = (
             Cypher()
@@ -2195,7 +2409,7 @@ class EpisodeLifecycleRepository:
             .limit("1")
             .build()
         )
-        rows = self.neo4j.execute(query, params={"episode_uuid": episode_uuid})
+        rows = self._execute(query, params={"episode_uuid": episode_uuid})
         return rows[0] if rows else None
 
     def fetch_relevant_pending_episodes(
@@ -2238,7 +2452,7 @@ class EpisodeLifecycleRepository:
             .limit()
             .build()
         )
-        return self.neo4j.execute(
+        return self._execute(
             cypher,
             params={
                 "tokens": tokens, "limit": safe_limit, "namespace": namespace,
@@ -2254,7 +2468,7 @@ class EpisodeLifecycleRepository:
             .return_raw("DISTINCT n.uuid AS uuid")
             .build()
         )
-        rows = self.neo4j.execute(query, params={"episode_uuid": episode_uuid})
+        rows = self._execute(query, params={"episode_uuid": episode_uuid})
         return [str(row["uuid"]) for row in rows if row.get("uuid")]
 
     def fetch_linked_entity_uuids_for_episodes(
@@ -2274,7 +2488,7 @@ class EpisodeLifecycleRepository:
         """
         if not episode_uuids:
             return {}
-        rows = self.neo4j.execute(
+        rows = self._execute(
             """
             UNWIND $episode_uuids AS episode_uuid
             MATCH (e:Episodic)-[]-(n:Entity)
@@ -2309,13 +2523,13 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         self_uuid = self_uuid_for_namespace(namespace)
         # G-create: lock the namespace fence in the same statement; refuse while an erase holds it.
         # A refusal returns None (callers treat a falsy uuid as "self-binding skipped").
-        created = self.neo4j.execute(
+        created = self._execute(
             f"""
-            {fence_lock_cypher("$fence_key")}
+            {fence_lock_cypher("$fence_key", now_expression=self._clock_expression)}
             WITH f, coalesce(size(f.erasing_ops), 0) = 0 AS open
             FOREACH (_ IN CASE WHEN open THEN [1] ELSE [] END |
                 MERGE (n:Entity {{uuid: $self_uuid}})
-                ON CREATE SET n.created_at = datetime(), n.summary = $summary
+                ON CREATE SET n.created_at = {self._clock_expression}, n.summary = $summary
                 ON CREATE SET n.created_epoch = coalesce(f.erasure_epoch, 0)
                 SET n.name = $name,
                     n.namespace = $namespace,
@@ -2360,14 +2574,14 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         link exists after the call."""
         if not namespace:
             raise ValueError("link_self_tiers requires a non-empty namespace")
-        rows = (executor or self.neo4j).execute(
-            """
-            MATCH (a:Entity {uuid: $anchored})
+        rows = self._execute(
+            f"""
+            MATCH (a:Entity {{uuid: $anchored}})
             WHERE a.group_id = $group_id AND coalesce(a.is_self, false)
-            MATCH (i:Entity {uuid: $inferred})
+            MATCH (i:Entity {{uuid: $inferred}})
             WHERE i.group_id = $group_id AND toLower(coalesce(i.entity_role, '')) = 'inferred_self'
             MERGE (a)-[r:INFERRED_VIEW_OF]->(i)
-            ON CREATE SET r.created_at = datetime()
+            ON CREATE SET r.created_at = {self._clock_expression}
             RETURN count(r) AS linked
             """,
             params={
@@ -2400,7 +2614,7 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
             group_ids.append(namespace)
         return [
             str(row["uuid"])
-            for row in self.neo4j.execute(
+            for row in self._execute(
                 f"""
                 MATCH (f:Entity)
                 WHERE f.group_id IN $group_ids AND f.uuid <> $self_uuid

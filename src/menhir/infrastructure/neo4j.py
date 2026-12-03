@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from contextlib import contextmanager
@@ -164,12 +165,22 @@ class Neo4jTransaction:
     """Transaction-scoped execute adapter for atomic multi-repository work."""
 
     _tx: Any = field(repr=False)
+    _timeout_s: float | None = field(default=None, repr=False)
 
     def execute(
         self,
         query: str,
         params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float | None = None,
     ) -> list[dict[str, Any]]:
+        # Explicit transactions accept timeout only at BEGIN, not on individual RUN messages.
+        # A narrower enclosing deadline honors a statement budget; silently ignoring it would not.
+        if timeout_s is not None:
+            if isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
+                raise ValueError("statement timeout must be positive and finite")
+            if self._timeout_s is None or self._timeout_s > timeout_s:
+                raise ValueError("statement timeout requires an enclosing transaction with an equal or narrower budget")
         guard_fence_lock_query(query)
         result = self._tx.run(query, **(params or {}))
         return [record.data() for record in result]
@@ -407,10 +418,14 @@ class Neo4jRepository:
         back. ``ServiceUnavailable`` and ``SessionExpired`` are never retried here. The callback must
         contain graph-local work only; all mutations performed through the supplied adapter commit or
         roll back with the lifecycle fence.
-        An explicit timeout bounds each attempt, including graph locks held by the callback.
+        ``timeout_s`` bounds the whole explicit transaction, including graph locks held by the
+        callback. Omitting it preserves the existing server-default behavior; callbacks requesting
+        statement budgets must supply a suitable bound.
         """
         if not callable(work):
             raise TypeError("execute_write requires a callable transaction body")
+        if timeout_s is not None and (isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0):
+            raise ValueError("transaction timeout must be positive and finite")
         options = {"timeout": timeout_s} if timeout_s is not None else {}
 
         last_exc: Exception | None = None
@@ -425,7 +440,7 @@ class Neo4jRepository:
                 with self._get_driver().session(database=self.database) as session:
                     tx = session.begin_transaction(**options)
                     try:
-                        result = work(Neo4jTransaction(tx))
+                        result = work(Neo4jTransaction(tx, timeout_s))
                         tx.commit()
                         return result
                     except Exception:

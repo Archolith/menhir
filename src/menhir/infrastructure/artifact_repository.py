@@ -15,66 +15,19 @@ The one genuinely new structure is FIRST-CLASS Evidence: each artifact is linked
 not a loose note string. Supersession adds a (new)-[:SUPERSEDES]->(old) edge and flips
 the old artifact to historical; it never deletes (invariant 7).
 
-This repository is the single writer. It applies the already-decided status from the
-R9-lite policy (domain.artifacts.decide_status) — it does not itself decide trust — but
-it does enforce the promotion guard in Cypher as defense-in-depth: an evidence-less
-artifact cannot be flipped to trusted at the write boundary (invariant 3).
+The shared create policy validates requested trust before writing. This repository also
+checks evidence in the promotion query so an evidence-less artifact cannot be promoted.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
-from uuid import uuid4
 
-from menhir.domain.artifacts import (
-    ArtifactSource,
-    ArtifactStatus,
-    decide_status,
-    has_promotable_evidence,
+from menhir.infrastructure.base.artifact_create import (
+    artifact_create_params,
+    artifact_create_result,
 )
-from menhir.domain.secret_scrub import ensure_scrubbed
-
-_MAX_SUMMARY_LEN = 280
-
-
-def _policy_clamped_status(*, requested: str, source: str, evidence_rows: list[dict[str, Any]]) -> str:
-    """Boundary guard: never persist a 'trusted' status the create-time policy wouldn't grant.
-
-    The repository is the single graph writer, so it enforces the trust policy itself as
-    defense-in-depth — not just ArtifactService. Raw flexibility (a caller passing
-    status='trusted' directly) cannot mint trust: an LLM-sourced artifact is never trusted
-    on create (inv. 4) and a human one is trusted only with >=1 PROMOTABLE evidence anchor
-    (inv. 5; agent_inference alone never suffices). This only ever DOWNGRADES trusted ->
-    candidate; an explicit 'candidate' request is honored as-is.
-    """
-    if requested != ArtifactStatus.TRUSTED.value:
-        return requested
-    promotable = has_promotable_evidence(str(ev.get("kind", "")) for ev in evidence_rows)
-    try:
-        policy = decide_status(source=ArtifactSource(source), has_promotable_evidence=promotable)
-    except ValueError:
-        policy = ArtifactStatus.CANDIDATE  # unknown source -> safe default
-    return requested if policy is ArtifactStatus.TRUSTED else ArtifactStatus.CANDIDATE.value
-
-
-def _evidence_rows(evidence: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Normalize evidence dicts for the Cypher UNWIND/FOREACH (kind+ref are the key)."""
-    out: list[dict[str, Any]] = []
-    for ev in evidence or []:
-        kind = str(ev.get("kind", "")).strip()
-        ref = str(ev.get("ref", "")).strip()
-        if not kind or not ref:
-            continue
-        out.append({
-            "uuid": str(uuid4()),
-            "kind": kind,
-            "ref": ref,
-            "directness": float(ev.get("directness", 1.0)),
-            "note": ev.get("note"),
-            "is_structural": kind in ("git", "test"),
-        })
-    return out
 
 
 class ArtifactRepository:
@@ -112,16 +65,18 @@ class ArtifactRepository:
         provenance only, so it can neither resurrect a HISTORICAL artifact nor silently
         re-trust one (invariant 7). Status transitions go through promote/supersede alone.
         """
-        summary = ensure_scrubbed(summary)
-        body = ensure_scrubbed(body or "")
-        node_uuid = str(uuid4())
-        now = datetime.now(timezone.utc).isoformat()
-        ev_rows = _evidence_rows(evidence)
-        # Enforce the create-time trust policy at the write boundary (inv. 4 + 5), so raw
-        # repository/adapter access cannot forge trust by passing status='trusted'.
-        status = _policy_clamped_status(requested=status, source=source, evidence_rows=ev_rows)
-        scope = "CANDIDATE" if status == "candidate" else "PERSISTENT"
-
+        params = artifact_create_params(
+            artifact_id=artifact_id,
+            artifact_type=artifact_type,
+            summary=summary,
+            source=source,
+            status=status,
+            body=body,
+            evidence=evidence,
+            anchors=anchors,
+            source_confidence=source_confidence,
+            now=datetime.now(timezone.utc).isoformat(),
+        )
         rows = self.neo4j.execute(
             """
             MERGE (a:Entity {artifact_id: $artifact_id})
@@ -168,25 +123,9 @@ class ArtifactRepository:
                 a.created_at AS created_at,
                 count(e) AS evidence_count
             """,
-            {
-                "artifact_id": artifact_id,
-                "uuid": node_uuid,
-                "name": (summary or artifact_id)[:120],
-                "summary": (summary or "")[:_MAX_SUMMARY_LEN],
-                "body": body or "",
-                "scope": scope,
-                "artifact_type": artifact_type,
-                "status": status,
-                "source": source,
-                "anchors": list(anchors or []),
-                "source_confidence": float(source_confidence),
-                "evidence": ev_rows,
-                "now": now,
-            },
+            params,
         )
-        row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": scope, "status": status}
-        row["created"] = row.get("uuid") == node_uuid
-        return row
+        return artifact_create_result(rows, params)
 
     def promote_artifact(self, artifact_id: str, *, trusted_confidence: float = 0.9) -> bool:
         """Flip a CANDIDATE artifact to TRUSTED (scope PERSISTENT). Fail-closed: refuses

@@ -1,0 +1,77 @@
+"""Cypher writes with the same graph semantics in both engines."""
+
+from collections.abc import Callable
+from typing import Any
+
+
+def write_edge_facts(
+    execute: Callable[..., list[dict[str, Any]]], updates: list[dict[str, str]]
+) -> int:
+    if not updates:
+        return 0
+    rows = execute(
+        """
+        UNWIND $updates AS update
+        MATCH ()-[r]->()
+        WHERE r.uuid = update.uuid
+        SET r.fact = update.fact, r.fact_source = update.fact_source
+        RETURN count(r) AS updated
+        """,
+        params={"updates": updates},
+    )
+    return int(rows[0].get("updated", 0)) if rows else 0
+
+
+def write_turn_evidence(
+    execute: Callable[..., list[dict[str, Any]]],
+    *,
+    now_expression: str,
+    turn_id_expression: str,
+    occurred_at_expression: str,
+    params: dict[str, Any],
+) -> list[dict[str, Any]]:
+    return execute(
+        f"""
+        MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+        ON CREATE SET f.generation = 0, f.created_at = {now_expression}
+        SET f.lock_nonce = $operation_id, f.locked_at = {now_expression}
+        WITH f
+        MERGE (t:TurnEvidence {{turn_key: $turn_key}})
+        ON CREATE SET
+            t.turn_id = {turn_id_expression},
+            t.recorded_at = {now_expression},
+            t.occurred_at = {occurred_at_expression},
+            t.role = $role,
+            t.declarant = $declarant,
+            t.text = $text,
+            t.session_id = $session_id,
+            t.namespace = $namespace,
+            t.source_kind = $source_kind,
+            t.source_id = $source_id,
+            t.source_client = $source_client,
+            t.hook_version = $hook_version,
+            t.cwd = $cwd,
+            t.transcript_path = $transcript_path,
+            t.triage_reason = $triage_reason,
+            t.triage_version = $triage_version,
+            t.prompt_length = $prompt_length,
+            t.prompt_hash = $prompt_hash,
+            t.prompt_id = $prompt_id,
+            t.metadata = $metadata_json,
+            t.evidence_finalized = true,
+            t.evidence_generation = f.generation,
+            t._created = true
+        ON MATCH SET
+            t._created = false,
+            t.occurred_at = coalesce(
+                t.occurred_at,
+                {occurred_at_expression}
+            ),
+            t.evidence_finalized = true,
+            t.evidence_generation = f.generation
+        RETURN t.turn_id AS turn_id, coalesce(t._created, false) AS created,
+               toString(t.recorded_at) AS recorded_at,
+               toString(t.occurred_at) AS occurred_at
+        """,
+        params=params,
+    )

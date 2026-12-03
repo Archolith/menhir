@@ -22,6 +22,7 @@ from menhir.domain.retention import (
     destructive_retention_allowed_cypher,
     same_tenant_cypher,
 )
+from menhir.infrastructure.base.graph_writes import write_edge_facts
 from menhir.infrastructure.cypher import (
     Cypher, memory_recency_cypher, memory_timestamp_cypher, non_derived_view_cypher,
 )
@@ -306,19 +307,7 @@ class ConsolidationRepository:
         do NOT have this problem -- one endpoint is bound, so each incident relationship is
         yielded once -- which is why every other undirected match in the codebase is fine.
         """
-        if not updates:
-            return 0
-        rows = self.neo4j.execute(
-            """
-            UNWIND $updates AS update
-            MATCH ()-[r]->()
-            WHERE r.uuid = update.uuid
-            SET r.fact = update.fact, r.fact_source = update.fact_source
-            RETURN count(r) AS updated
-            """,
-            params={"updates": updates},
-        )
-        return int(rows[0].get("updated", 0)) if rows else 0
+        return write_edge_facts(self.neo4j.execute, updates)
 
     # -------------------------------------------------------------------------
     # Decay / compression

@@ -179,8 +179,13 @@ def build_memory_services(
     require_scheduler_lease: bool = False,
     projection_registrations: tuple[ProjectionWorkerRegistration, ...] = (),
     extensions: RuntimeExtensions | None = None,
+    graph_repository: Any = None,
 ) -> BuildArtifacts:
-    """Build collaborators for the v1 memory pipeline."""
+    """Build collaborators for the v1 memory pipeline.
+
+    Optional ``graph_repository`` injection is an unreleased integration seam. The caller owns an
+    injected Lite repository and must close its Graphiti client first.
+    """
     proposed = resolve_graph_extensions(extensions)
     if proposed and projection_registrations:
         raise ValueError("supply runtime extensions or direct worker registrations")
@@ -195,7 +200,7 @@ def build_memory_services(
         projection_registrations = extensions.projection_workers()
     if read_only and projection_registrations:
         raise ValueError("projection workers require a writable runtime")
-    graph_store = open_graph_store(settings)
+    graph_store = graph_repository if graph_repository is not None else open_graph_store(settings)
     backend = build_graph_backend(graph_store)
     graphiti_reason = "Graphiti-backed features are unavailable in the current startup mode."
     llm_reason = "LLM-backed features are unavailable in the current startup mode."
@@ -212,6 +217,10 @@ def build_memory_services(
         except GraphOperationNotImplemented:
             raise
         except Exception as exc:
+            if graph_repository is not None:
+                # An injected backend must not silently lose its matching policy/Graphiti client.
+                # Its caller owns cleanup if assembly fails before BuildArtifacts is returned.
+                raise
             import logging
             logging.getLogger(__name__).warning("Graphiti client creation failed, degrading: %s", exc)
             graphiti_client = UnavailableGraphitiClient(f"{graphiti_reason} ({exc})")
