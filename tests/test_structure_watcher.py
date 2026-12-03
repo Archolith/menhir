@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 import pytest
 
+from menhir.infrastructure.graph_backend import build_graph_backend
+
 from menhir.services.maintenance_scheduler import MaintenanceScheduler, _JobState
 
 
@@ -34,6 +36,10 @@ class _StubGraphAdapter:
     _projects: list[dict[str, str]] = field(default_factory=list)
     _fingerprints: dict[str, str] = field(default_factory=dict)
     _write_calls: list[tuple[str, str, str]] = field(default_factory=list)
+
+    @property
+    def backend(self):
+        return build_graph_backend(self.neo4j)
 
     @property
     def neo4j(self):

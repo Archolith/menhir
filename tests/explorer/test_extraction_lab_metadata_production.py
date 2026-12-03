@@ -32,20 +32,13 @@ class _StubChatBackend:
         return self._responses.pop(0)
 
 
-class _StubClients:
-    def __init__(self, driver):
-        self.driver = driver
+class _CandidateBackend:
+    def __init__(self, names):
+        self.names = names
 
-
-class _StubDriver:
-    def __init__(self, records):
-        self._records = records
-
-    async def execute_query(self, cypher_query_, **kwargs):
-        class _Result:
-            def __init__(self, records):
-                self.records = records
-        return _Result(self._records)
+    def extraction_candidate_names(self, namespace):
+        assert namespace == GROUND_TRUTH[0].source_namespace
+        return self.names
 
 
 class TestGroundTruth:
@@ -132,18 +125,15 @@ class TestPredictOracle:
 class TestPredictGraphLookupOnly:
     async def test_uses_first_match_no_facet_or_state_family(self):
         gt = GROUND_TRUTH[0]
-        driver = _StubDriver([{"name": "Rachel"}, {"name": "Chicago"}])
-        clients = _StubClients(driver)
-        pred = await predict_graph_lookup_only(clients, gt)
+        backend = _CandidateBackend(["Rachel", "Chicago"])
+        pred = await predict_graph_lookup_only(backend, gt)
         assert pred.subject == "Rachel"
         assert pred.facet is None
         assert pred.state_family is None
 
     async def test_no_matches_returns_none_subject(self):
         gt = GROUND_TRUTH[0]
-        driver = _StubDriver([])
-        clients = _StubClients(driver)
-        pred = await predict_graph_lookup_only(clients, gt)
+        pred = await predict_graph_lookup_only(_CandidateBackend([]), gt)
         assert pred.subject is None
 
 

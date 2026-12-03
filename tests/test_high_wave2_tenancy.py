@@ -53,8 +53,8 @@ def test_cf126_a_named_namespace_constrains_the_memory_preview_fetch() -> None:
     query had no tenancy predicate at all, at readonly tier."""
     query, params = _linked_memories_call("tenant-a")
 
-    assert "sem.group_id IN $group_ids" in query
-    assert params["group_ids"] == ["tenant-a"]
+    assert "sem.group_id IN $tenant_namespaces" in query
+    assert params["tenant_namespaces"] == ["tenant-a"]
 
 
 def test_cf126_the_default_namespace_maps_to_the_empty_group_id() -> None:
@@ -62,7 +62,7 @@ def test_cf126_the_default_namespace_maps_to_the_empty_group_id() -> None:
     spaces are not interchangeable."""
     _query, params = _linked_memories_call("default")
 
-    assert params["group_ids"] == [""]
+    assert params["tenant_namespaces"] == [""]
 
 
 def test_cf126_an_unspecified_namespace_does_not_filter() -> None:
@@ -71,13 +71,13 @@ def test_cf126_an_unspecified_namespace_does_not_filter() -> None:
     query, params = _linked_memories_call(None)
 
     assert "group_id" not in query
-    assert "group_ids" not in params
+    assert "tenant_namespaces" not in params
 
 
 def test_cf126_blast_radius_threads_its_namespace_into_the_memory_fetch() -> None:
     """The parameter existed on query_blast_radius and reached exactly one of its four
     sub-queries; the memory fetch two lines above was exempt."""
-    source = (_SRC / "infrastructure/structure_queries.py").read_text(encoding="utf-8")
+    source = (_SRC / "infrastructure/graph_structure_reads.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     fn = next(
         n

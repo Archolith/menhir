@@ -7,6 +7,7 @@ import uuid as uuidlib
 
 import pytest
 
+from menhir.infrastructure.erasure_fence import ErasureFenceRepository
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.services.erasure_coordinator import ErasureCoordinator
 
@@ -257,8 +258,8 @@ def test_erasure_replay_finds_requeued_and_embed_pending_repairs(test_neo4j_repo
             if r["repair_key"] == failed_key] == [failed_key]
 
     class _Self:
-        def _fence_neo4j(self):
-            return test_neo4j_repo
+        def _erasure_fence(self) -> ErasureFenceRepository:
+            return ErasureFenceRepository(test_neo4j_repo)
 
     found = ErasureCoordinator._rederive_flagged_uuids(_Self(), {erased})
     assert found == {failed_key + "-item", ids["edge"]}

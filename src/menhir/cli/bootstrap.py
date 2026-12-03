@@ -5,11 +5,11 @@ from __future__ import annotations
 import logging
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from menhir.config import MemorySettings
 from menhir.config.authority_gates import scalar_view_authority_effective
-from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.infrastructure.graph_backend import open_graph_store
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
@@ -27,7 +27,7 @@ class HookServices:
     """
 
     settings: MemorySettings
-    neo4j: Neo4jRepository
+    neo4j: Any
     graph_adapter: MemoryGraphAdapter
     context_builder: object | None  # ContextBuilderService or None
 
@@ -45,12 +45,7 @@ def build_hook_services(
     registry = resolve_graph_extensions(extensions)
     settings = settings or MemorySettings.from_env()
 
-    neo4j = Neo4jRepository(
-        uri=settings.neo4j_uri,
-        database=settings.neo4j_database,
-        user=settings.neo4j_user,
-        password=settings.neo4j_password,
-    )
+    neo4j = open_graph_store(settings)
     graph_adapter = build_graph_adapter(neo4j, settings, extensions=registry)
 
     # Attempt full path for context recall.

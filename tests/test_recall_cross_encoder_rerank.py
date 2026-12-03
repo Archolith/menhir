@@ -782,7 +782,7 @@ def test_disabled_rerank_gives_no_model_dir_even_when_one_is_set(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-    monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", Inert)
+    monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", Inert)
     monkeypatch.setattr("menhir.core.bootstrap.MemoryGraphAdapter", Inert)
     monkeypatch.setattr("menhir.core.bootstrap.GraphitiClient", FakeGraphiti)
     monkeypatch.setattr("menhir.core.bootstrap.LLMAdapter", FakeLLM)

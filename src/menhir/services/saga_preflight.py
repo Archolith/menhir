@@ -25,6 +25,7 @@ from typing import Any
 
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure import process_liveness
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 
 logger = logging.getLogger(__name__)
 
@@ -209,12 +210,17 @@ def preflight_from_run(
 
 def _probe_client_read_timeout(dispatcher: Any) -> float | None:
     """Measure the connection's read deadline via whatever repository the handlers hold."""
+    missing = None
     for handler in getattr(dispatcher, "handlers", {}).values():
         adapter = getattr(handler, "graph_adapter", None)
-        repo = getattr(adapter, "neo4j", None)
-        probe = getattr(repo, "client_read_timeout_seconds", None)
-        if callable(probe):
-            return probe()
+        backend = getattr(adapter, "backend", None)
+        if backend is not None:
+            try:
+                return backend.client_read_timeout_seconds()
+            except GraphOperationNotImplemented as exc:
+                missing = exc
+    if missing is not None:
+        raise missing
     return None
 
 

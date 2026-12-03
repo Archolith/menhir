@@ -39,7 +39,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
     (_EL, "EpisodeLifecycleRepository.fetch_episode_processing", VISIBILITY): "DEFAULT",
     (_MQ, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
-    (_MQ, _MQR + "fetch_recent_memories", VISIBILITY): "DEFAULT",
+    (_MQ, _MQR + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
     (_MQ, _MQR + "fetch_memories_by_scope", VISIBILITY): "DEFAULT",
     (_MQ, _MQR + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
     # Views never carry memory_retired, so these are unchanged by the marker.
@@ -50,17 +50,18 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_I + "view_query_repository.py", "ViewQueryRepositoryMixin.list_views", VISIBILITY): "DEFAULT",
     # The source-memory lane of ranked recall, and its same-session neighbor window (#1057).
     ("services/recall_pipeline.py", "_build_source_memories", SEARCH): "DEFAULT",
-    (_MQ, _MQR + "get_session_episode_neighbors", VISIBILITY): "DEFAULT",
+    (_MQ, _MQR + "_get_session_episode_neighbors_neo4j", VISIBILITY): "DEFAULT",
     # --- DELEGATE: threads the caller's choice through ------------------------------------------
-    (_MQ, _MQR + "search_episode_embeddings", VISIBILITY): "DELEGATE",
+    (_MQ, _MQR + "_search_episode_embeddings_impl", VISIBILITY): "DELEGATE",
     (_I + "memory_graph_adapter.py", "MemoryGraphAdapter.search_episode_embeddings", SEARCH): "DELEGATE",
+    (_MQ, _MQR + "search_episode_embeddings", SEARCH): "DELEGATE",
     # --- MAINTENANCE: embedding backfill must cover retired episodes so history can find them ----
     # The listing and the ingest-export coverage read share this population predicate.
     (_EL, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
     (_MQ, _MQR + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
-    (_MQ, _MQR + "timeline_anchor", VISIBILITY): "HISTORICAL",
-    (_MQ, _MQR + "resolve_timeline_subject", VISIBILITY): "HISTORICAL",
+    (_MQ, _MQR + "_timeline_anchor_neo4j", VISIBILITY): "HISTORICAL",
+    (_I + "neo4j_backend/__init__.py", "Neo4jBackend.resolve_timeline_subject", VISIBILITY): "HISTORICAL",
     ("services/recall_pipeline.py", "run_recall_history", SEARCH): "HISTORICAL",
     ("services/timeline_service.py", "run_recall_timeline", SEARCH): "HISTORICAL",
 }

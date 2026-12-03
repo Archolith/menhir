@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import TYPE_CHECKING as _TYPE_CHECKING
+
+if _TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
+from dataclasses import dataclass, field
 
 from menhir.infrastructure.episode_lifecycle import (
     EpisodeLifecycleRepository,
@@ -32,3 +37,4 @@ class EpisodeRepository(
     """Compatibility facade for all episode-related graph operations."""
 
     neo4j: Neo4jRepository
+    _backend: GraphBackend | None = field(default=None, kw_only=True, repr=False)

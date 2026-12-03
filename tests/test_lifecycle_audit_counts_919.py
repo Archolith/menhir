@@ -27,7 +27,7 @@ pytestmark = pytest.mark.unit
 class _ScanHost(LifecycleConflictMixin):
     def __init__(self, rows) -> None:
         self.graph_adapter = MagicMock()
-        self.graph_adapter.neo4j.execute.return_value = rows
+        self.graph_adapter.backend.find_conflict_scan_candidates.return_value = rows
         self._check_contradictions_batch = AsyncMock(return_value=0)
 
 
@@ -36,7 +36,7 @@ async def test_a_short_page_is_done_even_when_the_limit_is_above_the_cap() -> No
     host = _ScanHost([{"uuid": "a", "name": "a", "content": "", "namespace": "default"}])
     result = await host.scan_for_conflicts(limit=5000)
     assert result["done"] is True
-    assert host.graph_adapter.neo4j.execute.call_args.kwargs["params"]["limit"] == 2000
+    assert host.graph_adapter.backend.find_conflict_scan_candidates.call_args.kwargs["limit"] == 2000
 
 
 @pytest.mark.asyncio

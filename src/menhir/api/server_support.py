@@ -162,10 +162,16 @@ def build_runtime_lifespan(
             **({"extensions": extensions} if extensions is not None else {}),
         )
         app.state.runtime_ctx = ctx
-        app.state.repo = ctx.built.neo4j
         graph_adapter = getattr(ctx.built, "graph_adapter", None)
-        if getattr(graph_adapter, "view_kinds", None) is None:
-            graph_adapter = build_graph_adapter(app.state.repo, settings, extensions=extensions)
+        from menhir.infrastructure.graph_backend import runtime_graph_backend
+
+        graph_backend = runtime_graph_backend(ctx.built)
+        if getattr(graph_adapter, "view_kinds", None) is None and graph_backend is not None:
+            graph_adapter = build_graph_adapter(
+                graph_backend, settings, extensions=extensions
+            )
+            graph_backend = graph_adapter.backend
+        app.state.graph_backend = graph_backend
         lifecycle_service = LifecycleService(
             graph_adapter=graph_adapter,
             graphiti_client=ctx.built.graphiti_client,

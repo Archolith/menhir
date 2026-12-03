@@ -16,7 +16,6 @@ from menhir.domain.namespace import namespace_to_group_ids
 from menhir.domain.temporal import parse_iso8601
 from menhir.domain.utils import days_ago
 from menhir.config import MemorySettings
-from menhir.infrastructure.cypher import Cypher
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.infrastructure.llm import LLMAdapter
 
@@ -82,29 +81,11 @@ class LifecycleConflictMixin:
         Returns dict with scanned, new_conflicts, next_cursor, done.
         """
         ns = str(namespace).strip() if namespace is not None else ""
-        query = (
-            Cypher()
-            .match("(n:Entity)")
-            .where(
-                "n.scope = 'PERSISTENT'",
-                "n.freshness <> 'GONE'",
-                "n.conflict_group_id IS NULL",
-            )
-            .where_if(cursor is not None, "n.uuid > $cursor")
-            .where_if(bool(ns), "coalesce(n.namespace, 'default') = $namespace")
-            .return_raw("n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, coalesce(n.namespace, 'default') AS namespace")
-            .order_by("n.uuid")
-            .limit()
-            .build()
-        )
         page_size = max(1, min(limit, 2000))
-        params: dict[str, Any] = {"limit": page_size}
-        if cursor is not None:
-            params["cursor"] = cursor
-        if ns:
-            params["namespace"] = ns
-        rows = await asyncio.to_thread(self.graph_adapter.neo4j.execute, query, params=params)
-        candidates = [dict(r) for r in rows]
+        candidates = await asyncio.to_thread(
+            self.graph_adapter.backend.find_conflict_scan_candidates,
+            limit=page_size, cursor=cursor, namespace=ns,
+        )
         new_conflicts = await self._check_contradictions_batch(candidates)
         next_cursor = str(candidates[-1]["uuid"]) if candidates else None
         return {

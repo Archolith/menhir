@@ -219,7 +219,8 @@ src/menhir/
 |                       pure latest/predecessor selector (select_event_assertion)
 |   |- truth/         Truth package (SSOT for provenance/trust): ReviewState, TruthAttestation, TruthClaim,
 |                     WardenLabel, ANCHOR_KINDS, KIND_TO_SIGNAL, DIVERSITY_FAMILY, SOURCE_CONFIDENCE_* constants
-|- infrastructure/    Neo4jRepository, GraphitiClient, MemoryGraphAdapter, schema bootstrap
+|- infrastructure/    GraphBackend, Neo4jRepository, GraphitiClient, MemoryGraphAdapter, schema bootstrap
+|   |- neo4j_backend/  Implements backend operations through the Neo4j repositories
 |   |- graphiti_extraction_policy.py  Menhir extraction-receipt/payload/binding policy on the fork's extraction hook
 |   |- graphiti_resolution_policy.py  Menhir identity-gate / candidate-filter / pre-resolution adapters + resolver seam
 |   |- graphiti_llm_adapter.py        Menhir LLM retry/strict-schema/RequestGuard adapter subclass
@@ -278,6 +279,10 @@ The runtime is now split into one persistent owner plus multiple optional client
   - shares the same backend/runtime as REST
 - REST (`api/server.py`, `api/routes.py`)
   - canonical external health/readiness/stats and memory API surface
+
+Application code uses named `GraphBackend` operations or `MemoryGraphAdapter` delegates for graph
+reads and writes. Backend repositories own Cypher, driver access, and graph credentials. A missing
+operation raises `GraphOperationNotImplemented` so the caller can report the failure explicitly.
 
 Startup modes:
 

@@ -38,8 +38,7 @@ def test_adapter_drops_each_retired_index_idempotently() -> None:
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
     executed: list[str] = []
-    adapter = MemoryGraphAdapter.__new__(MemoryGraphAdapter)
-    adapter.neo4j = SimpleNamespace(execute=lambda query, params=None: executed.append(query) or [])
+    adapter = MemoryGraphAdapter(SimpleNamespace(execute=lambda query, params=None: executed.append(query) or []))
 
     assert adapter.retire_obsolete_indexes() == []
     assert executed == get_retired_index_queries()
@@ -59,7 +58,7 @@ def _artifacts(*, schema_ready: bool, retire):
         ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
         phase_one_schema_ready=lambda **_: (calls.append("ready"), next(readiness))[1],
-        bootstrap_phase_one=lambda: (calls.append("bootstrap"), SimpleNamespace(
+        bootstrap_phase_one=lambda **_: (calls.append("bootstrap"), SimpleNamespace(
             success=True, queries_executed=1, failures=[]))[1],
         sync_edge_counts=lambda: 0,
     )

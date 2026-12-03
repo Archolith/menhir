@@ -125,7 +125,7 @@ def _refusing_adapter(**extra) -> SimpleNamespace:
         ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
         phase_one_schema_ready=lambda **_: False,
-        bootstrap_phase_one=lambda: SimpleNamespace(
+        bootstrap_phase_one=lambda **_: SimpleNamespace(
             success=False, queries_executed=1, failures=["constraint creation failed"],
         ),
         sync_edge_counts=lambda: None,

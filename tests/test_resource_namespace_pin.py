@@ -111,11 +111,10 @@ def test_uuid_selector_namespace_is_enforced_in_cypher() -> None:
 
     adapter.fetch_memory_by_uuid("node-1", namespace="tenant-a")
 
-    assert "coalesce(n.namespace, 'default') = $namespace" in neo4j.calls[0]["query"]
-    assert neo4j.calls[0]["params"] == {
-        "node_uuid": "node-1",
-        "namespace": "tenant-a",
-    }
+    from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+    assert tenant_scope_cypher("n") in neo4j.calls[0]["query"]
+    assert neo4j.calls[0]["params"] == {"node_uuid": "node-1", **tenant_scope_params("tenant-a")}
 
 
 @pytest.mark.unit

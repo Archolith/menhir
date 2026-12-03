@@ -13,9 +13,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
-from menhir.domain.recall_visibility import memory_retired_cypher
-from menhir.domain.retention import destructive_retention_allowed_cypher
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.retire_judge import (
     JUDGE_SYSTEM_PROMPT,
     MUST_NOT_KEEP,
@@ -25,13 +23,8 @@ from menhir.domain.retire_judge import (
     vote,
 )
 from menhir.domain.secret_scrub import detect_secrets
-from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
-from menhir.infrastructure.erasure_fence import marker_absent_cypher
-from menhir.infrastructure.memory_queries import MemoryQueryRepository
+from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
-from menhir.infrastructure.tool_event_repository import ToolEventRepository
-from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -69,47 +62,6 @@ class _ExecuteAdapter:
         return self._execute(query, params or {})
 
 
-def _retire_guards(v: str) -> str:
-    """The conditions `retire_memory` refuses on, for one node."""
-    return f"""
-    ( {non_derived_view_cypher(v)}
-      AND {non_structural_memory_cypher(v)}
-      AND {destructive_retention_allowed_cypher(v)}
-      AND ({v}['erased_at'] IS NULL
-           AND coalesce({v}.processing_substage, '') <> 'deleted_by_user'
-           AND {marker_absent_cypher(v)})
-      AND NOT coalesce({v}.user_flagged, false)
-      AND coalesce({v}.scope, 'PERSISTENT') <> 'CANDIDATE'
-      AND NOT ({v}:Episodic AND coalesce({v}.processing_state, '') IN ['PENDING', 'ENRICHING'])
-    )"""
-
-
-def _nomination_query() -> str:
-    # retire_memory marks and guards both halves of an episode pair, so nomination does too.
-    return f"""
-    MATCH (n)
-    WHERE (n:Entity OR n:Episodic)
-      AND {tenant_scope_cypher("n")}
-      AND NOT {memory_retired_cypher("n")}
-      AND {_retire_guards("n")}
-    {MemoryQueryRepository._EPISODE_PAIR_MATCH}
-    WITH n, nodes
-    WHERE all(x IN nodes WHERE {_retire_guards("x")})
-    RETURN n.uuid AS uuid, [x IN nodes | x.uuid] AS pair_uuids, labels(n) AS labels, n.type AS type,
-           n.content AS content, n.summary AS summary, n.name AS name,
-           toString(n.created_at) AS created_at,
-           ({memory_recency_cypher("n")} < datetime() - duration({{days: $idle_days}})
-            AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
-           CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date()
-                THEN true ELSE false END AS target_date_passed
-    ORDER BY {memory_recency_cypher("n")} ASC, n.uuid
-    LIMIT $scan_cap
-    """
-
-
-NOMINATION_QUERY = _nomination_query()
-
-
 def _memory_type(row: dict[str, Any]) -> str:
     if row.get("type"):
         return str(row["type"])
@@ -126,7 +78,7 @@ def _text(row: dict[str, Any]) -> str:
 
 
 def nominate(
-    execute: Execute, namespace: str | None, *, idle_days: int = 90, max_edge_count: int = 3,
+    graph: GraphBackend | Execute, namespace: str | None, *, idle_days: int = 90, max_edge_count: int = 3,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
     """Candidates with at least one signal, most signals first then least recently used.
@@ -135,10 +87,12 @@ def nominate(
     in it); scalar_replaced, stale_anchor and secret_hit are then attached to the rows it returned.
     """
     ns = normalize_namespace(namespace)
-    rows = execute(
-        NOMINATION_QUERY,
-        {**tenant_scope_params(ns), "idle_days": int(idle_days),
-         "max_edge_count": int(max_edge_count), "scan_cap": SCAN_CAP},
+    backend = graph if isinstance(graph, GraphBackend) else build_graph_backend(_ExecuteAdapter(graph))
+    rows = backend.nominate_retire_candidates(
+        namespace=ns,
+        idle_days=idle_days,
+        max_edge_count=max_edge_count,
+        scan_cap=SCAN_CAP,
     )
     candidates: dict[str, dict[str, Any]] = {}
     order: list[str] = []
@@ -175,12 +129,10 @@ def nominate(
         }
         order.append(uuid)
 
-    adapter = _ExecuteAdapter(execute)
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
-    typed = TypedAssertionRepository(adapter)
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):
         chunk = entity_uuids[i:i + _PROVENANCE_CHUNK]
-        for prov in typed.suppressible_provenance(namespace=ns, candidate_uuids=chunk):
+        for prov in backend.suppressible_provenance(namespace=ns, candidate_uuids=chunk):
             cand = candidates.get(str(prov.get("candidate_uuid")))
             if cand is None or cand["scalar"] is not None:
                 continue
@@ -188,11 +140,10 @@ def nominate(
                 continue
             cand["scalar"] = prov
             cand["signals"].append("scalar_replaced")
-    tool_events = ToolEventRepository(adapter)
     for i in range(0, len(order), _PROVENANCE_CHUNK):
         # Restricted to the candidates: a namespace-wide read is a top-N window by dirty_at.
         chunk = order[i:i + _PROVENANCE_CHUNK]
-        for stale in tool_events.stale_anchored_memories(namespace=ns, limit=1000, memory_uuids=chunk):
+        for stale in backend.stale_anchored_memories(namespace=ns, limit=1000, memory_uuids=chunk):
             cand = candidates.get(str(stale.get("memory_uuid")))
             if cand is None or cand["anchor"] is not None:
                 continue

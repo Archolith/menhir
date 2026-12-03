@@ -22,12 +22,12 @@ class _Repo:
                 "uuid": "q1", "name": LEAK, "session_id": "s1", "source": "t",
                 "processing_state": "PENDING", "preview": LEAK,
             }]
-        if "RETURN {\n            uuid: n.uuid" in query:
+        if "uuid: n.uuid" in query and "AS detail" in query:
             return [{"detail": {
                 "uuid": params["uuid"], "name": "n", "labels": ["Entity"], "scope": "SESSION",
                 "session_id": "s1", "source": "t", "content": LEAK, "neighbors": [], "episodes": [],
             }}]
-        if "RETURN DISTINCT\n            node.uuid AS uuid" in query:
+        if "node.uuid AS uuid" in query and "RETURN DISTINCT" in query:
             return [{"uuid": "e1", "label": LEAK, "labels": ["Entity"], "scope": "SESSION"}]
         return []
 

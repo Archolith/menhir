@@ -13,6 +13,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from time import perf_counter
+
+from menhir.infrastructure.graph_backend import (
+    GraphBackend, GraphOperationNotImplemented, build_graph_backend, open_graph_store,
+)
 from typing import Callable
 
 from menhir.explorer.extraction_lab_models import (  # noqa: F401
@@ -99,6 +103,7 @@ async def _run_extraction_arm(
     request: ExtractionLabRequest,
     *,
     llm_backend: object | None = None,
+    graph_backend: GraphBackend | None = None,
 ) -> ExtractionLabArmResult:
     """Run a single extraction arm: apply patches, extract, score."""
     started = perf_counter()
@@ -161,7 +166,7 @@ async def _run_extraction_arm(
             known_entities = list(arm.tuning.forced_known_entities)
         elif arm.tuning.enable_candidate_lookup and request.source_namespace:
             known_entities = await _lookup_known_entities(
-                clients, request.source_namespace, request.current_message
+                graph_backend, request.source_namespace, request.current_message, settings=settings
             )
 
         # Apply prompt variant + candidate-lookup monkey-patch if needed. prompt_library
@@ -298,6 +303,8 @@ async def _run_extraction_arm(
             known_entities_used=known_entities,
         )
 
+    except GraphOperationNotImplemented:
+        raise
     except Exception as exc:
         return ExtractionLabArmResult(
             id=arm.id,
@@ -326,52 +333,34 @@ async def _run_extraction_arm(
 
 
 async def _lookup_known_entities(
-    clients: object,
+    backend: GraphBackend | None,
     namespace: str | None,
     message: str,
+    *,
+    settings: object | None = None
 ) -> list[str]:
-    """Phase 2's candidate lookup: existing PERSISTENT entity names in `namespace`
-    (a real graphiti-core group_id, e.g. "lme-830ce83f") that appear literally in
-    `message` -- independent of RELEVANT_SCHEMA_LIMIT / context_episode_count, which
-    is the entire point (see the plan's Phase 2 spec). Deliberately the cheapest
-    possible signal for a first test: exact case-insensitive substring match, no
-    embedding similarity -- the belief-supersession plan's own "Candidate Retrieval"
-    philosophy is "intentionally over-include, let the downstream step filter," and
-    that downstream filter here is the extractor's own judgment (the KNOWN ENTITIES
-    block states a fact, not a command).
+    """Suggest persistent names that occur literally in the input."""
+    if not namespace or (backend is None and settings is None):
+        return []
 
-    Fails safe to [] on any error, missing namespace, or missing driver -- a failed
-    lookup must never crash extraction, and an empty result is exactly the
-    "no additional signal" case every other code path here already handles.
-    """
-    if not namespace:
-        return []
-    driver = getattr(clients, "driver", None)
-    if driver is None:
-        return []
+    def read_names() -> list[str]:
+        if backend is not None:
+            return backend.extraction_candidate_names(namespace)
+        with open_graph_store(settings) as store:
+            return build_graph_backend(store).extraction_candidate_names(namespace)
+
     try:
-        # graphiti_core.driver.neo4j_driver.Neo4jDriver.execute_query(cypher, **kwargs)
-        # pops kwargs["params"] as the query parameter dict and auto-fills database_
-        # from the driver's own bound database -- NOT a bare namespace=... kwarg (that
-        # would be forwarded straight to the underlying neo4j driver's execute_query,
-        # which does not accept arbitrary query params that way).
-        result = await driver.execute_query(
-            """
-            MATCH (n:Entity)
-            WHERE n.group_id = $namespace AND n.scope = 'PERSISTENT'
-            RETURN DISTINCT n.name AS name
-            """,
-            params={"namespace": namespace},
-        )
-        records = result.records
+        names = await asyncio.to_thread(read_names)
+    except GraphOperationNotImplemented:
+        raise
     except Exception:
         logger.warning("Extraction Lab candidate lookup failed for namespace=%s", namespace, exc_info=True)
         return []
 
     message_lower = message.lower()
     matched: list[str] = []
-    for record in records:
-        name = str(record.get("name") or "").strip()
+    for record in names:
+        name = record.strip()
         # Skip short/generic names (e.g. "user", "it") -- a 2-3 char substring match
         # against arbitrary message text is noise, not signal, and inflates the
         # unsupported_inference_rate without helping recall.
@@ -384,6 +373,8 @@ async def _lookup_known_entities(
 
 async def run_extraction_lab(
     request: ExtractionLabRequest,
+    *,
+    graph_backend: GraphBackend | None = None,
 ) -> ExtractionLabRunPayload:
     """Run all enabled extraction arms.
 
@@ -422,7 +413,8 @@ async def run_extraction_lab(
         )
 
     arm_results = [
-        await _run_extraction_arm(arm, request, llm_backend=llm_backend) for arm in enabled
+        await _run_extraction_arm(arm, request, llm_backend=llm_backend, graph_backend=graph_backend)
+        for arm in enabled
     ]
 
     return ExtractionLabRunPayload(

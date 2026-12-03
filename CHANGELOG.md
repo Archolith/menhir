@@ -1,3 +1,9 @@
+## 2026-12-03 - Route application graph access through GraphBackend (#1158)
+
+- Move graph operations, connection settings, and probes behind named backend methods. Keep Neo4j as the graph store.
+- Keep Neo4j query and repository implementations in the Neo4j backend. Missing backend operations raise before touching the graph.
+- Verify that application callers cannot bypass the backend and that runtime connections use the updated password after rotation.
+
 ## 2026-12-02 - archolith-menhir-client releases on its own tags (#1156)
 
 - `.github/workflows/publish-client.yml`: a `client-vX.Y.Z` tag publishes `client/` to PyPI as `archolith-menhir-client`. It uses the same exact-commit `tests.yml` gate as the server release, checks the tag against `client/pyproject.toml` and `menhir_client.__version__`, installs the wheel on its own and refuses it if it pulls in the server, Graphiti or the web stack, then publishes with trusted publishing and creates a GitHub release not marked Latest. `v*` tags and `publish-pypi.yml` are unchanged.
@@ -65,17 +71,3 @@
 - `tests/test_replay_scoped_digest.py`: other stages' differences do not count; ten kinds of
   Graphiti-output change still do.
 - `.agent/tasks-ingest.md`, `docs/runbooks/release.md`: what the digest covers.
-
-## 2026-12-01 - Self-bound episodes are seeded and replayable (#469)
-
-- Under replay capture, an episode whose receipt carries a self-subject or inferred endpoint is now
-  seeded too. The namespace's canonical and inferred self uuids go to the fork's new
-  `uuid_seed_preserve` (`archolith-graphiti-core==0.32.1.post4`), so the reseed keeps the bound
-  node's uuid and the pre-resolution hook still finds it (ADR 0010 unchanged: the reseed never
-  assigns a reserved uuid, it only leaves one in place). Before this the call ran unseeded and its
-  capture was `incomplete`, which made D8 episode 12 `unavailable`. On a fork without the parameter
-  the old fail-closed path stays. Production (capture off) is unchanged.
-- The twin records `ingest_graphiti_candidate_incomplete_reasons` (sorted reason slugs, null unless
-  `incomplete`); the erasure tombstone removes it.
-- Graphiti capture contract stays at version 2: it already defines seeded uuids under capture, and
-  no complete receipt can change, since these calls were `incomplete` before.

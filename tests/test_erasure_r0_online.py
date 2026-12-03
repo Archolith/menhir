@@ -45,7 +45,7 @@ async def test_failed_fence_release_leaves_the_op_and_the_orphan_job_releases_it
             raise RuntimeError("release failed on purpose")
 
         with monkeypatch.context() as patch:
-            patch.setattr("menhir.services.erasure_coordinator.release_memory", _boom)
+            patch.setattr("menhir.infrastructure.erasure_fence.release_memory", _boom)
             out = rig.coord.erase_memory(q)
 
         op_id = out["op_id"]

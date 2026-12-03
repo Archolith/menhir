@@ -36,7 +36,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 from menhir.infrastructure import operation_owner as oo
-from menhir.infrastructure.neo4j import revocation_scope
+from menhir.infrastructure.graph_backend import revocation_scope
 
 logger = logging.getLogger(__name__)
 

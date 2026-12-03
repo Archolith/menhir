@@ -108,7 +108,7 @@ def test_create_work_artifact_still_writes_artifact_location_with_path_and_proje
 #    NOT reference the deleted edge types.
 @pytest.mark.unit
 def test_structure_resolver_still_reaches_locations_through_has_location() -> None:
-    src = (SRC_ROOT / "infrastructure" / "structure_queries.py").read_text(encoding="utf-8")
+    src = (SRC_ROOT / "infrastructure" / "graph_structure_reads.py").read_text(encoding="utf-8")
 
     assert "-[:HAS_LOCATION]->(l:TodoLocation)" in src
     assert ":HAS_LOCATION" in src

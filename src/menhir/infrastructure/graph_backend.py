@@ -1,0 +1,713 @@
+"""Named graph operations and repository factories for application callers."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.domain.facet_candidate_source import FacetGraphReader
+    from menhir.infrastructure.erasure_fence import ErasureFenceRepository
+    from menhir.infrastructure.project_identity_binding import RootBinding
+    from menhir.infrastructure.publish_fence import ClaimFence, GateFence
+
+
+class SagaOwnershipRevoked(RuntimeError):
+    """A statement was not dispatched because the caller lost ownership of its operation.
+
+    Deliberately NOT a Neo4j error: nothing went wrong with the database, and a caller catching
+    driver exceptions to retry must not swallow this one -- retrying is the exact thing it exists
+    to stop.
+    """
+
+
+class GraphOperationNotImplemented(NotImplementedError):
+    """The selected backend has no implementation for a named graph operation."""
+
+    def __init__(self, backend: str, operation: str) -> None:
+        self.backend = backend
+        self.operation = operation
+        super().__init__(f"{backend} does not implement {operation}")
+
+
+class GraphBackend(ABC):
+    """Abstract factory producing a cohesive, self-contained repository family for one graph engine."""
+
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        """Short canonical backend name."""
+
+    @property
+    @abstractmethod
+    def store(self) -> Any:
+        """Underlying graph driver/repository handle."""
+
+    def todos(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "todos")
+
+    def artifacts(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "artifacts")
+
+    def work_artifacts(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "work_artifacts")
+
+    def personal_memory(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "personal_memory")
+
+    def candidates(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "candidates")
+
+    def verifiers(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "verifiers")
+
+    def reversion(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "reversion")
+
+    def episode_maintenance(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "episode_maintenance")
+
+    def erasure_derived_preview(
+        self, erased_uuids: list[str], *, twin_found: bool | None = None
+    ) -> dict[str, object]:
+        """Classify derived graph data before the erasure coordinator seals the targets."""
+        raise GraphOperationNotImplemented(self.name, "episodes.erasure_derived_preview")
+
+    def close(self) -> None:
+        raise GraphOperationNotImplemented(self.name, "close")
+
+    def build_graphiti_driver(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "connection.graphiti_driver")
+
+    def prepare_runtime(self) -> None:
+        """Run backend-specific recovery before starting graph writers."""
+        raise GraphOperationNotImplemented(self.name, "prepare_runtime")
+
+    def scheduler_projection_lifecycle(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "scheduler_projection_lifecycle")
+
+    def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
+        raise GraphOperationNotImplemented(self.name, "embedding_dimension_health")
+
+    def client_read_timeout_seconds(self) -> float | None:
+        raise GraphOperationNotImplemented(self.name, "connection.client_read_timeout")
+
+    def snapshot_store_identity(self) -> tuple[str, str | None] | None:
+        raise GraphOperationNotImplemented(self.name, "snapshot.store_identity")
+
+    def subject_export_nodes(self, namespace: str | None) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "subject_export_nodes")
+
+    def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "subject_export_relationships")
+
+    def list_merge_survivors(self) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "list_merge_survivors")
+
+    def read_bench_graph_snapshot(self, namespace: str) -> dict[str, list[dict[str, Any]]]:
+        raise GraphOperationNotImplemented(self.name, "read_bench_graph_snapshot")
+
+    def read_gate_fence(self, namespace_key: str) -> GateFence:
+        raise GraphOperationNotImplemented(self.name, "read_gate_fence")
+
+    def check_publish_fence(self, claim: ClaimFence, gate: GateFence | None) -> None:
+        raise GraphOperationNotImplemented(self.name, "check_publish_fence")
+
+    def run_publish_fenced[T](
+        self, claim: ClaimFence, gate: GateFence | None, call: Callable[[Any], T]
+    ) -> T:
+        raise GraphOperationNotImplemented(self.name, "run_publish_fenced")
+
+    def requeue_fenced(self, claim: ClaimFence, reason: str) -> bool:
+        raise GraphOperationNotImplemented(self.name, "requeue_fenced")
+
+    def erasure_fence(self) -> ErasureFenceRepository:
+        raise GraphOperationNotImplemented(self.name, "erasure_fence")
+
+    def facet_graph_reader(self) -> FacetGraphReader:
+        raise GraphOperationNotImplemented(self.name, "facet_graph_reader")
+
+    def suppressible_provenance(
+        self, *, namespace: str, candidate_uuids: list[str]
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "suppressible_provenance")
+
+    def find_conflict_scan_candidates(
+        self, *, limit: int, cursor: str | None, namespace: str
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "find_conflict_scan_candidates")
+
+    def read_turn_evidence_roles(self, turn_ids: list[str]) -> dict[str, str]:
+        raise GraphOperationNotImplemented(self.name, "read_turn_evidence_roles")
+
+    def list_project_identity_candidates(self) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "list_project_identity_candidates")
+
+    def lookup_project_root_binding(self, root_path: str) -> RootBinding | None:
+        raise GraphOperationNotImplemented(self.name, "lookup_project_root_binding")
+
+    def active_project_id_for_root(self, root_path: str) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "active_project_id_for_root")
+
+    def replay_source_access(self, queue_uuid: str, twin_uuid: str) -> dict[str, Any]:
+        raise GraphOperationNotImplemented(self.name, "replay_source_access")
+
+    def replay_published_sources(self, namespace: str) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "replay_published_sources")
+
+    def count_replay_erased_twins(self, namespace: str) -> int:
+        raise GraphOperationNotImplemented(self.name, "count_replay_erased_twins")
+
+    def replay_admitted_turns(self, queue_uuid: str) -> tuple[dict[str, Any], ...]:
+        raise GraphOperationNotImplemented(self.name, "replay_admitted_turns")
+
+    def extraction_candidate_names(self, namespace: str) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "extraction_candidate_names")
+
+    def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "secret_scan_page")
+
+    def carry_verbatim_replay(self, target: GraphBackend, namespace: str) -> int:
+        raise GraphOperationNotImplemented(self.name, "replay.carry_verbatim")
+
+    def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:
+        raise GraphOperationNotImplemented(self.name, "replay.write_loose_turns")
+
+    def ready_replay_projections(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "replay.ready_projections")
+
+    def write_replay_verbatim_episodes(self, batch: list[dict[str, Any]]) -> None:
+        raise GraphOperationNotImplemented(self.name, "replay.write_verbatim_episodes")
+
+    def replay_target_is_empty(self) -> bool:
+        raise GraphOperationNotImplemented(self.name, "replay_target_is_empty")
+
+    def replay_target_has_twin(self, twin_uuid: str, *, migrated: bool) -> bool:
+        raise GraphOperationNotImplemented(self.name, "replay_target_has_twin")
+
+    def replay_semantic_nodes(self, namespace: str) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "replay_semantic_nodes")
+
+    def replay_semantic_edges(self, namespace: str) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "replay_semantic_edges")
+
+    def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
+        raise GraphOperationNotImplemented(self.name, "reset_incomplete_replay_episode")
+
+    def restore_replay_episode_metadata(
+        self, queue_uuid: str, carried: dict[str, Any], turns: tuple[Mapping[str, Any], ...]
+    ) -> None:
+        raise GraphOperationNotImplemented(self.name, "restore_replay_episode_metadata")
+
+    def read_replay_output(self, queue_uuid: str, twin_uuid: str) -> tuple[str | None, str | None]:
+        raise GraphOperationNotImplemented(self.name, "read_replay_output")
+
+    def typed_assertion_repairs(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "typed_assertion_repairs")
+
+    def view_projection_repairs(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "view_projection_repairs")
+
+    def project_identity_bindings(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "project_identity_bindings")
+
+    def publication_intents(
+        self,
+        *,
+        tombstone_digests: Any = None,
+        artifact_manifests: Any = None,
+    ) -> Any:
+        raise GraphOperationNotImplemented(self.name, "publication_intents")
+
+    def count_decisions(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "count_decisions")
+
+    def turn_evidence(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "turn_evidence")
+
+    def build_reports(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "build_reports")
+
+    def consolidation(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "consolidation")
+
+    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> Any:
+        raise GraphOperationNotImplemented(self.name, "projection_lifecycle")
+
+    def read_snapshot_receipts(
+        self,
+        namespaces: list[str],
+        *,
+        max_embedding_failures: int,
+        embedding_model: str | None = None,
+    ) -> tuple[Any, Any]:
+        raise GraphOperationNotImplemented(self.name, "read_snapshot_receipts")
+
+    def resolve_structural_entities(
+        self,
+        project: str | list[str] | None,
+        file_paths: list[str],
+        *,
+        limit: int | None = 50,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "structural.resolve_structural_entities")
+
+    def create_anchor_edges(
+        self,
+        memory_uuid: str | list[str],
+        structural_uuids: list[str],
+        *,
+        confidence: float = 0.9,
+        source: str = "structural_anchoring",
+        max_edges: int = 256,
+    ) -> int:
+        raise GraphOperationNotImplemented(self.name, "structural.create_anchor_edges")
+
+    def mark_structure_files_dirty(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> int:
+        raise GraphOperationNotImplemented(self.name, "structural.mark_structure_files_dirty")
+
+    def mark_structure_files_dirty_unknown_project(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int]:
+        raise GraphOperationNotImplemented(
+            self.name, "structural.mark_structure_files_dirty_unknown_project"
+        )
+
+    def fetch_memory_by_uuid(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        """Find one entity or episode, optionally scoped to a namespace."""
+        raise GraphOperationNotImplemented(self.name, "fetch_memory_by_uuid")
+
+    def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
+        """Find real entities linked to an episode or its admission turn, including its twin."""
+        raise GraphOperationNotImplemented(self.name, "fetch_linked_entities_for_episode")
+
+    def _fetch_linked_entity_rows(self, episode_uuid: str) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "episodes.fetch_linked_entities_for_episode")
+
+    def lookup_entities_by_normalized_names(
+        self, namespace: str, spellings: list[str],
+    ) -> list[dict[str, str]]:
+        """Exact same-namespace :Entity lookup by bounded normalized name spellings."""
+        raise GraphOperationNotImplemented(self.name, "lookup_entities_by_normalized_names")
+
+    def get_project_root_path(self, project_name: str) -> str | None:
+        """Read the last scanned root. A cross-project reference alone has no root."""
+        raise GraphOperationNotImplemented(self.name, "get_project_root_path")
+
+    def list_structure_projects(self) -> list[dict[str, Any]]:
+        """Return all ingested structural project entities."""
+        raise GraphOperationNotImplemented(self.name, "list_structure_projects")
+
+    def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
+        """Return structure_project values that have entities but no project entity."""
+        raise GraphOperationNotImplemented(self.name, "list_orphan_structure_projects")
+
+    def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
+        """Return symbols for a normalized file path, directory prefix (trailing /), or whole project."""
+        raise GraphOperationNotImplemented(self.name, "query_symbols")
+
+    def list_dirty_files(
+        self, *, project: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Files currently marked dirty by a filesystem/tool event."""
+        raise GraphOperationNotImplemented(self.name, "list_dirty_files")
+
+    def stale_anchored_memories(
+        self,
+        *,
+        project: str | None = None,
+        limit: int = 200,
+        namespace: str | None = None,
+        memory_uuids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "structural.stale_anchored_memories")
+
+    def count_pending_episodes(self, session_id: str | None = None) -> int:
+        """Count SESSION-scoped episodes currently in PENDING or ENRICHING state."""
+        raise GraphOperationNotImplemented(self.name, "count_pending_episodes")
+
+    def fetch_recent_memories(
+        self, limit: int = 10, namespace: str | None = None
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_recent_memories")
+
+    def fetch_flagged_memories(
+        self,
+        limit: int = 10,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_flagged_memories")
+
+    def fetch_flagged_pin_counts(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_flagged_pin_counts")
+
+    def fetch_flagged_memory_bootstrap_version(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> str:
+        raise GraphOperationNotImplemented(
+            self.name, "queries.fetch_flagged_memory_bootstrap_version"
+        )
+
+    def search_episode_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 10,
+        namespace: str | None = None,
+        model: str | None = None,
+        subject_uuid: str | None = None,
+        resolved_only: bool = False,
+        sources: Any = None,
+        include_retired: bool = False,
+        vector_catalog: Any = None,
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.search_episode_embeddings")
+
+    def fetch_temporal_facts(
+        self, node_uuids: list[str], *, namespace: str | None = None
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_temporal_facts")
+
+    def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
+
+    def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_fact_edges")
+
+    def search_assertion_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 50,
+        namespaces: list[str] | None = None,
+        vector_catalog: Any = None,
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.search_assertion_embeddings")
+
+    def fetch_assertion_candidate_metadata(
+        self, assertion_ids: list[str]
+    ) -> list[dict[str, object]]:
+        """Hydrate scoring/display fields for surfaced :TypedAssertion observations by id."""
+        raise GraphOperationNotImplemented(self.name, "fetch_assertion_candidate_metadata")
+
+    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
+        raise GraphOperationNotImplemented(self.name, "fetch_candidate_provenance")
+
+    def resolve_timeline_subject(
+        self, *, subject: str, namespace: str | None
+    ) -> list[dict[str, Any]]:
+        """Resolve a subject thread anchor among visible non-View :Entity nodes in scope."""
+        raise GraphOperationNotImplemented(self.name, "resolve_timeline_subject")
+
+    def list_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
+        """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""
+        raise GraphOperationNotImplemented(self.name, "list_pending_derived_rederive")
+
+    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "queries.load_derived_rederive_item")
+
+    def fetch_result_provenance(
+        self, uuids: list[str], namespace: str | None
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_result_provenance")
+
+    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+        """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
+        raise GraphOperationNotImplemented(self.name, "fetch_node_receipts")
+
+    def timeline_facts(
+        self, *, episode_uuids: list[str], namespace: str | None
+    ) -> dict[str, list[dict[str, Any]]]:
+        """RELATES_TO facts attached to the page's episodes, grouped per episode."""
+        raise GraphOperationNotImplemented(self.name, "timeline_facts")
+
+    def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_memory_overview")
+
+    def get_session_episode_neighbors(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Any = None,
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.get_session_episode_neighbors")
+
+    def timeline_page(
+        self,
+        *,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+        after: tuple[str, str | None, str] | None = None,
+        before: tuple[str, str | None, str] | None = None,
+        window_from: str | None = None,
+        window_to: str | None = None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.timeline_page")
+
+    def timeline_anchor(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "queries.timeline_anchor")
+
+    def explorer(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "explorer")
+
+    def structure_reads(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "structure_reads")
+
+    def memory_queries(self, *, vector_catalog: Any = None) -> Any:
+        raise GraphOperationNotImplemented(self.name, "memory_queries")
+
+    def episodes(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "episodes")
+
+    def correlations(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "correlations")
+
+    def structure(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "structure")
+
+    def temporal(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "temporal")
+
+    def views(self, *, extensions: Any = None) -> Any:
+        raise GraphOperationNotImplemented(self.name, "views")
+
+    def tool_events(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "tool_events")
+
+    def typed_assertions(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "typed_assertions")
+
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+        raise GraphOperationNotImplemented(self.name, "schema.phase_one_schema_ready")
+
+    def phase_one_constraint_duplicates(self) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "phase_one_constraint_duplicates")
+
+    def scalar_state_schema_ready(self) -> bool:
+        raise GraphOperationNotImplemented(self.name, "schema.scalar_state_schema_ready")
+
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+        raise GraphOperationNotImplemented(self.name, "schema.bootstrap_phase_one")
+
+    def retire_obsolete_indexes(self) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "schema.retire_obsolete_indexes")
+
+    def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
+        raise GraphOperationNotImplemented(self.name, "ensure_evidence_lifecycle_schema")
+
+    def ensure_vector_indexes(self, *, embedding_dimensions: int | None = None) -> dict[str, str]:
+        raise GraphOperationNotImplemented(self.name, "schema.ensure_vector_indexes")
+
+    def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+        raise GraphOperationNotImplemented(self.name, "count_namespace")
+
+    def count_namespace_by_label(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "count_namespace_by_label")
+
+    def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
+        raise GraphOperationNotImplemented(self.name, "fetch_node_namespaces")
+
+    def capture_namespace_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "capture_namespace_uuids")
+
+    def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "fetch_artifact_source_owner")
+
+    def begin_structure_scan(self, claim: Any) -> int:
+        raise GraphOperationNotImplemented(self.name, "begin_structure_scan")
+
+    def write_project_structure(
+        self,
+        scan: Any,
+        session_id: str,
+        user_id: str,
+    ) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "structure.write_project_structure")
+
+    def write_document(
+        self,
+        file_path: str,
+        content: str,
+        *,
+        project: str,
+        structure_path: str,
+        project_id: str,
+        identity_generation: int,
+        identity_root: str,
+        session_id: str,
+        user_id: str,
+        document_type: str = "generic",
+    ) -> None:
+        raise GraphOperationNotImplemented(self.name, "structure.write_document")
+
+    def refresh_indexed_binding(
+        self,
+        project_name: str,
+        fingerprint: str,
+        commit: str,
+        repository: str,
+        dirty: bool,
+        *,
+        claim: Any,
+        scan_generation: int,
+    ) -> bool:
+        raise GraphOperationNotImplemented(self.name, "structure.refresh_indexed_binding")
+
+    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "find_cross_linked_semantic_entities")
+
+    def nominate_retire_candidates(
+        self,
+        *,
+        namespace: str | None,
+        idle_days: int,
+        max_edge_count: int,
+        scan_cap: int,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "retire.nominate_candidates")
+
+
+def is_server_rolled_back_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` proves the graph server rolled the statement back."""
+    try:
+        from neo4j.exceptions import ClientError, TransientError
+    except ImportError:
+        return False
+    return isinstance(exc, (ClientError, TransientError))
+
+
+def open_graph_store(
+    settings: Any = None,
+    *,
+    uri: str | None = None,
+    database: str | None = None,
+    user: str | None = None,
+    password: str | None = None,
+    **kwargs: Any,
+) -> Any:
+    """Open the configured graph repository behind the backend boundary."""
+    from menhir.infrastructure.neo4j import Neo4jRepository
+
+    return Neo4jRepository(
+        **neo4j_connection_options(settings, uri=uri, database=database, user=user, password=password),
+        **kwargs,
+    )
+
+
+def neo4j_connection_options(
+    settings: Any,
+    *,
+    uri: str | None = None,
+    database: str | None = None,
+    user: str | None = None,
+    password: str | None = None,
+) -> dict[str, str]:
+    """Resolve Neo4j connection settings at the backend boundary."""
+    return {
+        "uri": uri if uri is not None else settings.neo4j_uri,
+        "database": database if database is not None else settings.neo4j_database,
+        "user": user if user is not None else settings.neo4j_user,
+        "password": password if password is not None else settings.neo4j_password,
+    }
+
+
+def probe_neo4j_connection(uri: str, user: str, password: str) -> bool:
+    """Check a configured Neo4j connection before the runtime is assembled."""
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    return Neo4jBackend._probe_connection(uri, user, password)
+
+
+def runtime_graph_backend(artifacts: Any) -> GraphBackend | None:
+    """Resolve the runtime's adapter backend, including legacy assembly inputs."""
+    adapter = getattr(artifacts, "graph_adapter", None)
+    backend = getattr(adapter, "backend", None)
+    if backend is not None:
+        return backend
+    store = getattr(artifacts, "neo4j", None)
+    if store is None:
+        store = getattr(adapter, "neo4j", None)
+    return build_graph_backend(store) if store is not None else None
+
+
+def graph_driver_errors() -> tuple[type[BaseException], ...]:
+    """Return the backend driver/transport error classes caught by CLI commands."""
+    errors: list[type[BaseException]] = [OSError]
+    try:
+        from neo4j.exceptions import DriverError, Neo4jError
+
+        errors.extend([DriverError, Neo4jError])
+    except ImportError:
+        pass
+    return tuple(errors)
+
+
+def is_graph_unavailable_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` indicates the graph backend is unreachable."""
+    if isinstance(exc, OSError):
+        return True
+    try:
+        from neo4j.exceptions import ServiceUnavailable
+
+        return isinstance(exc, ServiceUnavailable)
+    except ImportError:
+        return False
+
+
+def revocation_scope(should_continue: Callable[[], bool] | None = None) -> Any:
+    """Backend-neutral re-export of saga writer revocation context."""
+    from menhir.infrastructure.neo4j import revocation_scope as _revocation_scope
+
+    return _revocation_scope(should_continue)
+
+
+def build_graph_backend(store: Any) -> GraphBackend:
+    """Return the self-contained ``GraphBackend`` matching ``store``."""
+    if isinstance(store, GraphBackend):
+        return store
+
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    return Neo4jBackend(store)

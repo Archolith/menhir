@@ -72,6 +72,14 @@ unrelated whole-repository cleanup into part of an ordinary change.
 Required CI must be green on the exact SHA being merged or released. A later local edit invalidates
 an earlier CI result. PyPI publication already enforces this exact-SHA test gate.
 
+For graph boundary changes, run `tests/infrastructure/test_graph_access_boundary.py` to check for
+direct driver and query access from application code. Run
+`tests/infrastructure/test_graph_backend_password_rotation.py` with `--run-online` and
+`MENHIR_RUN_NEO4J_PASSWORD_ROTATION=1` against disposable Neo4j. The test creates and rotates a
+temporary user, then checks that new application connections use the backend's credentials. Set
+`MENHIR_TEST_NEO4J_URI`, `MENHIR_TEST_NEO4J_PASSWORD`, and optionally `MENHIR_TEST_NEO4J_USER`.
+Use a test account that can create and drop users on the disposable database.
+
 ## Risk tiers
 
 | Change | Minimum local verification | When to broaden |

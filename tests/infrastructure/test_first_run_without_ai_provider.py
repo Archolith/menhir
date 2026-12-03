@@ -61,9 +61,7 @@ class _Neo4j:
 def _adapter(neo4j: _Neo4j):
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
-    adapter = MemoryGraphAdapter.__new__(MemoryGraphAdapter)
-    adapter.neo4j = neo4j
-    return adapter
+    return MemoryGraphAdapter(neo4j)
 
 
 def test_the_three_relaxed_indexes_are_ones_menhir_never_creates() -> None:
@@ -130,5 +128,5 @@ def test_bootstrap_requires_graphiti_indexes_exactly_when_it_builds_them() -> No
     # readiness call in the bootstrap path is pinned to the same decision as the build, and a
     # slice would quietly stop covering a third call added below it.
     assert source.count("phase_one_schema_ready") == source.count(
-        "require_graphiti=graphiti_in_play"
+        "phase_one_schema_ready, require_graphiti=graphiti_in_play"
     ), "every readiness call in bootstrap must be pinned to the build decision"

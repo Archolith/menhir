@@ -29,6 +29,7 @@ from menhir.domain.graphiti_replay_receipt import (
     receipt_from_twin,
 )
 from menhir.infrastructure import graphiti_observation_store as observation_store
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.graphiti_receipt_fields import (
     MENHIR_VERSION,
     _prompt_bundle_sha256,
@@ -157,15 +158,10 @@ class PlanEntry:
 
 def source_access_probe(source_graph: Any, queue_uuid: str, twin_uuid: str) -> Callable[[], str]:
     """Live check of one source episode: ``erased`` once its twin or queue node is erased."""
+    backend = build_graph_backend(source_graph)
 
     def probe() -> str:
-        rows = source_graph.execute(
-            "OPTIONAL MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH (t:Episodic {uuid: $t}) "
-            "RETURN q.erased_at AS qe, q.processing_substage AS qs, t.erased_at AS te, "
-            "t.processing_substage AS ts, t.ingest_graphiti_publish_seq AS seq, t.uuid AS tu",
-            params={"q": queue_uuid, "t": twin_uuid},
-        )
-        row = dict(rows[0]) if rows else {}
+        row = backend.replay_source_access(queue_uuid, twin_uuid)
         if row.get("tu") is None or row.get("seq") is None:
             return "erased"
         if row.get("qe") or row.get("te") or "deleted_by_user" in (row.get("qs"), row.get("ts")):
@@ -493,10 +489,8 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     """Copy the queue node into the (empty) target as PENDING."""
     q = dict(source.queue)
     # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
-    target_graph.neo4j.execute(
-        "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
-        params={"u": source.queue_uuid},
-    )
+    backend = target_graph.backend
+    backend.reset_incomplete_replay_episode(source.queue_uuid)
     target_graph.create_pending_episode(
         episode_uuid=source.queue_uuid,
         name=q.get("name") or "",
@@ -513,17 +507,7 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
         turn_role=q.get("turn_role"),
     )
     carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
-    if carried:
-        target_graph.neo4j.execute(
-            "MATCH (n:Episodic {uuid: $u}) SET n += $props",
-            params={"u": source.queue_uuid, "props": carried},
-        )
-    for turn in source.turn_evidence:
-        target_graph.neo4j.execute(
-            "MATCH (n:Episodic {uuid: $u}) MERGE (t:TurnEvidence {turn_id: $turn_id}) "
-            "SET t += $props MERGE (n)-[:ADMITTED_ON]->(t)",
-            params={"u": source.queue_uuid, "turn_id": turn["turn_id"], "props": dict(turn)},
-        )
+    backend.restore_replay_episode_metadata(source.queue_uuid, carried, source.turn_evidence)
 
 
 def carry_verbatim(source_graph: Any, target_graph: Any, namespace: str) -> int:
@@ -537,64 +521,15 @@ def carry_verbatim(source_graph: Any, target_graph: Any, namespace: str) -> int:
     ``turn_id``). Also copies the namespace's turns that no episode admitted (store-only context
     turns), which are evidence only. Returns the number of nodes copied or refreshed.
     """
-    from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher
-
-    loose = [
-        r["turn"]
-        for r in source_graph.execute(
-            "MATCH (t:TurnEvidence {namespace: $ns}) WHERE NOT (t)<-[:ADMITTED_ON]-() "
-            "AND t.turn_id IS NOT NULL RETURN properties(t) AS turn",
-            params={"ns": namespace},
-        ) or []
-    ]
-    if loose:
-        target_graph.execute(
-            "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
-            params={"turns": loose},
-        )
-    rows = source_graph.execute(
-        f"MATCH (n:Episodic {{namespace: $ns}}) WHERE {verbatim_skipped_cypher('n')} "
-        "OPTIONAL MATCH (n)-[:ADMITTED_ON]->(t:TurnEvidence) "
-        "RETURN properties(n) AS node, [x IN collect(t) WHERE x IS NOT NULL | properties(x)] AS turns",
-        params={"ns": namespace},
-    ) or []
-    if not rows:
-        return len(loose)
-    ready = {
-        r["uuid"]
-        for r in target_graph.execute(
-            "UNWIND $us AS u MATCH (p:Episodic {uuid: u}) WHERE p.processing_state = 'READY' "
-            "RETURN p.uuid AS uuid",
-            params={"us": sorted({r["node"]["extraction_skipped_for"] for r in rows})},
-        ) or []
-    }
-    batch = [
-        {"node": r["node"], "turns": [t for t in r["turns"] if t.get("turn_id")]}
-        for r in rows
-        if r["node"].get("extraction_skipped_for") in ready
-    ]
-    if batch:
-        target_graph.execute(
-            "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
-            "WITH n, row UNWIND row.turns AS turn "
-            "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
-            "MERGE (n)-[:ADMITTED_ON]->(t)",
-            params={"rows": batch},
-        )
-    return len(batch) + len(loose)
+    source = build_graph_backend(source_graph)
+    target = build_graph_backend(target_graph)
+    return source.carry_verbatim_replay(target, namespace)
 
 
 def _target_output_sha(
     target_graph: Any, queue_uuid: str, twin_uuid: str
 ) -> tuple[str | None, str | None]:
-    rows = target_graph.neo4j.execute(
-        "MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH (t:Episodic {uuid: $t}) "
-        "RETURN t.ingest_graphiti_output_sha256 AS out, q.processing_state AS state",
-        params={"q": queue_uuid, "t": twin_uuid},
-    )
-    if not rows:
-        return None, None
-    return rows[0].get("out"), rows[0].get("state")
+    return target_graph.backend.read_replay_output(queue_uuid, twin_uuid)
 
 
 async def replay_episode(

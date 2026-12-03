@@ -147,13 +147,10 @@ def _run(
     journal_db: Path | None,
     declared_inputs: str,
 ) -> int:
-    from neo4j.exceptions import DriverError, Neo4jError
-
     from menhir.config import MemorySettings
     from menhir.infrastructure.embedding_dimensions import configured_embedding_dimension
-    from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.graph_backend import build_graph_backend, graph_driver_errors, open_graph_store
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
-    from menhir.infrastructure.neo4j import Neo4jRepository
     from menhir.infrastructure.providers import ProviderConfig
     from menhir.services import ingest_apply as service
     from menhir.services.embedding_identity import comparable_model
@@ -172,13 +169,8 @@ def _run(
         typer.echo(f"Refused: {refusal}", err=True)
         return 2
     try:
-        with Neo4jRepository(
-            uri=snapshot_uri,
-            database=settings.neo4j_database,
-            user=settings.neo4j_user,
-            password=settings.neo4j_password,
-        ) as graph:
-            repo = EpisodeRepository(graph)
+        with open_graph_store(settings, uri=snapshot_uri) as graph:
+            repo = build_graph_backend(graph).episodes()
             snapshot = service.snapshot_identity(
                 graph,
                 generation=exported.generation,
@@ -226,7 +218,7 @@ def _run(
     except (service.ApplyRefused, IngestApplyRunError) as refused:
         typer.echo(f"Refused: {refused}", err=True)
         return 2
-    except (DriverError, Neo4jError, OSError) as error:
+    except (*graph_driver_errors(),) as error:
         typer.echo(_graph_error_message(error), err=True)
         return 1
 
@@ -242,14 +234,14 @@ def _run_projections(
     as_of: str,
     journal_db: Path | None,
 ) -> int:
-    from neo4j.exceptions import DriverError, Neo4jError
-
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter
-    from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.graph_backend import (
+        build_graph_backend,
+        graph_driver_errors,
+        open_graph_store,
+    )
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
-    from menhir.infrastructure.neo4j import Neo4jRepository
-    from menhir.infrastructure.view_projection_repair import ViewProjectionRepairRepository
     from menhir.services import ingest_apply as embeddings
     from menhir.services import ingest_apply_projections as service
     from menhir.services.view_projection_repair import ViewProjectionRepairService
@@ -257,12 +249,7 @@ def _run_projections(
     settings = MemorySettings.from_env()
     try:
         pinned = service.pinned_as_of(as_of)
-        with Neo4jRepository(
-            uri=snapshot_uri,
-            database=settings.neo4j_database,
-            user=settings.neo4j_user,
-            password=settings.neo4j_password,
-        ) as graph:
+        with open_graph_store(settings, uri=snapshot_uri) as graph:
             adapter = build_graph_adapter(graph, settings)
             history = bool(getattr(settings, "personal_memory_scalar_history_enabled", False))
             fold = service.fold_settings(
@@ -270,8 +257,9 @@ def _run_projections(
                 count_match=adapter.counting_match_enabled,
                 scalar_history=history,
             )
-            repairs = ViewProjectionRepairRepository(graph)
-            scope_repo = EpisodeRepository(graph)
+            backend = build_graph_backend(graph)
+            repairs = backend.view_projection_repairs()
+            scope_repo = backend.episodes()
             snapshot = embeddings.snapshot_identity(
                 graph,
                 generation=exported.generation,
@@ -318,7 +306,7 @@ def _run_projections(
     except (embeddings.ApplyRefused, IngestApplyRunError) as refused:
         typer.echo(f"Refused: {refused}", err=True)
         return 2
-    except (DriverError, Neo4jError, OSError) as error:
+    except (*graph_driver_errors(),) as error:
         typer.echo(_graph_error_message(error), err=True)
         return 1
 
@@ -351,9 +339,9 @@ def _check_store(exported, snapshot: dict, refused: type[Exception]) -> None:
 
 
 def _graph_error_message(error: Exception) -> str:
-    from neo4j.exceptions import ServiceUnavailable
+    from menhir.infrastructure.graph_backend import is_graph_unavailable_error
 
-    if isinstance(error, (ServiceUnavailable, OSError)):
+    if is_graph_unavailable_error(error):
         return f"Could not reach the snapshot ({type(error).__name__})."
     # A query failed mid-run; the run was released and can be resumed.
     return f"Snapshot query failed ({type(error).__name__}); resume once it is fixed."

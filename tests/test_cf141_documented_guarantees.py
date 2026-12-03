@@ -82,7 +82,7 @@ def test_the_graphiti_status_reports_both_conjuncts_of_its_own_gate() -> None:
 
     source = BOOTSTRAP.read_text(encoding="utf-8")
     assert source.count("phase_one_schema_ready") == source.count(
-        "require_graphiti=graphiti_in_play"
+        "phase_one_schema_ready, require_graphiti=graphiti_in_play"
     ), "every readiness call must be pinned to the same decision as the build"
 
 

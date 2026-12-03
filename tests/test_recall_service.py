@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.graph_backend import build_graph_backend
+
 from menhir.domain.recall import QueryPreset, RecallResult
 from menhir.domain.retrieval_tuning import (
     CandidateSource,
@@ -1305,7 +1307,7 @@ async def test_recall_active_facet_fuses_convergence_order_into_ranking(
                 },
             ]
 
-    stub_memory_graph_adapter.neo4j = FacetNeo4j()
+    stub_memory_graph_adapter.backend = build_graph_backend(FacetNeo4j())
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
 
     result = await svc.recall(

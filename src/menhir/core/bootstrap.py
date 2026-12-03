@@ -12,8 +12,14 @@ from menhir.config.feature_flags import warn_retired_settings_set_false
 from menhir.config.result_settings import result_settings_sha256
 from menhir.core.runtime_preflight import RuntimeCapabilities
 from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
-from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter, Neo4jRepository
+from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension
+from menhir.infrastructure.graph_backend import (
+    GraphOperationNotImplemented,
+    build_graph_backend,
+    open_graph_store,
+    runtime_graph_backend,
+)
 from menhir.services import CandidateService, ContextBuilderService, IngestService, RecallService, ScoringService, LifecycleService
 from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
 
@@ -133,7 +139,7 @@ class BuildArtifacts:
 
     settings: MemorySettings
     capabilities: RuntimeCapabilities | None
-    neo4j: Neo4jRepository
+    neo4j: Any
     graphiti_client: GraphitiClient | UnavailableGraphitiClient
     llm: LLMAdapter | UnavailableLLMAdapter
     graph_adapter: MemoryGraphAdapter
@@ -147,7 +153,7 @@ class BuildArtifacts:
 
 
 def build_graph_adapter(
-    neo4j: Neo4jRepository,
+    neo4j: Any,
     settings: MemorySettings,
     *,
     extensions: RuntimeExtensions | None = None,
@@ -189,12 +195,8 @@ def build_memory_services(
         projection_registrations = extensions.projection_workers()
     if read_only and projection_registrations:
         raise ValueError("projection workers require a writable runtime")
-    neo4j = Neo4jRepository(
-        uri=settings.neo4j_uri,
-        database=settings.neo4j_database,
-        user=settings.neo4j_user,
-        password=settings.neo4j_password,
-    )
+    graph_store = open_graph_store(settings)
+    backend = build_graph_backend(graph_store)
     graphiti_reason = "Graphiti-backed features are unavailable in the current startup mode."
     llm_reason = "LLM-backed features are unavailable in the current startup mode."
     graphiti_client: GraphitiClient | UnavailableGraphitiClient
@@ -205,7 +207,10 @@ def build_memory_services(
                 settings,
                 llm_enabled=(capabilities.llm_ready if capabilities is not None else True),
                 reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
+                graph_driver_factory=backend.build_graphiti_driver,
             )
+        except GraphOperationNotImplemented:
+            raise
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning("Graphiti client creation failed, degrading: %s", exc)
@@ -222,7 +227,7 @@ def build_memory_services(
     else:
         llm = UnavailableLLMAdapter(llm_reason)
     graph_adapter = build_graph_adapter(
-        neo4j,
+        backend,
         settings,
         embedding_dimensions=expected_graphiti_embedding_dimension(settings),
         extensions=extensions,
@@ -296,7 +301,7 @@ def build_memory_services(
     return BuildArtifacts(
         settings=settings,
         capabilities=capabilities,
-        neo4j=neo4j,
+        neo4j=graph_store,
         graphiti_client=graphiti_client,
         llm=llm,
         graph_adapter=graph_adapter,
@@ -378,7 +383,9 @@ async def prepare_memory_runtime(
         }
     else:
         # These adapter calls are synchronous and can block the event loop on startup.
-        bootstrap_result = await asyncio.to_thread(artifacts.graph_adapter.bootstrap_phase_one)
+        bootstrap_result = await asyncio.to_thread(
+            artifacts.graph_adapter.bootstrap_phase_one, require_graphiti=graphiti_in_play
+        )
         # Bootstrap success means only that every DDL statement returned without raising. It is
         # not proof that the required schema exists: Neo4j's IF NOT EXISTS can no-op when a
         # same-named ordinary index or wrong-shaped constraint occupies the name. Re-read the
@@ -406,6 +413,9 @@ async def prepare_memory_runtime(
     evidence_lifecycle_schema = await asyncio.to_thread(
         artifacts.graph_adapter.ensure_evidence_lifecycle_schema
     )
+    backend = runtime_graph_backend(artifacts)
+    if backend is not None:
+        await asyncio.to_thread(backend.prepare_runtime)
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
     # reads. This is a full-graph recount in one transaction, so any single damaged

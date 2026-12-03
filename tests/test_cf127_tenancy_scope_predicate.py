@@ -76,7 +76,6 @@ _SET_CLOSES = re.compile(
 #: A file may DROP below its entry (that is progress); it may not exceed it, and a new file may
 #: not appear. Lower a number here when you convert a site; never raise one.
 BASELINE: dict[str, int] = {
-    "explorer/extraction_lab.py": 1,
     # #729, owner-approved 2026-11-20: cross_namespace_links is a tenancy-LEAK audit, not a scope
     # filter -- it compares namespace/group_id across silos (case-insensitive, split nodes), which
     # tenant_scope_cypher would stop seeing. Other predicates in the file are property maps.
@@ -89,7 +88,6 @@ BASELINE: dict[str, int] = {
     "infrastructure/graphiti_vector_search.py": 2,
     "infrastructure/memory_queries.py": 23,
     "infrastructure/scalar_view_repository.py": 8,
-    "infrastructure/structure_queries.py": 2,
     "infrastructure/temporal_repository.py": 1,
     "infrastructure/todo_repository.py": 3,
     "infrastructure/turn_evidence_repository.py": 1,
@@ -98,7 +96,6 @@ BASELINE: dict[str, int] = {
     "infrastructure/typed_assertion_write_repository.py": 6,
     "infrastructure/view_query_repository.py": 5,
     "infrastructure/work_artifact_repository.py": 8,
-    "services/lifecycle_conflicts.py": 1,
 }
 
 
@@ -143,8 +140,9 @@ def test_the_detector_is_not_vacuous() -> None:
     census = _census()
     # Floor lowered 80 -> 70 when #476 replaced memory_graph_adapter's 11 copies of the namespace
     # erase predicate with the one shared NAMESPACE_ERASE_PREDICATE (census 85 -> 74).
-    assert sum(census.values()) >= 70, (
-        f"detector found only {sum(census.values())}; expected ~74 after #476 consolidated the "
+    # #1158 converted the moved tenancy predicates to the shared builder.
+    assert sum(census.values()) >= 65, (
+        f"detector found only {sum(census.values())}; expected ~69 after #1158 centralized the "
         "namespace erase predicate (~92 after CF-158, ~113 counting tenancy writes)"
     )
 

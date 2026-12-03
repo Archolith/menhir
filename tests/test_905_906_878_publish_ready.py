@@ -26,6 +26,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from menhir.infrastructure.graph_backend import build_graph_backend
+
 from menhir.infrastructure.episode_lifecycle import EpisodeLifecycleRepository
 from menhir.infrastructure.graphiti_extraction_policy import (
     CombinedExtractionReceipt,
@@ -390,11 +392,11 @@ def test_forced_retry_clears_the_link_inside_the_claim_fence() -> None:
     adapter = _adapter(_repo_artifact())
     seen: list[Any] = []
 
-    def fake_fenced_call(neo4j: Any, claim: Any, gate: Any, call: Any) -> Any:
+    def fake_fenced_call(claim: Any, gate: Any, call: Any) -> Any:
         seen.append((claim, gate))
         return call("tx-executor")
 
-    with patch.object(enrichment_steps, "run_fenced_call", fake_fenced_call),             patch.object(enrichment_steps, "read_gate_fence", lambda *_: GateFence(epoch=4)):
+    with patch.object(adapter.backend, "run_publish_fenced", fake_fenced_call),             patch.object(adapter.backend, "read_gate_fence", lambda *_: GateFence(epoch=4)):
         handled = asyncio.run(finalize_from_link(_ctx(adapter, claim_fence=_claim())))
 
     assert handled is False
@@ -423,7 +425,7 @@ def _erase_in_flight_neo4j() -> SimpleNamespace:
 
 def test_forced_retry_does_not_delete_the_twin_while_an_erase_is_in_flight() -> None:
     adapter = _adapter(_repo_artifact())
-    adapter.neo4j = _erase_in_flight_neo4j()
+    adapter.backend = build_graph_backend(_erase_in_flight_neo4j())
 
     with pytest.raises(FenceLost) as lost:
         asyncio.run(finalize_from_link(_ctx(adapter, claim_fence=_claim())))
@@ -499,12 +501,12 @@ def test_epoch_move_between_publish_and_ready_then_from_link_runs_the_steps_on_r
     adapter = _adapter(_steps_artifact())
     moved = {"done": False}
 
-    def epoch_moves_after_the_stamp(neo4j: Any, claim: Any, gate: Any) -> None:
+    def epoch_moves_after_the_stamp(claim: Any, gate: Any) -> None:
         if adapter.stamp_ingest_metadata.called and not moved["done"]:  # once, after the stamp
             moved["done"] = True
             raise FenceLost("epoch_moved")
 
-    def fenced_call(neo4j: Any, claim: Any, gate: Any, call: Any) -> Any:
+    def fenced_call(claim: Any, gate: Any, call: Any) -> Any:
         return call(None)
 
     first = SimpleNamespace(
@@ -513,9 +515,9 @@ def test_epoch_move_between_publish_and_ready_then_from_link_runs_the_steps_on_r
         edges=[SimpleNamespace(uuid="edge-syn", name="Alice -> Acme", fact=f"{SYNTHETIC_FACT_PREFIX}alice acme")],
         episodic_edges=[],
     )
-    with patch.object(enrichment_steps, "check_fence", epoch_moves_after_the_stamp), \
-            patch.object(enrichment_steps, "run_fenced_call", fenced_call), \
-            patch.object(enrichment_steps, "read_gate_fence", lambda *_: GateFence(epoch=1)), \
+    with patch.object(adapter.backend, "check_publish_fence", epoch_moves_after_the_stamp), \
+            patch.object(adapter.backend, "run_publish_fenced", fenced_call), \
+            patch.object(adapter.backend, "read_gate_fence", lambda *_: GateFence(epoch=1)), \
             patch("menhir.services.correlation_service.CorrelationService", service), \
             patch.object(enrichment_steps, "record_mcp_event"), \
             patch.object(enrichment_steps, "record_lifecycle_event"):
@@ -595,12 +597,12 @@ def test_fence_loss_before_the_repair_still_reaches_the_worker() -> None:
     clear_extraction_receipt()
     adapter = _adapter(None)
 
-    def lose_at_repair(neo4j: Any, claim: Any, gate: Any) -> None:
+    def lose_at_repair(claim: Any, gate: Any) -> None:
         if adapter.stamp_ingest_metadata.called:  # the check before the repair, after the stamp
             raise FenceLost("epoch_moved")
 
-    with patch.object(enrichment_steps, "check_fence", lose_at_repair), \
-            patch.object(enrichment_steps, "run_fenced_call", lambda n, c, g, call: call(None)):
+    with patch.object(adapter.backend, "check_publish_fence", lose_at_repair), \
+            patch.object(adapter.backend, "run_publish_fenced", lambda c, g, call: call(None)):
         with pytest.raises(FenceLost):
             asyncio.run(stamp_and_finalize(
                 _ctx(adapter, {"resolved_episode_uuid": None}, claim_fence=_claim(),

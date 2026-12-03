@@ -35,22 +35,14 @@ _BY = Annotated[str, typer.Option("--by", help="Operator name (printable, at mos
 def _queue() -> Iterator[Any]:
     from menhir.config import MemorySettings
     from menhir.env_file import load_menhir_env
+    from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
     from menhir.infrastructure.logging_config import configure_logging
-    from menhir.infrastructure.neo4j import Neo4jRepository
-    from menhir.infrastructure.projection_lifecycle_repository import (
-        ProjectionLifecycleRepository,
-    )
 
     load_menhir_env()
     configure_logging()
     settings = MemorySettings.from_env()
-    with Neo4jRepository(
-        uri=settings.neo4j_uri,
-        database=settings.neo4j_database,
-        user=settings.neo4j_user,
-        password=settings.neo4j_password,
-    ) as graph:
-        yield ProjectionLifecycleRepository(graph)
+    with open_graph_store(settings) as graph:
+        yield build_graph_backend(graph).projection_lifecycle()
 
 
 def _emit(result: dict[str, Any]) -> None:

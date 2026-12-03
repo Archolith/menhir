@@ -744,92 +744,50 @@ class TestPhase2CandidateLookup:
         assert restored_user == default_user
 
 
-class _StubDriver:
-    """Minimal graphiti-core driver stand-in for _lookup_known_entities tests."""
+class _CandidateStore:
+    def __init__(self, rows=(), *, error=False):
+        self.rows = list(rows)
+        self.error = error
+        self.calls = []
 
-    def __init__(self, records: list[dict] | None = None, raise_error: bool = False):
-        self._records = records or []
-        self._raise_error = raise_error
-        self.calls: list[dict] = []
-
-    async def execute_query(self, cypher_query_, **kwargs):
-        self.calls.append({"cypher": cypher_query_, **kwargs})
-        if self._raise_error:
-            raise RuntimeError("simulated Neo4j failure")
-
-        class _Result:
-            def __init__(self, records):
-                self.records = records
-
-        return _Result(self._records)
-
-
-class _StubClients:
-    def __init__(self, driver):
-        self.driver = driver
+    def execute(self, query, params):
+        self.calls.append((query, params))
+        if self.error:
+            raise OSError("graph unavailable")
+        return self.rows
 
 
 class TestLookupKnownEntities:
-    """_lookup_known_entities: the DB-query half of Phase 2. All stubbed -- no live
-    Neo4j needed to verify the query construction, filtering logic, and fail-safe
-    behavior."""
-
     async def test_no_namespace_returns_empty_without_querying(self):
         from menhir.explorer.extraction_lab import _lookup_known_entities
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        driver = _StubDriver(records=[{"name": "Rachel"}])
-        clients = _StubClients(driver)
-        result = await _lookup_known_entities(clients, None, "Rachel moved to the suburbs")
-        assert result == []
-        assert len(driver.calls) == 0
+        store = _CandidateStore([{"name": "Rachel"}])
+        assert await _lookup_known_entities(build_graph_backend(store), None, "Rachel moved") == []
+        assert store.calls == []
 
-    async def test_no_driver_on_clients_returns_empty(self):
+    async def test_no_backend_or_settings_returns_empty(self):
         from menhir.explorer.extraction_lab import _lookup_known_entities
 
-        result = await _lookup_known_entities(object(), "lme-830ce83f", "Rachel moved")
-        assert result == []
+        assert await _lookup_known_entities(None, "work", "Rachel moved") == []
 
-    async def test_matches_only_names_present_in_message(self):
+    async def test_matches_only_persistent_candidate_names_present_in_message(self):
         from menhir.explorer.extraction_lab import _lookup_known_entities
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        driver = _StubDriver(records=[
-            {"name": "Rachel"}, {"name": "Chicago"}, {"name": "Nisha"},
-        ])
-        clients = _StubClients(driver)
-        result = await _lookup_known_entities(
-            clients, "lme-830ce83f", "Rachel actually just moved back to the suburbs again."
-        )
-        assert result == ["Rachel"]  # Chicago/Nisha not in the message text
-
-    async def test_query_uses_params_not_bare_kwargs(self):
-        """Regression guard: Neo4jDriver.execute_query pops kwargs['params'] as the
-        parameter dict -- passing namespace=... as a bare kwarg would silently not
-        parameterize the query the way this code intends."""
-        from menhir.explorer.extraction_lab import _lookup_known_entities
-
-        driver = _StubDriver(records=[])
-        clients = _StubClients(driver)
-        await _lookup_known_entities(clients, "lme-830ce83f", "hello")
-        assert len(driver.calls) == 1
-        assert driver.calls[0].get("params") == {"namespace": "lme-830ce83f"}
-
-    async def test_short_names_filtered_as_noise(self):
-        """Names under 3 chars (e.g. bare 'it', 'a') would match almost any message
-        as a substring -- must not count as a real signal."""
-        from menhir.explorer.extraction_lab import _lookup_known_entities
-
-        driver = _StubDriver(records=[{"name": "it"}, {"name": "Rachel"}])
-        clients = _StubClients(driver)
-        result = await _lookup_known_entities(clients, "lme-830ce83f", "Rachel said it was fine")
+        store = _CandidateStore([{"name": "Rachel"}, {"name": "Chicago"}, {"name": "it"}])
+        result = await _lookup_known_entities(build_graph_backend(store), "work", "Rachel said it was fine")
         assert result == ["Rachel"]
+        [(query, params)] = store.calls
+        assert "n.group_id IN $tenant_namespaces" in query and "n.scope = 'PERSISTENT'" in query
+        assert params == {"tenant_namespaces": ["work"]}
 
     async def test_query_failure_fails_safe(self):
         from menhir.explorer.extraction_lab import _lookup_known_entities
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        driver = _StubDriver(raise_error=True)
-        clients = _StubClients(driver)
-        result = await _lookup_known_entities(clients, "lme-830ce83f", "Rachel moved")
-        assert result == []
+        backend = build_graph_backend(_CandidateStore(error=True))
+        assert await _lookup_known_entities(backend, "work", "Rachel moved") == []
 
 
 class _StubChatBackend:

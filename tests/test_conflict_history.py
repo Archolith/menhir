@@ -312,7 +312,7 @@ class TestCursorPagination:
 
     @pytest.mark.asyncio
     async def test_scan_cursor_returns_next(self, lifecycle_cursor) -> None:
-        lifecycle_cursor.graph_adapter.neo4j.execute.return_value = [
+        lifecycle_cursor.graph_adapter.backend.find_conflict_scan_candidates.return_value = [
             {"uuid": "aaa", "name": "A", "content": "c1"},
             {"uuid": "bbb", "name": "B", "content": "c2"},
         ]
@@ -323,27 +323,26 @@ class TestCursorPagination:
     @pytest.mark.asyncio
     async def test_scan_cursor_done_false(self, lifecycle_cursor) -> None:
         rows = [{"uuid": f"u{i:03d}", "name": f"N{i}", "content": f"c{i}"} for i in range(5)]
-        lifecycle_cursor.graph_adapter.neo4j.execute.return_value = rows
+        lifecycle_cursor.graph_adapter.backend.find_conflict_scan_candidates.return_value = rows
         result = await lifecycle_cursor.scan_for_conflicts(limit=5)
         assert result["done"] is False
         assert result["next_cursor"] == "u004"
 
     @pytest.mark.asyncio
     async def test_scan_cursor_continues(self, lifecycle_cursor) -> None:
-        lifecycle_cursor.graph_adapter.neo4j.execute.return_value = [
+        lifecycle_cursor.graph_adapter.backend.find_conflict_scan_candidates.return_value = [
             {"uuid": "ccc", "name": "C", "content": "c3"},
         ]
         result = await lifecycle_cursor.scan_for_conflicts(limit=50, cursor="bbb")
         assert result["next_cursor"] == "ccc"
         assert result["done"] is True
-        # Verify the cursor was passed to the query
-        call_args = lifecycle_cursor.graph_adapter.neo4j.execute.call_args
-        assert call_args[1].get("params", call_args[0][1] if len(call_args[0]) > 1 else {}).get("cursor") == "bbb" or \
-               "cursor" in str(call_args)
+        # Verify the cursor reaches the backend.
+        call_args = lifecycle_cursor.graph_adapter.backend.find_conflict_scan_candidates.call_args
+        assert call_args.kwargs["cursor"] == "bbb"
 
     @pytest.mark.asyncio
     async def test_scan_cursor_none_starts_fresh(self, lifecycle_cursor) -> None:
-        lifecycle_cursor.graph_adapter.neo4j.execute.return_value = []
+        lifecycle_cursor.graph_adapter.backend.find_conflict_scan_candidates.return_value = []
         result = await lifecycle_cursor.scan_for_conflicts(limit=50, cursor=None)
         assert result["next_cursor"] is None
         assert result["done"] is True

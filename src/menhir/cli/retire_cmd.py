@@ -35,25 +35,21 @@ def judge(
     """Judge why memories could be retired. Read-only: no graph write, no retire, no recall touch."""
     from menhir.config.settings_model import MemorySettings
     from menhir.env_file import load_menhir_env
-    from menhir.infrastructure.memory_queries import MemoryQueryRepository
-    from menhir.infrastructure.neo4j import Neo4jRepository
+    from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
     from menhir.infrastructure.sync_llm import make_sync_chat
     from menhir.services.retire_judge import build_report, gather_evidence, judge as run_judge, nominate
 
     load_menhir_env()
     settings = MemorySettings.from_env()
-    neo4j = Neo4jRepository(
-        uri=settings.neo4j_uri,
-        user=settings.neo4j_user,
-        password=settings.neo4j_password,
-        database=settings.neo4j_database,
-    )
-    candidates = nominate(
-        neo4j.execute, namespace, idle_days=idle_days, max_edge_count=max_edge_count, limit=limit,
-    )
+    with open_graph_store(settings) as store:
+        backend = build_graph_backend(store)
+        candidates = nominate(
+            backend, namespace, idle_days=idle_days, max_edge_count=max_edge_count, limit=limit,
+        )
+        if not nominate_only:
+            gather_evidence(candidates, backend)
     judged = None
     if not nominate_only:
-        gather_evidence(candidates, MemoryQueryRepository(neo4j))
         chat = make_sync_chat(settings, temperature=0.7, model=model)
         judged = run_judge(candidates, chat, k=k, call_budget=call_budget)
     report = build_report(namespace, candidates, judged)
