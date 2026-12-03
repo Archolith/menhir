@@ -213,23 +213,18 @@ def _run(
     approval: str | None, sidecar: Path | None, journal_db: Path | None,
     migrate: MigrateOptions | None = None,
 ) -> int:
-    from neo4j.exceptions import DriverError, Neo4jError
-
     from menhir.cli.ingest_apply import _check_store, _graph_error_message
     from menhir.config import MemorySettings
     from menhir.infrastructure import graphiti_replay_outcomes as outcomes
+    from menhir.infrastructure.graph_backend import graph_driver_errors, open_graph_store
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
-    from menhir.infrastructure.neo4j import Neo4jRepository
     from menhir.services import graphiti_replay as svc
     from menhir.services import ingest_apply as ia
 
     settings = MemorySettings.from_env()
 
-    def open_graph(uri: str) -> Neo4jRepository:
-        return Neo4jRepository(
-            uri=uri, database=settings.neo4j_database, user=settings.neo4j_user,
-            password=settings.neo4j_password,
-        )
+    def open_graph(uri: str) -> Any:
+        return open_graph_store(settings, uri=uri)
 
     try:
         with open_graph(source_bolt) as src, open_graph(target_bolt) as tgt:
@@ -404,7 +399,7 @@ def _run(
     except (svc.ReplayRefused, ia.ApplyRefused, IngestApplyRunError) as refused:
         typer.echo(f"Refused: {refused}", err=True)
         return 2
-    except (DriverError, Neo4jError, OSError) as error:
+    except graph_driver_errors() as error:
         typer.echo(_graph_error_message(error), err=True)
         return 1
 

@@ -348,8 +348,9 @@ class ErasureCoordinator:
 
     def _fence_neo4j(self) -> Any:
         """The graph repository the erasure fence runs on, or None when the adapter has none."""
-        neo4j = getattr(self.graph_adapter, "neo4j", None)
-        return neo4j if callable(getattr(neo4j, "execute_write", None)) else None
+        backend = getattr(self.graph_adapter, "backend", None)
+        store = backend.store if backend is not None else None
+        return store if callable(getattr(store, "execute_write", None)) else None
 
     def _seal_for(self, seal_fn: Any) -> Any:
         """Bind ``seal_fn(neo4j, op_id)`` to this coordinator's repository (None without one)."""

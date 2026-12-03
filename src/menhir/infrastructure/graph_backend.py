@@ -209,6 +209,57 @@ def is_server_rolled_back_error(exc: BaseException) -> bool:
     return isinstance(exc, (ClientError, TransientError))
 
 
+def open_graph_store(
+    settings: Any = None,
+    *,
+    uri: str | None = None,
+    database: str | None = None,
+    user: str | None = None,
+    password: str | None = None,
+    **kwargs: Any,
+) -> Any:
+    """Open the configured graph repository (Neo4j or FalkorDBLite) behind a single seam."""
+    backend_name = str(getattr(settings, "graph_backend", "neo4j") or "neo4j").strip().lower()
+    if backend_name == "falkor":
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+
+        db_path = getattr(settings, "falkor_db_path", None)
+        return FalkorLiteRepository(db_path, **kwargs)
+    from menhir.infrastructure.neo4j import Neo4jRepository
+
+    return Neo4jRepository(
+        uri=uri if uri is not None else settings.neo4j_uri,
+        database=database if database is not None else settings.neo4j_database,
+        user=user if user is not None else settings.neo4j_user,
+        password=password if password is not None else settings.neo4j_password,
+        **kwargs,
+    )
+
+
+def graph_driver_errors() -> tuple[type[BaseException], ...]:
+    """Return the backend driver/transport error classes caught by CLI commands."""
+    errors: list[type[BaseException]] = [OSError]
+    try:
+        from neo4j.exceptions import DriverError, Neo4jError
+
+        errors.extend([DriverError, Neo4jError])
+    except ImportError:
+        pass
+    return tuple(errors)
+
+
+def is_graph_unavailable_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` indicates the graph backend is unreachable."""
+    if isinstance(exc, OSError):
+        return True
+    try:
+        from neo4j.exceptions import ServiceUnavailable
+
+        return isinstance(exc, ServiceUnavailable)
+    except ImportError:
+        return False
+
+
 def revocation_scope(owner_token: str | None = None) -> Any:
     """Backend-neutral re-export of saga writer revocation context."""
     from menhir.infrastructure.neo4j import revocation_scope as _revocation_scope
