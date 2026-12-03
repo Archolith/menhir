@@ -1,0 +1,603 @@
+{
+  "match": {
+    "scalar_history": {
+      "me|bought_kits||count|": null,
+      "me|concert_spend||money|usd": null,
+      "me|concert_ticket_spend||money|usd": {
+        "attribute": "concert_ticket_spend",
+        "entries": [
+          {
+            "assertion_id": "<uuid:1>",
+            "episode_uuid": "a0-count-match-ep-spend-m1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me concert_spend occurrence 20.00",
+            "turn_id": "",
+            "valid_at": "2026-02-06T00:00:00Z",
+            "value": "20",
+            "value_json": 20.0
+          }
+        ],
+        "entry_count": 1,
+        "first_valid_at": "2026-02-06T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-02-06T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "occurrence": 1
+        },
+        "payload_entry_count": 1,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "unit": "usd",
+        "uuid": "<uuid:2>",
+        "valid_at": "2026-02-06T00:00:00Z",
+        "value_kind": "money"
+      },
+      "me|finished_kits||count|": null,
+      "me|model_kit_count||count|": {
+        "attribute": "model_kit_count",
+        "entries": [
+          {
+            "assertion_id": "<uuid:3>",
+            "episode_uuid": "a0-count-match-ep-kit-bought1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me bought_kits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-02-01T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          },
+          {
+            "assertion_id": "<uuid:4>",
+            "episode_uuid": "a0-count-match-ep-kit-finished1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me finished_kits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-02-02T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          },
+          {
+            "assertion_id": "<uuid:5>",
+            "episode_uuid": "a0-count-match-ep-kit-bought2",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me bought_kits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-02-03T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          }
+        ],
+        "entry_count": 3,
+        "first_valid_at": "2026-02-01T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-02-03T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "occurrence": 3
+        },
+        "payload_entry_count": 3,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "unit": "",
+        "uuid": "<uuid:6>",
+        "valid_at": "2026-02-03T00:00:00Z",
+        "value_kind": "count"
+      },
+      "me|museum_count||count|": {
+        "attribute": "museum_count",
+        "entries": [
+          {
+            "assertion_id": "<uuid:7>",
+            "episode_uuid": "a0-count-match-ep-museum-m1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me museum_visits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-02-04T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          },
+          {
+            "assertion_id": "<uuid:8>",
+            "episode_uuid": "a0-count-match-ep-museum-m2",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me museum_visits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-02-05T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          }
+        ],
+        "entry_count": 2,
+        "first_valid_at": "2026-02-04T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-02-05T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "occurrence": 2
+        },
+        "payload_entry_count": 2,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "unit": "",
+        "uuid": "<uuid:9>",
+        "valid_at": "2026-02-05T00:00:00Z",
+        "value_kind": "count"
+      },
+      "me|museum_visits||count|": null
+    },
+    "scalar_state": {
+      "me|bought_kits||count|": null,
+      "me|concert_spend||money|usd": null,
+      "me|concert_ticket_spend||money|usd": {
+        "attribute": "concert_ticket_spend",
+        "display": "20",
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "unit": "usd",
+        "uuid": "<uuid:10>",
+        "valid_at": "2026-02-06T00:00:00Z",
+        "value": "20",
+        "value_kind": "money"
+      },
+      "me|finished_kits||count|": null,
+      "me|model_kit_count||count|": {
+        "attribute": "model_kit_count",
+        "display": "3",
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "unit": "",
+        "uuid": "<uuid:11>",
+        "valid_at": "2026-02-03T00:00:00Z",
+        "value": "3",
+        "value_kind": "count"
+      },
+      "me|museum_count||count|": {
+        "attribute": "museum_count",
+        "display": "2",
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "unit": "",
+        "uuid": "<uuid:12>",
+        "valid_at": "2026-02-05T00:00:00Z",
+        "value": "2",
+        "value_kind": "count"
+      },
+      "me|museum_visits||count|": null
+    }
+  },
+  "off": {
+    "scalar_history": {
+      "me|concert_spend||money|usd": null,
+      "me|dog_walks||count|": null,
+      "me|goal|gym|count|": {
+        "attribute": "goal",
+        "entries": [
+          {
+            "assertion_id": "<uuid:13>",
+            "episode_uuid": "a0-base-b-ep-goal-gym",
+            "evidence_tier": "agent",
+            "operation": "absolute",
+            "stated_span": "me goal absolute 4",
+            "turn_id": "",
+            "valid_at": "2026-01-07T00:00:00Z",
+            "value": "4",
+            "value_json": 4
+          }
+        ],
+        "entry_count": 1,
+        "first_valid_at": "2026-01-07T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-01-07T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "gym",
+        "subject": "me",
+        "subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "unit": "",
+        "uuid": "<uuid:14>",
+        "valid_at": "2026-01-07T00:00:00Z",
+        "value_kind": "count"
+      },
+      "me|gym_sessions||count|": {
+        "attribute": "gym_sessions",
+        "entries": [
+          {
+            "assertion_id": "<uuid:15>",
+            "episode_uuid": "a0-base-b-ep-gym-reset",
+            "evidence_tier": "agent",
+            "operation": "absolute",
+            "stated_span": "me gym_sessions absolute 10",
+            "turn_id": "",
+            "valid_at": "2026-01-26T00:00:00Z",
+            "value": "10",
+            "value_json": 10
+          }
+        ],
+        "entry_count": 1,
+        "first_valid_at": "2026-01-26T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-01-26T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "unit": "",
+        "uuid": "<uuid:16>",
+        "valid_at": "2026-01-26T00:00:00Z",
+        "value_kind": "count"
+      },
+      "me|museum_visits||count|": null
+    },
+    "scalar_state": {
+      "me|concert_spend||money|usd": null,
+      "me|dog_walks||count|": null,
+      "me|goal|gym|count|": {
+        "attribute": "goal",
+        "display": "4",
+        "recall_eligible": true,
+        "scope": "gym",
+        "subject": "me",
+        "subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "unit": "",
+        "uuid": "<uuid:17>",
+        "valid_at": "2026-01-07T00:00:00Z",
+        "value": "4",
+        "value_kind": "count"
+      },
+      "me|gym_sessions||count|": {
+        "attribute": "gym_sessions",
+        "display": "10",
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "unit": "",
+        "uuid": "<uuid:18>",
+        "valid_at": "2026-01-26T00:00:00Z",
+        "value": "10",
+        "value_kind": "count"
+      },
+      "me|museum_visits||count|": null
+    }
+  },
+  "on": {
+    "scalar_history": {
+      "me|concert_spend||money|usd": {
+        "attribute": "concert_spend",
+        "entries": [
+          {
+            "assertion_id": "<uuid:19>",
+            "episode_uuid": "a0-base-a-ep-concert1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me concert_spend occurrence 60.00",
+            "turn_id": "",
+            "valid_at": "2026-01-28T00:00:00Z",
+            "value": "60",
+            "value_json": 60.0
+          },
+          {
+            "assertion_id": "<uuid:20>",
+            "episode_uuid": "a0-base-a-ep-concert2",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me concert_spend occurrence 75.50",
+            "turn_id": "",
+            "valid_at": "2026-01-29T00:00:00Z",
+            "value": "75.5",
+            "value_json": 75.5
+          }
+        ],
+        "entry_count": 2,
+        "first_valid_at": "2026-01-28T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-01-29T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "occurrence": 2
+        },
+        "payload_entry_count": 2,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "usd",
+        "uuid": "<uuid:21>",
+        "valid_at": "2026-01-29T00:00:00Z",
+        "value_kind": "money"
+      },
+      "me|dog_walks||count|": {
+        "attribute": "dog_walks",
+        "entries": [
+          {
+            "assertion_id": "<uuid:22>",
+            "episode_uuid": "a0-base-a-ep-walk1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me dog_walks occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-01-30T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          }
+        ],
+        "entry_count": 1,
+        "first_valid_at": "2026-01-30T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-01-30T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "occurrence": 1
+        },
+        "payload_entry_count": 1,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "uuid": "<uuid:23>",
+        "valid_at": "2026-01-30T00:00:00Z",
+        "value_kind": "count"
+      },
+      "me|goal|gym|count|": {
+        "attribute": "goal",
+        "entries": [
+          {
+            "assertion_id": "<uuid:24>",
+            "episode_uuid": "a0-base-a-ep-goal-gym",
+            "evidence_tier": "agent",
+            "operation": "absolute",
+            "stated_span": "me goal absolute 4",
+            "turn_id": "",
+            "valid_at": "2026-01-07T00:00:00Z",
+            "value": "4",
+            "value_json": 4
+          }
+        ],
+        "entry_count": 1,
+        "first_valid_at": "2026-01-07T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-01-07T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "gym",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "uuid": "<uuid:25>",
+        "valid_at": "2026-01-07T00:00:00Z",
+        "value_kind": "count"
+      },
+      "me|gym_sessions||count|": {
+        "attribute": "gym_sessions",
+        "entries": [
+          {
+            "assertion_id": "<uuid:26>",
+            "episode_uuid": "a0-base-a-ep-gym1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me gym_sessions occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-01-25T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          },
+          {
+            "assertion_id": "<uuid:27>",
+            "episode_uuid": "a0-base-a-ep-gym-reset",
+            "evidence_tier": "agent",
+            "operation": "absolute",
+            "stated_span": "me gym_sessions absolute 10",
+            "turn_id": "",
+            "valid_at": "2026-01-26T00:00:00Z",
+            "value": "10",
+            "value_json": 10
+          },
+          {
+            "assertion_id": "<uuid:28>",
+            "episode_uuid": "a0-base-a-ep-gym2",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me gym_sessions occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-01-27T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          }
+        ],
+        "entry_count": 3,
+        "first_valid_at": "2026-01-25T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-01-27T00:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1,
+          "occurrence": 2
+        },
+        "payload_entry_count": 3,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "uuid": "<uuid:29>",
+        "valid_at": "2026-01-27T00:00:00Z",
+        "value_kind": "count"
+      },
+      "me|museum_visits||count|": {
+        "attribute": "museum_visits",
+        "entries": [
+          {
+            "assertion_id": "<uuid:30>",
+            "episode_uuid": "a0-base-a-ep-museum1",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me museum_visits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-01-21T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          },
+          {
+            "assertion_id": "<uuid:31>",
+            "episode_uuid": "a0-base-a-ep-museum2",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me museum_visits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-01-22T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          },
+          {
+            "assertion_id": "<uuid:32>",
+            "episode_uuid": "a0-base-a-ep-museum3",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me museum_visits occurrence 2",
+            "turn_id": "",
+            "valid_at": "2026-01-23T00:00:00Z",
+            "value": "2",
+            "value_json": 2
+          },
+          {
+            "assertion_id": "<uuid:33>",
+            "episode_uuid": "a0-base-a-ep-museum-turn",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me museum_visits occurrence 1",
+            "turn_id": "",
+            "valid_at": "2026-01-24T00:00:00Z",
+            "value": "1",
+            "value_json": 1
+          },
+          {
+            "assertion_id": "<uuid:34>",
+            "episode_uuid": "a0-base-a-ep-museum-turn",
+            "evidence_tier": "agent",
+            "operation": "occurrence",
+            "stated_span": "me museum_visits occurrence 2",
+            "turn_id": "",
+            "valid_at": "2026-01-24T01:00:00Z",
+            "value": "2",
+            "value_json": 2
+          }
+        ],
+        "entry_count": 5,
+        "first_valid_at": "2026-01-21T00:00:00Z",
+        "history_signature": "<opaque>",
+        "last_valid_at": "2026-01-24T01:00:00Z",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "occurrence": 5
+        },
+        "payload_entry_count": 5,
+        "payload_truncated": false,
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "uuid": "<uuid:35>",
+        "valid_at": "2026-01-24T01:00:00Z",
+        "value_kind": "count"
+      }
+    },
+    "scalar_state": {
+      "me|concert_spend||money|usd": {
+        "attribute": "concert_spend",
+        "display": "135.5",
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "usd",
+        "uuid": "<uuid:36>",
+        "valid_at": "2026-01-29T00:00:00Z",
+        "value": "135.5",
+        "value_kind": "money"
+      },
+      "me|dog_walks||count|": null,
+      "me|goal|gym|count|": {
+        "attribute": "goal",
+        "display": "4",
+        "recall_eligible": true,
+        "scope": "gym",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "uuid": "<uuid:37>",
+        "valid_at": "2026-01-07T00:00:00Z",
+        "value": "4",
+        "value_kind": "count"
+      },
+      "me|gym_sessions||count|": {
+        "attribute": "gym_sessions",
+        "display": "10",
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "uuid": "<uuid:38>",
+        "valid_at": "2026-01-26T00:00:00Z",
+        "value": "10",
+        "value_kind": "count"
+      },
+      "me|museum_visits||count|": {
+        "attribute": "museum_visits",
+        "display": "6",
+        "recall_eligible": true,
+        "scope": "",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "uuid": "<uuid:39>",
+        "valid_at": "2026-01-24T01:00:00Z",
+        "value": "6",
+        "value_kind": "count"
+      }
+    }
+  }
+}

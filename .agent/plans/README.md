@@ -29,6 +29,7 @@ This index routes the current execution owners listed below exactly once.
 | [`menhir-conflict-similarity-floor-plan-2026-11-05.md`](menhir-conflict-similarity-floor-plan-2026-11-05.md) | Owner-approved similarity floor and belief-shaped fixture for conflict detection; implementation is open PR #392. Replaces Phases 1-2 of the conflict detection signal plan. |
 | [`menhir-574-vector-indexes-2026-11-09.md`](menhir-574-vector-indexes-2026-11-09.md) | Default vector indexes and index-backed similarity search with a scan fallback (#574); implementation in progress. |
 | [`menhir-427-saga-journal-truth-plan-2026-11-12.md`](menhir-427-saga-journal-truth-plan-2026-11-12.md) | Close stranded saga rows on a provable server rollback, escalate commits refused after graph work, per-claim owner tokens, fail-closed mark API, and a `menhir saga` operator group (#427, #404, #406); implementation in progress. |
+| [`menhir-727-a0-view-baselines-plan-2026-12-02.md`](menhir-727-a0-view-baselines-plan-2026-12-02.md) | Test-only frozen baselines of every built-in View path, deterministic-provider recall and ingested graph state, namespace erasure, zero-extension parity and absent-extension work, before A4/A6 move them onto the shared projection lifecycle (#727 A0, #576 M0). |
 | [`menhir-view-evidence-lifecycle-2026-08-28.md`](menhir-view-evidence-lifecycle-2026-08-28.md) | Keep current View contributors alive under automatic lifecycle work, invalidate dependent Views on explicit erasure, and exclude stale/internal/orphaned Views from recall. |
 
 ## Partially implemented

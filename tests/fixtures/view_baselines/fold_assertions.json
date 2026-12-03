@@ -1,0 +1,1517 @@
+{
+  "a0-base-a/cat/match": {
+    "abstentions": [],
+    "expiries": [],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:cat-age",
+        "anchor_value": 3,
+        "attribute": "age",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:cat-age"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-cat-age"
+        ],
+        "scope": "",
+        "subject_display": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-03T00:00:00+00:00",
+        "value": 3,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:cat-weight",
+        "anchor_value": 4,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:cat-weight"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-cat-weight"
+        ],
+        "scope": "",
+        "subject_display": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "kg",
+        "valid_at": "2026-01-04T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "measurement"
+      }
+    ]
+  },
+  "a0-base-a/cat/off": {
+    "abstentions": [],
+    "expiries": [],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:cat-age",
+        "anchor_value": 3,
+        "attribute": "age",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:cat-age"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-cat-age"
+        ],
+        "scope": "",
+        "subject_display": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-03T00:00:00+00:00",
+        "value": 3,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:cat-weight",
+        "anchor_value": 4,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:cat-weight"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-cat-weight"
+        ],
+        "scope": "",
+        "subject_display": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "kg",
+        "valid_at": "2026-01-04T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "measurement"
+      }
+    ]
+  },
+  "a0-base-a/cat/on": {
+    "abstentions": [],
+    "expiries": [],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:cat-age",
+        "anchor_value": 3,
+        "attribute": "age",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:cat-age"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-cat-age"
+        ],
+        "scope": "",
+        "subject_display": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-03T00:00:00+00:00",
+        "value": 3,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:cat-weight",
+        "anchor_value": 4,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:cat-weight"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-cat-weight"
+        ],
+        "scope": "",
+        "subject_display": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "kg",
+        "valid_at": "2026-01-04T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "measurement"
+      }
+    ]
+  },
+  "a0-base-a/me/match": {
+    "abstentions": [
+      {
+        "reason": "routine_only",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "dog_walk_count",
+          "",
+          "count",
+          ""
+        ],
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9"
+      },
+      {
+        "reason": "no_anchor",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "savings",
+          "",
+          "count",
+          ""
+        ],
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9"
+      }
+    ],
+    "expiries": [
+      {
+        "contributor_ids": [
+          "a0-base-a:wake-expire"
+        ],
+        "episode_uuids": [
+          "a0-base-a-ep-wake-expire"
+        ],
+        "expired_value": "07:30",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "wake",
+          "",
+          "clock_time",
+          ""
+        ],
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "valid_at": "2026-02-10T00:00:00+00:00"
+      }
+    ],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:bed",
+        "anchor_value": "23:00",
+        "attribute": "bedtime",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:bed"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-bed"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-12T00:00:00+00:00",
+        "value": "23:00",
+        "value_kind": "clock_time"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:budget",
+        "anchor_value": "500.00",
+        "attribute": "budget",
+        "basis": "stated",
+        "contributed_delta_ids": [
+          "a0-base-a:budget-delta"
+        ],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": -45.5,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-budget",
+          "a0-base-a-ep-budget-delta"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "usd",
+        "valid_at": "2026-02-09T00:00:00+00:00",
+        "value": "454.50",
+        "value_kind": "money"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "concert_ticket_spend",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ],
+        "contributor_ids": [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ],
+        "count_actions": {
+          "bought": "135.50"
+        },
+        "count_items": [],
+        "count_uncertain": "0",
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-concert1",
+          "a0-base-a-ep-concert2"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "usd",
+        "valid_at": "2026-01-29T00:00:00+00:00",
+        "value": "135.50",
+        "value_kind": "money"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:goal-gym",
+        "anchor_value": 4,
+        "attribute": "goal",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:goal-gym"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-goal-gym"
+        ],
+        "scope": "gym",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-07T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:goal-run",
+        "anchor_value": 2,
+        "attribute": "goal",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:goal-run"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-goal-run"
+        ],
+        "scope": "run",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-08T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "gym_session_count",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-base-a:gym1",
+          "a0-base-a:gym2"
+        ],
+        "contributor_ids": [
+          "a0-base-a:gym1",
+          "a0-base-a:gym2"
+        ],
+        "count_actions": {
+          "did": 2
+        },
+        "count_items": [],
+        "count_uncertain": 0,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-gym1",
+          "a0-base-a-ep-gym2"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-27T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:gym-reset",
+        "anchor_value": 10,
+        "attribute": "gym_sessions",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:gym-reset"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-gym-reset"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-26T00:00:00+00:00",
+        "value": 10,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "museum_count",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4a",
+          "a0-base-a:museum4b"
+        ],
+        "contributor_ids": [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4a",
+          "a0-base-a:museum4b"
+        ],
+        "count_actions": {
+          "visited": 7
+        },
+        "count_items": [
+          "Louvre",
+          "Orsay",
+          "Prado",
+          "Tate",
+          "Tate Modern"
+        ],
+        "count_uncertain": 0,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-museum1",
+          "a0-base-a-ep-museum2",
+          "a0-base-a-ep-museum3",
+          "a0-base-a-ep-museum-turn"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-24T01:00:00+00:00",
+        "value": 7,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:own37",
+        "anchor_value": 37,
+        "attribute": "owned",
+        "basis": "stated",
+        "contributed_delta_ids": [
+          "a0-base-a:own-delta"
+        ],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:own37",
+          "a0-base-a:own-delta"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 3.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-own37",
+          "a0-base-a-ep-own-delta"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated"
+        ],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-03-01T00:00:00+00:00",
+        "value": 40,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:weight-kg",
+        "anchor_value": 80,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:weight-kg"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-weight-kg"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "kg",
+        "valid_at": "2026-01-05T00:00:00+00:00",
+        "value": 80,
+        "value_kind": "measurement"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:weight-lb",
+        "anchor_value": 176,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:weight-lb"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-weight-lb"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "lb",
+        "valid_at": "2026-01-06T00:00:00+00:00",
+        "value": 176,
+        "value_kind": "measurement"
+      }
+    ]
+  },
+  "a0-base-a/me/off": {
+    "abstentions": [
+      {
+        "reason": "no_anchor",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "savings",
+          "",
+          "count",
+          ""
+        ],
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9"
+      }
+    ],
+    "expiries": [
+      {
+        "contributor_ids": [
+          "a0-base-a:wake-expire"
+        ],
+        "episode_uuids": [
+          "a0-base-a-ep-wake-expire"
+        ],
+        "expired_value": "07:30",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "wake",
+          "",
+          "clock_time",
+          ""
+        ],
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "valid_at": "2026-02-10T00:00:00+00:00"
+      }
+    ],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:bed",
+        "anchor_value": "23:00",
+        "attribute": "bedtime",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:bed"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-bed"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-12T00:00:00+00:00",
+        "value": "23:00",
+        "value_kind": "clock_time"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:budget",
+        "anchor_value": "500.00",
+        "attribute": "budget",
+        "basis": "stated",
+        "contributed_delta_ids": [
+          "a0-base-a:budget-delta"
+        ],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": -45.5,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-budget",
+          "a0-base-a-ep-budget-delta"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "usd",
+        "valid_at": "2026-02-09T00:00:00+00:00",
+        "value": "454.50",
+        "value_kind": "money"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:goal-gym",
+        "anchor_value": 4,
+        "attribute": "goal",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:goal-gym"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-goal-gym"
+        ],
+        "scope": "gym",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-07T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:goal-run",
+        "anchor_value": 2,
+        "attribute": "goal",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:goal-run"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-goal-run"
+        ],
+        "scope": "run",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-08T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:gym-reset",
+        "anchor_value": 10,
+        "attribute": "gym_sessions",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:gym-reset"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-gym-reset"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-26T00:00:00+00:00",
+        "value": 10,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:own37",
+        "anchor_value": 37,
+        "attribute": "owned",
+        "basis": "stated",
+        "contributed_delta_ids": [
+          "a0-base-a:own-delta"
+        ],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:own37",
+          "a0-base-a:own-delta"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 3.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-own37",
+          "a0-base-a-ep-own-delta"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated"
+        ],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-03-01T00:00:00+00:00",
+        "value": 40,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:weight-kg",
+        "anchor_value": 80,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:weight-kg"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-weight-kg"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "kg",
+        "valid_at": "2026-01-05T00:00:00+00:00",
+        "value": 80,
+        "value_kind": "measurement"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:weight-lb",
+        "anchor_value": 176,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:weight-lb"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-weight-lb"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "lb",
+        "valid_at": "2026-01-06T00:00:00+00:00",
+        "value": 176,
+        "value_kind": "measurement"
+      }
+    ]
+  },
+  "a0-base-a/me/on": {
+    "abstentions": [
+      {
+        "reason": "routine_only",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "dog_walks",
+          "",
+          "count",
+          ""
+        ],
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9"
+      },
+      {
+        "reason": "no_anchor",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "savings",
+          "",
+          "count",
+          ""
+        ],
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9"
+      }
+    ],
+    "expiries": [
+      {
+        "contributor_ids": [
+          "a0-base-a:wake-expire"
+        ],
+        "episode_uuids": [
+          "a0-base-a-ep-wake-expire"
+        ],
+        "expired_value": "07:30",
+        "slot_key": [
+          "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+          "wake",
+          "",
+          "clock_time",
+          ""
+        ],
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "valid_at": "2026-02-10T00:00:00+00:00"
+      }
+    ],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:bed",
+        "anchor_value": "23:00",
+        "attribute": "bedtime",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:bed"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-bed"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-12T00:00:00+00:00",
+        "value": "23:00",
+        "value_kind": "clock_time"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:budget",
+        "anchor_value": "500.00",
+        "attribute": "budget",
+        "basis": "stated",
+        "contributed_delta_ids": [
+          "a0-base-a:budget-delta"
+        ],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": -45.5,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-budget",
+          "a0-base-a-ep-budget-delta"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "usd",
+        "valid_at": "2026-02-09T00:00:00+00:00",
+        "value": "454.50",
+        "value_kind": "money"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "concert_spend",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ],
+        "contributor_ids": [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-concert1",
+          "a0-base-a-ep-concert2"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "usd",
+        "valid_at": "2026-01-29T00:00:00+00:00",
+        "value": "135.50",
+        "value_kind": "money"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:goal-gym",
+        "anchor_value": 4,
+        "attribute": "goal",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:goal-gym"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-goal-gym"
+        ],
+        "scope": "gym",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-07T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:goal-run",
+        "anchor_value": 2,
+        "attribute": "goal",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:goal-run"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-goal-run"
+        ],
+        "scope": "run",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-08T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:gym-reset",
+        "anchor_value": 10,
+        "attribute": "gym_sessions",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:gym-reset"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-gym-reset"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-26T00:00:00+00:00",
+        "value": 10,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "museum_visits",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4b"
+        ],
+        "contributor_ids": [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4b"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-museum1",
+          "a0-base-a-ep-museum2",
+          "a0-base-a-ep-museum3",
+          "a0-base-a-ep-museum-turn"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-01-24T01:00:00+00:00",
+        "value": 6,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:own37",
+        "anchor_value": 37,
+        "attribute": "owned",
+        "basis": "stated",
+        "contributed_delta_ids": [
+          "a0-base-a:own-delta"
+        ],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:own37",
+          "a0-base-a:own-delta"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 3.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-own37",
+          "a0-base-a-ep-own-delta"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated"
+        ],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-03-01T00:00:00+00:00",
+        "value": 40,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:weight-kg",
+        "anchor_value": 80,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:weight-kg"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-weight-kg"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "kg",
+        "valid_at": "2026-01-05T00:00:00+00:00",
+        "value": 80,
+        "value_kind": "measurement"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "a0-base-a:weight-lb",
+        "anchor_value": 176,
+        "attribute": "weight",
+        "basis": "stated",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [],
+        "contributor_ids": [
+          "a0-base-a:weight-lb"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-base-a-ep-weight-lb"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "lb",
+        "valid_at": "2026-01-06T00:00:00+00:00",
+        "value": 176,
+        "value_kind": "measurement"
+      }
+    ]
+  },
+  "a0-count-match/me/match": {
+    "abstentions": [],
+    "expiries": [],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "concert_ticket_spend",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-count-match:spend-m1"
+        ],
+        "contributor_ids": [
+          "a0-count-match:spend-m1"
+        ],
+        "count_actions": {
+          "bought": "20.00"
+        },
+        "count_items": [],
+        "count_uncertain": "0",
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-count-match-ep-spend-m1"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "usd",
+        "valid_at": "2026-02-06T00:00:00+00:00",
+        "value": "20.00",
+        "value_kind": "money"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "model_kit_count",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-finished1",
+          "a0-count-match:kit-bought2"
+        ],
+        "contributor_ids": [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-finished1",
+          "a0-count-match:kit-bought2"
+        ],
+        "count_actions": {
+          "bought": 2,
+          "finished": 1
+        },
+        "count_items": [
+          "Spitfire",
+          "Zero"
+        ],
+        "count_uncertain": 0,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-count-match-ep-kit-bought1",
+          "a0-count-match-ep-kit-finished1",
+          "a0-count-match-ep-kit-bought2"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-02-03T00:00:00+00:00",
+        "value": 3,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "museum_count",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ],
+        "contributor_ids": [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ],
+        "count_actions": {
+          "visited": 2
+        },
+        "count_items": [
+          "Louvre",
+          "Orsay"
+        ],
+        "count_uncertain": 0,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-count-match-ep-museum-m1",
+          "a0-count-match-ep-museum-m2"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-02-05T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      }
+    ]
+  },
+  "a0-count-match/me/off": {
+    "abstentions": [],
+    "expiries": [],
+    "states": []
+  },
+  "a0-count-match/me/on": {
+    "abstentions": [],
+    "expiries": [],
+    "states": [
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "bought_kits",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-bought2"
+        ],
+        "contributor_ids": [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-bought2"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-count-match-ep-kit-bought1",
+          "a0-count-match-ep-kit-bought2"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-02-03T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "concert_spend",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-count-match:spend-m1"
+        ],
+        "contributor_ids": [
+          "a0-count-match:spend-m1"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-count-match-ep-spend-m1"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "usd",
+        "valid_at": "2026-02-06T00:00:00+00:00",
+        "value": "20.00",
+        "value_kind": "money"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "finished_kits",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-count-match:kit-finished1"
+        ],
+        "contributor_ids": [
+          "a0-count-match:kit-finished1"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-count-match-ep-kit-finished1"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-02-02T00:00:00+00:00",
+        "value": 1,
+        "value_kind": "count"
+      },
+      {
+        "absorbed_occurrence_ids": [],
+        "anchor_id": "",
+        "anchor_value": null,
+        "attribute": "museum_visits",
+        "basis": "counted",
+        "contributed_delta_ids": [],
+        "contributed_occurrence_ids": [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ],
+        "contributor_ids": [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ],
+        "count_actions": null,
+        "count_items": null,
+        "count_uncertain": null,
+        "delta_total": 0.0,
+        "effective_tier": "agent",
+        "episode_uuids": [
+          "a0-count-match-ep-museum-m1",
+          "a0-count-match-ep-museum-m2"
+        ],
+        "scope": "",
+        "subject_display": "me",
+        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "superseded_anchor_ids": [],
+        "uncertain_occurrence_ids": [],
+        "unit": "",
+        "valid_at": "2026-02-05T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      }
+    ]
+  }
+}

@@ -1,0 +1,832 @@
+{
+  "list_views_scalar_history": [
+    {
+      "kind": "scalar_history",
+      "name": "cat's age history: 1 assertion(s), 2026-01-03 to 2026-01-03. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "cat",
+      "uuid": "<uuid:1>",
+      "valid_at": "2026-01-03T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "cat's weight history: 1 assertion(s), 2026-01-04 to 2026-01-04. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "cat",
+      "uuid": "<uuid:2>",
+      "valid_at": "2026-01-04T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's bedtime history: 1 assertion(s), 2026-01-12 to 2026-01-12. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:3>",
+      "valid_at": "2026-01-12T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's budget history: 2 assertion(s), 2026-01-09 to 2026-02-09. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:4>",
+      "valid_at": "2026-02-09T00:00:00Z",
+      "value": 2.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's concert spend history: 2 assertion(s), 2026-01-28 to 2026-01-29. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:5>",
+      "valid_at": "2026-01-29T00:00:00Z",
+      "value": 2.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's dog walks history: 1 assertion(s), 2026-01-30 to 2026-01-30. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:6>",
+      "valid_at": "2026-01-30T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's goal (gym) history: 1 assertion(s), 2026-01-07 to 2026-01-07. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:7>",
+      "valid_at": "2026-01-07T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's goal (run) history: 1 assertion(s), 2026-01-08 to 2026-01-08. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:8>",
+      "valid_at": "2026-01-08T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's gym sessions history: 3 assertion(s), 2026-01-25 to 2026-01-27. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:9>",
+      "valid_at": "2026-01-27T00:00:00Z",
+      "value": 3.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's museum visits history: 5 assertion(s), 2026-01-21 to 2026-01-24. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:10>",
+      "valid_at": "2026-01-24T01:00:00Z",
+      "value": 5.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's owned history: 4 assertion(s), 2026-01-01 to 2026-03-01. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:11>",
+      "valid_at": "2026-03-01T00:00:00Z",
+      "value": 4.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's savings history: 1 assertion(s), 2026-01-20 to 2026-01-20. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:12>",
+      "valid_at": "2026-01-20T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's wake history: 2 assertion(s), 2026-01-10 to 2026-02-10. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:13>",
+      "valid_at": "2026-02-10T00:00:00Z",
+      "value": 2.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's weight history: 1 assertion(s), 2026-01-05 to 2026-01-05. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:14>",
+      "valid_at": "2026-01-05T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    },
+    {
+      "kind": "scalar_history",
+      "name": "me's weight history: 1 assertion(s), 2026-01-06 to 2026-01-06. advisory scalar history — not an absolute current total.",
+      "namespace": "a0-base-a",
+      "subject": "me",
+      "uuid": "<uuid:15>",
+      "valid_at": "2026-01-06T00:00:00Z",
+      "value": 1.0,
+      "view_audience": "RECALL",
+      "view_class": "FACT",
+      "view_subtype": "scalar_history"
+    }
+  ],
+  "scalar_history": {
+    "cat|age||count|": {
+      "attribute": "age",
+      "entries": [
+        {
+          "assertion_id": "<uuid:16>",
+          "episode_uuid": "a0-base-a-ep-cat-age",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "cat age absolute 3",
+          "turn_id": "",
+          "valid_at": "2026-01-03T00:00:00Z",
+          "value": "3",
+          "value_json": 3
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-03T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-03T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "cat",
+      "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+      "unit": "",
+      "uuid": "<uuid:1>",
+      "valid_at": "2026-01-03T00:00:00Z",
+      "value_kind": "count"
+    },
+    "cat|weight||measurement|kg": {
+      "attribute": "weight",
+      "entries": [
+        {
+          "assertion_id": "<uuid:17>",
+          "episode_uuid": "a0-base-a-ep-cat-weight",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "cat weight absolute 4",
+          "turn_id": "",
+          "valid_at": "2026-01-04T00:00:00Z",
+          "value": "4",
+          "value_json": 4
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-04T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-04T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "cat",
+      "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+      "unit": "kg",
+      "uuid": "<uuid:2>",
+      "valid_at": "2026-01-04T00:00:00Z",
+      "value_kind": "measurement"
+    },
+    "me|bedtime||clock_time|": {
+      "attribute": "bedtime",
+      "entries": [
+        {
+          "assertion_id": "<uuid:18>",
+          "episode_uuid": "a0-base-a-ep-bed",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me bedtime absolute 23:00",
+          "turn_id": "",
+          "valid_at": "2026-01-12T00:00:00Z",
+          "value": "23:00",
+          "value_json": "23:00"
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-12T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-12T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:3>",
+      "valid_at": "2026-01-12T00:00:00Z",
+      "value_kind": "clock_time"
+    },
+    "me|budget||money|usd": {
+      "attribute": "budget",
+      "entries": [
+        {
+          "assertion_id": "<uuid:19>",
+          "episode_uuid": "a0-base-a-ep-budget",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me budget absolute 500.00",
+          "turn_id": "",
+          "valid_at": "2026-01-09T00:00:00Z",
+          "value": "500",
+          "value_json": 500.0
+        },
+        {
+          "assertion_id": "<uuid:20>",
+          "episode_uuid": "a0-base-a-ep-budget-delta",
+          "evidence_tier": "agent",
+          "operation": "delta",
+          "stated_span": "me budget delta -45.50",
+          "turn_id": "",
+          "valid_at": "2026-02-09T00:00:00Z",
+          "value": "-45.5",
+          "value_json": -45.5
+        }
+      ],
+      "entry_count": 2,
+      "first_valid_at": "2026-01-09T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-02-09T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1,
+        "delta": 1
+      },
+      "payload_entry_count": 2,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "usd",
+      "uuid": "<uuid:4>",
+      "valid_at": "2026-02-09T00:00:00Z",
+      "value_kind": "money"
+    },
+    "me|concert_spend||money|usd": {
+      "attribute": "concert_spend",
+      "entries": [
+        {
+          "assertion_id": "<uuid:21>",
+          "episode_uuid": "a0-base-a-ep-concert1",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me concert_spend occurrence 60.00",
+          "turn_id": "",
+          "valid_at": "2026-01-28T00:00:00Z",
+          "value": "60",
+          "value_json": 60.0
+        },
+        {
+          "assertion_id": "<uuid:22>",
+          "episode_uuid": "a0-base-a-ep-concert2",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me concert_spend occurrence 75.50",
+          "turn_id": "",
+          "valid_at": "2026-01-29T00:00:00Z",
+          "value": "75.5",
+          "value_json": 75.5
+        }
+      ],
+      "entry_count": 2,
+      "first_valid_at": "2026-01-28T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-29T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "occurrence": 2
+      },
+      "payload_entry_count": 2,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "usd",
+      "uuid": "<uuid:5>",
+      "valid_at": "2026-01-29T00:00:00Z",
+      "value_kind": "money"
+    },
+    "me|dog_walks||count|": {
+      "attribute": "dog_walks",
+      "entries": [
+        {
+          "assertion_id": "<uuid:23>",
+          "episode_uuid": "a0-base-a-ep-walk1",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me dog_walks occurrence 1",
+          "turn_id": "",
+          "valid_at": "2026-01-30T00:00:00Z",
+          "value": "1",
+          "value_json": 1
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-30T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-30T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "occurrence": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:6>",
+      "valid_at": "2026-01-30T00:00:00Z",
+      "value_kind": "count"
+    },
+    "me|goal|gym|count|": {
+      "attribute": "goal",
+      "entries": [
+        {
+          "assertion_id": "<uuid:24>",
+          "episode_uuid": "a0-base-a-ep-goal-gym",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me goal absolute 4",
+          "turn_id": "",
+          "valid_at": "2026-01-07T00:00:00Z",
+          "value": "4",
+          "value_json": 4
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-07T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-07T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "gym",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:7>",
+      "valid_at": "2026-01-07T00:00:00Z",
+      "value_kind": "count"
+    },
+    "me|goal|run|count|": {
+      "attribute": "goal",
+      "entries": [
+        {
+          "assertion_id": "<uuid:25>",
+          "episode_uuid": "a0-base-a-ep-goal-run",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me goal absolute 2",
+          "turn_id": "",
+          "valid_at": "2026-01-08T00:00:00Z",
+          "value": "2",
+          "value_json": 2
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-08T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-08T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "run",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:8>",
+      "valid_at": "2026-01-08T00:00:00Z",
+      "value_kind": "count"
+    },
+    "me|gym_sessions||count|": {
+      "attribute": "gym_sessions",
+      "entries": [
+        {
+          "assertion_id": "<uuid:26>",
+          "episode_uuid": "a0-base-a-ep-gym1",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me gym_sessions occurrence 1",
+          "turn_id": "",
+          "valid_at": "2026-01-25T00:00:00Z",
+          "value": "1",
+          "value_json": 1
+        },
+        {
+          "assertion_id": "<uuid:27>",
+          "episode_uuid": "a0-base-a-ep-gym-reset",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me gym_sessions absolute 10",
+          "turn_id": "",
+          "valid_at": "2026-01-26T00:00:00Z",
+          "value": "10",
+          "value_json": 10
+        },
+        {
+          "assertion_id": "<uuid:28>",
+          "episode_uuid": "a0-base-a-ep-gym2",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me gym_sessions occurrence 1",
+          "turn_id": "",
+          "valid_at": "2026-01-27T00:00:00Z",
+          "value": "1",
+          "value_json": 1
+        }
+      ],
+      "entry_count": 3,
+      "first_valid_at": "2026-01-25T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-27T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1,
+        "occurrence": 2
+      },
+      "payload_entry_count": 3,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:9>",
+      "valid_at": "2026-01-27T00:00:00Z",
+      "value_kind": "count"
+    },
+    "me|museum_visits||count|": {
+      "attribute": "museum_visits",
+      "entries": [
+        {
+          "assertion_id": "<uuid:29>",
+          "episode_uuid": "a0-base-a-ep-museum1",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me museum_visits occurrence 1",
+          "turn_id": "",
+          "valid_at": "2026-01-21T00:00:00Z",
+          "value": "1",
+          "value_json": 1
+        },
+        {
+          "assertion_id": "<uuid:30>",
+          "episode_uuid": "a0-base-a-ep-museum2",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me museum_visits occurrence 1",
+          "turn_id": "",
+          "valid_at": "2026-01-22T00:00:00Z",
+          "value": "1",
+          "value_json": 1
+        },
+        {
+          "assertion_id": "<uuid:31>",
+          "episode_uuid": "a0-base-a-ep-museum3",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me museum_visits occurrence 2",
+          "turn_id": "",
+          "valid_at": "2026-01-23T00:00:00Z",
+          "value": "2",
+          "value_json": 2
+        },
+        {
+          "assertion_id": "<uuid:32>",
+          "episode_uuid": "a0-base-a-ep-museum-turn",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me museum_visits occurrence 1",
+          "turn_id": "",
+          "valid_at": "2026-01-24T00:00:00Z",
+          "value": "1",
+          "value_json": 1
+        },
+        {
+          "assertion_id": "<uuid:33>",
+          "episode_uuid": "a0-base-a-ep-museum-turn",
+          "evidence_tier": "agent",
+          "operation": "occurrence",
+          "stated_span": "me museum_visits occurrence 2",
+          "turn_id": "",
+          "valid_at": "2026-01-24T01:00:00Z",
+          "value": "2",
+          "value_json": 2
+        }
+      ],
+      "entry_count": 5,
+      "first_valid_at": "2026-01-21T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-24T01:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "occurrence": 5
+      },
+      "payload_entry_count": 5,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:10>",
+      "valid_at": "2026-01-24T01:00:00Z",
+      "value_kind": "count"
+    },
+    "me|owned||count|": {
+      "attribute": "owned",
+      "entries": [
+        {
+          "assertion_id": "<uuid:34>",
+          "episode_uuid": "a0-base-a-ep-own20",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me owned absolute 20",
+          "turn_id": "",
+          "valid_at": "2026-01-01T00:00:00Z",
+          "value": "20",
+          "value_json": 20
+        },
+        {
+          "assertion_id": "<uuid:35>",
+          "episode_uuid": "a0-base-a-ep-own25-backdated",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me owned absolute 25",
+          "turn_id": "",
+          "valid_at": "2026-01-15T00:00:00Z",
+          "value": "25",
+          "value_json": 25
+        },
+        {
+          "assertion_id": "<uuid:36>",
+          "episode_uuid": "a0-base-a-ep-own37",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me owned absolute 37",
+          "turn_id": "",
+          "valid_at": "2026-02-01T00:00:00Z",
+          "value": "37",
+          "value_json": 37
+        },
+        {
+          "assertion_id": "<uuid:37>",
+          "episode_uuid": "a0-base-a-ep-own-delta",
+          "evidence_tier": "agent",
+          "operation": "delta",
+          "stated_span": "me owned delta 3",
+          "turn_id": "",
+          "valid_at": "2026-03-01T00:00:00Z",
+          "value": "3",
+          "value_json": 3
+        }
+      ],
+      "entry_count": 4,
+      "first_valid_at": "2026-01-01T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-03-01T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 3,
+        "delta": 1
+      },
+      "payload_entry_count": 4,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:11>",
+      "valid_at": "2026-03-01T00:00:00Z",
+      "value_kind": "count"
+    },
+    "me|savings||count|": {
+      "attribute": "savings",
+      "entries": [
+        {
+          "assertion_id": "<uuid:38>",
+          "episode_uuid": "a0-base-a-ep-lonely-delta",
+          "evidence_tier": "agent",
+          "operation": "delta",
+          "stated_span": "me savings delta 5",
+          "turn_id": "",
+          "valid_at": "2026-01-20T00:00:00Z",
+          "value": "5",
+          "value_json": 5
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-20T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-20T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "delta": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:12>",
+      "valid_at": "2026-01-20T00:00:00Z",
+      "value_kind": "count"
+    },
+    "me|wake||clock_time|": {
+      "attribute": "wake",
+      "entries": [
+        {
+          "assertion_id": "<uuid:39>",
+          "episode_uuid": "a0-base-a-ep-wake-set",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me wake absolute 07:30",
+          "turn_id": "",
+          "valid_at": "2026-01-10T00:00:00Z",
+          "value": "07:30",
+          "value_json": "07:30"
+        },
+        {
+          "assertion_id": "<uuid:40>",
+          "episode_uuid": "a0-base-a-ep-wake-expire",
+          "evidence_tier": "agent",
+          "operation": "expire",
+          "stated_span": "me wake expire 07:30",
+          "turn_id": "",
+          "valid_at": "2026-02-10T00:00:00Z",
+          "value": "07:30",
+          "value_json": "07:30"
+        }
+      ],
+      "entry_count": 2,
+      "first_valid_at": "2026-01-10T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-02-10T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1,
+        "expire": 1
+      },
+      "payload_entry_count": 2,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "",
+      "uuid": "<uuid:13>",
+      "valid_at": "2026-02-10T00:00:00Z",
+      "value_kind": "clock_time"
+    },
+    "me|weight||measurement|kg": {
+      "attribute": "weight",
+      "entries": [
+        {
+          "assertion_id": "<uuid:41>",
+          "episode_uuid": "a0-base-a-ep-weight-kg",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me weight absolute 80",
+          "turn_id": "",
+          "valid_at": "2026-01-05T00:00:00Z",
+          "value": "80",
+          "value_json": 80
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-05T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-05T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "kg",
+      "uuid": "<uuid:14>",
+      "valid_at": "2026-01-05T00:00:00Z",
+      "value_kind": "measurement"
+    },
+    "me|weight||measurement|lb": {
+      "attribute": "weight",
+      "entries": [
+        {
+          "assertion_id": "<uuid:42>",
+          "episode_uuid": "a0-base-a-ep-weight-lb",
+          "evidence_tier": "agent",
+          "operation": "absolute",
+          "stated_span": "me weight absolute 176",
+          "turn_id": "",
+          "valid_at": "2026-01-06T00:00:00Z",
+          "value": "176",
+          "value_json": 176
+        }
+      ],
+      "entry_count": 1,
+      "first_valid_at": "2026-01-06T00:00:00Z",
+      "history_signature": "<opaque>",
+      "last_valid_at": "2026-01-06T00:00:00Z",
+      "omitted_entry_count": 0,
+      "operation_counts": {
+        "absolute": 1
+      },
+      "payload_entry_count": 1,
+      "payload_truncated": false,
+      "recall_eligible": true,
+      "scope": "",
+      "subject": "me",
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "unit": "lb",
+      "uuid": "<uuid:15>",
+      "valid_at": "2026-01-06T00:00:00Z",
+      "value_kind": "measurement"
+    }
+  }
+}

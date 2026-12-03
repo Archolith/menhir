@@ -1,0 +1,586 @@
+{
+  "a0-base-a/cat": {
+    "calls": [
+      {
+        "attribute": "age",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:cat-age', operation='absolute', value='3', value_json=3, valid_at='2026-01-03T00:00:00+00:00', episode_uuid='a0-base-a-ep-cat-age', turn_id='', evidence_tier='agent', stated_span='cat age absolute 3')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-cat-age"
+        ],
+        "first_valid_at": "2026-01-03T00:00:00+00:00",
+        "history_signature": "763cc254bc0bf05c",
+        "last_valid_at": "2026-01-03T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "unit": "",
+        "value_kind": "count"
+      },
+      {
+        "attribute": "weight",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:cat-weight', operation='absolute', value='4', value_json=4, valid_at='2026-01-04T00:00:00+00:00', episode_uuid='a0-base-a-ep-cat-weight', turn_id='', evidence_tier='agent', stated_span='cat weight absolute 4')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-cat-weight"
+        ],
+        "first_valid_at": "2026-01-04T00:00:00+00:00",
+        "history_signature": "72e2b6317473963a",
+        "last_valid_at": "2026-01-04T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "unit": "kg",
+        "value_kind": "measurement"
+      }
+    ],
+    "result": {
+      "abstained": [],
+      "complete": false,
+      "error": true,
+      "failed_slots": [
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "133c57ed-9ce3-5990-8781-b10d1b625bde",
+            "age",
+            "",
+            "count",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "133c57ed-9ce3-5990-8781-b10d1b625bde",
+            "weight",
+            "",
+            "measurement",
+            "kg"
+          ]
+        }
+      ],
+      "results": [],
+      "retired": 0,
+      "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+      "written": 0
+    }
+  },
+  "a0-base-a/me": {
+    "calls": [
+      {
+        "attribute": "bedtime",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:bed', operation='absolute', value='23:00', value_json='23:00', valid_at='2026-01-12T00:00:00+00:00', episode_uuid='a0-base-a-ep-bed', turn_id='', evidence_tier='agent', stated_span='me bedtime absolute 23:00')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-bed"
+        ],
+        "first_valid_at": "2026-01-12T00:00:00+00:00",
+        "history_signature": "64c0971963a78124",
+        "last_valid_at": "2026-01-12T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "value_kind": "clock_time"
+      },
+      {
+        "attribute": "budget",
+        "audit": {
+          "scalar_history_entry_count": 2,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1, \"delta\": 1}",
+          "scalar_history_payload_entry_count": 2,
+          "scalar_history_total_entry_count": 2
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:budget', operation='absolute', value='500', value_json=Decimal('500.00'), valid_at='2026-01-09T00:00:00+00:00', episode_uuid='a0-base-a-ep-budget', turn_id='', evidence_tier='agent', stated_span='me budget absolute 500.00')",
+          "HistoryEntry(assertion_id='a0-base-a:budget-delta', operation='delta', value='-45.5', value_json=Decimal('-45.50'), valid_at='2026-02-09T00:00:00+00:00', episode_uuid='a0-base-a-ep-budget-delta', turn_id='', evidence_tier='agent', stated_span='me budget delta -45.50')"
+        ],
+        "entry_count": 2,
+        "episode_uuids": [
+          "a0-base-a-ep-budget",
+          "a0-base-a-ep-budget-delta"
+        ],
+        "first_valid_at": "2026-01-09T00:00:00+00:00",
+        "history_signature": "785b81629adbc0ce",
+        "last_valid_at": "2026-02-09T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1,
+          "delta": 1
+        },
+        "payload_entry_count": 2,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "usd",
+        "value_kind": "money"
+      },
+      {
+        "attribute": "goal",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:goal-gym', operation='absolute', value='4', value_json=4, valid_at='2026-01-07T00:00:00+00:00', episode_uuid='a0-base-a-ep-goal-gym', turn_id='', evidence_tier='agent', stated_span='me goal absolute 4')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-goal-gym"
+        ],
+        "first_valid_at": "2026-01-07T00:00:00+00:00",
+        "history_signature": "c885ea1955e06c42",
+        "last_valid_at": "2026-01-07T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "gym",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "value_kind": "count"
+      },
+      {
+        "attribute": "goal",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:goal-run', operation='absolute', value='2', value_json=2, valid_at='2026-01-08T00:00:00+00:00', episode_uuid='a0-base-a-ep-goal-run', turn_id='', evidence_tier='agent', stated_span='me goal absolute 2')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-goal-run"
+        ],
+        "first_valid_at": "2026-01-08T00:00:00+00:00",
+        "history_signature": "e46ab55b82f5a5a9",
+        "last_valid_at": "2026-01-08T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "run",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "value_kind": "count"
+      },
+      {
+        "attribute": "gym_sessions",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:gym-reset', operation='absolute', value='10', value_json=10, valid_at='2026-01-26T00:00:00+00:00', episode_uuid='a0-base-a-ep-gym-reset', turn_id='', evidence_tier='agent', stated_span='me gym_sessions absolute 10')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-gym-reset"
+        ],
+        "first_valid_at": "2026-01-26T00:00:00+00:00",
+        "history_signature": "edc7c0410d12b2fc",
+        "last_valid_at": "2026-01-26T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "value_kind": "count"
+      },
+      {
+        "attribute": "owned",
+        "audit": {
+          "scalar_history_entry_count": 4,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 3, \"delta\": 1}",
+          "scalar_history_payload_entry_count": 4,
+          "scalar_history_total_entry_count": 4
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:own20', operation='absolute', value='20', value_json=20, valid_at='2026-01-01T00:00:00+00:00', episode_uuid='a0-base-a-ep-own20', turn_id='', evidence_tier='agent', stated_span='me owned absolute 20')",
+          "HistoryEntry(assertion_id='a0-base-a:own25-backdated', operation='absolute', value='25', value_json=25, valid_at='2026-01-15T00:00:00+00:00', episode_uuid='a0-base-a-ep-own25-backdated', turn_id='', evidence_tier='agent', stated_span='me owned absolute 25')",
+          "HistoryEntry(assertion_id='a0-base-a:own37', operation='absolute', value='37', value_json=37, valid_at='2026-02-01T00:00:00+00:00', episode_uuid='a0-base-a-ep-own37', turn_id='', evidence_tier='agent', stated_span='me owned absolute 37')",
+          "HistoryEntry(assertion_id='a0-base-a:own-delta', operation='delta', value='3', value_json=3, valid_at='2026-03-01T00:00:00+00:00', episode_uuid='a0-base-a-ep-own-delta', turn_id='', evidence_tier='agent', stated_span='me owned delta 3')"
+        ],
+        "entry_count": 4,
+        "episode_uuids": [
+          "a0-base-a-ep-own20",
+          "a0-base-a-ep-own25-backdated",
+          "a0-base-a-ep-own37",
+          "a0-base-a-ep-own-delta"
+        ],
+        "first_valid_at": "2026-01-01T00:00:00+00:00",
+        "history_signature": "6b8206d0e2fdc396",
+        "last_valid_at": "2026-03-01T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 3,
+          "delta": 1
+        },
+        "payload_entry_count": 4,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "value_kind": "count"
+      },
+      {
+        "attribute": "savings",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"delta\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:lonely-delta', operation='delta', value='5', value_json=5, valid_at='2026-01-20T00:00:00+00:00', episode_uuid='a0-base-a-ep-lonely-delta', turn_id='', evidence_tier='agent', stated_span='me savings delta 5')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-lonely-delta"
+        ],
+        "first_valid_at": "2026-01-20T00:00:00+00:00",
+        "history_signature": "864ee4b59c3fb708",
+        "last_valid_at": "2026-01-20T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "delta": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "value_kind": "count"
+      },
+      {
+        "attribute": "wake",
+        "audit": {
+          "scalar_history_entry_count": 2,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1, \"expire\": 1}",
+          "scalar_history_payload_entry_count": 2,
+          "scalar_history_total_entry_count": 2
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:wake-set', operation='absolute', value='07:30', value_json='07:30', valid_at='2026-01-10T00:00:00+00:00', episode_uuid='a0-base-a-ep-wake-set', turn_id='', evidence_tier='agent', stated_span='me wake absolute 07:30')",
+          "HistoryEntry(assertion_id='a0-base-a:wake-expire', operation='expire', value='07:30', value_json='07:30', valid_at='2026-02-10T00:00:00+00:00', episode_uuid='a0-base-a-ep-wake-expire', turn_id='', evidence_tier='agent', stated_span='me wake expire 07:30')"
+        ],
+        "entry_count": 2,
+        "episode_uuids": [
+          "a0-base-a-ep-wake-set",
+          "a0-base-a-ep-wake-expire"
+        ],
+        "first_valid_at": "2026-01-10T00:00:00+00:00",
+        "history_signature": "7d67eb6c1e8bde25",
+        "last_valid_at": "2026-02-10T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1,
+          "expire": 1
+        },
+        "payload_entry_count": 2,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "value_kind": "clock_time"
+      },
+      {
+        "attribute": "weight",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:weight-kg', operation='absolute', value='80', value_json=80, valid_at='2026-01-05T00:00:00+00:00', episode_uuid='a0-base-a-ep-weight-kg', turn_id='', evidence_tier='agent', stated_span='me weight absolute 80')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-weight-kg"
+        ],
+        "first_valid_at": "2026-01-05T00:00:00+00:00",
+        "history_signature": "a261b5db74a0d873",
+        "last_valid_at": "2026-01-05T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "kg",
+        "value_kind": "measurement"
+      },
+      {
+        "attribute": "weight",
+        "audit": {
+          "scalar_history_entry_count": 1,
+          "scalar_history_omitted_entry_count": 0,
+          "scalar_history_ops": "{\"absolute\": 1}",
+          "scalar_history_payload_entry_count": 1,
+          "scalar_history_total_entry_count": 1
+        },
+        "entries": [
+          "HistoryEntry(assertion_id='a0-base-a:weight-lb', operation='absolute', value='176', value_json=176, valid_at='2026-01-06T00:00:00+00:00', episode_uuid='a0-base-a-ep-weight-lb', turn_id='', evidence_tier='agent', stated_span='me weight absolute 176')"
+        ],
+        "entry_count": 1,
+        "episode_uuids": [
+          "a0-base-a-ep-weight-lb"
+        ],
+        "first_valid_at": "2026-01-06T00:00:00+00:00",
+        "history_signature": "91b72374bc9aedc7",
+        "last_valid_at": "2026-01-06T00:00:00+00:00",
+        "method": "record_scalar_history",
+        "namespace": "a0-base-a",
+        "omitted_entry_count": 0,
+        "operation_counts": {
+          "absolute": 1
+        },
+        "payload_entry_count": 1,
+        "recallable": true,
+        "scope": "",
+        "source": "scalar-history",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "lb",
+        "value_kind": "measurement"
+      }
+    ],
+    "result": {
+      "abstained": [],
+      "complete": false,
+      "error": true,
+      "failed_slots": [
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "bedtime",
+            "",
+            "clock_time",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "budget",
+            "",
+            "money",
+            "usd"
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "goal",
+            "gym",
+            "count",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "goal",
+            "run",
+            "count",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "gym_sessions",
+            "",
+            "count",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "owned",
+            "",
+            "count",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "savings",
+            "",
+            "count",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "wake",
+            "",
+            "clock_time",
+            ""
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "weight",
+            "",
+            "measurement",
+            "kg"
+          ]
+        },
+        {
+          "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "weight",
+            "",
+            "measurement",
+            "lb"
+          ]
+        }
+      ],
+      "results": [],
+      "retired": 0,
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "written": 0
+    }
+  },
+  "a0-count-match/me": {
+    "calls": [],
+    "result": {
+      "abstained": [],
+      "complete": true,
+      "error": false,
+      "failed_slots": [],
+      "results": [],
+      "retired": 0,
+      "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+      "written": 0
+    }
+  }
+}

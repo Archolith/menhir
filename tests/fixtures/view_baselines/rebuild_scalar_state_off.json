@@ -1,0 +1,414 @@
+{
+  "a0-base-a/cat": {
+    "calls": [
+      {
+        "attribute": "age",
+        "audit": {
+          "scalar_anchor_value": "3",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:cat-age"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-cat-age"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "unit": "",
+        "valid_at": "2026-01-03T00:00:00+00:00",
+        "value": 3,
+        "value_kind": "count"
+      },
+      {
+        "attribute": "weight",
+        "audit": {
+          "scalar_anchor_value": "4",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:cat-weight"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-cat-weight"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "cat",
+        "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+        "unit": "kg",
+        "valid_at": "2026-01-04T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "measurement"
+      }
+    ],
+    "result": {
+      "abstained": [],
+      "complete": true,
+      "expired": [],
+      "results": [
+        {
+          "contributor_ids": [
+            "a0-base-a:cat-age"
+          ],
+          "effective_tier": "agent",
+          "value": 3,
+          "view_key": "state|133c57ed-9ce3-5990-8781-b10d1b625bde|age||"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:cat-weight"
+          ],
+          "effective_tier": "agent",
+          "value": 4,
+          "view_key": "state|133c57ed-9ce3-5990-8781-b10d1b625bde|weight||kg"
+        }
+      ],
+      "retired": 0,
+      "stale_skipped": [],
+      "subject_uuid": "133c57ed-9ce3-5990-8781-b10d1b625bde",
+      "written": 2
+    }
+  },
+  "a0-base-a/me": {
+    "calls": [
+      {
+        "attribute": "bedtime",
+        "audit": {
+          "scalar_anchor_value": "23:00",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:bed"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-bed"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "valid_at": "2026-01-12T00:00:00+00:00",
+        "value": "23:00",
+        "value_kind": "clock_time"
+      },
+      {
+        "attribute": "budget",
+        "audit": {
+          "scalar_anchor_value": "500.00",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:budget",
+            "a0-base-a:budget-delta"
+          ],
+          "scalar_delta_total": -45.5,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-budget",
+          "a0-base-a-ep-budget-delta"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "usd",
+        "valid_at": "2026-02-09T00:00:00+00:00",
+        "value": "454.50",
+        "value_kind": "money"
+      },
+      {
+        "attribute": "goal",
+        "audit": {
+          "scalar_anchor_value": "4",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:goal-gym"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-goal-gym"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "gym",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "valid_at": "2026-01-07T00:00:00+00:00",
+        "value": 4,
+        "value_kind": "count"
+      },
+      {
+        "attribute": "goal",
+        "audit": {
+          "scalar_anchor_value": "2",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:goal-run"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-goal-run"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "run",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "valid_at": "2026-01-08T00:00:00+00:00",
+        "value": 2,
+        "value_kind": "count"
+      },
+      {
+        "attribute": "gym_sessions",
+        "audit": {
+          "scalar_anchor_value": "10",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:gym-reset"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-gym-reset"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "valid_at": "2026-01-26T00:00:00+00:00",
+        "value": 10,
+        "value_kind": "count"
+      },
+      {
+        "attribute": "owned",
+        "audit": {
+          "scalar_anchor_value": "37",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:own37",
+            "a0-base-a:own-delta"
+          ],
+          "scalar_delta_total": 3.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-own37",
+          "a0-base-a-ep-own-delta"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "",
+        "valid_at": "2026-03-01T00:00:00+00:00",
+        "value": 40,
+        "value_kind": "count"
+      },
+      {
+        "attribute": "weight",
+        "audit": {
+          "scalar_anchor_value": "80",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:weight-kg"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-weight-kg"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "kg",
+        "valid_at": "2026-01-05T00:00:00+00:00",
+        "value": 80,
+        "value_kind": "measurement"
+      },
+      {
+        "attribute": "weight",
+        "audit": {
+          "scalar_anchor_value": "176",
+          "scalar_basis": null,
+          "scalar_contributors": [
+            "a0-base-a:weight-lb"
+          ],
+          "scalar_delta_total": 0.0,
+          "scalar_effective_tier": "agent"
+        },
+        "display": null,
+        "episode_uuids": [
+          "a0-base-a-ep-weight-lb"
+        ],
+        "method": "record_scalar_state",
+        "namespace": "a0-base-a",
+        "scope": "",
+        "source": "scalar-state",
+        "subject": "me",
+        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "unit": "lb",
+        "valid_at": "2026-01-06T00:00:00+00:00",
+        "value": 176,
+        "value_kind": "measurement"
+      }
+    ],
+    "result": {
+      "abstained": [
+        {
+          "reason": "no_anchor",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "savings",
+            "",
+            "count",
+            ""
+          ]
+        }
+      ],
+      "complete": true,
+      "expired": [
+        {
+          "expired_value": "07:30",
+          "slot_key": [
+            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "wake",
+            "",
+            "clock_time",
+            ""
+          ],
+          "valid_at": "2026-02-10T00:00:00+00:00"
+        }
+      ],
+      "results": [
+        {
+          "contributor_ids": [
+            "a0-base-a:bed"
+          ],
+          "effective_tier": "agent",
+          "value": "23:00",
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|bedtime||"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:budget",
+            "a0-base-a:budget-delta"
+          ],
+          "effective_tier": "agent",
+          "value": "454.50",
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|budget||usd"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:goal-gym"
+          ],
+          "effective_tier": "agent",
+          "value": 4,
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|goal|gym|"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:goal-run"
+          ],
+          "effective_tier": "agent",
+          "value": 2,
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|goal|run|"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:gym-reset"
+          ],
+          "effective_tier": "agent",
+          "value": 10,
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|gym_sessions||"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:own37",
+            "a0-base-a:own-delta"
+          ],
+          "effective_tier": "agent",
+          "value": 40,
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|owned||"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:weight-kg"
+          ],
+          "effective_tier": "agent",
+          "value": 80,
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|weight||kg"
+        },
+        {
+          "contributor_ids": [
+            "a0-base-a:weight-lb"
+          ],
+          "effective_tier": "agent",
+          "value": 176,
+          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|weight||lb"
+        }
+      ],
+      "retired": 0,
+      "stale_skipped": [],
+      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "written": 8
+    }
+  },
+  "a0-count-match/me": {
+    "calls": [],
+    "result": {
+      "abstained": [],
+      "complete": true,
+      "expired": [],
+      "results": [],
+      "retired": 0,
+      "stale_skipped": [],
+      "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+      "written": 0
+    }
+  }
+}

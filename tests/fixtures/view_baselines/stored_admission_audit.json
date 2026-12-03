@@ -1,0 +1,54 @@
+{
+  "list_views": [
+    {
+      "kind": "admission_audit",
+      "name": "Admission denied: a0-user claimed user",
+      "namespace": "agent-status",
+      "subject": "a0-user",
+      "uuid": "<uuid:1>",
+      "valid_at": "<ts>",
+      "value": 0.0,
+      "view_audience": "OPERATOR",
+      "view_class": "FACT",
+      "view_subtype": "admission_audit"
+    }
+  ],
+  "properties": [
+    {
+      "admission_verdict_id": "<uuid:2>",
+      "content": "Admission verdict for a0-user: requested user tier, effective agent (denied). Reason: a0-baseline",
+      "created_at": "<ts>",
+      "edge_count": 0,
+      "effective_source": "agent",
+      "episode_uuids": [],
+      "freshness": "ACTIVE",
+      "group_id": "agent-status",
+      "is_view": true,
+      "last_accessed": "<ts>",
+      "name": "Admission denied: a0-user claimed user",
+      "namespace": "agent-status",
+      "reason": "a0-baseline",
+      "requested_source": "user",
+      "scope": "PERSISTENT",
+      "sharpness": 0.0,
+      "source": "admission_gate",
+      "source_confidence": 0.6,
+      "summary": "Admission verdict for a0-user: requested user tier, effective agent (denied). Reason: a0-baseline",
+      "supporting_event_count": 0,
+      "type": "SEMANTIC",
+      "user_flagged": false,
+      "uuid": "<uuid:1>",
+      "valid_at": "<ts>",
+      "view_audience": "OPERATOR",
+      "view_class": "FACT",
+      "view_current": true,
+      "view_fence_generation": 0,
+      "view_key": "agent-status::a0-user::admission_audit",
+      "view_kind": "admission_audit",
+      "view_sig": "<uuid:2>",
+      "view_subject": "a0-user",
+      "view_subtype": "admission_audit",
+      "view_value": 0.0
+    }
+  ]
+}
