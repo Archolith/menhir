@@ -617,6 +617,142 @@ class Neo4jBackend(GraphBackend):
             dimensions = None
         return ensure_vector_indexes(self._store.execute, dimensions)
 
+    def write_project_structure(
+        self,
+        scan: Any,
+        session_id: str,
+        user_id: str,
+    ) -> dict[str, int]:
+        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+        from menhir.infrastructure.structure_queries import StructureGraphWriter
+        from menhir.infrastructure.structure_write_fence import (
+            IdentityClaim,
+            StaleStructureScan,
+            admit_structure_writer,
+            lock_structure_project,
+            release_structure_writer,
+        )
+
+        if not getattr(scan, "project_id", None):
+            raise ValueError(
+                f"Refusing to write structure for {getattr(scan, 'name', '<unknown>')!r} with no "
+                "structure_project_id. Callers must settle identity first "
+                "(services.project_identity_service.settle_project_identity). An id-less node is "
+                "invisible to the composite uniqueness constraint, so it erodes the invariant "
+                "without failing."
+            )
+        claim = IdentityClaim(
+            project_id=str(scan.project_id),
+            root_key=root_key_for(str(getattr(scan, "root_path", "") or "")),
+            generation=int(getattr(scan, "identity_generation", 0) or 0),
+            host=binding_host(),
+        )
+        generation = getattr(scan, "scan_generation", None)
+        if generation is None:
+            raise StaleStructureScan(
+                "Structure scan has no graph-issued generation. Begin a fresh scan before "
+                "traversal; a captured payload cannot be authorized at write time."
+            )
+        handle = admit_structure_writer(
+            self._store, label=str(getattr(scan, "name", "") or ""), claim=claim
+        )
+        try:
+            def _publish(tx: Any) -> dict[str, int]:
+                lock_structure_project(tx, claim, scan_generation=int(generation))
+                return StructureGraphWriter(tx).write_project(scan, session_id, user_id)
+
+            return self._store.execute_write(_publish)
+        finally:
+            release_structure_writer(self._store, handle)
+
+    def write_document(
+        self,
+        file_path: str,
+        content: str,
+        *,
+        project: str,
+        structure_path: str,
+        project_id: str,
+        identity_generation: int,
+        identity_root: str,
+        session_id: str,
+        user_id: str,
+        document_type: str = "generic",
+    ) -> None:
+        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+        from menhir.infrastructure.structure_queries import StructureGraphWriter
+        from menhir.infrastructure.structure_write_fence import (
+            IdentityClaim,
+            admit_structure_writer,
+            lock_structure_project,
+            release_structure_writer,
+        )
+
+        if not project_id:
+            raise ValueError(
+                f"Refusing to write document structure for {project!r} with no "
+                "structure_project_id. Callers must settle identity first."
+            )
+        if not identity_root:
+            raise ValueError(
+                f"Refusing to write document structure for {project!r} with no identity root."
+            )
+        if identity_generation is None:
+            raise ValueError(
+                f"Refusing to write document structure for {project!r} with no identity "
+                "generation."
+            )
+        claim = IdentityClaim(
+            project_id=str(project_id),
+            root_key=root_key_for(str(identity_root)),
+            generation=int(identity_generation),
+            host=binding_host(),
+        )
+        handle = admit_structure_writer(self._store, label=project, claim=claim)
+        try:
+            def _publish_document(tx: Any) -> None:
+                lock_structure_project(tx, claim)
+                StructureGraphWriter(tx).write_document(
+                    file_path, content, project=project, structure_path=structure_path,
+                    structure_project_id=str(project_id), session_id=session_id,
+                    user_id=user_id, document_type=document_type,
+                )
+
+            self._store.execute_write(_publish_document)
+        finally:
+            release_structure_writer(self._store, handle)
+
+    def refresh_indexed_binding(
+        self,
+        project_name: str,
+        fingerprint: str,
+        commit: str,
+        repository: str,
+        dirty: bool,
+        *,
+        claim: Any,
+        scan_generation: int,
+    ) -> bool:
+        from menhir.infrastructure.structure_queries import StructureGraphWriter
+        from menhir.infrastructure.structure_write_fence import (
+            admit_structure_writer,
+            lock_structure_project,
+            release_structure_writer,
+        )
+
+        handle = admit_structure_writer(self._store, label=project_name, claim=claim)
+        try:
+            def _refresh(tx: Any) -> bool:
+                lock_structure_project(tx, claim, scan_generation=scan_generation)
+                return StructureGraphWriter(tx).refresh_indexed_binding(
+                    project_name, fingerprint, commit, repository, dirty,
+                    project_id=claim.project_id,
+                )
+
+            return self._store.execute_write(_refresh)
+        finally:
+            release_structure_writer(self._store, handle)
+
     def stale_anchored_memories(
         self,
         *,

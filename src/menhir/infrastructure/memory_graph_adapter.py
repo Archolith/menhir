@@ -23,6 +23,7 @@ from menhir.infrastructure.view_models import ViewKind
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
+    from menhir.infrastructure.falkor import FalkorLiteRepository
     from menhir.infrastructure.graph_backend import GraphBackend
 
 from menhir.infrastructure.episode_repository import (
@@ -34,7 +35,6 @@ from menhir.infrastructure.episode_repository import (
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.infrastructure.correlation_queries import CorrelationRepository
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.memory_queries import (
     NAMESPACE_ERASE_PREDICATE,
     NAMESPACE_PRIMARY_LABEL_CASE,
@@ -1611,9 +1611,7 @@ class MemoryGraphAdapter:
 
     def begin_structure_scan(self, claim: Any) -> int:
         """Issue an ordering token before reading a project's filesystem."""
-        from menhir.infrastructure.structure_write_fence import issue_structure_scan_generation
-
-        return issue_structure_scan_generation(self.neo4j, claim)
+        return self._backend.begin_structure_scan(claim)
 
     def write_project_structure(
         self,
@@ -1621,74 +1619,8 @@ class MemoryGraphAdapter:
         session_id: str,
         user_id: str,
     ) -> dict[str, int]:
-        """Write a project's structure graph, subject to the migration fence.
-
-        THE choke point, and that is why the fence sits here rather than at the four call sites:
-        the REST scan path, the deprecated raw-payload path, the background symbol rescan and the
-        unattended watcher all arrive through this one method. Guarding the callers instead would
-        mean four places to keep in step, and the next writer added would silently miss it.
-        """
-        from menhir.infrastructure.falkor import FalkorLiteRepository
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-        from menhir.infrastructure.structure_write_fence import (
-            IdentityClaim, StaleStructureScan, admit_structure_writer,
-            lock_structure_project, release_structure_writer,
-        )
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-
-        # CF-257. The identity invariant belongs HERE, beside the fence, for the same reason the
-        # fence does: this is the one method every structure writer funnels through. Settling
-        # identity only in `scan_and_write_project` left the watcher and the deprecated raw path
-        # writing id-less nodes -- and a NULL key does not violate a uniqueness constraint, so the
-        # invariant eroded silently from zero to 1,816 nodes with both constraints live and no
-        # error anywhere. Refusing at the choke point is what makes "every structure node carries
-        # an id" a property of the system rather than of one call path.
-        #
-        # **A populated id is not an authorisation.** This check used to be exactly
-        # `if not scan.project_id`, and that admits the stale-transfer race: X settles, Y
-        # supersedes X, X's scan finishes minutes later and writes under an identity that no
-        # longer owns the directory -- carrying the per-project stale prune into another
-        # project's silo. So the id travels as a CLAIM (identity, directory, generation) and is
-        # re-validated inside `admit_structure_writer`, in the same statement that registers the
-        # writer and under a lock a concurrent transfer must wait for.
-        if not getattr(scan, "project_id", None):
-            raise ValueError(
-                f"Refusing to write structure for {getattr(scan, 'name', '<unknown>')!r} with no "
-                "structure_project_id. Callers must settle identity first "
-                "(services.project_identity_service.settle_project_identity). An id-less node is "
-                "invisible to the composite uniqueness constraint, so it erodes the invariant "
-                "without failing."
-            )
-
-        # The directory comes from the SCAN, not from the claim. The claim must authorise the
-        # directory this payload actually describes, so a settlement that bound some other root
-        # fails here rather than being taken on trust.
-        claim = IdentityClaim(
-            project_id=str(scan.project_id),
-            root_key=root_key_for(str(getattr(scan, "root_path", "") or "")),
-            generation=int(getattr(scan, "identity_generation", 0) or 0),
-            host=binding_host(),
-        )
-        generation = getattr(scan, "scan_generation", None)
-        if generation is None:
-            raise StaleStructureScan(
-                "Structure scan has no graph-issued generation. Begin a fresh scan before "
-                "traversal; a captured payload cannot be authorized at write time."
-            )
-        handle = admit_structure_writer(
-            self.neo4j, label=str(getattr(scan, "name", "") or ""), claim=claim
-        )
-        try:
-            if isinstance(self.neo4j, FalkorLiteRepository):
-                return self.neo4j.publish_project(claim, scan, session_id, user_id)
-
-            def _publish(tx: Any) -> dict[str, int]:
-                lock_structure_project(tx, claim, scan_generation=int(generation))
-                return StructureGraphWriter(tx).write_project(scan, session_id, user_id)
-
-            return self.neo4j.execute_write(_publish)
-        finally:
-            release_structure_writer(self.neo4j, handle)
+        """Write a project's structure graph, subject to the migration fence."""
+        return self._backend.write_project_structure(scan, session_id, user_id)
 
     def write_document(
         self,
@@ -1705,56 +1637,18 @@ class MemoryGraphAdapter:
         document_type: str = "generic",
     ) -> None:
         """Write one document under the same durable identity fence as a project scan."""
-        from menhir.infrastructure.falkor import FalkorLiteRepository
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-        from menhir.infrastructure.structure_write_fence import (
-            IdentityClaim, admit_structure_writer, lock_structure_project,
-            release_structure_writer,
+        self._backend.write_document(
+            file_path,
+            content,
+            project=project,
+            structure_path=structure_path,
+            project_id=project_id,
+            identity_generation=identity_generation,
+            identity_root=identity_root,
+            session_id=session_id,
+            user_id=user_id,
+            document_type=document_type,
         )
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-
-        if not project_id:
-            raise ValueError(
-                f"Refusing to write document structure for {project!r} with no "
-                "structure_project_id. Callers must settle identity first."
-            )
-        if not identity_root:
-            raise ValueError(
-                f"Refusing to write document structure for {project!r} with no identity root."
-            )
-        if identity_generation is None:
-            raise ValueError(
-                f"Refusing to write document structure for {project!r} with no identity "
-                "generation."
-            )
-
-        claim = IdentityClaim(
-            project_id=str(project_id),
-            root_key=root_key_for(str(identity_root)),
-            generation=int(identity_generation),
-            host=binding_host(),
-        )
-        handle = admit_structure_writer(self.neo4j, label=project, claim=claim)
-        try:
-            if isinstance(self.neo4j, FalkorLiteRepository):
-                StructureGraphWriter(self.neo4j).write_document(
-                    file_path, content, project=project, structure_path=structure_path,
-                    structure_project_id=str(project_id), session_id=session_id,
-                    user_id=user_id, document_type=document_type, claim=claim,
-                )
-                return
-
-            def _publish_document(tx: Any) -> None:
-                lock_structure_project(tx, claim)
-                StructureGraphWriter(tx).write_document(
-                    file_path, content, project=project, structure_path=structure_path,
-                    structure_project_id=str(project_id), session_id=session_id,
-                    user_id=user_id, document_type=document_type,
-                )
-
-            self.neo4j.execute_write(_publish_document)
-        finally:
-            release_structure_writer(self.neo4j, handle)
 
     def get_scan_fingerprint(
         self, project_name: str, *, project_id: str | None = None
@@ -1771,30 +1665,15 @@ class MemoryGraphAdapter:
         self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
         *, claim: Any, scan_generation: int,
     ) -> bool:
-        from menhir.infrastructure.falkor import FalkorLiteRepository
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-        from menhir.infrastructure.structure_write_fence import (
-            admit_structure_writer, lock_structure_project, release_structure_writer,
+        return self._backend.refresh_indexed_binding(
+            project_name,
+            fingerprint,
+            commit,
+            repository,
+            dirty,
+            claim=claim,
+            scan_generation=scan_generation,
         )
-
-        handle = admit_structure_writer(self.neo4j, label=project_name, claim=claim)
-        try:
-            if isinstance(self.neo4j, FalkorLiteRepository):
-                return StructureGraphWriter(self.neo4j).refresh_indexed_binding(
-                    project_name, fingerprint, commit, repository, dirty,
-                    project_id=claim.project_id, claim=claim, scan_generation=scan_generation,
-                )
-
-            def _refresh(tx: Any) -> bool:
-                lock_structure_project(tx, claim, scan_generation=scan_generation)
-                return StructureGraphWriter(tx).refresh_indexed_binding(
-                    project_name, fingerprint, commit, repository, dirty,
-                    project_id=claim.project_id,
-                )
-
-            return self.neo4j.execute_write(_refresh)
-        finally:
-            release_structure_writer(self.neo4j, handle)
 
     def get_project_root_path(self, project_name: str) -> str | None:
         return self._backend.get_project_root_path(project_name)
@@ -2211,11 +2090,7 @@ class MemoryGraphAdapter:
         self, structural_uuids: list[str]
     ) -> list[str]:
         """Find semantic entity UUIDs anchored to the given structural entities."""
-        from menhir.infrastructure.structural_anchoring import (
-            find_cross_linked_semantic_entities,
-        )
-
-        return find_cross_linked_semantic_entities(self.neo4j, structural_uuids)
+        return self._backend.find_cross_linked_semantic_entities(structural_uuids)
 
     # -------------------------------------------------------------------------
     # TODO delegates → TodoRepository

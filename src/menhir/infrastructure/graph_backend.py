@@ -1206,6 +1206,55 @@ class GraphBackend(ABC):
         )
         return rows[0].get("artifact_uuid") if rows else None
 
+    def begin_structure_scan(self, claim: Any) -> int:
+        from menhir.infrastructure.structure_write_fence import issue_structure_scan_generation
+
+        return issue_structure_scan_generation(self.store, claim)
+
+    def write_project_structure(
+        self,
+        scan: Any,
+        session_id: str,
+        user_id: str,
+    ) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "structure.write_project_structure")
+
+    def write_document(
+        self,
+        file_path: str,
+        content: str,
+        *,
+        project: str,
+        structure_path: str,
+        project_id: str,
+        identity_generation: int,
+        identity_root: str,
+        session_id: str,
+        user_id: str,
+        document_type: str = "generic",
+    ) -> None:
+        raise GraphOperationNotImplemented(self.name, "structure.write_document")
+
+    def refresh_indexed_binding(
+        self,
+        project_name: str,
+        fingerprint: str,
+        commit: str,
+        repository: str,
+        dirty: bool,
+        *,
+        claim: Any,
+        scan_generation: int,
+    ) -> bool:
+        raise GraphOperationNotImplemented(self.name, "structure.refresh_indexed_binding")
+
+    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+        from menhir.infrastructure.structural_anchoring import (
+            find_cross_linked_semantic_entities,
+        )
+
+        return find_cross_linked_semantic_entities(self.store, structural_uuids)
+
     def nominate_retire_candidates(
         self,
         *,

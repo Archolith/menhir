@@ -209,6 +209,7 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter.fetch_node_namespaces([node_id]), dict)
         assert isinstance(adapter.capture_namespace_uuids("default", namespace="default"), list)
         assert adapter.backend.fetch_artifact_source_owner(f"missing-{node_id}") is None
+        assert isinstance(adapter.find_cross_linked_semantic_entities([node_id]), list)
         assert isinstance(adapter.lookup_entities_by_normalized_names("default", ["probe"]), list)
 
 
