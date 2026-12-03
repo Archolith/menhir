@@ -362,3 +362,66 @@ async def test_single_memory_erasure_through_runtime_on_both_engines(
         {"ids": [ids["sole_fact"], ids["shared_fact"]]},
     ) == [{"uuid": ids["shared_fact"], "episodes": [ids["survivor"]]}]
     assert states() == (["COMMITTED"], {ids["queue"]: (None, None), ids["survivor"]: ("before", "after")})
+
+
+@pytest.mark.online
+def test_replay_semantic_digest_matches_live_neo4j_and_falkor(tmp_path: Path) -> None:
+    """Identical Graphiti stage outputs hash identically on live Neo4j and FalkorDBLite."""
+    import os
+
+    uri = os.environ.get("MENHIR_TEST_NEO4J_URI")
+    password = os.environ.get("MENHIR_TEST_NEO4J_PASSWORD")
+    if not uri or not password:
+        pytest.skip("requires MENHIR_TEST_NEO4J_URI and MENHIR_TEST_NEO4J_PASSWORD")
+    pytest.importorskip("redislite.falkordb_client")
+
+    from menhir.cli.ingest_replay import semantic_digest, semantic_rows
+
+    ns = f"replay-digest-parity-{uuid4().hex[:8]}"
+    e1, e2, twin, rel_id, m_id = (str(uuid4()) for _ in range(5))
+    params = {"ns": ns, "e1": e1, "e2": e2, "twin": twin, "rel_id": rel_id, "m_id": m_id}
+
+    neo4j_repo = Neo4jRepository(
+        uri=uri,
+        database=os.environ.get("MENHIR_TEST_NEO4J_DATABASE", "neo4j"),
+        user=os.environ.get("MENHIR_TEST_NEO4J_USER", "neo4j"),
+        password=password,
+    )
+    falkor_repo = FalkorLiteRepository(tmp_path / "replay-digest.rdb")
+    try:
+        neo4j_repo.execute(
+            """
+            CREATE (a:Entity {uuid: $e1, group_id: $ns, namespace: $ns, name: 'Ana', summary: 's',
+                              created_at: datetime('2026-01-01T00:00:00Z')})
+            CREATE (b:Entity {uuid: $e2, group_id: $ns, namespace: $ns, name: 'Bo', summary: 't',
+                              created_at: datetime('2026-01-01T00:00:00Z')})
+            CREATE (ep:Episodic {uuid: $twin, group_id: $ns, namespace: $ns, content: 'hi',
+                                 valid_at: datetime('2026-01-01T00:00:00Z'),
+                                 ingest_graphiti_publish_seq: 1})
+            CREATE (a)-[:RELATES_TO {uuid: $rel_id, group_id: $ns, namespace: $ns, fact: 'f',
+                                     valid_at: datetime('2026-01-01T00:00:00Z')}]->(b)
+            CREATE (ep)-[:MENTIONS {uuid: $m_id, group_id: $ns}]->(a)
+            """,
+            params,
+        )
+        falkor_repo.execute(
+            """
+            CREATE (a:Entity {uuid: $e1, group_id: $ns, namespace: $ns, name: 'Ana', summary: 's',
+                              created_at: '2026-01-01T00:00:00Z'})
+            CREATE (b:Entity {uuid: $e2, group_id: $ns, namespace: $ns, name: 'Bo', summary: 't',
+                              created_at: '2026-01-01T00:00:00Z'})
+            CREATE (ep:Episodic {uuid: $twin, group_id: $ns, namespace: $ns, content: 'hi',
+                                 valid_at: '2026-01-01T00:00:00Z',
+                                 ingest_graphiti_publish_seq: 1})
+            CREATE (a)-[:RELATES_TO {uuid: $rel_id, group_id: $ns, namespace: $ns, fact: 'f',
+                                     valid_at: '2026-01-01T00:00:00Z'}]->(b)
+            CREATE (ep)-[:MENTIONS {uuid: $m_id, group_id: $ns}]->(a)
+            """,
+            params,
+        )
+        assert semantic_rows(neo4j_repo, ns) == semantic_rows(falkor_repo, ns)
+        assert semantic_digest(neo4j_repo, ns) == semantic_digest(falkor_repo, ns)
+    finally:
+        neo4j_repo.execute("MATCH (n) WHERE n.namespace = $ns DETACH DELETE n", {"ns": ns})
+        neo4j_repo.close()
+        falkor_repo.close()

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Annotated, Any
@@ -20,6 +21,8 @@ import typer
 
 from menhir.cli.ingest_plan import _invalid_manifest, require_direct_bolt_uri
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
+
+_ISO8601_INSTANT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
 
 #: Queue-node bookkeeping that legitimately differs between source and target.
 _VOLATILE = (
@@ -73,6 +76,8 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
     volatile = _VOLATILE_MIGRATE if migrate else _VOLATILE
 
     def norm(value: Any) -> Any:
+        if isinstance(value, str) and _ISO8601_INSTANT_RE.match(value):
+            return "<set>"
         if value is None or isinstance(value, (bool, int, float, str)):
             return value
         if isinstance(value, (list, tuple)):
