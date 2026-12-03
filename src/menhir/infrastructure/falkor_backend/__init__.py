@@ -369,6 +369,22 @@ class FalkorBackend(GraphBackend):
             query_vector, limit=limit, namespaces=namespaces, native=True
         )
 
+    def fetch_result_provenance(
+        self, uuids: list[str], namespace: str | None
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_result_provenance_impl(
+            uuids, namespace, native=True
+        )
+
+    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._load_derived_rederive_item_impl(
+            item_kind, item_uuid, native=True
+        )
+
     def stale_anchored_memories(
         self,
         *,

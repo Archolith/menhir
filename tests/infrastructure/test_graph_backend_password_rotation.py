@@ -179,7 +179,10 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter.search_assertion_embeddings([0.1, 0.2], limit=5), list)
         assert isinstance(adapter.fetch_assertion_candidate_metadata([node_id]), list)
         assert isinstance(adapter._memory_queries.fetch_candidate_provenance([node_id]), list)
+        assert isinstance(adapter._memory_queries.fetch_result_provenance([node_id], None), list)
+        assert adapter._memory_queries.fetch_node_receipts(node_id) is not None
         assert isinstance(adapter.list_pending_derived_rederive(5), list)
+        assert adapter.load_derived_rederive_item("entity", f"missing-{node_id}") is None
         assert isinstance(adapter._structure.query_symbols(f"rotation-{node_id}"), dict)
         assert isinstance(adapter._structure.get_project_coverage(f"rotation-{node_id}"), dict)
         assert isinstance(adapter._structure.which_paths_indexed(f"rotation-{node_id}", ["src/a.py"]), set)
@@ -190,6 +193,8 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter._structure.query_tests(f"rotation-{node_id}"), list)
         assert isinstance(adapter._structure.query_endpoints(f"rotation-{node_id}"), list)
         assert isinstance(adapter._structure.query_context(f"rotation-{node_id}", "src/a.py"), dict)
+        assert isinstance(adapter._structure.query_linked_memories(f"rotation-{node_id}", ["src/a.py"]), list)
+        assert isinstance(adapter._structure.query_blast_radius(f"rotation-{node_id}", ["src/a.py"]), dict)
         assert isinstance(adapter.lookup_entities_by_normalized_names("default", ["probe"]), list)
 
 

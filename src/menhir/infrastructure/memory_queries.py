@@ -1643,6 +1643,13 @@ class MemoryQueryRepository:
         with no contributing episode (Views, projection- or scan-built nodes), return no row, so
         they carry no provenance and no label. Raw signals only -- classification is in the
         domain (``derive_recall_provenance``)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_result_provenance(uuids, namespace)
+
+    def _fetch_result_provenance_impl(
+        self, uuids: list[str], namespace: str | None, *, native: bool = False
+    ) -> list[dict[str, object]]:
         if not uuids:
             return []
         query = f"""
@@ -1682,7 +1689,7 @@ class MemoryQueryRepository:
                           acc + [ (r)-[:ADMITTED_ON]->(t:TurnEvidence) | t.turn_id ])
                      AS all_turn_ids
         """
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if native:
             # Keep relationship joins inside each UNION branch: the native planner cannot
             # resolve node/property filters against aliases exported by a correlated UNION.
             episode_receipt = """
@@ -1752,38 +1759,9 @@ class MemoryQueryRepository:
         evidence/anchor comprehensions, so the three signals stay independent (no cartesian
         blow-up). ``episodic_resolved_episode_uuid_idx`` backs the lookup; without it this is a
         label scan per episode."""
-        query = """
-            MATCH (n:Entity {uuid: $uuid})
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-            OPTIONAL MATCH (receipt:Episodic)
-              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
-            WITH n,
-                 [ e IN collect(
-                     CASE WHEN epi IS NULL THEN null ELSE
-                       {uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}
-                     END
-                   ) WHERE e IS NOT NULL ] AS episodes
-            RETURN n.uuid AS uuid,
-                   coalesce(n['view_name'], n.name) AS name,
-                   n.view_kind AS view_kind,
-                   episodes,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | {kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]} ] AS evidence,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
-        """
-        rows = self.neo4j.execute(
-            query,
-            params={
-                "uuid": node_uuid,
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "evidence_ref_key": "ref",
-            },
-        )
-        return dict(rows[0]) if rows else None
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_node_receipts(node_uuid)
 
     def fetch_adjacency_pairs(
         self,
@@ -2507,9 +2485,17 @@ class MemoryQueryRepository:
         Returns None when the item no longer exists. ``episodes`` is the CAS token (with
         ``flagged_at``); ``sources`` is the content of the remaining source episodes.
         """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).load_derived_rederive_item(item_kind, item_uuid)
+
+    def _load_derived_rederive_item_impl(
+        self, item_kind: str, item_uuid: str, *, native: bool = False
+    ) -> dict[str, Any] | None:
+        edge_match = self._REDERIVE_EDGE_MATCH_NATIVE if native else self._REDERIVE_EDGE_MATCH
         if item_kind == "fact":
             rows = self.neo4j.execute(
-                self._rederive_edge_match()
+                edge_match
                 + """
                 RETURN coalesce(r['rederive_pending'], false) AS pending,
                        toString(r['rederive_flagged_at']) AS flagged_at,

@@ -926,6 +926,49 @@ class GraphBackend(ABC):
         )
         return [dict(row) for row in rows]
 
+    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "queries.load_derived_rederive_item")
+
+    def fetch_result_provenance(
+        self, uuids: list[str], namespace: str | None
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_result_provenance")
+
+    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+        """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
+        query = """
+            MATCH (n:Entity {uuid: $uuid})
+            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
+            OPTIONAL MATCH (receipt:Episodic)
+              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
+            WITH n,
+                 [ e IN collect(
+                     CASE WHEN epi IS NULL THEN null ELSE
+                       {uuid: epi.uuid, source: epi.source, content: epi.content,
+                        created_at: epi.created_at, episode_id: receipt.uuid}
+                     END
+                   ) WHERE e IS NOT NULL ] AS episodes
+            RETURN n.uuid AS uuid,
+                   coalesce(n['view_name'], n.name) AS name,
+                   n.view_kind AS view_kind,
+                   episodes,
+                   [ (n)-[supported_by]->(ev:Evidence)
+                     WHERE type(supported_by) = $supported_by_type
+                     | {kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]} ] AS evidence,
+                   [ (n)-[:ANCHORED_TO]->(st:Entity)
+                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
+        """
+        rows = self.store.execute(
+            query,
+            params={
+                "uuid": node_uuid,
+                "supported_by_type": "SUPPORTED_BY",
+                "evidence_kind_key": "kind",
+                "evidence_ref_key": "ref",
+            },
+        )
+        return dict(rows[0]) if rows else None
+
     def timeline_facts(
         self, *, episode_uuids: list[str], namespace: str | None
     ) -> dict[str, list[dict[str, Any]]]:
