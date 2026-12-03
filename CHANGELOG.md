@@ -1,3 +1,8 @@
+## 2026-12-03 - Match Falkor snapshot and repair receipt freshness
+
+- Falkor snapshot coverage and embedding repair require the receipt timestamp to match the current vector, as Neo4j does.
+- The dual-backend test checks current, replaced, undated, and malformed receipts through the snapshot and repair operations.
+
 ## 2026-12-03 - Embedded FalkorDBLite on GraphBackend (#1159)
 
 - Wire the embedded store to the named graph operations and keep the standard runtime on Neo4j.

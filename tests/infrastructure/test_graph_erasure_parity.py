@@ -153,6 +153,54 @@ def test_named_graph_operations_on_both_engines(
 
 
 @pytest.mark.online
+def test_snapshot_receipt_tracks_the_current_vector_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    namespace = f"receipt-parity-{uuid4().hex}"
+    model = "parity-test-model"
+    backend = build_graph_backend(erasure_repo)
+    episodes = backend.episodes()
+    cases = ("current", "replaced", "undated", "malformed")
+    erasure_repo.execute(
+        """
+        UNWIND $cases AS id
+        CREATE (:Episodic {uuid: id, namespace: $namespace, source: 'user',
+                           processing_state: 'READY', content: id})
+        """,
+        {"cases": cases, "namespace": namespace},
+    )
+    for case in cases:
+        assert episodes.set_episode_content_embedding(
+            case, [0.1, 0.2], model, expected_content=case, embedding_input_sha256="a" * 64
+        )
+
+    # Simulate a legacy writer replacing the vector while leaving the previous receipt in place.
+    erasure_repo.execute(
+        """
+        MATCH (n:Episodic {uuid: 'replaced'}), (undated:Episodic {uuid: 'undated'}),
+              (malformed:Episodic {uuid: 'malformed'})
+        SET n.content_embedding = [0.3, 0.4], n.content_embedding_at = '2000-01-01T00:00:00Z',
+            malformed.ingest_embedding_input_sha256 = 'invalid'
+        REMOVE undated.ingest_embedding_input_at
+        """
+    )
+
+    inventory, coverage = backend.read_snapshot_receipts(
+        [namespace], max_embedding_failures=3, embedding_model=model
+    )
+    counts = inventory.by_namespace[namespace]
+    assert counts is not None
+    assert counts.source_memory_vectors == 4
+    assert counts.source_memory_vector_receipts == 1
+    assert coverage is not None
+    assert coverage.expected == 4
+    assert coverage.outcomes == {"complete": 1, "stale": 3}
+
+    repairs = episodes.list_episodes_needing_reembed([namespace], model=model)
+    assert [row["uuid"] for row in repairs] == ["malformed", "replaced", "undated"]
+
+
+@pytest.mark.online
 def test_audited_reads_through_adapter_on_both_engines(
     erasure_repo: Neo4jRepository | FalkorLiteRepository,
 ) -> None:

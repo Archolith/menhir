@@ -28,6 +28,7 @@ from menhir.infrastructure.base.graph_reads import CROSS_NAMESPACE_QUERY
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor import encode_instant
+from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import VECTOR_RECEIPT_CURRENT_FALKOR
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 
 
@@ -732,13 +733,6 @@ def purge_namespace_falkor(repo: Any, namespace: str) -> int:
 
 # ---- ingest_receipt_inventory Falkor helper ------------------------------------------------------
 
-_VECTOR_RECEIPT_CURRENT_FALKOR = (
-    "n.ingest_embedding_input_version = $embedding_version"
-    " AND n.ingest_embedding_input_sha256 IS NOT NULL"
-    " AND size(string.matchRegEx(toString(n.ingest_embedding_input_sha256), '^[0-9a-f]{64}$')) > 0"
-)
-
-
 def read_snapshot_receipts_falkor(
     graph: Any,
     namespaces: list[str],
@@ -746,12 +740,9 @@ def read_snapshot_receipts_falkor(
     max_embedding_failures: int,
     embedding_model: str | None = None,
     source_capture_version: int,
-    vector_receipt_current_cypher: str,
     source_embedding_population_clauses: list[str],
 ) -> tuple[ReceiptInventory, Coverage | None]:
     """FalkorDBLite equivalent of ``ingest_receipt_inventory.read_snapshot_receipts``."""
-    _ = vector_receipt_current_cypher
-    vr_curr = _VECTOR_RECEIPT_CURRENT_FALKOR
     fence_rows = graph.execute(
         """
         UNWIND $namespaces AS namespace
@@ -797,7 +788,7 @@ def read_snapshot_receipts_falkor(
                 count(CASE WHEN n.content IS NOT NULL AND n.ingest_source_capture_version = $source_version
                            THEN 1 END) AS queue_source_receipts,
                 count(CASE WHEN has_vector THEN 1 END) AS source_memory_vectors,
-                count(CASE WHEN has_vector AND n.content IS NOT NULL AND {vr_curr}
+                count(CASE WHEN has_vector AND n.content IS NOT NULL AND {VECTOR_RECEIPT_CURRENT_FALKOR}
                            THEN 1 END) AS source_memory_vector_receipts,
                 count(CASE WHEN graphiti_captures = ['unavailable'] THEN 1 END) AS graphiti_replay_unavailable,
                 count(CASE WHEN graphiti_captures = ['failed'] THEN 1 END) AS graphiti_replay_failed
@@ -832,7 +823,7 @@ def read_snapshot_receipts_falkor(
             WHERE em_cnt = 0
             WITH namespace, coalesce(size(n.content_embedding), 0) > 0 AS has_vector, n
             WITH namespace, CASE
-                WHEN has_vector AND {vr_curr}
+                WHEN has_vector AND {VECTOR_RECEIPT_CURRENT_FALKOR}
                     AND coalesce(n.content_embedding_model, '') = $embedding_model
                     THEN 'complete'
                 WHEN has_vector AND coalesce(n.content_embedding_model, '') <> $embedding_model
