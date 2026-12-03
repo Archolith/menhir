@@ -2,6 +2,11 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-02 - Migration dry-run gates and resume fixes (#469)
+
+- `services/graphiti_replay.py`: the dry run refuses an embedding change and prices a chat-model change (`changed_models`, `recorded_models`); the approval SHA covers `chat_models` and `embedding_model`; the estimate does not see logic changes.
+- `cli/ingest_replay.py`, `core/bootstrap.py`: replay and migrate skip the bootstrap `edge_count` recount; the run id hashes the exported manifest; a resume into a non-empty target needs a journaled run; committed hard erasures explain `publish_seq` gaps, and a namespace that lost a source episode stops `unavailable`.
+
 ## 2026-12-01 - ingest-migrate: snapshot output, run journal and outcomes (#469)
 
 - `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; a migration's semantic rows leave out receipt provenance (a replay's still compare it); lease, journal and run store share the cap-free run id.
