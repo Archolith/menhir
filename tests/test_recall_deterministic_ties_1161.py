@@ -10,7 +10,7 @@ import random
 
 import pytest
 
-from menhir.domain.recall import CandidateData, QueryPreset
+from menhir.domain.recall import CandidateData, QueryPreset, RetrievalScoreKind
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.services.recall_policies import _build_temporal_facts
@@ -82,7 +82,8 @@ def test_fetch_temporal_facts_query_has_total_order() -> None:
     neo = _RecordingRepository()
     MemoryQueryRepository(neo).fetch_temporal_facts(["a"])  # type: ignore[arg-type]
     query = neo.calls[0][0]
-    assert "ORDER BY n.uuid, r.created_at DESC, r.fact" in query
+    # Undated edges last, matching _build_temporal_facts (DESC alone puts NULL first).
+    assert "ORDER BY n.uuid, r.created_at IS NULL, r.created_at DESC, r.fact" in query
 
 
 @pytest.mark.unit
@@ -93,6 +94,8 @@ def test_episode_embedding_query_breaks_cosine_ties_on_content_before_uuid() -> 
     order = query[query.index("ORDER BY"):]
     assert order.index("n.content") < order.index("n.uuid")
     assert "coalesce(n.reference_time, n.created_at) DESC" in order
+    # Same-text, same-time rows from different sessions: spread keeps the first per session.
+    assert order.index("n.content") < order.index("n.session_id") < order.index("n.source") < order.index("n.uuid")
 
 
 @pytest.mark.asyncio
@@ -115,3 +118,47 @@ async def test_source_memory_display_ties_order_by_content(
         "query", tuning=RetrievalTuningConfig(enable_source_memories=True), include_session=True,
     )
     assert [sm.content for sm in result.source_memories] == ["apples are red", "bananas are yellow"]
+
+
+@pytest.mark.unit
+def test_scoring_tie_prefers_higher_retrieval_score_within_one_kind() -> None:
+    a = _candidate("u-a", "Alpha", "alpha fact")
+    b = CandidateData(**{**_candidate("u-b", "Beta", "beta fact").__dict__, "retrieval_score": 0.9})
+    a = CandidateData(**{**a.__dict__, "retrieval_score": 0.4})
+    scored = ScoringService().score_candidates([a, b], QueryPreset.KNOWLEDGE)
+    assert scored[0].final_score == scored[1].final_score
+    assert [s.name for s in scored] == ["Beta", "Alpha"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("reverse_arrival", [False, True])
+def test_scoring_tie_does_not_compare_retrieval_scores_across_kinds(reverse_arrival) -> None:
+    # A prior of 0.9 and an RRF score of 1.5 are on different scales: the kind name decides, not 1.5 > 0.9.
+    rrf = CandidateData(**{**_candidate("u-a", "Alpha", "alpha").__dict__, "retrieval_score": 1.5,
+                           "retrieval_score_kind": RetrievalScoreKind.GRAPHITI_RRF})
+    prior = CandidateData(**{**_candidate("u-b", "Beta", "beta").__dict__, "retrieval_score": 0.9,
+                             "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR})
+    pair = [prior, rrf] if reverse_arrival else [rrf, prior]
+    scored = ScoringService().score_candidates(pair, QueryPreset.KNOWLEDGE)
+    assert scored[0].final_score == scored[1].final_score
+    expected = sorted([rrf, prior], key=lambda c: c.retrieval_score_kind.value)
+    assert [s.name for s in scored] == [c.name for c in expected]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("swap_uuids", [False, True])
+async def test_recall_history_ties_order_by_content(
+    stub_graphiti_client, stub_memory_graph_adapter, swap_uuids
+) -> None:
+    ids = ("ep-2", "ep-1") if swap_uuids else ("ep-1", "ep-2")
+    stub_memory_graph_adapter.episode_embedding_results = [
+        _episode_row(ids[0], "apples are red", "2026-09-02", 0.8),
+        _episode_row(ids[1], "bananas are yellow", "2026-09-02", 0.8),
+    ]
+    svc = RecallService(
+        graphiti_client=stub_graphiti_client,
+        graph_adapter=stub_memory_graph_adapter,
+        scoring_service=ScoringService(),
+    )
+    result = await svc.recall_history("fruit colours")
+    assert [sm.content for sm in result.memories] == ["apples are red", "bananas are yellow"]

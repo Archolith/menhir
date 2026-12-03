@@ -288,7 +288,7 @@ class SourceMemory:
     """One entry of the additive source-memory section (raw episode content, not fused).
 
     Never a ranked candidate: `results` and `candidates_evaluated` are identical with
-    the lane on or off. Ordered oldest-first by `reference_time`, then uuid.
+    the lane on or off. Ordered oldest-first by `reference_time`, then content, then uuid (#1161).
 
     ``rank`` is the entry's relevance position within its section (1 = best match, by
     cosine; ties keep the lane's search order). Display order stays chronological, so a

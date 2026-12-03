@@ -49,10 +49,16 @@ def _record_floored(trace: ScoringTrace, floored: list[CandidateData]) -> None:
         )
 
 
-def _score_order_key(s: ScoredMemory) -> tuple[float, float, str, str, str]:
-    """Rank order: final score DESC, then retrieval score DESC, then name/content/uuid (#1161)."""
+def _score_order_key(s: ScoredMemory) -> tuple[float, str, float, str, str, str]:
+    """Rank order: final score DESC, then retrieval score DESC, then name/content/uuid (#1161).
+
+    Retrieval scores are on different scales per kind (RRF up to 2.0, priors in [0, 1]), so they
+    are compared only within one kind; across kinds a tie falls to the kind name, then content.
+    """
+    kind = s.retrieval_score_kind
     return (
         -s.final_score,
+        str(getattr(kind, "value", kind) or ""),
         -_safe_float(s.retrieval_score if s.retrieval_score is not None else 0.0),
         s.name or "",
         s.content or "",

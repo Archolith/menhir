@@ -6,11 +6,11 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 ## 2026-12-02 - Recall tie-breaks no longer depend on random uuids or Neo4j row order (#1161)
 
-- `infrastructure/memory_queries.py`: `search_episode_embeddings` breaks cosine ties on `reference_time` (newest first), then `content`, then `uuid`; `fetch_temporal_facts` now has an `ORDER BY` (it had none, so its row order was Neo4j's execution order and changed between loads of the same graph).
+- `infrastructure/memory_queries.py`: `search_episode_embeddings` breaks cosine ties on `reference_time` (newest first), then `content`, `session_id`, `source`, then `uuid`; `fetch_temporal_facts` now has an `ORDER BY` (undated edges last) (it had none, so its row order was Neo4j's execution order and changed between loads of the same graph).
 - `services/recall_policies.py`: `_build_temporal_facts` orders facts that share `created_at` by fact text and times before the newest-five cap.
 - `services/recall_pipeline.py`: the source-memory display sort and `recall_history` break equal `reference_time` on content before uuid.
-- `services/scoring_service.py`: equal `final_score` falls back to retrieval score, then name, content, uuid (it kept upstream arrival order).
-- `tests/test_recall_deterministic_ties_1161.py`: swaps uuids and arrival order at each site; 6 of 11 fail without the fix. The fixed-graph recall test in #1160 passes its determinism gate with it (4 of 4 runs) and fails it without.
+- `services/scoring_service.py`: equal `final_score` falls back to retrieval score within one score kind (scales differ across kinds), then name, content, uuid (it kept upstream arrival order). `SourceMemory` docstring updated.
+- `tests/test_recall_deterministic_ties_1161.py`: swaps uuids and arrival order at each site, including `recall_history` and the retrieval-score tie-break; 9 of 16 fail on main. The fixed-graph recall test in #1160 passes its determinism gate with it (4 of 4 runs) and fails it without.
 
 ## 2026-12-02 - Client release workflow (#1156)
 
