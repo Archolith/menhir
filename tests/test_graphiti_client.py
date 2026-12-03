@@ -87,9 +87,9 @@ class _DummyGraphiti:
     def __init__(
         self,
         *,
-        uri: str,
-        user: str,
-        password: str,
+        uri: str | None = None,
+        user: str | None = None,
+        password: str | None = None,
         graph_driver: object,
         llm_client: object,
         embedder: object,
@@ -245,7 +245,7 @@ def test_graphiti_client_from_settings_builds_expected_dependencies(
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
     monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
-    monkeypatch.setattr(graphiti_client_module, "Neo4jDriver", _DummyNeo4jDriver)
+    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
     monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
     observed_client = object()
     monkeypatch.setattr(
@@ -275,11 +275,15 @@ def test_graphiti_client_from_settings_builds_expected_dependencies(
         assert wrapper.client.graph_driver is driver
 
     assert isinstance(wrapper.client, _DummyGraphiti)
-    assert wrapper.client.uri == "bolt://db:7687"
+    assert wrapper.client.uri is None
     assert isinstance(wrapper.client.graph_driver, _DummyNeo4jDriver)
     assert wrapper.client.graph_driver.database == "gemini-test"
-    assert wrapper.client.user == "neo-user"
-    assert wrapper.client.password == "secret"
+    assert wrapper.client.user is None
+    assert wrapper.client.password is None
+    if not injected:
+        assert wrapper.client.graph_driver.uri == "bolt://db:7687"
+        assert wrapper.client.graph_driver.user == "neo-user"
+        assert wrapper.client.graph_driver.password == "secret"
     assert wrapper.client.llm_client.config.base_url == "http://local-llm:1234/v1"
     assert wrapper.client.llm_client.config.api_key == "local-key"
     assert wrapper.client.llm_client.config.model == "chat-model"
@@ -312,7 +316,7 @@ def test_graphiti_client_pins_llm_temperature_to_zero(monkeypatch: pytest.Monkey
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
     monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
-    monkeypatch.setattr(graphiti_client_module, "Neo4jDriver", _DummyNeo4jDriver)
+    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
     monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
     monkeypatch.setattr(
         graphiti_client_module,
@@ -361,7 +365,7 @@ async def test_graphiti_client_uses_compatible_structured_output(
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
     monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
-    monkeypatch.setattr(graphiti_client_module, "Neo4jDriver", _DummyNeo4jDriver)
+    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
     monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
     chat_client = _DummyOpenAIChat(response=_DummyChatResponse(content='{"value": "ok"}'))
     monkeypatch.setattr(
@@ -424,7 +428,7 @@ def test_graphiti_client_supports_openai_llm_with_local_embedder(monkeypatch: py
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
     monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
-    monkeypatch.setattr(graphiti_client_module, "Neo4jDriver", _DummyNeo4jDriver)
+    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
     monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
     observed_clients: list[tuple[str, str, object]] = []
 
@@ -469,7 +473,7 @@ def test_graphiti_client_sets_openai_embedding_dimension(monkeypatch: pytest.Mon
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
     monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
     monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
-    monkeypatch.setattr(graphiti_client_module, "Neo4jDriver", _DummyNeo4jDriver)
+    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
     monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
     monkeypatch.setattr(
         graphiti_client_module,

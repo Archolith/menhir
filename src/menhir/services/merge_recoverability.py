@@ -32,6 +32,7 @@ from typing import Any
 
 from menhir.domain import legacy_snapshot as ls
 from menhir.domain.erasure import ERASED_MARKER
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.telemetry import connect_telemetry_db
 
 logger = logging.getLogger(__name__)
@@ -172,15 +173,7 @@ def inventory(*, neo4j: Any, journal: Any, telemetry_store: Any = None) -> Recov
         }
 
     # 3. Every absorption the GRAPH still claims, with whatever snapshot lives on the survivor.
-    graph_rows = neo4j.execute(
-        """
-        MATCH (s:Entity)
-        WHERE s.merged_from IS NOT NULL AND size(s.merged_from) > 0
-        RETURN s.uuid AS survivor_uuid,
-               s.merged_from AS merged_from,
-               coalesce(s.merge_audit, []) AS merge_audit
-        """
-    )
+    graph_rows = build_graph_backend(neo4j).list_merge_survivors()
 
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()

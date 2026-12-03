@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.erasure_fence import ErasureFenceRepository
 from menhir.services import derived_rederive as dr
 from menhir.services.derived_rederive import (
     MAX_ATTEMPTS,
@@ -577,8 +578,8 @@ def test_erasure_replay_still_finds_flagged_items_in_every_repair_status():
     neo4j = _ReplayNeo4j(repairs)
 
     class _Self:
-        def _fence_neo4j(self):
-            return neo4j
+        def _erasure_fence(self) -> ErasureFenceRepository:
+            return ErasureFenceRepository(neo4j)
 
     found = ErasureCoordinator._rederive_flagged_uuids(_Self(), {erased})
     assert found == {f"item-{s}" for s in statuses}

@@ -266,7 +266,7 @@ src/menhir/
 |                       pure latest/predecessor selector (select_event_assertion)
 |   |- truth/         Truth package (SSOT for provenance/trust): ReviewState, TruthAttestation, TruthClaim,
 |                     WardenLabel, ANCHOR_KINDS, KIND_TO_SIGNAL, DIVERSITY_FAMILY, SOURCE_CONFIDENCE_* constants
-|- infrastructure/    Neo4jRepository, GraphitiClient, MemoryGraphAdapter, schema bootstrap
+|- infrastructure/    GraphBackend, graph repositories, GraphitiClient, MemoryGraphAdapter, schema bootstrap
 |   |- graphiti_extraction_policy.py  Menhir extraction-receipt/payload/binding policy on the fork's extraction hook
 |   |- graphiti_resolution_policy.py  Menhir identity-gate / candidate-filter / pre-resolution adapters + resolver seam
 |   |- graphiti_llm_adapter.py        Menhir LLM retry/strict-schema/RequestGuard adapter subclass
@@ -841,6 +841,7 @@ modules with no overlap:
   reader, and the match planner that turns "what is on disk" plus "what the graph holds" into
   actions. No Neo4j, no filesystem, no Git, which is what makes the whole match matrix testable
   offline.
+- `infrastructure/bench_graph_reads.py` owns the live benchmark snapshot queries used by Explorer through `GraphBackend.read_bench_graph_snapshot`.
 - `infrastructure/artifact_corpus_scanner.py` — reads files and asks Git. Produces entries; decides
   nothing.
 - `services/artifact_reconciliation_service.py` — the single corpus collector, used by

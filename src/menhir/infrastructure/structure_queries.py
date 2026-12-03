@@ -809,16 +809,9 @@ class StructureGraphWriter:
         MERGE target of a cross-project reference (measured: 2 of 63 carry no root_path). Neither
         is a claim, so neither should refuse a scan.
         """
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
-            RETURN n.root_path AS root_path
-            """,
-            {"name": project_name},
-        )
-        if rows and rows[0].get("root_path"):
-            return str(rows[0]["root_path"])
-        return None
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).get_project_root_path(project_name)
 
     def get_beacon_evidence_guard(self, project_name: str) -> dict[str, Any]:
         """Return the project facts and writer revision that fence one evidence read.

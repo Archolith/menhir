@@ -7,7 +7,7 @@ import contextlib
 import inspect
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from datetime import datetime
@@ -22,7 +22,6 @@ try:
     from graphiti_core import Graphiti
     from graphiti_core.cross_encoder.client import CrossEncoderClient
     from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
-    from graphiti_core.driver.neo4j_driver import Neo4jDriver
     from graphiti_core.embedder.client import EmbedderClient
     from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
     from graphiti_core.llm_client.config import LLMConfig
@@ -31,7 +30,6 @@ except ModuleNotFoundError as exc:  # pragma: no cover - import guard
     EmbedderClient = object  # type: ignore[assignment,misc]
     CrossEncoderClient = object  # type: ignore[assignment,misc]
     OpenAIRerankerClient = None  # type: ignore[assignment]
-    Neo4jDriver = None  # type: ignore[assignment]
     OpenAIEmbedder = None  # type: ignore[assignment]
     OpenAIEmbedderConfig = None  # type: ignore[assignment]
     LLMConfig = None  # type: ignore[assignment]
@@ -653,6 +651,7 @@ class GraphitiClient:
         llm_enabled: bool = True,
         reranker_enabled: bool = True,
         graph_driver: Any | None = None,
+        graph_driver_factory: Callable[[], Any] | None = None,
     ) -> "GraphitiClient":
         """Build a Graphiti client from runtime settings with optional degraded collaborators."""
 
@@ -825,25 +824,17 @@ class GraphitiClient:
                 client=ResilientChatClient(reranker_client, label="reranker"),
             )
         if graph_driver is None:
-            graph_driver = Neo4jDriver(
-                uri=settings.neo4j_uri,
-                user=settings.neo4j_user,
-                password=settings.neo4j_password,
-                database=settings.neo4j_database,
-            )
-            # #574: vector searches use a Neo4j vector index when one is ONLINE; all else is stock.
-            from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+            if graph_driver_factory is None:
+                from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
 
-            graph_driver.search_interface = MenhirSearchInterface()
+                graph_driver_factory = build_graph_backend(open_graph_store(settings)).build_graphiti_driver
+            graph_driver = graph_driver_factory()
         anchored_time_expiry = bool(settings.anchored_time_resolver_enabled)
         # CF-272: the graphiti fork sends PostHog telemetry per Graphiti() unless this is falsey; set after every .env loader.
         os.environ.setdefault("GRAPHITI_TELEMETRY_ENABLED", "false")
         require_graphiti_fork_hooks(Graphiti)
         return cls(
             client=Graphiti(
-                uri=settings.neo4j_uri,
-                user=settings.neo4j_user,
-                password=settings.neo4j_password,
                 graph_driver=graph_driver,
                 llm_client=llm_client,
                 embedder=BreakerGuardedEmbedder(embedder, cache=_embed_cache),

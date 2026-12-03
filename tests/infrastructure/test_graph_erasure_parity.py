@@ -16,6 +16,7 @@ from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import (
     GraphBackend,
     GraphOperationNotImplemented,
+    build_graph_backend,
 )
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -36,6 +37,102 @@ def erasure_repo(
             yield repo
         finally:
             repo.close()
+
+
+def test_erasure_fence_requires_write_support() -> None:
+    with pytest.raises(GraphOperationNotImplemented) as error:
+        build_graph_backend(object()).erasure_fence()
+    assert error.value.operation == "erasure.fence"
+
+
+@pytest.mark.online
+def test_named_graph_operations_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    backend = build_graph_backend(erasure_repo)
+    queue, twin, candidate, project = (str(uuid4()) for _ in range(4))
+    namespace = f"named-operations-{candidate}"
+    root = f"/test/{project}"
+    erasure_repo.execute(
+        """
+        CREATE (:Episodic {uuid: $queue})
+        CREATE (:Episodic {uuid: $twin, group_id: $ns, ingest_graphiti_publish_seq: 3,
+                           ingest_graphiti_output_sha256: 'digest'})
+        CREATE (:Entity {uuid: $candidate, namespace: $ns, scope: 'PERSISTENT',
+                         freshness: 'CURRENT', name: 'candidate', summary: 'summary'})
+        CREATE (:Entity {uuid: $project, structure_role: 'project', structure_project_id: $project,
+                         structure_project: 'example', root_path: $root})
+        """,
+        {"queue": queue, "twin": twin, "candidate": candidate, "ns": namespace, "project": project, "root": root},
+    )
+    assert backend.find_conflict_scan_candidates(limit=5, cursor=None, namespace=namespace) == [
+        {"uuid": candidate, "name": "candidate", "content": "summary", "namespace": namespace}
+    ]
+    assert backend.find_conflict_scan_candidates(limit=5, cursor=candidate, namespace=namespace) == []
+    identities = [row for row in backend.list_project_identity_candidates() if row["id"] == project]
+    assert identities == [{"id": project, "name": "example", "root": root, "last_scan": None, "entities": 1}]
+    assert backend.replay_source_access(queue, twin)["seq"] == 3
+    backend.restore_replay_episode_metadata(
+        queue,
+        {"processing_state": "PENDING", "resolved_episode_uuid": twin},
+        ({"turn_id": queue, "role": " User ", "namespace": namespace},),
+    )
+    assert backend.read_turn_evidence_roles([queue]) == {queue: "user"}
+    assert backend.read_replay_output(queue, twin) == ("digest", "PENDING")
+    assert backend.replay_admitted_turns(queue)[0]["turn_id"] == queue
+    assert [(row["twin"]["uuid"], row["queue"]["uuid"]) for row in backend.replay_published_sources(namespace)] == [
+        (twin, queue)
+    ]
+    assert [row["id"] for row in backend.read_bench_graph_snapshot(namespace)["evidence"]] == [queue]
+    assert {row["uuid"] for row in backend.subject_export_nodes(namespace) if row["uuid"]} == {candidate, twin}
+    assert not backend.replay_target_is_empty()
+    backend.reset_incomplete_replay_episode(queue)
+    assert backend.read_replay_output(queue, twin) == ("digest", "PENDING")
+    erasure_repo.execute(
+        "MATCH (q:Episodic {uuid: $queue}) REMOVE q.resolved_episode_uuid",
+        {"queue": queue},
+    )
+    backend.reset_incomplete_replay_episode(queue)
+    assert backend.read_replay_output(queue, twin) == (None, None)
+
+
+@pytest.mark.online
+def test_audited_reads_through_adapter_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    ids = {key: str(uuid4()) for key in ("queue", "twin", "turn", "entity", "view", "placeholder", "unrelated")}
+    project = f"audited-root-{ids['queue']}"
+    namespace = f"audited-silo-{ids['queue']}"
+    root = f"/test/{project}"
+    erasure_repo.execute(
+        """
+        CREATE (q:Episodic {uuid: $queue, namespace: '', resolved_episode_uuid: $twin})
+        CREATE (g:Episodic {uuid: $twin, namespace: $ns})
+        CREATE (t:TurnEvidence {turn_id: $turn})
+        CREATE (n:Entity {uuid: $entity, namespace: $ns, name: 'linked entity'})
+        CREATE (v:Entity {uuid: $view, namespace: $ns, view_kind: 'scalar_state'})
+        CREATE (:Entity {structure_project: $project, structure_role: 'project', root_path: $root})
+        CREATE (:Entity {structure_project: $placeholder, structure_role: 'project'})
+        CREATE (:Activity {uuid: $unrelated})
+        CREATE (q)-[:ADMITTED_ON]->(t), (g)-[:MENTIONS]->(n), (g)-[:MENTIONS]->(v)
+        """,
+        {**ids, "project": project, "ns": namespace, "root": root},
+    )
+    adapter = MemoryGraphAdapter(erasure_repo)
+    legacy_memory = adapter.fetch_memory_by_uuid(ids["queue"], namespace=" default ")
+    assert legacy_memory is not None and legacy_memory["uuid"] == ids["queue"]
+    assert adapter.fetch_memory_by_uuid(ids["queue"], namespace=namespace) is None
+    entity = adapter.fetch_memory_by_uuid(ids["entity"], namespace=namespace)
+    assert entity is not None and entity["name"] == "linked entity"
+    assert adapter.fetch_memory_by_uuid(ids["unrelated"]) is None
+    for anchor in (ids["queue"], ids["twin"], ids["turn"]):
+        assert adapter.fetch_linked_entities_for_episode(anchor) == [
+            {"uuid": ids["entity"], "name": "linked entity"}
+        ]
+    assert adapter.fetch_linked_entities_for_episode("missing") == []
+    assert adapter.get_project_root_path(project) == root
+    assert adapter.get_project_root_path(ids["placeholder"]) is None
+    assert adapter.get_project_root_path(f"missing-{project}") is None
 
 
 @pytest.mark.online

@@ -668,25 +668,9 @@ class MemoryQueryRepository:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Return a single memory node by UUID, optionally restricted to one namespace."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
-        params: dict[str, Any] = {"node_uuid": node_uuid}
-        if namespace is not None and str(namespace).strip():
-            # '' is the same silo as 'default' (namespace_spellings); without the second clause
-            # an ownership check for 'default' refuses a node stored as '' as foreign.
-            where.append(
-                "(coalesce(n.namespace, 'default') = $namespace"
-                " OR ($namespace = 'default' AND n.namespace = ''))"
-            )
-            params["namespace"] = str(namespace).strip()
-        query = (Cypher()
-            .match("(n)")
-            .where(*where)
-            .return_fields(MEMORY_RETURN_FIELDS)
-            .limit("1")
-            .build())
-        rows = self.neo4j.execute(query, params=params)
-        return rows[0] if rows else None
+        return build_graph_backend(self.neo4j).fetch_memory_by_uuid(node_uuid, namespace=namespace)
 
     def list_namespace_records(
         self,

@@ -4,14 +4,24 @@ All backend-specific repository implementations live in two self-contained packa
 - ``menhir.infrastructure.neo4j_backend``  (pure Neo4j; zero FalkorDB imports or branches)
 - ``menhir.infrastructure.falkor_backend`` (pure FalkorDBLite; zero Neo4j driver/Cypher imports)
 
-This module is the ONLY place outside ``core/bootstrap.py`` that chooses between backends.
+This module owns backend selection for application callers.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
 
+if TYPE_CHECKING:
+    from menhir.domain.facet_candidate_source import FacetGraphReader
+    from menhir.infrastructure.erasure_fence import ErasureFenceRepository
+    from menhir.infrastructure.project_identity_binding import RootBinding
+    from menhir.infrastructure.publish_fence import ClaimFence, GateFence
+
+
+# Match the namespace precedence used by merge eligibility and tenancy predicates.
+_SUBJECT_EXPORT_NAMESPACE = "coalesce({var}.namespace, {var}.group_id, 'default')"
 
 class GraphOperationNotImplemented(NotImplementedError):
     """The selected backend has no implementation for a named graph operation."""
@@ -64,6 +74,291 @@ class GraphBackend(ABC):
     ) -> dict[str, object]:
         """Classify derived graph data before the erasure coordinator seals the targets."""
         raise GraphOperationNotImplemented(self.name, "episodes.erasure_derived_preview")
+
+    def close(self) -> None:
+        self.store.close()
+
+    def build_graphiti_driver(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "connection.graphiti_driver")
+
+    def prepare_runtime(self) -> None:
+        """Run backend-specific recovery before starting graph writers."""
+
+    def scheduler_projection_lifecycle(self) -> Any:
+        from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
+
+        return self.projection_lifecycle(commit_timeout_s=SAGA_MUTATION_TIMEOUT_S)
+
+    def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
+        from menhir.infrastructure.embedding_dimensions import (
+            embedding_dimension_health,
+        )
+
+        return embedding_dimension_health(self.store, expected_dim=expected_dim, use_cache=True)
+
+    def client_read_timeout_seconds(self) -> float | None:
+        probe = getattr(self.store, "client_read_timeout_seconds", None)
+        if not callable(probe):
+            raise GraphOperationNotImplemented(self.name, "connection.client_read_timeout")
+        return probe()
+
+    def snapshot_store_identity(self) -> tuple[str, str | None] | None:
+        raise GraphOperationNotImplemented(self.name, "snapshot.store_identity")
+
+    def subject_export_nodes(self, namespace: str | None) -> list[dict[str, Any]]:
+        ns_node = _SUBJECT_EXPORT_NAMESPACE.format(var="n")
+        node_rows = self.store.execute(
+            f"""
+            MATCH (n)
+            {f"WHERE {ns_node} = $namespace" if namespace else ""}
+            RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
+                   {ns_node} AS namespace,
+                   n.structure_role IS NOT NULL AS structural,
+                   properties(n) AS properties
+            """,
+            {"namespace": namespace} if namespace else {},
+        )
+        return [dict(row) for row in node_rows]
+
+    def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
+        start_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="n")
+        end_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="m")
+        ns_pair = f"{start_namespace} = $namespace AND {end_namespace} = $namespace"
+        rel_rows = self.store.execute(
+            f"""
+            MATCH (n)-[r]->(m)
+            {f"WHERE {ns_pair}" if namespace else ""}
+            RETURN type(r) AS type, coalesce(n.uuid, '') AS start_uuid,
+                   coalesce(m.uuid, '') AS end_uuid,
+                   {start_namespace} AS start_namespace,
+                   {end_namespace} AS end_namespace,
+                   properties(r) AS properties
+            """,
+            {"namespace": namespace} if namespace else {},
+        )
+        return [dict(row) for row in rel_rows]
+
+    def list_merge_survivors(self) -> list[dict[str, Any]]:
+        graph_rows = self.store.execute(
+            """
+            MATCH (s:Entity)
+            WHERE s.merged_from IS NOT NULL AND size(s.merged_from) > 0
+            RETURN s.uuid AS survivor_uuid,
+                   s.merged_from AS merged_from,
+                   coalesce(s.merge_audit, []) AS merge_audit
+            """
+        )
+        return [dict(row) for row in graph_rows]
+
+    def read_bench_graph_snapshot(self, namespace: str) -> dict[str, list[dict[str, Any]]]:
+        from menhir.infrastructure.bench_graph_reads import read_bench_graph_snapshot
+
+        return read_bench_graph_snapshot(self.store, namespace)
+
+    def read_gate_fence(self, namespace_key: str) -> GateFence:
+        from menhir.infrastructure.publish_fence import read_gate_fence
+
+        return read_gate_fence(self.store, namespace_key)
+
+    def check_publish_fence(self, claim: ClaimFence, gate: GateFence | None) -> None:
+        from menhir.infrastructure.publish_fence import check_fence
+
+        check_fence(self.store, claim, gate)
+
+    def run_publish_fenced[T](
+        self, claim: ClaimFence, gate: GateFence | None, call: Callable[[Any], T]
+    ) -> T:
+        from menhir.infrastructure.publish_fence import run_fenced_call
+
+        return run_fenced_call(self.store, claim, gate, call)
+
+    def requeue_fenced(self, claim: ClaimFence, reason: str) -> bool:
+        from menhir.infrastructure.publish_fence import requeue_fenced
+
+        return requeue_fenced(self.store, claim, reason)
+
+    def erasure_fence(self) -> ErasureFenceRepository:
+        from menhir.infrastructure.erasure_fence import ErasureFenceRepository
+
+        store = self.store
+        if not callable(getattr(store, "execute_write", None)):
+            raise GraphOperationNotImplemented(self.name, "erasure.fence")
+        return ErasureFenceRepository(store)
+
+    def facet_graph_reader(self) -> FacetGraphReader:
+        from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
+
+        return Neo4jFacetGraphReader(self.store)
+
+    def suppressible_provenance(
+        self, *, namespace: str, candidate_uuids: list[str]
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.typed_assertion_repository import (
+            TypedAssertionRepository,
+        )
+
+        return TypedAssertionRepository(self.store).suppressible_provenance(
+            namespace=namespace, candidate_uuids=candidate_uuids
+        )
+
+    def find_conflict_scan_candidates(
+        self, *, limit: int, cursor: str | None, namespace: str
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.cypher import Cypher
+
+        query = (
+            Cypher()
+            .match("(n:Entity)")
+            .where("n.scope = 'PERSISTENT'", "n.freshness <> 'GONE'", "n.conflict_group_id IS NULL")
+            .where_if(cursor is not None, "n.uuid > $cursor")
+            .where_if(bool(namespace), "coalesce(n.namespace, 'default') = $namespace")
+            .return_raw(
+                "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "
+                "coalesce(n.namespace, 'default') AS namespace"
+            )
+            .order_by("n.uuid")
+            .limit()
+            .build()
+        )
+        params: dict[str, Any] = {"limit": limit}
+        if cursor is not None:
+            params["cursor"] = cursor
+        if namespace:
+            params["namespace"] = namespace
+        return [dict(row) for row in self.store.execute(query, params=params)]
+
+    def read_turn_evidence_roles(self, turn_ids: list[str]) -> dict[str, str]:
+        if not turn_ids:
+            return {}
+        rows = self.store.execute(
+            "MATCH (t:TurnEvidence) WHERE t.turn_id IN $ids "
+            "RETURN t.turn_id AS turn_id, t.role AS role",
+            params={"ids": turn_ids},
+        )
+        return {str(row["turn_id"]): str(row.get("role") or "").strip().lower() for row in rows}
+
+    def list_project_identity_candidates(self) -> list[dict[str, Any]]:
+        return [
+            dict(row)
+            for row in self.store.execute(
+                """
+                MATCH (p:Entity {structure_role: 'project'})
+                WHERE p.root_path IS NOT NULL AND p.structure_project_id IS NOT NULL
+                OPTIONAL MATCH (n:Entity {structure_project_id: p.structure_project_id})
+                RETURN p.structure_project_id AS id, p.structure_project AS name,
+                       p.root_path AS root, toString(p.last_accessed) AS last_scan, count(n) AS entities
+                """,
+                {},
+            )
+        ]
+
+    def lookup_project_root_binding(self, root_path: str) -> RootBinding | None:
+        from menhir.infrastructure.project_identity_binding import root_binding
+
+        return root_binding(self.store, root_path)
+
+    def active_project_id_for_root(self, root_path: str) -> str | None:
+        from menhir.infrastructure.project_identity_binding import binding_for_root
+
+        return binding_for_root(self.store, root_path)
+
+    def replay_source_access(self, queue_uuid: str, twin_uuid: str) -> dict[str, Any]:
+        rows = self.store.execute(
+            "OPTIONAL MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH (t:Episodic {uuid: $t}) "
+            "RETURN q.erased_at AS qe, q.processing_substage AS qs, t.erased_at AS te, "
+            "t.processing_substage AS ts, t.ingest_graphiti_publish_seq AS seq, t.uuid AS tu",
+            params={"q": queue_uuid, "t": twin_uuid},
+        )
+        return dict(rows[0]) if rows else {}
+
+    def replay_published_sources(self, namespace: str) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        rows = self.store.execute(
+            f"MATCH (t:Episodic) WHERE {tenant_scope_cypher('t')} "
+            "AND t.ingest_graphiti_publish_seq IS NOT NULL "
+            "OPTIONAL MATCH (q:Episodic) WHERE q.resolved_episode_uuid = t.uuid "
+            "RETURN properties(t) AS twin, properties(q) AS queue ORDER BY t.ingest_graphiti_publish_seq",
+            params=tenant_scope_params(namespace),
+        )
+        return [dict(row) for row in rows]
+
+    def count_replay_erased_twins(self, namespace: str) -> int:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        rows = self.store.execute(
+            f"MATCH (t:Episodic) WHERE {tenant_scope_cypher('t')} "
+            "AND t.processing_substage = 'deleted_by_user' RETURN count(t) AS n",
+            params=tenant_scope_params(namespace),
+        )
+        return int(rows[0]["n"])
+
+    def replay_admitted_turns(self, queue_uuid: str) -> tuple[dict[str, Any], ...]:
+        rows = self.store.execute(
+            "MATCH (:Episodic {uuid: $u})-[:ADMITTED_ON]->(t:TurnEvidence) RETURN properties(t) AS t",
+            params={"u": queue_uuid},
+        )
+        return tuple(dict(row["t"]) for row in rows)
+
+    def replay_target_is_empty(self) -> bool:
+        return not self.store.execute("MATCH (n) RETURN count(n) AS n")[0]["n"]
+
+    def replay_target_has_twin(self, twin_uuid: str, *, migrated: bool) -> bool:
+        marker = "migrated_from" if migrated else "replayed_from"
+        rows = self.store.execute(
+            f"MATCH (t:Episodic {{uuid: $u}}) WHERE t.ingest_graphiti_{marker} "
+            "IS NOT NULL RETURN count(t) AS n",
+            params={"u": twin_uuid},
+        )
+        return bool(rows and rows[0]["n"])
+
+    def replay_semantic_nodes(self, namespace: str) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        rows = self.store.execute(
+            f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
+            "RETURN labels(n) AS labels, properties(n) AS node",
+            params=tenant_scope_params(namespace),
+        )
+        return [dict(row) for row in rows]
+
+    def replay_semantic_edges(self, namespace: str) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        rows = self.store.execute(
+            f"MATCH (a)-[r]->(b) WHERE {tenant_scope_cypher('a')} "
+            "RETURN type(r) AS type, a.uuid AS a, b.uuid AS b, properties(r) AS rel",
+            params=tenant_scope_params(namespace),
+        )
+        return [dict(row) for row in rows]
+
+    def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
+        self.store.execute(
+            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
+            params={"u": queue_uuid},
+        )
+
+    def restore_replay_episode_metadata(
+        self, queue_uuid: str, carried: dict[str, Any], turns: tuple[Mapping[str, Any], ...]
+    ) -> None:
+        if carried:
+            self.store.execute(
+                "MATCH (n:Episodic {uuid: $u}) SET n += $props", params={"u": queue_uuid, "props": carried}
+            )
+        for turn in turns:
+            self.store.execute(
+                "MATCH (n:Episodic {uuid: $u}) MERGE (t:TurnEvidence {turn_id: $turn_id}) "
+                "SET t += $props MERGE (n)-[:ADMITTED_ON]->(t)",
+                params={"u": queue_uuid, "turn_id": turn["turn_id"], "props": dict(turn)},
+            )
+
+    def read_replay_output(self, queue_uuid: str, twin_uuid: str) -> tuple[str | None, str | None]:
+        rows = self.store.execute(
+            "MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH (t:Episodic {uuid: $t}) "
+            "RETURN t.ingest_graphiti_output_sha256 AS out, q.processing_state AS state",
+            params={"q": queue_uuid, "t": twin_uuid},
+        )
+        return (rows[0].get("out"), rows[0].get("state")) if rows else (None, None)
 
     @abstractmethod
     def typed_assertion_repairs(self) -> Any: ...
@@ -150,6 +445,50 @@ class GraphBackend(ABC):
             self.name, "structural.mark_structure_files_dirty_unknown_project"
         )
 
+    def fetch_memory_by_uuid(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        """Find one entity or episode, optionally scoped to a namespace."""
+        from menhir.infrastructure.cypher import Cypher, MEMORY_RETURN_FIELDS
+
+        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
+        params: dict[str, Any] = {"node_uuid": node_uuid}
+        if namespace is not None and str(namespace).strip():
+            # Legacy null and blank namespaces both belong to the default silo.
+            where.append(
+                "(coalesce(n.namespace, 'default') = $namespace"
+                " OR ($namespace = 'default' AND n.namespace = ''))"
+            )
+            params["namespace"] = str(namespace).strip()
+        query = (
+            Cypher().match("(n)").where(*where).return_fields(MEMORY_RETURN_FIELDS).limit("1").build()
+        )
+        rows = self.store.execute(query, params=params)
+        return rows[0] if rows else None
+
+    def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
+        """Find real entities linked to an episode or its admission turn, including its twin."""
+        rows = self._fetch_linked_entity_rows(episode_uuid)
+        return [
+            {"uuid": str(row["uuid"]), "name": str(row.get("name") or "")}
+            for row in rows
+            if row.get("uuid") and not (row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"))
+        ]
+
+    def _fetch_linked_entity_rows(self, episode_uuid: str) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "episodes.fetch_linked_entities_for_episode")
+
+    def get_project_root_path(self, project_name: str) -> str | None:
+        """Read the last scanned root. A cross-project reference alone has no root."""
+        rows = self.store.execute(
+            """
+            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
+            RETURN n.root_path AS root_path
+            """,
+            {"name": project_name},
+        )
+        return str(rows[0]["root_path"]) if rows and rows[0].get("root_path") else None
+
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_memory_overview")
 
@@ -228,12 +567,45 @@ def open_graph_store(
     from menhir.infrastructure.neo4j import Neo4jRepository
 
     return Neo4jRepository(
-        uri=uri if uri is not None else settings.neo4j_uri,
-        database=database if database is not None else settings.neo4j_database,
-        user=user if user is not None else settings.neo4j_user,
-        password=password if password is not None else settings.neo4j_password,
+        **neo4j_connection_options(settings, uri=uri, database=database, user=user, password=password),
         **kwargs,
     )
+
+
+def neo4j_connection_options(
+    settings: Any,
+    *,
+    uri: str | None = None,
+    database: str | None = None,
+    user: str | None = None,
+    password: str | None = None,
+) -> dict[str, str]:
+    """Resolve Neo4j connection settings at the backend boundary."""
+    return {
+        "uri": uri if uri is not None else settings.neo4j_uri,
+        "database": database if database is not None else settings.neo4j_database,
+        "user": user if user is not None else settings.neo4j_user,
+        "password": password if password is not None else settings.neo4j_password,
+    }
+
+
+def probe_neo4j_connection(uri: str, user: str, password: str) -> bool:
+    """Check a configured Neo4j connection before the runtime is assembled."""
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    return Neo4jBackend._probe_connection(uri, user, password)
+
+
+def runtime_graph_backend(artifacts: Any) -> GraphBackend | None:
+    """Resolve the runtime's adapter backend, including legacy assembly inputs."""
+    adapter = getattr(artifacts, "graph_adapter", None)
+    backend = getattr(adapter, "backend", None)
+    if backend is not None:
+        return backend
+    store = getattr(artifacts, "neo4j", None)
+    if store is None:
+        store = getattr(adapter, "neo4j", None)
+    return build_graph_backend(store) if store is not None else None
 
 
 def graph_driver_errors() -> tuple[type[BaseException], ...]:
@@ -272,6 +644,9 @@ from menhir.infrastructure.neo4j import SagaOwnershipRevoked  # noqa: E402,F401
 
 def build_graph_backend(store: Any) -> GraphBackend:
     """Return the self-contained ``GraphBackend`` matching ``store``."""
+    if isinstance(store, GraphBackend):
+        return store
+
     from menhir.infrastructure.falkor import FalkorLiteRepository
 
     if isinstance(store, FalkorLiteRepository):

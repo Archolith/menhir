@@ -19,19 +19,8 @@ from typing import Annotated, Any
 import typer
 
 from menhir.cli.ingest_plan import _invalid_manifest, require_direct_bolt_uri
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 
-_SOURCE_LIST = (
-    f"MATCH (t:Episodic) WHERE {tenant_scope_cypher('t')} "
-    "AND t.ingest_graphiti_publish_seq IS NOT NULL "
-    "OPTIONAL MATCH (q:Episodic) WHERE q.resolved_episode_uuid = t.uuid "
-    "RETURN t AS twin, q AS queue ORDER BY t.ingest_graphiti_publish_seq"
-)
-_ERASED = (
-    f"MATCH (t:Episodic) WHERE {tenant_scope_cypher('t')} "
-    "AND t.processing_substage = 'deleted_by_user' RETURN count(t) AS n"
-)
-_TARGET_EMPTY = "MATCH (n) RETURN count(n) AS n"
 #: Queue-node bookkeeping that legitimately differs between source and target.
 _VOLATILE = (
     "processing_", "reserved_twin_uuids", "publish_protocol", "retry_after", "lock_nonce",
@@ -80,6 +69,7 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
     """
     from menhir.infrastructure.graphiti_candidate_capture import _PRESENCE_ONLY_KEYS
 
+    backend = build_graph_backend(graph)
     volatile = _VOLATILE_MIGRATE if migrate else _VOLATILE
 
     def norm(value: Any) -> Any:
@@ -97,20 +87,12 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
         }
 
     nodes = [
-        r for r in graph.execute(
-            f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
-            "RETURN labels(n) AS labels, properties(n) AS node",
-            params=tenant_scope_params(namespace),
-        )
+        r for r in backend.replay_semantic_nodes(namespace)
         if _is_graphiti_output(r["labels"], dict(r["node"]))
     ]
     in_scope = {dict(r["node"]).get("uuid") for r in nodes} - {None}
     edges = [
-        r for r in graph.execute(
-            f"MATCH (a)-[r]->(b) WHERE {tenant_scope_cypher('a')} "
-            "RETURN type(r) AS type, a.uuid AS a, b.uuid AS b, properties(r) AS rel",
-            params=tenant_scope_params(namespace),
-        )
+        r for r in backend.replay_semantic_edges(namespace)
         if r["a"] in in_scope and r["b"] in in_scope
     ]
     return {
@@ -152,9 +134,11 @@ class MigrateOptions:
     run_db: Path
 
 
-def _store_id(graph: Any) -> str:
-    rows = graph.execute("CALL db.info() YIELD id, creationDate RETURN id, toString(creationDate) AS c")
-    return f"{rows[0]['id']}@{rows[0]['c']}" if rows else "unknown"
+def _store_id(backend: GraphBackend) -> str:
+    identity = backend.snapshot_store_identity()
+    if identity is None or identity[1] is None:
+        return "unknown"
+    return f"{identity[0]}@{identity[1]}"
 
 
 def ingest_replay(
@@ -227,7 +211,9 @@ def _run(
         return open_graph_store(settings, uri=uri)
 
     try:
-        with open_graph(source_bolt) as src, open_graph(target_bolt) as tgt:
+        with open_graph(source_bolt) as source_store, open_graph(target_bolt) as target_store:
+            src = build_graph_backend(source_store)
+            tgt = build_graph_backend(target_store)
             snapshot = ia.snapshot_identity(
                 src, generation=exported.generation, dataset_sha256=exported.dataset_sha256,
                 database=settings.neo4j_database,
@@ -237,12 +223,12 @@ def _run(
             sources: dict[str, svc.SourceEpisode] = {}
             entries: list[svc.PlanEntry] = []
             for ns in scope:
-                rows = src.execute(_SOURCE_LIST, params=tenant_scope_params(ns))
+                rows = src.replay_published_sources(ns)
                 twin_rows = [dict(r["twin"]) for r in rows]
                 svc.refuse_reference_source(twin_rows)
                 if migrate is None:  # a migration pays for a model change instead
                     svc.refuse_model_mismatch(twin_rows, configured_models)
-                erased = int(src.execute(_ERASED, params=tenant_scope_params(ns))[0]["n"])
+                erased = src.count_replay_erased_twins(ns)
                 seqs = [int(dict(r["twin"])["ingest_graphiti_publish_seq"]) for r in rows]
                 gaps = svc.check_gaps(seqs, set())
                 if len(gaps) > erased:
@@ -254,16 +240,13 @@ def _run(
                     twin, queue = dict(r["twin"]), dict(r["queue"] or {})
                     if not queue:
                         continue
-                    turns = src.execute(
-                        "MATCH (:Episodic {uuid: $u})-[:ADMITTED_ON]->(t:TurnEvidence) RETURN t",
-                        params={"u": queue["uuid"]},
-                    )
+                    turns = src.replay_admitted_turns(queue["uuid"])
                     row = {**twin, "namespace": ns, "episode_id": queue["uuid"]}
                     ep = svc.SourceEpisode(
                         namespace=ns, queue_uuid=queue["uuid"], twin_uuid=twin["uuid"], queue=queue,
                         twin_row=row, store_id=str(snapshot["store_id"]),
                         seq=int(twin["ingest_graphiti_publish_seq"]),
-                        turn_evidence=tuple(dict(t["t"]) for t in turns),
+                        turn_evidence=turns,
                         access=svc.source_access_probe(src, queue["uuid"], twin["uuid"]),
                     )
                     sources[ep.queue_uuid] = ep
@@ -271,7 +254,7 @@ def _run(
                         ns, ep.queue_uuid, ep.twin_uuid, int(ep.seq or 0),
                         twin.get("ingest_graphiti_observation_sha256"),
                     ))
-            if int(tgt.execute(_TARGET_EMPTY)[0]["n"]) and not apply_:
+            if not apply_ and not tgt.replay_target_is_empty():
                 raise svc.ReplayRefused("the target is not empty")
             target_id = _store_id(tgt)
             if target_id == _store_id(src):
@@ -366,14 +349,8 @@ def _run(
                     db_path=db,
                 )
 
-            marker = "migrated_from" if migrate is not None else "replayed_from"
-
             def has_twin(twin_uuid: str) -> bool:
-                rows = tgt.execute(
-                    f"MATCH (t:Episodic {{uuid: $u}}) WHERE t.ingest_graphiti_{marker} "
-                    "IS NOT NULL RETURN count(t) AS n", params={"u": twin_uuid},
-                )
-                return bool(rows and rows[0]["n"])
+                return tgt.replay_target_has_twin(twin_uuid, migrated=migrate is not None)
 
             async def go() -> dict[str, Any]:
                 # Indexes and constraints only (no nodes): Graphiti's search needs them.

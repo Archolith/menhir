@@ -15,6 +15,7 @@ from menhir.core.bootstrap import build_graph_adapter
 from menhir.core.runtime_preflight import collect_runtime_capabilities
 from menhir.domain import new_session
 from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
+from menhir.infrastructure.graph_backend import runtime_graph_backend
 from menhir.infrastructure.telemetry import (
     enable_llm_usage_telemetry,
     enable_operator_warning_persistence,
@@ -376,14 +377,13 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
     settings = getattr(built, "settings", None)
     projection_workers = ()
     registrations = getattr(built, "projection_registrations", ())
+    backend = runtime_graph_backend(built)
     if registrations:
-        from menhir.infrastructure.graph_backend import build_graph_backend
-        from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
         from menhir.services.projection_reconciliation import ProjectionReconciler
 
-        queue = build_graph_backend(built.neo4j).projection_lifecycle(
-            commit_timeout_s=SAGA_MUTATION_TIMEOUT_S
-        )
+        if backend is None:
+            raise RuntimeError("Projection workers require a graph backend")
+        queue = backend.scheduler_projection_lifecycle()
         projection_workers = tuple(
             ProjectionReconciler(queue, item.definition, materializer=item.materializer)
             for item in registrations
@@ -391,11 +391,10 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
     verifier_sync_enabled = getattr(settings, "verifier_sync_enabled", False)
     verifier_repo = None
     verifier_context = None
-    if verifier_sync_enabled and getattr(built.graph_adapter, "neo4j", None) is not None:
-        from menhir.infrastructure.graph_backend import build_graph_backend
+    if verifier_sync_enabled and backend is not None:
         from menhir.services.verifier_sync import VerifierContext, seed_default_verifiers
 
-        verifier_repo = build_graph_backend(built.graph_adapter.neo4j).verifiers()
+        verifier_repo = backend.verifiers()
         verifier_context = VerifierContext(settings=settings)
         try:
             seed_default_verifiers(verifier_repo)
@@ -649,9 +648,10 @@ async def _shutdown_runtime() -> None:
                     state="failed",
                 )
                 logger.exception("Graphiti client close failed")
-        if built is not None and hasattr(built, "neo4j"):
+        backend = runtime_graph_backend(built)
+        if backend is not None:
             try:
-                built.neo4j.close()
+                backend.close()
                 record_lifecycle_event(
                     component="runtime_shutdown",
                     event="neo4j_driver_close",
@@ -786,7 +786,10 @@ async def _initialize_services(
     start_model_fetch(settings, getattr(built, "recall_service", None))
 
     if candidate_readonly:
-        graph_adapter = build_graph_adapter(built.neo4j, settings)
+        backend = runtime_graph_backend(built)
+        if backend is None:
+            raise RuntimeError("Candidate-readonly mode requires a graph backend")
+        graph_adapter = build_graph_adapter(backend, settings)
         schema_ready = await asyncio.to_thread(graph_adapter.phase_one_schema_ready)
         if not schema_ready:
             from menhir.core.bootstrap import _duplicate_values_suffix

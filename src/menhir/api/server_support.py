@@ -166,7 +166,7 @@ def build_runtime_lifespan(
         graph_backend = getattr(graph_adapter, "backend", None)
         if getattr(graph_adapter, "view_kinds", None) is None and graph_backend is not None:
             graph_adapter = build_graph_adapter(
-                graph_backend.store, settings, extensions=extensions
+                graph_backend, settings, extensions=extensions
             )
             graph_backend = graph_adapter.backend
         app.state.graph_backend = graph_backend

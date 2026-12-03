@@ -19,6 +19,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.graph_backend import build_graph_backend
+
 
 @pytest.fixture
 def ops(monkeypatch, tmp_path):
@@ -80,7 +82,7 @@ def ops(monkeypatch, tmp_path):
             get_scan_fingerprint=lambda name, **kwargs: None,
             get_project_root_path=lambda name: None,
             write_project_structure=lambda scan, s, u: written.append(scan.name) or {},
-            neo4j=_Neo4j(),
+            backend=build_graph_backend(_Neo4j()),
         )
     )
     return SimpleNamespace(
@@ -354,7 +356,7 @@ def _compat_ops(monkeypatch, *, bound_id, root):
         graph_adapter=SimpleNamespace(
             get_project_root_path=lambda name: None,
             write_project_structure=lambda scan, s, u: written.append(scan) or {},
-            neo4j=_Neo4j(),
+            backend=build_graph_backend(_Neo4j()),
         )
     )
     return instance, written

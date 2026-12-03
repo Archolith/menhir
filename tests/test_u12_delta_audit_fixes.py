@@ -23,8 +23,8 @@ pytestmark = pytest.mark.unit
 def test_hook_and_backend_recall_agree_on_scalar_history(monkeypatch, stub_graphiti_client, flag, hook):
     from menhir.cli.bootstrap import build_hook_services
 
-    monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: SimpleNamespace())
-    monkeypatch.setattr("menhir.cli.bootstrap.Neo4jRepository", lambda **kwargs: SimpleNamespace())
+    monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda *args, **kwargs: SimpleNamespace())
+    monkeypatch.setattr("menhir.cli.bootstrap.open_graph_store", lambda _settings: SimpleNamespace())
     monkeypatch.setattr(
         "menhir.core.bootstrap.GraphitiClient.from_settings_with_capabilities",
         lambda settings, **kwargs: stub_graphiti_client,

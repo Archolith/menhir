@@ -59,7 +59,7 @@ def _artifacts(*, schema_ready: bool, retire):
         ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
         phase_one_schema_ready=lambda **_: (calls.append("ready"), next(readiness))[1],
-        bootstrap_phase_one=lambda: (calls.append("bootstrap"), SimpleNamespace(
+        bootstrap_phase_one=lambda **_: (calls.append("bootstrap"), SimpleNamespace(
             success=True, queries_executed=1, failures=[]))[1],
         sync_edge_counts=lambda: 0,
     )

@@ -29,10 +29,10 @@ from menhir.domain.project_identity_resolution import (
     resolve_identity,
 )
 from menhir.infrastructure.git_binding import read_origin
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.project_identity_binding import (
     RootBinding,
     binding_host,
-    root_binding,
     root_key_for,
 )
 from menhir.infrastructure.structure_write_fence import IdentityClaim
@@ -48,22 +48,9 @@ REASON_LEGACY_UNVERIFIED = "legacy_binding_unverified"
 
 def _project_rows(graph_adapter: Any) -> list[dict[str, Any]]:
     try:
-        return list(
-            graph_adapter.backend.store.execute(
-                """
-                MATCH (p:Entity {structure_role: 'project'})
-                WHERE p.root_path IS NOT NULL
-                  AND p.structure_project_id IS NOT NULL
-                OPTIONAL MATCH (n:Entity {structure_project_id: p.structure_project_id})
-                RETURN p.structure_project_id AS id,
-                       p.structure_project AS name,
-                       p.root_path AS root,
-                       toString(p.last_accessed) AS last_scan,
-                       count(n) AS entities
-                """,
-                {},
-            )
-        )
+        return graph_adapter.backend.list_project_identity_candidates()
+    except GraphOperationNotImplemented:
+        raise
     except Exception:  # pragma: no cover - a candidate is an aid, never a gate
         logger.warning("identity candidate lookup failed", exc_info=True)
         return []
@@ -154,7 +141,6 @@ def settle_project_identity(
     """
     del display_name  # identity is never derived from the name
     backend = graph_adapter.backend
-    store = backend.store
     repository = read_origin(Path(root_path))
     action = IdentityAction(identity_action) if identity_action else None
 
@@ -162,7 +148,7 @@ def settle_project_identity(
     reason = ""
     candidates: list[IdentityCandidate] = []
     if action is None:
-        bound = root_binding(store, str(root_path))
+        bound = backend.lookup_project_root_binding(str(root_path))
         if bound is None:
             candidates = _candidates(
                 graph_adapter, str(root_path), also=(_legacy_identity_id(str(root_path)),)

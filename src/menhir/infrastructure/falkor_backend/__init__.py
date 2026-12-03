@@ -21,6 +21,14 @@ class FalkorBackend(GraphBackend):
     def store(self) -> Any:
         return self._store
 
+    def build_graphiti_driver(self) -> Any:
+        return self._store.graphiti_driver()
+
+    def prepare_runtime(self) -> None:
+        from menhir.infrastructure.falkor import sweep_unlinked_reserved_twins
+
+        sweep_unlinked_reserved_twins(self._store)
+
     def todos(self) -> Any:
         from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorTodoRepository
 
@@ -234,6 +242,13 @@ class FalkorBackend(GraphBackend):
         return mark_structure_files_dirty_unknown_project_falkor(
             self._store, paths, project, op, after_hash, mtime, source_client
         )
+
+    def _fetch_linked_entity_rows(self, episode_uuid: str) -> list[dict[str, Any]]:
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            fetch_linked_entities_for_episode_falkor,
+        )
+
+        return fetch_linked_entities_for_episode_falkor(self._store, episode_uuid)
 
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
         from menhir.infrastructure.falkor_backend.queries import fetch_memory_overview_falkor

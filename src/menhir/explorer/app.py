@@ -39,8 +39,7 @@ from menhir.explorer.extraction_lab import (
 )
 from menhir.explorer.bench_runs import BenchRunCatalog, BenchRunTaskReader, CONTRACT_VERSION, _outcome_counts, _filtered_task_ids, _nav_neighbors, _normalize_outcome, _outcome_from_primary
 from menhir.privacy import redact_mapping, redact_rows
-from menhir.infrastructure import Neo4jRepository
-from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
+from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend, open_graph_store
 from menhir.infrastructure.pending_actions import PendingActionStore
 from menhir.mcp.telemetry import telemetry_store
 
@@ -98,13 +97,8 @@ def _settings_from_env() -> MemorySettings:
     return MemorySettings.from_env()
 
 
-def _repo_from_settings(settings: MemorySettings) -> Neo4jRepository:
-    return Neo4jRepository(
-        uri=settings.neo4j_uri,
-        database=settings.neo4j_database,
-        user=settings.neo4j_user,
-        password=settings.neo4j_password,
-    )
+def _repo_from_settings(settings: MemorySettings) -> Any:
+    return open_graph_store(settings)
 
 
 def _scope_badge(scope: str | None) -> str:
@@ -712,7 +706,7 @@ def create_explorer_router() -> Any:
         catalog = _bench_catalog(request)
         reader = BenchRunTaskReader(
             catalog=catalog,
-            repo_provider=lambda: getattr(request.app.state, "repo", None),
+            repo_provider=lambda: _request_graph_backend(request),
         )
         request.app.state.bench_task_reader = reader
         return reader
@@ -963,7 +957,7 @@ def create_explorer_router() -> Any:
 def create_app(
     *,
     settings: MemorySettings | None = None,
-    repo: Neo4jRepository | None = None,
+    repo: Any = None,
     recall_service: object | None = None,
     llm: object | None = None,
     recall_lab_store: object | None = None,
@@ -1002,7 +996,7 @@ def create_app(
         from menhir.services.lifecycle_service import LifecycleService
 
         graph_adapter = build_graph_adapter(
-            app.state.graph_backend.store, settings, extensions=registry
+            app.state.graph_backend, settings, extensions=registry
         )
         lifecycle_service = LifecycleService(
             graph_adapter=graph_adapter,
@@ -1011,9 +1005,11 @@ def create_app(
         app.state.candidate_service = CandidateService(
             graph_adapter=graph_adapter, lifecycle_service=lifecycle_service,
         )
-        yield
-        if app.state.owned_repo:
-            app.state.graph_backend.store.close()
+        try:
+            yield
+        finally:
+            if owned_repo:
+                app.state.graph_backend.close()
 
     app = FastAPI(title="menhir explorer", version=menhir.__version__, lifespan=lifespan)
     app.mount("/explorer/static", StaticFiles(directory=str(STATIC_DIR)), name="explorer-static")

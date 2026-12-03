@@ -29,8 +29,11 @@ TARGETS = {
     "merge_entity": "merge",
     "merge": "merge",  # only `*.merge(survivor_uuid=...)`, see _call_targets
     "delete_entities_returning_uuids": "delete",
+    "delete_entities_returning_uuids_falkor": "delete",
     "bridge_and_delete": "delete",
+    "bridge_and_delete_falkor": "delete",
     "delete_session_nodes": "delete",
+    "delete_session_nodes_falkor": "delete",
     "cleanup_orphan_episodes": "delete",
     "_run": "delete",  # only _run(kind="SESSION_TTL_DELETE"), see _call_targets
 }
@@ -66,6 +69,9 @@ ALLOWED = {
         "gated", "the one helper both consolidation call sites use"),
     ("cleanup_orphan_episodes", f"{_ADAPTER}.cleanup_orphan_episodes"): (
         "delegate", "adapter forwards to the repository"),
+    ("cleanup_orphan_episodes",
+     "infrastructure/neo4j_backend/__init__.py::Neo4jBackend.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
+        "delegate", "Neo4jBackend facade forwards to EpisodeMaintenanceRepository"),
     # The dry-run preview in lifecycle_consolidation passes dry_run=True and deletes nothing; it is
     # a read-only count (see test_cleanup_orphan_episodes_call_sites).
     ("cleanup_orphan_episodes",
@@ -108,8 +114,34 @@ CLASSIFIED = {
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.purge_namespace":
         ("operator", "namespace purge"),
     _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
-    _I + "work_artifact_repository.py::WorkArtifactRepository.delete_artifact":
-        ("operator", "explicit artifact delete"),
+    _I + "base/work_artifact_base.py::BaseWorkArtifactRepository.delete_artifact":
+        ("operator", "shared base class for explicit artifact delete"),
+    _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":
+        ("derived", "sweeps unlinked reserved twins on Falkor startup"),
+    _I + "falkor_backend/_consolidation_cypher.py::bridge_and_delete_falkor":
+        ("automatic", "Falkor decay deletion; gated in _run_decay"),
+    _I + "falkor_backend/_consolidation_cypher.py::delete_entities_returning_uuids_falkor":
+        ("automatic", "Falkor TTL sweep and delete_entity; TTL entry gated"),
+    _I + "falkor_backend/_consolidation_cypher.py::delete_session_nodes_falkor":
+        ("automatic", "Falkor session purge; no caller beyond the adapter delegate"),
+    _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
+        ("derived", "Falkor drops an uncited empty twin before re-extraction"),
+    _I + "falkor_backend/_correlation_and_episodes_cypher.py::restore_merge_snapshot_falkor":
+        ("replay-only", "Falkor unmerge restores a prior merge"),
+    _I + "falkor_backend/_turn_evidence_cypher.py::purge_namespace_falkor":
+        ("operator", "Falkor namespace purge"),
+    _I + "falkor_backend/_turn_evidence_cypher.py::retire_prior_version_occurrences_falkor":
+        ("derived", "Falkor retires prior version occurrences on rebuild"),
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
+        ("operator", "Falkor candidate rejection"),
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorEpisodeMaintenanceRepository._orphan_query":
+        ("derived", "Falkor Cypher builder called only by gated cleanup_orphan_episodes"),
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":
+        ("derived", "Falkor retires superseded scalar projections"),
+    _I + "falkor_backend/todos_and_artifacts.py::FalkorTodoRepository.delete_todo":
+        ("operator", "Falkor explicit todo delete"),
+    _I + "typed_assertion_models.py::_record_cypher":
+        ("derived", "replaces superseded typed assertion link"),
     _I + "cypher.py::Cypher._render_op": ("derived", "query builder rendering, not a call site"),
     _I + "episode_lifecycle.py::EpisodeLifecycleRepository.clear_uncompleted_twin_link":
         ("derived", "drops an uncited empty twin before re-extraction (#905)"),
@@ -144,7 +176,6 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.retire_prior_version_occurrences":
         ("derived", "evidence version retirement"),
-    _I + "typed_assertion_models.py::_RECORD_CYPHER": ("derived", "assertion record rebuild"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
         ("operator", "explicit scalar-state migration; no caller in src"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.restore_rebound_assertions":
@@ -152,7 +183,7 @@ CLASSIFIED = {
     _I + "view_write_repository.py::ViewWriteRepositoryMixin._replace_fact_provenance":
         ("derived", "view provenance rewrite"),
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
-    "services/graphiti_replay.py::seed_target":
+    _I + "graph_backend.py::GraphBackend.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
 }
 
@@ -423,7 +454,7 @@ def test_classifications_are_well_formed_and_automatic_ones_are_census_targets()
         assert category in {"automatic", "operator", "derived", "replay-only"}, key
         assert reason.strip(), key
         if category == "automatic":
-            assert key.rsplit(".", 1)[-1] in TARGETS, f"{key}: automatic deletes must be census targets"
+            assert key.split("::", 1)[-1].rsplit(".", 1)[-1] in TARGETS, f"{key}: automatic deletes must be census targets"
 
 
 # --------------------------------------------------------------------------- self-tests

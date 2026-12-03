@@ -21,20 +21,14 @@ from menhir.core.runtime_preflight_providers import (
     CREDENTIAL_VERIFIED,
     check_openai_provider_configuration,
 )
-from menhir.infrastructure.embedding_dimensions import (
-    embedding_dimension_health,
-    expected_graphiti_embedding_dimension,
+from menhir.infrastructure import graph_backend
+from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension
+from menhir.infrastructure.graph_backend import (
+    build_graph_backend,
+    open_graph_store,
+    probe_neo4j_connection,
 )
-from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.providers import ProviderConfig, ProviderKind
-
-try:
-    from neo4j import GraphDatabase
-except ModuleNotFoundError as exc:  # pragma: no cover - import guard
-    GraphDatabase = None  # type: ignore[assignment]
-    _NEO4J_IMPORT_ERROR = exc
-else:
-    _NEO4J_IMPORT_ERROR = None
 
 DEFAULT_TIMEOUT_SECONDS = 5
 _STARTUP_POLL_INTERVAL = 3
@@ -98,19 +92,9 @@ def probe_neo4j(uri: str, user: str, password: str) -> str:
 
     global _last_neo4j_status
     logger.info("Checking Neo4j at %s ...", uri)
-    if _NEO4J_IMPORT_ERROR is not None:
-        logger.error("Neo4j connectivity failed: %s", _NEO4J_IMPORT_ERROR)
-        _last_neo4j_status = NEO4J_UNREACHABLE
-        return NEO4J_UNREACHABLE
-    driver = None
     try:
-        from menhir.infrastructure.neo4j import DRIVER_NOTIFICATION_CONFIG
-
-        driver = GraphDatabase.driver(uri, auth=(user, password), **DRIVER_NOTIFICATION_CONFIG)
-        with driver.session() as session:
-            result = session.run("RETURN 1 AS ok").single()
-        if not result or result.get("ok") != 1:
-            logger.error("Neo4j response invalid: %s", result)
+        if not probe_neo4j_connection(uri, user, password):
+            logger.error("Neo4j connectivity probe did not return the expected value.")
             _last_neo4j_status = NEO4J_UNREACHABLE
             return NEO4J_UNREACHABLE
         logger.info("Neo4j connectivity verified.")
@@ -125,9 +109,6 @@ def probe_neo4j(uri: str, user: str, password: str) -> str:
         logger.error("Neo4j connectivity failed: %s", exc)
         _last_neo4j_status = NEO4J_UNREACHABLE
         return NEO4J_UNREACHABLE
-    finally:
-        if driver is not None:
-            driver.close()
 
 
 def check_neo4j_connectivity(uri: str, user: str, password: str) -> bool:
@@ -294,10 +275,11 @@ def collect_runtime_capabilities(
 
     global _last_neo4j_status
     _last_neo4j_status = NEO4J_UNKNOWN
+    connection = graph_backend.neo4j_connection_options(settings)
     neo4j_ready = check_neo4j_connectivity(
-        settings.neo4j_uri,
-        settings.neo4j_user,
-        settings.neo4j_password,
+        connection["uri"],
+        connection["user"],
+        connection["password"],
     )
     # One connection only: the probe behind check_neo4j_connectivity recorded why it failed.
     # A substituted check (tests) leaves this "unknown", which renders as the generic message.
@@ -309,25 +291,15 @@ def collect_runtime_capabilities(
     else:
         expected_dim = expected_graphiti_embedding_dimension(settings)
         if expected_dim is not None:
-            repo = Neo4jRepository(
-                uri=settings.neo4j_uri,
-                database=settings.neo4j_database,
-                user=settings.neo4j_user,
-                password=settings.neo4j_password,
-            )
+            backend = build_graph_backend(open_graph_store(settings))
             health: dict[str, object] | None = None
             try:
-                health = embedding_dimension_health(
-                    neo4j=repo,
-                    expected_dim=expected_dim,
-                    # CF-173: the `serve` guard ran this identical six-scan sweep moments ago
-                    # against the same graph. Share its result rather than paying for it twice.
-                    use_cache=True,
-                )
+                # CF-173: share the read cached by the identical `serve` guard.
+                health = backend.embedding_dimension_health(expected_dim)
             except Exception as exc:
                 logger.warning("Embedding dimension compatibility check failed: %s", exc)
             finally:
-                repo.close()
+                backend.close()
             if health is not None:
                 if health.get("wrong_assertion_count"):
                     # #1006: reporting only; the assertion backfill is bounded, so never a failure.

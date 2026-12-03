@@ -2699,38 +2699,6 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         offer a View as a binding target and could bind a scalar assertion to a projection. Filtered
         BOTH in Cypher (at source) and in Python (defense-in-depth on the returned rows). DISTINCT by
         uuid."""
-        # Entities attach to GRAPHITI's episode node, not to menhir's pending one. The two are
-        # content-identical twins created by different writers; the pending node points at its twin
-        # through `resolved_episode_uuid`. Anchoring on the pending node alone returns nothing, so
-        # the anchor set is BOTH: whichever node the id names, plus its resolved twin.
-        # f-string: the helper is interpolated, so every LITERAL Cypher brace below is doubled.
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-                fetch_linked_entities_for_episode_falkor,
-            )
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-            rows = fetch_linked_entities_for_episode_falkor(self.neo4j, episode_uuid)
-        else:
-            query = f"""
-                MATCH (a:Episodic)
-                WHERE a.uuid = $episode_uuid
-                   OR EXISTS {{ (a)-[:ADMITTED_ON]->(:TurnEvidence {{turn_id: $episode_uuid}}) }}
-                OPTIONAL MATCH (g:Episodic {{uuid: a.resolved_episode_uuid}})
-                WITH collect(DISTINCT a) + collect(DISTINCT g) AS anchors
-                UNWIND anchors AS e
-                MATCH (e)-[]-(n:Entity)
-                WHERE {non_derived_view_cypher("n")}
-                RETURN DISTINCT n.uuid AS uuid, n.name AS name,
-                       coalesce(n.is_view, false) AS is_view,
-                       coalesce(n.is_quantstate, false) AS is_quantstate,
-                       n.view_kind AS view_kind
-            """
-            rows = self._execute(query, params={"episode_uuid": episode_uuid})
-        out: list[dict[str, str]] = []
-        for row in rows:
-            if not row.get("uuid"):
-                continue
-            if row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"):
-                continue  # defense-in-depth: never bind a scalar assertion to a derived View node
-            out.append({"uuid": str(row["uuid"]), "name": str(row.get("name") or "")})
-        return out
+        return build_graph_backend(self.neo4j).fetch_linked_entities_for_episode(episode_uuid)

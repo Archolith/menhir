@@ -154,6 +154,30 @@ python -m pytest --run-online -m "online and not needs_llm" -q
 Tests marked `timing` must run serially. Tests requiring an LLM need the documented test endpoint
 and must not be inferred green from the Neo4j-only CI lane.
 
+For the Neo4j credential boundary regression, point `MENHIR_TEST_NEO4J_URI` at a disposable
+Neo4j instance and set `MENHIR_TEST_NEO4J_USER` and `MENHIR_TEST_NEO4J_PASSWORD` for its
+administrator. Set `MENHIR_RUN_NEO4J_PASSWORD_ROTATION=1` and run:
+
+```text
+python -m pytest --run-online -q tests/infrastructure/test_graph_backend_password_rotation.py
+```
+
+The test rotates and deletes a temporary user. It verifies fresh connections for readiness,
+Graphiti, the runtime repository, and Explorer with stale application settings.
+
+Set `MENHIR_NEO4J_BOUNDARY_REPORT` to a JSON Lines output path to collect a migration inventory.
+The audit records `unrouted_connection` when a caller opens its own sync or async driver and
+forces that connection to use the stale password. It records `unrouted_query` when a caller
+reuses an authenticated connection outside a named backend operation. Each event includes the
+source line and the application caller when one is on the stack. The report contains no passwords,
+Cypher, or query parameters.
+
+To audit another in-process workflow, run it inside `Neo4jBoundaryAudit.installed(monkeypatch)`
+after configuring the same credential split. Install the audit before assembling the workload's
+drivers, and keep database setup and cleanup outside the audit. The default query mode logs and
+continues so later calls remain visible. Set `block_raw_queries` for a strict check that rejects
+borrowed-connection queries before execution.
+
 ## Environment and temp handling
 
 From the repository root, install development dependencies with:

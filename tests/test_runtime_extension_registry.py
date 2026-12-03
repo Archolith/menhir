@@ -27,7 +27,7 @@ def isolated_process_registry(monkeypatch) -> None:
 async def test_hook_and_explorer_share_the_first_registry(monkeypatch, first: str) -> None:
     registry = RuntimeExtensions((EXTENSION,))
     graph = object()
-    monkeypatch.setattr(hook_bootstrap, "Neo4jRepository", lambda **_kwargs: graph)
+    monkeypatch.setattr(hook_bootstrap, "open_graph_store", lambda *_args, **_kwargs: graph)
 
     def unavailable(*_args, **_kwargs):
         raise RuntimeError("graph-only test")
@@ -62,7 +62,7 @@ async def test_other_graph_surfaces_reject_conflicting_active_registry_before_co
     def unexpected(*_args, **_kwargs):
         pytest.fail("conflicting graph surface should fail before constructing a repository")
 
-    monkeypatch.setattr(hook_bootstrap, "Neo4jRepository", unexpected)
+    monkeypatch.setattr(hook_bootstrap, "open_graph_store", unexpected)
     monkeypatch.setattr("menhir.explorer.app._repo_from_settings", unexpected)
     monkeypatch.setattr(server, "create_mcp_streamable_http_app", unexpected)
     with pytest.raises(ValueError, match="different runtime extension registry"):

@@ -67,7 +67,6 @@ from menhir.infrastructure.publish_fence import (
     ClaimFence,
     FenceLost,
     PublishFenced,
-    requeue_fenced,
 )
 from menhir.services.enrichment_failures import EnrichmentDeadlineExceeded
 from menhir.services.ingest_gate import IngestGate
@@ -388,8 +387,7 @@ class IngestWorkerMixin:
                 # queue node itself was erased) and stop.
                 try:
                     await asyncio.to_thread(
-                        requeue_fenced,
-                        self.graph_adapter.backend.store,
+                        self.graph_adapter.backend.requeue_fenced,
                         claim_fence,
                         fence_exc.reason,
                     )

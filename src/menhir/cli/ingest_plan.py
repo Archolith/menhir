@@ -118,13 +118,14 @@ def ingest_export(
         raise typer.Exit(1) from None
     try:
         with open_graph_store(settings, uri=snapshot_uri) as graph:
-            inventory, embedding_coverage = build_graph_backend(graph).read_snapshot_receipts(
+            backend = build_graph_backend(graph)
+            inventory, embedding_coverage = backend.read_snapshot_receipts(
                 declared.namespaces,
                 max_embedding_failures=MAX_EPISODE_FAILURES,
                 embedding_model=embedding_model,
             )
-            store_rows = graph.execute("CALL db.info() YIELD id RETURN id")
-            store_id = str(store_rows[0]["id"]) if store_rows else None
+            identity = backend.snapshot_store_identity()
+            store_id = identity[0] if identity is not None else None
     except (*graph_driver_errors(), ValueError) as error:
         typer.echo(
             f"Could not read snapshot receipt inventory ({type(error).__name__}).",

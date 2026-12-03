@@ -597,8 +597,7 @@ class RecallSupportMixin:
         q_facets = derive_facets(content=query, project=query_project, namespace=namespace)
         query_pairs = sorted(f"{f}={v}" for f, v in q_facets.discrete_pairs())
         backend = getattr(self.graph_adapter, "backend", None)
-        store = backend.store if backend is not None else None
-        if store is None:  # no graph reader (e.g. stub adapter) -> empty, never crash
+        if backend is None:  # no graph reader (e.g. stub adapter) -> empty, never crash
             return FacetShadowTrace(
                 pool=len(eligible_uuids), candidates=0, query_facets=query_pairs, rows=[],
                 note=(
@@ -609,9 +608,7 @@ class RecallSupportMixin:
                 ),
             )
 
-        from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
-
-        source = FacetCandidateSource(Neo4jFacetGraphReader(store))
+        source = FacetCandidateSource(backend.facet_graph_reader())
         explanations = await asyncio.to_thread(
             source.contribute, FacetedQuery(facets=q_facets), list(eligible_uuids)
         )
@@ -920,7 +917,6 @@ class RecallSupportMixin:
             plan_view_suppression,
         )
         from menhir.infrastructure.audit_trail import RECALL as _audit
-        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
         # Audit every decision point so a replay can tell WHY suppression did or did not fire:
         # non-current intent vs no suppressible provenance surfaced (a "nothing to suppress" quirk)
@@ -934,11 +930,10 @@ class RecallSupportMixin:
             _audit.audit("skip", "not_current_state", namespace=namespace)
             return frozenset()
         backend = getattr(self.graph_adapter, "backend", None)
-        store = backend.store if backend is not None else None
-        if store is None:
+        if backend is None:
             _audit.audit("skip", "no_neo4j", namespace=namespace)
             return frozenset()
-        rows = TypedAssertionRepository(store).suppressible_provenance(
+        rows = backend.suppressible_provenance(
             namespace=namespace, candidate_uuids=uuids
         )
         _audit.audit("provenance", "fetched", namespace=namespace,

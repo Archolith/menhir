@@ -1162,13 +1162,12 @@ class RuntimeProviderDataOpsMixin:
         # the server -- which is the in-process MCP case, the one legitimate remaining use -- and
         # refuses everything else, as the review requires. Refusals are still recorded, so the
         # observation window continues to measure the endpoint while it is closed to misuse.
-        from menhir.infrastructure.project_identity_binding import binding_for_root
-
+        backend = self.built.graph_adapter.backend
         supplied_id = getattr(scan_obj, "project_id", None)
         bound_id = None
         if scan_obj.root_path:
             bound_id = await _asyncio.to_thread(
-                binding_for_root, self.built.graph_adapter.neo4j, scan_obj.root_path
+                backend.active_project_id_for_root, scan_obj.root_path
             )
         if not bound_id:
             raise ProjectIdentityRefused(
@@ -1198,8 +1197,6 @@ class RuntimeProviderDataOpsMixin:
         #
         # The generation therefore comes from the CALLER and is passed through untouched. This
         # call may reject; it may not supply.
-        from menhir.infrastructure.project_identity_binding import bind_project_identity
-
         if scan_obj.identity_generation is None:
             raise ProjectIdentityRefused(
                 "write_project_structure requires the identity_generation the caller settled its "
@@ -1209,8 +1206,7 @@ class RuntimeProviderDataOpsMixin:
             )
 
         await _asyncio.to_thread(
-            bind_project_identity,
-            self.built.graph_adapter.neo4j,
+            backend.project_identity_bindings().bind_project_identity,
             project_id=bound_id,
             root_path=scan_obj.root_path,
         )

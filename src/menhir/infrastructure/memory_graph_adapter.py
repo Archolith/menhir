@@ -23,6 +23,7 @@ from menhir.infrastructure.view_models import ViewKind
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
+    from menhir.infrastructure.graph_backend import GraphBackend
 
 from menhir.infrastructure.episode_repository import (
     EpisodeRepository,
@@ -77,7 +78,7 @@ __all__ = [
 class MemoryGraphAdapter:
     """Thin façade over graph storage; delegates to focused sub-repositories."""
 
-    neo4j: Neo4jRepository | FalkorLiteRepository
+    neo4j: Neo4jRepository | FalkorLiteRepository | GraphBackend
     # keyword-only dataclass field (a same-named property would clobber the init default)
     counting_enabled: bool = field(default=False, kw_only=True)
     #: The configured embedder's dimension, for creating vector indexes (#574); None = infer.
@@ -98,6 +99,7 @@ class MemoryGraphAdapter:
         from menhir.infrastructure.view_repository import build_view_repository
 
         self._backend = build_graph_backend(self.neo4j)
+        self.neo4j = self._backend.store
         self._memory_queries = MemoryQueryRepository(self.neo4j, vector_catalog=VectorIndexCatalog())
         self._episodes = EpisodeRepository(self.neo4j)
         self._consolidation = self._backend.consolidation()
@@ -126,7 +128,7 @@ class MemoryGraphAdapter:
         self._count_decisions = self._backend.count_decisions()
 
     @property
-    def backend(self) -> Any:
+    def backend(self) -> GraphBackend:
         """Selected GraphBackend instance backing this adapter."""
         return self._backend
 
@@ -812,7 +814,7 @@ class MemoryGraphAdapter:
     def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
         """Surviving entities linked to an episode as {uuid, name} rows — the post-finalization
         binding candidates for ScalarStateView typed-scalar perception (C.4.3)."""
-        return self._episodes.fetch_linked_entities_for_episode(episode_uuid)
+        return self._backend.fetch_linked_entities_for_episode(episode_uuid)
 
     def lookup_entities_by_normalized_names(
         self, namespace: str, spellings: list[str],
@@ -1402,7 +1404,7 @@ class MemoryGraphAdapter:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Return a single memory node by UUID, optionally restricted to one namespace."""
-        return self._memory_queries.fetch_memory_by_uuid(
+        return self._backend.fetch_memory_by_uuid(
             node_uuid, namespace=namespace
         )
 
@@ -1946,7 +1948,7 @@ class MemoryGraphAdapter:
             release_structure_writer(self.neo4j, handle)
 
     def get_project_root_path(self, project_name: str) -> str | None:
-        return self._structure.get_project_root_path(project_name)
+        return self._backend.get_project_root_path(project_name)
 
     #: The structure query types this adapter will dispatch (CF-164).
     #:

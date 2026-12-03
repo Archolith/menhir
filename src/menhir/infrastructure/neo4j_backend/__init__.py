@@ -10,6 +10,23 @@ from menhir.infrastructure.graph_backend import GraphBackend
 class Neo4jBackend(GraphBackend):
     """Concrete ``GraphBackend`` producing pure Neo4j repository implementations."""
 
+    @staticmethod
+    def _probe_connection(uri: str, user: str, password: str) -> bool:
+        from menhir.infrastructure.neo4j import (
+            DRIVER_NOTIFICATION_CONFIG,
+            GraphDatabase,
+        )
+
+        if GraphDatabase is None:
+            raise RuntimeError("Neo4j driver is unavailable")
+        driver = GraphDatabase.driver(uri, auth=(user, password), **DRIVER_NOTIFICATION_CONFIG)
+        try:
+            with driver.session() as session:
+                row = session.run("RETURN 1 AS ok").single()
+                return bool(row and row.get("ok") == 1)
+        finally:
+            driver.close()
+
     def __init__(self, store: Any) -> None:
         self._store = store
 
@@ -20,6 +37,29 @@ class Neo4jBackend(GraphBackend):
     @property
     def store(self) -> Any:
         return self._store
+
+    def build_graphiti_driver(self) -> Any:
+        from graphiti_core.driver.neo4j_driver import Neo4jDriver
+
+        from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+
+        driver = Neo4jDriver(
+            uri=self._store.uri,
+            user=self._store.user,
+            password=self._store.password,
+            database=self._store.database,
+        )
+        driver.search_interface = MenhirSearchInterface()
+        return driver
+
+    def snapshot_store_identity(self) -> tuple[str, str | None] | None:
+        rows = self._store.execute(
+            "CALL db.info() YIELD id, creationDate RETURN id, toString(creationDate) AS created",
+        )
+        if not rows:
+            return None
+        created = rows[0].get("created")
+        return str(rows[0]["id"]), str(created) if created is not None else None
 
     def todos(self) -> Any:
         from menhir.infrastructure.todo_repository import TodoRepository
@@ -73,7 +113,6 @@ class Neo4jBackend(GraphBackend):
             def cleanup_orphan_episodes(
                 self, *, session_id: str | None = None, min_age_days: int = 7, dry_run: bool = False
             ) -> int:
-                _ = min_age_days
                 return repo.cleanup_orphan_episodes(session_id=session_id, dry_run=dry_run)
 
         return _Neo4jEpisodeMaintenanceFacade()
@@ -310,6 +349,27 @@ class Neo4jBackend(GraphBackend):
             return False, 0
         row = rows[0]
         return bool(row.get("known")), int(row.get("matched") or 0)
+
+    def _fetch_linked_entity_rows(self, episode_uuid: str) -> list[dict[str, Any]]:
+        from menhir.infrastructure.cypher import non_derived_view_cypher
+
+        return self._store.execute(
+            f"""
+            MATCH (a:Episodic)
+            WHERE a.uuid = $episode_uuid
+               OR EXISTS {{ (a)-[:ADMITTED_ON]->(:TurnEvidence {{turn_id: $episode_uuid}}) }}
+            OPTIONAL MATCH (g:Episodic {{uuid: a.resolved_episode_uuid}})
+            WITH collect(DISTINCT a) + collect(DISTINCT g) AS anchors
+            UNWIND anchors AS e
+            MATCH (e)-[]-(n:Entity)
+            WHERE {non_derived_view_cypher("n")}
+            RETURN DISTINCT n.uuid AS uuid, n.name AS name,
+                   coalesce(n.is_view, false) AS is_view,
+                   coalesce(n.is_quantstate, false) AS is_quantstate,
+                   n.view_kind AS view_kind
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
 
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository

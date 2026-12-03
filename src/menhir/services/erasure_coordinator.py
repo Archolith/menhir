@@ -19,12 +19,8 @@ from typing import Any, Mapping
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.erasure_fence import (
-    ERASURE_MARKER_LABEL,
+    ErasureFenceRepository,
     SealResult,
-    release_memory,
-    release_orphaned_erasing_ops,
-    seal_memory,
-    seal_namespace,
 )
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
@@ -176,6 +172,7 @@ class ErasureCoordinator:
             {str(u) for k in ("entities_delete", "edges_delete") for u in preview.get(k) or [] if u}
             - set(targets)
         )
+        erasure_fence = self._erasure_fence()
         outcome = self._run(
             # DERIVED_UUID is purge-only: replay must never delete a derived node by uuid.
             subjects=[("NODE_UUID", target) for target in targets]
@@ -190,11 +187,9 @@ class ErasureCoordinator:
             ),
             dry_run=dry_run,
             derived=derived,
-            seal=self._seal_for(
-                lambda neo4j, op_id: seal_memory(
-                    neo4j, op_id, targets, caller_namespace=scope or None
-                )
-            ),
+            seal=(
+                lambda op_id: erasure_fence.seal_memory(op_id, targets, caller_namespace=scope or None)
+            ) if erasure_fence is not None else None,
         )
         # A twin linked after the targets were resolved keeps the queue node as a flagged
         # tombstone (B-1). Erase it now; the sweep's pending retry covers a crash before this.
@@ -248,6 +243,7 @@ class ErasureCoordinator:
         subject_rows.extend(("NODE_UUID", u) for u in member_uuids)
         namespaces = {group_id} | ({namespace} if namespace else set())
 
+        erasure_fence = self._erasure_fence()
         return self._run(
             subjects=subject_rows,
             purge=_subjects_for_uuids(
@@ -265,9 +261,9 @@ class ErasureCoordinator:
                 group_id, namespace=namespace
             ),
             dry_run=dry_run,
-            seal=self._seal_for(
-                lambda neo4j, op_id: seal_namespace(neo4j, op_id, str(namespace or group_id))
-            ),
+            seal=(
+                lambda op_id: erasure_fence.seal_namespace(op_id, str(namespace or group_id))
+            ) if erasure_fence is not None else None,
         )
 
     # ------------------------------------------------------------------ saga body
@@ -346,49 +342,24 @@ class ErasureCoordinator:
                 seal=seal,
             )
 
-    def _fence_neo4j(self) -> Any:
-        """The graph repository the erasure fence runs on, or None when the adapter has none."""
+    def _erasure_fence(self) -> ErasureFenceRepository | None:
         backend = getattr(self.graph_adapter, "backend", None)
-        store = backend.store if backend is not None else None
-        return store if callable(getattr(store, "execute_write", None)) else None
-
-    def _seal_for(self, seal_fn: Any) -> Any:
-        """Bind ``seal_fn(neo4j, op_id)`` to this coordinator's repository (None without one)."""
-        neo4j = self._fence_neo4j()
-        if neo4j is None:
-            return None
-        return lambda op_id: seal_fn(neo4j, op_id)
+        return backend.erasure_fence() if backend is not None else None
 
     def _sealed_closure_uuids(self, op_id: str) -> set[str]:
         """Every subject this op's seal marked (empty without a fence repository)."""
-        neo4j = self._fence_neo4j()
-        if neo4j is None:
-            return set()
-        rows = neo4j.execute(
-            f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
-            "RETURN DISTINCT m.subject_uuid AS uuid",
-            params={"op_id": op_id},
-        )
-        return {str(r["uuid"]) for r in rows if r.get("uuid")}
+        fence = self._erasure_fence()
+        return fence.sealed_closure_uuids(op_id) if fence is not None else set()
 
     def _rederive_flagged_uuids(self, erased: set[str]) -> set[str]:
         """Items an erase of ``erased`` flagged for rederive (their repair keys name the erased uuid)."""
-        neo4j = self._fence_neo4j()
-        if neo4j is None or not erased:
-            return set()
-        rows = neo4j.execute(
-            "UNWIND $uuids AS u MATCH (rr:DerivedRederiveRepair) "
-            "WHERE rr.repair_key STARTS WITH (u + $sep) RETURN DISTINCT rr.item_uuid AS uuid",
-            params={"uuids": sorted(erased), "sep": "\x1f"},
-        )
-        return {str(r["uuid"]) for r in rows if r.get("uuid")} - erased
+        fence = self._erasure_fence()
+        return fence.rederive_flagged_uuids(erased) if fence is not None else set()
 
     def release_orphaned_erasing_ops(self) -> list[str]:
         """Release fence entries whose journal row is terminal or absent (scheduler sweep)."""
-        neo4j = self._fence_neo4j()
-        if neo4j is None:
-            return []
-        return release_orphaned_erasing_ops(neo4j, self.journal)
+        fence = self._erasure_fence()
+        return fence.release_orphans(self.journal) if fence is not None else []
 
     def _raise_floors(self, namespace_keys: Any, epoch: int) -> None:
         from menhir.infrastructure.graphiti_observation_store import upsert_namespace_floor
@@ -451,10 +422,10 @@ class ErasureCoordinator:
             raise
         finally:
             if sealed is not None or release_fence:
-                neo4j = self._fence_neo4j()
-                if neo4j is not None:
+                fence = self._erasure_fence()
+                if fence is not None:
                     try:
-                        release_memory(neo4j, op_id)
+                        fence.release(op_id)
                     except Exception:  # noqa: BLE001
                         # Markers stay and the orphan sweep releases the epoch later.
                         logger.warning("erasure %s: fence release failed", op_id, exc_info=True)
@@ -722,14 +693,12 @@ class ErasureCoordinator:
         # Still fenced: the row is PREPARED, so its participant locks (incl. fence_uuids) hold.
         derived["deletable"] = set(_request_fence_uuids(row))
         derived["caller_namespace"] = _request_caller_namespace(row)
-        fence_neo4j = self._fence_neo4j()
-        if namespaces and fence_neo4j is not None:
+        fence = self._erasure_fence()
+        if namespaces and fence is not None:
             # The first attempt may have crashed before sealing: a floor at the current epoch.
-            from menhir.infrastructure.publish_fence import read_gate_fence
-
             for ns in sorted(namespaces):
                 key = ns or "default"
-                self._raise_floors([key], read_gate_fence(fence_neo4j, key).epoch)
+                self._raise_floors([key], fence.current_epoch(key))
         with owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=owner_token):
             result = self._erase_and_verify(
                 op_id=op_id,
@@ -741,12 +710,10 @@ class ErasureCoordinator:
                 derived=derived,
                 release_fence=True,
             )
-        neo4j = self._fence_neo4j()
-        if neo4j is not None:
-            try:
-                release_orphaned_erasing_ops(neo4j, self.journal)
-            except Exception:  # noqa: BLE001
-                logger.warning("orphaned erasing-op release failed", exc_info=True)
+        try:
+            self.release_orphaned_erasing_ops()
+        except Exception:  # noqa: BLE001
+            logger.warning("orphaned erasing-op release failed", exc_info=True)
         if result.get("reason") == RESIDUAL_CONTENT:
             return DRIFTED, {
                 "observed_error": (
