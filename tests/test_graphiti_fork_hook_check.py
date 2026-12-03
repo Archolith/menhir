@@ -99,12 +99,12 @@ def _stub_from_settings(monkeypatch: pytest.MonkeyPatch, graphiti_cls: type) -> 
         "OpenAIEmbedderConfig",
         "OpenAIEmbedder",
         "OpenAIRerankerClient",
-        "Neo4jDriver",
         "ResilientChatClient",
     ):
         monkeypatch.setattr(graphiti_client, name, _Anything)
     monkeypatch.setattr(graphiti_client, "_GRAPHITI_IMPORT_ERROR", None)
     monkeypatch.setattr(graphiti_client, "Graphiti", graphiti_cls)
+    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _Anything)
     monkeypatch.setattr(graphiti_client, "build_async_openai_client", lambda **kw: object())
     settings = MemorySettings(
         neo4j_uri="bolt://db:7687",

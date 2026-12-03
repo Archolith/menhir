@@ -288,6 +288,7 @@ def up(
         from menhir.config import MemorySettings
         from menhir.core import collect_runtime_capabilities
         from menhir.core.runtime_preflight import probe_neo4j
+        from menhir.infrastructure import graph_backend
 
         settings = MemorySettings.from_env()
 
@@ -308,10 +309,11 @@ def up(
                 typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
             else:
                 typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
+            connection = graph_backend.neo4j_connection_options(settings)
             status = wait_for_neo4j(
-                uri=settings.neo4j_uri,
-                user=settings.neo4j_user,
-                password=settings.neo4j_password,
+                uri=connection["uri"],
+                user=connection["user"],
+                password=connection["password"],
                 timeout_s=wait_timeout if not check else 0.0,
                 probe=probe_neo4j,
             )

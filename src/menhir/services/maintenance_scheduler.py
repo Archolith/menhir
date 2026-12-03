@@ -20,7 +20,7 @@ from menhir.domain.projection_lifecycle import (
     StaleProjectionWorkError,
 )
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
-from menhir.infrastructure.neo4j import SagaOwnershipRevoked, revocation_scope
+from menhir.infrastructure.graph_backend import SagaOwnershipRevoked, revocation_scope
 from menhir.infrastructure.telemetry import record_failure_event, record_mcp_event
 from menhir.services.projection_reconciliation import ProjectionReconciler
 from menhir.services.scheduler_lease import (

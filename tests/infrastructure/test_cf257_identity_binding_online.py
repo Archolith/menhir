@@ -195,9 +195,8 @@ def test_missing_file_with_same_path_binding_still_requires_operator_decision(
     proof that the new filesystem contents own it. A publication marker is exposed as decision
     evidence and cannot repair a missing file automatically.
     """
-    from types import SimpleNamespace
-
     from menhir.domain.project_identity_resolution import ResolutionStatus
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
     from menhir.services.project_identity_service import settle_project_identity
 
     project_id = pid("same-path-replacement")
@@ -211,7 +210,7 @@ def test_missing_file_with_same_path_binding_still_requires_operator_decision(
     )
     try:
         claim, resolution = settle_project_identity(
-            SimpleNamespace(neo4j=repo),
+            MemoryGraphAdapter(repo),
             root_path=root,
             display_name="replacement-project",
         )

@@ -26,7 +26,7 @@ def _artifacts(ensure):
         ensure_evidence_lifecycle_schema=_ensure,
         # An existing install: phase one is online, so its bootstrap is skipped.
         phase_one_schema_ready=lambda **_: True,
-        bootstrap_phase_one=lambda: pytest.fail("phase-one bootstrap must be skipped"),
+        bootstrap_phase_one=lambda **_: pytest.fail("phase-one bootstrap must be skipped"),
         sync_edge_counts=lambda: (calls.append("edge_counts"), 0)[1],
     )
     artifacts = SimpleNamespace(

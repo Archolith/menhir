@@ -55,6 +55,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
+
 logger = logging.getLogger(__name__)
 
 #: Properties excluded from every exported row: derived vectors, not content. A 1536-float array per
@@ -64,10 +66,6 @@ logger = logging.getLogger(__name__)
 EXCLUDED_PROPERTIES: frozenset[str] = frozenset(
     {"name_embedding", "content_embedding", "fact_embedding"}
 )
-
-#: Namespace expression, identical to the one `merge_eligibility` and the tenancy predicates use.
-_NAMESPACE_EXPR = "coalesce({var}.namespace, {var}.group_id, 'default')"
-
 
 class ExportRefused(Exception):
     """Raised when the export cannot prove it is safe to read. Never a partial bundle."""
@@ -194,7 +192,7 @@ def export_subject_data(
     """Write a bundle of everything menhir holds. Read-only; returns the manifest.
 
     Args:
-        neo4j: a `Neo4jRepository`-shaped object exposing `execute(query, params)`.
+        neo4j: the selected graph backend or a compatible graph repository.
         output_dir: directory the bundle is written to. Created if absent.
         telemetry_db_path: sidecar path. Defaults to the configured telemetry DB.
         namespace: optional project-scope filter. NOT a subject boundary; see the module docstring.
@@ -219,7 +217,7 @@ def export_subject_data(
 
     wrote_anything = False
     try:
-        manifest = _export(neo4j, out, db_path, namespace, suppression, coverage)
+        manifest = _export(build_graph_backend(neo4j), out, db_path, namespace, suppression, coverage)
         wrote_anything = True
         return manifest
     except Exception:
@@ -230,22 +228,10 @@ def export_subject_data(
         raise
 
 
-def _export(neo4j, out: Path, db_path: Path, namespace, suppression, coverage) -> dict[str, Any]:
-    ns_node = _NAMESPACE_EXPR.format(var="n")
-
+def _export(backend: GraphBackend, out: Path, db_path: Path, namespace, suppression, coverage) -> dict[str, Any]:
     # (2) Graph nodes. Every label, whole. Structural rows are counted separately rather than
     #     dropped -- a silent omission is the failure this export exists to avoid.
-    node_rows = neo4j.execute(
-        f"""
-        MATCH (n)
-        {f"WHERE {ns_node} = $namespace" if namespace else ""}
-        RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
-               {ns_node} AS namespace,
-               n.structure_role IS NOT NULL AS structural,
-               properties(n) AS properties
-        """,
-        {"namespace": namespace} if namespace else {},
-    )
+    node_rows = backend.subject_export_nodes(namespace)
 
     def _is_suppressed(uuid: str, ns: str) -> bool:
         return uuid in suppression.node_uuids or ns in suppression.namespaces
@@ -279,19 +265,7 @@ def _export(neo4j, out: Path, db_path: Path, namespace, suppression, coverage) -
     #     edges whose end_uuid names a node absent from the bundle -- dangling references in a
     #     record that is supposed to stand alone -- and, under a namespace filter, would carry the
     #     edge's `fact` text about a node outside the scope, including a suppressed one.
-    ns_pair = f"{_NAMESPACE_EXPR.format(var='n')} = $namespace AND {_NAMESPACE_EXPR.format(var='m')} = $namespace"
-    rel_rows = neo4j.execute(
-        f"""
-        MATCH (n)-[r]->(m)
-        {f"WHERE {ns_pair}" if namespace else ""}
-        RETURN type(r) AS type, coalesce(n.uuid, '') AS start_uuid,
-               coalesce(m.uuid, '') AS end_uuid,
-               {_NAMESPACE_EXPR.format(var='n')} AS start_namespace,
-               {_NAMESPACE_EXPR.format(var='m')} AS end_namespace,
-               properties(r) AS properties
-        """,
-        {"namespace": namespace} if namespace else {},
-    )
+    rel_rows = backend.subject_export_relationships(namespace)
 
     def _edge_ok(r) -> bool:
         start, end = str(r.get("start_uuid") or ""), str(r.get("end_uuid") or "")

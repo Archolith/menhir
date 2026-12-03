@@ -153,7 +153,7 @@ class TestBootstrapForwardsRequireSchedulerLease:
     @pytest.mark.unit
     @pytest.mark.parametrize("flag", [True, False])
     def test_flag_reaches_the_ingest_service(self, monkeypatch: pytest.MonkeyPatch, flag: bool) -> None:
-        monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: object())
+        monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda *args, **kwargs: object())
         caps = _caps(graphiti_llm_ready=False, embedder_ready=False, reranker_ready=False)
 
         built = build_memory_services(
@@ -164,7 +164,7 @@ class TestBootstrapForwardsRequireSchedulerLease:
 
     @pytest.mark.unit
     def test_default_is_not_strict(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: object())
+        monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda *args, **kwargs: object())
         caps = _caps(graphiti_llm_ready=False, embedder_ready=False, reranker_ready=False)
 
         built = build_memory_services(settings=MemorySettings(), capabilities=caps)

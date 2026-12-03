@@ -11,7 +11,55 @@ import logging
 import re
 import uuid as uuidlib
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+
+
+@dataclass(frozen=True, slots=True)
+class ErasureFenceRepository:
+    """The erasure coordinator's graph operations, bound to its configured backend."""
+
+    _store: Any
+
+    def seal_memory(
+        self, op_id: str, targets: list[str], *, caller_namespace: str | None
+    ) -> SealResult:
+        return seal_memory(self._store, op_id, targets, caller_namespace=caller_namespace)
+
+    def seal_namespace(self, op_id: str, namespace: str) -> SealResult:
+        return seal_namespace(self._store, op_id, namespace)
+
+    def release(self, op_id: str) -> list[str]:
+        return release_memory(self._store, op_id)
+
+    def release_orphans(self, journal: GraphOperationsJournal) -> list[str]:
+        return release_orphaned_erasing_ops(self._store, journal)
+
+    def current_epoch(self, namespace_key: str) -> int:
+        from menhir.infrastructure.publish_fence import read_gate_fence
+
+        return read_gate_fence(self._store, namespace_key).epoch
+
+    def sealed_closure_uuids(self, op_id: str) -> set[str]:
+        rows = self._store.execute(
+            f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
+            "RETURN DISTINCT m.subject_uuid AS uuid",
+            params={"op_id": op_id},
+        )
+        return {str(row["uuid"]) for row in rows if row.get("uuid")}
+
+    def rederive_flagged_uuids(self, erased: set[str]) -> set[str]:
+        if not erased:
+            return set()
+        rows = self._store.execute(
+            "UNWIND $uuids AS u MATCH (rr:DerivedRederiveRepair) "
+            "WHERE rr.repair_key STARTS WITH (u + $sep) RETURN DISTINCT rr.item_uuid AS uuid",
+            params={"uuids": sorted(erased), "sep": "\x1f"},
+        )
+        return {str(row["uuid"]) for row in rows if row.get("uuid")} - erased
 
 logger = logging.getLogger(__name__)
 

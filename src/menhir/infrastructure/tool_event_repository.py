@@ -90,7 +90,10 @@ class ToolEventRepository:
     handle. No content, no LLM, no schema change."""
 
     def __init__(self, neo4j: Any) -> None:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         self._neo4j = neo4j
+        self._backend = build_graph_backend(neo4j)
 
     # ---- write (dirty marking) ---------------------------------------------------------------
 
@@ -103,29 +106,9 @@ class ToolEventRepository:
         mtime: str | None,
         source_client: str | None,
     ) -> int:
-        rows = self._neo4j.execute(
-            """
-            UNWIND $paths AS p
-            MATCH (f:Entity {structure_role: 'file', structure_path: p})
-            WHERE $project IS NULL OR f.structure_project = $project
-            SET f.structure_dirty = true,
-                f.dirty_at = datetime(),
-                f.last_event_op = $op,
-                f.last_event_after_hash = $after_hash,
-                f.last_event_mtime = $mtime,
-                f.last_event_source_client = $source_client
-            RETURN count(f) AS matched
-            """,
-            params={
-                "paths": paths,
-                "project": project,
-                "op": op,
-                "after_hash": after_hash,
-                "mtime": mtime,
-                "source_client": source_client,
-            },
+        return self._backend.mark_structure_files_dirty(
+            paths, project, op, after_hash, mtime, source_client
         )
-        return int(rows[0]["matched"]) if rows else 0
 
     def _mark_dirty_for_unknown_project(
         self,
@@ -136,49 +119,10 @@ class ToolEventRepository:
         mtime: str | None,
         source_client: str | None,
     ) -> tuple[bool, int]:
-        """Path-only fallback for a `project` the graph has no entities for (#964).
-
-        One statement, always one row. `known` = some entity carries this structure_project; then
-        nothing is marked (the scoped query already had its say). Otherwise the matching file
-        nodes are collected and marked only when they all belong to ONE project, so a renamed or
-        worktree directory still resolves without marking README.md in every project. For a
-        rename the union of both paths is judged together. Returns `(known, matched)`."""
-        rows = self._neo4j.execute(
-            """
-            // structure_path IS NOT NULL lets the (project, path) index serve this; without it: label scan
-            WITH EXISTS {
-                MATCH (k:Entity {structure_project: $project}) WHERE k.structure_path IS NOT NULL
-            } AS known
-            CALL {
-                WITH known
-                MATCH (f:Entity {structure_role: 'file'})
-                WHERE NOT known AND f.structure_path IN $paths
-                RETURN collect(f) AS files,
-                       count(DISTINCT coalesce(f.structure_project, '')) AS nproj
-            }
-            FOREACH (f IN CASE WHEN nproj = 1 THEN files ELSE [] END |
-                SET f.structure_dirty = true,
-                    f.dirty_at = datetime(),
-                    f.last_event_op = $op,
-                    f.last_event_after_hash = $after_hash,
-                    f.last_event_mtime = $mtime,
-                    f.last_event_source_client = $source_client
-            )
-            RETURN known, CASE WHEN nproj = 1 THEN size(files) ELSE 0 END AS matched
-            """,
-            params={
-                "paths": paths,
-                "project": project,
-                "op": op,
-                "after_hash": after_hash,
-                "mtime": mtime,
-                "source_client": source_client,
-            },
+        """Path-only fallback for a `project` the graph has no entities for (#964)."""
+        return self._backend.mark_structure_files_dirty_unknown_project(
+            paths, project, op, after_hash, mtime, source_client
         )
-        if not rows:
-            return False, 0
-        row = rows[0]
-        return bool(row.get("known")), int(row.get("matched") or 0)
 
     def record_file_event(
         self,
@@ -249,55 +193,24 @@ class ToolEventRepository:
 
     def list_dirty_files(self, *, project: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         """Files currently marked dirty by an event — minimal recall/diagnostic visibility."""
-        rows = self._neo4j.execute(
-            f"""
-            {_DIRTY_FILES_MATCH}
-            RETURN f.structure_project AS project, f.structure_path AS path,
-                   toString(f.dirty_at) AS dirty_at, f.last_event_op AS operation,
-                   f.last_event_source_client AS source_client
-            ORDER BY f.dirty_at DESC
-            LIMIT $limit
-            """,
-            params={"project": project, "limit": int(limit)},
-        )
-        return [dict(r) for r in rows]
+        return self._backend.list_dirty_files(project=project, limit=limit)
 
     def stale_anchored_memories(
         self, *, project: str | None = None, limit: int = 200, namespace: str | None = None,
         memory_uuids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Memories anchored to a file that changed AFTER they were anchored — the stale-reference
-        signal. `(sem)-[a:ANCHORED_TO]->(f:file)` where `f.structure_dirty` and
-        `f.dirty_at > a.created_at`. Read-only detection; recall can down-rank / label these.
+        """Memories anchored to a file that changed AFTER they were anchored."""
+        return self._backend.stale_anchored_memories(
+            project=project,
+            limit=limit,
+            namespace=namespace,
+            memory_uuids=memory_uuids,
+        )
 
-        CF-106: this returns `sem.name` — a memory's own name — so an unscoped read hands one
-        tenant's memory names to another. Two readonly HTTP routes return it directly and recall
-        uses it to label results.
-
-        THE PREDICATE GOES ON `sem`, NOT ON `f`, and that is the whole subtlety of this join. `f`
-        is a STRUCTURE entity: single shared silo, keyed on `(structure_project, structure_path)`,
-        written with `group_id = ''` and no `namespace` at all (owner ruling 2026-08-21, encoded in
-        `tenant_scope_cypher`, which refuses to emit a predicate for that scheme). Scoping the file
-        side would match nothing and look like a working filter. Only the memory side carries a
-        tenant.
-
-        `namespace` is opt-in (``None`` reads every silo, matching `list_in_window` and
-        `list_todos`), and the predicate comes from `tenant_scope_cypher` rather than being written
-        by hand. **That is not a style preference.** The hand-written version tried first here
-        coalesced the namespace property against the literal default, which matches a node whose
-        property is ABSENT but not one stored as the empty string -- and those two are the same
-        legacy silo by owner ruling, so such memories would have been invisible to the tenant that
-        owns them. That is the identical blind spot CF-127 measured at 33,442 rows. The builder
-        expands both spellings and coalesces through ``group_id``; CF-127's ratchet caught the
-        hand-written version on its first suite run, which is what that ratchet is for.
-
-        (The bad predicate is described rather than quoted on purpose: the ratchet scans source
-        text and cannot tell a docstring from a query, so quoting it re-trips the guard.)
-
-        ``memory_uuids`` (opt-in, ``None`` = every memory) restricts the rows to those memories.
-        Recall passes the uuids it returns, so a memory outside the most recently dirtied
-        ``limit`` rows is still labeled stale (#923).
-        """
+    def _stale_anchored_memories_impl(
+        self, *, project: str | None = None, limit: int = 200, namespace: str | None = None,
+        memory_uuids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
         rows = self._neo4j.execute(
             f"""
             {_STALE_ANCHORS_MATCH}

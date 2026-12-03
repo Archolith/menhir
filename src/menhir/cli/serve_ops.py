@@ -159,14 +159,9 @@ def serve(
         from menhir.infrastructure.embedding_dimensions import (
             evaluate_embedding_compatibility,
         )
-        from menhir.infrastructure.neo4j import Neo4jRepository
+        from menhir.infrastructure.graph_backend import open_graph_store
 
-        _repo = Neo4jRepository(
-            uri=settings.neo4j_uri,
-            database=settings.neo4j_database,
-            user=settings.neo4j_user,
-            password=settings.neo4j_password,
-        )
+        _repo = open_graph_store(settings)
         try:
             # CF-173: memoize the six-scan sweep so `core/runtime_preflight` -- which runs
             # moments later against the same graph -- does not pay for it a second time.

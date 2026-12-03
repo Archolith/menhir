@@ -18,12 +18,8 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from menhir.infrastructure.graph_backend import is_server_rolled_back_error
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
-
-try:  # pragma: no cover - import guard mirrors infrastructure/neo4j.py
-    from neo4j.exceptions import ClientError, TransientError
-except ImportError:  # pragma: no cover
-    ClientError = TransientError = None  # type: ignore[assignment,misc]
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +38,7 @@ def server_rolled_back(exc: BaseException) -> bool:
     ``DatabaseError`` (an internal server failure, not asserted to be a clean rollback), and every
     non-Neo4j exception (which may have been raised after the statement committed).
     """
-    if ClientError is None:
-        return False
-    return isinstance(exc, (ClientError, TransientError))
+    return is_server_rolled_back_error(exc)
 
 
 def close_after_failed_mutation(

@@ -22,8 +22,8 @@ import importlib
 
 cli = importlib.import_module("menhir.cli.ingest_replay")
 from menhir.config import MemorySettings
-from menhir.domain.namespace import tenant_scope_params
 from menhir.domain.session import new_session
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.services import graphiti_replay as svc
 from tests.e2e._harness.providers import DeterministicProviderHandler, local_provider_environment
@@ -147,17 +147,14 @@ class Env:
 
     def episodes(self) -> list[svc.SourceEpisode]:
         out = []
-        for r in self.source.execute(cli._SOURCE_LIST, params=tenant_scope_params(NS)):
+        backend = build_graph_backend(self.source)
+        for r in backend.replay_published_sources(NS):
             twin, queue = dict(r["twin"]), dict(r["queue"])
-            turns = self.source.execute(
-                "MATCH (:Episodic {uuid: $u})-[:ADMITTED_ON]->(t:TurnEvidence) RETURN t",
-                params={"u": queue["uuid"]},
-            )
             out.append(svc.SourceEpisode(
                 namespace=NS, queue_uuid=queue["uuid"], twin_uuid=twin["uuid"], queue=queue,
                 twin_row={**twin, "namespace": NS, "episode_id": queue["uuid"]},
                 store_id="src-store", seq=int(twin["ingest_graphiti_publish_seq"]),
-                turn_evidence=tuple(dict(t["t"]) for t in turns),
+                turn_evidence=backend.replay_admitted_turns(queue["uuid"]),
                 access=svc.source_access_probe(self.source, queue["uuid"], twin["uuid"]),
             ))
         return out
@@ -254,7 +251,7 @@ def test_an_episode_erased_between_dry_run_and_apply_is_refused(env: Env) -> Non
         store_id="s", scope=[NS], entries=_entries(live), build=build, target_id="t"
     )
     assert again != planned  # apply recomputes the plan: the approval no longer matches
-    assert int(env.source.execute(cli._ERASED, params=tenant_scope_params(NS))[0]["n"]) == 1
+    assert build_graph_backend(env.source).count_replay_erased_twins(NS) == 1
     # An episode erased after planning is refused when it comes up: the access probe is live.
     res = env.replay(eps[1])
     assert res.outcome == svc.UNAVAILABLE and "erased" in (res.reason or "")

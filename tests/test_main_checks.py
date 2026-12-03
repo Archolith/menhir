@@ -74,8 +74,7 @@ def _patch_graph_database(
     monkeypatch: pytest.MonkeyPatch,
     driver: object,
 ) -> None:
-    monkeypatch.setattr(runtime_preflight, "_NEO4J_IMPORT_ERROR", None)
-    monkeypatch.setattr(runtime_preflight, "GraphDatabase", SimpleNamespace(driver=driver))
+    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", SimpleNamespace(driver=driver))
 
 
 @pytest.mark.unit
@@ -287,9 +286,8 @@ def test_collect_runtime_failures_reports_embedding_dimension_mismatch(
     monkeypatch.setattr(runtime_preflight, "check_neo4j_connectivity", lambda *args, **kwargs: True)
     monkeypatch.setattr(runtime_preflight, "check_openai_provider_configuration", lambda **kwargs: True)
     monkeypatch.setattr(
-        runtime_preflight,
-        "embedding_dimension_health",
-        lambda **kwargs: {
+        "menhir.infrastructure.graph_backend.GraphBackend.embedding_dimension_health",
+        lambda *_args: {
             "ok": False,
             "wrong_entity_count": 10,
             "wrong_community_count": 0,

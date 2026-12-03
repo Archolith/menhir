@@ -596,8 +596,8 @@ class RecallSupportMixin:
 
         q_facets = derive_facets(content=query, project=query_project, namespace=namespace)
         query_pairs = sorted(f"{f}={v}" for f, v in q_facets.discrete_pairs())
-        neo4j = getattr(self.graph_adapter, "neo4j", None)
-        if neo4j is None:  # no graph reader (e.g. stub adapter) -> empty, never crash
+        backend = getattr(self.graph_adapter, "backend", None)
+        if backend is None:  # no graph reader (e.g. stub adapter) -> empty, never crash
             return FacetShadowTrace(
                 pool=len(eligible_uuids), candidates=0, query_facets=query_pairs, rows=[],
                 note=(
@@ -608,9 +608,7 @@ class RecallSupportMixin:
                 ),
             )
 
-        from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
-
-        source = FacetCandidateSource(Neo4jFacetGraphReader(neo4j))
+        source = FacetCandidateSource(backend.facet_graph_reader())
         explanations = await asyncio.to_thread(
             source.contribute, FacetedQuery(facets=q_facets), list(eligible_uuids)
         )
@@ -919,7 +917,6 @@ class RecallSupportMixin:
             plan_view_suppression,
         )
         from menhir.infrastructure.audit_trail import RECALL as _audit
-        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
         # Audit every decision point so a replay can tell WHY suppression did or did not fire:
         # non-current intent vs no suppressible provenance surfaced (a "nothing to suppress" quirk)
@@ -932,11 +929,11 @@ class RecallSupportMixin:
         if intent is not QueryIntent.CURRENT_STATE:
             _audit.audit("skip", "not_current_state", namespace=namespace)
             return frozenset()
-        neo4j = getattr(self.graph_adapter, "neo4j", None)
-        if neo4j is None:
+        backend = getattr(self.graph_adapter, "backend", None)
+        if backend is None:
             _audit.audit("skip", "no_neo4j", namespace=namespace)
             return frozenset()
-        rows = TypedAssertionRepository(neo4j).suppressible_provenance(
+        rows = backend.suppressible_provenance(
             namespace=namespace, candidate_uuids=uuids
         )
         _audit.audit("provenance", "fetched", namespace=namespace,

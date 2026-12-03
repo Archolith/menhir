@@ -31,6 +31,7 @@ from menhir.domain.self_identity import (
     self_context_for_pending_episode,
     self_subject_endpoint_for_claim,
 )
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.self_binding import (
     InvalidSelfSubjectDeclarationError,
     SelfBindMode,
@@ -78,9 +79,6 @@ from menhir.infrastructure.publish_fence import (
     FenceLost,
     GateFence,
     MenhirPublishFence,
-    check_fence,
-    read_gate_fence,
-    run_fenced_call,
 )
 from menhir.infrastructure.telemetry import (
     record_failure_event,
@@ -419,7 +417,7 @@ async def finalize_from_link(ctx: EnrichmentContext) -> bool:
             # The twin delete runs gated: an erase in flight (erasing_ops) or one that completed
             # since this read moves the epoch, and the fence refuses the delete with FenceLost.
             gate = await asyncio.to_thread(
-                read_gate_fence, ctx.graph_adapter.neo4j, ctx.claim_fence.namespace_key
+                ctx.graph_adapter.backend.read_gate_fence, ctx.claim_fence.namespace_key
             )
             clear_ctx = replace(ctx, gate_fence=gate)
         cleared = await _fenced_write_off_loop(
@@ -476,7 +474,7 @@ async def finalize_from_link(ctx: EnrichmentContext) -> bool:
     async with ctx.ingest_gate.acquire(group_id):
         if ctx.claim_fence is not None:
             gate = await asyncio.to_thread(
-                read_gate_fence, ctx.graph_adapter.neo4j, ctx.claim_fence.namespace_key
+                ctx.graph_adapter.backend.read_gate_fence, ctx.claim_fence.namespace_key
             )
             ctx = replace(ctx, gate_fence=gate)
         await stamp_and_finalize(ctx, result, from_link=True)
@@ -651,13 +649,13 @@ async def run_graphiti_extraction(
             # G-publish needs the erasure epoch as seen at gate entry; the fence compares it again
             # inside the publish transaction. ctx is frozen, so the stamped copy is local.
             gate_fence = await asyncio.to_thread(
-                read_gate_fence, ctx.graph_adapter.neo4j, ctx.claim_fence.namespace_key
+                ctx.graph_adapter.backend.read_gate_fence, ctx.claim_fence.namespace_key
             )
             ctx = replace(ctx, gate_fence=gate_fence)
             # CF-324: refuse before the paid extraction, not only at publish. A held erasing_op,
             # a marker on q or a lost claim raises FenceLost; the worker requeues with backoff.
             await asyncio.to_thread(
-                check_fence, ctx.graph_adapter.neo4j, ctx.claim_fence, gate_fence
+                ctx.graph_adapter.backend.check_publish_fence, ctx.claim_fence, gate_fence
             )
         logger.info("Episode enrichment acquired ingest gate episode_id=%s group_id=%s", ctx.episode_uuid, group_id)
         record_lifecycle_event(
@@ -703,14 +701,9 @@ async def run_graphiti_extraction(
                         namespace=repair_namespace,
                         limit=2,
                     )
-                    roles = {
-                        str(r.get("turn_id")): str(r.get("role") or "").strip().lower()
-                        for r in ctx.graph_adapter.neo4j.execute(
-                            "MATCH (t:TurnEvidence) WHERE t.turn_id IN $ids "
-                            "RETURN t.turn_id AS turn_id, t.role AS role",
-                            params={"ids": [turn_id for turn_id, _ in pairs]},
-                        )
-                    }
+                    roles = ctx.graph_adapter.backend.read_turn_evidence_roles(
+                        [turn_id for turn_id, _ in pairs]
+                    )
                     return tuple(
                         (turn_id, f"{roles[turn_id]}: {str(text or '').strip()}")
                         for turn_id, text in pairs
@@ -1149,6 +1142,8 @@ def _anchor_to_structural_entities(
                 "Structural anchoring created %d edges (narrative=%d, diff=%d) episode=%s",
                 total, counts["narrative"], counts["diff"], ctx.episode_uuid,
             )
+    except GraphOperationNotImplemented:
+        raise
     except Exception:
         logger.debug("Structural anchoring failed (non-fatal) episode=%s", ctx.episode_uuid, exc_info=True)
 
@@ -1166,7 +1161,7 @@ def _fenced_write(ctx: EnrichmentContext, call: Callable[[Any], Any]) -> Any:
     catch it."""
     if ctx.claim_fence is None:
         return call(None)
-    return run_fenced_call(ctx.graph_adapter.neo4j, ctx.claim_fence, ctx.gate_fence, call)
+    return ctx.graph_adapter.backend.run_publish_fenced(ctx.claim_fence, ctx.gate_fence, call)
 
 
 async def _fenced_write_off_loop(ctx: EnrichmentContext, call: Callable[[Any], Any]) -> Any:
@@ -1204,7 +1199,7 @@ def _fence_check(ctx: EnrichmentContext) -> None:
     ``Exception``, which is why the check sits before their ``try`` blocks).
     """
     if ctx.claim_fence is not None:
-        check_fence(ctx.graph_adapter.neo4j, ctx.claim_fence, ctx.gate_fence)
+        ctx.graph_adapter.backend.check_publish_fence(ctx.claim_fence, ctx.gate_fence)
 
 
 def _repair_turn_ids(receipt: Any) -> tuple[str, ...]:

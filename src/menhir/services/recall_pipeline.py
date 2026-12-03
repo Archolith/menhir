@@ -23,6 +23,7 @@ from menhir.domain.namespace import namespace_to_group_ids, stamped_namespace
 from menhir.services.embedding_identity import comparable_model, embedder_model_name
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.self_binding import SelfBindMode, resolve_inferred_mode
 from menhir.domain.recall_provenance import derive_recall_provenance
 from menhir.domain.scalar_view_freshness import ObservationTime, newer_unfolded_evidence
@@ -392,6 +393,8 @@ async def _build_source_memories(
                         namespace=namespace,
                         sources=sources,
                     )
+                except GraphOperationNotImplemented:
+                    raise
                 except Exception as exc:
                     logger.warning("Source-memory session-window expansion skipped: %s", exc)
                     neighbors = []

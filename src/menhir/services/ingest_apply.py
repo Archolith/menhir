@@ -22,6 +22,7 @@ from hashlib import sha256
 from typing import Any
 
 from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore, LeaseLost
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.services.source_embedding_write import (
@@ -76,17 +77,16 @@ def _digest(value: object) -> str:
 
 def snapshot_identity(graph: Any, *, generation: str, dataset_sha256: str, database: str) -> dict:
     """The declared snapshot plus the store's own id, so a different graph cannot resume a run."""
-    rows = graph.execute(
-        "CALL db.info() YIELD id, creationDate RETURN id, toString(creationDate) AS created",
-    )
-    if not rows:
+    identity = build_graph_backend(graph).snapshot_store_identity()
+    if identity is None or identity[1] is None:
         raise ApplyRefused("could not read the snapshot store identity (db.info)")
+    store_id, store_created = identity
     return {
         "generation": generation,
         "dataset_sha256": dataset_sha256,
         "database": database,
-        "store_id": str(rows[0]["id"]),
-        "store_created": str(rows[0]["created"]),
+        "store_id": store_id,
+        "store_created": store_created,
     }
 
 

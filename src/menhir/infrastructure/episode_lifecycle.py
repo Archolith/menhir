@@ -2433,34 +2433,11 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
             can never bind to a projection;
           * EXCLUDES blank-uuid rows.
         """
-        safe_spellings = [s for s in (spellings or []) if isinstance(s, str) and s.strip()]
-        if not (namespace and namespace.strip()) or not safe_spellings:
-            return []
-        rows = self.neo4j.execute(
-            f"""
-            MATCH (n:Entity)
-            WHERE {tenant_scope_cypher("n")}
-              AND toLower(trim(n.name)) IN $spellings
-              AND n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> ''
-              AND {non_derived_view_cypher("n")}
-            RETURN DISTINCT n.uuid AS uuid, n.name AS name,
-                   coalesce(n.is_view, false) AS is_view,
-                   coalesce(n.is_quantstate, false) AS is_quantstate,
-                   n.view_kind AS view_kind
-            """,
-            params={
-                **tenant_scope_params(namespace),
-                "spellings": [s.strip() for s in safe_spellings],
-            },
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).lookup_entities_by_normalized_names(
+            namespace, spellings
         )
-        out: list[dict[str, str]] = []
-        for row in rows:
-            if not row.get("uuid"):
-                continue
-            if row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"):
-                continue  # defense-in-depth: never surface a derived View node
-            out.append({"uuid": str(row["uuid"]), "name": str(row.get("name") or "")})
-        return out
 
     def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
         """Surviving REAL entities linked to an episode as {uuid, name} rows — the post-finalization
@@ -2485,31 +2462,6 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         offer a View as a binding target and could bind a scalar assertion to a projection. Filtered
         BOTH in Cypher (at source) and in Python (defense-in-depth on the returned rows). DISTINCT by
         uuid."""
-        # Entities attach to GRAPHITI's episode node, not to menhir's pending one. The two are
-        # content-identical twins created by different writers; the pending node points at its twin
-        # through `resolved_episode_uuid`. Anchoring on the pending node alone returns nothing, so
-        # the anchor set is BOTH: whichever node the id names, plus its resolved twin.
-        # f-string: the helper is interpolated, so every LITERAL Cypher brace below is doubled.
-        query = f"""
-            MATCH (a:Episodic)
-            WHERE a.uuid = $episode_uuid
-               OR EXISTS {{ (a)-[:ADMITTED_ON]->(:TurnEvidence {{turn_id: $episode_uuid}}) }}
-            OPTIONAL MATCH (g:Episodic {{uuid: a.resolved_episode_uuid}})
-            WITH collect(DISTINCT a) + collect(DISTINCT g) AS anchors
-            UNWIND anchors AS e
-            MATCH (e)-[]-(n:Entity)
-            WHERE {non_derived_view_cypher("n")}
-            RETURN DISTINCT n.uuid AS uuid, n.name AS name,
-                   coalesce(n.is_view, false) AS is_view,
-                   coalesce(n.is_quantstate, false) AS is_quantstate,
-                   n.view_kind AS view_kind
-        """
-        rows = self.neo4j.execute(query, params={"episode_uuid": episode_uuid})
-        out: list[dict[str, str]] = []
-        for row in rows:
-            if not row.get("uuid"):
-                continue
-            if row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"):
-                continue  # defense-in-depth: never bind a scalar assertion to a derived View node
-            out.append({"uuid": str(row["uuid"]), "name": str(row.get("name") or "")})
-        return out
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_linked_entities_for_episode(episode_uuid)

@@ -23,36 +23,17 @@ from menhir.infrastructure.view_models import ViewKind
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
+    from menhir.infrastructure.graph_backend import GraphBackend
 
 from menhir.infrastructure.episode_repository import (
-    EpisodeRepository,
     PolicyStampResult,
     is_context_window_error_text,
     is_recoverable_context_window_error,
 )
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP
 from menhir.domain.self_identity import self_uuid_for_namespace
-from menhir.infrastructure.consolidation_queries import ConsolidationRepository
-from menhir.infrastructure.correlation_queries import CorrelationRepository
-from menhir.infrastructure.memory_queries import (
-    NAMESPACE_ERASE_PREDICATE,
-    NAMESPACE_PRIMARY_LABEL_CASE,
-    NAMESPACE_SUBORDINATES_CALL,
-)
 from menhir.infrastructure.neo4j import Neo4jRepository
-from menhir.infrastructure.vector_indexes import (
-    VectorIndexCatalog,
-    ensure_vector_indexes,
-    resolve_vector_dimensions,
-)
-from menhir.infrastructure.schema import (
-    PHASE_ONE_REQUIRED_CONSTRAINTS,
-    GRAPHITI_OWNED_INDEXES,
-    PHASE_ONE_REQUIRED_INDEXES,
-    SCALAR_STATE_REQUIRED_INDEXES,
-    get_phase1_bootstrap_queries,
-    get_retired_index_queries,
-)
+from menhir.infrastructure.vector_indexes import VectorIndexCatalog
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +71,7 @@ class PhaseOneSchemaResult:
 class MemoryGraphAdapter:
     """Thin façade over graph storage; delegates to focused sub-repositories."""
 
-    neo4j: Neo4jRepository
+    neo4j: Neo4jRepository | GraphBackend
     # keyword-only dataclass field (a same-named property would clobber the init default)
     counting_enabled: bool = field(default=False, kw_only=True)
     #: The configured embedder's dimension, for creating vector indexes (#574); None = infer.
@@ -104,45 +85,39 @@ class MemoryGraphAdapter:
         return self.extensions.view_kinds if self.extensions else None
 
     def __post_init__(self) -> None:
-        from menhir.infrastructure.memory_queries import MemoryQueryRepository
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-        from menhir.infrastructure.todo_repository import TodoRepository
-        from menhir.infrastructure.temporal_repository import TemporalRepository
-        from menhir.infrastructure.candidate_repository import CandidateRepository
-        from menhir.infrastructure.artifact_repository import ArtifactRepository
-        from menhir.infrastructure.view_repository import build_view_repository
-        from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
-        from menhir.infrastructure.personal_memory_queries import PersonalMemoryRepository
-        from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        self._memory_queries = MemoryQueryRepository(self.neo4j, vector_catalog=VectorIndexCatalog())
-        self._episodes = EpisodeRepository(self.neo4j)
-        self._consolidation = ConsolidationRepository(self.neo4j)
-        self._correlation = CorrelationRepository(self.neo4j)
-        self._structure = StructureGraphWriter(self.neo4j)
-        self._todos = TodoRepository(self.neo4j)
-        self._temporal = TemporalRepository(self.neo4j)
-        self._candidates = CandidateRepository(self.neo4j)
+        self._backend = build_graph_backend(self.neo4j)
+        self.neo4j = self._backend.store
+        self._memory_queries = self._backend.memory_queries(vector_catalog=VectorIndexCatalog())
+        self._episodes = self._backend.episodes()
+        self._consolidation = self._backend.consolidation()
+        self._correlation = self._backend.correlations()
+        self._structure = self._backend.structure()
+        self._todos = self._backend.todos()
+        self._temporal = self._backend.temporal()
+        self._candidates = self._backend.candidates()
         # _artifacts is the L4 institutional loop (Decision/Failure/Incident);
         # _work_artifacts is the engineering-document model. Different classes
         # answering different questions -- see domain/work_artifact.py.
-        self._artifacts = ArtifactRepository(self.neo4j)
-        self._work_artifacts = WorkArtifactRepository(self.neo4j)
+        self._artifacts = self._backend.artifacts()
+        self._work_artifacts = self._backend.work_artifacts()
         from menhir.extensions import resolve_graph_extensions
 
         self.extensions = resolve_graph_extensions(self.extensions, bind=True)
-        self._views = build_view_repository(self.neo4j, extensions=self.extensions)
-        self._personal_memory = PersonalMemoryRepository(self.neo4j)
-        self._turn_evidence = TurnEvidenceRepository(self.neo4j)
-        from menhir.infrastructure.build_report_queries import BuildReportQueries
+        self._views = self._backend.views(extensions=self.extensions)
+        self._personal_memory = self._backend.personal_memory()
+        self._turn_evidence = self._backend.turn_evidence()
+        self._build_report = self._backend.build_reports()
+        self._tool_events = self._backend.tool_events()
+        self._typed_assertions = self._backend.typed_assertions()
+        self._reversion = self._backend.reversion()
+        self._count_decisions = self._backend.count_decisions()
 
-        self._build_report = BuildReportQueries(self.neo4j)
-        from menhir.infrastructure.tool_event_repository import ToolEventRepository
-        self._tool_events = ToolEventRepository(self.neo4j)
-        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
-        self._typed_assertions = TypedAssertionRepository(self.neo4j)
-        from menhir.infrastructure.reversion_repository import PerceptionReversionRepository
-        self._reversion = PerceptionReversionRepository(self.neo4j)
+    @property
+    def backend(self) -> GraphBackend:
+        """Selected GraphBackend instance backing this adapter."""
+        return self._backend
 
     # -------------------------------------------------------------------------
     # Schema bootstrap (stays here — uses SHOW INDEXES admin query)
@@ -166,50 +141,7 @@ class MemoryGraphAdapter:
         Graphiti index there still refuses the writer, because there it means the build failed
         rather than never ran.
         """
-        required = [
-            name
-            for name in PHASE_ONE_REQUIRED_INDEXES
-            if require_graphiti or name not in GRAPHITI_OWNED_INDEXES
-        ]
-        rows = self.neo4j.execute(
-            """
-            SHOW INDEXES YIELD name, state
-            WHERE name IN $names AND state = 'ONLINE'
-            RETURN collect(name) AS names
-            """,
-            params={"names": required},
-        )
-        online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
-        if not all(name in online for name in required):
-            return False
-
-        required_constraints = {
-            name: (constraint_type, entity_type, labels, properties)
-            for name, constraint_type, entity_type, labels, properties
-            in PHASE_ONE_REQUIRED_CONSTRAINTS
-        }
-        constraint_rows = self.neo4j.execute(
-            """
-            SHOW CONSTRAINTS
-            YIELD name, type, entityType, labelsOrTypes, properties
-            WHERE name IN $names
-            RETURN name, type, entityType, labelsOrTypes, properties
-            """,
-            params={"names": list(required_constraints)},
-        )
-        actual_constraints = {
-            str(row.get("name") or ""): (
-                str(row.get("type") or ""),
-                str(row.get("entityType") or ""),
-                tuple(str(value) for value in (row.get("labelsOrTypes") or [])),
-                tuple(str(value) for value in (row.get("properties") or [])),
-            )
-            for row in constraint_rows
-        }
-        return all(
-            actual_constraints.get(name) == expected
-            for name, expected in required_constraints.items()
-        )
+        return self._backend.phase_one_schema_ready(require_graphiti=require_graphiti)
 
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
         """Per required uniqueness constraint, how many values are held by more than one node.
@@ -217,19 +149,7 @@ class MemoryGraphAdapter:
         Diagnostic for a refused startup (#742): a CREATE CONSTRAINT over duplicate values fails,
         so the count tells the operator what to repair. Only nonzero counts are returned.
         """
-        counts: dict[str, int] = {}
-        for name, _type, _entity, labels, properties in PHASE_ONE_REQUIRED_CONSTRAINTS:
-            label = ":".join(f"`{item}`" for item in labels)
-            present = " AND ".join(f"n.`{prop}` IS NOT NULL" for prop in properties)
-            keys = ", ".join(f"n.`{prop}` AS k{idx}" for idx, prop in enumerate(properties))
-            rows = self.neo4j.execute(
-                f"MATCH (n:{label}) WHERE {present} "
-                f"WITH {keys}, count(*) AS n WHERE n > 1 RETURN count(*) AS duplicates"
-            )
-            value = int(rows[0].get("duplicates", 0)) if rows else 0
-            if value:
-                counts[name] = value
-        return counts
+        return self._backend.phase_one_constraint_duplicates()
 
     def scalar_state_schema_ready(self) -> bool:
         """Return True when the ScalarStateView typed-assertion DDL is online. Feature-scoped: a
@@ -237,16 +157,7 @@ class MemoryGraphAdapter:
         constraints/indexes are ACTIVATION-created (via `activate_scalar_state`, behind the
         identity-version gate) — NOT created by `bootstrap_phase_one` — and are excluded from
         PHASE_ONE_REQUIRED_INDEXES. So this returns False until activation has run successfully."""
-        rows = self.neo4j.execute(
-            """
-            SHOW INDEXES YIELD name, state
-            WHERE name IN $names AND state = 'ONLINE'
-            RETURN collect(name) AS names
-            """,
-            params={"names": list(SCALAR_STATE_REQUIRED_INDEXES)},
-        )
-        online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
-        return all(name in online for name in SCALAR_STATE_REQUIRED_INDEXES)
+        return self._backend.scalar_state_schema_ready()
 
     def activate_scalar_state(self) -> dict[str, Any]:
         """Gated scalar-state activation (ScalarStateView Piece C.3). Refuses over a legacy store
@@ -337,56 +248,34 @@ class MemoryGraphAdapter:
         limit: int = 25,
     ) -> dict[str, Any]:
         """One bounded pass over `namespaces`' View projection-repair receipts."""
-        from menhir.infrastructure.view_projection_repair import ViewProjectionRepairRepository
         from menhir.services.view_projection_repair import ViewProjectionRepairService
         service = ViewProjectionRepairService(
-            ViewProjectionRepairRepository(self.neo4j),
+            self._backend.view_projection_repairs(),
             scalar_rebuilder=self.scalar_state_service(
                 scalar_history_enabled=scalar_history_enabled),
         )
         return service.run_pending(owner_id=owner_id, limit=limit, namespaces=namespaces)
 
-    def bootstrap_phase_one(self) -> PhaseOneSchemaResult:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> PhaseOneSchemaResult:
         """Apply phase-1 schema fields and indexes in an idempotent manner."""
-        queries = get_phase1_bootstrap_queries()
-        failures: list[str] = []
-        for query in queries:
-            try:
-                self.neo4j.execute(query)
-            except Exception as exc:  # pragma: no cover - external dependency behavior
-                failures.append(str(exc))
-        return PhaseOneSchemaResult(
-            success=len(failures) == 0,
-            queries_executed=len(queries),
-            failures=failures,
-        )
+        return self._backend.bootstrap_phase_one(require_graphiti=require_graphiti)
 
     def retire_obsolete_indexes(self) -> list[str]:
         """Drop RETIRED_INDEXES; return failure messages. Separate from bootstrap_phase_one
         because that is skipped once the required set is online, i.e. on every existing install."""
-        failures: list[str] = []
-        for query in get_retired_index_queries():
-            try:
-                self.neo4j.execute(query)
-            except Exception as exc:  # pragma: no cover - external dependency behavior
-                failures.append(str(exc))
-        return failures
+        return self._backend.retire_obsolete_indexes()
 
     def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
         """Merge duplicate fences and bring the evidence-lifecycle constraints online (#603).
         Every start; raises EvidenceLifecycleSchemaError when they cannot come online."""
-        from menhir.infrastructure.evidence_lifecycle_schema import ensure_evidence_lifecycle_schema
-        return ensure_evidence_lifecycle_schema(self.neo4j)
+        return self._backend.ensure_evidence_lifecycle_schema()
 
     def ensure_vector_indexes(self) -> dict[str, str]:
         """Create missing similarity-search vector indexes (#574); never raises. Every start, like
         `retire_obsolete_indexes`, so existing installs get them on upgrade."""
-        try:
-            dimensions = resolve_vector_dimensions(self.embedding_dimensions, self.neo4j.execute)
-        except Exception as exc:  # pragma: no cover - external dependency behavior
-            logger.warning("Vector index dimension lookup failed: %s", exc)
-            dimensions = None
-        return ensure_vector_indexes(self.neo4j.execute, dimensions)
+        return self._backend.ensure_vector_indexes(
+            embedding_dimensions=self.embedding_dimensions
+        )
 
     # -------------------------------------------------------------------------
     # Episode lifecycle delegates → EpisodeRepository
@@ -507,8 +396,8 @@ class MemoryGraphAdapter:
     def erasure_derived_preview(
         self, erased_uuids: list[str], *, twin_found: bool | None = None
     ) -> dict[str, object]:
-        """See EpisodeLifecycleRepository.erasure_derived_preview."""
-        return self._episodes.erasure_derived_preview(erased_uuids, twin_found=twin_found)
+        """Classify derived graph data using the selected backend."""
+        return self._backend.erasure_derived_preview(erased_uuids, twin_found=twin_found)
 
     def scrub_merge_audit_for_episodes(
         self,
@@ -809,7 +698,7 @@ class MemoryGraphAdapter:
     def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
         """Surviving entities linked to an episode as {uuid, name} rows — the post-finalization
         binding candidates for ScalarStateView typed-scalar perception (C.4.3)."""
-        return self._episodes.fetch_linked_entities_for_episode(episode_uuid)
+        return self._backend.fetch_linked_entities_for_episode(episode_uuid)
 
     def lookup_entities_by_normalized_names(
         self, namespace: str, spellings: list[str],
@@ -818,7 +707,7 @@ class MemoryGraphAdapter:
         fallback for typed-scalar binding after exact local episode matching fails (C.4.3). Fail-closed
         on nonblank namespace, group_id equality, View exclusion, and blank uuids (see
         EpisodeLifecycleRepository.lookup_entities_by_normalized_names)."""
-        return self._episodes.lookup_entities_by_normalized_names(namespace, spellings)
+        return self._backend.lookup_entities_by_normalized_names(namespace, spellings)
 
     def ensure_self_entity(self, namespace: str) -> str | None:
         """Idempotently MERGE the canonical per-namespace self :Entity and return its (deterministic)
@@ -932,16 +821,7 @@ class MemoryGraphAdapter:
         legacy event log (event-history lane archived): every :TypedEventAssertion in the namespace and every
         :TypedEventAssertionHead that HAS_VERSION to an event assertion in the namespace.
         """
-        # Same predicate and subordinate expansion as the delete, so count == deleted.
-        # With namespace=None every namespace term is null-false, leaving the group_id partition.
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
-            + " WITH collect(DISTINCT n) AS direct "
-            + NAMESPACE_SUBORDINATES_CALL
-            + " RETURN size(direct) + size(subs) AS total",
-            params={"group_id": group_id, "namespace": namespace},
-        )
-        return int(rows[0].get("total", 0)) if rows else 0
+        return self._backend.count_namespace(group_id, namespace=namespace)
 
     def count_namespace_by_label(
         self, group_id: str, *, namespace: str | None = None
@@ -952,19 +832,7 @@ class MemoryGraphAdapter:
         the known labels), falling back to head(labels(n)); never a bare head(labels(n)) for
         known labels, since multi-label nodes make that order arbitrary.
         """
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
-            + " WITH collect(DISTINCT n) AS direct "
-            + NAMESPACE_SUBORDINATES_CALL
-            + " UNWIND direct + subs AS n "
-            "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
-            params={"group_id": group_id, "namespace": namespace},
-        )
-        return {
-            str(r["label"]): int(r.get("total", 0) or 0)
-            for r in (rows or [])
-            if r.get("label")
-        }
+        return self._backend.count_namespace_by_label(group_id, namespace=namespace)
 
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
         """Map uuid -> namespace for nodes that still exist. Missing uuids are absent.
@@ -973,20 +841,7 @@ class MemoryGraphAdapter:
         row here has no provable namespace, and the backfill must leave it NULL rather than
         guess one.
         """
-        wanted = [str(u) for u in uuids if u]
-        if not wanted:
-            return {}
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE n.uuid IN $uuids "
-            "RETURN n.uuid AS uuid, "
-            "coalesce(n.namespace, n.group_id) AS namespace",
-            params={"uuids": wanted},
-        )
-        return {
-            str(r["uuid"]): str(r["namespace"])
-            for r in (rows or [])
-            if r.get("uuid") and r.get("namespace")
-        }
+        return self._backend.fetch_node_namespaces(uuids)
 
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
@@ -998,15 +853,7 @@ class MemoryGraphAdapter:
         ``delete_namespace`` is about to destroy. If the two predicates drifted, an erasure
         would delete graph nodes whose sidecar content it never recorded a subject for.
         """
-        rows = self.neo4j.execute(
-            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
-            + " WITH collect(DISTINCT n) AS direct "
-            + NAMESPACE_SUBORDINATES_CALL
-            + " UNWIND direct + subs AS n "
-            "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
-            params={"group_id": group_id, "namespace": namespace},
-        )
-        return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+        return self._backend.capture_namespace_uuids(group_id, namespace=namespace)
 
     def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
         """Delete every node in the given graphiti group partition; returns the count.
@@ -1355,7 +1202,7 @@ class MemoryGraphAdapter:
         self, limit: int = 10, namespace: str | None = None
     ) -> list[dict[str, Any]]:
         """Return the most recently accessed or created memory nodes."""
-        return self._memory_queries.fetch_recent_memories(limit, namespace=namespace)
+        return self._backend.fetch_recent_memories(limit, namespace=namespace)
 
     def fetch_flagged_memories(
         self,
@@ -1365,7 +1212,7 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return explicitly flagged memory nodes for bootstrap context reads."""
-        return self._memory_queries.fetch_flagged_memories(
+        return self._backend.fetch_flagged_memories(
             limit, workspace=workspace, namespace=namespace
         )
 
@@ -1376,7 +1223,7 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
     ) -> str:
         """Return a deterministic version fingerprint for the flagged-memory set."""
-        return self._memory_queries.fetch_flagged_memory_bootstrap_version(
+        return self._backend.fetch_flagged_memory_bootstrap_version(
             workspace=workspace, namespace=namespace
         )
 
@@ -1387,7 +1234,7 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
     ) -> dict[str, int]:
         """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
-        return self._memory_queries.fetch_flagged_pin_counts(
+        return self._backend.fetch_flagged_pin_counts(
             workspace=workspace, namespace=namespace
         )
 
@@ -1399,7 +1246,7 @@ class MemoryGraphAdapter:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Return a single memory node by UUID, optionally restricted to one namespace."""
-        return self._memory_queries.fetch_memory_by_uuid(
+        return self._backend.fetch_memory_by_uuid(
             node_uuid, namespace=namespace
         )
 
@@ -1631,16 +1478,20 @@ class MemoryGraphAdapter:
         )
 
     def reset_zero_extraction_episodes(self) -> int:
-        return self._episodes.reset_zero_extraction_episodes()
+        return self._backend.episode_maintenance().reset_zero_extraction_episodes()
 
     def count_pending_episodes(self, session_id: str | None = None) -> int:
-        return self._episodes.count_pending_episodes(session_id)
+        return self._backend.count_pending_episodes(session_id)
 
     def cleanup_orphan_episodes(self, session_id: str | None = None, *, dry_run: bool = False) -> int:
-        return self._episodes.cleanup_orphan_episodes(session_id, dry_run=dry_run)
+        return self._backend.episode_maintenance().cleanup_orphan_episodes(
+            session_id=session_id, dry_run=dry_run
+        )
 
     def fetch_orphan_episode_uuids(self, session_id: str | None = None) -> list[str]:
-        return self._episodes.fetch_orphan_episode_uuids(session_id)
+        return self._backend.episode_maintenance().fetch_orphan_episode_uuids(
+            session_id=session_id
+        )
 
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         return self._consolidation.increment_edge_weight(edge_uuid)
@@ -1753,9 +1604,7 @@ class MemoryGraphAdapter:
 
     def begin_structure_scan(self, claim: Any) -> int:
         """Issue an ordering token before reading a project's filesystem."""
-        from menhir.infrastructure.structure_write_fence import issue_structure_scan_generation
-
-        return issue_structure_scan_generation(self.neo4j, claim)
+        return self._backend.begin_structure_scan(claim)
 
     def write_project_structure(
         self,
@@ -1763,70 +1612,8 @@ class MemoryGraphAdapter:
         session_id: str,
         user_id: str,
     ) -> dict[str, int]:
-        """Write a project's structure graph, subject to the migration fence.
-
-        THE choke point, and that is why the fence sits here rather than at the four call sites:
-        the REST scan path, the deprecated raw-payload path, the background symbol rescan and the
-        unattended watcher all arrive through this one method. Guarding the callers instead would
-        mean four places to keep in step, and the next writer added would silently miss it.
-        """
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-        from menhir.infrastructure.structure_write_fence import (
-            IdentityClaim, StaleStructureScan, admit_structure_writer,
-            lock_structure_project, release_structure_writer,
-        )
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-
-        # CF-257. The identity invariant belongs HERE, beside the fence, for the same reason the
-        # fence does: this is the one method every structure writer funnels through. Settling
-        # identity only in `scan_and_write_project` left the watcher and the deprecated raw path
-        # writing id-less nodes -- and a NULL key does not violate a uniqueness constraint, so the
-        # invariant eroded silently from zero to 1,816 nodes with both constraints live and no
-        # error anywhere. Refusing at the choke point is what makes "every structure node carries
-        # an id" a property of the system rather than of one call path.
-        #
-        # **A populated id is not an authorisation.** This check used to be exactly
-        # `if not scan.project_id`, and that admits the stale-transfer race: X settles, Y
-        # supersedes X, X's scan finishes minutes later and writes under an identity that no
-        # longer owns the directory -- carrying the per-project stale prune into another
-        # project's silo. So the id travels as a CLAIM (identity, directory, generation) and is
-        # re-validated inside `admit_structure_writer`, in the same statement that registers the
-        # writer and under a lock a concurrent transfer must wait for.
-        if not getattr(scan, "project_id", None):
-            raise ValueError(
-                f"Refusing to write structure for {getattr(scan, 'name', '<unknown>')!r} with no "
-                "structure_project_id. Callers must settle identity first "
-                "(services.project_identity_service.settle_project_identity). An id-less node is "
-                "invisible to the composite uniqueness constraint, so it erodes the invariant "
-                "without failing."
-            )
-
-        # The directory comes from the SCAN, not from the claim. The claim must authorise the
-        # directory this payload actually describes, so a settlement that bound some other root
-        # fails here rather than being taken on trust.
-        claim = IdentityClaim(
-            project_id=str(scan.project_id),
-            root_key=root_key_for(str(getattr(scan, "root_path", "") or "")),
-            generation=int(getattr(scan, "identity_generation", 0) or 0),
-            host=binding_host(),
-        )
-        generation = getattr(scan, "scan_generation", None)
-        if generation is None:
-            raise StaleStructureScan(
-                "Structure scan has no graph-issued generation. Begin a fresh scan before "
-                "traversal; a captured payload cannot be authorized at write time."
-            )
-        handle = admit_structure_writer(
-            self.neo4j, label=str(getattr(scan, "name", "") or ""), claim=claim
-        )
-        try:
-            def _publish(tx: Any) -> dict[str, int]:
-                lock_structure_project(tx, claim, scan_generation=int(generation))
-                return StructureGraphWriter(tx).write_project(scan, session_id, user_id)
-
-            return self.neo4j.execute_write(_publish)
-        finally:
-            release_structure_writer(self.neo4j, handle)
+        """Write a project's structure graph, subject to the migration fence."""
+        return self._backend.write_project_structure(scan, session_id, user_id)
 
     def write_document(
         self,
@@ -1843,47 +1630,18 @@ class MemoryGraphAdapter:
         document_type: str = "generic",
     ) -> None:
         """Write one document under the same durable identity fence as a project scan."""
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-        from menhir.infrastructure.structure_write_fence import (
-            IdentityClaim, admit_structure_writer, lock_structure_project,
-            release_structure_writer,
+        self._backend.write_document(
+            file_path,
+            content,
+            project=project,
+            structure_path=structure_path,
+            project_id=project_id,
+            identity_generation=identity_generation,
+            identity_root=identity_root,
+            session_id=session_id,
+            user_id=user_id,
+            document_type=document_type,
         )
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-
-        if not project_id:
-            raise ValueError(
-                f"Refusing to write document structure for {project!r} with no "
-                "structure_project_id. Callers must settle identity first."
-            )
-        if not identity_root:
-            raise ValueError(
-                f"Refusing to write document structure for {project!r} with no identity root."
-            )
-        if identity_generation is None:
-            raise ValueError(
-                f"Refusing to write document structure for {project!r} with no identity "
-                "generation."
-            )
-
-        claim = IdentityClaim(
-            project_id=str(project_id),
-            root_key=root_key_for(str(identity_root)),
-            generation=int(identity_generation),
-            host=binding_host(),
-        )
-        handle = admit_structure_writer(self.neo4j, label=project, claim=claim)
-        try:
-            def _publish_document(tx: Any) -> None:
-                lock_structure_project(tx, claim)
-                StructureGraphWriter(tx).write_document(
-                    file_path, content, project=project, structure_path=structure_path,
-                    structure_project_id=str(project_id), session_id=session_id,
-                    user_id=user_id, document_type=document_type,
-                )
-
-            self.neo4j.execute_write(_publish_document)
-        finally:
-            release_structure_writer(self.neo4j, handle)
 
     def get_scan_fingerprint(
         self, project_name: str, *, project_id: str | None = None
@@ -1900,26 +1658,18 @@ class MemoryGraphAdapter:
         self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
         *, claim: Any, scan_generation: int,
     ) -> bool:
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-        from menhir.infrastructure.structure_write_fence import (
-            admit_structure_writer, lock_structure_project, release_structure_writer,
+        return self._backend.refresh_indexed_binding(
+            project_name,
+            fingerprint,
+            commit,
+            repository,
+            dirty,
+            claim=claim,
+            scan_generation=scan_generation,
         )
 
-        handle = admit_structure_writer(self.neo4j, label=project_name, claim=claim)
-        try:
-            def _refresh(tx: Any) -> bool:
-                lock_structure_project(tx, claim, scan_generation=scan_generation)
-                return StructureGraphWriter(tx).refresh_indexed_binding(
-                    project_name, fingerprint, commit, repository, dirty,
-                    project_id=claim.project_id,
-                )
-
-            return self.neo4j.execute_write(_refresh)
-        finally:
-            release_structure_writer(self.neo4j, handle)
-
     def get_project_root_path(self, project_name: str) -> str | None:
-        return self._structure.get_project_root_path(project_name)
+        return self._backend.get_project_root_path(project_name)
 
     #: The structure query types this adapter will dispatch (CF-164).
     #:
@@ -1969,10 +1719,10 @@ class MemoryGraphAdapter:
         return self._structure.query_documents(project, path_filter, document_type)
 
     def list_structure_projects(self) -> list[dict[str, str]]:
-        return self._structure.list_projects()
+        return self._backend.list_structure_projects()
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
-        return self._structure.list_orphan_structure_projects()
+        return self._backend.list_orphan_structure_projects()
 
     # --- personal-memory consolidation (perception) ---
     # Discovery reads role=user :TurnEvidence only. The legacy `user:`-prefixed Episodic fallback
@@ -2145,37 +1895,32 @@ class MemoryGraphAdapter:
     def count_occurrences_by_ids(
         self, namespace: str, assertion_ids: list[str], *, perceiver_version: str,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).occurrences_by_ids(
+        return self._count_decisions.occurrences_by_ids(
             namespace, assertion_ids, perceiver_version=perceiver_version)
 
     def counted_occurrences_for_subjects(
         self, namespace: str, subject_uuids: list[str], *, limit: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).counted_occurrences_for_subjects(
+        return self._count_decisions.counted_occurrences_for_subjects(
             namespace, subject_uuids, limit=limit)
 
     def related_counted_occurrences(
         self, namespace: str, probes: list[dict[str, Any]], *, limit: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).related_counted_occurrences(
+        return self._count_decisions.related_counted_occurrences(
             namespace, probes, limit=limit)
 
     def undecided_count_occurrences(
         self, namespace: str, *, perceiver_version: str, limit: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).undecided_occurrences(
+        return self._count_decisions.undecided_occurrences(
             namespace, perceiver_version=perceiver_version, limit=limit)
 
     def cosine_related_counted(
         self, namespace: str, probes: list[dict[str, Any]], *, embed_version: str,
         min_cosine: float, per_probe: int,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).cosine_related_counted(
+        return self._count_decisions.cosine_related_counted(
             namespace, probes, embed_version=embed_version, min_cosine=min_cosine,
             per_probe=per_probe)
 
@@ -2183,16 +1928,14 @@ class MemoryGraphAdapter:
         self, namespace: str, *, perceiver_version: str, max_attempts: int, limit: int,
         exclude_run_id: str = "", cooldown_s: int | None = None,
     ) -> list[dict[str, Any]]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).redecide_occurrences(
+        return self._count_decisions.redecide_occurrences(
             namespace, perceiver_version=perceiver_version, max_attempts=max_attempts,
             limit=limit, exclude_run_id=exclude_run_id, cooldown_s=cooldown_s)
 
     def pending_decision_namespaces(
         self, *, perceiver_version: str, max_attempts: int, limit: int, cooldown_s: int,
     ) -> list[str]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).pending_decision_namespaces(
+        return self._count_decisions.pending_decision_namespaces(
             perceiver_version=perceiver_version, max_attempts=max_attempts, limit=limit,
             cooldown_s=cooldown_s)
 
@@ -2201,8 +1944,7 @@ class MemoryGraphAdapter:
         run_id: str, incarnation: str, epoch: int,
         swaps: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        from menhir.infrastructure.count_decision_repository import CountDecisionRepository
-        return CountDecisionRepository(self.neo4j).record_count_decisions(
+        return self._count_decisions.record_count_decisions(
             namespace, decisions, perceiver_version=perceiver_version,
             run_id=run_id, incarnation=incarnation, epoch=epoch, swaps=swaps)
 
@@ -2323,23 +2065,17 @@ class MemoryGraphAdapter:
         max_edges: int,
     ) -> int:
         """Resolve file paths and create ANCHORED_TO edges from semantic entities."""
-        from menhir.infrastructure.structural_anchoring import (
-            resolve_structural_entities,
-            create_anchor_edges,
-        )
-
-        resolved = resolve_structural_entities(
-            self.neo4j, candidate_paths, project_filter
+        resolved = self._backend.resolve_structural_entities(
+            project_filter, candidate_paths, limit=None
         )
         if not resolved:
             return 0
         structural_uuids = [r["uuid"] for r in resolved]
-        return create_anchor_edges(
-            self.neo4j,
+        return self._backend.create_anchor_edges(
             semantic_uuids,
             structural_uuids,
-            anchor_source=anchor_source,
-            weight=weight,
+            confidence=weight,
+            source=anchor_source,
             max_edges=max_edges,
         )
 
@@ -2347,11 +2083,7 @@ class MemoryGraphAdapter:
         self, structural_uuids: list[str]
     ) -> list[str]:
         """Find semantic entity UUIDs anchored to the given structural entities."""
-        from menhir.infrastructure.structural_anchoring import (
-            find_cross_linked_semantic_entities,
-        )
-
-        return find_cross_linked_semantic_entities(self.neo4j, structural_uuids)
+        return self._backend.find_cross_linked_semantic_entities(structural_uuids)
 
     # -------------------------------------------------------------------------
     # TODO delegates → TodoRepository
@@ -2516,14 +2248,7 @@ class MemoryGraphAdapter:
         if source_uuid is None:
             return {"applied": False, "reason": reason}
 
-        owner = self._work_artifacts.neo4j.execute(
-            """
-            MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
-            RETURN a.artifact_uuid AS artifact_uuid
-            """,
-            {"source_uuid": source_uuid},
-        )
-        owner_uuid = owner[0].get("artifact_uuid") if owner else None
+        owner_uuid = self._backend.fetch_artifact_source_owner(source_uuid)
         if owner_uuid != artifact_uuid:
             return {
                 "applied": False,

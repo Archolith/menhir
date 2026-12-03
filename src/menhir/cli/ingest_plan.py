@@ -94,13 +94,12 @@ def ingest_export(
     require_direct_bolt_uri(snapshot_uri)
 
     try:
-        from neo4j.exceptions import DriverError, Neo4jError
-
         from menhir.config import MemorySettings
-        from menhir.infrastructure.ingest_receipt_inventory import (
-            read_snapshot_receipts,
+        from menhir.infrastructure.graph_backend import (
+            build_graph_backend,
+            graph_driver_errors,
+            open_graph_store,
         )
-        from menhir.infrastructure.neo4j import Neo4jRepository
         from menhir.infrastructure.providers import ProviderConfig
         from menhir.services.embedding_identity import comparable_model
         from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
@@ -118,21 +117,16 @@ def ingest_export(
         )
         raise typer.Exit(1) from None
     try:
-        with Neo4jRepository(
-            uri=snapshot_uri,
-            database=settings.neo4j_database,
-            user=settings.neo4j_user,
-            password=settings.neo4j_password,
-        ) as graph:
-            inventory, embedding_coverage = read_snapshot_receipts(
-                graph,
+        with open_graph_store(settings, uri=snapshot_uri) as graph:
+            backend = build_graph_backend(graph)
+            inventory, embedding_coverage = backend.read_snapshot_receipts(
                 declared.namespaces,
                 max_embedding_failures=MAX_EPISODE_FAILURES,
                 embedding_model=embedding_model,
             )
-            store_rows = graph.execute("CALL db.info() YIELD id RETURN id")
-            store_id = str(store_rows[0]["id"]) if store_rows else None
-    except (DriverError, Neo4jError, OSError, ValueError) as error:
+            identity = backend.snapshot_store_identity()
+            store_id = identity[0] if identity is not None else None
+    except (*graph_driver_errors(), ValueError) as error:
         typer.echo(
             f"Could not read snapshot receipt inventory ({type(error).__name__}).",
             err=True,

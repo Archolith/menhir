@@ -133,13 +133,12 @@ def _driver_raising(exc: Exception):
 
 
 def test_probe_neo4j_distinguishes_unauthorized_from_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rp, "_NEO4J_IMPORT_ERROR", None)
-    monkeypatch.setattr(rp, "GraphDatabase", _driver_raising(_AuthErr("refused")))
+    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", _driver_raising(_AuthErr("refused")))
     _driver_kwargs.clear()
     assert rp.probe_neo4j("bolt://x", "neo4j", "wrong") == "unauthorized"
     assert _driver_kwargs and "notifications_disabled_classifications" in _driver_kwargs[0]
 
-    monkeypatch.setattr(rp, "GraphDatabase", _driver_raising(_Down("connection refused")))
+    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", _driver_raising(_Down("connection refused")))
     assert rp.probe_neo4j("bolt://x", "neo4j", "pw") == "unreachable"
 
 

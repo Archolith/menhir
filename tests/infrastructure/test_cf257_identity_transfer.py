@@ -317,11 +317,16 @@ def test_every_structure_writer_is_accounted_for():
 # ---------------------------------------------------------------------------
 
 def _settle(tmp_path, graph, **kw):
-    from menhir.services.project_identity_service import settle_project_identity
     from types import SimpleNamespace
 
+    from menhir.infrastructure.graph_backend import build_graph_backend
+    from menhir.services.project_identity_service import settle_project_identity
+
     return settle_project_identity(
-        SimpleNamespace(neo4j=graph), root_path=str(tmp_path), display_name="proj", **kw
+        SimpleNamespace(backend=build_graph_backend(graph)),
+        root_path=str(tmp_path),
+        display_name="proj",
+        **kw,
     )
 
 
@@ -357,6 +362,7 @@ def test_candidate_matching_uses_the_authoritative_path_flavor(
 ):
     from types import SimpleNamespace
 
+    from menhir.infrastructure.graph_backend import build_graph_backend
     from menhir.services.project_identity_service import _candidates
 
     class CandidateGraph:
@@ -372,7 +378,7 @@ def test_candidate_matching_uses_the_authoritative_path_flavor(
                 }
             ]
 
-    candidates = _candidates(SimpleNamespace(neo4j=CandidateGraph()), requested)
+    candidates = _candidates(SimpleNamespace(backend=build_graph_backend(CandidateGraph())), requested)
     assert bool(candidates) is matches
 
 

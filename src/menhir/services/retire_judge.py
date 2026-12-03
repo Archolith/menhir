@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.domain.retire_judge import (
@@ -135,10 +135,15 @@ def nominate(
     in it); scalar_replaced, stale_anchor and secret_hit are then attached to the rows it returned.
     """
     ns = normalize_namespace(namespace)
-    rows = execute(
-        NOMINATION_QUERY,
-        {**tenant_scope_params(ns), "idle_days": int(idle_days),
-         "max_edge_count": int(max_edge_count), "scan_cap": SCAN_CAP},
+    from menhir.infrastructure.graph_backend import build_graph_backend
+
+    bound_self = getattr(execute, "__self__", None)
+    adapter = bound_self if (bound_self is not None and hasattr(bound_self, "execute")) else _ExecuteAdapter(execute)
+    rows = build_graph_backend(adapter).nominate_retire_candidates(
+        namespace=ns,
+        idle_days=idle_days,
+        max_edge_count=max_edge_count,
+        scan_cap=SCAN_CAP,
     )
     candidates: dict[str, dict[str, Any]] = {}
     order: list[str] = []
@@ -175,7 +180,6 @@ def nominate(
         }
         order.append(uuid)
 
-    adapter = _ExecuteAdapter(execute)
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
     typed = TypedAssertionRepository(adapter)
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):

@@ -78,15 +78,15 @@ class _StubExplorerRepo:
             return [{"uuid": "entity-flagged", "name": "Flagged Entity", "labels": ["Entity"], "scope": "PERSISTENT", "session_id": None}]
         if "MATCH (n:Entity)" in query and "summary" in query:
             return [{"uuid": "entity-1", "name": "Alpha Entity", "scope": "SESSION", "session_id": "session-1", "source": "integration-test", "user_flagged": False, "last_accessed": "2026-03-06T12:00:00Z"}]
-        if "RETURN {\n            uuid: n.uuid" in query:
+        if "uuid: n.uuid" in query and "} AS detail" in query:
             if params.get("uuid") == "missing":
                 return []
             return [{"detail": {"uuid": params["uuid"], "name": "Alpha Entity", "labels": ["Entity"], "scope": "SESSION", "session_id": "session-1", "user_id": "tester", "source": "integration-test", "user_flagged": False, "freshness": None, "created_at": "2026-03-06T12:00:00Z", "last_accessed": "2026-03-06T12:00:00Z", "content": "Alpha content", "neighbors": [{"uuid": "entity-2", "name": "Neighbor Entity", "labels": ["Entity"], "scope": "PERSISTENT", "rel_type": "MENTIONS"}], "episodes": [{"uuid": "episode-1", "name": "episode-one", "created_at": "2026-03-06T12:00:00Z", "session_id": "session-1"}]}}]
         if "RETURN\n            $session_id AS session_id" in query:
             return [{"session_id": params["session_id"], "node_count": 2, "episode_count": 1, "nodes": [{"uuid": "entity-1", "name": "Alpha Entity", "labels": ["Entity"], "scope": "SESSION", "source": "integration-test"}]}]
-        if "RETURN DISTINCT\n            node.uuid AS uuid" in query:
+        if "RETURN DISTINCT" in query and "node.uuid AS uuid" in query:
             return [{"uuid": "entity-1", "label": "Alpha Entity", "labels": ["Entity"], "scope": "SESSION"}, {"uuid": "episode-1", "label": "episode-one", "labels": ["Episodic"], "scope": "SESSION"}]
-        if "RETURN DISTINCT\n            rel.uuid AS uuid" in query:
+        if "RETURN DISTINCT" in query and "rel.uuid AS uuid" in query:
             return [{"uuid": "edge-1", "rel_type": "MENTIONS", "source": "episode-1", "target": "entity-1", "scope": "SESSION"}]
         return []
 

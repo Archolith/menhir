@@ -296,6 +296,12 @@ class MemoryQueryRepository:
     # --- Overview & listing -------------------------------------------------
 
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
+        """Return high-level graph counts, optionally scoped to one silo (CF-33)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_memory_overview(namespace=namespace)
+
+    def _fetch_memory_overview_neo4j(self, namespace: str | None = None) -> dict[str, Any]:
         """Return high-level graph counts, optionally scoped to one silo (CF-33).
 
         ``namespace=None`` counts every silo and is the default, because most callers of this are
@@ -441,6 +447,16 @@ class MemoryQueryRepository:
         self, limit: int = 10, namespace: str | None = None
     ) -> list[dict[str, Any]]:
         """Return the most recently accessed or created memory nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_recent_memories(
+            limit=limit, namespace=namespace
+        )
+
+    def _fetch_recent_memories_impl(
+        self, limit: int = 10, namespace: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Return the most recently accessed or created memory nodes."""
 
         safe_limit = max(1, min(limit, 50))
         where = [
@@ -465,6 +481,20 @@ class MemoryQueryRepository:
         return self.neo4j.execute(query, params=params)
 
     def fetch_flagged_memories(
+        self,
+        limit: int = 10,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return explicitly flagged memory nodes for bootstrap context reads."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_flagged_memories(
+            limit=limit, workspace=workspace, namespace=namespace
+        )
+
+    def _fetch_flagged_memories_impl(
         self,
         limit: int = 10,
         workspace: str | None = None,
@@ -503,6 +533,19 @@ class MemoryQueryRepository:
         namespace: str | None = None,
     ) -> dict[str, int]:
         """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_flagged_pin_counts(
+            workspace=workspace, namespace=namespace
+        )
+
+    def _fetch_flagged_pin_counts_impl(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, int]:
+        """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
 
         where, params = _flagged_pin_filter(workspace, namespace)
         rows = self.neo4j.execute(
@@ -520,6 +563,19 @@ class MemoryQueryRepository:
         }
 
     def fetch_flagged_memory_bootstrap_version(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> str:
+        """Return a deterministic version fingerprint for the flagged-memory set."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_flagged_memory_bootstrap_version(
+            workspace=workspace, namespace=namespace
+        )
+
+    def _fetch_flagged_memory_bootstrap_version_impl(
         self,
         workspace: str | None = None,
         *,
@@ -550,25 +606,9 @@ class MemoryQueryRepository:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Return a single memory node by UUID, optionally restricted to one namespace."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
-        params: dict[str, Any] = {"node_uuid": node_uuid}
-        if namespace is not None and str(namespace).strip():
-            # '' is the same silo as 'default' (namespace_spellings); without the second clause
-            # an ownership check for 'default' refuses a node stored as '' as foreign.
-            where.append(
-                "(coalesce(n.namespace, 'default') = $namespace"
-                " OR ($namespace = 'default' AND n.namespace = ''))"
-            )
-            params["namespace"] = str(namespace).strip()
-        query = (Cypher()
-            .match("(n)")
-            .where(*where)
-            .return_fields(MEMORY_RETURN_FIELDS)
-            .limit("1")
-            .build())
-        rows = self.neo4j.execute(query, params=params)
-        return rows[0] if rows else None
+        return build_graph_backend(self.neo4j).fetch_memory_by_uuid(node_uuid, namespace=namespace)
 
     def list_namespace_records(
         self,
@@ -698,6 +738,33 @@ class MemoryQueryRepository:
     # --- Recall scoring helpers ---------------------------------------------
 
     def search_episode_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 10,
+        namespace: str | None = None,
+        model: str | None = None,
+        subject_uuid: str | None = None,
+        resolved_only: bool = False,
+        sources: Sequence[str] | None = None,
+        include_retired: bool = False,
+    ) -> list[dict[str, object]]:
+        """Cosine hits over Menhir `:Episodic` content embeddings (source-memory lane)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).search_episode_embeddings(
+            query_vector,
+            limit=limit,
+            namespace=namespace,
+            model=model,
+            subject_uuid=subject_uuid,
+            resolved_only=resolved_only,
+            sources=sources,
+            include_retired=include_retired,
+            vector_catalog=self._vector_catalog,
+        )
+
+    def _search_episode_embeddings_impl(
         self,
         query_vector: list[float],
         *,
@@ -839,6 +906,26 @@ class MemoryQueryRepository:
         )
 
     def get_session_episode_neighbors(
+        self,
+        session_id: str,
+        anchor_uuid: str,
+        *,
+        window: int = 2,
+        namespace: str | None = None,
+        sources: Sequence[str] | None = None,
+    ) -> list[dict[str, object]]:
+        """Fetch up to ``+-window`` adjacent queue :Episodic turns in ``session_id`` (#1057)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).get_session_episode_neighbors(
+            session_id,
+            anchor_uuid,
+            window=window,
+            namespace=namespace,
+            sources=sources,
+        )
+
+    def _get_session_episode_neighbors_neo4j(
         self,
         session_id: str,
         anchor_uuid: str,
@@ -1020,6 +1107,29 @@ class MemoryQueryRepository:
         window_to: str | None = None,
         limit: int,
     ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).timeline_page(
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            after=after,
+            before=before,
+            window_from=window_from,
+            window_to=window_to,
+            limit=limit,
+        )
+
+    def _timeline_page_neo4j(
+        self,
+        *,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+        after: tuple[str, str | None, str] | None = None,
+        before: tuple[str, str | None, str] | None = None,
+        window_from: str | None = None,
+        window_to: str | None = None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
         """One page of the recorded-time total order over visible episodes (A1/A3).
 
         Order key is `(n.valid_at, coalesce(n.created_at, epoch), n.uuid)`; only
@@ -1090,6 +1200,21 @@ class MemoryQueryRepository:
         namespace: str | None,
         subject_uuid: str | None = None,
     ) -> dict[str, Any] | None:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).timeline_anchor(
+            uuid=uuid,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+        )
+
+    def _timeline_anchor_neo4j(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
         """The anchor episode for `around` navigation, only if it is visible (A3).
 
         `uuid` may be the Graphiti episode uuid or the memory's receipt uuid (Menhir's
@@ -1138,32 +1263,11 @@ class MemoryQueryRepository:
         at most 50 episodes (clamped here) and 20 facts per episode, ordered by
         `r.valid_at`. Read-only.
         """
-        safe_uuids = [u for u in episode_uuids if u][:50]
-        if not safe_uuids:
-            return {}
-        query = f"""
-            UNWIND $episode_uuids AS episode_uuid
-            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
-                  -[r:RELATES_TO]-(:Entity)
-            WHERE episode_uuid IN coalesce(r.episodes, [])
-              AND {FACT_NOT_REDERIVE_PENDING}
-              AND {tenant_scope_cypher("r")}
-            WITH DISTINCT episode_uuid, r
-            ORDER BY r.valid_at
-            WITH episode_uuid, collect({{
-                fact: r.fact,
-                valid_at: toString(r.valid_at),
-                invalid_at: toString(r.invalid_at),
-                expired_at: toString(r.expired_at)
-            }})[0..20] AS facts
-            RETURN episode_uuid, facts
-        """
-        params: dict[str, Any] = {
-            "episode_uuids": safe_uuids,
-            **tenant_scope_params(namespace),
-        }
-        rows = self.neo4j.execute(query, params=params)
-        return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).timeline_facts(
+            episode_uuids=episode_uuids, namespace=namespace
+        )
 
     def resolve_timeline_subject(
         self, *, subject: str, namespace: str | None
@@ -1174,26 +1278,38 @@ class MemoryQueryRepository:
         Returns up to 5 `{uuid, name}` candidates; the caller decides between unique,
         ambiguous, and unknown. Read-only.
         """
-        where = [
-            "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
-            non_derived_view_cypher("n"),
-            default_recall_visibility_cypher("n", include_retired=True),
-        ]
-        params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
-        params.update(tenant_scope_params(namespace))
-        if namespace_spellings(namespace) is not None:
-            where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
-        query = f"""
-            MATCH (n:Entity)
-            WHERE {" AND ".join(where)}
-            RETURN n.uuid AS uuid, n.name AS name
-            ORDER BY n.uuid
-            LIMIT $limit
-        """
-        return self.neo4j.execute(query, params=params)
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).resolve_timeline_subject(
+            subject=subject, namespace=namespace
+        )
 
     def search_assertion_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 50,
+        namespaces: list[str] | None = None,
+    ) -> list[dict[str, object]]:
+        """Cosine hits over `:TypedAssertion` observation embeddings (Phase 4a.2 observation lane).
+
+        The recall pipeline is otherwise `:Entity`-only (`fetch_candidate_metadata` matches `(n:Entity)`),
+        so a typed-scalar observation is never searched. This is the observation lane's candidate search,
+        mirroring `search_episode_embeddings` but over the assertion log. Only MATERIALIZABLE observations
+        are candidates -- current (`NOT superseded`) and bound (`NOT binding_pending`); a superseded or
+        unbound row must never surface. Scoped by `namespace` (assertions carry `namespace`, not
+        `group_id`). Returns the assertion id + `stated_span` (the recall surface / user's own words) +
+        cosine + the slot/subject identity a downstream deterministic View-authority lookup needs."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).search_assertion_embeddings(
+            query_vector,
+            limit=limit,
+            namespaces=namespaces,
+            vector_catalog=self._vector_catalog,
+        )
+
+    def _search_assertion_embeddings_impl(
         self,
         query_vector: list[float],
         *,
@@ -1251,24 +1367,17 @@ class MemoryQueryRepository:
         observation candidate would be dropped as `meta is None`. This is the parallel non-Entity
         hydration keyed by `assertion_id`. Returns only MATERIALIZABLE rows (current + bound), so a row
         that was superseded between search and hydrate is dropped rather than surfaced stale."""
-        if not assertion_ids:
-            return []
-        return self.neo4j.execute(
-            """
-            MATCH (a:TypedAssertion)
-            WHERE a.assertion_id IN $ids
-              AND NOT coalesce(a.superseded, false)
-              AND NOT coalesce(a.binding_pending, false)
-            RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span,
-                   a.subject_uuid AS subject_uuid, a.subject_display AS subject_display,
-                   a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind,
-                   a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier,
-                   a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at
-            """,
-            params={"ids": list(assertion_ids)},
-        )
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_assertion_candidate_metadata(assertion_ids)
 
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        """Fetch scoring-relevant fields for candidate nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_candidate_metadata(node_uuids)
+
+    def _fetch_candidate_metadata_impl(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch scoring-relevant fields for candidate nodes."""
         if not node_uuids:
             return []
@@ -1292,6 +1401,16 @@ class MemoryQueryRepository:
         )
 
     def fetch_temporal_facts(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
+        """Fetch bi-temporal fact-edge state for candidate entity nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_temporal_facts(
+            node_uuids, namespace=namespace
+        )
+
+    def _fetch_temporal_facts_impl(
         self, node_uuids: list[str], *, namespace: str | None = None,
     ) -> list[dict[str, object]]:
         """Fetch bi-temporal fact-edge state for candidate entity nodes.
@@ -1335,6 +1454,23 @@ class MemoryQueryRepository:
         node_uuid. This returns the edge's own uuid plus both endpoints' uuid/name so a
         caller can tell which specific claim was selected.
         """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_candidate_fact_edges(node_uuids)
+
+    def _fetch_candidate_fact_edges_impl(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        """Fetch fact-EDGE identity (not just node state) for candidate entity nodes.
+
+        Stage 1 of shadow-mode context composition
+        (.agent/archive/plans/menhir-context-composition-production-integration.md) selects at
+        fact-edge granularity, not entity granularity -- one entity can carry many
+        competing fact-edges (e.g. "Rachel moved to Chicago" / "Rachel moved to Austin" /
+        "Rachel moved to the suburbs" are three distinct RELATES_TO edges on the same
+        Rachel node). fetch_temporal_facts() above returns only node_uuid + fact text +
+        timestamps, which collapses those three into indistinguishable rows under one
+        node_uuid. This returns the edge's own uuid plus both endpoints' uuid/name so a
+        caller can tell which specific claim was selected.
+        """
         if not node_uuids:
             return []
         query = (Cypher()
@@ -1360,92 +1496,37 @@ class MemoryQueryRepository:
           - the ``source`` of episodes that ``MENTIONS`` the node.
         Mapping source labels -> evidence kinds, the project pick, and the final union are
         applied in the service layer (domain policy), not here -- raw signals only."""
-        if not node_uuids:
-            return []
-        query = """
-            MATCH (n:Entity) WHERE n.uuid IN $uuids
-            WITH n,
-                 [ (n)-[r]-()
-                   WHERE type(r) = $relates_to_type
-                     AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
-                     AND NOT coalesce(r[$rederive_pending_key], false)
-                     AND (
-                       (coalesce(r.namespace, r.group_id, '') IN ['', 'default']
-                        AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
-                       OR coalesce(r.namespace, r.group_id, '') = coalesce(n.namespace, n.group_id, '')
-                     )
-                   | {
-                       valid_at: toString(r[$valid_at_key]),
-                       invalid_at: toString(r[$invalid_at_key]),
-                       expired_at: toString(r[$expired_at_key])
-                     } ] AS _fe
-            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
-            RETURN n.uuid AS uuid,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | ev[$evidence_kind_key] ] AS evidence_node_kinds,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
-                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
-                   [ (wa)-[about_rel]->(n)
-                     WHERE type(about_rel) = $about_type
-                       AND $wa_label IN labels(wa)
-                       AND (
-                         (coalesce(wa[$wa_ns_key], '') IN ['', 'default']
-                          AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
-                         OR coalesce(wa[$wa_ns_key], '') = coalesce(n.namespace, n.group_id, '')
-                       )
-                     | {
-                         status: wa[$wa_status_key],
-                         artifact_type: wa[$wa_type_key],
-                         superseded_by: head([ (rep)-[sup_rel]->(wa)
-                                               WHERE type(sup_rel) = $supersedes_type
-                                                 AND $wa_label IN labels(rep)
-                                               | rep[$wa_uuid_key] ])
-                       } ] AS work_artifacts,
-                   {
-                     total: size(_fe),
-                     active: size(_active_fe),
-                     expired: size(_fe) - size(_active_fe),
-                     valid_ats: CASE
-                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
-                            AND all(e IN _active_fe WHERE e.valid_at IS NOT NULL)
-                       THEN [e IN _active_fe | e.valid_at]
-                       ELSE []
-                     END,
-                     invalid_ats: CASE
-                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
-                            AND all(e IN _active_fe WHERE e.invalid_at IS NOT NULL)
-                       THEN [e IN _active_fe | e.invalid_at]
-                       ELSE []
-                     END
-                   } AS fact_temporal
-        """
-        return self.neo4j.execute(
-            query,
-            params={
-                "uuids": node_uuids,
-                "relates_to_type": "RELATES_TO",
-                "fact_key": "fact",
-                "rederive_pending_key": "rederive_pending",
-                "valid_at_key": "valid_at",
-                "invalid_at_key": "invalid_at",
-                "expired_at_key": "expired_at",
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "wa_label": "WorkArtifact",
-                "about_type": "ABOUT",
-                "supersedes_type": "SUPERSEDES",
-                "wa_ns_key": "namespace",
-                "wa_status_key": "status",
-                "wa_type_key": "artifact_type",
-                "wa_uuid_key": "artifact_uuid",
-            },
-        )
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_candidate_provenance(node_uuids)
 
     def fetch_result_provenance(
+        self, uuids: list[str], namespace: str | None
+    ) -> list[dict[str, object]]:
+        """Raw "who said it" signals for recall result ids, in ONE batched query.
+
+        Each id resolves as exactly one of: an Entity (contributing episodes are the
+        ``MENTIONS`` episodes), a RELATES_TO fact edge (episodes whose uuid is in
+        ``r.episodes``), or a pending anchor (the anchor is itself the episode). Entities and
+        edges are tenant-scoped to ``namespace`` (no filter when None);
+        anchors are scoped the same way.
+
+        Per contributing Graphiti episode the query joins Menhir's receipt anchor
+        (``receipt.resolved_episode_uuid = epi.uuid``, indexed; see ``fetch_node_receipts``):
+        source is ``coalesce(receipt.source, epi.source)`` (Graphiti stamps a placeholder
+        ``'message'`` on ``epi`` until Menhir overwrites it, so the receipt wins), first-seen is
+        ``coalesce(receipt.reference_time, epi.valid_at, epi.created_at)`` and the turn ids come
+        from the receipt's ``ADMITTED_ON`` edges. Returns one row per matched id with
+        ``uuid``, ``sources`` (distinct, may include null), ``first_seen_at`` (min, string) and
+        ``turn_evidence_ids`` (distinct, at most 5). Ids matching nothing, and entities or edges
+        with no contributing episode (Views, projection- or scan-built nodes), return no row, so
+        they carry no provenance and no label. Raw signals only -- classification is in the
+        domain (``derive_recall_provenance``)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_result_provenance(uuids, namespace)
+
+    def _fetch_result_provenance_impl(
         self, uuids: list[str], namespace: str | None
     ) -> list[dict[str, object]]:
         """Raw "who said it" signals for recall result ids, in ONE batched query.
@@ -1536,38 +1617,9 @@ class MemoryQueryRepository:
         evidence/anchor comprehensions, so the three signals stay independent (no cartesian
         blow-up). ``episodic_resolved_episode_uuid_idx`` backs the lookup; without it this is a
         label scan per episode."""
-        query = """
-            MATCH (n:Entity {uuid: $uuid})
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-            OPTIONAL MATCH (receipt:Episodic)
-              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
-            WITH n,
-                 [ e IN collect(
-                     CASE WHEN epi IS NULL THEN null ELSE
-                       {uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}
-                     END
-                   ) WHERE e IS NOT NULL ] AS episodes
-            RETURN n.uuid AS uuid,
-                   coalesce(n['view_name'], n.name) AS name,
-                   n.view_kind AS view_kind,
-                   episodes,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | {kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]} ] AS evidence,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
-        """
-        rows = self.neo4j.execute(
-            query,
-            params={
-                "uuid": node_uuid,
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "evidence_ref_key": "ref",
-            },
-        )
-        return dict(rows[0]) if rows else None
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_node_receipts(node_uuid)
 
     def fetch_adjacency_pairs(
         self,
@@ -2194,21 +2246,21 @@ class MemoryQueryRepository:
         ``deferred_at`` is set when a provider fault stopped the batch on that repair (#874), so
         one item whose call always times out cannot stop every run at the head of the queue.
         """
-        rows = self.neo4j.execute(
-            """
-            MATCH (rr:DerivedRederiveRepair)
-            WHERE rr.status = 'pending'
-            RETURN rr.repair_key AS repair_key, rr.item_uuid AS item_uuid,
-                   rr.item_kind AS item_kind, rr.namespace AS namespace,
-                   coalesce(rr.attempts, 0) AS attempts
-            ORDER BY coalesce(rr.deferred_at, rr.created_at) ASC, rr.repair_key ASC
-            LIMIT $limit
-            """,
-            params={"limit": int(limit)},
-        )
-        return [dict(row) for row in rows]
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).list_pending_derived_rederive(limit)
 
     def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+        """Snapshot a flagged item plus its remaining source episode contents.
+
+        Returns None when the item no longer exists. ``episodes`` is the CAS token (with
+        ``flagged_at``); ``sources`` is the content of the remaining source episodes.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).load_derived_rederive_item(item_kind, item_uuid)
+
+    def _load_derived_rederive_item_impl(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
         """Snapshot a flagged item plus its remaining source episode contents.
 
         Returns None when the item no longer exists. ``episodes`` is the CAS token (with

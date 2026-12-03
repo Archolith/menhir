@@ -64,7 +64,7 @@ def test_backend_wiring_requires_lane(monkeypatch, lane):
             return SimpleNamespace()
 
     captured = _Captured()
-    monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", _Inert)
+    monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", _Inert)
     monkeypatch.setattr("menhir.core.bootstrap.MemoryGraphAdapter", _Inert)
     monkeypatch.setattr("menhir.core.bootstrap.GraphitiClient", FakeGraphiti)
     monkeypatch.setattr("menhir.core.bootstrap.LLMAdapter", FakeLLM)
@@ -90,7 +90,7 @@ def test_backend_wiring_with_default_authority_follows_lane(monkeypatch, setting
             return SimpleNamespace()
 
     captured = _Captured()
-    monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", _Inert)
+    monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", _Inert)
     monkeypatch.setattr("menhir.core.bootstrap.MemoryGraphAdapter", _Inert)
     monkeypatch.setattr("menhir.core.bootstrap.GraphitiClient", FakeGraphiti)
     monkeypatch.setattr("menhir.core.bootstrap.LLMAdapter", FakeLLM)
@@ -111,7 +111,7 @@ def test_hook_cli_wiring_requires_lane(monkeypatch, lane):
             return SimpleNamespace()
 
     captured = _Captured()
-    monkeypatch.setattr("menhir.cli.bootstrap.Neo4jRepository", _Inert)
+    monkeypatch.setattr("menhir.cli.bootstrap.open_graph_store", _Inert)
     monkeypatch.setattr("menhir.core.bootstrap.MemoryGraphAdapter", _Inert)
     monkeypatch.setattr("menhir.infrastructure.graphiti_client.GraphitiClient", FakeGraphiti)
     monkeypatch.setattr("menhir.services.recall_service.RecallService", _fake_recall(captured))

@@ -66,6 +66,9 @@ ALLOWED = {
         "gated", "the one helper both consolidation call sites use"),
     ("cleanup_orphan_episodes", f"{_ADAPTER}.cleanup_orphan_episodes"): (
         "delegate", "adapter forwards to the repository"),
+    ("cleanup_orphan_episodes",
+     "infrastructure/neo4j_backend/__init__.py::Neo4jBackend.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
+        "delegate", "Neo4jBackend facade forwards to EpisodeMaintenanceRepository"),
     # The dry-run preview in lifecycle_consolidation passes dry_run=True and deletes nothing; it is
     # a read-only count (see test_cleanup_orphan_episodes_call_sites).
     ("cleanup_orphan_episodes",
@@ -110,6 +113,8 @@ CLASSIFIED = {
     _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
     _I + "work_artifact_repository.py::WorkArtifactRepository.delete_artifact":
         ("operator", "explicit artifact delete"),
+    _I + "typed_assertion_models.py::_RECORD_CYPHER":
+        ("derived", "replaces superseded typed assertion link"),
     _I + "cypher.py::Cypher._render_op": ("derived", "query builder rendering, not a call site"),
     _I + "episode_lifecycle.py::EpisodeLifecycleRepository.clear_uncompleted_twin_link":
         ("derived", "drops an uncited empty twin before re-extraction (#905)"),
@@ -146,7 +151,6 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.retire_prior_version_occurrences":
         ("derived", "evidence version retirement"),
-    _I + "typed_assertion_models.py::_RECORD_CYPHER": ("derived", "assertion record rebuild"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
         ("operator", "explicit scalar-state migration; no caller in src"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.restore_rebound_assertions":
@@ -154,7 +158,7 @@ CLASSIFIED = {
     _I + "view_write_repository.py::ViewWriteRepositoryMixin._replace_fact_provenance":
         ("derived", "view provenance rewrite"),
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
-    "services/graphiti_replay.py::seed_target":
+    _I + "graph_backend.py::GraphBackend.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
 }
 
@@ -425,7 +429,7 @@ def test_classifications_are_well_formed_and_automatic_ones_are_census_targets()
         assert category in {"automatic", "operator", "derived", "replay-only"}, key
         assert reason.strip(), key
         if category == "automatic":
-            assert key.rsplit(".", 1)[-1] in TARGETS, f"{key}: automatic deletes must be census targets"
+            assert key.split("::", 1)[-1].rsplit(".", 1)[-1] in TARGETS, f"{key}: automatic deletes must be census targets"
 
 
 # --------------------------------------------------------------------------- self-tests

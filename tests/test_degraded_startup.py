@@ -218,7 +218,7 @@ class TestUnavailableLLMAdapter:
 class TestBuildMemoryServicesCapabilities:
     @pytest.mark.unit
     def test_queue_only_capabilities_produce_sentinels(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: object())
+        monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda *args, **kwargs: object())
 
         caps = _caps(graphiti_llm_ready=False, embedder_ready=False, reranker_ready=False)
         built = build_memory_services(settings=MemorySettings(), capabilities=caps)
@@ -252,7 +252,7 @@ class TestBuildMemoryServicesCapabilities:
             (ProjectionWorkerRegistration(SCALAR_STATE_PROJECTION, materialize),)
             if registered else ()
         )
-        monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: graph)
+        monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda *args, **kwargs: graph)
         monkeypatch.setattr(projection_lifecycle_repository, "ProjectionLifecycleRepository", bind_queue)
         monkeypatch.setattr(runtime_mod._state, "scheduler", None)
         monkeypatch.setattr(runtime_mod.MaintenanceScheduler, "start", AsyncMock())
@@ -315,7 +315,7 @@ class TestBuildMemoryServicesCapabilities:
         registration = ProjectionWorkerRegistration(
             SCALAR_STATE_PROJECTION, lambda _tx, _token: "hash", semantic_hash="h1",
         )
-        monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: object())
+        monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda *_a, **_kw: object())
         monkeypatch.setattr(
             projection_lifecycle_repository, "ProjectionLifecycleRepository", lambda *_a, **_kw: queue,
         )
@@ -497,7 +497,7 @@ def _artifacts_with_edge_sync(side_effect=None, value=7):
         ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
         phase_one_schema_ready=lambda **_: next(readiness),  # bootstrap, then exact post-check
-        bootstrap_phase_one=lambda: SimpleNamespace(
+        bootstrap_phase_one=lambda **_: SimpleNamespace(
             success=True, queries_executed=1, failures=[]
         ),
         sync_edge_counts=(

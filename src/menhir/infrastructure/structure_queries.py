@@ -718,27 +718,9 @@ class StructureGraphWriter:
         genuinely has no dependents, or it was never indexed. Callers need this to tell them
         apart -- reporting absence as fact is how a truncated index produces a false all-clear.
         """
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
-            RETURN n.files_discovered AS discovered,
-                   n.files_eligible   AS eligible,
-                   n.files_indexed    AS indexed,
-                   n.partial_index    AS partial
-            """,
-            {"p": project_name},
-        )
-        if not rows:
-            # Project absent, or scanned before coverage was recorded. Unknown, not complete.
-            return {"known": False, "partial_index": False}
-        r = rows[0]
-        return {
-            "known": r.get("indexed") is not None,
-            "files_discovered": r.get("discovered"),
-            "files_eligible": r.get("eligible"),
-            "files_indexed": r.get("indexed"),
-            "partial_index": bool(r.get("partial")),
-        }
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).structure_reads().get_project_coverage(project_name)
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
         """Subset of *file_paths* that exist as indexed entities for *project*, matched EXACTLY.
@@ -747,18 +729,9 @@ class StructureGraphWriter:
         `domain.structure_paths`). Normalizing again here, differently, is what let
         `/src/a.py` count as indexed while the traversal matched nothing (#679).
         """
-        if not file_paths:
-            return set()
-        rows = self.neo4j.execute(
-            """
-            UNWIND $paths AS p
-            MATCH (n:Entity {structure_project: $proj, structure_path: p})
-            RETURN DISTINCT n.structure_path AS path
-            """,
-            {"proj": project, "paths": list(dict.fromkeys(file_paths))},
-        )
-        wanted = set(file_paths)
-        return {str(r["path"]) for r in rows if str(r.get("path") or "") in wanted}
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).structure_reads().which_paths_indexed(project, file_paths)
 
     def get_scan_fingerprint(
         self, project_name: str, *, project_id: str | None = None
@@ -801,16 +774,9 @@ class StructureGraphWriter:
         MERGE target of a cross-project reference (measured: 2 of 63 carry no root_path). Neither
         is a claim, so neither should refuse a scan.
         """
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
-            RETURN n.root_path AS root_path
-            """,
-            {"name": project_name},
-        )
-        if rows and rows[0].get("root_path"):
-            return str(rows[0]["root_path"])
-        return None
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).get_project_root_path(project_name)
 
     def get_beacon_evidence_guard(self, project_name: str) -> dict[str, Any]:
         """Return the project facts and writer revision that fence one evidence read.
@@ -1289,121 +1255,23 @@ class StructureGraphWriter:
         # definition of the same query, free to diverge silently from the canonical one. Five
         # round trips become three; the last two are a maintainability boundary, not an
         # oversight.
-        rows = self.neo4j.execute(
-            """
-            CALL {
-                MATCH (n:Entity {structure_project: $p})
-                WITH n.structure_role AS role, count(n) AS cnt
-                RETURN collect({role: role, cnt: cnt}) AS raw_entities
-            }
-            CALL {
-                MATCH (a:Entity {structure_project: $p})-[r]->(b:Entity)
-                WITH type(r) AS rel, count(r) AS cnt
-                RETURN collect({rel: rel, cnt: cnt}) AS raw_edges
-            }
-            CALL {
-                OPTIONAL MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
-                RETURN n.content AS description, n.stack AS stack,
-                       n.indexed_description AS indexed_description
-                LIMIT 1
-            }
-            RETURN raw_entities, raw_edges, description, stack, indexed_description
-            """,
-            {"p": project},
-        )
-        row = rows[0] if rows else {}
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        def _tally(items: list[dict[str, Any]] | None, key: str) -> dict[str, int]:
-            """Read the GROUPED rows back into a dict.
-
-            The grouping happens server-side, inside each subquery, and that is load-bearing
-            rather than stylistic: collecting one map per node and counting them here would
-            ship a map for every entity in the project -- thousands, on a real codebase -- to
-            replace a handful of aggregated rows. That would be a bandwidth regression
-            introduced by a latency fix, which is worse than the finding.
-            """
-            counts: dict[str, int] = {}
-            for item in items or []:
-                name = item.get(key)
-                if name is None:
-                    continue
-                counts[str(name)] = counts.get(str(name), 0) + int(item.get("cnt") or 0)
-            return counts
-
-        indexed_description = row.get("indexed_description")
-        return {
-            "project": project,
-            "description": row.get("description") or "",
-            # None when the project node predates the property (or is absent): the reader
-            # cannot tell an empty scanner result from an unrecorded one, so it says so.
-            "indexed_description": (
-                None if indexed_description is None else str(indexed_description)
-            ),
-            "stack": row.get("stack") or "",
-            "entities": _tally(row.get("raw_entities"), "role"),
-            "edges": _tally(row.get("raw_edges"), "rel"),
-            "coverage": self.get_project_coverage(project),
-            "contains_repos": self.query_contained_repos(project),
-        }
+        return build_graph_backend(self.neo4j).structure_reads().query_overview(project)
 
     def query_contained_repos(self, project: str) -> list[dict[str, str]]:
         """Nested repositories this project contains, via CONTAINS_REPO."""
-        rows = self.neo4j.execute(
-            """
-            MATCH (p:Entity {structure_project: $p, structure_role: 'project'})
-                  -[r:CONTAINS_REPO]->(child:Entity {structure_role: 'project'})
-            RETURN child.structure_project AS name, r.rel_path AS rel_path
-            ORDER BY rel_path
-            """,
-            {"p": project},
-        )
-        return [
-            {"name": str(r["name"]), "rel_path": str(r.get("rel_path") or "")}
-            for r in rows
-        ]
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).structure_reads().query_contained_repos(project)
 
     def query_files(self, project: str, path_filter: str = "") -> list[dict[str, str]]:
         """List files in a project, optionally filtered by path prefix."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         if path_filter:
             path_filter = self._query_path(project, path_filter, prefix=True)
-        if path_filter:
-            rows = self.neo4j.execute(
-                """
-                MATCH (n:Entity {structure_project: $p})
-                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test']
-                  AND n.structure_path STARTS WITH $prefix
-                RETURN n.structure_path AS path, n.structure_role AS role,
-                       n.content AS description,
-                       coalesce(n.hot_count, 0) AS hot_count
-                ORDER BY n.structure_path
-                """,
-                {"p": project, "prefix": path_filter},
-            )
-        else:
-            rows = self.neo4j.execute(
-                """
-                MATCH (n:Entity {structure_project: $p})
-                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test']
-                RETURN n.structure_path AS path, n.structure_role AS role,
-                       n.content AS description,
-                       coalesce(n.hot_count, 0) AS hot_count
-                ORDER BY n.structure_path
-                """,
-                {"p": project},
-            )
-        return [
-            {
-                "path": str(r["path"]),
-                "role": str(r["role"]),
-                "description": str(r.get("description", "")),
-                **(
-                    {"hot_count": int(r["hot_count"])}
-                    if int(r.get("hot_count", 0) or 0) > 0
-                    else {}
-                ),
-            }
-            for r in rows
-        ]
+        return build_graph_backend(self.neo4j).structure_reads().query_files(project, path_filter)
 
     def query_documents(
         self, project: str, path_filter: str = "", document_type: str | None = None
@@ -1450,70 +1318,24 @@ class StructureGraphWriter:
 
     def query_imports(self, project: str, file_path: str) -> dict[str, list[str]]:
         """Return what a file imports and what imports it."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         file_path = self._query_path(project, file_path)
-        outgoing = self.neo4j.execute(
-            """
-            MATCH (a:Entity {structure_project: $p, structure_path: $f})-[:IMPORTS]->(b:Entity)
-            RETURN b.structure_path AS path ORDER BY path
-            """,
-            {"p": project, "f": file_path},
-        )
-        incoming = self.neo4j.execute(
-            """
-            MATCH (a:Entity)-[:IMPORTS]->(b:Entity {structure_project: $p, structure_path: $f})
-            RETURN a.structure_path AS path ORDER BY path
-            """,
-            {"p": project, "f": file_path},
-        )
-        return {
-            "imports": [str(r["path"]) for r in outgoing],
-            "imported_by": [str(r["path"]) for r in incoming],
-        }
+        return build_graph_backend(self.neo4j).structure_reads().query_imports(project, file_path)
 
     def query_tests(self, project: str, file_path: str = "") -> list[dict[str, str]]:
         """Return test→source mappings, optionally filtered to a source file."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         if file_path:
             file_path = self._query_path(project, file_path)
-        if file_path:
-            rows = self.neo4j.execute(
-                """
-                MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p, structure_path: $f})
-                RETURN t.structure_path AS test_file, s.structure_path AS source_file
-                ORDER BY t.structure_path
-                """,
-                {"p": project, "f": file_path},
-            )
-        else:
-            rows = self.neo4j.execute(
-                """
-                MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p})
-                RETURN t.structure_path AS test_file, s.structure_path AS source_file
-                ORDER BY t.structure_path
-                """,
-                {"p": project},
-            )
-        return [
-            {"test": str(r["test_file"]), "source": str(r["source_file"])} for r in rows
-        ]
+        return build_graph_backend(self.neo4j).structure_reads().query_tests(project, file_path)
 
     def query_endpoints(self, project: str) -> list[dict[str, str]]:
         """Return all endpoints exposed by a project."""
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity {structure_project: $p, structure_role: 'endpoint'})
-            RETURN n.name AS name, n.content AS description, n.structure_path AS path
-            ORDER BY n.name
-            """,
-            {"p": project},
-        )
-        return [
-            {
-                "name": str(r["name"]),
-                "description": str(r.get("description", "")),
-                "path": str(r.get("path", "")),
-            }
-            for r in rows
-        ]
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).structure_reads().query_endpoints(project)
 
     def query_dependencies(self, project: str) -> list[str]:
         """Return external dependency names for a project."""
@@ -1562,239 +1384,14 @@ class StructureGraphWriter:
             "cross_project_refs": [...],
         }
         """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         # #679: every sub-query below matches the stored spelling. Normalizing here, once,
         # keeps changed_set, all_impacted, the caller query and the coverage check in step.
         file_paths = self._query_paths(project, list(file_paths))
-
-        # Reverse-import BFS, one single-hop query per level. A variable-length path match
-        # enumerates every path, and the import graph has cycles (package `__init__` edges):
-        # one call ran 16+ minutes on menhir's own graph. Each node is expanded at most once.
-        changed_set = set(file_paths)
-        min_hop: dict[str, int] = {}
-        # #681: a test that imports changed code is affected whatever its name says. Only a
-        # test that imports it directly, or through test helpers alone, is selected: reaching
-        # `tests/conftest.py` through five source hops would select the whole suite for over a
-        # third of the files in a real project, which is "run everything" with extra steps.
-        # value: (hop, changed file it reaches through a chain of tests only)
-        importing_tests: dict[str, tuple[int, str]] = {}
-        # layer: path -> changed file it was first reached from (smallest at that hop)
-        layer: dict[str, str] = {p: p for p in file_paths}
-        test_layer: dict[str, str] = dict(layer)  # nodes reached through tests only
-        visited = set(changed_set)
-        test_visited = set(changed_set)
-        for hop in range(1, max_depth + 1):
-            if not layer and not test_layer:
-                break
-            rows = self.neo4j.execute(
-                """
-                UNWIND $layer AS lp
-                MATCH (t:Entity {structure_project: $p, structure_path: lp})
-                OPTIONAL MATCH (t)<-[:IMPORTS]-(i:Entity {structure_project: $p})
-                RETURN lp AS target, t.structure_role AS target_role,
-                       i.structure_path AS importer_path, i.structure_role AS importer_role
-                """,
-                {"p": project, "layer": sorted(set(layer) | set(test_layer))},
-            )
-            next_layer: dict[str, str] = {}
-            next_test: dict[str, str] = {}
-            for row in rows:
-                target = row.get("target")
-                if hop == 1 and target in changed_set and row.get("target_role") == "test":
-                    importing_tests[target] = (0, target)
-                imp = row.get("importer_path")
-                if not imp or imp in changed_set:
-                    continue
-                if target in layer and imp not in visited:
-                    origin = layer[target]
-                    next_layer[imp] = min(origin, next_layer.get(imp, origin))
-                if target in test_layer and imp not in test_visited and row.get("importer_role") == "test":
-                    origin = test_layer[target]
-                    next_test[imp] = min(origin, next_test.get(imp, origin))
-            for imp in next_layer:
-                min_hop[imp] = hop
-            for imp, origin in next_test.items():
-                importing_tests.setdefault(imp, (hop, origin))
-            visited |= next_layer.keys()
-            test_visited |= next_test.keys()
-            layer, test_layer = next_layer, next_test
-
-        direct = {p for p, hop in min_hop.items() if hop == 1}
-        transitive = set(min_hop) - direct
-
-        # #683: say when max_depth cut the traversal. Only files first reached AT the limit can
-        # have importers beyond it; one single-hop look from them is enough.
-        frontier = sorted(p for p, hop in min_hop.items() if hop >= max_depth)
-        depth_truncated = False
-        if frontier:
-            beyond = self.neo4j.execute(
-                """
-                UNWIND $frontier AS fp
-                MATCH (f:Entity {structure_project: $p, structure_path: fp})
-                      <-[:IMPORTS]-(nxt:Entity {structure_project: $p})
-                WHERE NOT nxt.structure_path IN $seen
-                RETURN nxt.structure_path AS path
-                LIMIT 1
-                """,
-                {
-                    "p": project,
-                    "frontier": frontier,
-                    "seen": sorted(changed_set | direct | transitive),
-                },
-            )
-            depth_truncated = bool(beyond)
-
-        # Find affected tests: tests that cover any changed/affected file
-        all_impacted = list(changed_set | direct | transitive)
-        test_rows = self.neo4j.execute(
-            """
-            UNWIND $paths AS src_path
-            MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p, structure_path: src_path})
-            RETURN DISTINCT t.structure_path AS test_file, s.structure_path AS covers
-            ORDER BY t.structure_path
-            """,
-            {"p": project, "paths": all_impacted},
+        return build_graph_backend(self.neo4j).structure_reads().query_blast_radius(
+            project, file_paths, max_depth=max_depth, namespace=namespace
         )
-        affected_tests = [
-            {"test": str(r["test_file"]), "covers": str(r["covers"]), "via": "name"}
-            for r in test_rows
-            if r.get("test_file")
-        ]
-        named = {t["test"] for t in affected_tests}
-        for test_path, (dist, covers) in sorted(importing_tests.items()):
-            target = _test_selection(test_path)
-            if target and target not in named:
-                named.add(target)
-                via = "changed" if dist == 0 else "imports"
-                affected_tests.append({"test": target, "covers": covers, "via": via})
-
-        # Cross-project impact: check if any changed file is an endpoint or has CALLS edges
-        xref_rows = self.neo4j.execute(
-            """
-            MATCH (src:Entity {structure_project: $p, structure_role: 'project'})-[r:CALLS]->(tgt:Entity)
-            RETURN tgt.name AS target, r.mechanism AS mechanism
-            """,
-            {"p": project},
-        )
-        cross_refs = [
-            {"target": str(r["target"]), "mechanism": str(r.get("mechanism", ""))}
-            for r in xref_rows
-        ]
-
-        # Related memories: semantic memories anchored to impacted files
-        # One past the cap so the caller can be told more exist (#683).
-        related_memories = self.query_linked_memories(
-            project, all_impacted, limit=_RELATED_MEMORY_CAP + 1, namespace=namespace
-        )
-        related_memories_truncated = len(related_memories) > _RELATED_MEMORY_CAP
-        related_memories = related_memories[:_RELATED_MEMORY_CAP]
-
-        # Open TODOs at any impacted location. Matched on the todo's own
-        # normalized :TodoLocation (exact project + path) rather than the
-        # REFERENCES_FILE edge, which resolved only 13 of 77 todos because
-        # code_ref mixes workspace- and project-relative forms while the old
-        # resolver required the stored path to END WITH the ref.
-        #
-        # Line and symbol are narrowing detail, never identity: a todo naming a
-        # file with no line still surfaces for that file.
-        #
-        # Namespace is read off the owning :Todo -- locations deliberately carry
-        # no copy of it -- and follows the same requested-plus-default rule as
-        # list_todos/get_todo so this path cannot leak across silos.
-        todo_namespaces = [namespace, _DEFAULT_TODO_NAMESPACE] if namespace else None
-        todo_rows = self.neo4j.execute(
-            """
-            UNWIND $paths AS src_path
-            MATCH (t:Todo {status: 'open'})-[:HAS_LOCATION]->(l:TodoLocation)
-            WHERE l.resolution_status = 'resolved'
-              AND (
-                    l.path = src_path
-                    // A bare filename ("CardPrintingImportService.java") is a
-                    // legitimate but underspecified declaration. Match it on
-                    // basename only -- narrower than the old blanket ENDS WITH,
-                    // which is what made an unrelated ref match any suffix.
-                    OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH ('/' + l.path))
-                  )
-              AND (l.project IS NULL OR l.project = $p)
-              AND ($namespaces IS NULL OR t.namespace IN $namespaces)
-            RETURN DISTINCT
-                t.uuid     AS uuid,
-                t.content  AS content,
-                t.priority AS priority,
-                t.code_ref AS code_ref,
-                src_path   AS file_path
-            ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END
-            """,
-            {"paths": all_impacted, "p": project, "namespaces": todo_namespaces},
-        )
-        open_todos = [
-            {
-                "uuid": str(r["uuid"]),
-                "content": str(r["content"]),
-                "priority": str(r["priority"]),
-                "code_ref": r.get("code_ref"),
-                "file_path": str(r["file_path"]),
-            }
-            for r in todo_rows
-            if r.get("uuid")
-        ]
-
-        # Function-level callers via intra-project CALLS edges
-        fn_caller_rows = self.neo4j.execute(
-            """
-            UNWIND $paths AS changed_path
-            MATCH (f:Entity {structure_project: $p, structure_path: changed_path})
-            MATCH (f)-[:DEFINES]->(callee_sym:Entity {structure_role: 'symbol'})
-            MATCH (caller_sym:Entity {structure_role: 'symbol', structure_project: $p})-[:CALLS]->(callee_sym)
-            MATCH (caller_file:Entity {structure_project: $p})-[:DEFINES]->(caller_sym)
-            WHERE caller_file.structure_path <> changed_path
-              AND NOT caller_file.structure_path IN $paths
-            RETURN DISTINCT
-                caller_sym.name AS caller_name,
-                caller_sym.symbol_parent AS caller_class,
-                caller_file.structure_path AS caller_file,
-                callee_sym.name AS callee_name,
-                callee_sym.symbol_parent AS callee_class
-            ORDER BY caller_file.structure_path, caller_sym.name
-            LIMIT $limit
-            """,
-            {"p": project, "paths": file_paths, "limit": _FUNCTION_CALLER_CAP + 1},
-        )
-        function_callers_truncated = len(fn_caller_rows) > _FUNCTION_CALLER_CAP
-        fn_caller_rows = fn_caller_rows[:_FUNCTION_CALLER_CAP]
-        function_callers = [
-            {
-                "caller": f"{r['caller_class']}.{r['caller_name']}"
-                if r.get("caller_class")
-                else str(r["caller_name"]),
-                "caller_file": str(r["caller_file"]),
-                "callee": f"{r['callee_class']}.{r['callee_name']}"
-                if r.get("callee_class")
-                else str(r["callee_name"]),
-            }
-            for r in fn_caller_rows
-            if r.get("caller_file")
-        ]
-
-        # Coverage qualification: which requested paths are actually in the index, and is the
-        # project's index complete? Without this the caller cannot distinguish "nothing
-        # depends on this file" from "this file was never scanned".
-        indexed = self.which_paths_indexed(project, list(file_paths))
-        return {
-            "changed": sorted(changed_set),
-            "directly_affected": sorted(direct),
-            "transitively_affected": sorted(transitive),
-            "affected_tests": affected_tests,
-            "cross_project_refs": cross_refs,
-            "related_memories": related_memories,
-            "related_memories_truncated": related_memories_truncated,
-            "open_todos": open_todos,
-            "function_callers": function_callers,
-            "function_callers_truncated": function_callers_truncated,
-            "max_depth": max_depth,
-            "depth_truncated": depth_truncated,
-            "unindexed_paths": sorted(p for p in file_paths if p not in indexed),
-            "coverage": self.get_project_coverage(project),
-        }
 
     def query_affected_tests(
         self, project: str, file_paths: list[str] | None = None, max_depth: int = 5
@@ -1917,9 +1514,11 @@ class StructureGraphWriter:
         self, projects: list[str], file_path: str
     ) -> tuple[str, list[str]] | None:
         """Return neighbors only if the reference identifies one file across the supplied projects."""
-        from menhir.infrastructure.structural_anchoring import resolve_structural_entities
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        matches = resolve_structural_entities(self.neo4j, [file_path], project_filter=projects)
+        matches = build_graph_backend(self.neo4j).resolve_structural_entities(
+            projects, [file_path], limit=None
+        )
         if len(matches) != 1:
             return None
         file = matches[0]
@@ -1970,284 +1569,40 @@ class StructureGraphWriter:
         The result is restricted to the given namespace when one is supplied, and
         unfiltered when it is None.
         """
-        if not file_paths:
-            return []
-        # Isolation is opt-in (domain/namespace.py): an unspecified namespace must not filter,
-        # so the predicate is omitted entirely rather than passed as a null-guarded no-op.
-        # Predicated on group_id, the load-bearing isolation boundary -- `namespace` on a node
-        # is only the defense-in-depth stamp. NULL group_id therefore does NOT match a scoped
-        # read: this is a leak fix, so an unstamped node fails closed rather than open.
-        group_ids = namespace_to_group_ids(namespace)
-        params: dict[str, Any] = {"p": project, "paths": file_paths, "limit": limit}
-        tenancy_filter = ""
-        if group_ids is not None:
-            tenancy_filter = "AND sem.group_id IN $group_ids"
-            params["group_ids"] = group_ids
-        rows = self.neo4j.execute(
-            f"""
-            UNWIND $paths AS fp
-            MATCH (struct:Entity {{structure_project: $p, structure_path: fp}})
-                  <-[r:ANCHORED_TO]-(sem:Entity)
-            WHERE sem.structure_role IS NULL
-              AND coalesce(sem.freshness, 'ACTIVE') <> 'GONE'
-              {tenancy_filter}
-            WITH sem, struct, r
-            ORDER BY sem.last_accessed DESC
-            RETURN sem.uuid AS uuid,
-                   sem.name AS name,
-                   left(coalesce(sem.content, sem.summary, ''), 120) AS preview,
-                   collect(DISTINCT struct.structure_path)[0] AS linked_file,
-                   collect(DISTINCT r.anchor_source)[0] AS anchor_source,
-                   max(sem.last_accessed) AS last_accessed
-            ORDER BY last_accessed DESC
-            LIMIT $limit
-            """,
-            params,
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).structure_reads().query_linked_memories(
+            project, file_paths, limit=limit, namespace=namespace
         )
-        return [
-            {
-                "uuid": str(r["uuid"]),
-                "name": str(r.get("name", "")),
-                "preview": str(r.get("preview", "")),
-                "linked_file": str(r.get("linked_file", "")),
-                "anchor_source": str(r.get("anchor_source", "")),
-            }
-            for r in rows
-            if r.get("uuid")
-        ]
 
     def list_projects(self) -> list[dict[str, str]]:
         """Return all ingested project entities."""
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity {structure_role: 'project'})
-            RETURN n.structure_project AS name, n.content AS description,
-                   coalesce(properties(n)['stack'], '') AS stack,
-                   coalesce(properties(n)['root_path'], '') AS root_path,
-                   properties(n)['files_eligible'] AS files_eligible,
-                   properties(n)['files_indexed'] AS files_indexed,
-                   coalesce(properties(n)['partial_index'], false) AS partial_index
-            ORDER BY name
-            """,
-        )
-        return [
-            {
-                "name": str(r["name"]),
-                "description": str(r.get("description", "")),
-                "stack": str(r.get("stack", "")),
-                "root_path": str(r.get("root_path", "")),
-                "files_eligible": r.get("files_eligible"),
-                "files_indexed": r.get("files_indexed"),
-                "partial_index": bool(r.get("partial_index")),
-            }
-            for r in rows
-        ]
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).list_structure_projects()
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
-        """Return structure_project values that have entities but no project entity.
+        """Return structure_project values that have entities but no project entity."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        `list_projects` can only see projects that still have a project node, so an entity set
-        whose project node was deleted becomes invisible: it appears in no listing, and every
-        staleness check runs off the listing. Live graph carried 3,580 such entities across 11
-        names, the largest being yawn.bot (1,255) and cth.context-engine (1,156).
-        """
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity)
-            WHERE n.structure_project IS NOT NULL
-            WITH n.structure_project AS name,
-                 collect(DISTINCT n.structure_role) AS roles,
-                 count(*) AS entities
-            WHERE NOT 'project' IN roles
-            RETURN name, entities
-            ORDER BY entities DESC, name
-            """,
-        )
-        return [
-            {"name": str(r["name"]), "entities": int(r.get("entities", 0))}
-            for r in rows
-        ]
+        return build_graph_backend(self.neo4j).list_orphan_structure_projects()
 
     def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
         """Return symbols for a file (exact path), directory prefix (trailing /), or whole project."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         if path:
             path = self._query_path(project, path, prefix=True)
-        if not path:
-            sym_rows = self.neo4j.execute(
-                """
-                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
-                RETURN sym.name AS name, sym.symbol_kind AS kind,
-                       sym.symbol_signature AS sig, sym.content AS doc,
-                       sym.symbol_line AS line, sym.symbol_parent AS parent,
-                       sym.symbol_decorator AS decorator,
-                       sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
-                """,
-                {"p": project},
-            )
-            trunc_rows = self.neo4j.execute(
-                """
-                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
-                RETURN count(f) > 0 AS any_truncated
-                """,
-                {"p": project},
-            )
-        elif path.endswith("/"):
-            sym_rows = self.neo4j.execute(
-                """
-                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
-                WHERE sym.structure_path STARTS WITH $prefix
-                RETURN sym.name AS name, sym.symbol_kind AS kind,
-                       sym.symbol_signature AS sig, sym.content AS doc,
-                       sym.symbol_line AS line, sym.symbol_parent AS parent,
-                       sym.symbol_decorator AS decorator,
-                       sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
-                """,
-                {"p": project, "prefix": path},
-            )
-            trunc_rows = self.neo4j.execute(
-                """
-                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
-                WHERE f.structure_path STARTS WITH $prefix
-                RETURN count(f) > 0 AS any_truncated
-                """,
-                {"p": project, "prefix": path},
-            )
-        else:
-            sym_rows = self.neo4j.execute(
-                """
-                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
-                WHERE sym.structure_path STARTS WITH $prefix
-                RETURN sym.name AS name, sym.symbol_kind AS kind,
-                       sym.symbol_signature AS sig, sym.content AS doc,
-                       sym.symbol_line AS line, sym.symbol_parent AS parent,
-                       sym.symbol_decorator AS decorator,
-                       sym.structure_path AS fqpath
-                ORDER BY sym.symbol_line
-                """,
-                {"p": project, "prefix": path + "::"},
-            )
-            trunc_rows = self.neo4j.execute(
-                """
-                MATCH (f:Entity {structure_project: $p, structure_path: $file_path})
-                RETURN coalesce(f.symbols_truncated, false) AS any_truncated
-                """,
-                {"p": project, "file_path": path},
-            )
-
-        symbols = [
-            {
-                "name": str(r.get("name", "")),
-                "kind": str(r.get("kind", "")),
-                "sig": str(r.get("sig", "")),
-                "doc": str(r.get("doc", "")),
-                "line": int(r["line"]) if r.get("line") is not None else 0,
-                "parent": str(r.get("parent", "")),
-                "decorator": str(r.get("decorator", "")),
-            }
-            for r in sym_rows
-        ]
-        any_truncated = (
-            bool(trunc_rows[0].get("any_truncated", False)) if trunc_rows else False
-        )
-        return {"symbols": symbols, "truncated": any_truncated}
+        return build_graph_backend(self.neo4j).query_symbols(project, path)
 
     def query_context(self, project: str, path: str = "") -> dict[str, Any]:
         """Return full context for a single file: summary, symbols, imports, imported_by, tested_by."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
         if not path:
             raise ValueError("path is required for context query")
         path = self._query_path(project, path)
-
-        # CF-73: one round trip, not five. The five statements this replaces all anchored on
-        # the same `(f:Entity {structure_project, structure_path})` pattern and were independent
-        # of one another, so they compose as OPTIONAL MATCH branches over one anchor.
-        #
-        # Each branch is collected in its OWN `CALL { ... }` subquery, which is the part that
-        # matters. Chaining OPTIONAL MATCHes in a single scope multiplies rows -- two symbols
-        # times two importers is four rows -- and the counts then come out wrong in a way that
-        # only shows on a file that has several of both. A per-branch subquery aggregates before
-        # the next branch runs, so each returns exactly one list.
-        #
-        # `[x IN collect(...) WHERE x IS NOT NULL]` is not defensive noise: OPTIONAL MATCH on a
-        # file with no symbols yields one row of nulls, so an unfiltered collect returns `[null]`
-        # rather than `[]`, and a null path would reach the MCP caller as the string "None".
-        #
-        # The importer and tester branches are deliberately NOT filtered by `structure_project`,
-        # because the originals were not either -- `MATCH (importer:Entity)` qualified only the
-        # anchor. That is a cross-project leak (filed CF-224) but fixing it here would change
-        # what this returns under cover of a performance change. Pinned by
-        # `test_context_does_not_cross_project_boundaries`.
-        rows = self.neo4j.execute(
-            """
-            MATCH (f:Entity {structure_project: $p, structure_path: $path})
-            CALL {
-                WITH f
-                OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity)
-                WHERE sym.structure_role = 'symbol' AND sym.structure_project = $p
-                WITH sym ORDER BY sym.symbol_line
-                RETURN collect(CASE WHEN sym IS NULL THEN null ELSE {
-                    name: sym.name, kind: sym.symbol_kind, sig: sym.symbol_signature,
-                    doc: sym.content, line: sym.symbol_line, parent: sym.symbol_parent,
-                    decorator: sym.symbol_decorator
-                } END) AS raw_symbols
-            }
-            CALL {
-                WITH f
-                OPTIONAL MATCH (f)-[:IMPORTS]->(imp:Entity {structure_project: $p})
-                WITH imp ORDER BY imp.structure_path
-                RETURN collect(imp.structure_path) AS raw_imports
-            }
-            CALL {
-                WITH f
-            // CF-224: every branch carries `structure_project`, not only the anchor. An
-            // unqualified `MATCH (importer:Entity)` returns importers from EVERY project in the
-            // database -- and because two projects routinely share file paths, the leaked value
-            // looks exactly like one of the caller's own files.
-                OPTIONAL MATCH (importer:Entity {structure_project: $p})-[:IMPORTS]->(f)
-                WITH importer ORDER BY importer.structure_path
-                RETURN collect(importer.structure_path) AS raw_imported_by
-            }
-            CALL {
-                WITH f
-                OPTIONAL MATCH (t:Entity {structure_project: $p})-[:TESTS]->(f)
-                WITH t ORDER BY t.structure_path
-                RETURN collect(t.structure_path) AS raw_tested_by
-            }
-            RETURN f.content AS summary,
-                   coalesce(f.symbols_truncated, false) AS truncated,
-                   [x IN raw_symbols WHERE x IS NOT NULL] AS symbols,
-                   [x IN raw_imports WHERE x IS NOT NULL] AS imports,
-                   [x IN raw_imported_by WHERE x IS NOT NULL] AS imported_by,
-                   [x IN raw_tested_by WHERE x IS NOT NULL] AS tested_by
-            """,
-            {"p": project, "path": path},
-        )
-        if not rows:
-            return {"error": f"File not found in structure graph: {path}"}
-
-        row = rows[0]
-        symbols = [
-            {
-                "name": str(r.get("name") or ""),
-                "kind": str(r.get("kind") or ""),
-                "sig": str(r.get("sig") or ""),
-                "doc": str(r.get("doc") or ""),
-                "line": int(r["line"]) if r.get("line") is not None else 0,
-                "parent": str(r.get("parent") or ""),
-                "decorator": str(r.get("decorator") or ""),
-            }
-            for r in (row.get("symbols") or [])
-        ]
-        return {
-            "path": path,
-            "summary": str(row.get("summary", "")),
-            "truncated": bool(row.get("truncated", False)),
-            "symbols": symbols,
-            "imports": [str(x) for x in (row.get("imports") or [])],
-            "imported_by": [str(x) for x in (row.get("imported_by") or [])],
-            "tested_by": [str(x) for x in (row.get("tested_by") or [])],
-        }
+        return build_graph_backend(self.neo4j).structure_reads().query_context(project, path)
 
     # ------------------------------------------------------------------
     # Private — symbol writes

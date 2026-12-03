@@ -51,8 +51,8 @@ async def _wait_until(predicate, *, timeout_s: float = 10.0, interval_s: float =
 def test_context_builders_receive_configured_warden_profile(monkeypatch, stub_graphiti_client, hook):
     from menhir.cli.bootstrap import build_hook_services
 
-    monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", lambda **kwargs: SimpleNamespace())
-    monkeypatch.setattr("menhir.cli.bootstrap.Neo4jRepository", lambda **kwargs: SimpleNamespace())
+    monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda *args, **kwargs: SimpleNamespace())
+    monkeypatch.setattr("menhir.cli.bootstrap.open_graph_store", lambda _settings: SimpleNamespace())
     monkeypatch.setattr(
         "menhir.core.bootstrap.GraphitiClient.from_settings_with_capabilities",
         lambda settings, **kwargs: stub_graphiti_client,
@@ -1004,7 +1004,7 @@ def test_build_memory_services_applies_graphiti_timeout_setting(monkeypatch: pyt
             return None
 
     monkeypatch.setattr("menhir.core.bootstrap.GraphitiClient", FakeGraphitiClient)
-    monkeypatch.setattr("menhir.core.bootstrap.Neo4jRepository", FakeNeo4jRepository)
+    monkeypatch.setattr("menhir.core.bootstrap.open_graph_store", lambda _settings: FakeNeo4jRepository())
     monkeypatch.setattr("menhir.core.bootstrap.MemoryGraphAdapter", FakeMemoryGraphAdapter)
     monkeypatch.setattr("menhir.core.bootstrap.LifecycleService", FakeLifecycleService)
     monkeypatch.setattr("menhir.core.bootstrap.RecallService", FakeRecallService)
@@ -1752,7 +1752,11 @@ async def test_prepare_memory_runtime_initializes_graphiti_then_schema() -> None
     built.graphiti_client.build_indices_and_constraints = lambda force=False: _noop_async_increment(
         built.graphiti_client, "graphiti"
     )
-    built.graph_adapter.bootstrap_phase_one = lambda: _schema_result_increment(built.graph_adapter, "schema")
+    def bootstrap_schema(*, require_graphiti: bool) -> object:
+        assert require_graphiti is True
+        return _schema_result_increment(built.graph_adapter, "schema")
+
+    built.graph_adapter.bootstrap_phase_one = bootstrap_schema
     built.graph_adapter.sync_edge_counts = lambda: _sync_edge_counts_increment(built.graph_adapter, 7)
 
     result = await prepare_memory_runtime(built)
@@ -1786,7 +1790,7 @@ async def test_prepare_memory_runtime_refuses_partial_schema_failures() -> None:
             retire_obsolete_indexes=lambda: [], ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
             phase_one_schema_ready=lambda **_: False,
-            bootstrap_phase_one=lambda: type(
+            bootstrap_phase_one=lambda **_: type(
                 "StubSchemaResult",
                 (),
                 {"success": False, "queries_executed": 3, "failures": ["query failed"]},
@@ -1821,7 +1825,7 @@ async def test_prepare_memory_runtime_refuses_successful_but_wrong_shaped_schema
         retire_obsolete_indexes=lambda: [], ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
         phase_one_schema_ready=lambda **_: next(readiness),
-        bootstrap_phase_one=lambda: type(
+        bootstrap_phase_one=lambda **_: type(
             "StubSchemaResult",
             (),
             {"success": True, "queries_executed": 1, "failures": []},
@@ -1873,7 +1877,7 @@ async def test_prepare_memory_runtime_forwards_force_graphiti_flag() -> None:
             retire_obsolete_indexes=lambda: [], ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
             phase_one_schema_ready=lambda **_: next(readiness),
-            bootstrap_phase_one=lambda: type(
+            bootstrap_phase_one=lambda **_: type(
                 "StubSchemaResult",
                 (),
                 {"success": True, "queries_executed": 1, "failures": []},
@@ -1921,7 +1925,7 @@ async def test_prepare_memory_runtime_skips_schema_bootstrap_when_phase_one_read
             retire_obsolete_indexes=lambda: [], ensure_vector_indexes=lambda: {},
         ensure_evidence_lifecycle_schema=lambda: {},
             phase_one_schema_ready=lambda **_: True,
-            bootstrap_phase_one=lambda: (_ for _ in ()).throw(AssertionError("should not run bootstrap")),
+            bootstrap_phase_one=lambda **_: (_ for _ in ()).throw(AssertionError("should not run bootstrap")),
             sync_edge_counts=None,
         ),
         ingest_service=object(),
