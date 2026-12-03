@@ -11,6 +11,12 @@ Graphiti provider's `datetime.isoformat()` output; naive inputs follow the exist
 invalid or finer-precision input. Date-only TEMPORAL targets use canonical `YYYY-MM-DD`, with UTC
 window bounds. Neo4j retains typed timestamps. No mixed-format import/migration is implemented.
 
+The Falkor snapshot identity is an opaque UUID and registration time per named graph. It is stored
+under the internal Redis key `menhir:internal:snapshot-identity:v1:<graph>` in the same RDB as the
+graph. The first identity lookup saves this registration before returning. Reopening or copying
+the RDB preserves it, while a separately initialized graph receives a different identity. The
+metadata lives outside the graph so it does not count as replay target data.
+
 `RecallResult.warden_status` is an optional request-local `WardenExecutionStatus` execution receipt;
 it is populated only with `include_warden_status=true`. It carries configured/applied guard names,
 master-gate state, evaluated/refused/flagged counts, unassessed and pending counts, dropped missing

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from shutil import copyfile
 from types import SimpleNamespace
 
 import pytest
@@ -229,6 +230,101 @@ async def test_shared_bootstrap_temporal_graphiti_and_restart(tmp_path: Path, mo
         assert reopened.execute("MATCH (n:Entity {uuid:'shared-node'}) RETURN n.name AS name") == [{"name": "shared"}]
     finally:
         reopened.close()
+
+
+@pytest.mark.online
+def test_snapshot_identity_survives_reopen_and_copy(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.cli.ingest_replay import _store_id
+    from menhir.infrastructure.graph_backend import build_graph_backend
+    from menhir.services.ingest_apply import run_identity, snapshot_identity
+
+    def approval_identity(repo: FalkorLiteRepository) -> str:
+        snapshot = snapshot_identity(
+            repo, generation="test", dataset_sha256="a" * 64, database=repo.database
+        )
+        return run_identity(snapshot=snapshot, namespaces=["default"], dimension=2)
+
+    path = tmp_path / "source.rdb"
+    copy = tmp_path / "copy.rdb"
+    source = FalkorLiteRepository(path)
+    try:
+        source_backend = build_graph_backend(source)
+        assert source_backend.replay_target_is_empty()
+        approved = approval_identity(source)
+        source_id = _store_id(source_backend)
+        assert source_backend.replay_target_is_empty(), "identity bookkeeping created graph data"
+        copyfile(path, copy)  # The identity must already be on disk before approval is returned.
+    finally:
+        source.close()
+
+    for candidate in (path, copy):
+        reopened = FalkorLiteRepository(candidate)
+        try:
+            assert approval_identity(reopened) == approved
+            assert _store_id(build_graph_backend(reopened)) == source_id
+        finally:
+            reopened.close()
+
+
+@pytest.mark.online
+def test_snapshot_identity_distinguishes_graph_and_store(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.cli.ingest_replay import _store_id
+    from menhir.infrastructure.graph_backend import build_graph_backend
+    from menhir.services.ingest_apply import run_identity, snapshot_identity
+
+    def approval_identity(repo: FalkorLiteRepository) -> str:
+        snapshot = snapshot_identity(
+            repo, generation="test", dataset_sha256="a" * 64, database=repo.database
+        )
+        return run_identity(snapshot=snapshot, namespaces=["default"], dimension=2)
+
+    path = tmp_path / "source.rdb"
+    source = FalkorLiteRepository(path)
+    try:
+        approved = approval_identity(source)
+        source_id = _store_id(build_graph_backend(source))
+    finally:
+        source.close()
+
+    for other in (
+        FalkorLiteRepository(path, database="different_graph"),
+        FalkorLiteRepository(tmp_path / "new.rdb"),
+    ):
+        try:
+            assert approval_identity(other) != approved
+            assert _store_id(build_graph_backend(other)) != source_id
+        finally:
+            other.close()
+
+
+def test_snapshot_identity_retries_persistence_after_failure(tmp_path: Path) -> None:
+    values: dict[str, str] = {}
+    saves = 0
+
+    def set_if_absent(key: str, value: str, *, nx: bool) -> bool:
+        assert nx
+        if key in values:
+            return False
+        values[key] = value
+        return True
+
+    def save() -> bool:
+        nonlocal saves
+        saves += 1
+        if saves == 1:
+            raise OSError("store not writable")
+        return True
+
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = SimpleNamespace(client=SimpleNamespace(get=values.get, set=set_if_absent, save=save))
+    with pytest.raises(OSError, match="store not writable"):
+        repo.snapshot_store_identity()
+
+    identity = repo.snapshot_store_identity()
+    assert identity == repo.snapshot_store_identity()
+    assert saves == 2
 
 
 def test_project_parameter_binding_preserves_literals_and_comments():

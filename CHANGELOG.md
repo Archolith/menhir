@@ -1,3 +1,8 @@
+## 2026-12-03 - Persist Falkor snapshot store identity
+
+- Bind snapshot approvals and replay identity checks to the embedded graph's persisted identity.
+- Verify that reopening or copying a store preserves its identity and separate graphs get distinct identities.
+
 ## 2026-12-03 - Match Falkor snapshot and repair receipt freshness
 
 - Falkor snapshot coverage and embedding repair require the receipt timestamp to match the current vector, as Neo4j does.

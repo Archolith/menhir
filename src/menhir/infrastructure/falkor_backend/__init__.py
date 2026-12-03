@@ -33,6 +33,9 @@ class FalkorBackend(GraphBackend):
     def build_graphiti_driver(self) -> Any:
         return self._store.graphiti_driver()
 
+    def snapshot_store_identity(self) -> tuple[str, str]:
+        return self._store.snapshot_store_identity()
+
     def prepare_runtime(self) -> None:
         from menhir.infrastructure.falkor import sweep_unlinked_reserved_twins
 

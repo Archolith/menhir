@@ -153,6 +153,32 @@ def test_named_graph_operations_on_both_engines(
 
 
 @pytest.mark.online
+def test_snapshot_apply_uses_store_identity_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    from menhir.services.ingest_apply import snapshot_identity
+
+    backend = build_graph_backend(erasure_repo)
+    identity = backend.snapshot_store_identity()
+    assert identity is not None
+    store_id, created_at = identity
+    assert store_id and created_at
+    assert backend.snapshot_store_identity() == identity
+    assert snapshot_identity(
+        erasure_repo,
+        generation="snapshot",
+        dataset_sha256="b" * 64,
+        database=erasure_repo.database,
+    ) == {
+        "generation": "snapshot",
+        "dataset_sha256": "b" * 64,
+        "database": erasure_repo.database,
+        "store_id": store_id,
+        "store_created": created_at,
+    }
+
+
+@pytest.mark.online
 def test_snapshot_receipt_tracks_the_current_vector_on_both_engines(
     erasure_repo: Neo4jRepository | FalkorLiteRepository,
 ) -> None:
