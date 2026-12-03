@@ -35,7 +35,7 @@ signature, the write and read fields, LWW, keyword indexing and audience stamps.
 | Kind | Discriminator | Signature | Audience | Producer |
 |---|---|---|---|---|
 | counter | counter name | value | RECALL | `record_counter` ← `services/verifier_sync.py:213` |
-| timeline | constant | hash of entries | OPERATOR | `record_timeline` ← `services/event_fold.py:55` |
+| timeline | constant | hash of entries | OPERATOR | `record_timeline` ← `services/event_fold.py:55`, **unreachable from any entry point** (correction from #726 Phase 1: `event_fold` is imported only by the unreached `windowed_fold`, and nothing creates `EVENT_HISTORY_ENTRY`) |
 | admission_audit | constant | `verdict_id` | OPERATOR | `record_admission_audit` ← `services/ingest_intake.py:436` |
 | scalar_state | `ss_`+sha1(slot) | `value\|valid_at` | RECALL | `ScalarStateService.rebuild_scalar_state` |
 | scalar_history | `sh_`+sha1(slot) | caller `history_signature` | RECALL | `rebuild_scalar_history` |

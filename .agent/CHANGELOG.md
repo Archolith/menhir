@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-03 - #726 Phase 1 measurement; #727 A0 boxes ticked
+
+- `.agent/reports/menhir-726-phase1-measurement-2026-12-03.md` and the reproducible script `menhir-726-phase1-measure.py`, pinned to `495c9360`. `src` is 619 files and 184,768 physical lines, and the wheel ships all of it. Research and lab code is 24 files and 7,556 lines; 18 files (5,313 lines) are script- or test-only. The repeated-mechanism count includes 11 lease/claim mechanisms, 5 View write paths, 5 repair passes and 3 erasure inventories. The import graph reaches 561 of 619 modules. The timeline fold (`event_fold`/`windowed_fold`) has no production caller, and nothing creates `EVENT_HISTORY_ENTRY`.
+- Roadmap: both remaining A0 boxes ticked. The M0 audit's timeline-producer row is corrected.
+
 ## 2026-12-02 - #576 M0 audit of projection, lifecycle, worker, repair, provenance and erasure paths
 
 - `.agent/reports/menhir-576-m0-projection-paths-audit-2026-12-02.md`: code-grounded audit (main `221622b8`), with load-bearing claims re-checked by hand. Findings: the built-in scalar lifecycle materializer is unwired (live scalar Views come from `ScalarStateService` and repair), there is no repair-handler registry or `EvidenceRef`, erasure discovers dependent Views by hard-coded Cypher and only scalar/timeline are rebuildable, `get_provenance` drops TurnEvidence MENTIONS, and `ErasureVeto` is unused. The scheduler has 19 core jobs, not 14.
@@ -49,8 +54,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - Owner decisions recorded on #725: D3 no payload schemas in v1; D4 an explicit integer `extension_api` checked at registration; D7 the Phase 5 client ships as a separate `archolith-menhir-client` package.
 - D4 is implemented in `src/menhir/extensions.py` (see the root changelog). The roadmap's remaining #725 items: host-facing upgrade orchestration, the installed check against a release, Menhir-wide namespace erasure for extension data, and Phase 5.
-
-## 2026-12-02 - Migration carries verbatim memories and loose turns (#469)
-
-- `services/graphiti_replay.py`: `carry_verbatim` copies a namespace's verbatim-skipped queue nodes once their projection is READY in the target, along with their turns and the store-only context turns; `cli/ingest_replay.py` runs it after a migration and reports `verbatim_carried`.
-- Proof 8: the fresh control and the migrated snapshot (after the carry and the bench's SESSION -> PERSISTENT promotion) both score 10/10; the migration costs $0.0365, against $0.203 fresh.

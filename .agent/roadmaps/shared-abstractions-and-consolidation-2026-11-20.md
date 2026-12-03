@@ -58,8 +58,8 @@ The first **go/no-go point** is an externally authored projection that can regis
 - [x] Record the owner's D1 and D6 approvals in [#725](https://github.com/Archolith/menhir/issues/725). Hosts explicitly register trusted in-process extensions. The initial SDK uses the remote `BackendClient`.
 - [x] Record D2 and D5 in [#725](https://github.com/Archolith/menhir/issues/725). Menhir runs one scheduler lane per registered definition. Extensions explicitly migrate or retire older work. Without either action, that work stays pending for review.
 - [x] Resolve D3, D4, and D7 (owner, 2026-12-02; recorded in [#725](https://github.com/Archolith/menhir/issues/725)): no payload schemas in v1; an explicit integer `extension_api` checked at registration (implemented in `src/menhir/extensions.py`); the remote client ships as a separate `archolith-menhir-client` package.
-- [ ] Freeze comparable scalar-state, scalar-history, counting, general recall, namespace erasure and View write snapshots. Add one end-to-end public-example baseline with an *unknown extension* gracefully absent.
-- [ ] Keep #726 responsible for measuring physical/source/research/wheel LOC and repeated-semantic-mechanism count.
+- [x] Freeze comparable scalar-state, scalar-history, counting, general recall, namespace erasure and View write snapshots. Add one end-to-end public-example baseline with an *unknown extension* gracefully absent. Done in #1160 (`tests/view_baselines/`; the unknown extension is `test_unregistered_projection_work_is_left_pending_and_builtin_views_untouched`); recall determinism fixed in #1162.
+- [x] Keep #726 responsible for measuring physical/source/research/wheel LOC and repeated-semantic-mechanism count. Phase 1 measured at `495c9360`: `.agent/reports/menhir-726-phase1-measurement-2026-12-03.md`. Phase 2 (reachability classes, clones, tested deletions) belongs to A8.
 
 **Exit:** decisions recorded, tests/bench baselines reproducible, operator-facing modes enumerated.
 
