@@ -1,5 +1,6 @@
 ## 2026-12-02 - Decouple graph access boundary and FalkorDB runtime paths through GraphBackend (#1158)
 
+- Waves 1-5 live password-rotation boundary audit migrations: routed 30 additional production read paths through `GraphBackend` and `GraphStructureReads` (memory/pin/bootstrap/embedding/temporal/candidate/provenance/rederive reads, timeline facts & subject resolution, entity name lookups, tool-event dirty/stale queries, and 10 structural read queries including overview, files, imports, tests, endpoints, symbols, coverage, and context). Strict live Neo4j credential-audit coverage expanded from 3 to 33 lookups with 0 unrouted production queries, verified across disposable Neo4j and FalkorDBLite.
 - Route UUID memory reads, episode-linked entity lookups, and project-root lookups through named backend operations. The credential audit exercises all three in strict mode.
 - Resolve Neo4j credentials through the graph backend for repository connections, startup probes, and Graphiti's async driver. Added a live regression test for password rotation.
 - Move startup, driver health, scheduler wiring, and shutdown behind the graph backend. The application boundary check has no direct-driver exceptions.
