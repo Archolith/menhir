@@ -1,3 +1,11 @@
+## 2026-12-03 - Make Falkor conflict resolution atomic (#1158)
+
+- Commit content absorption, conflict status, and bridge creation in a single Falkor graph command. Bridge previews and writes use the same retirement and source-retention rules, and a failed bridge write leaves the conflict available for retry.
+
+## 2026-12-03 - Align Falkor artifact creation with Neo4j (#1158)
+
+- Share create-time trust checks, evidence normalization, and response shaping across the institutional artifact repositories. Both engines retain the existing status and evidence identity when an artifact is re-emitted.
+
 ## 2026-12-02 - Decouple graph access boundary and FalkorDB runtime paths through GraphBackend (#1158)
 
 - Waves 1-9 live password-rotation boundary audit & collaborator-factory migrations: wired all remaining `MemoryGraphAdapter` collaborator repositories (`memory_queries`, `episodes`, `correlations`, `structure`, `temporal`, `views`, `tool_events`, `typed_assertions`, `structure_reads`), all schema/namespace/owner queries, and all remaining structure-write/anchoring paths (`begin_structure_scan`, `write_project_structure`, `write_document`, `refresh_indexed_binding`, `find_cross_linked_semantic_entities`) through `GraphBackend`, leaving **zero** direct `.execute()` calls, **zero** `self.neo4j` references outside `__post_init__`, and **zero** runtime `FalkorLiteRepository` branches in `MemoryGraphAdapter` (locked permanently by `test_memory_graph_adapter_has_no_direct_store_queries_or_backend_dispatch`). Also fixed FalkorDB 4.22.1 `WHERE`-clause pattern-comprehension compatibility in `count_namespace`, `count_namespace_by_label`, and `capture_namespace_uuids`. Strict live Neo4j credential-audit coverage expanded from 3 to 53 lookups with 0 unrouted production queries across disposable Neo4j and FalkorDBLite.

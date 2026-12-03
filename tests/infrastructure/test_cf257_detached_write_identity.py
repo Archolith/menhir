@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
 
 @pytest.fixture
@@ -563,15 +565,6 @@ def test_document_runtime_uses_recorded_root_and_forwards_claim(monkeypatch, tmp
     assert result["narrative"].endswith("settled content")
 
 
-def _bare_memory_adapter(writer):
-    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
-
-    adapter = object.__new__(MemoryGraphAdapter)
-    adapter.neo4j = object()
-    adapter._structure = SimpleNamespace(write_document=writer)
-    return adapter
-
-
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ("project_id", "identity_root", "identity_generation", "message"),
@@ -584,8 +577,9 @@ def _bare_memory_adapter(writer):
 def test_document_adapter_refuses_absent_claim_context(
     project_id, identity_root, identity_generation, message
 ):
-    written: list[object] = []
-    adapter = _bare_memory_adapter(lambda *args, **kwargs: written.append((args, kwargs)))
+    store = Mock()
+    adapter = MemoryGraphAdapter(store)
+    store.reset_mock()
 
     with pytest.raises(ValueError, match=message):
         adapter.write_document(
@@ -595,7 +589,7 @@ def test_document_adapter_refuses_absent_claim_context(
             session_id="s", user_id="u",
         )
 
-    assert written == []
+    assert store.mock_calls == []
 
 
 @pytest.mark.unit
@@ -631,8 +625,7 @@ def test_document_adapter_releases_fence_when_writer_fails(monkeypatch):
         structure_queries, "StructureGraphWriter",
         lambda tx: SimpleNamespace(write_document=_write),
     )
-    adapter = _bare_memory_adapter(_write)
-    adapter.neo4j = SimpleNamespace(execute_write=lambda work: work(object()))
+    adapter = MemoryGraphAdapter(SimpleNamespace(execute_write=lambda work: work(object())))
 
     with pytest.raises(RuntimeError, match="writer failed"):
         adapter.write_document(

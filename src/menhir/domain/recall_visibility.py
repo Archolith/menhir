@@ -65,6 +65,8 @@ def memory_retired_cypher(
     *,
     protection_checked_by_caller: bool = False,
     native: bool = False,
+    mentioning_episodes: str | None = None,
+    source_retention_protected: str | None = None,
 ) -> str:
     """Single definition of memory-level RETIRED (distinct from the View ``retired`` flag).
 
@@ -76,6 +78,8 @@ def memory_retired_cypher(
 
     ``protection_checked_by_caller`` drops the flagged/retention terms for a caller whose own
     predicate already requires them (``mutable_eligibility_cypher``), so they are not stated twice.
+    A native caller can provide a bound collection of mentioning episodes and a bound
+    same-namespace retention predicate when its query cannot compile a pattern comprehension.
     """
 
     # Local imports: infrastructure.cypher imports this module at load time.
@@ -84,14 +88,19 @@ def memory_retired_cypher(
 
     v = variable
     ordinary = non_derived_view_cypher(v)
-    protection = "" if protection_checked_by_caller else (
-        f"AND NOT coalesce({v}.user_flagged, false) "
-        f"AND {destructive_retention_allowed_cypher(v, native=native)} "
-    )
+    protection = ""
+    if not protection_checked_by_caller:
+        retention_allowed = (
+            destructive_retention_allowed_cypher(v, native=native)
+            if source_retention_protected is None
+            else f"NOT ({source_retention_protected})"
+        )
+        protection = f"AND NOT coalesce({v}.user_flagged, false) AND {retention_allowed} "
     if native:
+        episodes = mentioning_episodes or f"[(e:Episodic)-[:MENTIONS]->({v}) | e]"
         mentions_clause = (
-            f"AND size([(e:Episodic)-[:MENTIONS]->({v}) | e]) > 0 "
-            f"AND NOT any(e IN [(e:Episodic)-[:MENTIONS]->({v}) | e] "
+            f"AND size({episodes}) > 0 "
+            f"AND NOT any(e IN {episodes} "
             f"WHERE NOT coalesce(e.memory_retired, false))"
         )
     else:

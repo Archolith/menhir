@@ -144,6 +144,172 @@ def native_repo(tmp_path):
 
 
 @pytest.mark.online
+@pytest.mark.parametrize("failure", ["neighbor_read", "neighbor_changed", "bridge_write"])
+def test_conflict_bridge_failure_leaves_graph_unchanged(native_repo, monkeypatch, failure) -> None:
+    from redis.exceptions import ResponseError
+
+    from menhir.infrastructure.falkor_backend.consolidation import (
+        FalkorConflictResolveRefused,
+    )
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+
+    native_repo.execute(
+        """
+        CREATE (keep:Entity {uuid: 'keep', namespace: 'ns', scope: 'PERSISTENT',
+                             conflict_group_id: 'g', conflict_status: 'unresolved',
+                             freshness: 'ACTIVE', content: 'Keep this fact'})
+        CREATE (removed:Entity {uuid: 'removed', namespace: 'ns', scope: 'PERSISTENT',
+                                conflict_group_id: 'g', conflict_status: 'unresolved',
+                                freshness: 'ACTIVE', content: 'Absorb this fact'})
+        CREATE (a:Entity {uuid: 'a', namespace: 'ns'})
+        CREATE (b:Entity {uuid: 'b', namespace: 'ns'})
+        CREATE (retired:Entity {uuid: 'retired', namespace: 'ns'})
+        CREATE (:Episodic {memory_retired: true})-[:MENTIONS]->(retired)
+        CREATE (:Episodic {memory_retired: true})-[:MENTIONS]->(b)
+        CREATE (:Episodic {user_flagged: true, namespace: 'ns'})-[:RETENTION_SOURCE]->(b)
+        CREATE (removed)-[:RELATES_TO]->(a), (removed)-[:RELATES_TO]->(b),
+               (removed)-[:RELATES_TO]->(retired)
+        """
+    )
+    adapter = MemoryGraphAdapter(neo4j=native_repo)
+    execute = native_repo.execute
+
+    def snapshot() -> tuple[list, list]:
+        return (
+            execute("MATCH (n:Entity) RETURN n.uuid AS uuid, properties(n) AS props ORDER BY uuid"),
+            execute(
+                "MATCH (a)-[r:RELATES_TO]->(b) "
+                "RETURN a.uuid AS a, b.uuid AS b, properties(r) AS props ORDER BY a, b"
+            ),
+        )
+
+    def injected_execute(query, params=None, **kwargs) -> list:
+        if failure == "neighbor_read" and "$removed_uuid" in query and "neighbor" in query:
+            raise RuntimeError("injected neighbor read failure")
+        if failure == "neighbor_changed" and "UNWIND $bridge_sources" in query:
+            execute("MATCH (b:Entity {uuid: 'b'}) SET b.rederive_pending = true")
+        if failure == "bridge_write" and "bridged_from: bridge.source" in query:
+            query = query.replace("weight: 1.0, source:", "weight: 1 / $zero, source:")
+            params = {**params, "zero": 0}
+        return execute(query, params, **kwargs)
+
+    before = snapshot()
+    error, message = {
+        "neighbor_read": (RuntimeError, "injected neighbor read"),
+        "neighbor_changed": (FalkorConflictResolveRefused, "bridge neighbors changed"),
+        "bridge_write": (ResponseError, "(?i)division by zero"),
+    }[failure]
+    with monkeypatch.context() as patch:
+        patch.setattr(native_repo, "execute", injected_execute)
+        with pytest.raises(error, match=message):
+            adapter.resolve_conflict_group("g", "replace", keep_uuid="keep", namespace="ns")
+
+    if failure == "neighbor_changed":
+        assert execute("MATCH (b:Entity {uuid: 'b'}) RETURN b.rederive_pending AS pending") == [
+            {"pending": True}
+        ]
+        execute("MATCH (b:Entity {uuid: 'b'}) REMOVE b.rederive_pending")
+
+    assert snapshot() == before
+    assert adapter.estimate_bridges_for_nodes(["removed"], namespace="ns") == {
+        "neighbour_counts": {"removed": 2},
+        "estimated_edges": 1,
+        "over_cap": [],
+    }
+
+    result = adapter.resolve_conflict_group("g", "replace", keep_uuid="keep", namespace="ns")
+
+    assert result["removed_uuids"] == ["removed"]
+    assert result["bridged_edges"] == 1
+    nodes, edges = snapshot()
+    by_uuid = {row["uuid"]: row["props"] for row in nodes}
+    assert by_uuid["keep"]["content"].count("Absorb this fact") == 1
+    assert by_uuid["keep"]["absorbed_from"] == ["removed"]
+    assert by_uuid["removed"]["freshness"] == "GONE"
+    assert "conflict_group_id" not in by_uuid["removed"]
+    bridges = [row for row in edges if row["props"].get("type") == "bridged"]
+    assert [(row["a"], row["b"], row["props"]["bridged_from"]) for row in bridges] == [
+        ("a", "b", "removed")
+    ]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("backend", ["falkor", "neo4j"])
+@pytest.mark.parametrize(
+    ("topology", "expected_bridges", "expected_hubs"),
+    [("isolated", 0, []), ("adjacent", 0, []), ("shared", 1, []), ("hub", 0, ["first"])],
+)
+def test_conflict_bridge_topology_parity(
+    request, backend, topology, expected_bridges, expected_hubs
+) -> None:
+    from uuid import uuid4
+
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+
+    repo = request.getfixturevalue("native_repo" if backend == "falkor" else "test_neo4j_repo")
+    namespace = f"conflict-bridge-{uuid4().hex}"
+    params = {"ns": namespace}
+    # UUID lookups during conflict resolution are global. Give each run distinct UUIDs.
+    members = ["keep", "first", "second"] if topology == "shared" else ["keep", "first"]
+    try:
+        repo.execute(
+            """
+            UNWIND $members AS member
+            CREATE (:Entity {uuid: $ns + member, namespace: $ns, conflict_group_id: $ns,
+                             conflict_status: 'unresolved', freshness: 'ACTIVE',
+                             scope: 'PERSISTENT', content: member})
+            """,
+            params={**params, "members": members},
+        )
+        if topology != "isolated":
+            repo.execute(
+                """
+                UNWIND $neighbors AS neighbor
+                CREATE (:Entity {uuid: $ns + neighbor, namespace: $ns, test_neighbor: true})
+                """,
+                params={
+                    **params,
+                    "neighbors": [f"neighbor-{i:02}" for i in range(21 if topology == "hub" else 2)],
+                },
+            )
+            repo.execute(
+                """
+                MATCH (n:Entity {conflict_group_id: $ns}), (m:Entity {namespace: $ns})
+                WHERE n.uuid <> $ns + 'keep' AND m.test_neighbor = true
+                CREATE (n)-[:RELATES_TO]->(m)
+                """,
+                params=params,
+            )
+        if topology == "adjacent":
+            repo.execute(
+                """
+                MATCH (a:Entity {uuid: $ns + 'neighbor-00'}),
+                      (b:Entity {uuid: $ns + 'neighbor-01'})
+                CREATE (b)-[:RELATES_TO]->(a)
+                """,
+                params=params,
+            )
+
+        result = MemoryGraphAdapter(neo4j=repo).resolve_conflict_group(
+            namespace, "replace", keep_uuid=namespace + "keep", namespace=namespace
+        )
+
+        assert result["removed_uuids"] == [namespace + member for member in members[1:]]
+        assert result["bridged_edges"] == expected_bridges
+        assert result["bridge_skipped_hubs"] == [namespace + member for member in expected_hubs]
+        assert repo.execute(
+            """
+            MATCH (:Entity {namespace: $ns})-[r:RELATES_TO]->(:Entity {namespace: $ns})
+            WHERE r.type = 'bridged'
+            RETURN count(r) AS count
+            """,
+            params=params,
+        ) == [{"count": expected_bridges}]
+    finally:
+        repo.execute("MATCH (n:Entity {namespace: $ns}) DETACH DELETE n", params=params)
+
+
+@pytest.mark.online
 def test_claim_time_hydration_and_stale_attempt_fences(native_repo):
     from datetime import UTC, datetime, timedelta
 

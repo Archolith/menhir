@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from itertools import combinations
 from typing import Any
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import (
+    RETENTION_SOURCE_RELATIONSHIP,
     canonical_tenant_cypher,
     destructive_retention_allowed_cypher,
     same_tenant_cypher,
@@ -17,7 +19,11 @@ from menhir.domain.retention import (
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor import encode_instant
-from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
+from menhir.infrastructure.falkor_backend.clock import (
+    falkor_cutoff,
+    falkor_future,
+    falkor_now,
+)
 from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 
@@ -359,6 +365,33 @@ def _check_decay_delete_gate_falkor(
     return all(s in sig_set for s in read_rel_signatures)
 
 
+def _bridge_neighbor_read(*, scoped: bool, carry: str = "") -> str:
+    namespace_clause = f"AND {tenant_scope_cypher('neighbor')}" if scoped else ""
+    retired = memory_retired_cypher(
+        "neighbor",
+        native=True,
+        mentioning_episodes="_bridge_episodes",
+        source_retention_protected="_bridge_retained > 0",
+    )
+    return f"""
+        OPTIONAL MATCH (n)-[:{adjacency_edge_pattern()}]-(neighbor:Entity)
+        WHERE neighbor.structure_role IS NULL
+          AND {non_derived_view_cypher("neighbor")}
+          AND coalesce(neighbor.freshness, '') <> 'GONE'
+          AND NOT coalesce(neighbor.rederive_pending, false)
+          AND NOT (neighbor.uuid IN $excluded)
+          AND {same_tenant_cypher("n", "neighbor")}
+          {namespace_clause}
+        OPTIONAL MATCH (_source:Episodic)-[:{RETENTION_SOURCE_RELATIONSHIP}]->(neighbor)
+        WHERE coalesce(_source.user_flagged, false) AND {same_tenant_cypher("_source", "neighbor")}
+        WITH {carry}n, neighbor, count(_source) AS _bridge_retained
+        OPTIONAL MATCH (_episode:Episodic)-[:MENTIONS]->(neighbor)
+        WITH {carry}n, neighbor, _bridge_retained, collect(_episode) AS _bridge_episodes
+        WITH {carry}n, CASE WHEN neighbor IS NOT NULL AND NOT {retired} THEN neighbor.uuid END AS uuid
+        ORDER BY uuid
+    """
+
+
 def _eligible_bridge_neighbors_falkor(
     repo: Any,
     removed_uuid: str,
@@ -367,19 +400,12 @@ def _eligible_bridge_neighbors_falkor(
     max_bridge_neighbours: int,
     namespace: str | None = None,
 ) -> list[str]:
-    ns_clause = f"AND {tenant_scope_cypher('neighbor')}" if namespace is not None else ""
     rows = repo.execute(
         f"""
-        MATCH (n:Entity {{uuid: $removed_uuid}})-[:{adjacency_edge_pattern()}]-(neighbor:Entity)
-        WHERE neighbor.structure_role IS NULL
-          AND {non_derived_view_cypher("neighbor")}
-          AND coalesce(neighbor.freshness, '') <> 'GONE'
-          AND NOT coalesce(neighbor.rederive_pending, false)
-          AND NOT {memory_retired_cypher("neighbor", native=True)}
-          AND NOT (neighbor.uuid IN $excluded)
-          AND {same_tenant_cypher("n", "neighbor")}
-          {ns_clause}
-        RETURN DISTINCT neighbor.uuid AS uuid
+        MATCH (n:Entity {{uuid: $removed_uuid}})
+        {_bridge_neighbor_read(scoped=namespace is not None)}
+        WITH uuid WHERE uuid IS NOT NULL
+        RETURN DISTINCT uuid
         ORDER BY uuid
         LIMIT $cap_plus_one
         """,
@@ -1201,16 +1227,8 @@ def estimate_bridges_for_nodes_falkor(
             f"""
             MATCH (n:Entity {{uuid: $u}})
             WHERE {tenant_scope_cypher("n")}
-            OPTIONAL MATCH (n)-[:{adjacency_edge_pattern()}]-(neighbor:Entity)
-            WHERE neighbor.structure_role IS NULL
-              AND {non_derived_view_cypher("neighbor")}
-              AND coalesce(neighbor.freshness, '') <> 'GONE'
-              AND NOT coalesce(neighbor.rederive_pending, false)
-              AND NOT {memory_retired_cypher("neighbor", native=True)}
-              AND NOT (neighbor.uuid IN $excluded)
-              AND {same_tenant_cypher("n", "neighbor")}
-              AND {tenant_scope_cypher("neighbor")}
-            RETURN n.uuid AS uuid, count(DISTINCT neighbor) AS k
+            {_bridge_neighbor_read(scoped=True)}
+            RETURN n.uuid AS uuid, count(DISTINCT uuid) AS k
             """,
             params={"u": uid, "excluded": node_uuids, **tparams},
         )
@@ -1414,6 +1432,30 @@ def resolve_conflict_group_falkor(
             absorbed_from.append(target_uuid)
             new_absorbed_targets.append(target_uuid)
 
+        bridge_sources = []
+        bridge_pairs: dict[tuple[str, str], dict[str, str]] = {}
+        bridge_skipped_hubs = []
+        for removed_uuid in remove_uuids:
+            neighbors = _eligible_bridge_neighbors_falkor(
+                tx,
+                removed_uuid,
+                remove_uuids,
+                max_bridge_neighbours=max_bridge_neighbours,
+                namespace=namespace_value,
+            )
+            bridge_sources.append({"removed_uuid": removed_uuid, "neighbors": neighbors})
+            if len(neighbors) > max_bridge_neighbours:
+                bridge_skipped_hubs.append(removed_uuid)
+                continue
+            for a, b in combinations(neighbors, 2):
+                if (a, b) not in bridge_pairs:
+                    bridge_pairs[a, b] = {
+                        "a": a,
+                        "b": b,
+                        "uuid": uuid4().hex,
+                        "source": removed_uuid,
+                    }
+
         keep_set_parts = [
             "k.content = $keep_content",
             "k.absorbed_from = coalesce(k.absorbed_from, []) + $new_absorbed_targets",
@@ -1428,6 +1470,11 @@ def resolve_conflict_group_falkor(
             "keep_content": keep_content,
             "new_absorbed_targets": new_absorbed_targets,
             "is_discard_new": action == "discard_new",
+            "bridge_sources": bridge_sources,
+            "bridge_pairs": list(bridge_pairs.values()),
+            "excluded": remove_uuids,
+            "cap_plus_one": max_bridge_neighbours + 1,
+            "bridge_now": falkor_now(),
         }
         if set_original:
             keep_set_parts.append("k.original_content = $keep_original")
@@ -1436,6 +1483,8 @@ def resolve_conflict_group_falkor(
             keep_set_parts.append("k.compressed_summary_sha256 = $keep_marker")
             atomic_params["keep_marker"] = keep_marker
 
+        # The native fence serializes this copy against erasure. Only a single graph
+        # command can roll back the conflict mutation and its bridge writes together.
         atomic_rows = tx.execute(
             f"""
             OPTIONAL MATCH (k:Entity {{uuid: $keep_uuid}})
@@ -1470,6 +1519,20 @@ def resolve_conflict_group_falkor(
             WITH keep_list, rem_list, rest_list,
                  ((NOT $need_absorb OR size(keep_list) = 1)
                   AND size(rem_list) = size($remove_uuids)) AS can_apply
+            UNWIND $bridge_sources AS expected
+            OPTIONAL MATCH (n:Entity {{uuid: expected.removed_uuid}})
+            {_bridge_neighbor_read(
+                scoped=namespace_value is not None,
+                carry="keep_list, rem_list, rest_list, can_apply, expected, ",
+            )}
+            WITH keep_list, rem_list, rest_list, can_apply, expected,
+                 collect(DISTINCT uuid)[0..$cap_plus_one] AS observed
+            WITH keep_list, rem_list, rest_list, can_apply,
+                 count(CASE WHEN size(observed) = size(expected.neighbors)
+                             AND all(u IN observed WHERE u IN expected.neighbors) THEN 1 END)
+                    = size($bridge_sources) AS bridges_match
+            WITH keep_list, rem_list, rest_list, bridges_match,
+                 can_apply AND bridges_match AS can_apply
             FOREACH (k IN CASE WHEN can_apply AND $need_absorb THEN keep_list ELSE [] END |
                 SET {", ".join(keep_set_parts)}
             )
@@ -1489,14 +1552,37 @@ def resolve_conflict_group_falkor(
                         ELSE toFloat(k.sharpness) - 0.1 END,
                     k.pending_review = true
             )
-            RETURN can_apply,
+            WITH keep_list, rem_list, rest_list, can_apply, bridges_match
+            UNWIND CASE WHEN can_apply AND size($bridge_pairs) > 0
+                        THEN $bridge_pairs ELSE [null] END AS bridge
+            OPTIONAL MATCH (a:Entity {{uuid: bridge.a}})
+            OPTIONAL MATCH (b:Entity {{uuid: bridge.b}})
+            OPTIONAL MATCH (a)-[existing:{adjacency_edge_pattern()}]-(b)
+            WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b,
+                 count(existing) AS adjacent
+            WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b,
+                 can_apply AND bridge IS NOT NULL AND a IS NOT NULL AND b IS NOT NULL
+                     AND adjacent = 0 AS can_bridge
+            FOREACH (_ IN CASE WHEN can_bridge THEN [1] ELSE [] END |
+                CREATE (a)-[:RELATES_TO {{
+                    uuid: bridge.uuid, type: 'bridged', bridged_from: bridge.source,
+                    weight: 1.0, source: 'system-derived', scope: 'PERSISTENT',
+                    created_at: $bridge_now, last_traversed: $bridge_now
+                }}]->(b)
+            )
+            RETURN can_apply, bridges_match,
                    size(keep_list) AS keep_matched,
                    [x IN rem_list | x.uuid] AS removed_uuids,
-                   CASE WHEN can_apply THEN size(rest_list) ELSE 0 END AS resolved
+                   CASE WHEN can_apply THEN size(rest_list) ELSE 0 END AS resolved,
+                   sum(CASE WHEN can_bridge THEN 1 ELSE 0 END) AS edges_bridged
             """,
             atomic_params,
         )
         if not atomic_rows or not atomic_rows[0].get("can_apply"):
+            if atomic_rows and atomic_rows[0].get("bridges_match") is False:
+                raise refused_exc_cls(
+                    "member_changed", "bridge neighbors changed during the resolve"
+                )
             if new_absorbed_targets and (not atomic_rows or int(atomic_rows[0].get("keep_matched") or 0) != 1):
                 raise refused_exc_cls("keep_changed", f"absorb into {keep_uuid} matched nothing")
             raise refused_exc_cls(
@@ -1507,20 +1593,14 @@ def resolve_conflict_group_falkor(
         )
         resolved = int(atomic_rows[0].get("resolved") or 0)
 
-        bridged = bridge_edges_for_nodes_detailed_falkor(
-            repo,
-            removed_uuids,
-            max_bridge_neighbours=max_bridge_neighbours,
-            namespace=namespace_value,
-        )
         return {
             "action": action,
             "group_id": conflict_group_id,
             "resolved": resolved,
             "removed_uuid": removed_uuids[0] if removed_uuids else None,
             "removed_uuids": removed_uuids,
-            "bridged_edges": bridged["edges_bridged"],
-            "bridge_skipped_hubs": bridged["bridge_skipped_hubs"],
+            "bridged_edges": int(atomic_rows[0].get("edges_bridged") or 0),
+            "bridge_skipped_hubs": bridge_skipped_hubs,
             "member_uuids": sorted(by_uuid),
         }
 

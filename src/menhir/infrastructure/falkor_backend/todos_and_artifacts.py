@@ -17,6 +17,10 @@ from menhir.domain.namespace import (
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import code_ref_file_predicate, parse_code_ref
 from menhir.domain.work_artifact import ARTIFACT_SCHEMA_VERSION
+from menhir.infrastructure.base.artifact_create import (
+    artifact_create_params,
+    artifact_create_result,
+)
 from menhir.infrastructure.base.work_artifact_base import BaseWorkArtifactRepository
 from menhir.infrastructure.falkor import decode_instant, encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_now
@@ -62,7 +66,6 @@ _TODO_STALE_DAYS = 30
 _SUPERSESSION_EDGE = "SUPERSEDED_BY"
 _VALID_PRIORITIES = frozenset({"high", "normal", "low"})
 _ARTIFACT_TRUSTED_CONFIDENCE = 0.85
-_ARTIFACT_CANDIDATE_CONFIDENCE = 0.65
 _REQUIRED_WORK_ARTIFACT_CONSTRAINTS = (
     "work_artifact_uuid_unique",
     "artifact_source_uuid_unique",
@@ -787,28 +790,18 @@ class FalkorArtifactRepository:
         evidence: list[dict[str, Any]] | None = None,
         source_confidence: float | None = None,
     ) -> dict[str, Any]:
-        now = falkor_now()
-        scope = "PERSISTENT" if status == "trusted" else "CANDIDATE"
-        confidence = (
-            float(source_confidence)
-            if source_confidence is not None
-            else (
-                _ARTIFACT_TRUSTED_CONFIDENCE
-                if status == "trusted"
-                else _ARTIFACT_CANDIDATE_CONFIDENCE
-            )
+        params = artifact_create_params(
+            artifact_id=artifact_id,
+            artifact_type=artifact_type,
+            summary=summary,
+            source=source,
+            status=status,
+            body=body,
+            evidence=evidence,
+            anchors=anchors,
+            source_confidence=0.5 if source_confidence is None else source_confidence,
+            now=falkor_now(),
         )
-        ev_rows = [
-            {
-                "uuid": uuid4().hex,
-                "kind": str(ev.get("kind") or "unknown"),
-                "ref": str(ev.get("ref") or ""),
-                "directness": str(ev.get("directness") or "direct"),
-                "note": str(ev.get("note") or ""),
-                "is_structural": bool(ev.get("is_structural", False)),
-            }
-            for ev in (evidence or [])
-        ]
         rows = self._repo.execute(
             """
             MERGE (a:Entity {artifact_id: $artifact_id})
@@ -855,26 +848,9 @@ class FalkorArtifactRepository:
                 a.created_at AS created_at,
                 count(e) AS evidence_count
             """,
-            {
-                "artifact_id": artifact_id,
-                "uuid": (node_uuid := str(uuid4())),
-                "name": f"[{artifact_type}] {artifact_id}",
-                "summary": ensure_scrubbed(summary),
-                "body": ensure_scrubbed(body),
-                "scope": scope,
-                "artifact_type": artifact_type,
-                "status": status,
-                "source": source,
-                "anchors": list(anchors or []),
-                "source_confidence": confidence,
-                "now": now,
-                "evidence": ev_rows,
-            },
+            params,
         )
-        row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": scope, "status": status}
-        row["artifact_id"] = artifact_id
-        row["created"] = row.get("uuid") == node_uuid
-        return row
+        return artifact_create_result(rows, params)
 
     def promote_artifact(
         self, artifact_id: str, *, trusted_confidence: float = _ARTIFACT_TRUSTED_CONFIDENCE

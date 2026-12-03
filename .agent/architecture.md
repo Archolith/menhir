@@ -842,6 +842,7 @@ modules with no overlap:
   actions. No Neo4j, no filesystem, no Git, which is what makes the whole match matrix testable
   offline.
 - `infrastructure/bench_graph_reads.py` owns the live benchmark snapshot queries used by Explorer through `GraphBackend.read_bench_graph_snapshot`.
+- `infrastructure/base/artifact_create.py` applies the shared artifact create policy, normalizes evidence, and shapes responses for the Neo4j and Falkor repositories.
 - `infrastructure/artifact_corpus_scanner.py` — reads files and asks Git. Produces entries; decides
   nothing.
 - `services/artifact_reconciliation_service.py` — the single corpus collector, used by
