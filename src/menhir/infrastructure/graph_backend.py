@@ -999,6 +999,11 @@ class GraphBackend(ABC):
     def explorer(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "explorer")
 
+    def structure_reads(self) -> Any:
+        from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
+        return GraphStructureReads(self.store)
+
     def nominate_retire_candidates(
         self,
         *,

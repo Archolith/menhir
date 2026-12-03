@@ -181,6 +181,15 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter._memory_queries.fetch_candidate_provenance([node_id]), list)
         assert isinstance(adapter.list_pending_derived_rederive(5), list)
         assert isinstance(adapter._structure.query_symbols(f"rotation-{node_id}"), dict)
+        assert isinstance(adapter._structure.get_project_coverage(f"rotation-{node_id}"), dict)
+        assert isinstance(adapter._structure.which_paths_indexed(f"rotation-{node_id}", ["src/a.py"]), set)
+        assert isinstance(adapter._structure.query_contained_repos(f"rotation-{node_id}"), list)
+        assert isinstance(adapter._structure.query_overview(f"rotation-{node_id}"), dict)
+        assert isinstance(adapter._structure.query_files(f"rotation-{node_id}"), list)
+        assert isinstance(adapter._structure.query_imports(f"rotation-{node_id}", "src/a.py"), dict)
+        assert isinstance(adapter._structure.query_tests(f"rotation-{node_id}"), list)
+        assert isinstance(adapter._structure.query_endpoints(f"rotation-{node_id}"), list)
+        assert isinstance(adapter._structure.query_context(f"rotation-{node_id}", "src/a.py"), dict)
         assert isinstance(adapter.lookup_entities_by_normalized_names("default", ["probe"]), list)
 
 
