@@ -40,7 +40,23 @@ uuids become `<uuid:N>` by first appearance (corpus subject uuids are kept verba
 style wall-clock keys become `<ts>`; admission_audit `valid_at`; scalar_history `view_sig` /
 `sh_signature` and `history_signature` (digests of random assertion ids) become `<opaque>`.
 
-## NOT frozen: recall and ingested-graph output (stop condition)
+## Recall on a FIXED graph (blocked on #1161)
+
+`recall_graph.json` is a complete export of the graph after the ingest + `populate` step (all nodes with
+labels and properties, uuids and embedding vectors included; all relationships; both namespaces),
+written by `tests/view_baselines/graph_fixture.py` (`export_graph` / `load_graph`; round trip tested).
+`test_recall_frozen_on_fixed_graph` loads it (schema bootstrap first, on the empty database) and never
+ingests; with `MENHIR_UPDATE_VIEW_BASELINES=1` it ingests fresh, rewrites the fixture, then fails by
+design. Wall-clock reads on the recall path are pinned by `frozen_clock` (recency `days_ago`, the
+expiry/authority `as_of`); `build_context` touches `last_accessed` with the Neo4j server clock, so the
+graph is reloaded after each `build_context`. The golden does NOT cover ingest determinism, which is
+tracked separately. `recall_results.json` is not written yet: over the fixed graph the order of tied
+source-time evidence still differs between loads (`memory_queries.fetch_temporal_facts` has no
+ORDER BY and `recall_policies._build_temporal_facts` sorts on a tied `created_at`). That product fix is
+#1161; the test is `xfail(strict=True)` until then. After the fix: generate `recall_results.json` with
+`MENHIR_UPDATE_VIEW_BASELINES=1`, review it, and remove the marker (strict xfail fails once it passes).
+
+## NOT frozen (historical note): recall over a fresh ingest
 
 `test_recall_baselines_live.py` ingests through the loopback `DeterministicProviderHandler` with rerank
 pinned off and `update_access=False`. Within one process the output is identical (that gate is kept).

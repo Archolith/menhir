@@ -1,9 +1,13 @@
 """Recall and ingested-graph baselines (#727 A0, #576 M0).
 
-Ingests a small fixed corpus through the real ingest path under the in-process loopback
-`DeterministicProviderHandler` (no model, no network beyond 127.0.0.1), plants the typed scalar and
-counted corpus, then freezes (a) the Graphiti-stage graph rows and (b) the ordered recall and
-build_context output for a fixed query list.
+Recall is frozen against a FIXED graph (`tests/fixtures/view_baselines/recall_graph.json`), not a fresh
+ingest: output differs across fresh ingests. Without `MENHIR_UPDATE_VIEW_BASELINES=1` the test loads
+that fixture and never ingests. With the flag it ingests a small fixed corpus through the real ingest
+path under the in-process loopback `DeterministicProviderHandler` (no model, no network beyond
+127.0.0.1), plants the typed scalar and counted corpus, exports the graph, then loads that export and
+writes the ordered recall and build_context golden `recall_results.json` from it (and fails by design).
+The golden does not cover ingest determinism. Wall-clock reads on the recall path are pinned
+(`frozen_clock`).
 
 Cross-encoder rerank is pinned OFF and auto-download OFF. A rerank-on variant is frozen only when a
 model directory is configured in MENHIR_A0_RERANK_MODEL_DIR (skipped otherwise; nothing is fetched).
@@ -15,11 +19,15 @@ compared. Nothing is sorted to hide a tie.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
-import importlib
+import datetime as datetime_module
+import json
 import os
+import sys
 import threading
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from typing import Any
 
@@ -34,10 +42,10 @@ from tests.e2e._harness.providers import (
     local_provider_environment,
 )
 from tests.view_baselines import corpus
-from tests.view_baselines.normalize import normalize
+from tests.view_baselines.golden import GOLDEN_DIR, UPDATE_ENV, assert_matches_golden
+from tests.view_baselines.graph_fixture import export_graph, load_graph, read_graph, write_graph
+from tests.view_baselines.normalize import _UUID_RE, normalize
 from tests.view_baselines.test_stored_view_baselines_live import populate
-
-cli = importlib.import_module("menhir.cli.ingest_replay")
 
 pytestmark = [pytest.mark.online]
 
@@ -116,7 +124,11 @@ async def _ingest(services: Any) -> None:
             raise AssertionError(f"episode {queued.episode_id} never reached READY")
 
 
-async def _run_queries(services: Any) -> list[dict[str, Any]]:
+async def _run_queries(services: Any, reset: Any = None) -> list[dict[str, Any]]:
+    """`reset()` restores the fixed graph. `build_context` has no `update_access` switch and its
+    internal recall touches `last_accessed` (Neo4j server `datetime()`, memory_queries.py
+    `touch_retrieved_nodes`), which feeds the recency term of later queries; resetting after each
+    build_context keeps every query on the fixed graph without changing what is under test."""
     out: list[dict[str, Any]] = []
     for namespace, query in QUERIES:
         recalled = await services.recall_service.recall(
@@ -125,6 +137,8 @@ async def _run_queries(services: Any) -> list[dict[str, Any]]:
         context = await services.context_builder.build_context(
             query, max_tokens=2000, preset=QueryPreset.KNOWLEDGE, include_scores=False,
             namespace=namespace)
+        if reset is not None:
+            reset()
         history = await services.recall_service.recall_history(query, namespace=namespace, limit=30)
         out.append({
             "namespace": namespace, "query": query,
@@ -157,42 +171,127 @@ def _diff_paths(a: Any, b: Any, path: str = "") -> list[str]:
     return [] if a == b else [f"{path}: {a!r:.160} != {b!r:.160}"]
 
 
-def _semantic(services: Any, namespace: str) -> dict[str, Any]:
-    """`semantic_rows` lines are sorted JSON strings that embed uuids, so parse them and put them
-    in an order that does not depend on the uuid values (the normalizer sorts with uuids blanked)."""
-    import json
-
-    rows = cli.semantic_rows(services.graph_adapter.neo4j, namespace)
-    return {"nodes": [json.loads(r) for r in rows["nodes"]],
-            "edges": [json.loads(r) for r in rows["edges"]]}
+GRAPH_PATH = GOLDEN_DIR / "recall_graph.json"
+# Every wall-clock read on the recall / build_context path sees this instant (see `frozen_clock`).
+FROZEN_NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 
-def test_recall_and_graph_baselines(test_neo4j_repo, provider, monkeypatch):
-    from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
+@contextlib.contextmanager
+def frozen_clock(now: datetime = FROZEN_NOW) -> Iterator[None]:
+    """Pin `datetime.now()` for the recall path.
 
-    test_neo4j_repo.execute("MATCH (n) DETACH DELETE n")
-    services = build_memory_services(_settings(provider, monkeypatch))
+    Recall reads the wall clock in: `menhir.domain.utils.days_ago` (the recency term of scoring, from
+    `last_accessed`), `recall_pipeline` (`_now`, the as_of of the expiry / authority folds),
+    `recall_policies._build_temporal_facts` and `scalar_state_service`. There is no injectable clock,
+    so every `menhir.*` module-level `datetime` binding and the `datetime.datetime` attribute (for
+    function-local `from datetime import datetime`) is swapped for a subclass whose `now()` is fixed.
+    """
+    real = datetime
+
+    class _Frozen(real):  # type: ignore[misc,valid-type]
+        @classmethod
+        def now(cls, tz=None):  # noqa: ANN001
+            return now if tz is None else now.astimezone(tz)
+
+    patched: list[tuple[Any, str]] = [(datetime_module, "datetime")]
+    for name, module in list(sys.modules.items()):
+        if name.startswith("menhir") and getattr(module, "datetime", None) is real:
+            patched.append((module, "datetime"))
+    for module, attr in patched:
+        setattr(module, attr, _Frozen)
+    try:
+        yield
+    finally:
+        for module, attr in patched:
+            setattr(module, attr, real)
+
+
+def _build(provider: str, monkeypatch: pytest.MonkeyPatch):
+    from menhir.core.bootstrap import build_memory_services
+
+    return build_memory_services(_settings(provider, monkeypatch))
+
+
+def _fresh_ingest_and_export(repo: Any, provider: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    from menhir.core.bootstrap import prepare_memory_runtime
+
+    repo.execute("MATCH (n) DETACH DELETE n")
+    services = _build(provider, monkeypatch)
     loop = asyncio.new_event_loop()
     try:
         loop.run_until_complete(prepare_memory_runtime(services))
         loop.run_until_complete(_ingest(services))
         populate(services.graph_adapter, NS_ONE)          # typed scalar + counted slots, Views rebuilt
-
-        first = loop.run_until_complete(_run_queries(services))
-        second = loop.run_until_complete(_run_queries(services))
-        # determinism gate: identical before anything is compared with a golden
-        diffs = _diff_paths(_norm(first), _norm(second))
-        assert not diffs, "recall output is not deterministic within one process:\n" + "\n".join(
-            diffs[:20])
-        assert any(q["recall"] for q in first)
-
-        graph = {ns: _semantic(services, ns) for ns in (NS_ONE, NS_TWO)}
-        assert graph[NS_ONE]["nodes"] and graph[NS_TWO]["nodes"], "ingest produced no graph output"
-        # NOT frozen (stop condition, see README): across fresh ingests the RELATES_TO `episodes`
-        # order, the memory order in the context block and token_estimate differ, so no golden is
-        # written. This test keeps only the in-process determinism gate above.
     finally:
         loop.close()
+    data = export_graph(repo)
+    namespaces = {n["props"].get("group_id") for n in data["nodes"]}
+    assert {NS_ONE, NS_TWO} <= namespaces, "ingest produced no graph output"
+    return data
+
+
+def _graph_changes(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """Readable node-property / count differences between two exports (node ids can shift)."""
+    def by_uuid(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        return {str(n["props"].get("uuid") or n["id"]): n["props"] for n in data["nodes"]}
+
+    old, new = by_uuid(before), by_uuid(after)
+    out = [f"nodes {len(old)} -> {len(new)}; relationships "
+           f"{len(before['relationships'])} -> {len(after['relationships'])}"]
+    for key in sorted(set(old) & set(new)):
+        for prop in sorted(set(old[key]) | set(new[key])):
+            if old[key].get(prop) != new[key].get(prop):
+                out.append(f"{key}.{prop}: {str(old[key].get(prop))[:60]!r} -> {str(new[key].get(prop))[:60]!r}")
+    return out[:40]
+
+
+def _graph_keep(data: dict[str, Any]) -> list[str]:
+    """Every uuid in the fixed graph stays verbatim: ids are fixture content, not run noise."""
+    return sorted(set(_UUID_RE.findall(json.dumps(data))) | set(KEEP))
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="#1161: recall is not deterministic even on a fixed graph (fetch_temporal_facts has no "
+           "ORDER BY; recall_policies sorts facts on created_at only). After the fix, generate "
+           "recall_results.json with MENHIR_UPDATE_VIEW_BASELINES=1 and remove this marker.",
+)
+def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
+    from menhir.core.bootstrap import prepare_memory_runtime
+
+    if os.environ.get(UPDATE_ENV) == "1":
+        write_graph(GRAPH_PATH, _fresh_ingest_and_export(test_neo4j_repo, provider, monkeypatch))
+    if not GRAPH_PATH.exists():
+        pytest.fail(f"missing graph fixture {GRAPH_PATH.name}; generate with {UPDATE_ENV}=1")
+    data = read_graph(GRAPH_PATH)
+
+    # Nothing is ingested here. Schema bootstrap runs on the EMPTY database first (it would otherwise
+    # recount edge_count on loaded nodes), then the fixed graph replaces whatever is there.
+    test_neo4j_repo.execute("MATCH (n) DETACH DELETE n")
+    services = _build(provider, monkeypatch)
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(prepare_memory_runtime(services))
+        load_graph(test_neo4j_repo, data)
+        with frozen_clock():
+            def reset() -> None:
+                load_graph(test_neo4j_repo, data)
+
+            first = loop.run_until_complete(_run_queries(services, reset))
+            second = loop.run_until_complete(_run_queries(services, reset))
+    finally:
+        loop.close()
+
+    def norm(obj: Any) -> Any:
+        return normalize(obj, keep=_graph_keep(data), ts_keys=TS_KEYS, float_dp=4)
+
+    # determinism gate: identical before anything is compared with a golden
+    diffs = _diff_paths(norm(first), norm(second))
+    assert not diffs, "recall output is not deterministic within one process:\n" + "\n".join(diffs[:20])
+    assert any(q["recall"] for q in first)
+    after = export_graph(test_neo4j_repo)
+    assert after == data, "recall mutated the fixed graph:\n" + "\n".join(_graph_changes(data, after))
+    assert_matches_golden("recall_results", {"frozen_now": FROZEN_NOW.isoformat(), "queries": norm(first)})
 
 
 @pytest.mark.skipif(not os.environ.get("MENHIR_A0_RERANK_MODEL_DIR"),

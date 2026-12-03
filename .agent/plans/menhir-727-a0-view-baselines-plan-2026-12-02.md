@@ -16,7 +16,9 @@ stopped at its determinism gate: recall and Graphiti-stage rows are identical wi
 but differ across fresh ingests (RELATES_TO `episodes` order, `build_context` memory order,
 `token_estimate`), so no recall or graph golden is committed; the in-process gate is kept. Freezing
 recall needs a fixed graph (load a frozen graph instead of re-ingesting) or uuid-independent
-tie-breaks in the product. That is a follow-up decision.
+tie-breaks in the product. Follow-up done the same day: a fixed-graph fixture with the clock pinned
+removes ingest variance, but recall still varies on it (`fetch_temporal_facts` has no ORDER BY). The
+product fix is #1161, and `test_recall_frozen_on_fixed_graph` is `xfail(strict=True)` until it lands.
 
 ## Why
 
