@@ -261,12 +261,6 @@ def _graph_keep(data: dict[str, Any]) -> list[str]:
     return sorted(set(_UUID_RE.findall(json.dumps(data))) | set(KEEP))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#1161: recall is not deterministic on a fixed graph until PR #1162 (fetch_temporal_facts had "
-           "no ORDER BY; facts sorted on a tied created_at). recall_results.json was generated with "
-           "that fix; remove this marker once it is on main (this test then XPASSes).",
-)
 def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     from menhir.core.bootstrap import prepare_memory_runtime
 

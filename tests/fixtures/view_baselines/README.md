@@ -40,7 +40,7 @@ uuids become `<uuid:N>` by first appearance (corpus subject uuids are kept verba
 style wall-clock keys become `<ts>`; admission_audit `valid_at`; scalar_history `view_sig` /
 `sh_signature` and `history_signature` (digests of random assertion ids) become `<opaque>`.
 
-## Recall on a FIXED graph (needs the #1161 fix)
+## Recall on a FIXED graph
 
 `recall_graph.json` is a complete export of the graph after the ingest + `populate` step (all nodes with
 labels and properties, uuids and embedding vectors included; all relationships; both namespaces),
@@ -54,8 +54,7 @@ graph is reloaded after each `build_context`. The golden does NOT cover ingest d
 tracked separately. Before the #1161 fix (PR #1162), the order of tied source-time evidence differed
 between loads of this graph (`memory_queries.fetch_temporal_facts` had no ORDER BY and
 `recall_policies._build_temporal_facts` sorted on a tied `created_at`). `recall_results.json` was
-generated with that fix and reproduced in two fresh processes. The test stays `xfail(strict=True)`
-until the fix is on main: it then XPASSes, the strict marker fails CI, and the marker is removed.
+generated with that fix and reproduced in two fresh processes; the test is a plain golden test.
 
 ## NOT frozen (historical note): recall over a fresh ingest
 
