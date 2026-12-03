@@ -161,6 +161,11 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert memory is not None and memory["uuid"] == node_id
         assert adapter.fetch_linked_entities_for_episode(node_id) == []
         assert adapter.get_project_root_path(f"rotation-{node_id}") is None
+        assert isinstance(adapter.fetch_recent_memories(limit=5), list)
+        assert isinstance(adapter.fetch_flagged_memories(limit=5), list)
+        assert isinstance(adapter.fetch_flagged_pin_counts(), dict)
+        assert adapter.count_pending_episodes() >= 0
+        assert isinstance(adapter.list_structure_projects(), list)
 
 
 def _exercise_reused_connection(settings: MemorySettings, audit: Neo4jBoundaryAudit) -> None:

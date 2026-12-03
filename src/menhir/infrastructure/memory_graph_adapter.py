@@ -1360,7 +1360,7 @@ class MemoryGraphAdapter:
         self, limit: int = 10, namespace: str | None = None
     ) -> list[dict[str, Any]]:
         """Return the most recently accessed or created memory nodes."""
-        return self._memory_queries.fetch_recent_memories(limit, namespace=namespace)
+        return self._backend.fetch_recent_memories(limit, namespace=namespace)
 
     def fetch_flagged_memories(
         self,
@@ -1370,7 +1370,7 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return explicitly flagged memory nodes for bootstrap context reads."""
-        return self._memory_queries.fetch_flagged_memories(
+        return self._backend.fetch_flagged_memories(
             limit, workspace=workspace, namespace=namespace
         )
 
@@ -1392,7 +1392,7 @@ class MemoryGraphAdapter:
         namespace: str | None = None,
     ) -> dict[str, int]:
         """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
-        return self._memory_queries.fetch_flagged_pin_counts(
+        return self._backend.fetch_flagged_pin_counts(
             workspace=workspace, namespace=namespace
         )
 
@@ -1639,7 +1639,7 @@ class MemoryGraphAdapter:
         return self._backend.episode_maintenance().reset_zero_extraction_episodes()
 
     def count_pending_episodes(self, session_id: str | None = None) -> int:
-        return self._episodes.count_pending_episodes(session_id)
+        return self._backend.count_pending_episodes(session_id)
 
     def cleanup_orphan_episodes(self, session_id: str | None = None, *, dry_run: bool = False) -> int:
         return self._backend.episode_maintenance().cleanup_orphan_episodes(
@@ -1998,7 +1998,7 @@ class MemoryGraphAdapter:
         return self._structure.query_documents(project, path_filter, document_type)
 
     def list_structure_projects(self) -> list[dict[str, str]]:
-        return self._structure.list_projects()
+        return self._backend.list_structure_projects()
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
         return self._structure.list_orphan_structure_projects()

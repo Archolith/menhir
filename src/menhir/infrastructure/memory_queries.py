@@ -539,9 +539,16 @@ class MemoryQueryRepository:
         self, limit: int = 10, namespace: str | None = None
     ) -> list[dict[str, Any]]:
         """Return the most recently accessed or created memory nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
+        return build_graph_backend(self.neo4j).fetch_recent_memories(
+            limit=limit, namespace=namespace
+        )
+
+    def _fetch_recent_memories_impl(
+        self, limit: int = 10, namespace: str | None = None, *, native: bool = False
+    ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 50))
-        native = isinstance(self.neo4j, FalkorLiteRepository)
         where = [
             "(n:Entity OR n:Episodic)",
             non_structural_memory_cypher("n"),
@@ -573,14 +580,22 @@ class MemoryQueryRepository:
         *,
         namespace: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Return explicitly flagged memory nodes for bootstrap context reads.
+        """Return explicitly flagged memory nodes for bootstrap context reads."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        Excludes structural graph nodes (project-scan entities with structure_role)
-        because they are not useful as bootstrap context and waste tokens.
-        """
+        return build_graph_backend(self.neo4j).fetch_flagged_memories(
+            limit=limit, workspace=workspace, namespace=namespace
+        )
 
+    def _fetch_flagged_memories_impl(
+        self,
+        limit: int = 10,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+        native: bool = False,
+    ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 50))
-        native = isinstance(self.neo4j, FalkorLiteRepository)
         where, params = _flagged_pin_filter(workspace, namespace, include_visibility=not native)
         params["limit"] = safe_limit
         builder = Cypher().match("(n)").where(*where)
@@ -609,8 +624,19 @@ class MemoryQueryRepository:
         namespace: str | None = None,
     ) -> dict[str, int]:
         """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
 
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        return build_graph_backend(self.neo4j).fetch_flagged_pin_counts(
+            workspace=workspace, namespace=namespace
+        )
+
+    def _fetch_flagged_pin_counts_impl(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+        native: bool = False,
+    ) -> dict[str, int]:
         where, params = _flagged_pin_filter(workspace, namespace, include_visibility=not native)
         vis_clause = (
             f"WITH n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis WHERE _vis"

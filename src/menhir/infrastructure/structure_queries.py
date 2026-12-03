@@ -2040,30 +2040,9 @@ class StructureGraphWriter:
 
     def list_projects(self) -> list[dict[str, str]]:
         """Return all ingested project entities."""
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Entity {structure_role: 'project'})
-            RETURN n.structure_project AS name, n.content AS description,
-                   coalesce(properties(n)['stack'], '') AS stack,
-                   coalesce(properties(n)['root_path'], '') AS root_path,
-                   properties(n)['files_eligible'] AS files_eligible,
-                   properties(n)['files_indexed'] AS files_indexed,
-                   coalesce(properties(n)['partial_index'], false) AS partial_index
-            ORDER BY name
-            """,
-        )
-        return [
-            {
-                "name": str(r["name"]),
-                "description": str(r.get("description", "")),
-                "stack": str(r.get("stack", "")),
-                "root_path": str(r.get("root_path", "")),
-                "files_eligible": r.get("files_eligible"),
-                "files_indexed": r.get("files_indexed"),
-                "partial_index": bool(r.get("partial_index")),
-            }
-            for r in rows
-        ]
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).list_structure_projects()
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
         """Return structure_project values that have entities but no project entity.

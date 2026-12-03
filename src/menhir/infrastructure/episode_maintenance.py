@@ -282,19 +282,9 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         return int(rows[0].get("reset", 0)) if rows else 0
 
     def count_pending_episodes(self, session_id: str | None = None) -> int:
-        params: dict[str, Any] = {}
-        if session_id is not None:
-            params["session_id"] = session_id
-        query = (
-            Cypher()
-            .match("(n:Episodic)")
-            .where("n.scope = 'SESSION'", "n.processing_state IN ['PENDING', 'ENRICHING']")
-            .where_if(session_id is not None, "n.session_id = $session_id")
-            .return_raw("count(n) AS pending")
-            .build()
-        )
-        rows = self._execute(query, params=params)
-        return int(rows[0].get("pending", 0)) if rows else 0
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).count_pending_episodes(session_id=session_id)
 
     def _orphan_episode_query(self, session_id: str | None) -> tuple[Cypher, dict[str, Any]]:
         """The one predicate for orphan-episode eligibility, shared by the sweep and its preview."""

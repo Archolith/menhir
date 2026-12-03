@@ -489,6 +489,74 @@ class GraphBackend(ABC):
         )
         return str(rows[0]["root_path"]) if rows and rows[0].get("root_path") else None
 
+    def list_structure_projects(self) -> list[dict[str, Any]]:
+        """Return all ingested structural project entities."""
+        rows = self.store.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            RETURN n.structure_project AS name, n.content AS description,
+                   coalesce(properties(n)['stack'], '') AS stack,
+                   coalesce(properties(n)['root_path'], '') AS root_path,
+                   properties(n)['files_eligible'] AS files_eligible,
+                   properties(n)['files_indexed'] AS files_indexed,
+                   coalesce(properties(n)['partial_index'], false) AS partial_index
+            ORDER BY name
+            """,
+        )
+        return [
+            {
+                "name": str(r["name"]),
+                "description": str(r.get("description", "")),
+                "stack": str(r.get("stack", "")),
+                "root_path": str(r.get("root_path", "")),
+                "files_eligible": r.get("files_eligible"),
+                "files_indexed": r.get("files_indexed"),
+                "partial_index": bool(r.get("partial_index")),
+            }
+            for r in rows
+            if r.get("name")
+        ]
+
+    def count_pending_episodes(self, session_id: str | None = None) -> int:
+        """Count SESSION-scoped episodes currently in PENDING or ENRICHING state."""
+        from menhir.infrastructure.cypher import Cypher
+
+        params: dict[str, Any] = {}
+        if session_id is not None:
+            params["session_id"] = session_id
+        query = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where("n.scope = 'SESSION'", "n.processing_state IN ['PENDING', 'ENRICHING']")
+            .where_if(session_id is not None, "n.session_id = $session_id")
+            .return_raw("count(n) AS pending")
+            .build()
+        )
+        rows = self.store.execute(query, params=params)
+        return int(rows[0].get("pending", 0)) if rows else 0
+
+    def fetch_recent_memories(
+        self, limit: int = 10, namespace: str | None = None
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_recent_memories")
+
+    def fetch_flagged_memories(
+        self,
+        limit: int = 10,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_flagged_memories")
+
+    def fetch_flagged_pin_counts(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_flagged_pin_counts")
+
     def fetch_memory_overview(self, namespace: str | None = None) -> dict[str, Any]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_memory_overview")
 

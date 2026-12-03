@@ -255,6 +255,40 @@ class FalkorBackend(GraphBackend):
 
         return fetch_memory_overview_falkor(self._store, namespace=namespace)
 
+    def fetch_recent_memories(
+        self, limit: int = 10, namespace: str | None = None
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_recent_memories_impl(
+            limit=limit, namespace=namespace, native=True
+        )
+
+    def fetch_flagged_memories(
+        self,
+        limit: int = 10,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_flagged_memories_impl(
+            limit=limit, workspace=workspace, namespace=namespace, native=True
+        )
+
+    def fetch_flagged_pin_counts(
+        self,
+        workspace: str | None = None,
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, int]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_flagged_pin_counts_impl(
+            workspace=workspace, namespace=namespace, native=True
+        )
+
     def get_session_episode_neighbors(
         self,
         session_id: str,
