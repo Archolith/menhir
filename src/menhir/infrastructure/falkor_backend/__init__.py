@@ -1386,3 +1386,256 @@ class FalkorBackend(GraphBackend):
         return self.typed_assertions().suppressible_provenance(
             namespace=namespace, candidate_uuids=candidate_uuids
         )
+
+    def extraction_candidate_names(self, namespace: str) -> list[str]:
+        from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher
+
+        rows = self._store.execute(
+            f"MATCH (n:Entity) WHERE {tenant_scope_cypher('n', scheme=TenancyScheme.GRAPHITI_GROUP)} "
+            "AND n.scope = 'PERSISTENT' RETURN DISTINCT n.name AS name",
+            params={"tenant_namespaces": [namespace]},
+        )
+        return [str(row["name"]) for row in rows if row.get("name")]
+
+    def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        query = f"""
+            MATCH (n)
+            WHERE (n:Entity OR n:Episodic OR n:TurnEvidence OR n:Todo)
+              AND n.uuid > $after
+              AND {tenant_scope_cypher("n")}
+            RETURN n.uuid AS uuid, labels(n) AS labels, n.type AS type,
+                   n.content AS content, n.summary AS summary, n.name AS name,
+                   n.text AS text, n.diff AS diff
+            ORDER BY n.uuid
+            LIMIT $batch
+        """
+        return self._store.execute(
+            query, {"after": after, **tenant_scope_params(namespace), "batch": limit}
+        )
+
+    def carry_verbatim_replay(self, target: GraphBackend, namespace: str) -> int:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher
+
+        # Falkor cannot negate a relationship pattern inside WHERE, so probe admission via
+        # OPTIONAL MATCH and keep only turns with no ADMITTED_ON owner.
+        loose = [
+            r["turn"]
+            for r in self._store.execute(
+                f"MATCH (t:TurnEvidence) WHERE {tenant_scope_cypher('t')} AND t.turn_id IS NOT NULL "
+                "OPTIONAL MATCH (t)<-[r:ADMITTED_ON]-() "
+                "WITH t, r WHERE r IS NULL "
+                "RETURN properties(t) AS turn",
+                params=tenant_scope_params(namespace),
+            )
+            or []
+        ]
+        if loose:
+            target.write_replay_loose_turns(loose)
+        rows = self._store.execute(
+            f"MATCH (n:Episodic) WHERE {tenant_scope_cypher('n')} AND {verbatim_skipped_cypher('n')} "
+            "OPTIONAL MATCH (n)-[:ADMITTED_ON]->(t:TurnEvidence) "
+            "RETURN properties(n) AS node, "
+            "[x IN collect(t) WHERE x IS NOT NULL | properties(x)] AS turns",
+            params=tenant_scope_params(namespace),
+        ) or []
+        if not rows:
+            return len(loose)
+        ready = target.ready_replay_projections(
+            sorted({r["node"]["extraction_skipped_for"] for r in rows})
+        )
+        batch = [
+            {"node": r["node"], "turns": [t for t in r["turns"] if t.get("turn_id")]}
+            for r in rows
+            if r["node"].get("extraction_skipped_for") in ready
+        ]
+        if batch:
+            target.write_replay_verbatim_episodes(batch)
+        return len(batch) + len(loose)
+
+    def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:
+        self._store.execute(
+            "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
+            params={"turns": turns},
+        )
+
+    def ready_replay_projections(self, uuids: list[str]) -> set[str]:
+        rows = self._store.execute(
+            "UNWIND $us AS u MATCH (p:Episodic {uuid: u}) WHERE p.processing_state = 'READY' "
+            "RETURN p.uuid AS uuid",
+            params={"us": uuids},
+        )
+        return {r["uuid"] for r in (rows or [])}
+
+    def write_replay_verbatim_episodes(self, batch: list[dict[str, Any]]) -> None:
+        self._store.execute(
+            "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
+            "WITH n, row UNWIND row.turns AS turn "
+            "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
+            "MERGE (n)-[:ADMITTED_ON]->(t)",
+            params={"rows": batch},
+        )
+
+    def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
+        from menhir.infrastructure.embedding_dimensions import embedding_dimension_health
+
+        return embedding_dimension_health(self._store, expected_dim=expected_dim, use_cache=False)
+
+    def facet_graph_reader(self) -> Any:
+        from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
+
+        return Neo4jFacetGraphReader(self._store)
+
+    def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
+        """Return symbols for a normalized file path, directory prefix (trailing /), or whole project."""
+        if not path:
+            sym_rows = self._store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.structure_path, sym.symbol_line
+                """,
+                {"p": project},
+            )
+            trunc_rows = self._store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
+                RETURN count(f) > 0 AS any_truncated
+                """,
+                {"p": project},
+            )
+        elif path.endswith("/"):
+            sym_rows = self._store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                WHERE sym.structure_path STARTS WITH $prefix
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.structure_path, sym.symbol_line
+                """,
+                {"p": project, "prefix": path},
+            )
+            trunc_rows = self._store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
+                WHERE f.structure_path STARTS WITH $prefix
+                RETURN count(f) > 0 AS any_truncated
+                """,
+                {"p": project, "prefix": path},
+            )
+        else:
+            sym_rows = self._store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                WHERE sym.structure_path STARTS WITH $prefix
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.symbol_line
+                """,
+                {"p": project, "prefix": path + "::"},
+            )
+            trunc_rows = self._store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, structure_path: $file_path})
+                RETURN coalesce(f.symbols_truncated, false) AS any_truncated
+                """,
+                {"p": project, "file_path": path},
+            )
+
+        symbols = [
+            {
+                "name": str(r.get("name", "")),
+                "kind": str(r.get("kind", "")),
+                "sig": str(r.get("sig", "")),
+                "doc": str(r.get("doc", "")),
+                "line": int(r["line"]) if r.get("line") is not None else 0,
+                "parent": str(r.get("parent", "")),
+                "decorator": str(r.get("decorator", "")),
+            }
+            for r in sym_rows
+        ]
+        any_truncated = (
+            bool(trunc_rows[0].get("any_truncated", False)) if trunc_rows else False
+        )
+        return {"symbols": symbols, "truncated": any_truncated}
+
+    def fetch_assertion_candidate_metadata(
+        self, assertion_ids: list[str]
+    ) -> list[dict[str, object]]:
+        """Hydrate scoring/display fields for surfaced :TypedAssertion observations by id."""
+        if not assertion_ids:
+            return []
+        return self._store.execute(
+            """
+            MATCH (a:TypedAssertion)
+            WHERE a.assertion_id IN $ids
+              AND NOT coalesce(a.superseded, false)
+              AND NOT coalesce(a.binding_pending, false)
+            RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span,
+                   a.subject_uuid AS subject_uuid, a.subject_display AS subject_display,
+                   a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind,
+                   a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier,
+                   a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at
+            """,
+            params={"ids": list(assertion_ids)},
+        )
+
+    def structure_reads(self) -> Any:
+        from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
+        return GraphStructureReads(self._store)
+
+    def phase_one_constraint_duplicates(self) -> dict[str, int]:
+        from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS
+
+        counts: dict[str, int] = {}
+        for name, _type, _entity, labels, properties in PHASE_ONE_REQUIRED_CONSTRAINTS:
+            label = ":".join(f"`{item}`" for item in labels)
+            present = " AND ".join(f"n.`{prop}` IS NOT NULL" for prop in properties)
+            keys = ", ".join(f"n.`{prop}` AS k{idx}" for idx, prop in enumerate(properties))
+            rows = self._store.execute(
+                f"MATCH (n:{label}) WHERE {present} "
+                f"WITH {keys}, count(*) AS n WHERE n > 1 RETURN count(*) AS duplicates"
+            )
+            value = int(rows[0].get("duplicates", 0)) if rows else 0
+            if value:
+                counts[name] = value
+        return counts
+
+    def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
+        wanted = [str(u) for u in uuids if u]
+        if not wanted:
+            return {}
+        rows = self._store.execute(
+            "MATCH (n) WHERE n.uuid IN $uuids "
+            "RETURN n.uuid AS uuid, "
+            "coalesce(n.namespace, n.group_id) AS namespace",
+            params={"uuids": wanted},
+        )
+        return {
+            str(r["uuid"]): str(r["namespace"])
+            for r in (rows or [])
+            if r.get("uuid") and r.get("namespace")
+        }
+
+    def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
+        rows = self._store.execute(
+            """
+            MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
+            RETURN a.artifact_uuid AS artifact_uuid
+            """,
+            {"source_uuid": source_uuid},
+        )
+        return rows[0].get("artifact_uuid") if rows else None

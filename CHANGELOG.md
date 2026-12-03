@@ -3,6 +3,7 @@
 - Bind snapshot approvals and replay identity checks to the embedded graph's persisted identity.
 - Verify that reopening or copying a store preserves its identity and separate graphs get distinct identities.
 - Normalize FalkorDBLite ISO-8601 instant strings in `ingest_replay.semantic_rows()` so `semantic_digest()` matches Neo4j `DateTime` values across engines.
+- Implement the remaining 14 `GraphBackend` operations on `FalkorBackend` (replay carry-over/writes, structure & facet reads, symbol queries, embedding dimension health, constraint duplicate checks, secret scan paging, extraction candidate names, typed-assertion hydration, node namespaces, and artifact source owner lookup).
 
 ## 2026-12-03 - Match Falkor snapshot and repair receipt freshness
 
