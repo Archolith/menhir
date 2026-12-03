@@ -195,6 +195,12 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter._structure.query_context(f"rotation-{node_id}", "src/a.py"), dict)
         assert isinstance(adapter._structure.query_linked_memories(f"rotation-{node_id}", ["src/a.py"]), list)
         assert isinstance(adapter._structure.query_blast_radius(f"rotation-{node_id}", ["src/a.py"]), dict)
+        assert isinstance(adapter._structure.query_documents(f"rotation-{node_id}"), list)
+        assert isinstance(adapter._memory_queries.fetch_adjacency_pairs([node_id, f"other-{node_id}"]), list)
+        assert isinstance(adapter._correlation.peers_exist([node_id]), set)
+        assert isinstance(adapter._views.list_views(namespace="default"), list)
+        assert isinstance(adapter._typed_assertions.orphaned_subject_uuids(limit=5), list)
+        assert isinstance(adapter.episode_is_store_only(node_id), bool)
         assert isinstance(adapter.lookup_entities_by_normalized_names("default", ["probe"]), list)
 
 

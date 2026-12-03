@@ -93,20 +93,16 @@ class MemoryGraphAdapter:
 
     def __post_init__(self) -> None:
         from menhir.infrastructure.graph_backend import build_graph_backend
-        from menhir.infrastructure.memory_queries import MemoryQueryRepository
-        from menhir.infrastructure.structure_queries import StructureGraphWriter
-        from menhir.infrastructure.temporal_repository import TemporalRepository
-        from menhir.infrastructure.view_repository import build_view_repository
 
         self._backend = build_graph_backend(self.neo4j)
         self.neo4j = self._backend.store
-        self._memory_queries = MemoryQueryRepository(self.neo4j, vector_catalog=VectorIndexCatalog())
-        self._episodes = EpisodeRepository(self.neo4j)
+        self._memory_queries = self._backend.memory_queries(vector_catalog=VectorIndexCatalog())
+        self._episodes = self._backend.episodes()
         self._consolidation = self._backend.consolidation()
-        self._correlation = CorrelationRepository(self.neo4j)
-        self._structure = StructureGraphWriter(self.neo4j)
+        self._correlation = self._backend.correlations()
+        self._structure = self._backend.structure()
         self._todos = self._backend.todos()
-        self._temporal = TemporalRepository(self.neo4j)
+        self._temporal = self._backend.temporal()
         self._candidates = self._backend.candidates()
         # _artifacts is the L4 institutional loop (Decision/Failure/Incident);
         # _work_artifacts is the engineering-document model. Different classes
@@ -116,14 +112,12 @@ class MemoryGraphAdapter:
         from menhir.extensions import resolve_graph_extensions
 
         self.extensions = resolve_graph_extensions(self.extensions, bind=True)
-        self._views = build_view_repository(self.neo4j, extensions=self.extensions)
+        self._views = self._backend.views(extensions=self.extensions)
         self._personal_memory = self._backend.personal_memory()
         self._turn_evidence = self._backend.turn_evidence()
         self._build_report = self._backend.build_reports()
-        from menhir.infrastructure.tool_event_repository import ToolEventRepository
-        self._tool_events = ToolEventRepository(self.neo4j)
-        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
-        self._typed_assertions = TypedAssertionRepository(self.neo4j)
+        self._tool_events = self._backend.tool_events()
+        self._typed_assertions = self._backend.typed_assertions()
         self._reversion = self._backend.reversion()
         self._count_decisions = self._backend.count_decisions()
 

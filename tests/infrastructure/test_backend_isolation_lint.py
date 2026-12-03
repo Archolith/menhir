@@ -132,6 +132,15 @@ def test_falkor_backend_satisfies_neo4j_backend_public_method_contract() -> None
         "build_reports",
         "consolidation",
         "projection_lifecycle",
+        "structure_reads",
+        "memory_queries",
+        "episodes",
+        "correlations",
+        "structure",
+        "temporal",
+        "views",
+        "tool_events",
+        "typed_assertions",
     )
     missing_report: list[str] = []
     param_report: list[str] = []

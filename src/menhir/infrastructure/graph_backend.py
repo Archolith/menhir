@@ -1047,6 +1047,46 @@ class GraphBackend(ABC):
 
         return GraphStructureReads(self.store)
 
+    def memory_queries(self, *, vector_catalog: Any = None) -> Any:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self.store, vector_catalog=vector_catalog)
+
+    def episodes(self) -> Any:
+        from menhir.infrastructure.episode_repository import EpisodeRepository
+
+        return EpisodeRepository(self.store)
+
+    def correlations(self) -> Any:
+        from menhir.infrastructure.correlation_queries import CorrelationRepository
+
+        return CorrelationRepository(self.store)
+
+    def structure(self) -> Any:
+        from menhir.infrastructure.structure_queries import StructureGraphWriter
+
+        return StructureGraphWriter(self.store)
+
+    def temporal(self) -> Any:
+        from menhir.infrastructure.temporal_repository import TemporalRepository
+
+        return TemporalRepository(self.store)
+
+    def views(self, *, extensions: Any = None) -> Any:
+        from menhir.infrastructure.view_repository import build_view_repository
+
+        return build_view_repository(self.store, extensions=extensions)
+
+    def tool_events(self) -> Any:
+        from menhir.infrastructure.tool_event_repository import ToolEventRepository
+
+        return ToolEventRepository(self.store)
+
+    def typed_assertions(self) -> Any:
+        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+
+        return TypedAssertionRepository(self.store)
+
     def nominate_retire_candidates(
         self,
         *,
