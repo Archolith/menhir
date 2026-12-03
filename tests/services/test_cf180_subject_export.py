@@ -29,9 +29,14 @@ class _FakeNeo4j:
     def execute(self, query, params=None):
         self.queries.append(query)
         rows = self._nodes if "labels(n) AS labels" in query else self._rels
-        namespace = (params or {}).get("namespace")
-        if namespace is not None:
-            rows = [r for r in rows if r.get("namespace", "default") == namespace]
+        allowed = (params or {}).get("tenant_namespaces")
+        if allowed is not None:
+            rows = [
+                r for r in rows if (
+                    r.get("start_namespace", r.get("namespace", "default")) in allowed
+                    and r.get("end_namespace", r.get("namespace", "default")) in allowed
+                )
+            ]
         return [dict(r) for r in rows]
 
 

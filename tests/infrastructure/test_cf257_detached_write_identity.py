@@ -623,7 +623,7 @@ def test_document_adapter_releases_fence_when_writer_fails(monkeypatch):
     monkeypatch.setattr(fence, "lock_structure_project", lambda tx, claim: None)
     monkeypatch.setattr(
         structure_queries, "StructureGraphWriter",
-        lambda tx: SimpleNamespace(write_document=_write),
+        lambda tx, **_: SimpleNamespace(write_document=_write),
     )
     adapter = MemoryGraphAdapter(SimpleNamespace(execute_write=lambda work: work(object())))
 

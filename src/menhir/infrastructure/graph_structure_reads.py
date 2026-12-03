@@ -395,8 +395,11 @@ class GraphStructureReads:
         # Predicated on group_id, the load-bearing isolation boundary -- `namespace` on a node
         # is only the defense-in-depth stamp. NULL group_id therefore does NOT match a scoped
         # read: this is a leak fix, so an unstamped node fails closed rather than open.
-        params = {"p": project, "paths": file_paths, "limit": limit,
-                  "tenant_namespaces": namespace_to_group_ids(namespace)}
+        params = {"p": project, "paths": file_paths, "limit": limit}
+        tenancy_filter = ""
+        if namespace is not None:
+            tenancy_filter = "AND " + tenant_scope_cypher("sem", scheme=TenancyScheme.GRAPHITI_GROUP)
+            params["tenant_namespaces"] = namespace_to_group_ids(namespace)
         rows = self._store.execute(
             f"""
             UNWIND $paths AS fp
@@ -404,7 +407,7 @@ class GraphStructureReads:
                   <-[r:ANCHORED_TO]-(sem:Entity)
             WHERE sem.structure_role IS NULL
               AND coalesce(sem.freshness, 'ACTIVE') <> 'GONE'
-              AND {tenant_scope_cypher("sem", scheme=TenancyScheme.GRAPHITI_GROUP)}
+              {tenancy_filter}
             WITH sem, struct, r
             ORDER BY sem.last_accessed DESC
             RETURN sem.uuid AS uuid,

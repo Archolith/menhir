@@ -286,7 +286,7 @@ def test_collect_runtime_failures_reports_embedding_dimension_mismatch(
     monkeypatch.setattr(runtime_preflight, "check_neo4j_connectivity", lambda *args, **kwargs: True)
     monkeypatch.setattr(runtime_preflight, "check_openai_provider_configuration", lambda **kwargs: True)
     monkeypatch.setattr(
-        "menhir.infrastructure.graph_backend.GraphBackend.embedding_dimension_health",
+        "menhir.infrastructure.neo4j_backend.Neo4jBackend.embedding_dimension_health",
         lambda *_args: {
             "ok": False,
             "wrong_entity_count": 10,

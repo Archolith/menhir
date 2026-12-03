@@ -43,6 +43,8 @@ import json
 import logging
 from dataclasses import dataclass
 
+from menhir.infrastructure.graph_backend import GraphBackend
+
 logger = logging.getLogger(__name__)
 
 
@@ -127,13 +129,15 @@ def field_matches(predicted: str | None, ground_truth: str) -> bool:
 # Approach (a): graph_lookup_only -- reuse the real, currently-existing signal
 # ---------------------------------------------------------------------------
 
-async def predict_graph_lookup_only(clients: object, gt: RoutingGroundTruth) -> RoutingPrediction:
+async def predict_graph_lookup_only(
+    backend: GraphBackend | None, gt: RoutingGroundTruth, *, settings: object | None = None
+) -> RoutingPrediction:
     """Approach (a): the ONLY metadata-adjacent signal that actually exists in
     production today. Deliberately cannot produce facet/state_family/event_type --
     this demonstrates the gap, not a competitive approach."""
     from menhir.explorer.extraction_lab import _lookup_known_entities
 
-    matches = await _lookup_known_entities(clients, gt.source_namespace, gt.current_message)
+    matches = await _lookup_known_entities(backend, gt.source_namespace, gt.current_message, settings=settings)
     subject = matches[0] if matches else None
     return RoutingPrediction(
         "graph_lookup_only", gt.fixture_qid, subject, None, None, None,

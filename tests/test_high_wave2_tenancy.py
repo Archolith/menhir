@@ -70,8 +70,8 @@ def test_cf126_an_unspecified_namespace_does_not_filter() -> None:
     params must stay clean so an unscoped read is byte-identical to before."""
     query, params = _linked_memories_call(None)
 
-    assert "$tenant_namespaces IS NULL" in query
-    assert params.get("tenant_namespaces") is None
+    assert "group_id" not in query
+    assert "tenant_namespaces" not in params
 
 
 def test_cf126_blast_radius_threads_its_namespace_into_the_memory_fetch() -> None:

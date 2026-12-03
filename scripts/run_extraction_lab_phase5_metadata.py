@@ -54,7 +54,6 @@ _configure_environment()
 
 from menhir.config import MemorySettings  # noqa: E402
 from menhir.infrastructure.providers import build_chat_backend  # noqa: E402
-from menhir.infrastructure.graphiti_client import GraphitiClient  # noqa: E402
 from menhir.explorer.extraction_lab_metadata_production import (  # noqa: E402
     GROUND_TRUTH,
     RoutingGroundTruth,
@@ -118,12 +117,12 @@ def _downstream_chain(prediction: RoutingPrediction) -> list[dict]:
 async def _run_field_and_chain(
     approach: str,
     llm_backend: object,
-    clients: object,
+    settings: MemorySettings,
     gt: RoutingGroundTruth,
     trial: int,
 ) -> dict:
     if approach == "graph_lookup_only":
-        pred = await predict_graph_lookup_only(clients, gt)
+        pred = await predict_graph_lookup_only(None, gt, settings=settings)
     elif approach == "llm_ontology":
         pred = await predict_llm_ontology(llm_backend, gt)
     elif approach == "two_stage":
@@ -162,9 +161,8 @@ async def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
-    llm_backend = build_chat_backend(MemorySettings.from_env())
-    graphiti_client = GraphitiClient.from_settings(MemorySettings.from_env())
-    clients = graphiti_client.client.clients
+    settings = MemorySettings.from_env()
+    llm_backend = build_chat_backend(settings)
 
     deterministic = ["graph_lookup_only", "oracle"]
     llm_involving = ["llm_ontology", "two_stage", "hybrid_rules_then_llm"]
@@ -173,7 +171,7 @@ async def main() -> None:
     det_results: list[dict] = []
     for gt in GROUND_TRUTH:
         for approach in deterministic:
-            r = await _run_field_and_chain(approach, llm_backend, clients, gt, 0)
+            r = await _run_field_and_chain(approach, llm_backend, settings, gt, 0)
             det_results.append(r)
             print(f"  {gt.fixture_qid} [{approach}] subject={r['predicted_subject']!r} facet={r['predicted_facet']!r} state_family={r['predicted_state_family']!r}")
 
@@ -190,7 +188,7 @@ async def main() -> None:
     llm_results: list[dict] = []
     for i, (gt, approach, trial) in enumerate(grid):
         try:
-            r = await _run_field_and_chain(approach, llm_backend, clients, gt, trial)
+            r = await _run_field_and_chain(approach, llm_backend, settings, gt, trial)
         except Exception as exc:
             r = {
                 "approach": approach, "fixture_qid": gt.fixture_qid, "trial": trial,

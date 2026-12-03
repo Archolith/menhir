@@ -287,7 +287,9 @@ class EpisodeMaintenanceRepository:
 
         return (self._backend or build_graph_backend(self.neo4j)).count_pending_episodes(session_id=session_id)
 
-    def _orphan_episode_query(self, session_id: str | None, min_age_days: int) -> tuple[Cypher, dict[str, Any]]:
+    def _orphan_episode_query(
+        self, session_id: str | None, min_age_days: int = _ORPHAN_EPISODE_MIN_AGE_DAYS
+    ) -> tuple[Cypher, dict[str, Any]]:
         """The one predicate for orphan-episode eligibility, shared by the sweep and its preview."""
         params: dict[str, Any] = {}
         if session_id is not None:
