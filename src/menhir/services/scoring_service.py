@@ -49,6 +49,17 @@ def _record_floored(trace: ScoringTrace, floored: list[CandidateData]) -> None:
         )
 
 
+def _score_order_key(s: ScoredMemory) -> tuple[float, float, str, str, str]:
+    """Rank order: final score DESC, then retrieval score DESC, then name/content/uuid (#1161)."""
+    return (
+        -s.final_score,
+        -_safe_float(s.retrieval_score if s.retrieval_score is not None else 0.0),
+        s.name or "",
+        s.content or "",
+        s.uuid,
+    )
+
+
 def _safe_float(value: float, fallback: float = 0.0) -> float:
     """Coerce NaN/Inf to a safe fallback."""
     if math.isnan(value) or math.isinf(value):
@@ -178,7 +189,9 @@ class ScoringService:
                 )
             )
 
-        scored.sort(key=lambda s: s.final_score, reverse=True)
+        # #1161: equal final scores fall back to the retrieval score, then to content-stable keys,
+        # so the order never depends on upstream arrival order or a random uuid.
+        scored.sort(key=_score_order_key)
 
         if trace is not None:
             survivor_by_uuid = {c.uuid: c for c in candidates}

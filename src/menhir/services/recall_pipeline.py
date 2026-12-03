@@ -433,7 +433,8 @@ async def _build_source_memories(
         by_relevance = sorted(range(len(section)), key=lambda i: -section[i].cosine)
         for rank, i in enumerate(by_relevance, start=1):
             section[i] = replace(section[i], rank=rank)
-        section.sort(key=lambda sm: (sm.reference_time or "", sm.uuid))
+        # #1161: break equal reference_time on content, so a random uuid only orders true duplicates.
+        section.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))
         return tuple(section), None, int((perf_counter() - started) * 1000)
     except Exception as exc:
         if _circuit_open_cause(exc) is not None:
@@ -623,7 +624,7 @@ async def run_recall_history(
             source=row.get("source") or None,
             retired=bool(row.get("memory_retired")),
         ))
-    memories.sort(key=lambda sm: (sm.reference_time or "", sm.uuid))
+    memories.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))  # #1161
     return RecallHistoryResult(
         query=stripped,
         memories=tuple(memories),
