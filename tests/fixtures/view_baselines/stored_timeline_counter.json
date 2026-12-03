@@ -1,0 +1,46 @@
+{
+  "counter": {
+    "counter": "rare coins",
+    "recall_eligible": false,
+    "subject": "me",
+    "uuid": "<uuid:1>",
+    "valid_at": "2026-01-02T00:00:00Z",
+    "value": 20.0
+  },
+  "list_views_counter": [],
+  "list_views_timeline": [],
+  "timeline": {
+    "count": 5.0,
+    "entries": [
+      {
+        "episode_uuid": "a0-base-a-a0-tl-ep-2",
+        "what": "lights",
+        "when": "2026-01-05"
+      },
+      {
+        "episode_uuid": "a0-base-a-a0-tl-ep-4",
+        "what": "bell",
+        "when": "2026-02-14"
+      },
+      {
+        "episode_uuid": "a0-base-a-a0-tl-ep-3",
+        "what": "chain",
+        "when": "2026-02-14"
+      },
+      {
+        "episode_uuid": "a0-base-a-a0-tl-ep-1",
+        "what": "helmet",
+        "when": "2026-03-10"
+      },
+      {
+        "episode_uuid": "a0-base-a-a0-tl-ep-6",
+        "what": "pump",
+        "when": "2026-04-01T09:30:00"
+      }
+    ],
+    "recall_eligible": false,
+    "subject": "me",
+    "uuid": "<uuid:2>",
+    "valid_at": "2026-04-01T09:30:00Z"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "calls": [
+    {
+      "entries": [
+        {
+          "episode_uuid": "a0-tl-ep-2",
+          "what": "lights",
+          "when": "2026-01-05"
+        },
+        {
+          "episode_uuid": "a0-tl-ep-4",
+          "what": "bell",
+          "when": "2026-02-14"
+        },
+        {
+          "episode_uuid": "a0-tl-ep-3",
+          "what": "chain",
+          "when": "2026-02-14"
+        },
+        {
+          "episode_uuid": "a0-tl-ep-1",
+          "what": "helmet",
+          "when": "2026-03-10"
+        },
+        {
+          "episode_uuid": "a0-tl-ep-6",
+          "what": "pump",
+          "when": "2026-04-01T09:30:00"
+        }
+      ],
+      "name_embedding": null,
+      "namespace": "a0-base-a",
+      "source": "a0-baseline",
+      "subject": "me"
+    }
+  ],
+  "result": {
+    "created": true,
+    "entries": 5
+  }
+}

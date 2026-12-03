@@ -1,0 +1,321 @@
+{
+  "a0-base-a": {
+    "admission_audit": [],
+    "counter": [],
+    "scalar_history": [],
+    "scalar_state": [],
+    "timeline": []
+  },
+  "a0-base-b": {
+    "admission_audit": [
+      {
+        "kind": "admission_audit",
+        "name": "Admission denied: a0-user claimed user",
+        "namespace": "a0-base-b",
+        "subject": "a0-user",
+        "uuid": "<uuid:1>",
+        "valid_at": "<write-time>",
+        "value": 0.0,
+        "view_audience": "OPERATOR",
+        "view_class": "FACT",
+        "view_subtype": "admission_audit"
+      }
+    ],
+    "counter": [
+      {
+        "kind": "counter",
+        "name": "me's rare coins: 20. rare coins = 20 (how many / how much rare coins: 20; rare coins count is 20).",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:1>",
+        "valid_at": "2026-01-02T00:00:00Z",
+        "value": 20.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "counter"
+      }
+    ],
+    "scalar_history": [
+      {
+        "kind": "scalar_history",
+        "name": "cat's age history: 1 assertion(s), 2026-01-03 to 2026-01-03. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "cat",
+        "uuid": "<uuid:1>",
+        "valid_at": "2026-01-03T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "cat's weight history: 1 assertion(s), 2026-01-04 to 2026-01-04. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "cat",
+        "uuid": "<uuid:2>",
+        "valid_at": "2026-01-04T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's bedtime history: 1 assertion(s), 2026-01-12 to 2026-01-12. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:3>",
+        "valid_at": "2026-01-12T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's budget history: 2 assertion(s), 2026-01-09 to 2026-02-09. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:4>",
+        "valid_at": "2026-02-09T00:00:00Z",
+        "value": 2.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's goal (gym) history: 1 assertion(s), 2026-01-07 to 2026-01-07. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:5>",
+        "valid_at": "2026-01-07T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's goal (run) history: 1 assertion(s), 2026-01-08 to 2026-01-08. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:6>",
+        "valid_at": "2026-01-08T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's gym sessions history: 1 assertion(s), 2026-01-26 to 2026-01-26. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:7>",
+        "valid_at": "2026-01-26T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's owned history: 4 assertion(s), 2026-01-01 to 2026-03-01. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:8>",
+        "valid_at": "2026-03-01T00:00:00Z",
+        "value": 4.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's savings history: 1 assertion(s), 2026-01-20 to 2026-01-20. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:9>",
+        "valid_at": "2026-01-20T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's wake history: 2 assertion(s), 2026-01-10 to 2026-02-10. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:10>",
+        "valid_at": "2026-02-10T00:00:00Z",
+        "value": 2.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's weight history: 1 assertion(s), 2026-01-05 to 2026-01-05. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:11>",
+        "valid_at": "2026-01-05T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      },
+      {
+        "kind": "scalar_history",
+        "name": "me's weight history: 1 assertion(s), 2026-01-06 to 2026-01-06. advisory scalar history — not an absolute current total.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:12>",
+        "valid_at": "2026-01-06T00:00:00Z",
+        "value": 1.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_history"
+      }
+    ],
+    "scalar_state": [
+      {
+        "kind": "scalar_state",
+        "name": "cat's age: 3. current age = 3.",
+        "namespace": "a0-base-b",
+        "subject": "cat",
+        "uuid": "<uuid:1>",
+        "valid_at": "2026-01-03T00:00:00Z",
+        "value": 3.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "cat's weight: 4. current weight = 4.",
+        "namespace": "a0-base-b",
+        "subject": "cat",
+        "uuid": "<uuid:2>",
+        "valid_at": "2026-01-04T00:00:00Z",
+        "value": 4.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's bedtime: 23:00. current bedtime = 23:00.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:3>",
+        "valid_at": "2026-01-12T00:00:00Z",
+        "value": 0.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's budget: 454.5. current budget = 454.5.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:4>",
+        "valid_at": "2026-02-09T00:00:00Z",
+        "value": 454.5,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's goal (gym): 4. current goal (gym) = 4.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:5>",
+        "valid_at": "2026-01-07T00:00:00Z",
+        "value": 4.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's goal (run): 2. current goal (run) = 2.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:6>",
+        "valid_at": "2026-01-08T00:00:00Z",
+        "value": 2.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's gym sessions: 10. current gym sessions = 10.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:7>",
+        "valid_at": "2026-01-26T00:00:00Z",
+        "value": 10.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's owned: 40. current owned = 40.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:8>",
+        "valid_at": "2026-03-01T00:00:00Z",
+        "value": 40.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's weight: 176. current weight = 176.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:9>",
+        "valid_at": "2026-01-06T00:00:00Z",
+        "value": 176.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      },
+      {
+        "kind": "scalar_state",
+        "name": "me's weight: 80. current weight = 80.",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:10>",
+        "valid_at": "2026-01-05T00:00:00Z",
+        "value": 80.0,
+        "view_audience": "RECALL",
+        "view_class": "FACT",
+        "view_subtype": "scalar_state"
+      }
+    ],
+    "timeline": [
+      {
+        "kind": "timeline",
+        "name": "timeline of me: 5 event(s) from 2026-01-05 to 2026-04-01 — 2026-01-05 lights; 2026-02-14 bell; 2026-02-14 chain; 2026-03-10 helmet; 2026-04-01 pump",
+        "namespace": "a0-base-b",
+        "subject": "me",
+        "uuid": "<uuid:1>",
+        "valid_at": "2026-04-01T09:30:00Z",
+        "value": 5.0,
+        "view_audience": "OPERATOR",
+        "view_class": "FACT",
+        "view_subtype": "legacy_timeline"
+      }
+    ]
+  }
+}

@@ -2,6 +2,13 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-01 - ingest-migrate: snapshot output, run journal and outcomes (#469)
+
+- `cli/ingest_replay.py`: `menhir ingest-migrate` with `--max-spend` and `--run-db`; the dry run adds a cost estimate; a migration's semantic rows leave out receipt provenance (a replay's still compare it); lease, journal and run store share the cap-free run id.
+- `services/enrichment_steps.py`: a migration stages its own observation and writes a full receipt with `migrated_from`.
+- `services/graphiti_replay.py`: `MigrationRun`, `migrate_episode`, `estimate_migration`, migrate outcomes and `apply_replay(migrate=True)`.
+- `graphiti_migrate_paid_store.py`: spend journal and namespace state; `graphiti_replay_serving.py`: every charge is journaled.
+
 ## 2026-12-01 - Migrate serving, spend cap and gate (#469)
 
 - `graphiti_replay_serving.py`: mode `migrate` with `MigrationBudget`, `ReplayBudgetExhausted`, `begin_chat`/`settle_paid_chat`/`release_paid_chat`, per-text `serve_embeddings_partial`, the source-identical state and the migrate verification-point rule.
