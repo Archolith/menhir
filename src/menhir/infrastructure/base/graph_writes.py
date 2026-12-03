@@ -75,3 +75,24 @@ def write_turn_evidence(
         """,
         params=params,
     )
+
+
+def write_replay_loose_turns(
+    execute: Callable[..., list[dict[str, Any]]], turns: list[dict[str, Any]]
+) -> None:
+    execute(
+        "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
+        params={"turns": turns},
+    )
+
+
+def write_replay_verbatim_episodes(
+    execute: Callable[..., list[dict[str, Any]]], batch: list[dict[str, Any]]
+) -> None:
+    execute(
+        "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
+        "WITH n, row UNWIND row.turns AS turn "
+        "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
+        "MERGE (n)-[:ADMITTED_ON]->(t)",
+        params={"rows": batch},
+    )

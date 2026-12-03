@@ -1,3 +1,8 @@
+## 2026-12-03 - Share and verify replay evidence writes
+
+- Route both graph engines through the same registered writers for loose turns and verbatim episodes.
+- Verify that replay retries preserve one copy of the episode, evidence, and admission link.
+
 ## 2026-12-03 - Persist Falkor snapshot store identity
 
 - Bind snapshot approvals and replay identity checks to the embedded graph's persisted identity.

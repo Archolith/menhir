@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.base.graph_writes import write_replay_loose_turns, write_replay_verbatim_episodes
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 
 if TYPE_CHECKING:
@@ -914,10 +915,7 @@ class Neo4jBackend(GraphBackend):
         return len(batch) + len(loose)
 
     def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:
-        self._store.execute(
-            "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
-            params={"turns": turns},
-        )
+        write_replay_loose_turns(self._store.execute, turns)
 
     def ready_replay_projections(self, uuids: list[str]) -> set[str]:
         rows = self._store.execute(
@@ -928,13 +926,7 @@ class Neo4jBackend(GraphBackend):
         return {r["uuid"] for r in (rows or [])}
 
     def write_replay_verbatim_episodes(self, batch: list[dict[str, Any]]) -> None:
-        self._store.execute(
-            "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
-            "WITH n, row UNWIND row.turns AS turn "
-            "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
-            "MERGE (n)-[:ADMITTED_ON]->(t)",
-            params={"rows": batch},
-        )
+        write_replay_verbatim_episodes(self._store.execute, batch)
 
     def close(self) -> None:
         self._store.close()

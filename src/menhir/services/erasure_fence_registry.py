@@ -89,12 +89,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "and checks the source erasure markers (#469 Phase 4b)",
     ),
     CopierEntry(
-        _I + "neo4j_backend", "Neo4jBackend.write_replay_loose_turns",
+        _I + "base.graph_writes", "write_replay_loose_turns",
         "unadmitted TurnEvidence of a source namespace", Gate.EXEMPT,
         "bench-only migration into the same disposable target as replay seeding (#469 proof 8)",
     ),
     CopierEntry(
-        _I + "neo4j_backend", "Neo4jBackend.write_replay_verbatim_episodes",
+        _I + "base.graph_writes", "write_replay_verbatim_episodes",
         "verbatim-skipped queue nodes of a source namespace", Gate.EXEMPT,
         "bench-only migration into a disposable target after its projection is READY (#469 proof 8)",
     ),

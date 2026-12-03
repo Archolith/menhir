@@ -365,14 +365,34 @@ async def test_single_memory_erasure_through_runtime_on_both_engines(
 
 
 @pytest.mark.online
-def test_replay_semantic_digest_matches_live_neo4j_and_falkor(tmp_path: Path) -> None:
-    """Identical Graphiti stage outputs hash identically on live Neo4j and FalkorDBLite."""
-    import os
+def test_replay_carries_evidence_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    backend = build_graph_backend(erasure_repo)
+    namespace, queue, admitted, loose = [uuid4().hex for _ in range(4)]
+    turns = [{"turn_id": loose, "namespace": namespace, "text": "loose", "role": "user"}]
+    batch = [{
+        "node": {"uuid": queue, "namespace": namespace, "content": "episode"},
+        "turns": [{"turn_id": admitted, "namespace": namespace, "text": "admitted", "role": "user"}],
+    }]
+    # A replay retry preserves one copy of each node and exactly one admission edge.
+    for _ in range(2):
+        backend.write_replay_loose_turns(turns)
+        backend.write_replay_verbatim_episodes(batch)
+    assert [(row["turn_id"], row["text"]) for row in backend.replay_admitted_turns(queue)] == [
+        (admitted, "admitted")
+    ]
+    assert erasure_repo.execute(
+        "MATCH (turn:TurnEvidence {turn_id: $id}) RETURN turn.text AS text",
+        {"id": loose},
+    ) == [{"text": "loose"}]
 
-    uri = os.environ.get("MENHIR_TEST_NEO4J_URI")
-    password = os.environ.get("MENHIR_TEST_NEO4J_PASSWORD")
-    if not uri or not password:
-        pytest.skip("requires MENHIR_TEST_NEO4J_URI and MENHIR_TEST_NEO4J_PASSWORD")
+
+@pytest.mark.online
+def test_replay_semantic_digest_matches_live_neo4j_and_falkor(
+    tmp_path: Path, test_neo4j_repo: Neo4jRepository,
+) -> None:
+    """Identical Graphiti stage outputs hash identically on live Neo4j and FalkorDBLite."""
     pytest.importorskip("redislite.falkordb_client")
 
     from menhir.cli.ingest_replay import semantic_digest, semantic_rows
@@ -381,12 +401,7 @@ def test_replay_semantic_digest_matches_live_neo4j_and_falkor(tmp_path: Path) ->
     e1, e2, twin, rel_id, m_id = (str(uuid4()) for _ in range(5))
     params = {"ns": ns, "e1": e1, "e2": e2, "twin": twin, "rel_id": rel_id, "m_id": m_id}
 
-    neo4j_repo = Neo4jRepository(
-        uri=uri,
-        database=os.environ.get("MENHIR_TEST_NEO4J_DATABASE", "neo4j"),
-        user=os.environ.get("MENHIR_TEST_NEO4J_USER", "neo4j"),
-        password=password,
-    )
+    neo4j_repo = test_neo4j_repo
     falkor_repo = FalkorLiteRepository(tmp_path / "replay-digest.rdb")
     try:
         neo4j_repo.execute(
@@ -422,6 +437,4 @@ def test_replay_semantic_digest_matches_live_neo4j_and_falkor(tmp_path: Path) ->
         assert semantic_rows(neo4j_repo, ns) == semantic_rows(falkor_repo, ns)
         assert semantic_digest(neo4j_repo, ns) == semantic_digest(falkor_repo, ns)
     finally:
-        neo4j_repo.execute("MATCH (n) WHERE n.namespace = $ns DETACH DELETE n", {"ns": ns})
-        neo4j_repo.close()
         falkor_repo.close()

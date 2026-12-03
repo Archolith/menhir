@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
+from menhir.infrastructure.base.graph_writes import write_replay_loose_turns, write_replay_verbatim_episodes
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 
 
@@ -1456,10 +1457,7 @@ class FalkorBackend(GraphBackend):
         return len(batch) + len(loose)
 
     def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:
-        self._store.execute(
-            "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
-            params={"turns": turns},
-        )
+        write_replay_loose_turns(self._store.execute, turns)
 
     def ready_replay_projections(self, uuids: list[str]) -> set[str]:
         rows = self._store.execute(
@@ -1470,13 +1468,7 @@ class FalkorBackend(GraphBackend):
         return {r["uuid"] for r in (rows or [])}
 
     def write_replay_verbatim_episodes(self, batch: list[dict[str, Any]]) -> None:
-        self._store.execute(
-            "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
-            "WITH n, row UNWIND row.turns AS turn "
-            "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
-            "MERGE (n)-[:ADMITTED_ON]->(t)",
-            params={"rows": batch},
-        )
+        write_replay_verbatim_episodes(self._store.execute, batch)
 
     def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
         from menhir.infrastructure.embedding_dimensions import embedding_dimension_health
