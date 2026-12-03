@@ -158,7 +158,7 @@ CLASSIFIED = {
     _I + "view_write_repository.py::ViewWriteRepositoryMixin._replace_fact_provenance":
         ("derived", "view provenance rewrite"),
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
-    _I + "graph_backend.py::GraphBackend.reset_incomplete_replay_episode":
+    _I + "neo4j_backend/__init__.py::Neo4jBackend.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
 }
 

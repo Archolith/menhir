@@ -38,8 +38,7 @@ def test_adapter_drops_each_retired_index_idempotently() -> None:
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
     executed: list[str] = []
-    adapter = MemoryGraphAdapter.__new__(MemoryGraphAdapter)
-    adapter.neo4j = SimpleNamespace(execute=lambda query, params=None: executed.append(query) or [])
+    adapter = MemoryGraphAdapter(SimpleNamespace(execute=lambda query, params=None: executed.append(query) or []))
 
     assert adapter.retire_obsolete_indexes() == []
     assert executed == get_retired_index_queries()

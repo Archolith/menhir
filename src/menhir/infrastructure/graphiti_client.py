@@ -827,8 +827,10 @@ class GraphitiClient:
             if graph_driver_factory is None:
                 from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
 
-                graph_driver_factory = build_graph_backend(open_graph_store(settings)).build_graphiti_driver
-            graph_driver = graph_driver_factory()
+                with open_graph_store(settings) as store:
+                    graph_driver = build_graph_backend(store).build_graphiti_driver()
+            else:
+                graph_driver = graph_driver_factory()
         anchored_time_expiry = bool(settings.anchored_time_resolver_enabled)
         # CF-272: the graphiti fork sends PostHog telemetry per Graphiti() unless this is falsey; set after every .env loader.
         os.environ.setdefault("GRAPHITI_TELEMETRY_ENABLED", "false")

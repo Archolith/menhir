@@ -86,9 +86,7 @@ def _adapter(graph, structure, monkeypatch):
     """
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
-    adapter = MemoryGraphAdapter.__new__(MemoryGraphAdapter)
-    adapter.neo4j = graph
-    adapter._structure = structure
+    adapter = MemoryGraphAdapter(graph)
     # This suite pins the identity-admission fence. Model the later transactional writer
     # seam locally; its scan-generation check and rollback are exercised against Neo4j in
     # test_gateb_structure_publication_online.py.

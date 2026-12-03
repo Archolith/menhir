@@ -149,8 +149,7 @@ def _run(
 ) -> int:
     from menhir.config import MemorySettings
     from menhir.infrastructure.embedding_dimensions import configured_embedding_dimension
-    from menhir.infrastructure.episode_repository import EpisodeRepository
-    from menhir.infrastructure.graph_backend import graph_driver_errors, open_graph_store
+    from menhir.infrastructure.graph_backend import build_graph_backend, graph_driver_errors, open_graph_store
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
     from menhir.infrastructure.providers import ProviderConfig
     from menhir.services import ingest_apply as service
@@ -171,7 +170,7 @@ def _run(
         return 2
     try:
         with open_graph_store(settings, uri=snapshot_uri) as graph:
-            repo = EpisodeRepository(graph)
+            repo = build_graph_backend(graph).episodes()
             snapshot = service.snapshot_identity(
                 graph,
                 generation=exported.generation,
@@ -237,7 +236,6 @@ def _run_projections(
 ) -> int:
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter
-    from menhir.infrastructure.episode_repository import EpisodeRepository
     from menhir.infrastructure.graph_backend import (
         build_graph_backend,
         graph_driver_errors,
@@ -259,8 +257,9 @@ def _run_projections(
                 count_match=adapter.counting_match_enabled,
                 scalar_history=history,
             )
-            repairs = build_graph_backend(graph).view_projection_repairs()
-            scope_repo = EpisodeRepository(graph)
+            backend = build_graph_backend(graph)
+            repairs = backend.view_projection_repairs()
+            scope_repo = backend.episodes()
             snapshot = embeddings.snapshot_identity(
                 graph,
                 generation=exported.generation,

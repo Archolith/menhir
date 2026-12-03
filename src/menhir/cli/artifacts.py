@@ -32,7 +32,7 @@ EXIT_DIGEST_MISMATCH = 2
 EXIT_UNAVAILABLE = 3
 
 
-def _service() -> Any:
+def _service(ctx: typer.Context) -> Any:
     """Connect to the graph and build the service. Imports are local.
 
     ``menhir artifacts validate`` must work in a repository with no database
@@ -41,8 +41,7 @@ def _service() -> Any:
     from menhir.env_file import load_menhir_env
 
     from menhir.config.settings_model import MemorySettings
-    from menhir.infrastructure.graph_backend import open_graph_store
-    from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
+    from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
     from menhir.services.artifact_reconciliation_service import (
         ArtifactReconciliationService,
     )
@@ -50,7 +49,8 @@ def _service() -> Any:
     load_menhir_env()
     settings = MemorySettings.from_env()
     store = open_graph_store(settings)
-    return ArtifactReconciliationService(WorkArtifactRepository(store))
+    ctx.call_on_close(store.close)
+    return ArtifactReconciliationService(build_graph_backend(store).work_artifacts())
 
 
 def _offline_service() -> Any:
@@ -111,6 +111,7 @@ def validate(
 
 @artifacts_app.command()
 def audit(
+    ctx: typer.Context,
     repository: Annotated[
         str, typer.Option(help="Repository name recorded on sources (required).")
     ],
@@ -124,7 +125,7 @@ def audit(
 ) -> None:
     """Report graph/filesystem parity. Read-only: this command never writes."""
     try:
-        service = _service()
+        service = _service(ctx)
     except Exception as exc:  # noqa: BLE001 - operator CLI reports rather than traces
         print(f"graph unavailable: {exc}")
         raise typer.Exit(EXIT_UNAVAILABLE) from exc
@@ -187,6 +188,7 @@ def _print_report(report: Any) -> None:
 
 @artifacts_app.command("prepare")
 def prepare_sources(
+    ctx: typer.Context,
     expected_source_count: Annotated[
         int,
         typer.Option(
@@ -201,7 +203,7 @@ def prepare_sources(
 ) -> None:
     """Preflight or activate graph-wide ArtifactSource v2 preparation."""
     try:
-        service = _service()
+        service = _service(ctx)
         preflight = service.source_preflight()
     except Exception as exc:  # noqa: BLE001 - operator CLI reports rather than traces
         print(f"graph unavailable: {exc}")
@@ -236,6 +238,7 @@ def prepare_sources(
 
 @artifacts_app.command()
 def reconcile(
+    ctx: typer.Context,
     repository: Annotated[
         str, typer.Option(help="Repository name recorded on sources (required).")
     ],
@@ -267,7 +270,7 @@ def reconcile(
 ) -> None:
     """Apply the safe actions of an approved ledger. Dry run unless --apply."""
     try:
-        service = _service()
+        service = _service(ctx)
     except Exception as exc:  # noqa: BLE001
         print(f"graph unavailable: {exc}")
         raise typer.Exit(EXIT_UNAVAILABLE) from exc
@@ -334,6 +337,7 @@ def reconcile(
 
 @artifacts_app.command("relocate")
 def relocate(
+    ctx: typer.Context,
     old_path: Annotated[str, typer.Argument(help="Current locator path in the graph.")],
     new_path: Annotated[str, typer.Argument(help="Path the source now lives at.")],
     repository: Annotated[
@@ -351,7 +355,7 @@ def relocate(
     up by the hook or the next audit.
     """
     try:
-        service = _service()
+        service = _service(ctx)
     except Exception as exc:  # noqa: BLE001
         print(f"graph unavailable: {exc}")
         raise typer.Exit(EXIT_UNAVAILABLE) from exc
@@ -370,6 +374,7 @@ def relocate(
 
 @artifacts_app.command("adopt-repository")
 def adopt_repository(
+    ctx: typer.Context,
     source_uuid: Annotated[
         str, typer.Argument(help="Source UUID from the audit conflict.")
     ],
@@ -387,7 +392,7 @@ def adopt_repository(
 ) -> None:
     """Assign a repository to one audited legacy source with no repository."""
     try:
-        service = _service()
+        service = _service(ctx)
     except Exception as exc:  # noqa: BLE001
         print(f"graph unavailable: {exc}")
         raise typer.Exit(EXIT_UNAVAILABLE) from exc

@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING as _TYPE_CHECKING
+
+if _TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
 import logging
 import re
 import uuid
@@ -261,6 +266,7 @@ class EpisodeLifecycleRepository:
     """Episode creation, claiming, and state transitions."""
 
     neo4j: Any
+    _backend: GraphBackend | None = None
 
     def create_pending_episode(
         self,
@@ -2435,7 +2441,7 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).lookup_entities_by_normalized_names(
+        return (self._backend or build_graph_backend(self.neo4j)).lookup_entities_by_normalized_names(
             namespace, spellings
         )
 
@@ -2464,4 +2470,4 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         uuid."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_linked_entities_for_episode(episode_uuid)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_linked_entities_for_episode(episode_uuid)

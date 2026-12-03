@@ -250,6 +250,7 @@ def test_a_superseded_identity_cannot_quietly_resume_writing(fake_identity_graph
 #: an identity should fail here, which is what happened when `_background_symbol_rescan` produced
 #: its own scan and carried no id at all.
 EXPECTED_STRUCTURE_WRITERS = {
+    "menhir/infrastructure/memory_graph_adapter.py::write_project_structure",
     # settles identity before scanning; re-checks inside the detached write
     "menhir/core/backend_runtime_data_ops.py::_do_write",
     # DEPRECATED bridge: validates a caller-supplied id against the authoritative binding

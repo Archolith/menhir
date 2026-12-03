@@ -291,15 +291,15 @@ def collect_runtime_capabilities(
     else:
         expected_dim = expected_graphiti_embedding_dimension(settings)
         if expected_dim is not None:
-            backend = build_graph_backend(open_graph_store(settings))
             health: dict[str, object] | None = None
             try:
                 # CF-173: share the read cached by the identical `serve` guard.
-                health = backend.embedding_dimension_health(expected_dim)
+                with open_graph_store(settings) as store:
+                    health = build_graph_backend(store).embedding_dimension_health(expected_dim)
+            except graph_backend.GraphOperationNotImplemented:
+                raise
             except Exception as exc:
                 logger.warning("Embedding dimension compatibility check failed: %s", exc)
-            finally:
-                backend.close()
             if health is not None:
                 if health.get("wrong_assertion_count"):
                     # #1006: reporting only; the assertion backfill is bounded, so never a failure.

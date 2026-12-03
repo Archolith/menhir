@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 import pytest
 
+from menhir.infrastructure.graph_backend import build_graph_backend
+
 pytestmark = pytest.mark.unit
 
 _SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "menhir"
@@ -497,6 +499,7 @@ def test_cf103_rescan_refuses_a_root_outside_the_allowed_ingest_roots(monkeypatc
             ),
         )
     )
+    ops.built.graph_adapter.backend = build_graph_backend(ops.built.graph_adapter.neo4j)
     asyncio.run(
         ops._background_symbol_rescan(str(outside), "proj", "s", "u", tier="agent")
     )

@@ -22,7 +22,7 @@ import pytest
 
 from menhir.core import runtime as rt
 from menhir.infrastructure import operation_owner as oo
-from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented, build_graph_backend
 from menhir.services.saga_preflight import (
     PreflightReport,
     _probe_client_read_timeout,
@@ -48,6 +48,7 @@ class _Run:
 # ------------------------------------------------------------------------------- the preflight
 
 
+@pytest.mark.unit
 def test_timeout_probe_skips_unsupported_backends_but_preserves_an_unbounded_read() -> None:
     stores = (
         object(),
@@ -62,6 +63,9 @@ def test_timeout_probe_skips_unsupported_backends_but_preserves_an_unbounded_rea
     assert _probe_client_read_timeout(dispatcher) is None
     del handlers[1]
     assert _probe_client_read_timeout(dispatcher) == 45.0
+    only_unsupported = types.SimpleNamespace(handlers={0: handlers[0]})
+    with pytest.raises(GraphOperationNotImplemented):
+        _probe_client_read_timeout(only_unsupported)
 
 
 @pytest.mark.unit

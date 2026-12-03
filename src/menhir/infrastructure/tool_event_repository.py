@@ -21,6 +21,11 @@ The "stale" signal (the whole point): a memory `(sem)-[a:ANCHORED_TO]->(f:file)`
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING as _TYPE_CHECKING
+
+if _TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -89,11 +94,11 @@ class ToolEventRepository:
     Mirrors `TurnEvidenceRepository`'s shape: a narrow, deterministic repo over the shared neo4j
     handle. No content, no LLM, no schema change."""
 
-    def __init__(self, neo4j: Any) -> None:
+    def __init__(self, neo4j: Any, *, backend: GraphBackend | None = None) -> None:
         from menhir.infrastructure.graph_backend import build_graph_backend
 
         self._neo4j = neo4j
-        self._backend = build_graph_backend(neo4j)
+        self._backend = backend or build_graph_backend(neo4j)
 
     # ---- write (dirty marking) ---------------------------------------------------------------
 

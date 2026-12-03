@@ -444,6 +444,12 @@ def _fake_cli_world(monkeypatch, *, candidates: list[dict[str, Any]], made_chats
     class _Repo:
         def __init__(self, **_: Any) -> None: ...
 
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
         def execute(self, *a: Any, **k: Any) -> list[Any]:
             raise AssertionError("the CLI test must not touch a graph")
 

@@ -216,7 +216,11 @@ def test_the_choke_point_admits_and_releases_around_the_write():
     import inspect
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
-    src = inspect.getsource(MemoryGraphAdapter.write_project_structure)
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    adapter = inspect.getsource(MemoryGraphAdapter.write_project_structure)
+    assert "self._backend.write_project_structure(" in adapter
+    src = inspect.getsource(Neo4jBackend.write_project_structure)
     assert "admit_structure_writer" in src
     assert "release_structure_writer" in src
     assert "finally" in src, "the slot must be released even when the write raises"

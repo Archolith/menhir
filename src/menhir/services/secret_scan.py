@@ -7,31 +7,15 @@ never returns, logs or prints a secret value, and it writes nothing. A clean res
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.secret_scrub import detect_secrets
-
-Execute = Callable[[str, dict[str, Any]], list[dict[str, Any]]]
+from menhir.infrastructure.graph_backend import GraphBackend
 
 BATCH = 500
 _TEXT_FIELDS = ("content", "summary", "name", "text", "diff")
-
-# Read-only. Pages by uuid so a long scan holds no cursor and a concurrent write cannot skip rows.
-_SCAN_QUERY = f"""
-MATCH (n)
-WHERE (n:Entity OR n:Episodic OR n:TurnEvidence OR n:Todo)
-  AND n.uuid > $after
-  AND {tenant_scope_cypher("n")}
-RETURN n.uuid AS uuid, labels(n) AS labels, n.type AS type,
-       n.content AS content, n.summary AS summary, n.name AS name,
-       n.text AS text, n.diff AS diff
-ORDER BY n.uuid
-LIMIT $batch
-"""
-
 
 @dataclass
 class ScanReport:
@@ -59,15 +43,12 @@ def _memory_type(row: dict[str, Any]) -> str:
     return str(labels[0]) if labels else "Entity"
 
 
-def scan_namespace(execute: Execute, namespace: str | None) -> ScanReport:
+def scan_namespace(graph: GraphBackend, namespace: str | None) -> ScanReport:
     ns = normalize_namespace(namespace)
     report = ScanReport(namespace=ns)
     after = ""
     while True:
-        rows = execute(
-            _SCAN_QUERY,
-            {"after": after, **tenant_scope_params(ns), "batch": BATCH},
-        )
+        rows = graph.secret_scan_page(ns, after=after, limit=BATCH)
         if not rows:
             return report
         for row in rows:

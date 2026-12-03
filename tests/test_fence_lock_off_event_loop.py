@@ -260,7 +260,7 @@ class _Corpus:
         excluding the caller itself, and count only when all of them are writers. What stays
         unresolved is covered by the runtime guard in the sync Neo4j wrapper.
         """
-        targets = [t for t in self.resolve(call, path, cls) if t != caller]
+        targets = [t for t in self.resolve(call, path, cls) if t != caller and self._can_execute(t)]
         return bool(targets) and all(t in writers for t in targets)
 
     def _derive_writers(self) -> set[str]:

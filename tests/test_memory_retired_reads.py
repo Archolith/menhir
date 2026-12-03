@@ -35,7 +35,7 @@ ALLOWED_RAW_READS: dict[tuple[str, str], str] = {
         "manages the stored marker and its idempotency; derived state must not count as 'already'",
     ("infrastructure/memory_queries.py", "restore_memory"):
         "manages the stored marker and its idempotency; derived state must not count as 'retired'",
-    ("infrastructure/memory_queries.py", "search_episode_embeddings"):
+    ("infrastructure/memory_queries.py", "_search_episode_embeddings_impl"):
         "episode source-lane label (queue node + twin); episodes are never derived-retired",
     ("infrastructure/memory_queries.py", "_TIMELINE_RETURN"):
         "episode timeline label (queue node + twin); episodes are never derived-retired",

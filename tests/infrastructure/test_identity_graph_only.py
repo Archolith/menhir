@@ -22,6 +22,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.graph_backend import build_graph_backend
+
 from menhir.infrastructure.project_identity_binding import root_key_for
 
 SHOP = "https://git.example.com/org/shop.git"
@@ -36,7 +38,7 @@ def _settle(root: Path, graph, **kw):
     from menhir.services.project_identity_service import settle_project_identity
 
     return settle_project_identity(
-        SimpleNamespace(neo4j=graph), root_path=str(root), display_name="shop", **kw
+        SimpleNamespace(backend=build_graph_backend(graph)), root_path=str(root), display_name="shop", **kw
     )
 
 

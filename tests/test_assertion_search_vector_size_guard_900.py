@@ -35,7 +35,7 @@ def test_assertion_scan_query_has_size_guard() -> None:
 
 @pytest.mark.unit
 def test_assertion_guard_is_in_where_shared_with_index_path() -> None:
-    src = inspect.getsource(MemoryQueryRepository.search_assertion_embeddings)
+    src = inspect.getsource(MemoryQueryRepository._search_assertion_embeddings_impl)
     assert src.count(_GUARD) == 1
     assert "_index_backed(" in src and "where, tail" in src
 

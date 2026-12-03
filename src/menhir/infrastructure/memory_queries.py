@@ -7,6 +7,11 @@ original MemoryGraphAdapter methods they replace.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING as _TYPE_CHECKING
+
+if _TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
 import hashlib
 import json
 import logging
@@ -288,8 +293,9 @@ def _flagged_pin_filter(
 class MemoryQueryRepository:
     """Encapsulates memory read/query operations and simple mutations (flag, delete)."""
 
-    def __init__(self, neo4j: Neo4jRepository, *, vector_catalog: VectorIndexCatalog | None = None) -> None:
+    def __init__(self, neo4j: Neo4jRepository, *, vector_catalog: VectorIndexCatalog | None = None, backend: GraphBackend | None = None) -> None:
         self.neo4j = neo4j
+        self._backend = backend
         #: #574: with a catalog, the embedding lanes use an ONLINE vector index; without, they scan.
         self._vector_catalog = vector_catalog
 
@@ -299,7 +305,7 @@ class MemoryQueryRepository:
         """Return high-level graph counts, optionally scoped to one silo (CF-33)."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_memory_overview(namespace=namespace)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_memory_overview(namespace=namespace)
 
     def _fetch_memory_overview_neo4j(self, namespace: str | None = None) -> dict[str, Any]:
         """Return high-level graph counts, optionally scoped to one silo (CF-33).
@@ -449,7 +455,7 @@ class MemoryQueryRepository:
         """Return the most recently accessed or created memory nodes."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_recent_memories(
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_recent_memories(
             limit=limit, namespace=namespace
         )
 
@@ -490,7 +496,7 @@ class MemoryQueryRepository:
         """Return explicitly flagged memory nodes for bootstrap context reads."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_flagged_memories(
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_flagged_memories(
             limit=limit, workspace=workspace, namespace=namespace
         )
 
@@ -535,7 +541,7 @@ class MemoryQueryRepository:
         """Count the startup pins a bootstrap read selects, keyed by bootstrap scope."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_flagged_pin_counts(
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_flagged_pin_counts(
             workspace=workspace, namespace=namespace
         )
 
@@ -571,7 +577,7 @@ class MemoryQueryRepository:
         """Return a deterministic version fingerprint for the flagged-memory set."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_flagged_memory_bootstrap_version(
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_flagged_memory_bootstrap_version(
             workspace=workspace, namespace=namespace
         )
 
@@ -608,7 +614,7 @@ class MemoryQueryRepository:
         """Return a single memory node by UUID, optionally restricted to one namespace."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_memory_by_uuid(node_uuid, namespace=namespace)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_memory_by_uuid(node_uuid, namespace=namespace)
 
     def list_namespace_records(
         self,
@@ -752,7 +758,7 @@ class MemoryQueryRepository:
         """Cosine hits over Menhir `:Episodic` content embeddings (source-memory lane)."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).search_episode_embeddings(
+        return (self._backend or build_graph_backend(self.neo4j)).search_episode_embeddings(
             query_vector,
             limit=limit,
             namespace=namespace,
@@ -917,7 +923,7 @@ class MemoryQueryRepository:
         """Fetch up to ``+-window`` adjacent queue :Episodic turns in ``session_id`` (#1057)."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).get_session_episode_neighbors(
+        return (self._backend or build_graph_backend(self.neo4j)).get_session_episode_neighbors(
             session_id,
             anchor_uuid,
             window=window,
@@ -1109,7 +1115,7 @@ class MemoryQueryRepository:
     ) -> list[dict[str, Any]]:
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).timeline_page(
+        return (self._backend or build_graph_backend(self.neo4j)).timeline_page(
             namespace=namespace,
             subject_uuid=subject_uuid,
             after=after,
@@ -1202,7 +1208,7 @@ class MemoryQueryRepository:
     ) -> dict[str, Any] | None:
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).timeline_anchor(
+        return (self._backend or build_graph_backend(self.neo4j)).timeline_anchor(
             uuid=uuid,
             namespace=namespace,
             subject_uuid=subject_uuid,
@@ -1265,7 +1271,7 @@ class MemoryQueryRepository:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).timeline_facts(
+        return (self._backend or build_graph_backend(self.neo4j)).timeline_facts(
             episode_uuids=episode_uuids, namespace=namespace
         )
 
@@ -1280,7 +1286,7 @@ class MemoryQueryRepository:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).resolve_timeline_subject(
+        return (self._backend or build_graph_backend(self.neo4j)).resolve_timeline_subject(
             subject=subject, namespace=namespace
         )
 
@@ -1302,7 +1308,7 @@ class MemoryQueryRepository:
         cosine + the slot/subject identity a downstream deterministic View-authority lookup needs."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).search_assertion_embeddings(
+        return (self._backend or build_graph_backend(self.neo4j)).search_assertion_embeddings(
             query_vector,
             limit=limit,
             namespaces=namespaces,
@@ -1369,13 +1375,13 @@ class MemoryQueryRepository:
         that was superseded between search and hydrate is dropped rather than surfaced stale."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_assertion_candidate_metadata(assertion_ids)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_assertion_candidate_metadata(assertion_ids)
 
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch scoring-relevant fields for candidate nodes."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_candidate_metadata(node_uuids)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_candidate_metadata(node_uuids)
 
     def _fetch_candidate_metadata_impl(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch scoring-relevant fields for candidate nodes."""
@@ -1406,7 +1412,7 @@ class MemoryQueryRepository:
         """Fetch bi-temporal fact-edge state for candidate entity nodes."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_temporal_facts(
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_temporal_facts(
             node_uuids, namespace=namespace
         )
 
@@ -1456,7 +1462,7 @@ class MemoryQueryRepository:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_candidate_fact_edges(node_uuids)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_candidate_fact_edges(node_uuids)
 
     def _fetch_candidate_fact_edges_impl(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch fact-EDGE identity (not just node state) for candidate entity nodes.
@@ -1498,7 +1504,7 @@ class MemoryQueryRepository:
         applied in the service layer (domain policy), not here -- raw signals only."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_candidate_provenance(node_uuids)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_candidate_provenance(node_uuids)
 
     def fetch_result_provenance(
         self, uuids: list[str], namespace: str | None
@@ -1524,7 +1530,7 @@ class MemoryQueryRepository:
         domain (``derive_recall_provenance``)."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_result_provenance(uuids, namespace)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_result_provenance(uuids, namespace)
 
     def _fetch_result_provenance_impl(
         self, uuids: list[str], namespace: str | None
@@ -1619,7 +1625,7 @@ class MemoryQueryRepository:
         label scan per episode."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).fetch_node_receipts(node_uuid)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_node_receipts(node_uuid)
 
     def fetch_adjacency_pairs(
         self,
@@ -2248,7 +2254,7 @@ class MemoryQueryRepository:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).list_pending_derived_rederive(limit)
+        return (self._backend or build_graph_backend(self.neo4j)).list_pending_derived_rederive(limit)
 
     def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
         """Snapshot a flagged item plus its remaining source episode contents.
@@ -2258,7 +2264,7 @@ class MemoryQueryRepository:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).load_derived_rederive_item(item_kind, item_uuid)
+        return (self._backend or build_graph_backend(self.neo4j)).load_derived_rederive_item(item_kind, item_uuid)
 
     def _load_derived_rederive_item_impl(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
         """Snapshot a flagged item plus its remaining source episode contents.

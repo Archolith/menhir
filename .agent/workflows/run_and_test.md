@@ -76,7 +76,9 @@ For graph boundary changes, run `tests/infrastructure/test_graph_access_boundary
 direct driver and query access from application code. Run
 `tests/infrastructure/test_graph_backend_password_rotation.py` with `--run-online` and
 `MENHIR_RUN_NEO4J_PASSWORD_ROTATION=1` against disposable Neo4j. The test creates and rotates a
-temporary user, then checks that new application connections use the backend's credentials.
+temporary user, then checks that new application connections use the backend's credentials. Set
+`MENHIR_TEST_NEO4J_URI`, `MENHIR_TEST_NEO4J_PASSWORD`, and optionally `MENHIR_TEST_NEO4J_USER`.
+Use a test account that can create and drop users on the disposable database.
 
 ## Risk tiers
 

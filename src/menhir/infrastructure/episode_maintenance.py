@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING as _TYPE_CHECKING
+
+if _TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
 from typing import Any
 
 from menhir.domain.namespace import namespace_to_group_id
@@ -30,6 +35,7 @@ class EpisodeMaintenanceRepository:
     """Scheduled reset, recovery, and cleanup operations."""
 
     neo4j: Any
+    _backend: GraphBackend | None = None
 
     def reset_stale_enriching_episodes(self, *, max_attempts: int) -> int:
         query = build_reset_or_fail_query(
@@ -279,13 +285,14 @@ class EpisodeMaintenanceRepository:
     def count_pending_episodes(self, session_id: str | None = None) -> int:
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).count_pending_episodes(session_id=session_id)
+        return (self._backend or build_graph_backend(self.neo4j)).count_pending_episodes(session_id=session_id)
 
-    def _orphan_episode_query(self, session_id: str | None) -> tuple[Cypher, dict[str, Any]]:
+    def _orphan_episode_query(self, session_id: str | None, min_age_days: int) -> tuple[Cypher, dict[str, Any]]:
         """The one predicate for orphan-episode eligibility, shared by the sweep and its preview."""
         params: dict[str, Any] = {}
         if session_id is not None:
             params["session_id"] = session_id
+        age_days = max(_ORPHAN_EPISODE_MIN_AGE_DAYS, int(min_age_days))
         query_builder = (
             Cypher()
             .match("(n:Episodic)")
@@ -295,19 +302,24 @@ class EpisodeMaintenanceRepository:
                 "coalesce(n.user_flagged, false) = false",
                 "NOT EXISTS { MATCH (n)-[]-(e:Entity) }",
                 "coalesce(trim(n.content), '') = ''",
-                f"n.created_at < datetime() - duration({{days: {_ORPHAN_EPISODE_MIN_AGE_DAYS}}})",
+                f"n.created_at < datetime() - duration({{days: {age_days}}})",
             )
             .where_if(session_id is not None, "n.session_id = $session_id")
         )
         return query_builder, params
 
-    def fetch_orphan_episode_uuids(self, session_id: str | None = None) -> list[str]:
+    def fetch_orphan_episode_uuids(
+        self, session_id: str | None = None, *, min_age_days: int = _ORPHAN_EPISODE_MIN_AGE_DAYS
+    ) -> list[str]:
         """Read-only: uuids ``cleanup_orphan_episodes`` would delete now (same predicate)."""
-        query_builder, params = self._orphan_episode_query(session_id)
+        query_builder, params = self._orphan_episode_query(session_id, min_age_days)
         rows = self.neo4j.execute(query_builder.return_raw("n.uuid AS uuid").build(), params=params)
         return [str(r["uuid"]) for r in rows or [] if r.get("uuid")]
 
-    def cleanup_orphan_episodes(self, session_id: str | None = None, *, dry_run: bool = False) -> int:
+    def cleanup_orphan_episodes(
+        self, session_id: str | None = None, *, dry_run: bool = False,
+        min_age_days: int = _ORPHAN_EPISODE_MIN_AGE_DAYS,
+    ) -> int:
         """Delete SESSION episodes that are edgeless, empty, and old, from the daily job.
 
         **Isolation is not authorization.** Two siblings forbid that inference by name --
@@ -334,7 +346,7 @@ class EpisodeMaintenanceRepository:
         """
         import logging
 
-        query_builder, params = self._orphan_episode_query(session_id)
+        query_builder, params = self._orphan_episode_query(session_id, min_age_days)
         if dry_run:
             query = query_builder.return_raw("count(n) AS eligible").build()
             rows = self.neo4j.execute(query, params=params)

@@ -24,6 +24,7 @@ from menhir.infrastructure.view_models import ViewKind
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
     from menhir.infrastructure.graph_backend import GraphBackend
+    from menhir.infrastructure.view_repository import ViewRepository
 
 from menhir.infrastructure.episode_repository import (
     PolicyStampResult,
@@ -72,6 +73,7 @@ class MemoryGraphAdapter:
     """Thin façade over graph storage; delegates to focused sub-repositories."""
 
     neo4j: Neo4jRepository | GraphBackend
+    _views: ViewRepository = field(init=False, repr=False)
     # keyword-only dataclass field (a same-named property would clobber the init default)
     counting_enabled: bool = field(default=False, kw_only=True)
     #: The configured embedder's dimension, for creating vector indexes (#574); None = infer.

@@ -32,7 +32,6 @@ from menhir.infrastructure.git_binding import read_origin
 from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.project_identity_binding import (
     RootBinding,
-    bind_project_identity,
     binding_host,
     root_key_for,
 )

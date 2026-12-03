@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 from typer.testing import CliRunner
 
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.services import secret_scan
-from menhir.services.secret_scan import scan_namespace
+from menhir.services.secret_scan import scan_namespace as _scan_namespace
 
 AWS = "AKIAIOSFODNN7EXAMPLE"
 GH = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+
+
+def scan_namespace(execute, namespace):
+    return _scan_namespace(build_graph_backend(SimpleNamespace(execute=execute)), namespace)
 
 
 def _rows() -> list[dict]:
@@ -62,6 +68,12 @@ def test_cli_prints_counts_only_and_exits_1_on_findings(monkeypatch) -> None:
     class FakeNeo4j:
         def __init__(self, **_kw):
             self.execute = _fake_execute(_rows())
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
 
     monkeypatch.setattr("menhir.infrastructure.neo4j.Neo4jRepository", FakeNeo4j)
     monkeypatch.setattr("menhir.env_file.load_menhir_env", lambda *a, **k: None)

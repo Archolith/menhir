@@ -1,6 +1,7 @@
 ## 2026-12-03 - Route application graph access through GraphBackend (#1158)
 
 - Move graph operations, connection settings, and probes behind named backend methods. Keep Neo4j as the graph store.
+- Keep Neo4j query and repository implementations in the Neo4j backend. Missing backend operations raise before touching the graph.
 - Verify that application callers cannot bypass the backend and that runtime connections use the updated password after rotation.
 
 ## 2026-12-02 - archolith-menhir-client releases on its own tags (#1156)

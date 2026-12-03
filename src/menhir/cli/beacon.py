@@ -33,13 +33,16 @@ def _reader() -> Any:
     """Connect to the configured graph and build the structure read surface."""
     from menhir.config.settings_model import MemorySettings
     from menhir.env_file import load_menhir_env
-    from menhir.infrastructure.graph_backend import open_graph_store
-    from menhir.infrastructure.structure_queries import StructureGraphWriter
+    from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
 
     load_menhir_env()
     settings = MemorySettings.from_env()
     store = open_graph_store(settings)
-    return StructureGraphWriter(neo4j=store), store
+    try:
+        return build_graph_backend(store).structure(), store
+    except BaseException:
+        store.close()
+        raise
 
 
 @beacon_app.command()

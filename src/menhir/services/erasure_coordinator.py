@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.erasure_fence import (
     ErasureFenceRepository,
     SealResult,
@@ -426,6 +427,8 @@ class ErasureCoordinator:
                 if fence is not None:
                     try:
                         fence.release(op_id)
+                    except GraphOperationNotImplemented:
+                        raise
                     except Exception:  # noqa: BLE001
                         # Markers stay and the orphan sweep releases the epoch later.
                         logger.warning("erasure %s: fence release failed", op_id, exc_info=True)
@@ -712,6 +715,8 @@ class ErasureCoordinator:
             )
         try:
             self.release_orphaned_erasing_ops()
+        except GraphOperationNotImplemented:
+            raise
         except Exception:  # noqa: BLE001
             logger.warning("orphaned erasing-op release failed", exc_info=True)
         if result.get("reason") == RESIDUAL_CONTENT:

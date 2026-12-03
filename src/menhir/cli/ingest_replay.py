@@ -156,7 +156,7 @@ def hard_erasures(sidecar: Path, namespace: str) -> int:
 
 def _store_id(backend: GraphBackend) -> str:
     identity = backend.snapshot_store_identity()
-    if identity is None or identity[1] is None:
+    if identity is None:
         return "unknown"
     return f"{identity[0]}@{identity[1]}"
 

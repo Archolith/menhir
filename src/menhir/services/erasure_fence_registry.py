@@ -83,19 +83,20 @@ COPIERS: tuple[CopierEntry, ...] = (
         "outside the tx is reachable only when claim_fence is None (0 production constructors)",
     ),
     CopierEntry(
-        _S + "graphiti_replay", "seed_target",
-        "queue-node content and TurnEvidence of a source episode", Gate.EXEMPT,
-        "bench-only replay seeding into a disposable target graph (refuses the source URI and "
-        "needs the bench gate); the source erase markers are checked at plan time and the target "
-        "is never a production store (#469 Phase 4b)",
+        _I + "neo4j_backend", "Neo4jBackend.restore_replay_episode_metadata",
+        "queue-node metadata and TurnEvidence of a source episode", Gate.EXEMPT,
+        "bench-only replay into an isolated target graph after the CLI verifies its identity "
+        "and checks the source erasure markers (#469 Phase 4b)",
     ),
     CopierEntry(
-        _S + "graphiti_replay", "carry_verbatim",
-        "verbatim-skipped queue nodes and unadmitted TurnEvidence of a source namespace",
-        Gate.EXEMPT,
-        "bench-only migration into the same disposable target as seed_target; it reads the source "
-        "at copy time, so an erased node is absent, and copies a node only once its projection is "
-        "READY in the target (#469 proof 8)",
+        _I + "neo4j_backend", "Neo4jBackend.write_replay_loose_turns",
+        "unadmitted TurnEvidence of a source namespace", Gate.EXEMPT,
+        "bench-only migration into the same disposable target as replay seeding (#469 proof 8)",
+    ),
+    CopierEntry(
+        _I + "neo4j_backend", "Neo4jBackend.write_replay_verbatim_episodes",
+        "verbatim-skipped queue nodes of a source namespace", Gate.EXEMPT,
+        "bench-only migration into a disposable target after its projection is READY (#469 proof 8)",
     ),
     # ------------------------------------------------------------------ R2 / P5 violators
     CopierEntry(

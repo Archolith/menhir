@@ -163,7 +163,9 @@ def build_runtime_lifespan(
         )
         app.state.runtime_ctx = ctx
         graph_adapter = getattr(ctx.built, "graph_adapter", None)
-        graph_backend = getattr(graph_adapter, "backend", None)
+        from menhir.infrastructure.graph_backend import runtime_graph_backend
+
+        graph_backend = runtime_graph_backend(ctx.built)
         if getattr(graph_adapter, "view_kinds", None) is None and graph_backend is not None:
             graph_adapter = build_graph_adapter(
                 graph_backend, settings, extensions=extensions

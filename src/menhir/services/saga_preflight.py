@@ -210,14 +210,17 @@ def preflight_from_run(
 
 def _probe_client_read_timeout(dispatcher: Any) -> float | None:
     """Measure the connection's read deadline via whatever repository the handlers hold."""
+    missing = None
     for handler in getattr(dispatcher, "handlers", {}).values():
         adapter = getattr(handler, "graph_adapter", None)
         backend = getattr(adapter, "backend", None)
         if backend is not None:
             try:
                 return backend.client_read_timeout_seconds()
-            except GraphOperationNotImplemented:
-                continue
+            except GraphOperationNotImplemented as exc:
+                missing = exc
+    if missing is not None:
+        raise missing
     return None
 
 

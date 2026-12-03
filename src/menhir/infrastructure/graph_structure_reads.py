@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from menhir.domain.namespace import namespace_to_group_ids
+from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
 
 
 class GraphStructureReads:
@@ -395,12 +395,8 @@ class GraphStructureReads:
         # Predicated on group_id, the load-bearing isolation boundary -- `namespace` on a node
         # is only the defense-in-depth stamp. NULL group_id therefore does NOT match a scoped
         # read: this is a leak fix, so an unstamped node fails closed rather than open.
-        group_ids = namespace_to_group_ids(namespace)
-        params: dict[str, Any] = {"p": project, "paths": file_paths, "limit": limit}
-        tenancy_filter = ""
-        if group_ids is not None:
-            tenancy_filter = "AND sem.group_id IN $group_ids"
-            params["group_ids"] = group_ids
+        params = {"p": project, "paths": file_paths, "limit": limit,
+                  "tenant_namespaces": namespace_to_group_ids(namespace)}
         rows = self._store.execute(
             f"""
             UNWIND $paths AS fp
@@ -408,7 +404,7 @@ class GraphStructureReads:
                   <-[r:ANCHORED_TO]-(sem:Entity)
             WHERE sem.structure_role IS NULL
               AND coalesce(sem.freshness, 'ACTIVE') <> 'GONE'
-              {tenancy_filter}
+              AND {tenant_scope_cypher("sem", scheme=TenancyScheme.GRAPHITI_GROUP)}
             WITH sem, struct, r
             ORDER BY sem.last_accessed DESC
             RETURN sem.uuid AS uuid,
@@ -601,9 +597,9 @@ class GraphStructureReads:
         # list_todos/get_todo so this path cannot leak across silos.
         todo_namespaces = [namespace, _DEFAULT_TODO_NAMESPACE] if namespace else None
         todo_rows = self._store.execute(
-            """
+            f"""
             UNWIND $paths AS src_path
-            MATCH (t:Todo {status: 'open'})-[:HAS_LOCATION]->(l:TodoLocation)
+            MATCH (t:Todo {{status: 'open'}})-[:HAS_LOCATION]->(l:TodoLocation)
             WHERE l.resolution_status = 'resolved'
               AND (
                     l.path = src_path
@@ -614,7 +610,7 @@ class GraphStructureReads:
                     OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH ('/' + l.path))
                   )
               AND (l.project IS NULL OR l.project = $p)
-              AND ($namespaces IS NULL OR t.namespace IN $namespaces)
+              AND {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
             RETURN DISTINCT
                 t.uuid     AS uuid,
                 t.content  AS content,
@@ -623,7 +619,7 @@ class GraphStructureReads:
                 src_path   AS file_path
             ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END
             """,
-            {"paths": all_impacted, "p": project, "namespaces": todo_namespaces},
+            {"paths": all_impacted, "p": project, "tenant_namespaces": todo_namespaces},
         )
         open_todos = [
             {

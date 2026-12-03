@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
+from importlib.util import resolve_name
 from pathlib import Path
 
 _SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "menhir"
@@ -20,6 +21,8 @@ _APP_DIRS = ("api", "cli", "core", "mcp", "services", "explorer")
 _FORBIDDEN_MODULE_PREFIXES = (
     "neo4j",
     "menhir.infrastructure.neo4j",
+    "menhir.infrastructure.neo4j_backend",
+    "menhir.infrastructure.falkor_backend",
     "menhir.infrastructure.falkor",
     "falkordb",
     "graphiti_core.driver",
@@ -27,9 +30,11 @@ _FORBIDDEN_MODULE_PREFIXES = (
 )
 
 _BACKEND_NAMES = frozenset({"backend", "_backend", "graph_backend"})
-_RAW_QUERY_RECEIVERS = frozenset({"graph", "_graph", "repo", "_repo", "store", "_store", "src", "tgt"})
+_RAW_QUERY_RECEIVERS = frozenset({"graph", "_graph", "repo", "_repo", "store", "_store", "src", "tgt", "driver", "_driver"})
 _CYPHER_START = re.compile(
-    r"^\s*(?:MATCH\s*\(|OPTIONAL MATCH\s*\(|MERGE\s*\(|UNWIND\b|CALL\s+db\.)",
+    r"^\s*(?:(?:MATCH|OPTIONAL MATCH|MERGE|CREATE)\s*\(|UNWIND\b|"
+    r"CALL\s*(?:db\.|\{)|RETURN\b|SHOW\s+(?:INDEXES|CONSTRAINTS|DATABASES)\b|"
+    r"WITH\b[\s\S]{0,160}\b(?:MATCH|UNWIND)\s*\()",
     re.IGNORECASE,
 )
 
@@ -117,7 +122,7 @@ def _raw_graph_query_lines(path: Path) -> list[int]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
-        if node.func.attr not in {"execute", "execute_write", "query", "ro_query"}:
+        if node.func.attr not in {"execute", "execute_read", "execute_write", "execute_tx", "execute_query", "query", "ro_query", "run"}:
             continue
         receiver = node.func.value
         name = receiver.id if isinstance(receiver, ast.Name) else getattr(receiver, "attr", None)
@@ -176,21 +181,34 @@ def _is_forbidden_module(module: str) -> bool:
     )
 
 
-def _scan_direct_driver_access(path: Path) -> list[str]:
+def _scan_direct_driver_access(path: Path, *, package: str | None = None) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    if package is None and path.is_relative_to(_SRC_ROOT):
+        package = ".".join(("menhir", *path.relative_to(_SRC_ROOT).parts[:-1]))
     reasons: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if _is_forbidden_module(alias.name):
                     reasons.add(f"import:{alias.name}")
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            if _is_forbidden_module(node.module):
-                reasons.add(f"from:{node.module}")
-            elif node.module == "menhir.infrastructure":
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level and package:
+                module = resolve_name("." * node.level + module, package)
+            if _is_forbidden_module(module):
+                reasons.add(f"from:{module}")
+            elif module == "menhir.infrastructure":
                 for alias in node.names:
-                    if alias.name in {"Neo4jRepository", "FalkorLiteRepository"}:
-                        reasons.add(f"from:{node.module}.{alias.name}")
+                    if alias.name in {"Neo4jRepository", "FalkorLiteRepository"} or _is_forbidden_module(
+                        f"{module}.{alias.name}"
+                    ):
+                        reasons.add(f"from:{module}.{alias.name}")
+        elif (
+            _is_getattr(node, frozenset({"repo"}))
+            and isinstance(node.args[0], ast.Attribute)
+            and node.args[0].attr == "state"
+        ):
+            reasons.add("getattr:.state.repo")
         elif isinstance(node, ast.Attribute) and node.attr == "neo4j":
             reasons.add("attr:.neo4j")
         elif (
@@ -219,8 +237,8 @@ def _scan_direct_driver_access(path: Path) -> list[str]:
         elif (
             isinstance(node, ast.Attribute)
             and node.attr == "session"
-            and isinstance(node.value, ast.Attribute)
-            and node.value.attr == "driver"
+            and isinstance(node.value, (ast.Attribute, ast.Name))
+            and getattr(node.value, "attr", getattr(node.value, "id", None)) in {"driver", "_driver"}
         ):
             reasons.add("attr:.driver.session")
     return sorted(reasons)

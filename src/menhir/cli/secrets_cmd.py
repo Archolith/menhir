@@ -27,13 +27,13 @@ def scan(
     """
     from menhir.config.settings_model import MemorySettings
     from menhir.env_file import load_menhir_env
-    from menhir.infrastructure.graph_backend import open_graph_store
+    from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
     from menhir.services.secret_scan import scan_namespace
 
     load_menhir_env()
     settings = MemorySettings.from_env()
-    neo4j = open_graph_store(settings)
-    report = scan_namespace(neo4j.execute, namespace)
+    with open_graph_store(settings) as store:
+        report = scan_namespace(build_graph_backend(store), namespace)
     payload = report.to_dict()
     if as_json:
         typer.echo(json.dumps(payload, indent=2))

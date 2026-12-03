@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, TypeVar
 
 from menhir.infrastructure.erasure_fence import guard_fence_lock_query
+from menhir.infrastructure.graph_backend import SagaOwnershipRevoked as SagaOwnershipRevoked
 
 
 class _Neo4jDriverUnavailable(Exception):
@@ -156,16 +157,6 @@ def revocation_scope(should_continue: Any) -> Any:
         yield
     finally:
         _revocation.reset(token)
-
-
-class SagaOwnershipRevoked(RuntimeError):
-    """A statement was not dispatched because the caller lost ownership of its operation.
-
-    Lives here rather than in the services layer so infrastructure does not have to import upward.
-    Deliberately NOT a Neo4j error: nothing went wrong with the database, and a caller catching
-    driver exceptions to retry must not swallow this one -- retrying is the exact thing it exists
-    to stop.
-    """
 
 
 @dataclass(frozen=True)

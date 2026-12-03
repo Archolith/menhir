@@ -372,10 +372,7 @@ def _require_explorer_agent() -> None:
 
 
 def _request_graph_backend(request: Request) -> Any:
-    backend = getattr(request.app.state, "graph_backend", None)
-    if backend is not None:
-        return backend
-    return getattr(request.app.state, "repo", None)
+    return getattr(request.app.state, "graph_backend", None)
 
 
 def create_explorer_router() -> Any:
@@ -509,7 +506,7 @@ def create_explorer_router() -> Any:
         # Above the router-level readonly floor: a real extraction -- LLM calls plus an
         # extraction_lab_runs row. A readonly token must not be able to spend extraction budget.
         _require_explorer_agent()
-        payload = await run_extraction_lab(body)
+        payload = await run_extraction_lab(body, graph_backend=_request_graph_backend(request))
         result_payload = payload.model_dump(mode="json")
         store = _extraction_lab_store(request)
         run_id = await asyncio.to_thread(
@@ -974,42 +971,42 @@ def create_app(
         registry = resolve_graph_extensions(extensions)
         owned_repo = repo is None
         store = repo or _repo_from_settings(settings)
-        app.state.settings = settings
-        app.state.graph_backend = (
-            store if isinstance(store, GraphBackend) else build_graph_backend(store)
-        )
-        app.state.recall_service = recall_service
-        app.state.llm = llm
-        app.state.recall_lab_store = recall_lab_store
-        app.state.extraction_lab_store = extraction_lab_store
-        app.state.bench_run_catalog = bench_run_catalog
-        app.state.owned_repo = owned_repo
-        # SSOT-05: route candidate approval/rejection through the same canonical,
-        # contradiction-checked CandidateService the backend/MCP path uses, instead
-        # of Explorer's own local Cypher writers. Explorer has no live Graphiti/LLM
-        # client by design (it's a small, mostly-read UI) -- UnavailableGraphitiClient
-        # makes the contradiction check a safe no-op (LifecycleService and
-        # CandidateService both already treat it as best-effort), so approval still
-        # gets the same promotion/consistency guarantees even without live search.
-        from menhir.core.bootstrap import UnavailableGraphitiClient
-        from menhir.services.candidate_service import CandidateService
-        from menhir.services.lifecycle_service import LifecycleService
-
-        graph_adapter = build_graph_adapter(
-            app.state.graph_backend, settings, extensions=registry
-        )
-        lifecycle_service = LifecycleService(
-            graph_adapter=graph_adapter,
-            graphiti_client=UnavailableGraphitiClient("explorer: no live Graphiti client"),
-        )
-        app.state.candidate_service = CandidateService(
-            graph_adapter=graph_adapter, lifecycle_service=lifecycle_service,
-        )
         try:
+            app.state.settings = settings
+            app.state.graph_backend = (
+                store if isinstance(store, GraphBackend) else build_graph_backend(store)
+            )
+            app.state.recall_service = recall_service
+            app.state.llm = llm
+            app.state.recall_lab_store = recall_lab_store
+            app.state.extraction_lab_store = extraction_lab_store
+            app.state.bench_run_catalog = bench_run_catalog
+            app.state.owned_repo = owned_repo
+            # SSOT-05: route candidate approval/rejection through the same canonical,
+            # contradiction-checked CandidateService the backend/MCP path uses, instead
+            # of Explorer's own local Cypher writers. Explorer has no live Graphiti/LLM
+            # client by design (it's a small, mostly-read UI) -- UnavailableGraphitiClient
+            # makes the contradiction check a safe no-op (LifecycleService and
+            # CandidateService both already treat it as best-effort), so approval still
+            # gets the same promotion/consistency guarantees even without live search.
+            from menhir.core.bootstrap import UnavailableGraphitiClient
+            from menhir.services.candidate_service import CandidateService
+            from menhir.services.lifecycle_service import LifecycleService
+
+            graph_adapter = build_graph_adapter(
+                app.state.graph_backend, settings, extensions=registry
+            )
+            lifecycle_service = LifecycleService(
+                graph_adapter=graph_adapter,
+                graphiti_client=UnavailableGraphitiClient("explorer: no live Graphiti client"),
+            )
+            app.state.candidate_service = CandidateService(
+                graph_adapter=graph_adapter, lifecycle_service=lifecycle_service,
+            )
             yield
         finally:
             if owned_repo:
-                app.state.graph_backend.close()
+                store.close()
 
     app = FastAPI(title="menhir explorer", version=menhir.__version__, lifespan=lifespan)
     app.mount("/explorer/static", StaticFiles(directory=str(STATIC_DIR)), name="explorer-static")

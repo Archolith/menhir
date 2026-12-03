@@ -15,6 +15,7 @@ from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension
 from menhir.infrastructure.graph_backend import (
+    GraphOperationNotImplemented,
     build_graph_backend,
     open_graph_store,
     runtime_graph_backend,
@@ -208,6 +209,8 @@ def build_memory_services(
                 reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
                 graph_driver_factory=backend.build_graphiti_driver,
             )
+        except GraphOperationNotImplemented:
+            raise
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning("Graphiti client creation failed, degrading: %s", exc)

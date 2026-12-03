@@ -45,3 +45,30 @@ async def test_graph_operation_not_implemented_propagates_through_best_effort_ha
     with pytest.raises(GraphOperationNotImplemented) as exc_anchor:
         _anchor_to_structural_entities(ctx, ["mem-1"], "See src/menhir/router.py for details")  # type: ignore[arg-type]
     assert exc_anchor.value.operation == "structural.resolve_structural_entities"
+
+
+def test_missing_backend_operations_stop_before_accessing_a_store() -> None:
+    from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
+
+    class PartialBackend(GraphBackend):
+        @property
+        def name(self) -> str:
+            return "partial"
+
+        @property
+        def store(self) -> object:
+            pytest.fail("checking for an unsupported operation must not touch the store")
+
+    backend = PartialBackend()
+    assert build_graph_backend(backend) is backend
+    operations = {
+        "memory_queries": backend.memory_queries,
+        "structure": backend.structure,
+        "lookup_entities_by_normalized_names": lambda: backend.lookup_entities_by_normalized_names("ns", ["name"]),
+        "subject_export_nodes": lambda: backend.subject_export_nodes("ns"),
+    }
+    for name, call in operations.items():
+        with pytest.raises(GraphOperationNotImplemented) as exc:
+            call()
+        assert exc.value.backend == "partial"
+        assert exc.value.operation == name

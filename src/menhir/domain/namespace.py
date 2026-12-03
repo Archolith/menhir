@@ -127,6 +127,8 @@ class TenancyScheme(StrEnum):
     #: Memory entities: partitioned by ``namespace`` (menhir's stamp) over ``group_id``
     #: (graphiti's real partition key). Both may be present, absent, or disagree on legacy rows.
     MEMORY = "memory"
+    GRAPHITI_GROUP = "graphiti_group"
+    NAMESPACE_PROPERTY = "namespace_property"
 
     #: Structure entities: NOT namespace-partitioned at all. See :func:`tenant_scope_cypher`.
     STRUCTURE = "structure"
@@ -188,10 +190,13 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
         )
     if not variable or not variable.isidentifier():
         raise ValueError(f"variable must be a Cypher identifier, got {variable!r}")
-    return (
-        f"(${_TENANT_PARAM} IS NULL OR "
-        f"coalesce({variable}.namespace, {variable}.group_id, '') IN ${_TENANT_PARAM})"
-    )
+    if scheme is TenancyScheme.MEMORY:
+        silo = f"coalesce({variable}.namespace, {variable}.group_id, '')"
+    else:
+        # Strict property-only selectors do not infer tenancy from another property.
+        attribute = "group_id" if scheme is TenancyScheme.GRAPHITI_GROUP else "namespace"
+        silo = f"{variable}.{attribute}"
+    return f"(${_TENANT_PARAM} IS NULL OR {silo} IN ${_TENANT_PARAM})"
 
 
 def silo_key_cypher(variable: str = "n") -> str:

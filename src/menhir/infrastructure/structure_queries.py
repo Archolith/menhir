@@ -6,10 +6,15 @@ Graphiti — so the project skeleton is always complete and reliable.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING as _TYPE_CHECKING
+
+if _TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
 import logging
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -234,6 +239,7 @@ _ENTITY_DEFAULTS: dict[str, Any] = {
 @dataclass
 class StructureGraphWriter:
     neo4j: Neo4jRepository
+    _backend: GraphBackend | None = field(default=None, kw_only=True, repr=False)
 
     # ------------------------------------------------------------------
     # Public API
@@ -720,7 +726,7 @@ class StructureGraphWriter:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).structure_reads().get_project_coverage(project_name)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().get_project_coverage(project_name)
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
         """Subset of *file_paths* that exist as indexed entities for *project*, matched EXACTLY.
@@ -731,7 +737,7 @@ class StructureGraphWriter:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).structure_reads().which_paths_indexed(project, file_paths)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().which_paths_indexed(project, file_paths)
 
     def get_scan_fingerprint(
         self, project_name: str, *, project_id: str | None = None
@@ -776,7 +782,7 @@ class StructureGraphWriter:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).get_project_root_path(project_name)
+        return (self._backend or build_graph_backend(self.neo4j)).get_project_root_path(project_name)
 
     def get_beacon_evidence_guard(self, project_name: str) -> dict[str, Any]:
         """Return the project facts and writer revision that fence one evidence read.
@@ -1257,13 +1263,13 @@ class StructureGraphWriter:
         # oversight.
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).structure_reads().query_overview(project)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_overview(project)
 
     def query_contained_repos(self, project: str) -> list[dict[str, str]]:
         """Nested repositories this project contains, via CONTAINS_REPO."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).structure_reads().query_contained_repos(project)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_contained_repos(project)
 
     def query_files(self, project: str, path_filter: str = "") -> list[dict[str, str]]:
         """List files in a project, optionally filtered by path prefix."""
@@ -1271,7 +1277,7 @@ class StructureGraphWriter:
 
         if path_filter:
             path_filter = self._query_path(project, path_filter, prefix=True)
-        return build_graph_backend(self.neo4j).structure_reads().query_files(project, path_filter)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_files(project, path_filter)
 
     def query_documents(
         self, project: str, path_filter: str = "", document_type: str | None = None
@@ -1321,7 +1327,7 @@ class StructureGraphWriter:
         from menhir.infrastructure.graph_backend import build_graph_backend
 
         file_path = self._query_path(project, file_path)
-        return build_graph_backend(self.neo4j).structure_reads().query_imports(project, file_path)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_imports(project, file_path)
 
     def query_tests(self, project: str, file_path: str = "") -> list[dict[str, str]]:
         """Return test→source mappings, optionally filtered to a source file."""
@@ -1329,13 +1335,13 @@ class StructureGraphWriter:
 
         if file_path:
             file_path = self._query_path(project, file_path)
-        return build_graph_backend(self.neo4j).structure_reads().query_tests(project, file_path)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_tests(project, file_path)
 
     def query_endpoints(self, project: str) -> list[dict[str, str]]:
         """Return all endpoints exposed by a project."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).structure_reads().query_endpoints(project)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_endpoints(project)
 
     def query_dependencies(self, project: str) -> list[str]:
         """Return external dependency names for a project."""
@@ -1389,7 +1395,7 @@ class StructureGraphWriter:
         # #679: every sub-query below matches the stored spelling. Normalizing here, once,
         # keeps changed_set, all_impacted, the caller query and the coverage check in step.
         file_paths = self._query_paths(project, list(file_paths))
-        return build_graph_backend(self.neo4j).structure_reads().query_blast_radius(
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_blast_radius(
             project, file_paths, max_depth=max_depth, namespace=namespace
         )
 
@@ -1516,7 +1522,7 @@ class StructureGraphWriter:
         """Return neighbors only if the reference identifies one file across the supplied projects."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        matches = build_graph_backend(self.neo4j).resolve_structural_entities(
+        matches = (self._backend or build_graph_backend(self.neo4j)).resolve_structural_entities(
             projects, [file_path], limit=None
         )
         if len(matches) != 1:
@@ -1571,7 +1577,7 @@ class StructureGraphWriter:
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).structure_reads().query_linked_memories(
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_linked_memories(
             project, file_paths, limit=limit, namespace=namespace
         )
 
@@ -1579,13 +1585,13 @@ class StructureGraphWriter:
         """Return all ingested project entities."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).list_structure_projects()
+        return (self._backend or build_graph_backend(self.neo4j)).list_structure_projects()
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
         """Return structure_project values that have entities but no project entity."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return build_graph_backend(self.neo4j).list_orphan_structure_projects()
+        return (self._backend or build_graph_backend(self.neo4j)).list_orphan_structure_projects()
 
     def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
         """Return symbols for a file (exact path), directory prefix (trailing /), or whole project."""
@@ -1593,7 +1599,7 @@ class StructureGraphWriter:
 
         if path:
             path = self._query_path(project, path, prefix=True)
-        return build_graph_backend(self.neo4j).query_symbols(project, path)
+        return (self._backend or build_graph_backend(self.neo4j)).query_symbols(project, path)
 
     def query_context(self, project: str, path: str = "") -> dict[str, Any]:
         """Return full context for a single file: summary, symbols, imports, imported_by, tested_by."""
@@ -1602,7 +1608,7 @@ class StructureGraphWriter:
         if not path:
             raise ValueError("path is required for context query")
         path = self._query_path(project, path)
-        return build_graph_backend(self.neo4j).structure_reads().query_context(project, path)
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_context(project, path)
 
     # ------------------------------------------------------------------
     # Private — symbol writes

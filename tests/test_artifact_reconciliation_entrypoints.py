@@ -32,7 +32,7 @@ def test_audit_cli_emits_no_digest_for_an_unavailable_root(
         def audit(self, *_args, **_kwargs):
             raise CorpusRootUnavailableError("corpus root is unavailable: missing")
 
-    monkeypatch.setattr("menhir.cli.artifacts._service", lambda: _Service())
+    monkeypatch.setattr("menhir.cli.artifacts._service", lambda _ctx: _Service())
     result = CliRunner().invoke(
         artifacts_app,
         ["audit", "--repository", "t", "--repo", "missing", "--json"],
@@ -90,7 +90,7 @@ def test_prepare_cli_is_read_only_without_apply(monkeypatch: pytest.MonkeyPatch)
         def prepare_sources(self, **kwargs):
             raise AssertionError("dry-run preparation must not write")
 
-    monkeypatch.setattr("menhir.cli.artifacts._service", lambda: _Service())
+    monkeypatch.setattr("menhir.cli.artifacts._service", lambda _ctx: _Service())
     result = CliRunner().invoke(artifacts_app, ["prepare"])
 
     assert result.exit_code == 0
@@ -106,7 +106,7 @@ def test_prepare_cli_requires_owner_approved_source_count(
         def source_preflight(self):
             return {"sources": 112}
 
-    monkeypatch.setattr("menhir.cli.artifacts._service", lambda: _Service())
+    monkeypatch.setattr("menhir.cli.artifacts._service", lambda _ctx: _Service())
     result = CliRunner().invoke(artifacts_app, ["prepare", "--apply"])
 
     assert result.exit_code == 2
