@@ -40,21 +40,22 @@ uuids become `<uuid:N>` by first appearance (corpus subject uuids are kept verba
 style wall-clock keys become `<ts>`; admission_audit `valid_at`; scalar_history `view_sig` /
 `sh_signature` and `history_signature` (digests of random assertion ids) become `<opaque>`.
 
-## Recall on a FIXED graph (blocked on #1161)
+## Recall on a FIXED graph (needs the #1161 fix)
 
 `recall_graph.json` is a complete export of the graph after the ingest + `populate` step (all nodes with
 labels and properties, uuids and embedding vectors included; all relationships; both namespaces),
 written by `tests/view_baselines/graph_fixture.py` (`export_graph` / `load_graph`; round trip tested).
 `test_recall_frozen_on_fixed_graph` loads it (schema bootstrap first, on the empty database) and never
-ingests; with `MENHIR_UPDATE_VIEW_BASELINES=1` it ingests fresh, rewrites the fixture, then fails by
-design. Wall-clock reads on the recall path are pinned by `frozen_clock` (recency `days_ago`, the
+ingests. `MENHIR_REBUILD_RECALL_GRAPH=1` ingests fresh, rewrites the graph fixture and fails by design;
+a rebuild changes every uuid, so `recall_results.json` must then be regenerated with
+`MENHIR_UPDATE_VIEW_BASELINES=1`, which on its own rewrites only that golden from the committed graph. Wall-clock reads on the recall path are pinned by `frozen_clock` (recency `days_ago`, the
 expiry/authority `as_of`); `build_context` touches `last_accessed` with the Neo4j server clock, so the
 graph is reloaded after each `build_context`. The golden does NOT cover ingest determinism, which is
-tracked separately. `recall_results.json` is not written yet: over the fixed graph the order of tied
-source-time evidence still differs between loads (`memory_queries.fetch_temporal_facts` has no
-ORDER BY and `recall_policies._build_temporal_facts` sorts on a tied `created_at`). That product fix is
-#1161; the test is `xfail(strict=True)` until then. After the fix: generate `recall_results.json` with
-`MENHIR_UPDATE_VIEW_BASELINES=1`, review it, and remove the marker (strict xfail fails once it passes).
+tracked separately. Before the #1161 fix (PR #1162), the order of tied source-time evidence differed
+between loads of this graph (`memory_queries.fetch_temporal_facts` had no ORDER BY and
+`recall_policies._build_temporal_facts` sorted on a tied `created_at`). `recall_results.json` was
+generated with that fix and reproduced in two fresh processes. The test stays `xfail(strict=True)`
+until the fix is on main: it then XPASSes, the strict marker fails CI, and the marker is removed.
 
 ## NOT frozen (historical note): recall over a fresh ingest
 

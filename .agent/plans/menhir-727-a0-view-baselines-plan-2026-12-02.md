@@ -18,7 +18,8 @@ but differ across fresh ingests (RELATES_TO `episodes` order, `build_context` me
 recall needs a fixed graph (load a frozen graph instead of re-ingesting) or uuid-independent
 tie-breaks in the product. Follow-up done the same day: a fixed-graph fixture with the clock pinned
 removes ingest variance, but recall still varies on it (`fetch_temporal_facts` has no ORDER BY). The
-product fix is #1161, and `test_recall_frozen_on_fixed_graph` is `xfail(strict=True)` until it lands.
+product fix is #1161 (PR #1162). `recall_results.json` is generated with it; `test_recall_frozen_on_fixed_graph`
+stays `xfail(strict=True)` until the fix is on main, then the marker is removed.
 
 ## Why
 

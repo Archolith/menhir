@@ -1,11 +1,13 @@
 """Recall and ingested-graph baselines (#727 A0, #576 M0).
 
 Recall is frozen against a FIXED graph (`tests/fixtures/view_baselines/recall_graph.json`), not a fresh
-ingest: output differs across fresh ingests. Without `MENHIR_UPDATE_VIEW_BASELINES=1` the test loads
-that fixture and never ingests. With the flag it ingests a small fixed corpus through the real ingest
-path under the in-process loopback `DeterministicProviderHandler` (no model, no network beyond
-127.0.0.1), plants the typed scalar and counted corpus, exports the graph, then loads that export and
-writes the ordered recall and build_context golden `recall_results.json` from it (and fails by design).
+ingest: output differs across fresh ingests. The test loads that fixture and never ingests, unless
+`MENHIR_REBUILD_RECALL_GRAPH=1`: then it ingests a small fixed corpus through the real ingest path under
+the in-process loopback `DeterministicProviderHandler` (no model, no network beyond 127.0.0.1), plants
+the typed scalar and counted corpus, rewrites the fixture from the export, and fails by design. The
+graph is rebuilt only on purpose, because every rebuild changes every uuid and so the whole golden.
+`MENHIR_UPDATE_VIEW_BASELINES=1` rewrites only the ordered recall and build_context golden
+`recall_results.json` from the committed graph (and fails by design).
 The golden does not cover ingest determinism. Wall-clock reads on the recall path are pinned
 (`frozen_clock`).
 
@@ -168,10 +170,19 @@ def _diff_paths(a: Any, b: Any, path: str = "") -> list[str]:
         if len(a) != len(b):
             return [f"{path}: length {len(a)} != {len(b)}"]
         return [d for i, (x, y) in enumerate(zip(a, b)) for d in _diff_paths(x, y, f"{path}[{i}]")]
-    return [] if a == b else [f"{path}: {a!r:.160} != {b!r:.160}"]
+    if a == b:
+        return []
+    if isinstance(a, str) and "\n" in a + b:
+        # Long multi-line text (a context block): report the first line that differs, not a prefix.
+        la, lb = a.splitlines(), b.splitlines()
+        i = next((i for i, (x, y) in enumerate(zip(la, lb)) if x != y), min(len(la), len(lb)))
+        return [f"{path} line {i}: {la[i] if i < len(la) else '<end>'!r:.200} != "
+                f"{lb[i] if i < len(lb) else '<end>'!r:.200}"]
+    return [f"{path}: {a!r:.160} != {b!r:.160}"]
 
 
 GRAPH_PATH = GOLDEN_DIR / "recall_graph.json"
+REBUILD_GRAPH_ENV = "MENHIR_REBUILD_RECALL_GRAPH"
 # Every wall-clock read on the recall / build_context path sees this instant (see `frozen_clock`).
 FROZEN_NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
@@ -252,17 +263,19 @@ def _graph_keep(data: dict[str, Any]) -> list[str]:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="#1161: recall is not deterministic even on a fixed graph (fetch_temporal_facts has no "
-           "ORDER BY; recall_policies sorts facts on created_at only). After the fix, generate "
-           "recall_results.json with MENHIR_UPDATE_VIEW_BASELINES=1 and remove this marker.",
+    reason="#1161: recall is not deterministic on a fixed graph until PR #1162 (fetch_temporal_facts had "
+           "no ORDER BY; facts sorted on a tied created_at). recall_results.json was generated with "
+           "that fix; remove this marker once it is on main (this test then XPASSes).",
 )
 def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     from menhir.core.bootstrap import prepare_memory_runtime
 
-    if os.environ.get(UPDATE_ENV) == "1":
+    if os.environ.get(REBUILD_GRAPH_ENV) == "1":
         write_graph(GRAPH_PATH, _fresh_ingest_and_export(test_neo4j_repo, provider, monkeypatch))
+        pytest.fail(f"graph fixture {GRAPH_PATH.name} rebuilt; regenerate recall_results.json with "
+                    f"{UPDATE_ENV}=1, review both diffs and rerun without the flags")
     if not GRAPH_PATH.exists():
-        pytest.fail(f"missing graph fixture {GRAPH_PATH.name}; generate with {UPDATE_ENV}=1")
+        pytest.fail(f"missing graph fixture {GRAPH_PATH.name}; generate with {REBUILD_GRAPH_ENV}=1")
     data = read_graph(GRAPH_PATH)
 
     # Nothing is ingested here. Schema bootstrap runs on the EMPTY database first (it would otherwise
