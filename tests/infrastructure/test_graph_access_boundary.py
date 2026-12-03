@@ -48,12 +48,6 @@ _LEGACY_DIRECT_ACCESS_ALLOWLIST: frozenset[str] = frozenset(
         "core/runtime_preflight.py",
         "services/enrichment_steps.py",
         "services/erasure_coordinator.py",
-        "services/graphiti_replay.py",
-        "services/ingest_worker.py",
-        "services/lifecycle_conflicts.py",
-        "services/project_identity_service.py",
-        "services/recall_support.py",
-        "services/saga_preflight.py",
     }
 )
 

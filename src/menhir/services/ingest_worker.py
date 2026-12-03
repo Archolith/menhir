@@ -389,7 +389,7 @@ class IngestWorkerMixin:
                 try:
                     await asyncio.to_thread(
                         requeue_fenced,
-                        self.graph_adapter.neo4j,
+                        self.graph_adapter.backend.store,
                         claim_fence,
                         fence_exc.reason,
                     )

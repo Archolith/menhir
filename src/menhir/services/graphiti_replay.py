@@ -72,6 +72,13 @@ STOPPED = "stopped"
 MIGRATED = frozenset({REUSED, PARTIAL, PAID})
 
 
+def _target_store(target_graph: Any) -> Any:
+    backend = getattr(target_graph, "backend", None)
+    if backend is None:
+        raise AttributeError("target_graph has no 'backend' attribute")
+    return backend.store
+
+
 @dataclass
 class ReplayResult:
     outcome: str
@@ -485,7 +492,7 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     """Copy the queue node into the (empty) target as PENDING."""
     q = dict(source.queue)
     # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
-    target_graph.neo4j.execute(
+    _target_store(target_graph).execute(
         "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
         params={"u": source.queue_uuid},
     )
@@ -506,12 +513,12 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     )
     carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
     if carried:
-        target_graph.neo4j.execute(
+        _target_store(target_graph).execute(
             "MATCH (n:Episodic {uuid: $u}) SET n += $props",
             params={"u": source.queue_uuid, "props": carried},
         )
     for turn in source.turn_evidence:
-        target_graph.neo4j.execute(
+        _target_store(target_graph).execute(
             "MATCH (n:Episodic {uuid: $u}) MERGE (t:TurnEvidence {turn_id: $turn_id}) "
             "SET t += $props MERGE (n)-[:ADMITTED_ON]->(t)",
             params={"u": source.queue_uuid, "turn_id": turn["turn_id"], "props": dict(turn)},
@@ -521,7 +528,7 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
 def _target_output_sha(
     target_graph: Any, queue_uuid: str, twin_uuid: str
 ) -> tuple[str | None, str | None]:
-    rows = target_graph.neo4j.execute(
+    rows = _target_store(target_graph).execute(
         "MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH (t:Episodic {uuid: $t}) "
         "RETURN t.ingest_graphiti_output_sha256 AS out, q.processing_state AS state",
         params={"q": queue_uuid, "t": twin_uuid},

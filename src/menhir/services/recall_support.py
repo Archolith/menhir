@@ -596,8 +596,9 @@ class RecallSupportMixin:
 
         q_facets = derive_facets(content=query, project=query_project, namespace=namespace)
         query_pairs = sorted(f"{f}={v}" for f, v in q_facets.discrete_pairs())
-        neo4j = getattr(self.graph_adapter, "neo4j", None)
-        if neo4j is None:  # no graph reader (e.g. stub adapter) -> empty, never crash
+        backend = getattr(self.graph_adapter, "backend", None)
+        store = backend.store if backend is not None else None
+        if store is None:  # no graph reader (e.g. stub adapter) -> empty, never crash
             return FacetShadowTrace(
                 pool=len(eligible_uuids), candidates=0, query_facets=query_pairs, rows=[],
                 note=(
@@ -610,7 +611,7 @@ class RecallSupportMixin:
 
         from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
 
-        source = FacetCandidateSource(Neo4jFacetGraphReader(neo4j))
+        source = FacetCandidateSource(Neo4jFacetGraphReader(store))
         explanations = await asyncio.to_thread(
             source.contribute, FacetedQuery(facets=q_facets), list(eligible_uuids)
         )
@@ -932,11 +933,12 @@ class RecallSupportMixin:
         if intent is not QueryIntent.CURRENT_STATE:
             _audit.audit("skip", "not_current_state", namespace=namespace)
             return frozenset()
-        neo4j = getattr(self.graph_adapter, "neo4j", None)
-        if neo4j is None:
+        backend = getattr(self.graph_adapter, "backend", None)
+        store = backend.store if backend is not None else None
+        if store is None:
             _audit.audit("skip", "no_neo4j", namespace=namespace)
             return frozenset()
-        rows = TypedAssertionRepository(neo4j).suppressible_provenance(
+        rows = TypedAssertionRepository(store).suppressible_provenance(
             namespace=namespace, candidate_uuids=uuids
         )
         _audit.audit("provenance", "fetched", namespace=namespace,

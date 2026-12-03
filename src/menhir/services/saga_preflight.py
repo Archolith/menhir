@@ -211,7 +211,8 @@ def _probe_client_read_timeout(dispatcher: Any) -> float | None:
     """Measure the connection's read deadline via whatever repository the handlers hold."""
     for handler in getattr(dispatcher, "handlers", {}).values():
         adapter = getattr(handler, "graph_adapter", None)
-        repo = getattr(adapter, "neo4j", None)
+        backend = getattr(adapter, "backend", None)
+        repo = backend.store if backend is not None else None
         probe = getattr(repo, "client_read_timeout_seconds", None)
         if callable(probe):
             return probe()

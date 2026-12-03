@@ -103,7 +103,9 @@ class LifecycleConflictMixin:
             params["cursor"] = cursor
         if ns:
             params["namespace"] = ns
-        rows = await asyncio.to_thread(self.graph_adapter.neo4j.execute, query, params=params)
+        rows = await asyncio.to_thread(
+            self.graph_adapter.backend.store.execute, query, params=params
+        )
         candidates = [dict(r) for r in rows]
         new_conflicts = await self._check_contradictions_batch(candidates)
         next_cursor = str(candidates[-1]["uuid"]) if candidates else None

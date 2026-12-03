@@ -49,7 +49,7 @@ REASON_LEGACY_UNVERIFIED = "legacy_binding_unverified"
 def _project_rows(graph_adapter: Any) -> list[dict[str, Any]]:
     try:
         return list(
-            graph_adapter.neo4j.execute(
+            graph_adapter.backend.store.execute(
                 """
                 MATCH (p:Entity {structure_role: 'project'})
                 WHERE p.root_path IS NOT NULL
@@ -153,7 +153,8 @@ def settle_project_identity(
     cannot write after it.
     """
     del display_name  # identity is never derived from the name
-    neo4j = graph_adapter.neo4j
+    backend = graph_adapter.backend
+    store = backend.store
     repository = read_origin(Path(root_path))
     action = IdentityAction(identity_action) if identity_action else None
 
@@ -161,7 +162,7 @@ def settle_project_identity(
     reason = ""
     candidates: list[IdentityCandidate] = []
     if action is None:
-        bound = root_binding(neo4j, str(root_path))
+        bound = root_binding(store, str(root_path))
         if bound is None:
             candidates = _candidates(
                 graph_adapter, str(root_path), also=(_legacy_identity_id(str(root_path)),)
@@ -195,9 +196,7 @@ def settle_project_identity(
     # abandons the one this directory holds. Treating only adopt as a transfer left `new` minting
     # a fresh id while the old binding still claimed the root -- two active bindings for one
     # directory, which is the erosion the root constraint exists to stop.
-    from menhir.infrastructure.graph_backend import build_graph_backend
-
-    binding = build_graph_backend(neo4j).project_identity_bindings().bind_project_identity(
+    binding = backend.project_identity_bindings().bind_project_identity(
         project_id=project_id,
         root_path=str(root_path),
         rebind=action is not None,
