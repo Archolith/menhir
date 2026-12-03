@@ -353,6 +353,22 @@ class FalkorBackend(GraphBackend):
             node_uuids, native=True
         )
 
+    def search_assertion_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 50,
+        namespaces: list[str] | None = None,
+        vector_catalog: Any = None,
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(
+            self._store, vector_catalog=vector_catalog
+        )._search_assertion_embeddings_impl(
+            query_vector, limit=limit, namespaces=namespaces, native=True
+        )
+
     def stale_anchored_memories(
         self,
         *,
@@ -432,6 +448,37 @@ class FalkorBackend(GraphBackend):
             namespace=namespace,
             subject_uuid=subject_uuid,
         )
+
+    def resolve_timeline_subject(
+        self, *, subject: str, namespace: str | None
+    ) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import (
+            namespace_spellings,
+            tenant_scope_cypher,
+            tenant_scope_params,
+            tenant_scope_prefilter_cypher,
+        )
+        from menhir.infrastructure.cypher import non_derived_view_cypher
+
+        where = [
+            "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
+            non_derived_view_cypher("n"),
+            "coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE'",
+            "coalesce(n.freshness, 'ACTIVE') <> 'GONE'",
+        ]
+        params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
+        params.update(tenant_scope_params(namespace))
+        if namespace_spellings(namespace) is not None:
+            where.insert(0, tenant_scope_prefilter_cypher("n"))
+        where.append(tenant_scope_cypher("n"))
+        query = f"""
+            MATCH (n:Entity)
+            WHERE {" AND ".join(where)}
+            RETURN n.uuid AS uuid, n.name AS name
+            ORDER BY n.uuid
+            LIMIT $limit
+        """
+        return self._store.execute(query, params=params)
 
     def explorer(self) -> Any:
         from menhir.infrastructure.falkor_backend.explorer import FalkorExplorerRepository

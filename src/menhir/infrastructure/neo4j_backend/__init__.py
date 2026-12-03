@@ -474,6 +474,22 @@ class Neo4jBackend(GraphBackend):
             node_uuids, native=False
         )
 
+    def search_assertion_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 50,
+        namespaces: list[str] | None = None,
+        vector_catalog: Any = None,
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(
+            self._store, vector_catalog=vector_catalog
+        )._search_assertion_embeddings_impl(
+            query_vector, limit=limit, namespaces=namespaces, native=False
+        )
+
     def stale_anchored_memories(
         self,
         *,

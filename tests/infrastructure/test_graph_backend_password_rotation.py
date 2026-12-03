@@ -175,6 +175,11 @@ def _exercise_routed_lookups(settings: MemorySettings, node_id: str) -> None:
         assert isinstance(adapter.fetch_candidate_metadata([node_id]), list)
         assert isinstance(adapter._memory_queries.fetch_candidate_fact_edges([node_id]), list)
         assert isinstance(adapter.timeline_facts(episode_uuids=[node_id], namespace=None), dict)
+        assert isinstance(adapter.resolve_timeline_subject(subject="probe", namespace=None), list)
+        assert isinstance(adapter.search_assertion_embeddings([0.1, 0.2], limit=5), list)
+        assert isinstance(adapter.fetch_assertion_candidate_metadata([node_id]), list)
+        assert isinstance(adapter._memory_queries.fetch_candidate_provenance([node_id]), list)
+        assert isinstance(adapter.list_pending_derived_rederive(5), list)
         assert isinstance(adapter._structure.query_symbols(f"rotation-{node_id}"), dict)
         assert isinstance(adapter.lookup_entities_by_normalized_names("default", ["probe"]), list)
 

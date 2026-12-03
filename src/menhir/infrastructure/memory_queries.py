@@ -1380,24 +1380,11 @@ class MemoryQueryRepository:
         Returns up to 5 `{uuid, name}` candidates; the caller decides between unique,
         ambiguous, and unknown. Read-only.
         """
-        where = [
-            "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
-            non_derived_view_cypher("n"),
-            default_recall_visibility_cypher("n", include_retired=True),
-        ]
-        params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
-        params.update(tenant_scope_params(namespace))
-        if namespace_spellings(namespace) is not None:
-            where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
-        query = f"""
-            MATCH (n:Entity)
-            WHERE {" AND ".join(where)}
-            RETURN n.uuid AS uuid, n.name AS name
-            ORDER BY n.uuid
-            LIMIT $limit
-        """
-        return self.neo4j.execute(query, params=params)
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).resolve_timeline_subject(
+            subject=subject, namespace=namespace
+        )
 
     def search_assertion_embeddings(
         self,
@@ -1415,8 +1402,24 @@ class MemoryQueryRepository:
         unbound row must never surface. Scoped by `namespace` (assertions carry `namespace`, not
         `group_id`). Returns the assertion id + `stated_span` (the recall surface / user's own words) +
         cosine + the slot/subject identity a downstream deterministic View-authority lookup needs."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).search_assertion_embeddings(
+            query_vector,
+            limit=limit,
+            namespaces=namespaces,
+            vector_catalog=self._vector_catalog,
+        )
+
+    def _search_assertion_embeddings_impl(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 50,
+        namespaces: list[str] | None = None,
+        native: bool = False,
+    ) -> list[dict[str, object]]:
         safe_limit = max(1, min(limit, 500))
-        native = isinstance(self.neo4j, FalkorLiteRepository)
         cosine = (
             "1 - vec.cosineDistance(a.name_embedding, vecf32($query_vector))"
             if native
@@ -1463,22 +1466,9 @@ class MemoryQueryRepository:
         observation candidate would be dropped as `meta is None`. This is the parallel non-Entity
         hydration keyed by `assertion_id`. Returns only MATERIALIZABLE rows (current + bound), so a row
         that was superseded between search and hydrate is dropped rather than surfaced stale."""
-        if not assertion_ids:
-            return []
-        return self.neo4j.execute(
-            """
-            MATCH (a:TypedAssertion)
-            WHERE a.assertion_id IN $ids
-              AND NOT coalesce(a.superseded, false)
-              AND NOT coalesce(a.binding_pending, false)
-            RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span,
-                   a.subject_uuid AS subject_uuid, a.subject_display AS subject_display,
-                   a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind,
-                   a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier,
-                   a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at
-            """,
-            params={"ids": list(assertion_ids)},
-        )
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_assertion_candidate_metadata(assertion_ids)
 
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch scoring-relevant fields for candidate nodes."""
@@ -1627,90 +1617,9 @@ class MemoryQueryRepository:
           - the ``source`` of episodes that ``MENTIONS`` the node.
         Mapping source labels -> evidence kinds, the project pick, and the final union are
         applied in the service layer (domain policy), not here -- raw signals only."""
-        if not node_uuids:
-            return []
-        query = """
-            MATCH (n:Entity) WHERE n.uuid IN $uuids
-            WITH n,
-                 [ (n)-[r]-()
-                   WHERE type(r) = $relates_to_type
-                     AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
-                     AND NOT coalesce(r[$rederive_pending_key], false)
-                     AND (
-                       (coalesce(r.namespace, r.group_id, '') IN ['', 'default']
-                        AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
-                       OR coalesce(r.namespace, r.group_id, '') = coalesce(n.namespace, n.group_id, '')
-                     )
-                   | {
-                       valid_at: toString(r[$valid_at_key]),
-                       invalid_at: toString(r[$invalid_at_key]),
-                       expired_at: toString(r[$expired_at_key])
-                     } ] AS _fe
-            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
-            RETURN n.uuid AS uuid,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | ev[$evidence_kind_key] ] AS evidence_node_kinds,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
-                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
-                   [ (wa)-[about_rel]->(n)
-                     WHERE type(about_rel) = $about_type
-                       AND $wa_label IN labels(wa)
-                       AND (
-                         (coalesce(wa[$wa_ns_key], '') IN ['', 'default']
-                          AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
-                         OR coalesce(wa[$wa_ns_key], '') = coalesce(n.namespace, n.group_id, '')
-                       )
-                     | {
-                         status: wa[$wa_status_key],
-                         artifact_type: wa[$wa_type_key],
-                         superseded_by: head([ (rep)-[sup_rel]->(wa)
-                                               WHERE type(sup_rel) = $supersedes_type
-                                                 AND $wa_label IN labels(rep)
-                                               | rep[$wa_uuid_key] ])
-                       } ] AS work_artifacts,
-                   {
-                     total: size(_fe),
-                     active: size(_active_fe),
-                     expired: size(_fe) - size(_active_fe),
-                     valid_ats: CASE
-                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
-                            AND all(e IN _active_fe WHERE e.valid_at IS NOT NULL)
-                       THEN [e IN _active_fe | e.valid_at]
-                       ELSE []
-                     END,
-                     invalid_ats: CASE
-                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
-                            AND all(e IN _active_fe WHERE e.invalid_at IS NOT NULL)
-                       THEN [e IN _active_fe | e.invalid_at]
-                       ELSE []
-                     END
-                   } AS fact_temporal
-        """
-        return self.neo4j.execute(
-            query,
-            params={
-                "uuids": node_uuids,
-                "relates_to_type": "RELATES_TO",
-                "fact_key": "fact",
-                "rederive_pending_key": "rederive_pending",
-                "valid_at_key": "valid_at",
-                "invalid_at_key": "invalid_at",
-                "expired_at_key": "expired_at",
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "wa_label": "WorkArtifact",
-                "about_type": "ABOUT",
-                "supersedes_type": "SUPERSEDES",
-                "wa_ns_key": "namespace",
-                "wa_status_key": "status",
-                "wa_type_key": "artifact_type",
-                "wa_uuid_key": "artifact_uuid",
-            },
-        )
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).fetch_candidate_provenance(node_uuids)
 
     def fetch_result_provenance(
         self, uuids: list[str], namespace: str | None
@@ -2588,19 +2497,9 @@ class MemoryQueryRepository:
         ``deferred_at`` is set when a provider fault stopped the batch on that repair (#874), so
         one item whose call always times out cannot stop every run at the head of the queue.
         """
-        rows = self.neo4j.execute(
-            """
-            MATCH (rr:DerivedRederiveRepair)
-            WHERE rr.status = 'pending'
-            RETURN rr.repair_key AS repair_key, rr.item_uuid AS item_uuid,
-                   rr.item_kind AS item_kind, rr.namespace AS namespace,
-                   coalesce(rr.attempts, 0) AS attempts
-            ORDER BY coalesce(rr.deferred_at, rr.created_at) ASC, rr.repair_key ASC
-            LIMIT $limit
-            """,
-            params={"limit": int(limit)},
-        )
-        return [dict(row) for row in rows]
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return build_graph_backend(self.neo4j).list_pending_derived_rederive(limit)
 
     def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
         """Snapshot a flagged item plus its remaining source episode contents.
