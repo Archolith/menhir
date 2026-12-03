@@ -293,3 +293,93 @@ def test_falkor_tool_events_overview_neighbors_and_timeline_routed_through_backe
         assert overview["admission_provenance"] == "linked"
     finally:
         repo.close()
+
+
+@pytest.mark.skipif(
+    __import__("sys").platform == "win32",
+    reason="FalkorDBLite requires Linux",
+)
+def test_falkor_explorer_repository_all_13_queries_live(tmp_path: Path) -> None:
+    """Path 7: all 13 explorer helpers execute natively on FalkorDBLite through GraphBackend.explorer()."""
+    from menhir.explorer.app import (
+        _candidates,
+        _failed_episodes,
+        _flagged_nodes,
+        _graph_elements,
+        _node_detail,
+        _queued_episodes,
+        _recent_episodes,
+        _recent_sessions,
+        _recovered_episodes,
+        _search_entities,
+        _session_detail,
+        _session_graph_elements,
+        _successful_episodes,
+    )
+    from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+
+    repo = FalkorLiteRepository(tmp_path / "explorer_live.rdb")
+    try:
+        ts1 = encode_instant(datetime(2026, 2, 1, 10, 0, 0, tzinfo=UTC))
+        ts2 = encode_instant(datetime(2026, 2, 1, 10, 5, 0, tzinfo=UTC))
+        repo.execute(
+            """
+            CREATE
+              (e_ok:Episodic {
+                uuid: 'ep-ok', name: 'OK Ep', session_id: 'sess-ex', source: 'user',
+                processing_state: 'READY', processing_attempts: 1,
+                enriched_nodes_touched: 2, enriched_edges_touched: 1,
+                created_at: $ts1, processing_completed_at: $ts1, content: 'ok content'
+              }),
+              (e_q:Episodic {
+                uuid: 'ep-q', name: 'Queued Ep', session_id: 'sess-ex', source: 'user',
+                processing_state: 'PENDING', processing_attempts: 0,
+                created_at: $ts2, queued_at: $ts2, content: 'queued content'
+              }),
+              (e_fail:Episodic {
+                uuid: 'ep-fail', name: 'Failed Ep', session_id: 'sess-ex', source: 'user',
+                processing_state: 'FAILED', processing_attempts: 2,
+                created_at: $ts1, processing_error: 'boom', content: 'failed content'
+              }),
+              (e_rec:Episodic {
+                uuid: 'ep-rec', name: 'Recovered Ep', session_id: 'sess-ex', source: 'user',
+                processing_state: 'READY', processing_attempts: 3,
+                created_at: $ts2, processing_completed_at: $ts2, content: 'recovered content'
+              }),
+              (ent:Entity {
+                uuid: 'ent-1', name: 'RouterService', summary: 'Handles routing',
+                scope: 'PERSISTENT', session_id: 'sess-ex', source: 'user',
+                user_flagged: true, created_at: $ts1
+              }),
+              (cand:Entity {
+                uuid: 'cand-1', name: 'CandidateNote', content: 'candidate body',
+                scope: 'CANDIDATE', source: 'user', created_at: $ts2
+              }),
+              (e_ok)-[:MENTIONS {uuid: 'rel-1', scope: 'PERSISTENT'}]->(ent)
+            """,
+            {"ts1": ts1, "ts2": ts2},
+        )
+        assert len(_recent_episodes(repo, limit=10)) == 4
+        assert [r["uuid"] for r in _queued_episodes(repo, limit=10)] == ["ep-q"]
+        assert [r["uuid"] for r in _failed_episodes(repo, limit=10)] == ["ep-fail"]
+        assert [r["uuid"] for r in _recovered_episodes(repo, limit=10)] == ["ep-rec"]
+        assert [r["uuid"] for r in _successful_episodes(repo, limit=10)] == ["ep-ok"]
+        sessions = _recent_sessions(repo, limit=10)
+        assert any(s["session_id"] == "sess-ex" for s in sessions)
+        assert [r["uuid"] for r in _flagged_nodes(repo, limit=10)] == ["ent-1"]
+        assert [r["uuid"] for r in _candidates(repo, limit=10)] == ["cand-1"]
+        found = _search_entities(repo, "router", limit=10)
+        assert [r["uuid"] for r in found] == ["ent-1"]
+        assert found[0]["connection_count"] == 1
+        detail = _node_detail(repo, "ent-1")
+        assert detail is not None and detail["uuid"] == "ent-1"
+        assert len(detail["neighbors"]) == 1
+        assert len(detail["episodes"]) == 1
+        s_detail = _session_detail(repo, "sess-ex")
+        assert s_detail is not None and s_detail["node_count"] == 5
+        g_el = _graph_elements(repo, "ent-1", depth=1)
+        assert len(g_el["nodes"]) == 2 and len(g_el["edges"]) == 1
+        sg_el = _session_graph_elements(repo, "sess-ex")
+        assert len(sg_el["nodes"]) == 5 and len(sg_el["edges"]) >= 1
+    finally:
+        repo.close()

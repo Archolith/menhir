@@ -33,7 +33,6 @@ _FORBIDDEN_MODULE_PREFIXES = (
 # Remove entries as each file is decoupled under #1158.
 _LEGACY_DIRECT_ACCESS_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "api/server_support.py",
         "cli/artifacts.py",
         "cli/beacon.py",
         "cli/bootstrap.py",
@@ -47,19 +46,14 @@ _LEGACY_DIRECT_ACCESS_ALLOWLIST: frozenset[str] = frozenset(
         "core/bootstrap.py",
         "core/runtime.py",
         "core/runtime_preflight.py",
-        "explorer/app.py",
         "services/enrichment_steps.py",
         "services/erasure_coordinator.py",
         "services/graphiti_replay.py",
         "services/ingest_worker.py",
         "services/lifecycle_conflicts.py",
-        "services/maintenance_scheduler.py",
         "services/project_identity_service.py",
         "services/recall_support.py",
-        "services/retire_judge.py",
         "services/saga_preflight.py",
-        "services/saga_writer_heartbeat.py",
-        "services/saga_writer_outcomes.py",
     }
 )
 

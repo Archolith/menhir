@@ -125,6 +125,11 @@ class MemoryGraphAdapter:
         self._reversion = self._backend.reversion()
         self._count_decisions = self._backend.count_decisions()
 
+    @property
+    def backend(self) -> Any:
+        """Selected GraphBackend instance backing this adapter."""
+        return self._backend
+
     # -------------------------------------------------------------------------
     # Schema bootstrap (stays here — uses SHOW INDEXES admin query)
     # -------------------------------------------------------------------------

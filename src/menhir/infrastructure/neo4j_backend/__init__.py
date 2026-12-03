@@ -372,3 +372,30 @@ class Neo4jBackend(GraphBackend):
             namespace=namespace,
             subject_uuid=subject_uuid,
         )
+
+    def explorer(self) -> Any:
+        from menhir.infrastructure.neo4j_backend.explorer import Neo4jExplorerRepository
+
+        return Neo4jExplorerRepository(self._store)
+
+    def nominate_retire_candidates(
+        self,
+        *,
+        namespace: str | None,
+        idle_days: int,
+        max_edge_count: int,
+        scan_cap: int,
+    ) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import normalize_namespace, tenant_scope_params
+        from menhir.services.retire_judge import NOMINATION_QUERY
+
+        ns = normalize_namespace(namespace)
+        return self._store.execute(
+            NOMINATION_QUERY,
+            {
+                **tenant_scope_params(ns),
+                "idle_days": int(idle_days),
+                "max_edge_count": int(max_edge_count),
+                "scan_cap": int(scan_cap),
+            },
+        )

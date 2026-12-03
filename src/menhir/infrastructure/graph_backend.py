@@ -186,6 +186,38 @@ class GraphBackend(ABC):
     ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.timeline_anchor")
 
+    def explorer(self) -> Any:
+        raise GraphOperationNotImplemented(self.name, "explorer")
+
+    def nominate_retire_candidates(
+        self,
+        *,
+        namespace: str | None,
+        idle_days: int,
+        max_edge_count: int,
+        scan_cap: int,
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "retire.nominate_candidates")
+
+
+def is_server_rolled_back_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` proves the graph server rolled the statement back."""
+    try:
+        from neo4j.exceptions import ClientError, TransientError
+    except ImportError:
+        return False
+    return isinstance(exc, (ClientError, TransientError))
+
+
+def revocation_scope(owner_token: str | None = None) -> Any:
+    """Backend-neutral re-export of saga writer revocation context."""
+    from menhir.infrastructure.neo4j import revocation_scope as _revocation_scope
+
+    return _revocation_scope(owner_token)
+
+
+from menhir.infrastructure.neo4j import SagaOwnershipRevoked  # noqa: E402,F401
+
 
 def build_graph_backend(store: Any) -> GraphBackend:
     """Return the self-contained ``GraphBackend`` matching ``store``."""

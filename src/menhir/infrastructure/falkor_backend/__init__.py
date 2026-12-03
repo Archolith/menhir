@@ -301,3 +301,32 @@ class FalkorBackend(GraphBackend):
             namespace=namespace,
             subject_uuid=subject_uuid,
         )
+
+    def explorer(self) -> Any:
+        from menhir.infrastructure.falkor_backend.explorer import FalkorExplorerRepository
+
+        return FalkorExplorerRepository(self._store)
+
+    def nominate_retire_candidates(
+        self,
+        *,
+        namespace: str | None,
+        idle_days: int,
+        max_edge_count: int,
+        scan_cap: int,
+    ) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import normalize_namespace, tenant_scope_params
+        from menhir.infrastructure.falkor_backend.publication_and_counting import (
+            nominate_retire_candidates_falkor,
+        )
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        ns = normalize_namespace(namespace)
+        return nominate_retire_candidates_falkor(
+            self._store.execute,
+            episode_pair_match=MemoryQueryRepository._EPISODE_PAIR_MATCH,
+            tenant_params=tenant_scope_params(ns),
+            idle_days=idle_days,
+            max_edge_count=max_edge_count,
+            scan_cap=scan_cap,
+        )
