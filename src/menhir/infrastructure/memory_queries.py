@@ -816,7 +816,11 @@ class MemoryQueryRepository:
                    toString(coalesce(n.reference_time, n.created_at)) AS reference_time,
                    {retired_label} AS memory_retired,
                    cosine
-            ORDER BY cosine DESC, n.uuid
+            // #1161: exact cosine ties (identical text embeds identically) break on time, newest
+            // first, then content, session and source, so the LIMIT cut, spread's per-session pick and
+            // the lane order do not depend on a random uuid. The uuid only separates rows equal in all.
+            ORDER BY cosine DESC, coalesce(n.reference_time, n.created_at) DESC, n.content,
+                     n.session_id, n.source, n.uuid
             LIMIT $limit
             """
         # #574: a subject constraint pins a few receipts; the scan is exact and cheap there.
@@ -1309,6 +1313,10 @@ class MemoryQueryRepository:
                 f"AND {tenant_scope_cypher('r')}"
             )
             .return_fields(FACT_TEMPORAL_FIELDS)
+            # #1161: without an ORDER BY the row order is Neo4j's execution order, which changes
+            # across reloads of an identical graph; callers cut by position (retire_judge, the cap).
+            # Undated edges last, as `_build_temporal_facts` orders them (DESC alone puts NULL first).
+            .order_by("n.uuid, r.created_at IS NULL, r.created_at DESC, r.fact, r.valid_at, r.invalid_at, r.uuid")
             .build())
         return self.neo4j.execute(
             query, params={"uuids": node_uuids, **tenant_scope_params(namespace)},

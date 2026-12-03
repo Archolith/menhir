@@ -2,6 +2,13 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-01 - Migrate serving, spend cap and gate (#469)
+
+- `graphiti_replay_serving.py`: mode `migrate` with `MigrationBudget`, `ReplayBudgetExhausted`, `begin_chat`/`settle_paid_chat`/`release_paid_chat`, per-text `serve_embeddings_partial`, the source-identical state and the migrate verification-point rule.
+- `openai_calls.py`, `graphiti_client.py`, `graphiti_candidate_capture.py`: paid calls are reserved, settled and kept; embeddings pay only the missing texts; a served ranking is recorded into the target capture.
+- `model_prices.py`, `graphiti_migrate_paid_store.py`, `config/result_settings.py` (new); the observation carries `settings_sha256`.
+- `graphiti_replay_receipt.authorize_migration` and `services/graphiti_replay.MigrationSetup`: the migrate gate table.
+
 ## 2026-12-01 - Migration match key and prompt fingerprints (#469)
 
 - `graphiti_request_log.py`: request digest version 5 leaves out the answer-neutral `service_tier` and transport `timeout`; attempts keep their `prompt_name`.
