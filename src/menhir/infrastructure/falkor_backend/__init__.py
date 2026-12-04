@@ -1542,7 +1542,30 @@ class FalkorBackend(GraphBackend):
     def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
         from menhir.infrastructure.embedding_dimensions import embedding_dimension_health
 
-        return embedding_dimension_health(self._store, expected_dim=expected_dim, use_cache=False)
+
+        def dimension_rows(match: str, alias: str, prop: str) -> list[dict[str, Any]]:
+            # The Falkor driver decodes Vectorf32 as a list, while Cypher size() rejects it.
+            # Page by graph ID to bound the vectors held in memory during the health sweep.
+            counts: dict[int, int] = {}
+            after = -1
+            while True:
+                rows = self._store.execute(
+                    f"MATCH {match} WHERE {alias}.{prop} IS NOT NULL AND id({alias}) > $after "
+                    f"RETURN id({alias}) AS row_id, {alias}.{prop} AS vector "
+                    "ORDER BY row_id LIMIT 256",
+                    params={"after": after},
+                )
+                for row in rows:
+                    dim = len(row["vector"])
+                    counts[dim] = counts.get(dim, 0) + 1
+                if len(rows) < 256:
+                    break
+                after = rows[-1]["row_id"]
+            return [{"dim": dim, "count": count} for dim, count in counts.items()]
+
+        return embedding_dimension_health(
+            self._store, expected_dim=expected_dim, dimension_rows=dimension_rows
+        )
 
     def facet_graph_reader(self) -> Any:
         from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader

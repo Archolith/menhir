@@ -426,7 +426,11 @@ class FalkorProjectionLifecycleRepository:
         timeout_s: float | None = None,
     ) -> ProjectionFreshnessCertificate:
         _ = timeout_s
+        if not isinstance(token, ProjectionWorkToken):
+            raise TypeError("token must be a ProjectionWorkToken")
         derivation_id = _require_nonblank("derivation_id", derivation_id)
+        if not callable(materialize):
+            raise TypeError("materialize must be callable")
         with self._repo.fence_locks.hold(self._lock_key(token.definition_id)):
             self._require_current_definition(
                 definition_id=token.definition_id, definition_version=token.definition_version
@@ -434,7 +438,6 @@ class FalkorProjectionLifecycleRepository:
             rows = self._repo.execute(
                 """
                 MATCH (w:ProjectionWorkState {work_key: $work_key})
-                SET w.coordination_epoch = coalesce(w.coordination_epoch, 0) + 1
                 RETURN w.work_key AS work_key,
                        w.definition_id AS definition_id,
                        w.definition_version AS definition_version,
@@ -450,7 +453,18 @@ class FalkorProjectionLifecycleRepository:
             )
             if not rows:
                 raise StaleProjectionWorkError("projection work token no longer exists")
-            persisted = _work_token_from_row(dict(rows[0]))
+            if len(rows) != 1:
+                raise ProjectionLifecycleCorruptionError("projection work identity is not unique")
+            row = dict(rows[0])
+            persisted = _work_token_from_row(row)
+            if (
+                persisted.definition_id != token.definition_id
+                or persisted.definition_version != token.definition_version
+                or persisted.target != token.target
+            ):
+                raise ProjectionLifecycleCorruptionError(
+                    "projection work token identity disagrees with persisted work"
+                )
             if (
                 persisted.generation != token.generation
                 or persisted.target_present != token.target_present
@@ -458,10 +472,21 @@ class FalkorProjectionLifecycleRepository:
                 raise StaleProjectionWorkError(
                     "projection work token no longer names the current generation/state"
                 )
-            applied_generation = int(rows[0].get("applied_generation", 0) or 0)
+            applied_generation = int(row.get("applied_generation", 0) or 0)
+            if (
+                row.get("quarantine_generation") == token.generation
+                and row.get("quarantine_definition_version") == token.definition_version
+            ):
+                raise ProjectionLifecycleCorruptionError(
+                    "cannot certify quarantined projection work generation"
+                )
             if applied_generation == token.generation:
                 raise ProjectionWorkAlreadyCompletedError(
                     "projection work generation is already completed"
+                )
+            if applied_generation > token.generation:
+                raise StaleProjectionWorkError(
+                    "projection work token predates the applied generation"
                 )
             tx = FalkorTxAdapter(self._repo)
             projection_hash = _require_nonblank(
@@ -474,8 +499,12 @@ class FalkorProjectionLifecycleRepository:
                 MATCH (w:ProjectionWorkState {work_key: $work_key})
                 WHERE w.definition_id = $definition_id
                   AND w.definition_version = $definition_version
+                  AND w.target_json = $target_json
+                  AND w.target_present = $target_present
                   AND w.generation = $generation
                   AND coalesce(w.applied_generation, 0) < $generation
+                  AND (coalesce(w.quarantine_generation, 0) <> $generation
+                       OR coalesce(w.quarantine_definition_version, 0) <> $definition_version)
                 MERGE (r:ProjectionDerivationReceipt {receipt_key: $receipt_key})
                   ON CREATE SET r.work_key = $work_key,
                                 r.definition_id = $definition_id,

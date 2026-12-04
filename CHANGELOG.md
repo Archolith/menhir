@@ -1,3 +1,9 @@
+## 2026-12-03 - Match Falkor projection and embedding health checks
+
+- Refuse stale, quarantined, or inconsistent projection work before invoking a materializer.
+- Count native Falkor vectors and legacy empty lists in embedding health checks.
+- Compare projection fences, embedding health, and symbol results on both graph engines.
+
 ## 2026-12-03 - Verify interrupted worker replay across graph engines
 
 - Replay captured episodes from Neo4j to FalkorDBLite and back with provider calls disabled.
