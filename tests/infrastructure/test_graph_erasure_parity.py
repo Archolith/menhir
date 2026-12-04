@@ -389,6 +389,128 @@ def test_replay_carries_evidence_on_both_engines(
 
 
 @pytest.mark.online
+@pytest.mark.parametrize("source_engine", ["neo4j", "falkor"])
+def test_cross_engine_verbatim_replay_defers_then_resumes(
+    source_engine: str,
+    test_neo4j_repo: Neo4jRepository,
+    tmp_path: Path,
+) -> None:
+    from datetime import UTC, datetime
+
+    from menhir.infrastructure.falkor import encode_instant
+    from menhir.services.graphiti_replay import carry_verbatim
+
+    pytest.importorskip("redislite.falkordb_client")
+    falkor = FalkorLiteRepository(tmp_path / "verbatim.rdb")
+    source, target = (test_neo4j_repo, falkor) if source_engine == "neo4j" else (falkor, test_neo4j_repo)
+    ns, first, second, without_turn, p1, p2, t1, t2, loose, foreign = [uuid4().hex for _ in range(10)]
+    instant = datetime(2026, 1, 1, 12, 20, 33, 123456, tzinfo=UTC)
+    text = "2026-03-04T05:06:07Z"  # A timestamp-looking content string stays text.
+    try:
+        source.execute(
+            """
+            UNWIND $episodes AS row
+            CREATE (q:Episodic {uuid: row.uuid, namespace: $ns, content: $text, queued_at: $at,
+                                reference_time: $at, processing_state: 'READY',
+                                processing_substage: 'verbatim_skipped', extraction_skipped_for: row.projection})
+            WITH row, q
+            UNWIND row.turns AS tid
+            CREATE (q)-[:ADMITTED_ON]->(:TurnEvidence {turn_id: tid, namespace: $ns,
+                        text: $text, recorded_at: $at, occurred_at: $at})
+            """,
+            {
+                "ns": ns, "text": text,
+                "at": instant if source_engine == "neo4j" else encode_instant(instant),
+                "episodes": [
+                    {"uuid": first, "projection": p1, "turns": [t1]},
+                    {"uuid": second, "projection": p2, "turns": [t2]},
+                    {"uuid": without_turn, "projection": p1, "turns": []},
+                ],
+            },
+        )
+        source.execute(
+            """
+            CREATE (:TurnEvidence {turn_id: $loose, namespace: $ns, text: $text, recorded_at: $at})
+            CREATE (:TurnEvidence {turn_id: $foreign, namespace: 'foreign', text: 'other silo'})
+            """,
+            {"ns": ns, "loose": loose, "foreign": foreign, "text": text,
+             "at": instant if source_engine == "neo4j" else encode_instant(instant)},
+        )
+        target.execute(
+            """
+            CREATE (:Episodic {uuid: $p1, namespace: $ns, processing_state: 'READY'})
+            CREATE (:Episodic {uuid: $p2, namespace: $ns, processing_state: 'PENDING'})
+            """,
+            {"p1": p1, "p2": p2, "ns": ns},
+        )
+
+        def copied_episodes() -> list[dict[str, object]]:
+            return target.execute(
+                "MATCH (q:Episodic {namespace: $ns, processing_substage: 'verbatim_skipped'}) "
+                "RETURN q.uuid AS uuid, q.content AS content, q.queued_at AS queued_at, "
+                "q.reference_time AS reference_time ORDER BY uuid",
+                {"ns": ns},
+            )
+
+        assert carry_verbatim(source, target, ns) == 3
+        assert {row["uuid"] for row in copied_episodes()} == {first, without_turn}
+        target.execute(
+            "MATCH (q:Episodic {uuid: $uuid}) SET q.processing_state = 'READY'", {"uuid": p2}
+        )
+        assert carry_verbatim(source, target, ns) == 4
+        rows = copied_episodes()
+        assert [row["uuid"] for row in rows] == sorted([first, second, without_turn])
+        turns = target.execute(
+            "MATCH (t:TurnEvidence) RETURN t.turn_id AS id, t.text AS content, "
+            "t.recorded_at AS recorded_at, t.occurred_at AS occurred_at"
+        )
+        assert sorted(row["id"] for row in turns) == sorted([t1, t2, loose])
+        target_backend = build_graph_backend(target)
+        assert [row["turn_id"] for row in target_backend.replay_admitted_turns(first)] == [t1]
+        assert [row["turn_id"] for row in target_backend.replay_admitted_turns(second)] == [t2]
+        assert target_backend.replay_admitted_turns(without_turn) == ()
+        assert all(row["content"] == text for row in rows + turns)
+        stamps = [row[field] for row in rows for field in ("queued_at", "reference_time")]
+        stamps.extend(row["recorded_at"] for row in turns)
+        stamps.extend(row["occurred_at"] for row in turns if row["id"] != loose)
+        if source_engine == "neo4j":
+            assert stamps == [encode_instant(instant)] * len(stamps)
+        else:
+            assert all(stamp.to_native() == instant for stamp in stamps)
+    finally:
+        falkor.close()
+
+
+@pytest.mark.online
+def test_cross_engine_verbatim_replay_refuses_unrepresentable_instants_before_writing(
+    test_neo4j_repo: Neo4jRepository, tmp_path: Path,
+) -> None:
+    from menhir.services.graphiti_replay import carry_verbatim
+
+    pytest.importorskip("redislite.falkordb_client")
+    namespace, projection, queue, loose = (uuid4().hex for _ in range(4))
+    test_neo4j_repo.execute(
+        """
+        CREATE (:Episodic {uuid: $queue, namespace: $ns, processing_state: 'READY',
+                           processing_substage: 'verbatim_skipped', extraction_skipped_for: $projection,
+                           queued_at: datetime('2026-01-01T00:00:00.123456789Z')})
+        CREATE (:TurnEvidence {turn_id: $loose, namespace: $ns, text: 'uncopied'})
+        """,
+        {"ns": namespace, "projection": projection, "queue": queue, "loose": loose},
+    )
+    target = FalkorLiteRepository(tmp_path / "verbatim-precision.rdb")
+    try:
+        target.execute(
+            "CREATE (:Episodic {uuid: $uuid, processing_state: 'READY'})", {"uuid": projection}
+        )
+        with pytest.raises(ValueError, match="finer than microseconds"):
+            carry_verbatim(test_neo4j_repo, target, namespace)
+        assert target.execute("MATCH (n) RETURN count(n) AS nodes") == [{"nodes": 1}]
+    finally:
+        target.close()
+
+
+@pytest.mark.online
 def test_replay_semantic_digest_matches_live_neo4j_and_falkor(
     tmp_path: Path, test_neo4j_repo: Neo4jRepository,
 ) -> None:

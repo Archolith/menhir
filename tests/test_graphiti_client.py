@@ -280,9 +280,10 @@ def test_graphiti_client_from_settings_builds_expected_dependencies(
     assert wrapper.client.graph_driver.database == "gemini-test"
     assert wrapper.client.user is None
     assert wrapper.client.password is None
-    assert wrapper.client.graph_driver.uri == "bolt://db:7687"
-    assert wrapper.client.graph_driver.user == "neo-user"
-    assert wrapper.client.graph_driver.password == "secret"
+    if not injected:
+        assert wrapper.client.graph_driver.uri == "bolt://db:7687"
+        assert wrapper.client.graph_driver.user == "neo-user"
+        assert wrapper.client.graph_driver.password == "secret"
     assert wrapper.client.llm_client.config.base_url == "http://local-llm:1234/v1"
     assert wrapper.client.llm_client.config.api_key == "local-key"
     assert wrapper.client.llm_client.config.model == "chat-model"

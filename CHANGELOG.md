@@ -2,6 +2,7 @@
 
 - Route both graph engines through the same registered writers for loose turns and verbatim episodes.
 - Verify that replay retries preserve one copy of the episode, evidence, and admission link.
+- Carry verbatim replay across Neo4j and FalkorDBLite with native timestamps and projection readiness checks.
 
 ## 2026-12-03 - Persist Falkor snapshot store identity
 
@@ -14,6 +15,12 @@
 
 - Falkor snapshot coverage and embedding repair require the receipt timestamp to match the current vector, as Neo4j does.
 - The dual-backend test checks current, replaced, undated, and malformed receipts through the snapshot and repair operations.
+
+## 2026-12-03 - Keep backend refactor checks on the active query and artifact paths (#1159)
+
+- Reuse the shared derived-view exclusion in Falkor erasure preview.
+- Install the embedded FalkorDBLite dependency in the online CI job.
+- Verify artifact domain rules at the shared repository, and retain coverage of injected Graphiti drivers and the structure pruning queries.
 
 ## 2026-12-03 - Embedded FalkorDBLite on GraphBackend (#1159)
 

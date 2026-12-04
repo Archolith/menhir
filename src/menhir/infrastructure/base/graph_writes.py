@@ -1,7 +1,10 @@
 """Cypher writes with the same graph semantics in both engines."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
 
 
 def write_edge_facts(
@@ -96,3 +99,31 @@ def write_replay_verbatim_episodes(
         "MERGE (n)-[:ADMITTED_ON]->(t)",
         params={"rows": batch},
     )
+
+
+def carry_replay_evidence(
+    target: "GraphBackend",
+    loose: list[dict[str, Any]],
+    rows: list[dict[str, Any]],
+    *,
+    episode_properties: Callable[[dict[str, Any]], dict[str, Any]] = dict,
+    turn_properties: Callable[[dict[str, Any]], dict[str, Any]] = dict,
+) -> int:
+    """Prepare the carry before writing, and copy skipped episodes only after their projection."""
+    projection_ids = sorted({row["node"]["extraction_skipped_for"] for row in rows})
+    ready = target.ready_replay_projections(projection_ids) if projection_ids else set()
+    batch = [
+        {
+            "node": episode_properties(row["node"]),
+            "turns": [turn_properties(turn) for turn in row["turns"] if turn.get("turn_id")],
+        }
+        for row in rows
+        if row["node"]["extraction_skipped_for"] in ready
+    ]
+    turns = [turn_properties(turn) for turn in loose]
+
+    if turns:
+        target.write_replay_loose_turns(turns)
+    if batch:
+        target.write_replay_verbatim_episodes(batch)
+    return len(batch) + len(turns)

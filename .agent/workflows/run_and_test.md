@@ -67,7 +67,9 @@ unrelated whole-repository cleanup into part of an ordinary change.
 
 - selective Ruff correctness gates;
 - the complete offline suite with no marker filter; and
-- graph-backed online tests against a disposable Neo4j service, excluding tests requiring an LLM.
+- graph-backed online tests against disposable Neo4j and embedded FalkorDBLite, excluding tests
+  requiring an LLM. For local Falkor verification on Linux, install the `falkordblite` version
+  pinned in the online job's dependency step.
 
 Required CI must be green on the exact SHA being merged or released. A later local edit invalidates
 an earlier CI result. PyPI publication already enforces this exact-SHA test gate.

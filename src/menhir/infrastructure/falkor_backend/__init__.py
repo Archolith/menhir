@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -10,11 +11,36 @@ if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
-from menhir.infrastructure.base.graph_writes import write_replay_loose_turns, write_replay_verbatim_episodes
+from menhir.infrastructure.base.graph_writes import (
+    carry_replay_evidence,
+    write_replay_loose_turns,
+    write_replay_verbatim_episodes,
+)
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 
 
 _SUBJECT_EXPORT_NAMESPACE = "coalesce({var}.namespace, {var}.group_id, 'default')"
+
+
+# Only schema-owned instant fields are typed when carrying to a different engine.
+_EPISODE_REPLAY_INSTANTS = frozenset({
+    "valid_at", "created_at", "queued_at", "reference_time", "erased_at",
+    "content_embedding_at", "ingest_embedding_input_at", "source_embedding_last_failed_at",
+    "processing_started_at", "processing_completed_at", "processing_substage_started_at",
+    "processing_heartbeat_at", "processing_lease_expires_at", "processing_llm_last_task_at",
+    "processing_llm_tasks_at", "publish_protocol_claimed_at", "retry_after", "retry_parked_at",
+    "memory_retired_at", "memory_restored_at", "ttl_expires",
+})
+_TURN_REPLAY_INSTANTS = frozenset({"recorded_at", "occurred_at", "scalar_evaluated_at"})
+
+
+def _typed_replay_instants(properties: dict[str, Any], *, fields: frozenset[str]) -> dict[str, Any]:
+    from menhir.infrastructure.falkor import decode_instant
+
+    return {
+        key: decode_instant(value) if key in fields and isinstance(value, str) else value
+        for key, value in properties.items()
+    }
 
 
 class FalkorBackend(GraphBackend):
@@ -1433,8 +1459,6 @@ class FalkorBackend(GraphBackend):
             )
             or []
         ]
-        if loose:
-            target.write_replay_loose_turns(loose)
         rows = self._store.execute(
             f"MATCH (n:Episodic) WHERE {tenant_scope_cypher('n')} AND {verbatim_skipped_cypher('n')} "
             "OPTIONAL MATCH (n)-[:ADMITTED_ON]->(t:TurnEvidence) "
@@ -1442,19 +1466,13 @@ class FalkorBackend(GraphBackend):
             "[x IN collect(t) WHERE x IS NOT NULL | properties(x)] AS turns",
             params=tenant_scope_params(namespace),
         ) or []
-        if not rows:
-            return len(loose)
-        ready = target.ready_replay_projections(
-            sorted({r["node"]["extraction_skipped_for"] for r in rows})
+        if target.name == self.name:
+            return carry_replay_evidence(target, loose, rows)
+        return carry_replay_evidence(
+            target, loose, rows,
+            episode_properties=partial(_typed_replay_instants, fields=_EPISODE_REPLAY_INSTANTS),
+            turn_properties=partial(_typed_replay_instants, fields=_TURN_REPLAY_INSTANTS),
         )
-        batch = [
-            {"node": r["node"], "turns": [t for t in r["turns"] if t.get("turn_id")]}
-            for r in rows
-            if r["node"].get("extraction_skipped_for") in ready
-        ]
-        if batch:
-            target.write_replay_verbatim_episodes(batch)
-        return len(batch) + len(loose)
 
     def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:
         write_replay_loose_turns(self._store.execute, turns)

@@ -6,7 +6,11 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params
-from menhir.infrastructure.base.graph_writes import write_replay_loose_turns, write_replay_verbatim_episodes
+from menhir.infrastructure.base.graph_writes import (
+    carry_replay_evidence,
+    write_replay_loose_turns,
+    write_replay_verbatim_episodes,
+)
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 
 if TYPE_CHECKING:
@@ -18,6 +22,22 @@ if TYPE_CHECKING:
 
 # Match the namespace precedence used by merge eligibility and tenancy predicates.
 _SUBJECT_EXPORT_NAMESPACE = "coalesce({var}.namespace, {var}.group_id, 'default')"
+
+
+def _portable_replay_properties(properties: dict[str, Any]) -> dict[str, Any]:
+    """Translate typed instants to the portable Python representation for another engine."""
+    from neo4j.time import DateTime
+
+    def portable(value: Any) -> Any:
+        if isinstance(value, DateTime):
+            if value.nanosecond % 1000:
+                raise ValueError("Cross-engine replay cannot preserve a timestamp finer than microseconds")
+            return value.to_native()
+        if isinstance(value, list):
+            return [portable(item) for item in value]
+        return value
+
+    return {key: portable(value) for key, value in properties.items()}
 
 
 class Neo4jBackend(GraphBackend):
@@ -892,27 +912,14 @@ class Neo4jBackend(GraphBackend):
                 params=tenant_scope_params(namespace),
             ) or []
         ]
-        if loose:
-            target.write_replay_loose_turns(loose)
         rows = self._store.execute(
             f"MATCH (n:Episodic) WHERE {tenant_scope_cypher('n')} AND {verbatim_skipped_cypher('n')} "
             "OPTIONAL MATCH (n)-[:ADMITTED_ON]->(t:TurnEvidence) "
             "RETURN properties(n) AS node, [x IN collect(t) WHERE x IS NOT NULL | properties(x)] AS turns",
             params=tenant_scope_params(namespace),
         ) or []
-        if not rows:
-            return len(loose)
-        ready = target.ready_replay_projections(
-            sorted({r["node"]["extraction_skipped_for"] for r in rows})
-        )
-        batch = [
-            {"node": r["node"], "turns": [t for t in r["turns"] if t.get("turn_id")]}
-            for r in rows
-            if r["node"].get("extraction_skipped_for") in ready
-        ]
-        if batch:
-            target.write_replay_verbatim_episodes(batch)
-        return len(batch) + len(loose)
+        portable = _portable_replay_properties if target.name != self.name else dict
+        return carry_replay_evidence(target, loose, rows, episode_properties=portable, turn_properties=portable)
 
     def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:
         write_replay_loose_turns(self._store.execute, turns)
