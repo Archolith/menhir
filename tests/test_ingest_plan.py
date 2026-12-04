@@ -258,6 +258,8 @@ def test_export_requires_an_explicit_bolt_address(tmp_path, manifests):
 
 
 def test_export_requires_offline_attestation_for_falkor(tmp_path, manifests):
+    from click import unstyle
+
     _, target = manifests
     contract = tmp_path / "contract.json"
     contract.write_text(json.dumps(target), encoding="utf-8")
@@ -267,7 +269,7 @@ def test_export_requires_offline_attestation_for_falkor(tmp_path, manifests):
     result = CliRunner().invoke(app, ["ingest-export", str(contract), f"falkor:{snapshot}"])
 
     assert result.exit_code == 2
-    assert "--offline-snapshot" in result.output
+    assert "--offline-snapshot" in unstyle(result.output)
 
 
 def test_planner_rejects_receipt_inventory_outside_declared_scope(tmp_path, manifests):
