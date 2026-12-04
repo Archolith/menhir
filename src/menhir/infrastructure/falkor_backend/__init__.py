@@ -1015,6 +1015,7 @@ class FalkorBackend(GraphBackend):
 
     def replay_published_sources(self, namespace: str) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.falkor import decode_instant
 
         rows = self._store.execute(
             f"MATCH (t:Episodic) WHERE {tenant_scope_cypher('t')} "
@@ -1023,7 +1024,16 @@ class FalkorBackend(GraphBackend):
             "RETURN properties(t) AS twin, properties(q) AS queue ORDER BY t.ingest_graphiti_publish_seq",
             params=tenant_scope_params(namespace),
         )
-        return [dict(row) for row in rows]
+        published = []
+        for row in rows:
+            result = dict(row)
+            if result["queue"] is not None:
+                # Source receipts hash the claimed Python instant, not the stored ISO spelling.
+                result["queue"] = map_replay_instants(
+                    result["queue"], frozenset({"reference_time", "queued_at"}), decode_instant
+                )
+            published.append(result)
+        return published
 
     def count_replay_erased_twins(self, namespace: str) -> int:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
@@ -1083,10 +1093,28 @@ class FalkorBackend(GraphBackend):
         )
 
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
-        self._store.execute(
-            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
-            params={"u": queue_uuid},
+        from menhir.infrastructure.erasure_fence import fence_key_cypher
+        from menhir.infrastructure.falkor import cleanup_unlinked_twin
+
+        lookup = (
+            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL "
+            f"RETURN {fence_key_cypher('n')} AS fence_key, n.reserved_twin_uuids AS reserved"
         )
+        params = {"u": queue_uuid}
+        rows = self._store.execute(lookup, params=params)
+        if not rows:
+            return
+        with self._store.fence_locks.hold([rows[0]["fence_key"]]):
+            rows = self._store.execute(lookup, params=params)
+            if not rows:
+                return
+            for twin_uuid in rows[0].get("reserved") or []:
+                if twin_uuid:
+                    cleanup_unlinked_twin(self._store, q_uuid=queue_uuid, episode_uuid=twin_uuid)
+            self._store.execute(
+                "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
+                params=params,
+            )
 
     def restore_replay_episode_metadata(
         self, queue_uuid: str, carried: dict[str, Any], turns: tuple[Mapping[str, Any], ...]

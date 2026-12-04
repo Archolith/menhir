@@ -148,3 +148,35 @@ def test_falkor_iso8601_instants_match_neo4j_datetimes():
         assert changed.edges[0][0] == "RELATES_TO"
         changed.edges[0][3]["valid_at"] = valid_at
         assert semantic_digest(changed, NS) != semantic_digest(_source(), NS)
+
+
+def test_replay_digest_preserves_timestamp_like_text_and_real_label_differences():
+    source = _source()
+    target = copy.deepcopy(source)
+    _node(source, "t1")["content"] = "2026-01-01T00:00:00Z"
+    _node(target, "t1")["content"] = "2026-06-01T00:00:00Z"
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)
+
+    _node(target, "t1")["content"] = _node(source, "t1")["content"]
+    _node(target, "e1")["labels"] = ["Entity"]
+    _node(source, "t1")["ingest_graphiti_source_revision_sha256"] = "a" * 64
+    _node(target, "t1")["ingest_graphiti_source_revision_sha256"] = "b" * 64
+    assert semantic_digest(source, NS) == semantic_digest(target, NS)
+
+    _node(target, "e1")["labels"] = ["Person"]
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)
+
+
+def test_replay_digest_matches_edge_score_precision_and_traversal_stamp_across_engines():
+    source = _source()
+    target = copy.deepcopy(source)
+    source.edges[0][3].update(similarity=0.8333333333333333, weight=0.8333333333333333, last_traversed=T0)
+    target.edges[0][3].update(
+        similarity=0.833333333333333, weight=0.833333333333333, last_traversed="2026-01-01T00:00:00Z"
+    )
+    assert semantic_digest(source, NS) == semantic_digest(target, NS)
+    target.edges[0][3]["similarity"] = 0.83
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)
+    target.edges[0][3]["similarity"] = 0.833333333333333
+    del target.edges[0][3]["last_traversed"]
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)

@@ -40,6 +40,7 @@ _VOLATILE_MIGRATE = (*_VOLATILE, "ingest_graphiti_")
 #: empty target cannot reproduce it. Each entry names its owner (ADR 0011: equivalence per stage).
 _OTHER_STAGE_KEYS: dict[str, str] = {
     "scope": "lifecycle promotion (the bench promotes SESSION to PERSISTENT after the build)",
+    "ingest_graphiti_source_revision_sha256": "source authorization compares the capture engine's queue fingerprint",
 }
 
 
@@ -75,8 +76,8 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
     backend = build_graph_backend(graph)
     volatile = _VOLATILE_MIGRATE if migrate else _VOLATILE
 
-    def norm(value: Any) -> Any:
-        if isinstance(value, str) and _ISO8601_INSTANT_RE.match(value):
+    def norm(value: Any, *, instant: bool = False) -> Any:
+        if instant and isinstance(value, str) and _ISO8601_INSTANT_RE.match(value):
             return "<set>"
         if value is None or isinstance(value, (bool, int, float, str)):
             return value
@@ -86,10 +87,31 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
 
     def props(item: Any) -> dict[str, Any]:
         return {
-            k: (v is not None) if k in _PRESENCE_ONLY_KEYS else norm(v)
+            k: (v is not None) if k in _PRESENCE_ONLY_KEYS else norm(
+                v, instant=k in {"valid_at", "invalid_at", "reference_time", "last_traversed"}
+            )
             for k, v in sorted(dict(item).items())
             if not k.startswith(volatile) and k != "queued_at" and k not in _OTHER_STAGE_KEYS
         }
+
+    def edge_props(row: dict[str, Any]) -> dict[str, Any]:
+        values = props(row["rel"])
+        if row["type"] == "RELATES_TO":
+            # FalkorDBLite returns finite edge scores with 15 significant digits.
+            for key in ("similarity", "weight"):
+                score = values.get(key)
+                if isinstance(score, float):
+                    values[key] = float(format(score, ".15g"))
+        return values
+
+    def node_props(row: dict[str, Any]) -> dict[str, Any]:
+        values = props(row["node"])
+        stored_labels = values.get("labels")
+        # Neo4j may store the Graphiti labels as a redundant property; Falkor uses graph labels.
+        if isinstance(stored_labels, list) and all(isinstance(label, str) for label in stored_labels):
+            if set(stored_labels) == set(row["labels"]):
+                values.pop("labels")
+        return values
 
     nodes = [
         r for r in backend.replay_semantic_nodes(namespace)
@@ -102,11 +124,11 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
     ]
     return {
         "nodes": sorted(
-            json.dumps([sorted(r["labels"]), props(r["node"])], sort_keys=True, default=str)
+            json.dumps([sorted(r["labels"]), node_props(r)], sort_keys=True, default=str)
             for r in nodes
         ),
         "edges": sorted(
-            json.dumps([r["type"], r["a"], r["b"], props(r["rel"])], sort_keys=True, default=str)
+            json.dumps([r["type"], r["a"], r["b"], edge_props(r)], sort_keys=True, default=str)
             for r in edges
         ),
     }

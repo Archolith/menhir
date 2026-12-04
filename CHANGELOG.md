@@ -1,3 +1,9 @@
+## 2026-12-03 - Verify interrupted worker replay across graph engines
+
+- Replay captured episodes from Neo4j to FalkorDBLite and back with provider calls disabled.
+- Preserve capture authorization, order correlation veto inputs consistently, and compare replay graph output at the engines' common precision.
+- Clean up reserved FalkorDBLite twins from interrupted publication and verify published twins during resume.
+
 ## 2026-12-03 - Preserve replay seed timestamps on both graph engines
 
 - Normalize the queue timestamp, embedding receipt and admitted turns before retrying an interrupted worker replay seed.
