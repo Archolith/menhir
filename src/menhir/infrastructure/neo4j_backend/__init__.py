@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.base.graph_writes import (
+    REPLAY_SEED_INSTANTS,
+    REPLAY_TURN_INSTANTS,
     carry_replay_evidence,
+    map_replay_instants,
     write_replay_loose_turns,
     write_replay_verbatim_episodes,
 )
@@ -1184,6 +1187,24 @@ class Neo4jBackend(GraphBackend):
             params=tenant_scope_params(namespace),
         )
         return [dict(row) for row in rows]
+
+    def prepare_replay_seed(
+        self, episode: Mapping[str, Any], turns: tuple[Mapping[str, Any], ...]
+    ) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+        from menhir.domain.temporal import parse_iso8601
+
+        def typed(value: Any) -> Any:
+            if not isinstance(value, str):
+                return value
+            instant = parse_iso8601(value)
+            if instant is None:
+                raise ValueError("Invalid ISO timestamp in replay seed")
+            return instant
+
+        return (
+            map_replay_instants(episode, REPLAY_SEED_INSTANTS, typed),
+            tuple(map_replay_instants(turn, REPLAY_TURN_INSTANTS, typed) for turn in turns),
+        )
 
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         self._store.execute(

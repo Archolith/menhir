@@ -1,3 +1,8 @@
+## 2026-12-03 - Preserve replay seed timestamps on both graph engines
+
+- Normalize the queue timestamp, embedding receipt and admitted turns before retrying an interrupted worker replay seed.
+- Check that both replay directions preserve native timestamp types and rebuild one pending queue row and admission link.
+
 ## 2026-12-03 - Share and verify replay evidence writes
 
 - Route both graph engines through the same registered writers for loose turns and verbatim episodes.

@@ -1,10 +1,27 @@
 """Cypher writes with the same graph semantics in both engines."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_backend import GraphBackend
+
+
+# These are the instant fields in a captured replay seed. Fields such as content and turn text
+# can look like an ISO timestamp without being a timestamp.
+REPLAY_SEED_INSTANTS = frozenset({
+    "queued_at", "reference_time", "content_embedding_at", "ingest_embedding_input_at",
+})
+REPLAY_TURN_INSTANTS = frozenset({"recorded_at", "occurred_at", "scalar_evaluated_at"})
+
+
+def map_replay_instants(
+    properties: Mapping[str, Any], fields: frozenset[str], convert: Callable[[Any], Any]
+) -> dict[str, Any]:
+    return {
+        key: convert(value) if key in fields and value is not None else value
+        for key, value in properties.items()
+    }
 
 
 def write_edge_facts(

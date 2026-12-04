@@ -12,7 +12,10 @@ if TYPE_CHECKING:
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 from menhir.infrastructure.base.graph_writes import (
+    REPLAY_SEED_INSTANTS,
+    REPLAY_TURN_INSTANTS,
     carry_replay_evidence,
+    map_replay_instants,
     write_replay_loose_turns,
     write_replay_verbatim_episodes,
 )
@@ -31,7 +34,6 @@ _EPISODE_REPLAY_INSTANTS = frozenset({
     "processing_llm_tasks_at", "publish_protocol_claimed_at", "retry_after", "retry_parked_at",
     "memory_retired_at", "memory_restored_at", "ttl_expires",
 })
-_TURN_REPLAY_INSTANTS = frozenset({"recorded_at", "occurred_at", "scalar_evaluated_at"})
 
 
 def _typed_replay_instants(properties: dict[str, Any], *, fields: frozenset[str]) -> dict[str, Any]:
@@ -41,6 +43,19 @@ def _typed_replay_instants(properties: dict[str, Any], *, fields: frozenset[str]
         key: decode_instant(value) if key in fields and isinstance(value, str) else value
         for key, value in properties.items()
     }
+
+
+def _encode_replay_seed_instant(value: Any) -> str:
+    from menhir.infrastructure.falkor import encode_instant
+
+    # A graph driver may expose its own datetime wrapper. Check its precision before converting
+    # to a Python datetime, which cannot represent sub-microsecond values.
+    to_native = getattr(value, "to_native", None)
+    if callable(to_native):
+        if getattr(value, "nanosecond", 0) % 1000:
+            raise ValueError("Cross-engine replay cannot preserve a timestamp finer than microseconds")
+        value = to_native()
+    return encode_instant(value)
 
 
 class FalkorBackend(GraphBackend):
@@ -1059,6 +1074,14 @@ class FalkorBackend(GraphBackend):
         )
         return [dict(row) for row in rows]
 
+    def prepare_replay_seed(
+        self, episode: Mapping[str, Any], turns: tuple[Mapping[str, Any], ...]
+    ) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+        return (
+            map_replay_instants(episode, REPLAY_SEED_INSTANTS, _encode_replay_seed_instant),
+            tuple(map_replay_instants(turn, REPLAY_TURN_INSTANTS, _encode_replay_seed_instant) for turn in turns),
+        )
+
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         self._store.execute(
             "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
@@ -1471,7 +1494,7 @@ class FalkorBackend(GraphBackend):
         return carry_replay_evidence(
             target, loose, rows,
             episode_properties=partial(_typed_replay_instants, fields=_EPISODE_REPLAY_INSTANTS),
-            turn_properties=partial(_typed_replay_instants, fields=_TURN_REPLAY_INSTANTS),
+            turn_properties=partial(_typed_replay_instants, fields=REPLAY_TURN_INSTANTS),
         )
 
     def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:

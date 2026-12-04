@@ -511,6 +511,86 @@ def test_cross_engine_verbatim_replay_refuses_unrepresentable_instants_before_wr
 
 
 @pytest.mark.online
+@pytest.mark.parametrize("source_engine", ["neo4j", "falkor"])
+def test_worker_replay_seed_preserves_receipts_after_interruption(
+    source_engine: str, test_neo4j_repo: Neo4jRepository, tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    from neo4j.time import DateTime
+
+    from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
+    from menhir.infrastructure.falkor import encode_instant
+    from menhir.services.graphiti_replay import SourceEpisode, seed_target
+
+    pytest.importorskip("redislite.falkordb_client")
+    embedded = FalkorLiteRepository(tmp_path / "replay-seed.rdb")
+    source, target = (test_neo4j_repo, embedded) if source_engine == "neo4j" else (embedded, test_neo4j_repo)
+    queue, twin, turn, namespace = (uuid4().hex for _ in range(4))
+    instant = datetime(2026, 1, 4, 5, 6, 7, 123456, tzinfo=UTC)
+    clock = instant if source_engine == "neo4j" else encode_instant(instant)
+    text = "2026-07-08T00:00:00Z"
+    try:
+        source.execute(
+            """
+            CREATE (q:Episodic {uuid: $q, namespace: $ns, source: 'user', processing_state: 'READY',
+                content: $text, queued_at: $at, reference_time: $at, content_embedding: [0.1, 0.2],
+                content_embedding_model: 'parity-embedder', content_embedding_at: $at,
+                ingest_embedding_input_version: $version, ingest_embedding_input_sha256: $digest,
+                ingest_embedding_input_at: $at})
+            CREATE (q)-[:ADMITTED_ON]->(:TurnEvidence {turn_id: $turn, namespace: $ns,
+                text: $text, role: 'user', recorded_at: $at, occurred_at: $at})
+            """,
+            {"q": queue, "ns": namespace, "text": text, "at": clock, "turn": turn,
+             "version": SOURCE_EMBEDDING_INPUT_VERSION, "digest": "c" * 64},
+        )
+        [payload] = source.execute(
+            "MATCH (q:Episodic {uuid: $uuid}) RETURN properties(q) AS episode", {"uuid": queue}
+        )
+        captured = SourceEpisode(
+            namespace=namespace, queue_uuid=queue, twin_uuid=twin, queue=payload["episode"], twin_row={},
+            turn_evidence=build_graph_backend(source).replay_admitted_turns(queue),
+        )
+        adapter = MemoryGraphAdapter(target)
+        seed_target(adapter, captured)
+        target.execute(
+            "MATCH (q:Episodic {uuid: $uuid}) SET q.processing_state = 'ENRICHING', q.content = 'interrupted'",
+            {"uuid": queue},
+        )
+        invalid = replace(captured, turn_evidence=({**captured.turn_evidence[0], "recorded_at": "not an instant"},))
+        with pytest.raises(ValueError):
+            seed_target(adapter, invalid)
+        assert target.execute(
+            "MATCH (q:Episodic {uuid: $uuid}) RETURN q.content AS content", {"uuid": queue}
+        ) == [{"content": "interrupted"}]
+
+        seed_target(adapter, captured)
+        [row] = target.execute(
+            "MATCH (q:Episodic {uuid: $uuid}) RETURN properties(q) AS episode", {"uuid": queue}
+        )
+        episode = row["episode"]
+        assert (episode["processing_state"], episode["content"]) == ("PENDING", text)
+        assert episode["content_embedding"] == pytest.approx([0.1, 0.2])
+        assert episode["ingest_embedding_input_sha256"] == "c" * 64
+        assert episode["ingest_embedding_input_version"] == SOURCE_EMBEDDING_INPUT_VERSION
+        [admitted] = adapter.backend.replay_admitted_turns(queue)
+        assert (admitted["turn_id"], admitted["text"]) == (turn, text)
+        assert target.execute(
+            "MATCH (t:TurnEvidence {turn_id: $id}) RETURN count(t) AS total", {"id": turn}
+        ) == [{"total": 1}]
+        stamps = [episode[key] for key in (
+            "queued_at", "reference_time", "content_embedding_at", "ingest_embedding_input_at"
+        )] + [admitted[key] for key in ("recorded_at", "occurred_at")]
+        if source_engine == "neo4j":
+            assert stamps == [encode_instant(instant)] * len(stamps)
+        else:
+            assert all(isinstance(stamp, DateTime) and stamp.to_native() == instant for stamp in stamps)
+    finally:
+        embedded.close()
+
+
+@pytest.mark.online
 def test_replay_semantic_digest_matches_live_neo4j_and_falkor(
     tmp_path: Path, test_neo4j_repo: Neo4jRepository,
 ) -> None:
