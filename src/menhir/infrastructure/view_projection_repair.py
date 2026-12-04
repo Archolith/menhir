@@ -18,7 +18,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from menhir.domain.namespace import silo_key_cypher
+
 from menhir.infrastructure.neo4j import Neo4jRepository
+
+
+REPAIR_SCOPE = "coalesce(r.namespace_key, r.namespace, 'default')"
 
 
 PENDING = "pending"
@@ -117,10 +121,7 @@ class ViewProjectionRepairRepository:
         }
         namespace_filter = ""
         if namespaces is not None:
-            namespace_filter = (
-                "\n              AND coalesce(r.namespace_key, r.namespace, 'default')"
-                " IN $namespaces"
-            )
+            namespace_filter = f"\n              AND {REPAIR_SCOPE} IN $namespaces"
             params["namespaces"] = [str(n).strip() or "default" for n in namespaces]
         if operation_id is not None:
             namespace_filter += "\n              AND r.operation_id = $operation_id"

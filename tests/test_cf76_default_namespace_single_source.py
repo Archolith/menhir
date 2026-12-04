@@ -29,7 +29,7 @@ from menhir.domain.work_artifact import DEFAULT_ARTIFACT_NAMESPACE
 from menhir.infrastructure.todo_repository import (
     normalize_namespace as _todo_safe_namespace,
 )
-from menhir.infrastructure.work_artifact_repository import (
+from menhir.infrastructure.base.work_artifact_base import (
     normalize_namespace as _artifact_safe_namespace,
 )
 

@@ -16,7 +16,7 @@ from menhir.domain.projection_lifecycle import (
     ProjectionLifecycleCorruptionError,
     ProjectionWorkToken,
 )
-from menhir.infrastructure.projection_lifecycle_repository import ProjectionLifecycleRepository
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.services.scalar_projection_hash import (
     scalar_projection_absent_hash,
     scalar_projection_present_hash,
@@ -56,7 +56,7 @@ class RealizationLifecycleRepository:
 
     def __init__(self, neo4j: Any) -> None:
         self._neo4j = neo4j
-        self._lifecycle = ProjectionLifecycleRepository(neo4j)
+        self._lifecycle = build_graph_backend(neo4j).projection_lifecycle()
 
     def targets_for_definition(self, definition_id: str) -> tuple[ProjectionWorkToken, ...]:
         definition_id = str(definition_id or "").strip()
