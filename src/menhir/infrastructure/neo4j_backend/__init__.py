@@ -543,7 +543,7 @@ class Neo4jBackend(GraphBackend):
             item_kind, item_uuid
         )
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         from menhir.infrastructure.schema import (
             GRAPHITI_OWNED_INDEXES,
             PHASE_ONE_REQUIRED_CONSTRAINTS,
@@ -609,11 +609,11 @@ class Neo4jBackend(GraphBackend):
         online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
         return all(name in online for name in SCALAR_STATE_REQUIRED_INDEXES)
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
         from menhir.infrastructure.memory_graph_adapter import PhaseOneSchemaResult
         from menhir.infrastructure.schema import get_phase1_bootstrap_queries
 
-        queries = get_phase1_bootstrap_queries()
+        queries = get_phase1_bootstrap_queries(schema_only=schema_only)
         failures: list[str] = []
         for query in queries:
             try:

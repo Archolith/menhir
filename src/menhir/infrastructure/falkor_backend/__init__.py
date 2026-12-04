@@ -439,20 +439,20 @@ class FalkorBackend(GraphBackend):
             item_kind, item_uuid, native=True
         )
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         from menhir.infrastructure.falkor_schema import phase_one_schema_ready
 
-        return phase_one_schema_ready(self._store, require_graphiti=require_graphiti)
+        return phase_one_schema_ready(self._store, require_graphiti=require_graphiti, schema_only=schema_only)
 
     def scalar_state_schema_ready(self) -> bool:
         from menhir.infrastructure.falkor_schema import scalar_state_schema_ready
 
         return scalar_state_schema_ready(self._store)
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
         from menhir.infrastructure.falkor_schema import bootstrap_phase_one
 
-        return bootstrap_phase_one(self._store, require_graphiti=require_graphiti)
+        return bootstrap_phase_one(self._store, require_graphiti=require_graphiti, schema_only=schema_only)
 
     def retire_obsolete_indexes(self) -> list[str]:
         return []
