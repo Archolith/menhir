@@ -1,3 +1,10 @@
+## 2026-12-04 - Paid ingest-migrate accepts embedded FalkorDBLite endpoints (#109)
+
+- Extend the paid `ingest-migrate` to `falkor:<absolute .rdb path>` sources and targets, alongside Bolt.
+- Preflight every captured timestamp against the embedded target's microsecond contract before any write or paid call.
+- Require `--offline-snapshot` for embedded endpoints and refuse an RDB that aliases the manifest, sidecar, journal, or run store.
+- Add offline CLI contract tests and a cross-engine paid-migration parity test on disposable Neo4j and FalkorDBLite.
+
 ## 2026-12-04 - Replay captured snapshots through Bolt or FalkorDBLite
 
 - Support explicit FalkorDBLite RDB endpoints in snapshot export and provider-free replay.
