@@ -163,7 +163,9 @@ enforced only by the offline test job, so a release cut without green CI can ski
    every episode was `unchanged` with 0 misses and 0 network calls and the semantic digests match.
    The digest covers the Graphiti stage's output (entities, twins and the edges between them), not
    queue nodes, `TurnEvidence` or the bench's `scope` promotion.
-   A crash resumes at the first episode with no committed target twin.
+   To resume after a crash, use the same approval, target, and run journal. If you used
+   `--journal-db`, reuse that path. A populated target requires the matching journal entry.
+   Replay resumes at the first episode with no committed target twin.
 
 ## What the gate checks
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import struct
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -341,6 +342,86 @@ def test_the_cli_is_registered() -> None:
         app, ["ingest-replay", "--help"], env={"NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "400"}
     )
     assert result.exit_code == 0 and "--approval-sha" in result.output
+
+
+@pytest.mark.parametrize("target_became_nonempty", [True, False])
+def test_cli_apply_releases_failed_startup_and_refuses_unknown_nonempty_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    target_became_nonempty: bool,
+) -> None:
+    import json
+    from contextlib import nullcontext
+    from importlib import import_module
+
+    from menhir.core import bootstrap
+    from menhir.infrastructure import graph_backend
+    from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore
+    from menhir.services import ingest_apply
+
+    cli = import_module("menhir.cli.ingest_replay")
+    source_uri, target_uri = "bolt://source:7687", "bolt://target:7687"
+    source = SimpleNamespace(
+        snapshot_store_identity=lambda: ("source", "2026-01-01"),
+        replay_published_sources=lambda _ns: [],
+        count_replay_erased_twins=lambda _ns: 0,
+    )
+    target = SimpleNamespace(
+        snapshot_store_identity=lambda: ("target", "2026-01-01"),
+        replay_target_is_empty=lambda: True,
+    )
+    endpoints = {source_uri: source, target_uri: target}
+    monkeypatch.setattr(graph_backend, "open_graph_store", lambda _settings, *, uri: nullcontext(endpoints[uri]))
+    monkeypatch.setattr(cli, "build_graph_backend", lambda store: store)
+    monkeypatch.setattr(ingest_apply, "build_graph_backend", lambda store: store)
+
+    events: list[str] = []
+
+    async def shutdown() -> None:
+        events.append("shutdown")
+        raise RuntimeError("injected shutdown failure")
+
+    async def close() -> None:
+        events.append("close client")
+
+    artifacts = SimpleNamespace(
+        ingest_service=SimpleNamespace(shutdown=shutdown),
+        graphiti_client=SimpleNamespace(close=close),
+    )
+
+    def build(_settings: Any, *, graph_repository: Any) -> Any:
+        assert not target_became_nonempty, "replay initialized an unapproved nonempty target"
+        assert graph_repository is target
+        asyncio.get_running_loop()
+        events.append("build")
+        return artifacts
+
+    async def prepare(built: Any, *, schema_only: bool = False) -> None:
+        assert built is artifacts and schema_only
+        events.append("prepare")
+        raise OSError("injected startup failure")
+
+    monkeypatch.setattr(bootstrap, "build_memory_services", build)
+    monkeypatch.setattr(bootstrap, "prepare_memory_runtime", prepare)
+    snapshot = SimpleNamespace(generation="run", dataset_sha256="a" * 64, store_id="source")
+    journal_db = tmp_path / "replay-runs.db"
+    assert cli._run(snapshot, source_uri, target_uri, ["test"], False, None, None, journal_db) == 0
+    approval = json.loads(capsys.readouterr().out)["approval_sha"]
+
+    target.replay_target_is_empty = lambda: not target_became_nonempty
+    result = cli._run(snapshot, source_uri, target_uri, ["test"], True, approval, None, journal_db)
+    row = IngestApplyRunStore(db_path=journal_db).get(approval)
+    if target_became_nonempty:
+        assert result == 2
+        assert "the target is not empty" in capsys.readouterr().err
+        assert row is None and events == []
+    else:
+        assert result == 1
+        assert "Could not reach the snapshot (OSError)" in capsys.readouterr().err
+        assert events == ["build", "prepare", "shutdown", "close client"]
+        assert row is not None and row["state"] == "INCOMPLETE"
+        assert row["owner_token"] is None and row["lease_expires_at"] is None
 
 
 # --------------------------------------------------------------------------- audit tests

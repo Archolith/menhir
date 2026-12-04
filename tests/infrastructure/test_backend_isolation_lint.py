@@ -163,3 +163,31 @@ def test_falkor_backend_satisfies_neo4j_backend_public_method_contract() -> None
     assert not param_report, "FalkorBackend missing Neo4jBackend parameters:\n" + "\n".join(
         param_report
     )
+
+
+def test_concrete_backends_implement_named_graph_backend_contract() -> None:
+    import inspect
+
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+    from menhir.infrastructure.graph_backend import GraphBackend
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    def parameters(method):
+        return [
+            parameter.replace(annotation=inspect.Parameter.empty)
+            for parameter in inspect.signature(method).parameters.values()
+        ]
+
+    for name, contract in vars(GraphBackend).items():
+        if name.startswith("_") or not (isinstance(contract, property) or inspect.isfunction(contract)):
+            continue
+        for backend in (Neo4jBackend, FalkorBackend):
+            operation = f"{backend.__name__}.{name}"
+            implementation = inspect.getattr_static(backend, name)
+            assert implementation is not contract, f"{operation} still uses the interface stub"
+            if isinstance(contract, property):
+                assert isinstance(implementation, property), f"{operation} must be a property"
+                assert parameters(implementation.fget) == parameters(contract.fget), operation
+            else:
+                assert inspect.isfunction(implementation), f"{operation} must be a method"
+                assert parameters(implementation) == parameters(contract), operation

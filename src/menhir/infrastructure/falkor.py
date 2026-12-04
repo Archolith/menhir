@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock, RLock
 from typing import Any
+from uuid import uuid4
 
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
@@ -361,6 +362,7 @@ class FalkorLiteRepository:
     _lock: Any = field(default_factory=RLock, init=False, repr=False)
     _lock_fd: int | None = field(default=None, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
+    _snapshot_identity_needs_save: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.path = Path(self.path).resolve()
@@ -422,6 +424,33 @@ class FalkorLiteRepository:
                     self._release_file_lock()
                     raise
             return self._db
+
+    def snapshot_store_identity(self) -> tuple[str, str]:
+        """Return the persisted identity of this named graph, including after an RDB copy."""
+        key = f"menhir:internal:snapshot-identity:v1:{self.database}"
+        with self._lock:
+            client = self._get_db().client
+            stored = client.get(key)
+            if stored is None:
+                # Keep the identity in the RDB outside the graph so an empty replay target
+                # remains empty. Save before an approval or a file copy can rely on it.
+                self._snapshot_identity_needs_save = True
+                created_at = encode_instant(datetime.now(UTC))
+                client.set(key, f"{uuid4().hex}@{created_at}", nx=True)
+                stored = client.get(key)
+
+            if isinstance(stored, bytes):
+                stored = stored.decode("ascii")
+            if not isinstance(stored, str):
+                raise ValueError("Falkor snapshot store identity is missing or invalid")
+            token, _, created_at = stored.partition("@")
+            if not re.fullmatch(r"[0-9a-f]{32}", token) or encode_instant(created_at) != created_at:
+                raise ValueError("Falkor snapshot store identity is invalid")
+            if self._snapshot_identity_needs_save:
+                if not client.save():
+                    raise OSError("Falkor snapshot store identity could not be saved")
+                self._snapshot_identity_needs_save = False
+            return f"falkor:{token}", created_at
 
     def graphiti_driver(self) -> Any:
         """Create the existing async provider on this server, not a second embedded runtime."""

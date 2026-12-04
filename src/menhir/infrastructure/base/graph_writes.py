@@ -1,7 +1,27 @@
 """Cypher writes with the same graph semantics in both engines."""
 
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
+
+# These are the instant fields in a captured replay seed. Fields such as content and turn text
+# can look like an ISO timestamp without being a timestamp.
+REPLAY_SEED_INSTANTS = frozenset({
+    "queued_at", "reference_time", "content_embedding_at", "ingest_embedding_input_at",
+})
+REPLAY_TURN_INSTANTS = frozenset({"recorded_at", "occurred_at", "scalar_evaluated_at"})
+
+
+def map_replay_instants(
+    properties: Mapping[str, Any], fields: frozenset[str], convert: Callable[[Any], Any]
+) -> dict[str, Any]:
+    return {
+        key: convert(value) if key in fields and value is not None else value
+        for key, value in properties.items()
+    }
 
 
 def write_edge_facts(
@@ -75,3 +95,52 @@ def write_turn_evidence(
         """,
         params=params,
     )
+
+
+def write_replay_loose_turns(
+    execute: Callable[..., list[dict[str, Any]]], turns: list[dict[str, Any]]
+) -> None:
+    execute(
+        "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
+        params={"turns": turns},
+    )
+
+
+def write_replay_verbatim_episodes(
+    execute: Callable[..., list[dict[str, Any]]], batch: list[dict[str, Any]]
+) -> None:
+    execute(
+        "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
+        "WITH n, row UNWIND row.turns AS turn "
+        "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
+        "MERGE (n)-[:ADMITTED_ON]->(t)",
+        params={"rows": batch},
+    )
+
+
+def carry_replay_evidence(
+    target: "GraphBackend",
+    loose: list[dict[str, Any]],
+    rows: list[dict[str, Any]],
+    *,
+    episode_properties: Callable[[dict[str, Any]], dict[str, Any]] = dict,
+    turn_properties: Callable[[dict[str, Any]], dict[str, Any]] = dict,
+) -> int:
+    """Prepare the carry before writing, and copy skipped episodes only after their projection."""
+    projection_ids = sorted({row["node"]["extraction_skipped_for"] for row in rows})
+    ready = target.ready_replay_projections(projection_ids) if projection_ids else set()
+    batch = [
+        {
+            "node": episode_properties(row["node"]),
+            "turns": [turn_properties(turn) for turn in row["turns"] if turn.get("turn_id")],
+        }
+        for row in rows
+        if row["node"]["extraction_skipped_for"] in ready
+    ]
+    turns = [turn_properties(turn) for turn in loose]
+
+    if turns:
+        target.write_replay_loose_turns(turns)
+    if batch:
+        target.write_replay_verbatim_episodes(batch)
+    return len(batch) + len(turns)

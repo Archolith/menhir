@@ -583,11 +583,28 @@ async def test_an_offline_replay_skips_the_edge_count_recount():
     assert result["edge_count_sync"] == 0 and result["edge_count_sync_error"] is None
 
 
-def test_the_replay_cli_bootstraps_without_the_recount():
+@pytest.mark.asyncio
+async def test_replay_schema_only_omits_backend_maintenance_and_recount() -> None:
+    from unittest.mock import Mock
+
+    from menhir.core.bootstrap import prepare_memory_runtime
+
+    artifacts = _artifacts_with_edge_sync()
+    artifacts.graph_adapter.backend = Mock()
+    artifacts.graph_adapter.sync_edge_counts = Mock()
+    result = await prepare_memory_runtime(artifacts, schema_only=True)
+
+    assert result["schema"]["status"] == "ok"
+    assert result["edge_count_sync"] == 0
+    artifacts.graph_adapter.backend.prepare_runtime.assert_not_called()
+    artifacts.graph_adapter.sync_edge_counts.assert_not_called()
+
+
+def test_the_replay_cli_bootstraps_in_schema_only_mode():
     import importlib
     import inspect
 
     ingest_replay = importlib.import_module("menhir.cli.ingest_replay")
-    assert "prepare_memory_runtime(artifacts, sync_edge_counts=False)" in inspect.getsource(
+    assert "prepare_memory_runtime(artifacts, schema_only=True)" in inspect.getsource(
         ingest_replay._run
     )

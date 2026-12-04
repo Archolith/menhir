@@ -29,7 +29,6 @@ from menhir.infrastructure.episode_lifecycle import (
     source_embedding_population_cypher,
 )
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
-    _VECTOR_RECEIPT_CURRENT_FALKOR,
     advance_counting_cursor_falkor,
     build_report_integrity_falkor,
     claim_counting_namespace_falkor,
@@ -760,6 +759,5 @@ def read_snapshot_receipts_falkor(
         max_embedding_failures=max_embedding_failures,
         embedding_model=embedding_model,
         source_capture_version=QUEUE_SOURCE_CAPTURE_VERSION,
-        vector_receipt_current_cypher=_VECTOR_RECEIPT_CURRENT_FALKOR,
         source_embedding_population_clauses=list(source_embedding_population_cypher()),
     )
