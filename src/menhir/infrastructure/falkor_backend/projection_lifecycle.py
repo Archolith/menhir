@@ -122,14 +122,13 @@ class FalkorProjectionLifecycleRepository:
                     raise
 
     def _require_current_definition(
-        self, *, definition_id: str, definition_version: int
+        self, *, definition_id: str, definition_version: int, coordinate: bool = True
     ) -> None:
+        query = "MATCH (d:ProjectionDefinitionState {definition_id: $definition_id}) "
+        if coordinate:
+            query += "SET d.coordination_epoch = coalesce(d.coordination_epoch, 0) + 1 "
         rows = self._repo.execute(
-            """
-            MATCH (d:ProjectionDefinitionState {definition_id: $definition_id})
-            SET d.coordination_epoch = coalesce(d.coordination_epoch, 0) + 1
-            RETURN d.current_version AS current_version
-            """,
+            query + "RETURN d.current_version AS current_version",
             {"definition_id": definition_id},
         )
         if not rows:
@@ -433,7 +432,9 @@ class FalkorProjectionLifecycleRepository:
             raise TypeError("materialize must be callable")
         with self._repo.fence_locks.hold(self._lock_key(token.definition_id)):
             self._require_current_definition(
-                definition_id=token.definition_id, definition_version=token.definition_version
+                definition_id=token.definition_id,
+                definition_version=token.definition_version,
+                coordinate=False,
             )
             rows = self._repo.execute(
                 """
@@ -488,14 +489,46 @@ class FalkorProjectionLifecycleRepository:
                 raise StaleProjectionWorkError(
                     "projection work token predates the applied generation"
                 )
+            receipt_key = _receipt_key(token.work_key, token.generation)
+            receipt_identity = {
+                "work_key": token.work_key,
+                "definition_id": token.definition_id,
+                "definition_version": token.definition_version,
+                "target_json": _target_json(token.target),
+                "target_present": token.target_present,
+                "generation": token.generation,
+                "derivation_id": derivation_id,
+            }
+            # Check the known receipt fields before invoking the callback. Its hash is
+            # checked in the same statement that applies certification.
+            receipts = self._repo.execute(
+                """
+                MATCH (r:ProjectionDerivationReceipt {receipt_key: $receipt_key})
+                RETURN r.work_key AS work_key,
+                       r.definition_id AS definition_id,
+                       r.definition_version AS definition_version,
+                       r.target_json AS target_json,
+                       r.target_present AS target_present,
+                       r.generation AS generation,
+                       r.derivation_id AS derivation_id
+                LIMIT 2
+                """,
+                {"receipt_key": receipt_key},
+            )
+            if receipts and receipts != [receipt_identity]:
+                raise ProjectionLifecycleCorruptionError(
+                    "projection derivation receipt/certificate did not match the fenced write"
+                )
+
             tx = FalkorTxAdapter(self._repo)
             projection_hash = _require_nonblank(
                 "materialized projection_hash", materialize(tx, token)
             )
-            receipt_key = _receipt_key(token.work_key, token.generation)
             now = falkor_now()
             certified = self._repo.execute(
                 """
+                MATCH (d:ProjectionDefinitionState {definition_id: $definition_id})
+                WHERE d.current_version = $definition_version
                 MATCH (w:ProjectionWorkState {work_key: $work_key})
                 WHERE w.definition_id = $definition_id
                   AND w.definition_version = $definition_version
@@ -505,6 +538,17 @@ class FalkorProjectionLifecycleRepository:
                   AND coalesce(w.applied_generation, 0) < $generation
                   AND (coalesce(w.quarantine_generation, 0) <> $generation
                        OR coalesce(w.quarantine_definition_version, 0) <> $definition_version)
+                OPTIONAL MATCH (existing:ProjectionDerivationReceipt {receipt_key: $receipt_key})
+                WITH d, w, collect(existing) AS receipts
+                WHERE size(receipts) = 0 OR (size(receipts) = 1 AND all(r IN receipts WHERE
+                          r.work_key = $work_key
+                      AND r.definition_id = $definition_id
+                      AND r.definition_version = $definition_version
+                      AND r.target_json = $target_json
+                      AND r.target_present = $target_present
+                      AND r.generation = $generation
+                      AND r.derivation_id = $derivation_id
+                      AND r.projection_hash = $projection_hash))
                 MERGE (r:ProjectionDerivationReceipt {receipt_key: $receipt_key})
                   ON CREATE SET r.work_key = $work_key,
                                 r.definition_id = $definition_id,
@@ -515,8 +559,8 @@ class FalkorProjectionLifecycleRepository:
                                 r.derivation_id = $derivation_id,
                                 r.projection_hash = $projection_hash,
                                 r.created_at = $now
-                WITH w, r
-                SET w.applied_generation = $generation,
+                SET d.coordination_epoch = coalesce(d.coordination_epoch, 0) + 1,
+                    w.applied_generation = $generation,
                     w.applied_definition_version = $definition_version,
                     w.applied_projection_hash = $projection_hash,
                     w.certified_definition_version = $definition_version,
@@ -530,13 +574,7 @@ class FalkorProjectionLifecycleRepository:
                        w.certified_derivation_id AS derivation_id
                 """,
                 {
-                    "work_key": token.work_key,
-                    "definition_id": token.definition_id,
-                    "definition_version": token.definition_version,
-                    "target_json": _target_json(token.target),
-                    "target_present": token.target_present,
-                    "generation": token.generation,
-                    "derivation_id": derivation_id,
+                    **receipt_identity,
                     "projection_hash": projection_hash,
                     "receipt_key": receipt_key,
                     "now": now,

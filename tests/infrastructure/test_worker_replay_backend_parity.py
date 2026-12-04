@@ -30,7 +30,7 @@ pytestmark = [pytest.mark.online, pytest.mark.asyncio, pytest.mark.timeout(120)]
 async def _runtime(settings: MemorySettings, repository: Neo4jRepository | FalkorLiteRepository):
     built = build_memory_services(settings, graph_repository=repository)
     try:
-        await prepare_memory_runtime(built, sync_edge_counts=False)
+        await prepare_memory_runtime(built, schema_only=True)
         yield built.ingest_service
     finally:
         try:

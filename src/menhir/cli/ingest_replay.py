@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import logging
 import re
 import uuid
 from pathlib import Path
@@ -375,77 +376,99 @@ def _run(
                     "target changed since the dry run)"
                 )
             owner = f"ingest-replay:{uuid.uuid4().hex}"
-            journal.begin(
+            claimed = journal.begin(
                 manifest_sha256=run_id, snapshot_sha256=run_id, model="none",
                 stage="graphiti_migrate" if migrate is not None else "graphiti_verify",
                 targets=[e.twin_uuid for e in entries], owner_token=owner,
+                resume_only=not target_empty,
             )
-            replay_settings = dataclasses.replace(
-                settings, neo4j_uri=target_bolt, graphiti_replay_capture=True
-            )
-            from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
-
-            artifacts = build_memory_services(replay_settings)
-            worker = artifacts.ingest_service
-
-            run: svc.MigrationRun | None = None
-            if migrate is not None:
-                from menhir.infrastructure.graphiti_migrate_paid_store import PaidAnswerStore
-
-                embed_model = build["embedding_model"]
-                run = svc.MigrationRun.open(
-                    run_id, PaidAnswerStore(migrate.run_db),
-                    max_spend_usd=migrate.max_spend_usd,
-                    settings_sha256=build["settings_sha256"], embedding_model=embed_model,
-                    embedding_dimensions=configured_embedding_dimension(embed_model),
-                    model_identities=frozenset(configured_models),
+            if claimed["state"] == "APPLIED":
+                raise svc.ReplayRefused("this run is already applied")
+            try:
+                replay_settings = dataclasses.replace(
+                    settings, neo4j_uri=target_bolt, graphiti_replay_capture=True
                 )
+                from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
 
-            async def run_episode(entry: svc.PlanEntry) -> svc.ReplayResult:
-                if run is not None:
-                    return await svc.migrate_episode(
-                        sources[entry.queue_uuid], worker=worker,
-                        target_graph=worker.graph_adapter, source_sidecar=str(sidecar), run=run,
+                run: svc.MigrationRun | None = None
+                if migrate is not None:
+                    from menhir.infrastructure.graphiti_migrate_paid_store import PaidAnswerStore
+
+                    embed_model = build["embedding_model"]
+                    run = svc.MigrationRun.open(
+                        run_id, PaidAnswerStore(migrate.run_db),
+                        max_spend_usd=migrate.max_spend_usd,
+                        settings_sha256=build["settings_sha256"], embedding_model=embed_model,
+                        embedding_dimensions=configured_embedding_dimension(embed_model),
+                        model_identities=frozenset(configured_models),
                     )
-                return await svc.replay_episode(
-                    sources[entry.queue_uuid], worker=worker, target_graph=worker.graph_adapter,
-                    source_sidecar=str(sidecar),
-                )
 
-            def record(entry: svc.PlanEntry, outcome: str, reason: str | None) -> None:
-                outcomes.record_outcome(
-                    run_id=run_id, namespace=entry.namespace, queue_uuid=entry.queue_uuid,
-                    twin_uuid=entry.twin_uuid, seq=entry.seq, outcome=outcome, reason=reason,
-                    db_path=db,
-                )
+                async def run_episode(entry: svc.PlanEntry, worker: Any) -> svc.ReplayResult:
+                    if run is not None:
+                        return await svc.migrate_episode(
+                            sources[entry.queue_uuid], worker=worker,
+                            target_graph=worker.graph_adapter, source_sidecar=str(sidecar), run=run,
+                        )
+                    return await svc.replay_episode(
+                        sources[entry.queue_uuid], worker=worker, target_graph=worker.graph_adapter,
+                        source_sidecar=str(sidecar),
+                    )
 
-            def has_twin(twin_uuid: str) -> bool:
-                return tgt.replay_target_has_twin(twin_uuid, migrated=migrate is not None)
+                def record(entry: svc.PlanEntry, outcome: str, reason: str | None) -> None:
+                    outcomes.record_outcome(
+                        run_id=run_id, namespace=entry.namespace, queue_uuid=entry.queue_uuid,
+                        twin_uuid=entry.twin_uuid, seq=entry.seq, outcome=outcome, reason=reason,
+                        db_path=db,
+                    )
 
-            async def go() -> dict[str, Any]:
-                # Indexes and constraints only (no nodes): Graphiti's search needs them.
-                # No maintenance writes: a resume must see the target exactly as the run left it.
-                await prepare_memory_runtime(artifacts, sync_edge_counts=False)
-                return await svc.apply_replay(
-                    entries, run_episode=run_episode, target_has_twin=has_twin, record=record,
-                    heartbeat=lambda: journal.heartbeat(run_id, owner),
-                    semantic_digest_matches=lambda ns: semantic_digest(src, ns, migrate=run is not None)
-                    == semantic_digest(tgt, ns, migrate=run is not None),
-                    migrate=run is not None,
-                )
+                def has_twin(twin_uuid: str) -> bool:
+                    return tgt.replay_target_has_twin(twin_uuid, migrated=migrate is not None)
 
-            result = asyncio.run(go())
-            if run is not None and migrate is not None:
-                result["spent_usd"] = round(run.budget.spent_usd, 6)
-                result["max_spend_usd"] = migrate.max_spend_usd
-                result["left_source_identical"] = dict(run.left)
-                result["verbatim_carried"] = {
-                    ns: svc.carry_verbatim(src, tgt, ns)
-                    for ns in sorted({e.namespace for e in entries})
-                }
-                if result["state"] == "APPLIED":
-                    run.store.drop_run_answers(run.run_id)
-            journal.finish(run_id, owner, complete=result["state"] == "APPLIED")
+                async def go() -> dict[str, Any]:
+                    artifacts = build_memory_services(replay_settings, graph_repository=target_store)
+                    worker = artifacts.ingest_service
+                    failed = False
+                    try:
+                        await prepare_memory_runtime(artifacts, schema_only=True)
+                        return await svc.apply_replay(
+                            entries, run_episode=lambda entry: run_episode(entry, worker),
+                            target_has_twin=has_twin, record=record,
+                            heartbeat=lambda: journal.heartbeat(run_id, owner),
+                            semantic_digest_matches=lambda ns: semantic_digest(src, ns, migrate=run is not None)
+                            == semantic_digest(tgt, ns, migrate=run is not None),
+                            migrate=run is not None,
+                        )
+                    except BaseException:
+                        failed = True
+                        raise
+                    finally:
+                        try:
+                            try:
+                                await worker.shutdown()
+                            finally:
+                                await artifacts.graphiti_client.close()
+                        except Exception:
+                            if not failed:
+                                raise
+                            logging.getLogger(__name__).warning(
+                                "Could not close the replay runtime after failure", exc_info=True
+                            )
+
+                result = asyncio.run(go())
+                if run is not None and migrate is not None:
+                    result["spent_usd"] = round(run.budget.spent_usd, 6)
+                    result["max_spend_usd"] = migrate.max_spend_usd
+                    result["left_source_identical"] = dict(run.left)
+                    result["verbatim_carried"] = {
+                        ns: svc.carry_verbatim(src, tgt, ns)
+                        for ns in sorted({e.namespace for e in entries})
+                    }
+                    if result["state"] == "APPLIED":
+                        run.store.drop_run_answers(run.run_id)
+                journal.finish(run_id, owner, complete=result["state"] == "APPLIED")
+            except BaseException:
+                ia.release_on_error(journal, run_id, owner)
+                raise
             typer.echo(json.dumps(result, indent=2))
             return 0 if result["state"] == "APPLIED" else 3
     except (svc.ReplayRefused, ia.ApplyRefused, IngestApplyRunError) as refused:

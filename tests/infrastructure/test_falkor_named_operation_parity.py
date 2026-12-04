@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 
 from menhir.domain.facet_candidate_source import FacetInputs
+from menhir.infrastructure import schema as graph_schema
 from menhir.infrastructure.embedding_dimensions import reset_embedding_dimension_cache
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import build_graph_backend
@@ -246,3 +247,62 @@ def test_facet_reads_keep_unanchored_inputs_and_deduplicate_symbols(
         ),
         unanchored: FacetInputs(content="fallback", namespace="default"),
     }
+
+
+@pytest.mark.online
+def test_phase_one_constraint_duplicates_counts_complete_key_groups(
+    named_operation_store: Neo4jRepository | FalkorLiteRepository,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    suffix = uuid4().hex
+    artifact_label = f"PhaseOneParityArtifact{suffix}"
+    identity_label = f"PhaseOneParityIdentity{suffix}"
+    fixture_labels = {
+        ("WorkArtifact",): (artifact_label,),
+        ("ProjectIdentity",): (identity_label,),
+    }
+    # Exercise the real diagnostic with production key definitions on isolated labels.
+    # The scratch Neo4j database can already have the production constraints installed.
+    monkeypatch.setattr(
+        graph_schema,
+        "PHASE_ONE_REQUIRED_CONSTRAINTS",
+        tuple(
+            (name, kind, entity, fixture_labels[labels], properties)
+            for name, kind, entity, labels, properties in graph_schema.PHASE_ONE_REQUIRED_CONSTRAINTS
+            if labels in fixture_labels
+        ),
+    )
+    backend = build_graph_backend(named_operation_store)
+
+    try:
+        assert backend.phase_one_constraint_duplicates() == {}
+        named_operation_store.execute(
+            f"""
+            CREATE (:`{artifact_label}` {{artifact_uuid: 'alpha'}})
+            CREATE (:`{artifact_label}` {{artifact_uuid: 'alpha', excess: true}})
+            CREATE (:`{artifact_label}` {{artifact_uuid: 'beta'}})
+            CREATE (:`{artifact_label}` {{artifact_uuid: 'beta', excess: true}})
+            CREATE (:`{artifact_label}` {{artifact_uuid: 'beta', excess: true}})
+            CREATE (:`{artifact_label}` {{artifact_uuid: 'unique'}})
+            CREATE (:`{artifact_label}`)
+            CREATE (:`{artifact_label}`)
+            CREATE (:`{identity_label}` {{project_id: 'one', bound_host: 'dev', root_key: '/repo'}})
+            CREATE (:`{identity_label}` {{project_id: 'two', bound_host: 'dev', root_key: '/repo', excess: true}})
+            CREATE (:`{identity_label}` {{project_id: 'three', bound_host: 'prod', root_key: '/repo'}})
+            CREATE (:`{identity_label}` {{project_id: 'four', bound_host: 'dev', root_key: '/other'}})
+            CREATE (:`{identity_label}` {{project_id: 'five', root_key: '/repo'}})
+            CREATE (:`{identity_label}` {{project_id: 'six', root_key: '/repo'}})
+            CREATE (:`{identity_label}` {{project_id: 'seven', bound_host: 'dev'}})
+            CREATE (:`{identity_label}` {{project_id: 'eight', bound_host: 'dev'}})
+            """,
+        )
+        assert backend.phase_one_constraint_duplicates() == {
+            "project_identity_root_unique": 1,
+            "work_artifact_uuid_unique": 2,
+        }
+        for label in (artifact_label, identity_label):
+            named_operation_store.execute(f"MATCH (n:`{label}` {{excess: true}}) DELETE n")
+        assert backend.phase_one_constraint_duplicates() == {}
+    finally:
+        for label in (artifact_label, identity_label):
+            named_operation_store.execute(f"MATCH (n:`{label}`) DELETE n")

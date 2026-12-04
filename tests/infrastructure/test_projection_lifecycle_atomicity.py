@@ -17,7 +17,7 @@ from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
 from menhir.infrastructure.projection_lifecycle_repository import ProjectionLifecycleRepository
-from menhir.infrastructure.projection_lifecycle_repository_encoding import _target_json
+from menhir.infrastructure.projection_lifecycle_repository_encoding import _receipt_key, _target_json
 
 
 def _definition(version: int = 1) -> ProjectionDefinition:
@@ -102,6 +102,72 @@ def test_projection_commit_rejects_persisted_fences_before_callback(
     with pytest.raises(expected_error, match=message):
         lifecycle.commit(token, derivation_id="refused-materialization", materialize=materialize)
     materialize.assert_not_called()
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("receipt_state", ["matching", "derivation-conflict", "hash-conflict"])
+def test_projection_commit_checks_preexisting_receipt(
+    projection_graph: Neo4jRepository | FalkorLiteRepository, receipt_state: str,
+) -> None:
+    lifecycle = build_graph_backend(projection_graph).projection_lifecycle()
+    lifecycle.activate()
+    definition = _definition()
+    lifecycle.publish_definition(definition, semantic_hash="preexisting-receipt")
+    (token,) = lifecycle.dirty_targets(definition, [_target()], reason="receipt-proof")
+
+    derivation_id = "project-decisions"
+    projection_hash = _hash("projection")
+    receipt_key = _receipt_key(token.work_key, token.generation)
+    stored_derivation = "different-derivation" if receipt_state == "derivation-conflict" else derivation_id
+    stored_hash = _hash("different-projection") if receipt_state == "hash-conflict" else projection_hash
+    projection_graph.execute(
+        "CREATE (r:ProjectionDerivationReceipt) SET r = $receipt",
+        {
+            "receipt": {
+                "receipt_key": receipt_key,
+                "work_key": token.work_key,
+                "definition_id": token.definition_id,
+                "definition_version": token.definition_version,
+                "target_json": _target_json(token.target),
+                "target_present": token.target_present,
+                "generation": token.generation,
+                "derivation_id": stored_derivation,
+                "projection_hash": stored_hash,
+            },
+        },
+    )
+
+    def snapshot() -> list[dict[str, Any]]:
+        return projection_graph.execute(
+            """
+            MATCH (d:ProjectionDefinitionState {definition_id: $definition_id})
+            MATCH (w:ProjectionWorkState {work_key: $work_key})
+            MATCH (r:ProjectionDerivationReceipt {receipt_key: $receipt_key})
+            RETURN properties(d) AS definition, properties(w) AS work, properties(r) AS receipt
+            """,
+            {"definition_id": token.definition_id, "work_key": token.work_key, "receipt_key": receipt_key},
+        )
+
+    (before,) = snapshot()
+    materialize = Mock(return_value=projection_hash)
+    if receipt_state == "matching":
+        certificate = lifecycle.commit(token, derivation_id=derivation_id, materialize=materialize)
+        assert certificate.projection_hash == projection_hash
+        assert certificate.derivation_id == derivation_id
+        assert certificate.generation == token.generation
+        (after,) = snapshot()
+        assert after["receipt"] == before["receipt"]
+        assert lifecycle.pending() == ()
+    else:
+        with pytest.raises(ProjectionLifecycleCorruptionError, match="receipt/certificate did not match"):
+            lifecycle.commit(token, derivation_id=derivation_id, materialize=materialize)
+        assert snapshot() == [before]
+        assert lifecycle.pending() == (token,)
+
+    if receipt_state == "derivation-conflict" and isinstance(projection_graph, FalkorLiteRepository):
+        materialize.assert_not_called()
+    else:
+        materialize.assert_called_once()
 
 
 @pytest.mark.online

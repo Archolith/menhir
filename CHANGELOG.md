@@ -1,3 +1,10 @@
+## 2026-12-04 - Tighten replay and projection recovery on both graph engines
+
+- Require a matching run journal before replay can apply to a populated target.
+- Prepare replay targets without startup maintenance and release the run lease when startup fails.
+- Require matching existing projection receipts before Falkor certifies completed work.
+- Compare duplicate constraint groups and receipt conflicts on disposable Neo4j and FalkorDBLite.
+
 ## 2026-12-03 - Match Falkor projection and embedding health checks
 
 - Refuse stale, quarantined, or inconsistent projection work before invoking a materializer.

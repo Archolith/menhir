@@ -345,12 +345,13 @@ async def prepare_memory_runtime(
     *,
     force_graphiti: bool = False,
     sync_edge_counts: bool = True,
+    schema_only: bool = False,
 ) -> dict[str, object]:
     """Prepare Graphiti and policy schema prerequisites before runtime ingestion.
 
-    ``sync_edge_counts=False`` skips the edge-count recount. An offline replay or migration
-    must not write maintenance state into its target: ``edge_count`` is a node attribute that
-    Graphiti shows in candidates, so a resumed run would see what a fresh run never does (#469).
+    ``schema_only=True`` skips maintenance data writes for offline replay and migration.
+    Recounting edge properties or sweeping reserved twins can change the candidates a resumed
+    run sees (#469). ``sync_edge_counts=False`` skips just the edge-count recount.
     """
 
     graphiti_ready = bool(getattr(artifacts.capabilities, "graphiti_ready", True))
@@ -423,7 +424,7 @@ async def prepare_memory_runtime(
         artifacts.graph_adapter.ensure_evidence_lifecycle_schema
     )
     backend = runtime_graph_backend(artifacts)
-    if backend is not None:
+    if backend is not None and not schema_only:
         await asyncio.to_thread(backend.prepare_runtime)
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
@@ -434,7 +435,7 @@ async def prepare_memory_runtime(
     try:
         edge_count_sync = (
             await asyncio.to_thread(artifacts.graph_adapter.sync_edge_counts)
-            if sync_edge_counts else 0
+            if sync_edge_counts and not schema_only else 0
         )
         edge_count_sync_error = None
     except Exception as exc:
