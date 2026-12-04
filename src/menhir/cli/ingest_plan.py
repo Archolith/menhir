@@ -76,7 +76,7 @@ def ingest_export(
         typer.Argument(help="Native manifest declaring the snapshot and namespaces."),
     ],
     snapshot_uri: Annotated[
-        str, typer.Argument(help="Explicit Bolt URI of the restored snapshot.")
+        str, typer.Argument(help="Direct Bolt URI or falkor:<absolute .rdb path> of the restored snapshot.")
     ],
     sidecar: Annotated[
         Path | None,
@@ -85,26 +85,48 @@ def ingest_export(
             "Without it those counts are unknown."
         ),
     ] = None,
+    offline_snapshot: Annotated[
+        bool,
+        typer.Option(
+            "--offline-snapshot",
+            help="Confirm that the FalkorDBLite snapshot is frozen and no Menhir runtime uses it.",
+        ),
+    ] = False,
 ) -> None:
     """Export aggregate runtime receipt counts as a planner-compatible JSON manifest."""
+    from menhir.cli.replay_endpoint import parse_replay_endpoint
+
     try:
         declared = load_export_contract(contract)
     except (OSError, ValueError, RecursionError) as error:
         _invalid_manifest("contract", error)
-    require_direct_bolt_uri(snapshot_uri)
+    endpoint = parse_replay_endpoint(snapshot_uri)
+    if endpoint.embedded_path is not None and not offline_snapshot:
+        raise typer.BadParameter(
+            "confirm the FalkorDBLite snapshot is frozen with --offline-snapshot",
+            param_hint="--offline-snapshot",
+        )
 
     try:
         from menhir.config import MemorySettings
         from menhir.infrastructure.graph_backend import (
             build_graph_backend,
             graph_driver_errors,
-            open_graph_store,
         )
         from menhir.infrastructure.providers import ProviderConfig
         from menhir.services.embedding_identity import comparable_model
         from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
         from menhir.services.source_embedding_repair import MAX_EPISODE_FAILURES
 
+        read_errors = (*graph_driver_errors(), ValueError)
+        if endpoint.embedded_path is not None:
+            read_errors += (ImportError, RuntimeError)
+            try:
+                from redis.exceptions import RedisError
+            except ImportError:
+                pass
+            else:
+                read_errors += (RedisError,)
         settings = MemorySettings.from_env()
         # The embedder recall uses; unresolved leaves coverage unknown.
         embedding_model = comparable_model(
@@ -117,7 +139,7 @@ def ingest_export(
         )
         raise typer.Exit(1) from None
     try:
-        with open_graph_store(settings, uri=snapshot_uri) as graph:
+        with endpoint.open_store(settings, read_only=True) as graph:
             backend = build_graph_backend(graph)
             inventory, embedding_coverage = backend.read_snapshot_receipts(
                 declared.namespaces,
@@ -126,7 +148,7 @@ def ingest_export(
             )
             identity = backend.snapshot_store_identity()
             store_id = identity[0] if identity is not None else None
-    except (*graph_driver_errors(), ValueError) as error:
+    except read_errors as error:
         typer.echo(
             f"Could not read snapshot receipt inventory ({type(error).__name__}).",
             err=True,

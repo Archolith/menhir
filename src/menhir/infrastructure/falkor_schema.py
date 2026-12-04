@@ -92,9 +92,13 @@ def _constraints_ready(rows: list[dict[str, Any]]) -> bool:
     )
 
 
-def phase_one_schema_ready(repo: FalkorLiteRepository, *, require_graphiti: bool = True) -> bool:
+def phase_one_schema_ready(
+    repo: FalkorLiteRepository, *, require_graphiti: bool = True, schema_only: bool = False,
+) -> bool:
     if not _schema_ready(repo, require_graphiti=require_graphiti):
         return False
+    if schema_only:
+        return True
     # Reuse the existing version stamp so a failed/partial data backfill is retried on next
     # startup even if all native DDL is already operational. No new schema marker is needed.
     params = {"version": _SCHEMA_V, "edge_labels": list(EDGE_LABELS)}
@@ -121,7 +125,9 @@ def _schema_ready(repo: FalkorLiteRepository, *, require_graphiti: bool) -> bool
     )
 
 
-def bootstrap_phase_one(repo: FalkorLiteRepository, *, require_graphiti: bool = False) -> PhaseOneSchemaResult:
+def bootstrap_phase_one(
+    repo: FalkorLiteRepository, *, require_graphiti: bool = False, schema_only: bool = False,
+) -> PhaseOneSchemaResult:
     """Install native requirements; wait for enforcement before changing data defaults."""
     executed = 0
     try:
@@ -192,6 +198,8 @@ def bootstrap_phase_one(repo: FalkorLiteRepository, *, require_graphiti: bool = 
             if time.monotonic() >= deadline:
                 raise RuntimeError("Falkor schema did not become operational before the startup deadline")
             time.sleep(0.02)
+        if schema_only:
+            return PhaseOneSchemaResult(True, executed, [])
         params = {"schema_now": encode_instant(datetime.now(UTC))}
         for query in _node_defaults_queries(now_expression="$schema_now") + _edge_defaults_queries(
             now_expression="$schema_now"
