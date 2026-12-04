@@ -1,6 +1,7 @@
 ## 2026-12-03 - Keep backend refactor checks on the active query and artifact paths (#1159)
 
 - Reuse the shared derived-view exclusion in Falkor erasure preview.
+- Install the embedded FalkorDBLite dependency in the online CI job.
 - Verify artifact domain rules at the shared repository, and retain coverage of injected Graphiti drivers and the structure pruning queries.
 
 ## 2026-12-03 - Embedded FalkorDBLite on GraphBackend (#1159)
