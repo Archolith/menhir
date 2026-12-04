@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
+from menhir.domain.facet_candidate_source import FacetInputs
 from menhir.infrastructure.embedding_dimensions import reset_embedding_dimension_cache
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import build_graph_backend
@@ -135,3 +137,112 @@ def test_embedding_health_checks_native_vectors_and_ignores_structural_rows(
         for dimension, count in added.items():
             expected[dimension] = expected.get(dimension, 0) + count
         assert health[key] == expected
+
+
+@pytest.mark.online
+def test_subject_export_scope_includes_legacy_default_spellings(
+    named_operation_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    test_id = uuid4().hex
+    named = f"named-{test_id}"
+    named_operation_store.execute(
+        """
+        CREATE (modern:Entity {uuid: $id + 'modern', namespace: 'default'})
+        CREATE (legacy:Entity {uuid: $id + 'legacy', group_id: ''})
+        CREATE (blank:Entity {uuid: $id + 'blank', namespace: '', group_id: $named})
+        CREATE (missing:Entity {uuid: $id + 'missing'})
+        CREATE (left:Entity {uuid: $id + 'left', group_id: $named})
+        CREATE (right:Entity {uuid: $id + 'right', namespace: $named})
+        CREATE (modern)-[:RELATES_TO {fact: 'legacy'}]->(legacy)
+        CREATE (legacy)-[:RELATES_TO {fact: 'missing'}]->(missing)
+        CREATE (blank)-[:RELATES_TO {fact: 'blank'}]->(modern)
+        CREATE (left)-[:RELATES_TO {fact: 'named'}]->(right)
+        CREATE (modern)-[:RELATES_TO {fact: 'cross-out'}]->(right)
+        CREATE (left)-[:RELATES_TO {fact: 'cross-in'}]->(blank)
+        """,
+        {"id": test_id, "named": named},
+    )
+
+    def edge(
+        start: str, end: str, start_namespace: str, end_namespace: str, fact: str,
+    ) -> dict[str, object]:
+        return {
+            "type": "RELATES_TO",
+            "start_uuid": test_id + start,
+            "end_uuid": test_id + end,
+            "start_namespace": start_namespace,
+            "end_namespace": end_namespace,
+            "properties": {"fact": fact},
+        }
+
+    default_edges = [
+        edge("modern", "legacy", "default", "", "legacy"),
+        edge("legacy", "missing", "", "default", "missing"),
+        edge("blank", "modern", "", "default", "blank"),
+    ]
+    named_edges = [edge("left", "right", named, named, "named")]
+    cross_edges = [
+        edge("modern", "right", "default", named, "cross-out"),
+        edge("left", "blank", named, "", "cross-in"),
+    ]
+    backend = build_graph_backend(named_operation_store)
+    for namespace, expected in (
+        ("default", default_edges),
+        (named, named_edges),
+        (None, default_edges + named_edges + cross_edges),
+    ):
+        assert {
+            row["uuid"] for row in backend.subject_export_nodes(namespace) if row["uuid"].startswith(test_id)
+        } == {uuid for row in expected for uuid in (row["start_uuid"], row["end_uuid"])}
+        rows = backend.subject_export_relationships(namespace)
+        # The Neo4j fixture may have data outside this test's subgraph.
+        seeded = [
+            row for row in rows
+            if row["start_uuid"].startswith(test_id) or row["end_uuid"].startswith(test_id)
+        ]
+        assert sorted(seeded, key=lambda row: (row["start_uuid"], row["end_uuid"])) == sorted(
+            expected, key=lambda row: (row["start_uuid"], row["end_uuid"]),
+        )
+
+
+@pytest.mark.online
+def test_facet_reads_keep_unanchored_inputs_and_deduplicate_symbols(
+    named_operation_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    test_id = uuid4().hex
+    instant = "2026-01-02T03:04:05Z"
+    named_operation_store.execute(
+        """
+        CREATE (anchored:Entity {uuid: $id + 'anchored', content: 'body', summary: 'fallback',
+                                 namespace: 'named', conflict_status: 'SuPeRsEdEd',
+                                 created_at: $instant})
+        CREATE (:Entity {uuid: $id + 'unanchored', summary: 'fallback', name: 'unused'})
+        CREATE (first:Entity {structure_path: 'src/a.py', structure_project: $id})
+        CREATE (second:Entity {structure_path: 'src/b.py', structure_project: $id})
+        CREATE (function:Entity {name: 'run', symbol_kind: 'function'})
+        CREATE (non_symbol:Entity {name: 'ignore'})
+        CREATE (anchored)-[:ANCHORED_TO]->(first)
+        CREATE (anchored)-[:ANCHORED_TO]->(second)
+        CREATE (first)-[:DEFINES]->(function)
+        CREATE (second)-[:DEFINES]->(function)
+        CREATE (first)-[:DEFINES]->(non_symbol)
+        """,
+        {"id": test_id, "instant": instant},
+    )
+    reader = build_graph_backend(named_operation_store).facet_graph_reader()
+    assert reader.fetch_facet_inputs([]) == {}
+    anchored, unanchored, missing = (test_id + suffix for suffix in ("anchored", "unanchored", "missing"))
+    inputs = reader.fetch_facet_inputs([anchored, unanchored, missing, "", anchored])
+    inputs[anchored] = replace(inputs[anchored], anchored_files=tuple(sorted(inputs[anchored].anchored_files)))
+    assert inputs == {
+        anchored: FacetInputs(
+            content="body",
+            namespace="named",
+            project=test_id,
+            belief_bucket="historical",
+            valid_time=instant,
+            anchored_files=("src/a.py", "src/b.py"),
+            anchored_symbols=("run",),
+        ),
+        unanchored: FacetInputs(content="fallback", namespace="default"),
+    }

@@ -2,7 +2,8 @@
 
 - Refuse stale, quarantined, or inconsistent projection work before invoking a materializer.
 - Count native Falkor vectors and legacy empty lists in embedding health checks.
-- Compare projection fences, embedding health, and symbol results on both graph engines.
+- Apply the same legacy default-namespace rules to Falkor subject exports as to Neo4j.
+- Compare projection fences, embedding health, symbol results, and subject exports on both graph engines.
 
 ## 2026-12-03 - Verify interrupted worker replay across graph engines
 

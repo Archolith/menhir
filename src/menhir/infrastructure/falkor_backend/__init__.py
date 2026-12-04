@@ -894,35 +894,38 @@ class FalkorBackend(GraphBackend):
         return TypedAssertionRepository(self._store)
 
     def subject_export_nodes(self, namespace: str | None) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
         ns_node = _SUBJECT_EXPORT_NAMESPACE.format(var="n")
         node_rows = self._store.execute(
             f"""
             MATCH (n)
-            {f"WHERE {ns_node} = $namespace" if namespace else ""}
+            WHERE {tenant_scope_cypher("n")}
             RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
                    {ns_node} AS namespace,
                    n.structure_role IS NOT NULL AS structural,
                    properties(n) AS properties
             """,
-            {"namespace": namespace} if namespace else {},
+            tenant_scope_params(namespace or None),
         )
         return [dict(row) for row in node_rows]
 
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
         start_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="n")
         end_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="m")
-        ns_pair = f"{start_namespace} = $namespace AND {end_namespace} = $namespace"
         rel_rows = self._store.execute(
             f"""
             MATCH (n)-[r]->(m)
-            {f"WHERE {ns_pair}" if namespace else ""}
+            WHERE {tenant_scope_cypher("n")} AND {tenant_scope_cypher("m")}
             RETURN type(r) AS type, coalesce(n.uuid, '') AS start_uuid,
                    coalesce(m.uuid, '') AS end_uuid,
                    {start_namespace} AS start_namespace,
                    {end_namespace} AS end_namespace,
                    properties(r) AS properties
             """,
-            {"namespace": namespace} if namespace else {},
+            tenant_scope_params(namespace or None),
         )
         return [dict(row) for row in rel_rows]
 
