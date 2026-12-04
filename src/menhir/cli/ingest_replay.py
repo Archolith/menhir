@@ -5,6 +5,11 @@ Benchmark and offline use only. The source graph and its sidecar are read, never
 target must be empty. ``ingest-replay`` serves every model and embedding answer from the retained
 observations under the capturing build. ``ingest-migrate`` runs the current build over them,
 pays (under ``--max-spend``) for each request that no longer matches, and leaves a full snapshot.
+
+Both commands accept a direct Bolt URI or an offline ``falkor:<absolute .rdb path>`` in either
+graph position. An embedded target represents instants through microsecond precision: every
+captured queue input and admitted turn is checked before the target is opened for writes, for a
+paid migration exactly as for a provider-free replay.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ from typing import Annotated, Any
 
 import typer
 
-from menhir.cli.ingest_plan import _invalid_manifest, require_direct_bolt_uri
+from menhir.cli.ingest_plan import _invalid_manifest
 from menhir.cli.replay_endpoint import parse_replay_endpoint, same_path
 from menhir.infrastructure.graph_backend import (
     GraphBackend,
@@ -338,6 +343,8 @@ def _run(
             if source_endpoint.embedded_path is not None:
                 build["source_rdb_sha256"] = embedded_snapshot_sha256(source_store)
             if target_endpoint.embedded_path is not None:
+                # A paid migration seeds the same captured inputs as a replay: preflight every
+                # episode against the target's instant contract before any write or paid call.
                 for episode in sources.values():
                     try:
                         svc.prepare_seed(tgt, episode)
@@ -345,8 +352,6 @@ def _run(
                         raise svc.ReplayRefused(
                             f"episode {episode.queue_uuid} cannot be represented in the embedded target: {error}"
                         ) from error
-                if migrate is not None:
-                    raise svc.ReplayRefused("ingest-migrate requires Bolt endpoints")
             if migrate is not None:
                 from menhir.config.result_settings import result_settings_sha256
                 from menhir.infrastructure.embedding_dimensions import (
@@ -534,8 +539,8 @@ def _run(
 
 def ingest_migrate(
     source: Annotated[Path, typer.Argument(help="Exported source snapshot manifest.")],
-    source_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the SOURCE graph.")],
-    target_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the EMPTY target graph.")],
+    source_bolt: Annotated[str, typer.Argument(help="Source Bolt URI or falkor:<absolute .rdb path>.")],
+    target_bolt: Annotated[str, typer.Argument(help="Target Bolt URI or falkor:<absolute .rdb path> (empty).")],
     namespace: Annotated[
         list[str], typer.Option("--namespace", help="Namespace in scope; repeat for more.")
     ],
@@ -562,11 +567,29 @@ def ingest_migrate(
 ) -> None:
     """Migrate captured episodes to the current build in publish order, paying only for what
     changed. The dry run prints the approval SHA and a cost estimate. Rerunning the same apply
-    resumes a stopped run."""
+    resumes a stopped run. Either graph may be an offline falkor:<absolute .rdb path>; an
+    embedded target preflights every captured timestamp before it is opened for writes."""
     from menhir.domain.ingest_manifest import Snapshot, load_snapshot
 
-    require_direct_bolt_uri(source_bolt)
-    require_direct_bolt_uri(target_bolt)
+    source_endpoint = parse_replay_endpoint(source_bolt)
+    target_endpoint = parse_replay_endpoint(target_bolt)
+    embedded_paths = [
+        path for path in (source_endpoint.embedded_path, target_endpoint.embedded_path)
+        if path is not None
+    ]
+    if embedded_paths:
+        if not offline_snapshot:
+            raise typer.BadParameter(
+                "embedded migration requires --offline-snapshot for planning and apply"
+            )
+        from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
+
+        for path in embedded_paths:
+            for other in (source, sidecar, journal_db, run_db, default_telemetry_db_path()):
+                if other is not None and same_path(path, other):
+                    raise typer.BadParameter(
+                        "an RDB cannot also be the manifest, sidecar, journal, or run store"
+                    )
     import math
 
     if not math.isfinite(max_spend) or max_spend < 0:
