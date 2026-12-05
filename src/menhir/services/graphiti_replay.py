@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 
 from menhir.domain.graphiti_observation import OBSERVATION_SCHEMA_ID, GraphitiObservation
 from menhir.domain.graphiti_replay_receipt import (
+    FINALIZE_INTERRUPTED,
     BlockedOutcome,
     GraphitiReplayContract,
     GraphitiReplayReceipt,
@@ -145,6 +146,18 @@ class _Prepared:
 
 class ReplayRefused(RuntimeError):
     """A dry run or apply the replay will not do."""
+
+
+class ReplayInterrupted(RuntimeError):
+    """The target already holds this episode's publish without its READY: it cannot finish here.
+
+    Finalize needs the capture of the attempt that published, which died with that attempt, so a
+    resume reports the episode instead of claiming it again (#469).
+    """
+
+    def __init__(self, state: str) -> None:
+        super().__init__(state)
+        self.reason = f"{FINALIZE_INTERRUPTED}: {state}"[:120]
 
 
 @dataclass(frozen=True)
@@ -490,6 +503,11 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     q = dict(source.queue)
     # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
     backend = target_graph.backend
+    # Its publish committed but READY did not: re-running would claim nothing (ENRICHING) or
+    # finalize without the capture, so report it.
+    linked = backend.replay_queue_link_state(source.queue_uuid)
+    if linked is not None:
+        raise ReplayInterrupted(linked)
     backend.reset_incomplete_replay_episode(source.queue_uuid)
     target_graph.create_pending_episode(
         episode_uuid=source.queue_uuid,
@@ -526,6 +544,11 @@ def carry_verbatim(source_graph: Any, target_graph: Any, namespace: str) -> int:
     return source.carry_verbatim_replay(target, namespace)
 
 
+def _published_without_ready(target_graph: Any, queue_uuid: str) -> bool:
+    state = target_graph.backend.replay_queue_link_state(queue_uuid)
+    return state is not None and state != "READY"
+
+
 def _target_output_sha(
     target_graph: Any, queue_uuid: str, twin_uuid: str
 ) -> tuple[str | None, str | None]:
@@ -548,7 +571,10 @@ async def replay_episode(
         outcome, reason = classify_blocked(str(exc))
         return ReplayResult(outcome, reason)
     ctx = prepared.context
-    seed(target_graph, source)
+    try:
+        seed(target_graph, source)
+    except ReplayInterrupted as exc:
+        return ReplayResult(UNAVAILABLE, exc.reason)
     try:
         with bound_replay_context(ctx):
             await worker._process_pending_episode(source.queue_uuid)
@@ -658,7 +684,10 @@ async def migrate_episode(
         outcome, reason = classify_blocked(str(exc))
         return ReplayResult(outcome, reason)
     ctx = prepared.context
-    seed(target_graph, source)
+    try:
+        seed(target_graph, source)
+    except ReplayInterrupted as exc:
+        return ReplayResult(UNAVAILABLE, exc.reason)
     result: ReplayResult | None = None
     try:
         with bound_replay_context(ctx):
@@ -687,6 +716,11 @@ async def migrate_episode(
             else:
                 run.store.drop_episode(run.run_id, source.namespace, source.queue_uuid)
                 result = ReplayResult(_migrated_outcome(ctx), ctx.left_source_identical)
+    if result.outcome == STOPPED and _published_without_ready(target_graph, source.queue_uuid):
+        # A stop after the publish committed cannot be resumed (see ReplayInterrupted).
+        result = ReplayResult(
+            UNAVAILABLE, f"{FINALIZE_INTERRUPTED}: {result.reason}"[:120], result.misses
+        )
     result.paid_usd = ctx.paid_usd
     result.source_identical = ctx.source_identical
     return result
