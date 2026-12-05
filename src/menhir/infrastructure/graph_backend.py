@@ -192,6 +192,9 @@ class GraphBackend(ABC):
     def replay_semantic_edges(self, namespace: str) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "replay_semantic_edges")
 
+    def replay_queue_link_state(self, queue_uuid: str) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "replay_queue_link_state")
+
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         raise GraphOperationNotImplemented(self.name, "reset_incomplete_replay_episode")
 
