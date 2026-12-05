@@ -886,6 +886,7 @@ class StubMemoryGraphAdapter:
         edges_touched: int,
         claim_started_at: object | None = None,
         policy_empty_reason: str | None = None,
+        coverage: object | None = None,
     ) -> bool:
         row = self.pending_episode_rows.get(episode_uuid)
         if row is None:
@@ -924,6 +925,7 @@ class StubMemoryGraphAdapter:
         worker_id: str | None = None,
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
+        coverage: object | None = None,
     ) -> bool:
         row = self.pending_episode_rows.get(episode_uuid)
         if row is None:

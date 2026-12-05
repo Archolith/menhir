@@ -510,7 +510,6 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
                 ctx,
                 outcome="failed",
                 reason="preflight_rejected",
-                capture_on=replay_capture_enabled(ctx),
             ),
         )
         if not failed:
@@ -1215,17 +1214,21 @@ def _repair_turn_ids(receipt: Any) -> tuple[str, ...]:
     return tuple(str(t) for t in (getattr(receipt, "repair_turn_ids", None) or ()))
 
 
-def _coverage_receipt(ctx: EnrichmentContext, *, outcome: str, reason: str | None, capture_on: bool) -> Any:
-    """#469 production coverage receipt for the queue node; None if it cannot be built (never blocks the write)."""
+def _coverage_receipt(
+    ctx: EnrichmentContext, *, outcome: str, reason: str | None, capture_on: bool | None = None
+) -> Any:
+    """#469 production coverage receipt for the queue node; None if it cannot be built (never blocks
+    the write). ``capture_on=None`` reads the capture flag here, so a context without it gets no
+    receipt (reads unknown) instead of a failed write."""
     try:
         return build_coverage_receipt(
-            capture_on=capture_on,
+            capture_on=replay_capture_enabled(ctx) if capture_on is None else capture_on,
             outcome=outcome,
             reason=identifier(reason)[:120] if reason else None,
             settings_sha256=getattr(ctx, "result_settings_sha256", "") or None,
             chat_model=chat_model_name(getattr(ctx, "graphiti_client", None)),
         )
-    except ValueError:
+    except (ValueError, AttributeError):
         logger.debug("coverage receipt not built episode_id=%s", ctx.episode_uuid, exc_info=True)
         return None
 
@@ -1274,7 +1277,6 @@ async def _mark_ready(
                 ctx,
                 outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
                 reason=policy_empty_reason,
-                capture_on=replay_capture_enabled(ctx),
             ),
             **reason_kwargs,
         )
@@ -1948,7 +1950,6 @@ async def handle_enrichment_failure(
             ctx,
             outcome="failed",
             reason=error_type,
-            capture_on=replay_capture_enabled(ctx),
         ),
     )
     if not failed:
