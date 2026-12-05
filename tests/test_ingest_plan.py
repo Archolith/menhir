@@ -500,6 +500,7 @@ def _fake_export(monkeypatch, coverage):
     )
     monkeypatch.setattr(neo4j_module, "Neo4jRepository", _Graph)
     monkeypatch.setattr(inventory_module, "read_snapshot_receipts", read)
+    monkeypatch.setattr(inventory_module, "read_graphiti_coverage", lambda *_a, **_k: None)
     return seen
 
 

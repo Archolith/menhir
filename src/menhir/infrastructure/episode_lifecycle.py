@@ -50,6 +50,11 @@ from menhir.domain.graphiti_replay_receipt import (
     REUSABLE_TWIN_FIELDS,
     TWIN_PREFIX,
 )
+from menhir.domain.graphiti_coverage_receipt import (
+    GraphitiCoverageReceipt,
+    coverage_params,
+    coverage_set_clauses,
+)
 from menhir.infrastructure.publish_fence import (
     LINK_COMPLETION_OUTCOMES,
     ClaimFence,
@@ -85,6 +90,7 @@ READY_QUEUE_CYPHER = (
     "n.resolved_episode_uuid = $resolved_episode_uuid, "
     "n.enriched_nodes_touched = $nodes_touched, n.enriched_edges_touched = $edges_touched, "
     "n.policy_empty_reason = $policy_empty_reason "
+    ", " + ", ".join(coverage_set_clauses("n", "READY")) + " "
     "RETURN count(n) AS updated"
 )
 #: Queue-guard failures: the claim is no longer ours. Anything else is an erase.
@@ -1672,6 +1678,7 @@ class EpisodeLifecycleRepository:
         edges_touched: int,
         claim_started_at: Any = None,
         policy_empty_reason: str | None = None,
+        coverage: GraphitiCoverageReceipt | None = None,
     ) -> bool:
         # Owner + claim instant is the attempt's token; owner alone lets a stale attempt in the
         # same process finalize a newer claim.
@@ -1718,6 +1725,7 @@ class EpisodeLifecycleRepository:
                     "n.enriched_nodes_touched = $nodes_touched",
                     "n.enriched_edges_touched = $edges_touched",
                     "n.policy_empty_reason = $policy_empty_reason",
+                    *coverage_set_clauses("n", "READY"),
                 )
             )
             .return_raw("count(n) AS updated")
@@ -1732,6 +1740,7 @@ class EpisodeLifecycleRepository:
             "edges_touched": edges_touched,
             "policy_empty_reason": policy_empty_reason,
         }
+        params.update(coverage_params(coverage))
         if fence_instant:
             params["claim_started_at"] = claim_started_at
         rows = self.neo4j.execute(query, params=params)
@@ -1752,6 +1761,7 @@ class EpisodeLifecycleRepository:
         nodes_touched: int,
         edges_touched: int,
         policy_empty_reason: str | None = None,
+        coverage: GraphitiCoverageReceipt | None = None,
     ) -> str:
         """READY plus the twin's receipt in one fenced transaction (#469, D0 (b)).
 
@@ -1803,6 +1813,7 @@ class EpisodeLifecycleRepository:
                     "nodes_touched": nodes_touched,
                     "edges_touched": edges_touched,
                     "policy_empty_reason": policy_empty_reason,
+                    **coverage_params(coverage),
                 },
             )
             if not ready_rows or not int(dict(ready_rows[0]).get("updated") or 0):
@@ -1828,6 +1839,7 @@ class EpisodeLifecycleRepository:
 
     def mark_episode_verbatim_skipped(
         self, episode_uuid: str, *, worker_id: str, claim_started_at: object | None,
+        coverage: GraphitiCoverageReceipt | None = None,
     ) -> str | None:
         """Finish a client episode WITHOUT extraction when its text is exactly its admitted
         turn's text and that turn's evidence projection (same text, same namespace, not FAILED)
@@ -1839,6 +1851,7 @@ class EpisodeLifecycleRepository:
         """
         if not worker_id or claim_started_at is None:
             return None
+        cov_set = ",\n                ".join(coverage_set_clauses("n", "READY"))
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
@@ -1887,13 +1900,15 @@ class EpisodeLifecycleRepository:
                 n.enriched_nodes_touched = 0,
                 n.enriched_edges_touched = 0,
                 n.policy_empty_reason = null,
-                n.extraction_skipped_for = p.uuid
+                n.extraction_skipped_for = p.uuid,
+                {cov_set}
             RETURN p.uuid AS projection_uuid
             """,
             params={
                 "episode_uuid": episode_uuid,
                 "worker_id": worker_id,
                 "claim_started_at": claim_started_at,
+                **coverage_params(coverage),
             },
         )
         if not rows or not rows[0].get("projection_uuid"):
@@ -1903,6 +1918,7 @@ class EpisodeLifecycleRepository:
     def mark_episode_store_only(
         self, episode_uuid: str, *, worker_id: str, claim_started_at: object | None,
         by_turn_role: bool = False,
+        coverage: GraphitiCoverageReceipt | None = None,
     ) -> bool:
         """Finish a store-only episode READY without extraction. True when this claim wrote it.
 
@@ -1915,6 +1931,7 @@ class EpisodeLifecycleRepository:
         """
         if not worker_id or claim_started_at is None:
             return False
+        cov_set = ",\n                ".join(coverage_set_clauses("n", "READY"))
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
@@ -1942,7 +1959,8 @@ class EpisodeLifecycleRepository:
                 n.processing_llm_active_endpoint = null,
                 n.enriched_nodes_touched = 0,
                 n.enriched_edges_touched = 0,
-                n.policy_empty_reason = null
+                n.policy_empty_reason = null,
+                {cov_set}
             RETURN n.uuid AS uuid
             """,
             params={
@@ -1951,6 +1969,7 @@ class EpisodeLifecycleRepository:
                 "claim_started_at": claim_started_at,
                 "store_only": EXTRACTION_MODE_STORE_ONLY,
                 "by_turn_role": bool(by_turn_role),
+                **coverage_params(coverage),
             },
         )
         return bool(rows)
@@ -2013,6 +2032,7 @@ class EpisodeLifecycleRepository:
         worker_id: str | None = None,
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
+        coverage: GraphitiCoverageReceipt | None = None,
     ) -> bool:
         # Neo4j temporal equality includes timezone identity: a stored `Z` value round-trips
         # through the Python driver as `[UTC]` and compares unequal despite naming one instant.
@@ -2071,6 +2091,7 @@ class EpisodeLifecycleRepository:
                     "n.processing_llm_active_kind = null",
                     "n.processing_llm_active_model = null",
                     "n.processing_llm_active_endpoint = null",
+                    *coverage_set_clauses("n", "FAILED"),
                 )
             )
             .return_raw("count(n) AS updated")
@@ -2084,6 +2105,7 @@ class EpisodeLifecycleRepository:
                 "worker_id": worker_id,
                 "transient_requeue": transient_requeue,
                 "claim_started_at": claim_started_at,
+                **coverage_params(coverage),
             },
         )
         return bool(rows and int(rows[0].get("updated", 0)) > 0)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.graphiti_coverage_receipt import coverage_outcome_cypher
 from menhir.domain.graphiti_replay_receipt import GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION
 from menhir.domain.ingest_manifest import (
     Coverage,
@@ -169,3 +170,67 @@ def read_snapshot_receipts(
         basis="observed_snapshot",
     )
     return inventory, coverage
+
+
+def read_graphiti_coverage(
+    graph: Neo4jRepository, namespaces: list[str], *, declared_version: str
+) -> Coverage | None:
+    """Per-episode Graphiti-stage coverage from the #469 queue-node receipt (ADR 0011 s4).
+
+    Units are queue episodes, evidence projections included (they are extracted too). ``None``
+    when an active erasure withholds any namespace, before or after the scan.
+    """
+    rows = graph.execute(
+        f"""
+        UNWIND $namespaces AS namespace
+        WITH namespace, EXISTS {{
+            MATCH (f:EvidenceNamespaceFence {{namespace_key: namespace}})
+            WHERE coalesce(size(f.erasing_ops), 0) > 0
+        }} AS erasure_active
+        WITH collect({{namespace: namespace, erasure_active: erasure_active}}) AS scopes,
+             collect(CASE WHEN NOT erasure_active THEN namespace END) AS open_namespaces
+        CALL (open_namespaces) {{
+            MATCH (n:Episodic)
+            WHERE {menhir_queue_episode_cypher()}
+              AND n.uuid IS NOT NULL
+              AND n.processing_state IS NOT NULL
+              AND {EPISODE_NOT_ERASED}
+            // Same key mapping as the erasure fence, so counts and withholding agree.
+            WITH n, {fence_key_cypher("n")} AS namespace
+            WHERE namespace IN open_namespaces AND {EPISODE_NOT_MARKED}
+            WITH namespace, {coverage_outcome_cypher("n")} AS outcome
+            WITH namespace, outcome, count(*) AS units
+            RETURN collect({{namespace: namespace, outcome: outcome, units: units}})
+                AS graphiti_outcomes
+        }}
+        UNWIND scopes AS scope
+        // Read committed gives no snapshot: an erasure sealed during the scan is only visible
+        // now. Withhold if either read saw it. A frozen restore remains the documented input.
+        WITH scope, graphiti_outcomes, scope.erasure_active OR EXISTS {{
+            MATCH (f:EvidenceNamespaceFence {{namespace_key: scope.namespace}})
+            WHERE coalesce(size(f.erasing_ops), 0) > 0
+        }} AS erasure_active
+        RETURN scope.namespace AS namespace, erasure_active,
+               [row IN graphiti_outcomes WHERE row.namespace = scope.namespace
+                | [row.outcome, row.units]] AS graphiti_outcomes
+        """,
+        params={
+            "namespaces": namespaces,
+            "graphiti_declared_version": declared_version,
+        },
+        timeout_s=60.0,
+    )
+    if len(rows) != len(namespaces) or {row["namespace"] for row in rows} != set(namespaces):
+        raise ValueError("snapshot returned an incomplete namespace inventory")
+    if any(row["erasure_active"] for row in rows):
+        return None
+    outcomes: dict[Outcome, int] = {}
+    for row in rows:
+        for outcome, units in row["graphiti_outcomes"] or []:
+            outcomes[outcome] = outcomes.get(outcome, 0) + int(units)
+    return Coverage(
+        unit="episode",
+        expected=sum(outcomes.values()),
+        outcomes=outcomes,
+        basis="observed_snapshot",
+    )

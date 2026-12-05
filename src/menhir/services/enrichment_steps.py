@@ -63,9 +63,12 @@ from menhir.infrastructure import graphiti_observation_store as observation_stor
 from menhir.infrastructure.graphiti_observation_store import ObservationIncomplete, build_observation
 from menhir.infrastructure.graphiti_receipt_fields import (
     CANDIDATE_SCOPE,
+    build_coverage_receipt,
     build_receipt_fields,
     capture_unavailable_reason,
+    chat_model_name,
     finalize_universe_sha256,
+    identifier,
     output_sha256,
     reusable_outcome,
 )
@@ -503,6 +506,12 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
             str(preflight_rejection["error"]),
             worker_id=ctx.worker_id,
             claim_started_at=ctx.claimed.get("processing_started_at"),
+            coverage=_coverage_receipt(
+                ctx,
+                outcome="failed",
+                reason="preflight_rejected",
+                capture_on=replay_capture_enabled(ctx),
+            ),
         )
         if not failed:
             logger.info(
@@ -1206,6 +1215,21 @@ def _repair_turn_ids(receipt: Any) -> tuple[str, ...]:
     return tuple(str(t) for t in (getattr(receipt, "repair_turn_ids", None) or ()))
 
 
+def _coverage_receipt(ctx: EnrichmentContext, *, outcome: str, reason: str | None, capture_on: bool) -> Any:
+    """#469 production coverage receipt for the queue node; None if it cannot be built (never blocks the write)."""
+    try:
+        return build_coverage_receipt(
+            capture_on=capture_on,
+            outcome=outcome,
+            reason=identifier(reason)[:120] if reason else None,
+            settings_sha256=getattr(ctx, "result_settings_sha256", "") or None,
+            chat_model=chat_model_name(getattr(ctx, "graphiti_client", None)),
+        )
+    except ValueError:
+        logger.debug("coverage receipt not built episode_id=%s", ctx.episode_uuid, exc_info=True)
+        return None
+
+
 async def _mark_ready(
     ctx: EnrichmentContext,
     *,
@@ -1246,6 +1270,12 @@ async def _mark_ready(
             nodes_touched=nodes_touched,
             edges_touched=edges_touched,
             claim_started_at=ctx.claimed.get("processing_started_at"),
+            coverage=_coverage_receipt(
+                ctx,
+                outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+                reason=policy_empty_reason,
+                capture_on=replay_capture_enabled(ctx),
+            ),
             **reason_kwargs,
         )
 
@@ -1310,6 +1340,12 @@ async def _mark_ready(
             nodes_touched=nodes_touched,
             edges_touched=edges_touched,
             policy_empty_reason=policy_empty_reason,
+            coverage=_coverage_receipt(
+                ctx,
+                outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+                reason=policy_empty_reason,
+                capture_on=True,
+            ),
         )
         committed = result == "ready"
     finally:
@@ -1385,6 +1421,12 @@ async def _mark_ready_replayed(
         nodes_touched=nodes_touched,
         edges_touched=edges_touched,
         policy_empty_reason=policy_empty_reason,
+        coverage=_coverage_receipt(
+            ctx,
+            outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+            reason=policy_empty_reason,
+            capture_on=True,
+        ),
     )
     return result == "ready"
 
@@ -1902,6 +1944,12 @@ async def handle_enrichment_failure(
         worker_id=ctx.worker_id,
         transient_requeue=classification == "retryable",
         claim_started_at=ctx.claimed.get("processing_started_at"),
+        coverage=_coverage_receipt(
+            ctx,
+            outcome="failed",
+            reason=error_type,
+            capture_on=replay_capture_enabled(ctx),
+        ),
     )
     if not failed:
         logger.info(

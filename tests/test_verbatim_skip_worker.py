@@ -178,6 +178,8 @@ async def test_enforce_skip_true_passes_this_claims_fence_to_the_graph():
     (name, args, kwargs), = svc.graph_adapter.calls
     assert name == "mark_episode_verbatim_skipped"
     assert args == ("client-1",)
+    coverage = kwargs.pop("coverage")
+    assert (coverage.outcome, coverage.reason) == ("no_output", "verbatim_skipped")
     # The fence is THIS claim's owner and start instant, taken from the claim row.
     assert kwargs == {"worker_id": "worker-A", "claim_started_at": "STARTED-TOKEN"}
 
