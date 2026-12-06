@@ -17,6 +17,7 @@ import httpx
 from menhir.domain import IngestResult, IngestStatus, MemorySession
 from menhir.domain.ingest import (
     EXTRACTION_MODE_STORE_ONLY,
+    IDEMPOTENCY_CONFLICT_MESSAGE,
     IdempotencyKeyConflict,
     episode_ingest_key,
     episode_request_digest,
@@ -484,7 +485,7 @@ class IngestIntakeMixin:
         """Replay result for an existing anchor; a different request digest is a conflict."""
 
         if existing.get("ingest_request_sha256") != digest:
-            raise IdempotencyKeyConflict("idempotency_key was already used with a different request")
+            raise IdempotencyKeyConflict(IDEMPOTENCY_CONFLICT_MESSAGE)
         # A verbatim-skipped client is READY before the projection that extracts it is.
         state = (effective_processing_row(existing) or existing).get("processing_state")
         return IngestResult(

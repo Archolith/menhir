@@ -1,3 +1,15 @@
+## 2026-12-06 - MCP writes accept an idempotency key for safe retries (#1186)
+
+- `src/menhir/mcp/tools/ingest/add_memory.py`, `add_memory_and_track.py`: an optional
+  `idempotency_key` (up to 256 characters, stripped) is forwarded to the write. A retry with the same
+  key returns the first episode with "Already stored (same idempotency_key); nothing new was
+  queued." and its processing state; the tracking tool keeps that note on terminal states. The same
+  key with different content is refused with code `idempotency_conflict`, in process and over HTTP.
+  TEMPORAL writes ignore the key.
+- `src/menhir/domain/ingest.py`, `src/menhir/services/ingest_intake.py`: the conflict message is a
+  shared constant, so the tools recognize the HTTP 400 form by its text.
+- `docs/agent-usage.md`: when to pass the key.
+
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 
 - `src/menhir/services/ingest_intake.py`: `add_memory(user_statement=...)` keys its evidence on the
@@ -93,7 +105,3 @@
 - `src/menhir/extensions.py`: `EXTENSION_API_VERSION = 1` and a required keyword field `ProjectionExtension.extension_api`. `RuntimeExtensions` refuses a missing, non-int or different value, so an incompatible extension fails at registration, before any graph or runtime resource exists. The number is separate from the package version and goes up only when the extension contract changes.
 - `examples/decision_timeline.py`: declares `extension_api=EXTENSION_API_VERSION`. Extensions written for v0.3.22 must add the field.
 - `tests/test_runtime_extension_registry.py`: a different version, `0`, `True`, a float and a string are refused; the field is required; `create_app` fails before the runtime connects or binds the process registry.
-
-## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
-
-- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.

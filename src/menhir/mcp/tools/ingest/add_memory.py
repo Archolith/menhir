@@ -7,6 +7,7 @@ from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
+from menhir.domain.ingest import IDEMPOTENCY_CONFLICT_MESSAGE, IdempotencyKeyConflict
 from menhir.domain.turn_role import TURN_ROLES
 
 
@@ -27,6 +28,7 @@ async def add_memory(
     turn_evidence_uuid: str | None = None,
     user_statement: str | None = None,
     role: str | None = None,
+    idempotency_key: str | None = None,
 ) -> str:
     """Queue a memory for enrichment. Use this to remember facts, preferences, decisions, or anything worth keeping.
 
@@ -46,12 +48,13 @@ async def add_memory(
                            Required for the user tier; omit to use agent_inference tier.
         user_statement: The user's exact words when this memory records something the user told you (an event, a count, a value, a change: "the deploy failed again", "we moved to Postgres"). Set it whenever you have those words: counts and current values are built only from user statements. Verbatim only, never paraphrased, never your own summary or a third party's words; omit when the memory is your own note. Mutually exclusive with turn_evidence_uuid.
         role: Optional speaker of this text, exactly one of user, assistant, tool, agent, system. Declare it when the text is a raw conversation turn; never write the role into the text. A raw assistant turn is stored for verbatim recall and never extracted. A matching linked :TurnEvidence overrides it. Omit when unsure. Checked on every path, but has no effect for TEMPORAL + valid_at (no extraction).
+        idempotency_key: Optional key for this write, up to 256 characters. Reuse the same key when you retry a call that failed or timed out, so the memory is stored (and counted) once; a key reused with different content is refused. Ignored for TEMPORAL + valid_at.
 
     Returns:
         Confirmation with the episode ID and counts of nodes/edges created.
     """
 
-    return await AddMemoryTool().execute(text=text, source=source, diff=diff, type=type, valid_at=valid_at, namespace=namespace, flagged=flagged, bootstrap_scope=bootstrap_scope, turn_evidence_uuid=turn_evidence_uuid, user_statement=user_statement, role=role)
+    return await AddMemoryTool().execute(text=text, source=source, diff=diff, type=type, valid_at=valid_at, namespace=namespace, flagged=flagged, bootstrap_scope=bootstrap_scope, turn_evidence_uuid=turn_evidence_uuid, user_statement=user_statement, role=role, idempotency_key=idempotency_key)
 
 
 class AddMemoryTool(BaseTextTool):
@@ -79,6 +82,7 @@ class AddMemoryTool(BaseTextTool):
         turn_evidence_uuid: str | None = None,
         user_statement: str | None = None,
         role: str | None = None,
+        idempotency_key: str | None = None,
     ) -> str:
         """Queue a memory for enrichment. Use this to remember facts, preferences, decisions, or anything worth keeping.
 
@@ -97,6 +101,7 @@ class AddMemoryTool(BaseTextTool):
             turn_evidence_uuid: Optional UUID of the :TurnEvidence node for the turn this memory was written in the context of. For source='user'/'manual' it also grounds the user-tier claim (an ungrounded claim is downgraded). For every other source it draws the provenance edge only, which is what lets a typed-scalar assertion reach the entities extracted from this memory -- pass it whenever you know it.
             user_statement: The user's exact words when this memory records something the user told you (an event, a count, a value, a change: "the deploy failed again", "we moved to Postgres"). Set it whenever you have those words: counts and current values are built only from user statements. Verbatim only, never paraphrased, never your own summary or a third party's words; omit when the memory is your own note. Mutually exclusive with turn_evidence_uuid.
             role: Optional speaker of this text, exactly one of user, assistant, tool, agent, system. Declare it when the text is a raw conversation turn; never write the role into the text. A raw assistant turn is stored for verbatim recall and never extracted. A matching linked :TurnEvidence overrides it. Omit when unsure. Checked on every path, but has no effect for TEMPORAL + valid_at (no extraction).
+            idempotency_key: Optional key for this write, up to 256 characters. Reuse the same key when you retry a call that failed or timed out, so the memory is stored (and counted) once; a key reused with different content is refused. Ignored for TEMPORAL + valid_at.
 
         Returns:
             Confirmation with the episode ID and counts of nodes/edges created.
@@ -105,6 +110,10 @@ class AddMemoryTool(BaseTextTool):
         from menhir.domain.bootstrap_scope import normalize_bootstrap_scope
         if role is not None and (not isinstance(role, str) or role not in TURN_ROLES):
             raise McpToolRefusal(f"Cannot store memory: invalid role {role!r}; use one of {', '.join(sorted(TURN_ROLES))}.")
+
+        key = (idempotency_key or "").strip() or None
+        if key is not None and len(key) > 256:
+            raise McpToolRefusal("Cannot store memory: idempotency_key must be at most 256 characters.")
 
         if (user_statement or "").strip() and turn_evidence_uuid:
             raise McpToolRefusal(
@@ -154,17 +163,29 @@ class AddMemoryTool(BaseTextTool):
             scope_kwargs["user_statement"] = user_statement
         if role is not None:
             scope_kwargs["role"] = role
-        result = await backend.queue_episode(
-            text,
-            user_id=session.user_id,
-            session_id=session.session_id,
-            source=source,
-            diff=diff,
-            namespace=namespace or None,
-            flagged=flagged,
-            turn_evidence_uuid=turn_evidence_uuid,
-            **scope_kwargs,
-        )
+        if key is not None:
+            scope_kwargs["idempotency_key"] = key
+        try:
+            result = await backend.queue_episode(
+                text,
+                user_id=session.user_id,
+                session_id=session.session_id,
+                source=source,
+                diff=diff,
+                namespace=namespace or None,
+                flagged=flagged,
+                turn_evidence_uuid=turn_evidence_uuid,
+                **scope_kwargs,
+            )
+        except ValueError as exc:
+            # HTTP mode returns a plain ValueError, so check both forms.
+            if isinstance(exc, IdempotencyKeyConflict) or str(exc) == IDEMPOTENCY_CONFLICT_MESSAGE:
+                raise McpToolRefusal(
+                    "Cannot store memory: idempotency_key was already used with different content; "
+                    "use a new key for a different memory.",
+                    code="idempotency_conflict",
+                ) from exc
+            raise
         if str(result.get("status") or "") == "failed":
             raise McpToolRefusal(
                 f"Failed to store memory: {failed_write_reason(result)}", code="write_failed"
@@ -173,8 +194,12 @@ class AddMemoryTool(BaseTextTool):
         if normalized_bootstrap_scope is not None:
             flag_note += f", bootstrap_scope={normalized_bootstrap_scope}"
         receipt = result.get("warning") or "Queued."
+        state = "PENDING"
+        if result.get("idempotent_replay"):
+            receipt = "Already stored (same idempotency_key); nothing new was queued."
+            state = str(result.get("processing_state") or "PENDING")
         return (
             f"{receipt} episode_id={result.get('episode_id')}, "
-            f"state=PENDING, nodes={int(result.get('nodes_touched') or 0)}, edges={int(result.get('edges_touched') or 0)}, "
+            f"state={state}, nodes={int(result.get('nodes_touched') or 0)}, edges={int(result.get('edges_touched') or 0)}, "
             f"{await _queue_summary(backend)}{flag_note}"
         )
