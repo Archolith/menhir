@@ -1,3 +1,24 @@
+## 2026-12-06 - The A0 recall baseline answers its museum count question with a counted total (#1185)
+
+- `tests/view_baselines/corpus.py`: the corpus subject "me" is the namespace's canonical self, so
+  first-person questions resolve to it and the subject gate admits its slots.
+- `tests/view_baselines/test_stored_view_baselines_live.py`, `test_recall_baselines_live.py`:
+  `populate()` takes a `mode` override. The recall harness rebuilds its namespace with count
+  matching on, as live recall reads it, and embeds the planted assertions before the graph is
+  exported. The frozen-graph test fails if the fixture holds no embedded assertions.
+- `tests/view_baselines/test_recall_baselines_live.py`, `tests/e2e/_harness/providers.py`: the
+  recall harness passes the configured retrieval tuning, as the backend and `build_context` do (the
+  default config has no similarity floor), and embeds through a provider whose shared slot weighs as
+  much as one token (`EMBEDDING_ANCHOR = 0.05`; other users keep 1.0). Unrelated texts now fall below
+  the 0.675 floor instead of scoring about 0.99.
+- `tests/fixtures/view_baselines/`: regenerated. The stored and fold goldens differ only by the
+  new "me" uuid (`stored_raw_properties.json` also reorders its hash-derived ids). The token
+  embedder also serves ingest, so the fixed graph resolves entities differently (38 -> 40). Its
+  assertion embed stamps carry a pinned provider port. The recall golden answers "How many museum
+  visits have I made?" in a0-base-a with an advisory counted verdict, `museum_count` at least 7,
+  and gives no other query a verdict; the frozen test now asserts both.
+- `CHANGELOG-archive.md`: the oldest entry moved there to keep ten.
+
 ## 2026-12-06 - MCP writes accept an idempotency key for safe retries (#1186)
 
 - `src/menhir/mcp/tools/ingest/add_memory.py`, `add_memory_and_track.py`: an optional

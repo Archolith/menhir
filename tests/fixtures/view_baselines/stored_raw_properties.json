@@ -63,55 +63,10 @@
           "ordinal": 2,
           "valid_at": "2026-01-23T00:00:00Z"
         },
-        "target": "1817e269b1b1b714cfb395b22a2939e9a411d35be7d87b5ac2754a391d21ca9a",
+        "target": "176176ba2be0d970a81a1d5612a32ef54e645a2e724ff34d8d40ec370c37549d",
         "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_230f2e9d850e80b1"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "occurrence",
-          "ordinal": 0,
-          "valid_at": "2026-01-21T00:00:00Z"
-        },
-        "target": "30845a45729e253e171cddfdf364db9b79579d5d32ef1b5966ab03c163d855d6",
-        "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_230f2e9d850e80b1"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "occurrence",
-          "ordinal": 3,
-          "valid_at": "2026-01-24T00:00:00Z"
-        },
-        "target": "46401e2ef3612bf23c6bf6063f8acb76d8a553a64b8ab8723beaef67abe6f220",
-        "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_230f2e9d850e80b1"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "occurrence",
-          "ordinal": 1,
-          "valid_at": "2026-01-22T00:00:00Z"
-        },
-        "target": "64663548da94c4c35d87b6f7ad1c22180b6a9e457e5819771f82264e291c801d",
-        "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_230f2e9d850e80b1"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_230f2e9d850e80b1"
       },
       {
         "labels": [
@@ -123,10 +78,55 @@
           "ordinal": 4,
           "valid_at": "2026-01-24T01:00:00Z"
         },
-        "target": "7dc3b6001af79be6b71211af1ea499edcc571d4d9a30127dd6e97abc85d42524",
+        "target": "1f5576ffa8a29b9ef0bde3a6f39fb95f34320b0416cf3a10e0ef1648867fbdda",
         "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_230f2e9d850e80b1"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_230f2e9d850e80b1"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "occurrence",
+          "ordinal": 0,
+          "valid_at": "2026-01-21T00:00:00Z"
+        },
+        "target": "242988c08fc55efdefb1d6e1218fe4c6ae48e92c5f6cb23bf93544bb4a9fb45c",
+        "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_230f2e9d850e80b1"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "occurrence",
+          "ordinal": 1,
+          "valid_at": "2026-01-22T00:00:00Z"
+        },
+        "target": "56a5a6a4d54151615b037ffdbebeb17d4564b72064e960474ea7daf461bd3f7c",
+        "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_230f2e9d850e80b1"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "occurrence",
+          "ordinal": 3,
+          "valid_at": "2026-01-24T00:00:00Z"
+        },
+        "target": "7a93ecc9422ec2ca3809578e3e0d18875857cd8d9063ad1989de6ca1e1e68462",
+        "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_230f2e9d850e80b1"
       },
       {
         "labels": [
@@ -138,10 +138,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-20T00:00:00Z"
         },
-        "target": "a5ea528aa59ddd7b0b5286f472b7209a619c5477fc12e412cea59de3b23e1982",
+        "target": "a6dd8ad5073f38065161559c3574ce44dc521621ae5b384152b7abd3f312a8fd",
         "v_valid_at": "2026-01-20T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_45b26153b75ae103"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_45b26153b75ae103"
       },
       {
         "labels": [
@@ -153,25 +153,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-05T00:00:00Z"
         },
-        "target": "ecd091fa7271a7decf63346486110329a101b08121d8c301045b4b2e08eb4393",
+        "target": "0d05c19abea763c16c74b9e9cf26b48087d9a4498d652e451b5cb264af627686",
         "v_valid_at": "2026-01-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_5aaf2f05ec4ddf4c"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "absolute",
-          "ordinal": 0,
-          "valid_at": "2026-01-10T00:00:00Z"
-        },
-        "target": "46157751518b3b710959f393f7407fcf2ca4d1c0f22da0b7abf4ab640726af57",
-        "v_valid_at": "2026-02-10T00:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_5d925b1d6ea485b0"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_5aaf2f05ec4ddf4c"
       },
       {
         "labels": [
@@ -183,10 +168,10 @@
           "ordinal": 1,
           "valid_at": "2026-02-10T00:00:00Z"
         },
-        "target": "55ed7bcad798cd0f9812b2b0f04977f5fc33085dd4fd9828af3b32a39b867743",
+        "target": "cdd0e6ba58d0c6b2251bdad5c7a00ebb2d212d2584bdf338fb88ead4ab037f89",
         "v_valid_at": "2026-02-10T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_5d925b1d6ea485b0"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_5d925b1d6ea485b0"
       },
       {
         "labels": [
@@ -194,14 +179,14 @@
         ],
         "rel": "HISTORY_ENTRY",
         "rprops": {
-          "operation": "delta",
-          "ordinal": 3,
-          "valid_at": "2026-03-01T00:00:00Z"
+          "operation": "absolute",
+          "ordinal": 0,
+          "valid_at": "2026-01-10T00:00:00Z"
         },
-        "target": "57b06082d3570784443fa57642f62b7394b83472891f0897cebaafcf8883a93f",
-        "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
+        "target": "f76f2c101c6af98c050d0c92cfe28de0ba2de38ba0c1abb726dcdf3c90ae25fe",
+        "v_valid_at": "2026-02-10T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_5d925b1d6ea485b0"
       },
       {
         "labels": [
@@ -213,10 +198,10 @@
           "ordinal": 1,
           "valid_at": "2026-01-15T00:00:00Z"
         },
-        "target": "721b288338b854750ba7745dec7fe357107ee74940bcac34115ac701c472c81e",
+        "target": "0c20ff0f5551306c5ea6c6e06a665a87f3ee1aefd6deae0ee3234b7fb6d944b1",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -228,10 +213,10 @@
           "ordinal": 2,
           "valid_at": "2026-02-01T00:00:00Z"
         },
-        "target": "afdd66b301aae4f900b7cf0034b28ecd3d918ec95f3c51ac7e1f848043849890",
+        "target": "3e07d6b73334bbaad1f0a0268f6b22c537a4127b081ff20a9b19bb78891603f5",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -243,10 +228,25 @@
           "ordinal": 0,
           "valid_at": "2026-01-01T00:00:00Z"
         },
-        "target": "b3fd8b03e77109327f66d3da40b08b0ea299e0ba1aaba0e03b1564275f545cfd",
+        "target": "795d8c68119ac458895b947f6c04ef3e4b336e9ec4a144bcd5ef4c3b17d777f0",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_60989809d2e6eda8"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "delta",
+          "ordinal": 3,
+          "valid_at": "2026-03-01T00:00:00Z"
+        },
+        "target": "beea518e63a466da216bec74cf6718bd5293ac0d712303fac2a647a58ac53548",
+        "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -258,10 +258,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-28T00:00:00Z"
         },
-        "target": "541218efdb15c447f11c5ad655b47986180d4f220938d198e7747f06569017cb",
+        "target": "2f138294026a455507e1fe12d5d0b1d41d3321078c44baaa055ec994518b08cd",
         "v_valid_at": "2026-01-29T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_735207f96a9e6582"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_735207f96a9e6582"
       },
       {
         "labels": [
@@ -273,10 +273,10 @@
           "ordinal": 1,
           "valid_at": "2026-01-29T00:00:00Z"
         },
-        "target": "cdd226acc1796a43441c723dfd245f9bf3646aeba0456e24faecb6a5696be5f3",
+        "target": "c93faa39dfd0925b37778283bf76e4dd94cc8f3dddbfa6f3588e3a18ca5193f8",
         "v_valid_at": "2026-01-29T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_735207f96a9e6582"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_735207f96a9e6582"
       },
       {
         "labels": [
@@ -288,10 +288,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-06T00:00:00Z"
         },
-        "target": "ac4df0adaaf807b7538e45187faf7bbd559b640c653906a7912c4f7003b62205",
+        "target": "acd15ab0565c1241734d4e01d05c2c457c2eb1bcc8cdc57af78f11fbc1623eea",
         "v_valid_at": "2026-01-06T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_81fbdf92be879bdc"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_81fbdf92be879bdc"
       },
       {
         "labels": [
@@ -303,40 +303,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-07T00:00:00Z"
         },
-        "target": "215c3b57dcda4d39241e10fe592fe98c1b0f3c8016b90e7dc99c3c5a68588a99",
+        "target": "22ea474a46fd803e9722c061d0e2e64c1dd4bb59ff5d6b82e3bc815eccd754be",
         "v_valid_at": "2026-01-07T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_9803826c7cde931d"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "occurrence",
-          "ordinal": 2,
-          "valid_at": "2026-01-27T00:00:00Z"
-        },
-        "target": "167296ad29f23d10808dba944a5219dfbb41e64598888445136eca8d81c12922",
-        "v_valid_at": "2026-01-27T00:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_9d9afafc587af276"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "absolute",
-          "ordinal": 1,
-          "valid_at": "2026-01-26T00:00:00Z"
-        },
-        "target": "20991d660e172fc6ce43d08a67ba6e0a1b8999e0804a26e9177be3f9468167f4",
-        "v_valid_at": "2026-01-27T00:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_9d9afafc587af276"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_9803826c7cde931d"
       },
       {
         "labels": [
@@ -348,10 +318,40 @@
           "ordinal": 0,
           "valid_at": "2026-01-25T00:00:00Z"
         },
-        "target": "fe3a03ba1d6e326cbf9386c5918b87e686f0541d76c7dabe1fb3a5db6cd364d1",
+        "target": "0060cb3f50f9a61c2f7f0e07e7a9455b14f77c99dd164db0f0a8bae7b0a16fb7",
         "v_valid_at": "2026-01-27T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_9d9afafc587af276"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_9d9afafc587af276"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "absolute",
+          "ordinal": 1,
+          "valid_at": "2026-01-26T00:00:00Z"
+        },
+        "target": "3109e04114c5c90be42bed1752f32025136479ce8ffa316ca8261fd718de616b",
+        "v_valid_at": "2026-01-27T00:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_9d9afafc587af276"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "occurrence",
+          "ordinal": 2,
+          "valid_at": "2026-01-27T00:00:00Z"
+        },
+        "target": "df8b40e7e70bcb0e3ddd94245832066317f2f37eca1639c87560df773a648276",
+        "v_valid_at": "2026-01-27T00:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_9d9afafc587af276"
       },
       {
         "labels": [
@@ -363,10 +363,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-30T00:00:00Z"
         },
-        "target": "c598d0a6a4e4b38176993911685729728700d7b1d1b235da0485318070013c6f",
+        "target": "40c0227c9704bc42be8ab74b849f54c3168332ee63f6ade91a36d4151b6bd9e0",
         "v_valid_at": "2026-01-30T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_ac4ea71e34a81e33"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_ac4ea71e34a81e33"
       },
       {
         "labels": [
@@ -378,10 +378,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-08T00:00:00Z"
         },
-        "target": "d83e72f0d74997df72d6cdb3926018a5000c63e40acfea87cce4fd5605b38ccb",
+        "target": "e0de7f75c8e08892e32ccdb4e864486df165d0bb1294748c996074535692c8d5",
         "v_valid_at": "2026-01-08T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_cb131a166e55b1d5"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_cb131a166e55b1d5"
       },
       {
         "labels": [
@@ -393,25 +393,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-12T00:00:00Z"
         },
-        "target": "a368aaa9c949677275fa35ca77da9a45c53f233b69b6ca4636ca468ffe4c6ee0",
+        "target": "afa039c8e919891c406c122a50359742c8e5451615964f8b1b5f10bdfbf709aa",
         "v_valid_at": "2026-01-12T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_cb1cbaaf88cdd52f"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "absolute",
-          "ordinal": 0,
-          "valid_at": "2026-01-09T00:00:00Z"
-        },
-        "target": "bddc8c30985b63723edf878bbe7c1358d53e30f02c8b6c8e44cec075e634d7a5",
-        "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_cbb3629909edc4d4"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_cb1cbaaf88cdd52f"
       },
       {
         "labels": [
@@ -423,10 +408,25 @@
           "ordinal": 1,
           "valid_at": "2026-02-09T00:00:00Z"
         },
-        "target": "cfa1163d92fe86a63ea7f41c9d44c52d4c2b8d963df92053435bf127c0055220",
+        "target": "0672bd8ca047527a0de663ee09cd5dceea97f0f1131acf6d8525778208ac7357",
         "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_cbb3629909edc4d4"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_cbb3629909edc4d4"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "absolute",
+          "ordinal": 0,
+          "valid_at": "2026-01-09T00:00:00Z"
+        },
+        "target": "99a23d319bfcbd427d33bbe35415cf243f1e8e33ab9f5deef41a6c3eb3d82859",
+        "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_cbb3629909edc4d4"
       },
       {
         "labels": [
@@ -434,10 +434,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "1817e269b1b1b714cfb395b22a2939e9a411d35be7d87b5ac2754a391d21ca9a",
+        "target": "176176ba2be0d970a81a1d5612a32ef54e645a2e724ff34d8d40ec370c37549d",
         "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_230f2e9d850e80b1"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_230f2e9d850e80b1"
       },
       {
         "labels": [
@@ -445,10 +445,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "30845a45729e253e171cddfdf364db9b79579d5d32ef1b5966ab03c163d855d6",
+        "target": "1f5576ffa8a29b9ef0bde3a6f39fb95f34320b0416cf3a10e0ef1648867fbdda",
         "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_230f2e9d850e80b1"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_230f2e9d850e80b1"
       },
       {
         "labels": [
@@ -456,10 +456,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "64663548da94c4c35d87b6f7ad1c22180b6a9e457e5819771f82264e291c801d",
+        "target": "242988c08fc55efdefb1d6e1218fe4c6ae48e92c5f6cb23bf93544bb4a9fb45c",
         "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_230f2e9d850e80b1"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_230f2e9d850e80b1"
       },
       {
         "labels": [
@@ -467,10 +467,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "7dc3b6001af79be6b71211af1ea499edcc571d4d9a30127dd6e97abc85d42524",
+        "target": "56a5a6a4d54151615b037ffdbebeb17d4564b72064e960474ea7daf461bd3f7c",
         "v_valid_at": "2026-01-24T01:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_230f2e9d850e80b1"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_230f2e9d850e80b1"
       },
       {
         "labels": [
@@ -478,10 +478,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "ecd091fa7271a7decf63346486110329a101b08121d8c301045b4b2e08eb4393",
+        "target": "0d05c19abea763c16c74b9e9cf26b48087d9a4498d652e451b5cb264af627686",
         "v_valid_at": "2026-01-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_5aaf2f05ec4ddf4c"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_5aaf2f05ec4ddf4c"
       },
       {
         "labels": [
@@ -489,10 +489,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "57b06082d3570784443fa57642f62b7394b83472891f0897cebaafcf8883a93f",
+        "target": "beea518e63a466da216bec74cf6718bd5293ac0d712303fac2a647a58ac53548",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -500,10 +500,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "afdd66b301aae4f900b7cf0034b28ecd3d918ec95f3c51ac7e1f848043849890",
+        "target": "3e07d6b73334bbaad1f0a0268f6b22c537a4127b081ff20a9b19bb78891603f5",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -511,10 +511,10 @@
         ],
         "rel": "SUPERSEDED_ANCHOR",
         "rprops": {},
-        "target": "721b288338b854750ba7745dec7fe357107ee74940bcac34115ac701c472c81e",
+        "target": "0c20ff0f5551306c5ea6c6e06a665a87f3ee1aefd6deae0ee3234b7fb6d944b1",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -522,10 +522,10 @@
         ],
         "rel": "SUPERSEDED_ANCHOR",
         "rprops": {},
-        "target": "b3fd8b03e77109327f66d3da40b08b0ea299e0ba1aaba0e03b1564275f545cfd",
+        "target": "795d8c68119ac458895b947f6c04ef3e4b336e9ec4a144bcd5ef4c3b17d777f0",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_60989809d2e6eda8"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -533,10 +533,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "541218efdb15c447f11c5ad655b47986180d4f220938d198e7747f06569017cb",
+        "target": "2f138294026a455507e1fe12d5d0b1d41d3321078c44baaa055ec994518b08cd",
         "v_valid_at": "2026-01-29T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_735207f96a9e6582"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_735207f96a9e6582"
       },
       {
         "labels": [
@@ -544,10 +544,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "cdd226acc1796a43441c723dfd245f9bf3646aeba0456e24faecb6a5696be5f3",
+        "target": "c93faa39dfd0925b37778283bf76e4dd94cc8f3dddbfa6f3588e3a18ca5193f8",
         "v_valid_at": "2026-01-29T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_735207f96a9e6582"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_735207f96a9e6582"
       },
       {
         "labels": [
@@ -555,10 +555,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "ac4df0adaaf807b7538e45187faf7bbd559b640c653906a7912c4f7003b62205",
+        "target": "acd15ab0565c1241734d4e01d05c2c457c2eb1bcc8cdc57af78f11fbc1623eea",
         "v_valid_at": "2026-01-06T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_81fbdf92be879bdc"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_81fbdf92be879bdc"
       },
       {
         "labels": [
@@ -566,10 +566,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "215c3b57dcda4d39241e10fe592fe98c1b0f3c8016b90e7dc99c3c5a68588a99",
+        "target": "22ea474a46fd803e9722c061d0e2e64c1dd4bb59ff5d6b82e3bc815eccd754be",
         "v_valid_at": "2026-01-07T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_9803826c7cde931d"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_9803826c7cde931d"
       },
       {
         "labels": [
@@ -577,10 +577,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "20991d660e172fc6ce43d08a67ba6e0a1b8999e0804a26e9177be3f9468167f4",
+        "target": "3109e04114c5c90be42bed1752f32025136479ce8ffa316ca8261fd718de616b",
         "v_valid_at": "2026-01-26T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_9d9afafc587af276"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_9d9afafc587af276"
       },
       {
         "labels": [
@@ -588,10 +588,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "d83e72f0d74997df72d6cdb3926018a5000c63e40acfea87cce4fd5605b38ccb",
+        "target": "e0de7f75c8e08892e32ccdb4e864486df165d0bb1294748c996074535692c8d5",
         "v_valid_at": "2026-01-08T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cb131a166e55b1d5"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cb131a166e55b1d5"
       },
       {
         "labels": [
@@ -599,10 +599,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "a368aaa9c949677275fa35ca77da9a45c53f233b69b6ca4636ca468ffe4c6ee0",
+        "target": "afa039c8e919891c406c122a50359742c8e5451615964f8b1b5f10bdfbf709aa",
         "v_valid_at": "2026-01-12T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cb1cbaaf88cdd52f"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cb1cbaaf88cdd52f"
       },
       {
         "labels": [
@@ -610,10 +610,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "cfa1163d92fe86a63ea7f41c9d44c52d4c2b8d963df92053435bf127c0055220",
+        "target": "0672bd8ca047527a0de663ee09cd5dceea97f0f1131acf6d8525778208ac7357",
         "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cbb3629909edc4d4"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cbb3629909edc4d4"
       },
       {
         "labels": [
@@ -621,10 +621,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "bddc8c30985b63723edf878bbe7c1358d53e30f02c8b6c8e44cec075e634d7a5",
+        "target": "99a23d319bfcbd427d33bbe35415cf243f1e8e33ab9f5deef41a6c3eb3d82859",
         "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cbb3629909edc4d4"
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cbb3629909edc4d4"
       }
     ],
     "nodes": [
@@ -856,13 +856,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_230f2e9d850e80b1",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_230f2e9d850e80b1",
         "view_kind": "scalar_history",
         "view_name": "me's museum visits history: 5 assertion(s), 2026-01-21 to 2026-01-24. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:9>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-01-21T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-museum1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me museum_visits occurrence 1\"}, {\"assertion_id\": \"<uuid:10>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-01-22T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-museum2\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me museum_visits occurrence 1\"}, {\"assertion_id\": \"<uuid:11>\", \"operation\": \"occurrence\", \"value\": \"2\", \"value_json\": 2, \"valid_at\": \"2026-01-23T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-museum3\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me museum_visits occurrence 2\"}, {\"assertion_id\": \"<uuid:12>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-01-24T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-museum-turn\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me museum_visits occurrence 1\"}, {\"assertion_id\": \"<uuid:13>\", \"operation\": \"occurrence\", \"value\": \"2\", \"value_json\": 2, \"valid_at\": \"2026-01-24T01:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-museum-turn\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me museum_visits occurrence 2\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — museum visits history: 5 assertion(s) [5 occurrence] from 2026-01-21 to 2026-01-24",
         "view_value": 5.0
@@ -910,13 +910,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_45b26153b75ae103",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_45b26153b75ae103",
         "view_kind": "scalar_history",
         "view_name": "me's savings history: 1 assertion(s), 2026-01-20 to 2026-01-20. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:15>\", \"operation\": \"delta\", \"value\": \"5\", \"value_json\": 5, \"valid_at\": \"2026-01-20T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-lonely-delta\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me savings delta 5\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — savings history: 1 assertion(s) [1 delta] from 2026-01-20 to 2026-01-20",
         "view_value": 1.0
@@ -964,13 +964,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_5aaf2f05ec4ddf4c",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_5aaf2f05ec4ddf4c",
         "view_kind": "scalar_history",
         "view_name": "me's weight history: 1 assertion(s), 2026-01-05 to 2026-01-05. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:17>\", \"operation\": \"absolute\", \"value\": \"80\", \"value_json\": 80, \"valid_at\": \"2026-01-05T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-weight-kg\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me weight absolute 80\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — weight history: 1 assertion(s) [1 absolute] from 2026-01-05 to 2026-01-05",
         "view_value": 1.0
@@ -1019,13 +1019,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_5d925b1d6ea485b0",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_5d925b1d6ea485b0",
         "view_kind": "scalar_history",
         "view_name": "me's wake history: 2 assertion(s), 2026-01-10 to 2026-02-10. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:19>\", \"operation\": \"absolute\", \"value\": \"07:30\", \"value_json\": \"07:30\", \"valid_at\": \"2026-01-10T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-wake-set\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me wake absolute 07:30\"}, {\"assertion_id\": \"<uuid:20>\", \"operation\": \"expire\", \"value\": \"07:30\", \"value_json\": \"07:30\", \"valid_at\": \"2026-02-10T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-wake-expire\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me wake expire 07:30\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — wake history: 2 assertion(s) [1 absolute, 1 expire] from 2026-01-10 to 2026-02-10",
         "view_value": 2.0
@@ -1076,13 +1076,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_60989809d2e6eda8",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_60989809d2e6eda8",
         "view_kind": "scalar_history",
         "view_name": "me's owned history: 4 assertion(s), 2026-01-01 to 2026-03-01. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:22>\", \"operation\": \"absolute\", \"value\": \"20\", \"value_json\": 20, \"valid_at\": \"2026-01-01T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-own20\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned absolute 20\"}, {\"assertion_id\": \"<uuid:23>\", \"operation\": \"absolute\", \"value\": \"25\", \"value_json\": 25, \"valid_at\": \"2026-01-15T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-own25-backdated\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned absolute 25\"}, {\"assertion_id\": \"<uuid:24>\", \"operation\": \"absolute\", \"value\": \"37\", \"value_json\": 37, \"valid_at\": \"2026-02-01T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-own37\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned absolute 37\"}, {\"assertion_id\": \"<uuid:25>\", \"operation\": \"delta\", \"value\": \"3\", \"value_json\": 3, \"valid_at\": \"2026-03-01T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-own-delta\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned delta 3\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — owned history: 4 assertion(s) [3 absolute, 1 delta] from 2026-01-01 to 2026-03-01",
         "view_value": 4.0
@@ -1131,13 +1131,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_735207f96a9e6582",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_735207f96a9e6582",
         "view_kind": "scalar_history",
         "view_name": "me's concert spend history: 2 assertion(s), 2026-01-28 to 2026-01-29. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:27>\", \"operation\": \"occurrence\", \"value\": \"60\", \"value_json\": 60.00, \"valid_at\": \"2026-01-28T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-concert1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me concert_spend occurrence 60.00\"}, {\"assertion_id\": \"<uuid:28>\", \"operation\": \"occurrence\", \"value\": \"75.5\", \"value_json\": 75.50, \"valid_at\": \"2026-01-29T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-concert2\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me concert_spend occurrence 75.50\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — concert spend history: 2 assertion(s) [2 occurrence] from 2026-01-28 to 2026-01-29",
         "view_value": 2.0
@@ -1185,13 +1185,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_81fbdf92be879bdc",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_81fbdf92be879bdc",
         "view_kind": "scalar_history",
         "view_name": "me's weight history: 1 assertion(s), 2026-01-06 to 2026-01-06. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:30>\", \"operation\": \"absolute\", \"value\": \"176\", \"value_json\": 176, \"valid_at\": \"2026-01-06T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-weight-lb\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me weight absolute 176\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — weight history: 1 assertion(s) [1 absolute] from 2026-01-06 to 2026-01-06",
         "view_value": 1.0
@@ -1239,13 +1239,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_9803826c7cde931d",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_9803826c7cde931d",
         "view_kind": "scalar_history",
         "view_name": "me's goal (gym) history: 1 assertion(s), 2026-01-07 to 2026-01-07. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:32>\", \"operation\": \"absolute\", \"value\": \"4\", \"value_json\": 4, \"valid_at\": \"2026-01-07T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-goal-gym\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me goal absolute 4\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — goal (gym) history: 1 assertion(s) [1 absolute] from 2026-01-07 to 2026-01-07",
         "view_value": 1.0
@@ -1295,13 +1295,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_9d9afafc587af276",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_9d9afafc587af276",
         "view_kind": "scalar_history",
         "view_name": "me's gym sessions history: 3 assertion(s), 2026-01-25 to 2026-01-27. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:34>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-01-25T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-gym1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me gym_sessions occurrence 1\"}, {\"assertion_id\": \"<uuid:35>\", \"operation\": \"absolute\", \"value\": \"10\", \"value_json\": 10, \"valid_at\": \"2026-01-26T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-gym-reset\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me gym_sessions absolute 10\"}, {\"assertion_id\": \"<uuid:36>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-01-27T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-gym2\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me gym_sessions occurrence 1\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — gym sessions history: 3 assertion(s) [1 absolute, 2 occurrence] from 2026-01-25 to 2026-01-27",
         "view_value": 3.0
@@ -1349,13 +1349,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_ac4ea71e34a81e33",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_ac4ea71e34a81e33",
         "view_kind": "scalar_history",
         "view_name": "me's dog walks history: 1 assertion(s), 2026-01-30 to 2026-01-30. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:38>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-01-30T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-walk1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me dog_walks occurrence 1\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — dog walks history: 1 assertion(s) [1 occurrence] from 2026-01-30 to 2026-01-30",
         "view_value": 1.0
@@ -1403,13 +1403,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_cb131a166e55b1d5",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_cb131a166e55b1d5",
         "view_kind": "scalar_history",
         "view_name": "me's goal (run) history: 1 assertion(s), 2026-01-08 to 2026-01-08. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:40>\", \"operation\": \"absolute\", \"value\": \"2\", \"value_json\": 2, \"valid_at\": \"2026-01-08T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-goal-run\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me goal absolute 2\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — goal (run) history: 1 assertion(s) [1 absolute] from 2026-01-08 to 2026-01-08",
         "view_value": 1.0
@@ -1457,13 +1457,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_cb1cbaaf88cdd52f",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_cb1cbaaf88cdd52f",
         "view_kind": "scalar_history",
         "view_name": "me's bedtime history: 1 assertion(s), 2026-01-12 to 2026-01-12. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:42>\", \"operation\": \"absolute\", \"value\": \"23:00\", \"value_json\": \"23:00\", \"valid_at\": \"2026-01-12T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-bed\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me bedtime absolute 23:00\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — bedtime history: 1 assertion(s) [1 absolute] from 2026-01-12 to 2026-01-12",
         "view_value": 1.0
@@ -1512,13 +1512,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::sh_cbb3629909edc4d4",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::sh_cbb3629909edc4d4",
         "view_kind": "scalar_history",
         "view_name": "me's budget history: 2 assertion(s), 2026-01-09 to 2026-02-09. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:44>\", \"operation\": \"absolute\", \"value\": \"500\", \"value_json\": 500.00, \"valid_at\": \"2026-01-09T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-budget\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me budget absolute 500.00\"}, {\"assertion_id\": \"<uuid:45>\", \"operation\": \"delta\", \"value\": \"-45.5\", \"value_json\": -45.50, \"valid_at\": \"2026-02-09T00:00:00Z\", \"episode_uuid\": \"a0-base-a-ep-budget-delta\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me budget delta -45.50\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_history",
         "view_summary": "me — budget history: 2 assertion(s) [1 absolute, 1 delta] from 2026-01-09 to 2026-02-09",
         "view_value": 2.0
@@ -1659,7 +1659,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "6",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_230f2e9d850e80b1",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_230f2e9d850e80b1",
         "summary": "",
         "supporting_event_count": 4,
         "type": "SEMANTIC",
@@ -1670,12 +1670,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_230f2e9d850e80b1",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_230f2e9d850e80b1",
         "view_kind": "scalar_state",
         "view_name": "me's museum visits: 6. current museum visits = 6.",
         "view_sig": "6|2026-01-24T01:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — museum visits = 6 (current as of 2026-01-24)",
         "view_value": 6.0
@@ -1709,7 +1709,7 @@
         "ss_scope": "",
         "ss_unit": "kg",
         "ss_value": "80",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_5aaf2f05ec4ddf4c",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_5aaf2f05ec4ddf4c",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -1720,12 +1720,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_5aaf2f05ec4ddf4c",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_5aaf2f05ec4ddf4c",
         "view_kind": "scalar_state",
         "view_name": "me's weight: 80. current weight = 80.",
         "view_sig": "80|2026-01-05T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — weight = 80 (current as of 2026-01-05)",
         "view_value": 80.0
@@ -1761,7 +1761,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "40",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_60989809d2e6eda8",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_60989809d2e6eda8",
         "summary": "",
         "supporting_event_count": 2,
         "type": "SEMANTIC",
@@ -1772,12 +1772,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_60989809d2e6eda8",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_60989809d2e6eda8",
         "view_kind": "scalar_state",
         "view_name": "me's owned: 40. current owned = 40.",
         "view_sig": "40|2026-03-01T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — owned = 40 (current as of 2026-03-01)",
         "view_value": 40.0
@@ -1814,7 +1814,7 @@
         "ss_scope": "",
         "ss_unit": "usd",
         "ss_value": "135.5",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_735207f96a9e6582",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_735207f96a9e6582",
         "summary": "",
         "supporting_event_count": 2,
         "type": "SEMANTIC",
@@ -1825,12 +1825,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_735207f96a9e6582",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_735207f96a9e6582",
         "view_kind": "scalar_state",
         "view_name": "me's concert spend: 135.5. current concert spend = 135.5.",
         "view_sig": "135.5|2026-01-29T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — concert spend = 135.5 (current as of 2026-01-29)",
         "view_value": 135.5
@@ -1864,7 +1864,7 @@
         "ss_scope": "",
         "ss_unit": "lb",
         "ss_value": "176",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_81fbdf92be879bdc",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_81fbdf92be879bdc",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -1875,12 +1875,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_81fbdf92be879bdc",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_81fbdf92be879bdc",
         "view_kind": "scalar_state",
         "view_name": "me's weight: 176. current weight = 176.",
         "view_sig": "176|2026-01-06T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — weight = 176 (current as of 2026-01-06)",
         "view_value": 176.0
@@ -1914,7 +1914,7 @@
         "ss_scope": "gym",
         "ss_unit": "",
         "ss_value": "4",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_9803826c7cde931d",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_9803826c7cde931d",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -1925,12 +1925,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_9803826c7cde931d",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_9803826c7cde931d",
         "view_kind": "scalar_state",
         "view_name": "me's goal (gym): 4. current goal (gym) = 4.",
         "view_sig": "4|2026-01-07T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — goal (gym) = 4 (current as of 2026-01-07)",
         "view_value": 4.0
@@ -1964,7 +1964,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "10",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_9d9afafc587af276",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_9d9afafc587af276",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -1975,12 +1975,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_9d9afafc587af276",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_9d9afafc587af276",
         "view_kind": "scalar_state",
         "view_name": "me's gym sessions: 10. current gym sessions = 10.",
         "view_sig": "10|2026-01-26T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — gym sessions = 10 (current as of 2026-01-26)",
         "view_value": 10.0
@@ -2014,7 +2014,7 @@
         "ss_scope": "run",
         "ss_unit": "",
         "ss_value": "2",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cb131a166e55b1d5",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cb131a166e55b1d5",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -2025,12 +2025,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cb131a166e55b1d5",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cb131a166e55b1d5",
         "view_kind": "scalar_state",
         "view_name": "me's goal (run): 2. current goal (run) = 2.",
         "view_sig": "2|2026-01-08T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — goal (run) = 2 (current as of 2026-01-08)",
         "view_value": 2.0
@@ -2064,7 +2064,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "23:00",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cb1cbaaf88cdd52f",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cb1cbaaf88cdd52f",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -2075,12 +2075,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cb1cbaaf88cdd52f",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cb1cbaaf88cdd52f",
         "view_kind": "scalar_state",
         "view_name": "me's bedtime: 23:00. current bedtime = 23:00.",
         "view_sig": "23:00|2026-01-12T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — bedtime = 23:00 (current as of 2026-01-12)",
         "view_value": 0.0
@@ -2116,7 +2116,7 @@
         "ss_scope": "",
         "ss_unit": "usd",
         "ss_value": "454.5",
-        "ss_view_key_current": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cbb3629909edc4d4",
+        "ss_view_key_current": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cbb3629909edc4d4",
         "summary": "",
         "supporting_event_count": 2,
         "type": "SEMANTIC",
@@ -2127,12 +2127,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-a::1c2a3813-e76a-536a-8b73-8f46408b6ca9::ss_cbb3629909edc4d4",
+        "view_key": "a0-base-a::2f8b77e9-a30b-54c1-8b91-37f3ff735ae6::ss_cbb3629909edc4d4",
         "view_kind": "scalar_state",
         "view_name": "me's budget: 454.5. current budget = 454.5.",
         "view_sig": "454.5|2026-02-09T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "view_subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "view_subtype": "scalar_state",
         "view_summary": "me — budget = 454.5 (current as of 2026-02-09)",
         "view_value": 454.5
@@ -2190,10 +2190,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-20T00:00:00Z"
         },
-        "target": "62cc84de71702073de4ea8475be537b9094678bbab7a2551db8a84b1fae96301",
+        "target": "3e67f7b59b00ee9cb6d87c30015b5e230c0984b19f29c7ddc48a7ae54a8428cd",
         "v_valid_at": "2026-01-20T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_45b26153b75ae103"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_45b26153b75ae103"
       },
       {
         "labels": [
@@ -2205,25 +2205,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-05T00:00:00Z"
         },
-        "target": "e99457cd6db55d51f2ff5c7ba99b1bfca0a2b0c78b11219017380cdd8857a284",
+        "target": "8b8e149bd47d4da2f6cff6b774d30ca5b72f8222a7dcf7df49969a36fc1cc336",
         "v_valid_at": "2026-01-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_5aaf2f05ec4ddf4c"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "expire",
-          "ordinal": 1,
-          "valid_at": "2026-02-10T00:00:00Z"
-        },
-        "target": "28f797c96b652df2d7f4ab2e0eac2aed4aa7268c7eff8e1a624b1929b7577827",
-        "v_valid_at": "2026-02-10T00:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_5d925b1d6ea485b0"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_5aaf2f05ec4ddf4c"
       },
       {
         "labels": [
@@ -2235,10 +2220,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-10T00:00:00Z"
         },
-        "target": "8c78e68863376c4ab4a005c40d6a8787c9ac4cb1735c5752186f7e5f8fc219b8",
+        "target": "5fb804b339fe225e1e8d9e4af5cd6b7c822a91f4fb2f53c4ac512d7b14e99b62",
         "v_valid_at": "2026-02-10T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_5d925b1d6ea485b0"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_5d925b1d6ea485b0"
       },
       {
         "labels": [
@@ -2246,29 +2231,14 @@
         ],
         "rel": "HISTORY_ENTRY",
         "rprops": {
-          "operation": "absolute",
-          "ordinal": 0,
-          "valid_at": "2026-01-01T00:00:00Z"
+          "operation": "expire",
+          "ordinal": 1,
+          "valid_at": "2026-02-10T00:00:00Z"
         },
-        "target": "6309af94cb4bce12a60f791ab8d7c9ffb1be87213f4bc5eebfe0e80339528b86",
-        "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
+        "target": "f2342d8ee5aba5c062508e11bf451bf5424f8bb6bfdce3d2c565957d90059979",
+        "v_valid_at": "2026-02-10T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_60989809d2e6eda8"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "delta",
-          "ordinal": 3,
-          "valid_at": "2026-03-01T00:00:00Z"
-        },
-        "target": "813a2d2ff61b303e46dba4a8a76325dd5907f2bba73b18612f92327ec29cec4c",
-        "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_60989809d2e6eda8"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_5d925b1d6ea485b0"
       },
       {
         "labels": [
@@ -2280,10 +2250,40 @@
           "ordinal": 2,
           "valid_at": "2026-02-01T00:00:00Z"
         },
-        "target": "92c77315109a4c3714ec4eddce2562f7b330820097bbf5a9b6a0e8bee9af920e",
+        "target": "379a6a500e7bff0a64b2eb568f8c42479c7d487c680ff4ff4a6f9c1a18100cd2",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_60989809d2e6eda8"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_60989809d2e6eda8"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "absolute",
+          "ordinal": 0,
+          "valid_at": "2026-01-01T00:00:00Z"
+        },
+        "target": "6f960be6ebb1527d49d546c3264b332e180588a80f58cb8100ce0acd97ffd650",
+        "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_60989809d2e6eda8"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "delta",
+          "ordinal": 3,
+          "valid_at": "2026-03-01T00:00:00Z"
+        },
+        "target": "950ecb1bef55f7ed81973f0bb8e2b2640a4b42e98a6587b57ee172e57eb293b8",
+        "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -2295,10 +2295,10 @@
           "ordinal": 1,
           "valid_at": "2026-01-15T00:00:00Z"
         },
-        "target": "a93134ee97d4a53c3f81afc7787738bdce635fd6d2decf1a67a165229c1f582f",
+        "target": "9c213c26ba79ce009a2a024f5f5a2492dca2d4adf276a17839c097b14d57fef2",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_60989809d2e6eda8"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -2310,10 +2310,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-06T00:00:00Z"
         },
-        "target": "e811ad32b9c033c46bd0d34bcaf1ba0baed441ceb2577116d0ee8fafca113e9b",
+        "target": "14dc466f51804667f611dd6e21f463f2bc4db6fe8010376f6a495a1787cf6119",
         "v_valid_at": "2026-01-06T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_81fbdf92be879bdc"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_81fbdf92be879bdc"
       },
       {
         "labels": [
@@ -2325,10 +2325,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-07T00:00:00Z"
         },
-        "target": "7b854d1fc3793682dac4aa50f341655ac9c30c197ad4a20eb56dab519c554762",
+        "target": "27cf0aa1c2c08dce504179ecd36a1ee5734908c6d2fae2816c1a55de61a90e2a",
         "v_valid_at": "2026-01-07T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_9803826c7cde931d"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_9803826c7cde931d"
       },
       {
         "labels": [
@@ -2340,10 +2340,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-26T00:00:00Z"
         },
-        "target": "304a4f03448f7ee74436c2955e359848b0382796b55dcb311145676e9bcc4800",
+        "target": "1e56768fc12eb3c92e025f1745fc83702df3edacc7e38a381ef2626d151dc045",
         "v_valid_at": "2026-01-26T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_9d9afafc587af276"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_9d9afafc587af276"
       },
       {
         "labels": [
@@ -2355,10 +2355,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-08T00:00:00Z"
         },
-        "target": "02364d87c42b2bb4ca4e2630f6a8efe33a772aed053aeb18ae2dc0a42218ac30",
+        "target": "8478bfecc280448409d28589ab9edbb91a6e82479034fdddb1ddf9171b4805c5",
         "v_valid_at": "2026-01-08T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_cb131a166e55b1d5"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_cb131a166e55b1d5"
       },
       {
         "labels": [
@@ -2370,10 +2370,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-12T00:00:00Z"
         },
-        "target": "cb8466eddc3d3252dbc107cde959456b5a50ca4d10f1bb27bb8eb8b99b781e4e",
+        "target": "3d2ccafa594745371786d8f91f01f72fa2d186d4deff6d0ae1c308dd66d0e90f",
         "v_valid_at": "2026-01-12T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_cb1cbaaf88cdd52f"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_cb1cbaaf88cdd52f"
       },
       {
         "labels": [
@@ -2385,10 +2385,10 @@
           "ordinal": 1,
           "valid_at": "2026-02-09T00:00:00Z"
         },
-        "target": "3eee4c8aea98e12196181fc76ea596257a1933ab57ef2ddb7b494458f3b7a39c",
+        "target": "8e35e9b46bc94ceecd941234372cedd11c713cbde40b946717994537dcda7bcd",
         "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_cbb3629909edc4d4"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_cbb3629909edc4d4"
       },
       {
         "labels": [
@@ -2400,10 +2400,10 @@
           "ordinal": 0,
           "valid_at": "2026-01-09T00:00:00Z"
         },
-        "target": "b716720d3c7e4212efee16bfb08b3b4f352c82399fdabb40f431f89ed3cf80a8",
+        "target": "e25613d0ec460c8ad9655f7887d55da1f5881b2e3102ff6a61814a868ba55b3b",
         "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_cbb3629909edc4d4"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_cbb3629909edc4d4"
       },
       {
         "labels": [
@@ -2411,10 +2411,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "e99457cd6db55d51f2ff5c7ba99b1bfca0a2b0c78b11219017380cdd8857a284",
+        "target": "8b8e149bd47d4da2f6cff6b774d30ca5b72f8222a7dcf7df49969a36fc1cc336",
         "v_valid_at": "2026-01-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_5aaf2f05ec4ddf4c"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_5aaf2f05ec4ddf4c"
       },
       {
         "labels": [
@@ -2422,10 +2422,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "813a2d2ff61b303e46dba4a8a76325dd5907f2bba73b18612f92327ec29cec4c",
+        "target": "950ecb1bef55f7ed81973f0bb8e2b2640a4b42e98a6587b57ee172e57eb293b8",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_60989809d2e6eda8"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -2433,10 +2433,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "92c77315109a4c3714ec4eddce2562f7b330820097bbf5a9b6a0e8bee9af920e",
+        "target": "379a6a500e7bff0a64b2eb568f8c42479c7d487c680ff4ff4a6f9c1a18100cd2",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_60989809d2e6eda8"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -2444,10 +2444,10 @@
         ],
         "rel": "SUPERSEDED_ANCHOR",
         "rprops": {},
-        "target": "6309af94cb4bce12a60f791ab8d7c9ffb1be87213f4bc5eebfe0e80339528b86",
+        "target": "6f960be6ebb1527d49d546c3264b332e180588a80f58cb8100ce0acd97ffd650",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_60989809d2e6eda8"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -2455,10 +2455,10 @@
         ],
         "rel": "SUPERSEDED_ANCHOR",
         "rprops": {},
-        "target": "a93134ee97d4a53c3f81afc7787738bdce635fd6d2decf1a67a165229c1f582f",
+        "target": "9c213c26ba79ce009a2a024f5f5a2492dca2d4adf276a17839c097b14d57fef2",
         "v_valid_at": "2026-03-01T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_60989809d2e6eda8"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_60989809d2e6eda8"
       },
       {
         "labels": [
@@ -2466,10 +2466,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "e811ad32b9c033c46bd0d34bcaf1ba0baed441ceb2577116d0ee8fafca113e9b",
+        "target": "14dc466f51804667f611dd6e21f463f2bc4db6fe8010376f6a495a1787cf6119",
         "v_valid_at": "2026-01-06T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_81fbdf92be879bdc"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_81fbdf92be879bdc"
       },
       {
         "labels": [
@@ -2477,10 +2477,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "7b854d1fc3793682dac4aa50f341655ac9c30c197ad4a20eb56dab519c554762",
+        "target": "27cf0aa1c2c08dce504179ecd36a1ee5734908c6d2fae2816c1a55de61a90e2a",
         "v_valid_at": "2026-01-07T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_9803826c7cde931d"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_9803826c7cde931d"
       },
       {
         "labels": [
@@ -2488,10 +2488,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "304a4f03448f7ee74436c2955e359848b0382796b55dcb311145676e9bcc4800",
+        "target": "1e56768fc12eb3c92e025f1745fc83702df3edacc7e38a381ef2626d151dc045",
         "v_valid_at": "2026-01-26T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_9d9afafc587af276"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_9d9afafc587af276"
       },
       {
         "labels": [
@@ -2499,10 +2499,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "02364d87c42b2bb4ca4e2630f6a8efe33a772aed053aeb18ae2dc0a42218ac30",
+        "target": "8478bfecc280448409d28589ab9edbb91a6e82479034fdddb1ddf9171b4805c5",
         "v_valid_at": "2026-01-08T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cb131a166e55b1d5"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cb131a166e55b1d5"
       },
       {
         "labels": [
@@ -2510,10 +2510,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "cb8466eddc3d3252dbc107cde959456b5a50ca4d10f1bb27bb8eb8b99b781e4e",
+        "target": "3d2ccafa594745371786d8f91f01f72fa2d186d4deff6d0ae1c308dd66d0e90f",
         "v_valid_at": "2026-01-12T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cb1cbaaf88cdd52f"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cb1cbaaf88cdd52f"
       },
       {
         "labels": [
@@ -2521,10 +2521,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "3eee4c8aea98e12196181fc76ea596257a1933ab57ef2ddb7b494458f3b7a39c",
+        "target": "8e35e9b46bc94ceecd941234372cedd11c713cbde40b946717994537dcda7bcd",
         "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cbb3629909edc4d4"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cbb3629909edc4d4"
       },
       {
         "labels": [
@@ -2532,10 +2532,10 @@
         ],
         "rel": "CURRENT_ANCHOR",
         "rprops": {},
-        "target": "b716720d3c7e4212efee16bfb08b3b4f352c82399fdabb40f431f89ed3cf80a8",
+        "target": "e25613d0ec460c8ad9655f7887d55da1f5881b2e3102ff6a61814a868ba55b3b",
         "v_valid_at": "2026-02-09T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cbb3629909edc4d4"
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cbb3629909edc4d4"
       },
       {
         "labels": [
@@ -2708,13 +2708,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_45b26153b75ae103",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_45b26153b75ae103",
         "view_kind": "scalar_history",
         "view_name": "me's savings history: 1 assertion(s), 2026-01-20 to 2026-01-20. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:63>\", \"operation\": \"delta\", \"value\": \"5\", \"value_json\": 5, \"valid_at\": \"2026-01-20T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-lonely-delta\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me savings delta 5\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — savings history: 1 assertion(s) [1 delta] from 2026-01-20 to 2026-01-20",
         "view_value": 1.0
@@ -2762,13 +2762,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_5aaf2f05ec4ddf4c",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_5aaf2f05ec4ddf4c",
         "view_kind": "scalar_history",
         "view_name": "me's weight history: 1 assertion(s), 2026-01-05 to 2026-01-05. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:65>\", \"operation\": \"absolute\", \"value\": \"80\", \"value_json\": 80, \"valid_at\": \"2026-01-05T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-weight-kg\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me weight absolute 80\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — weight history: 1 assertion(s) [1 absolute] from 2026-01-05 to 2026-01-05",
         "view_value": 1.0
@@ -2817,13 +2817,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_5d925b1d6ea485b0",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_5d925b1d6ea485b0",
         "view_kind": "scalar_history",
         "view_name": "me's wake history: 2 assertion(s), 2026-01-10 to 2026-02-10. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:67>\", \"operation\": \"absolute\", \"value\": \"07:30\", \"value_json\": \"07:30\", \"valid_at\": \"2026-01-10T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-wake-set\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me wake absolute 07:30\"}, {\"assertion_id\": \"<uuid:68>\", \"operation\": \"expire\", \"value\": \"07:30\", \"value_json\": \"07:30\", \"valid_at\": \"2026-02-10T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-wake-expire\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me wake expire 07:30\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — wake history: 2 assertion(s) [1 absolute, 1 expire] from 2026-01-10 to 2026-02-10",
         "view_value": 2.0
@@ -2874,13 +2874,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_60989809d2e6eda8",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_60989809d2e6eda8",
         "view_kind": "scalar_history",
         "view_name": "me's owned history: 4 assertion(s), 2026-01-01 to 2026-03-01. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:70>\", \"operation\": \"absolute\", \"value\": \"20\", \"value_json\": 20, \"valid_at\": \"2026-01-01T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-own20\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned absolute 20\"}, {\"assertion_id\": \"<uuid:71>\", \"operation\": \"absolute\", \"value\": \"25\", \"value_json\": 25, \"valid_at\": \"2026-01-15T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-own25-backdated\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned absolute 25\"}, {\"assertion_id\": \"<uuid:72>\", \"operation\": \"absolute\", \"value\": \"37\", \"value_json\": 37, \"valid_at\": \"2026-02-01T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-own37\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned absolute 37\"}, {\"assertion_id\": \"<uuid:73>\", \"operation\": \"delta\", \"value\": \"3\", \"value_json\": 3, \"valid_at\": \"2026-03-01T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-own-delta\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me owned delta 3\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — owned history: 4 assertion(s) [3 absolute, 1 delta] from 2026-01-01 to 2026-03-01",
         "view_value": 4.0
@@ -2928,13 +2928,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_81fbdf92be879bdc",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_81fbdf92be879bdc",
         "view_kind": "scalar_history",
         "view_name": "me's weight history: 1 assertion(s), 2026-01-06 to 2026-01-06. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:75>\", \"operation\": \"absolute\", \"value\": \"176\", \"value_json\": 176, \"valid_at\": \"2026-01-06T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-weight-lb\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me weight absolute 176\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — weight history: 1 assertion(s) [1 absolute] from 2026-01-06 to 2026-01-06",
         "view_value": 1.0
@@ -2982,13 +2982,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_9803826c7cde931d",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_9803826c7cde931d",
         "view_kind": "scalar_history",
         "view_name": "me's goal (gym) history: 1 assertion(s), 2026-01-07 to 2026-01-07. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:77>\", \"operation\": \"absolute\", \"value\": \"4\", \"value_json\": 4, \"valid_at\": \"2026-01-07T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-goal-gym\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me goal absolute 4\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — goal (gym) history: 1 assertion(s) [1 absolute] from 2026-01-07 to 2026-01-07",
         "view_value": 1.0
@@ -3036,13 +3036,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_9d9afafc587af276",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_9d9afafc587af276",
         "view_kind": "scalar_history",
         "view_name": "me's gym sessions history: 1 assertion(s), 2026-01-26 to 2026-01-26. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:79>\", \"operation\": \"absolute\", \"value\": \"10\", \"value_json\": 10, \"valid_at\": \"2026-01-26T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-gym-reset\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me gym_sessions absolute 10\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — gym sessions history: 1 assertion(s) [1 absolute] from 2026-01-26 to 2026-01-26",
         "view_value": 1.0
@@ -3090,13 +3090,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_cb131a166e55b1d5",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_cb131a166e55b1d5",
         "view_kind": "scalar_history",
         "view_name": "me's goal (run) history: 1 assertion(s), 2026-01-08 to 2026-01-08. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:81>\", \"operation\": \"absolute\", \"value\": \"2\", \"value_json\": 2, \"valid_at\": \"2026-01-08T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-goal-run\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me goal absolute 2\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — goal (run) history: 1 assertion(s) [1 absolute] from 2026-01-08 to 2026-01-08",
         "view_value": 1.0
@@ -3144,13 +3144,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_cb1cbaaf88cdd52f",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_cb1cbaaf88cdd52f",
         "view_kind": "scalar_history",
         "view_name": "me's bedtime history: 1 assertion(s), 2026-01-12 to 2026-01-12. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:83>\", \"operation\": \"absolute\", \"value\": \"23:00\", \"value_json\": \"23:00\", \"valid_at\": \"2026-01-12T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-bed\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me bedtime absolute 23:00\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — bedtime history: 1 assertion(s) [1 absolute] from 2026-01-12 to 2026-01-12",
         "view_value": 1.0
@@ -3199,13 +3199,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::sh_cbb3629909edc4d4",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::sh_cbb3629909edc4d4",
         "view_kind": "scalar_history",
         "view_name": "me's budget history: 2 assertion(s), 2026-01-09 to 2026-02-09. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:85>\", \"operation\": \"absolute\", \"value\": \"500\", \"value_json\": 500.00, \"valid_at\": \"2026-01-09T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-budget\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me budget absolute 500.00\"}, {\"assertion_id\": \"<uuid:86>\", \"operation\": \"delta\", \"value\": \"-45.5\", \"value_json\": -45.50, \"valid_at\": \"2026-02-09T00:00:00Z\", \"episode_uuid\": \"a0-base-b-ep-budget-delta\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me budget delta -45.50\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_history",
         "view_summary": "me — budget history: 2 assertion(s) [1 absolute, 1 delta] from 2026-01-09 to 2026-02-09",
         "view_value": 2.0
@@ -3347,7 +3347,7 @@
         "ss_scope": "",
         "ss_unit": "kg",
         "ss_value": "80",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_5aaf2f05ec4ddf4c",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_5aaf2f05ec4ddf4c",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -3358,12 +3358,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_5aaf2f05ec4ddf4c",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_5aaf2f05ec4ddf4c",
         "view_kind": "scalar_state",
         "view_name": "me's weight: 80. current weight = 80.",
         "view_sig": "80|2026-01-05T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — weight = 80 (current as of 2026-01-05)",
         "view_value": 80.0
@@ -3399,7 +3399,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "40",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_60989809d2e6eda8",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_60989809d2e6eda8",
         "summary": "",
         "supporting_event_count": 2,
         "type": "SEMANTIC",
@@ -3410,12 +3410,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_60989809d2e6eda8",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_60989809d2e6eda8",
         "view_kind": "scalar_state",
         "view_name": "me's owned: 40. current owned = 40.",
         "view_sig": "40|2026-03-01T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — owned = 40 (current as of 2026-03-01)",
         "view_value": 40.0
@@ -3449,7 +3449,7 @@
         "ss_scope": "",
         "ss_unit": "lb",
         "ss_value": "176",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_81fbdf92be879bdc",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_81fbdf92be879bdc",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -3460,12 +3460,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_81fbdf92be879bdc",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_81fbdf92be879bdc",
         "view_kind": "scalar_state",
         "view_name": "me's weight: 176. current weight = 176.",
         "view_sig": "176|2026-01-06T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — weight = 176 (current as of 2026-01-06)",
         "view_value": 176.0
@@ -3499,7 +3499,7 @@
         "ss_scope": "gym",
         "ss_unit": "",
         "ss_value": "4",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_9803826c7cde931d",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_9803826c7cde931d",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -3510,12 +3510,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_9803826c7cde931d",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_9803826c7cde931d",
         "view_kind": "scalar_state",
         "view_name": "me's goal (gym): 4. current goal (gym) = 4.",
         "view_sig": "4|2026-01-07T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — goal (gym) = 4 (current as of 2026-01-07)",
         "view_value": 4.0
@@ -3549,7 +3549,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "10",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_9d9afafc587af276",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_9d9afafc587af276",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -3560,12 +3560,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_9d9afafc587af276",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_9d9afafc587af276",
         "view_kind": "scalar_state",
         "view_name": "me's gym sessions: 10. current gym sessions = 10.",
         "view_sig": "10|2026-01-26T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — gym sessions = 10 (current as of 2026-01-26)",
         "view_value": 10.0
@@ -3599,7 +3599,7 @@
         "ss_scope": "run",
         "ss_unit": "",
         "ss_value": "2",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cb131a166e55b1d5",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cb131a166e55b1d5",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -3610,12 +3610,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cb131a166e55b1d5",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cb131a166e55b1d5",
         "view_kind": "scalar_state",
         "view_name": "me's goal (run): 2. current goal (run) = 2.",
         "view_sig": "2|2026-01-08T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — goal (run) = 2 (current as of 2026-01-08)",
         "view_value": 2.0
@@ -3649,7 +3649,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "23:00",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cb1cbaaf88cdd52f",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cb1cbaaf88cdd52f",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -3660,12 +3660,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cb1cbaaf88cdd52f",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cb1cbaaf88cdd52f",
         "view_kind": "scalar_state",
         "view_name": "me's bedtime: 23:00. current bedtime = 23:00.",
         "view_sig": "23:00|2026-01-12T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — bedtime = 23:00 (current as of 2026-01-12)",
         "view_value": 0.0
@@ -3701,7 +3701,7 @@
         "ss_scope": "",
         "ss_unit": "usd",
         "ss_value": "454.5",
-        "ss_view_key_current": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cbb3629909edc4d4",
+        "ss_view_key_current": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cbb3629909edc4d4",
         "summary": "",
         "supporting_event_count": 2,
         "type": "SEMANTIC",
@@ -3712,12 +3712,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-base-b::09b4bb6a-7ffc-5f26-82fc-fc0a288b3654::ss_cbb3629909edc4d4",
+        "view_key": "a0-base-b::317337d7-9ad8-503b-b098-4e9a628f4cee::ss_cbb3629909edc4d4",
         "view_kind": "scalar_state",
         "view_name": "me's budget: 454.5. current budget = 454.5.",
         "view_sig": "454.5|2026-02-09T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "09b4bb6a-7ffc-5f26-82fc-fc0a288b3654",
+        "view_subject_uuid": "317337d7-9ad8-503b-b098-4e9a628f4cee",
         "view_subtype": "scalar_state",
         "view_summary": "me — budget = 454.5 (current as of 2026-02-09)",
         "view_value": 454.5
@@ -3875,10 +3875,10 @@
           "ordinal": 1,
           "valid_at": "2026-02-05T00:00:00Z"
         },
-        "target": "32d8e108222c46e271d4001abcf807bba247168b84cbf0b0fec0a5f0a092618c",
+        "target": "d9eec2d5fbdd3013297b47d9c948887165e51a3ffcaba8630139d981e20fbc8f",
         "v_valid_at": "2026-02-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_5f5320e45400d37a"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_5f5320e45400d37a"
       },
       {
         "labels": [
@@ -3890,25 +3890,10 @@
           "ordinal": 0,
           "valid_at": "2026-02-04T00:00:00Z"
         },
-        "target": "d77506df75f952cfc705b1206d2f7d0a3dcecdba3f67e5cc967000f32e69d656",
+        "target": "edb010d4441da0a85b64023fca48868223aa67d60a2db7d290bc333119e769ec",
         "v_valid_at": "2026-02-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_5f5320e45400d37a"
-      },
-      {
-        "labels": [
-          "TypedAssertion"
-        ],
-        "rel": "HISTORY_ENTRY",
-        "rprops": {
-          "operation": "occurrence",
-          "ordinal": 2,
-          "valid_at": "2026-02-03T00:00:00Z"
-        },
-        "target": "14b81c9f317a99757c7677790f8d8c16f8d5490ab794c132d9ab92def2eba407",
-        "v_valid_at": "2026-02-03T00:00:00.000000000+00:00",
-        "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_7ce513bacd7edda4"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_5f5320e45400d37a"
       },
       {
         "labels": [
@@ -3920,10 +3905,25 @@
           "ordinal": 0,
           "valid_at": "2026-02-01T00:00:00Z"
         },
-        "target": "3f41df6bcb1654076f415b2cff670b68540dcb234e7c0ac1e756646f0a975fe8",
+        "target": "62a2701f40fe349aab4a072bacc5a18a19b9fbf3abacf7a6e584b8083b662098",
         "v_valid_at": "2026-02-03T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_7ce513bacd7edda4"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_7ce513bacd7edda4"
+      },
+      {
+        "labels": [
+          "TypedAssertion"
+        ],
+        "rel": "HISTORY_ENTRY",
+        "rprops": {
+          "operation": "occurrence",
+          "ordinal": 2,
+          "valid_at": "2026-02-03T00:00:00Z"
+        },
+        "target": "63c8c3061dabb4134b6c73b4e9e4d521d737b0292effac5d596dbed4f0d7b4e3",
+        "v_valid_at": "2026-02-03T00:00:00.000000000+00:00",
+        "view_current": true,
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_7ce513bacd7edda4"
       },
       {
         "labels": [
@@ -3935,10 +3935,10 @@
           "ordinal": 1,
           "valid_at": "2026-02-02T00:00:00Z"
         },
-        "target": "ff784c5801bc90990150b78374a52d7d458f74c8ca4a4aed8a0ec2012b2a02f5",
+        "target": "7711f4c87b2c03f2d3b707353da9e91200f00eb6d38f09b0be303e417cf9259e",
         "v_valid_at": "2026-02-03T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_7ce513bacd7edda4"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_7ce513bacd7edda4"
       },
       {
         "labels": [
@@ -3950,10 +3950,10 @@
           "ordinal": 0,
           "valid_at": "2026-02-06T00:00:00Z"
         },
-        "target": "fb1366f7d8811b849b9339bd2f9bfec4628faa025794d5d59dcf800f6b9f57f7",
+        "target": "14b54300f3133445056ff77a3a86b877bef100e7a80d36f65f3e78125b18ad42",
         "v_valid_at": "2026-02-06T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_cf43d1ce071539ac"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_cf43d1ce071539ac"
       },
       {
         "labels": [
@@ -3961,10 +3961,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "32d8e108222c46e271d4001abcf807bba247168b84cbf0b0fec0a5f0a092618c",
+        "target": "d9eec2d5fbdd3013297b47d9c948887165e51a3ffcaba8630139d981e20fbc8f",
         "v_valid_at": "2026-02-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_5f5320e45400d37a"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_5f5320e45400d37a"
       },
       {
         "labels": [
@@ -3972,10 +3972,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "d77506df75f952cfc705b1206d2f7d0a3dcecdba3f67e5cc967000f32e69d656",
+        "target": "edb010d4441da0a85b64023fca48868223aa67d60a2db7d290bc333119e769ec",
         "v_valid_at": "2026-02-05T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_5f5320e45400d37a"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_5f5320e45400d37a"
       },
       {
         "labels": [
@@ -3983,10 +3983,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "14b81c9f317a99757c7677790f8d8c16f8d5490ab794c132d9ab92def2eba407",
+        "target": "62a2701f40fe349aab4a072bacc5a18a19b9fbf3abacf7a6e584b8083b662098",
         "v_valid_at": "2026-02-03T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_7ce513bacd7edda4"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_7ce513bacd7edda4"
       },
       {
         "labels": [
@@ -3994,10 +3994,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "3f41df6bcb1654076f415b2cff670b68540dcb234e7c0ac1e756646f0a975fe8",
+        "target": "63c8c3061dabb4134b6c73b4e9e4d521d737b0292effac5d596dbed4f0d7b4e3",
         "v_valid_at": "2026-02-03T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_7ce513bacd7edda4"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_7ce513bacd7edda4"
       },
       {
         "labels": [
@@ -4005,10 +4005,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "ff784c5801bc90990150b78374a52d7d458f74c8ca4a4aed8a0ec2012b2a02f5",
+        "target": "7711f4c87b2c03f2d3b707353da9e91200f00eb6d38f09b0be303e417cf9259e",
         "v_valid_at": "2026-02-03T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_7ce513bacd7edda4"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_7ce513bacd7edda4"
       },
       {
         "labels": [
@@ -4016,10 +4016,10 @@
         ],
         "rel": "CONTRIBUTED_TO",
         "rprops": {},
-        "target": "fb1366f7d8811b849b9339bd2f9bfec4628faa025794d5d59dcf800f6b9f57f7",
+        "target": "14b54300f3133445056ff77a3a86b877bef100e7a80d36f65f3e78125b18ad42",
         "v_valid_at": "2026-02-06T00:00:00.000000000+00:00",
         "view_current": true,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_cf43d1ce071539ac"
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_cf43d1ce071539ac"
       }
     ],
     "nodes": [
@@ -4141,13 +4141,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_5f5320e45400d37a",
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_5f5320e45400d37a",
         "view_kind": "scalar_history",
         "view_name": "me's museum count history: 2 assertion(s), 2026-02-04 to 2026-02-05. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:106>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-02-04T00:00:00Z\", \"episode_uuid\": \"a0-count-match-ep-museum-m1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me museum_visits occurrence 1\"}, {\"assertion_id\": \"<uuid:107>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-02-05T00:00:00Z\", \"episode_uuid\": \"a0-count-match-ep-museum-m2\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me museum_visits occurrence 1\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "view_subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "view_subtype": "scalar_history",
         "view_summary": "me — museum count history: 2 assertion(s) [2 occurrence] from 2026-02-04 to 2026-02-05",
         "view_value": 2.0
@@ -4197,13 +4197,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_7ce513bacd7edda4",
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_7ce513bacd7edda4",
         "view_kind": "scalar_history",
         "view_name": "me's model kit count history: 3 assertion(s), 2026-02-01 to 2026-02-03. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:109>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-02-01T00:00:00Z\", \"episode_uuid\": \"a0-count-match-ep-kit-bought1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me bought_kits occurrence 1\"}, {\"assertion_id\": \"<uuid:110>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-02-02T00:00:00Z\", \"episode_uuid\": \"a0-count-match-ep-kit-finished1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me finished_kits occurrence 1\"}, {\"assertion_id\": \"<uuid:111>\", \"operation\": \"occurrence\", \"value\": \"1\", \"value_json\": 1, \"valid_at\": \"2026-02-03T00:00:00Z\", \"episode_uuid\": \"a0-count-match-ep-kit-bought2\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me bought_kits occurrence 1\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "view_subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "view_subtype": "scalar_history",
         "view_summary": "me — model kit count history: 3 assertion(s) [3 occurrence] from 2026-02-01 to 2026-02-03",
         "view_value": 3.0
@@ -4251,13 +4251,13 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::sh_cf43d1ce071539ac",
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::sh_cf43d1ce071539ac",
         "view_kind": "scalar_history",
         "view_name": "me's concert ticket spend history: 1 assertion(s), 2026-02-06 to 2026-02-06. advisory scalar history — not an absolute current total.",
         "view_payload": "[{\"assertion_id\": \"<uuid:113>\", \"operation\": \"occurrence\", \"value\": \"20\", \"value_json\": 20.00, \"valid_at\": \"2026-02-06T00:00:00Z\", \"episode_uuid\": \"a0-count-match-ep-spend-m1\", \"turn_id\": \"\", \"evidence_tier\": \"agent\", \"stated_span\": \"me concert_spend occurrence 20.00\"}]",
         "view_sig": "<opaque>",
         "view_subject": "me",
-        "view_subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "view_subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "view_subtype": "scalar_history",
         "view_summary": "me — concert ticket spend history: 1 assertion(s) [1 occurrence] from 2026-02-06 to 2026-02-06",
         "view_value": 1.0
@@ -4297,7 +4297,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "2",
-        "ss_view_key_current": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_5f5320e45400d37a",
+        "ss_view_key_current": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_5f5320e45400d37a",
         "summary": "",
         "supporting_event_count": 2,
         "type": "SEMANTIC",
@@ -4308,12 +4308,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_5f5320e45400d37a",
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_5f5320e45400d37a",
         "view_kind": "scalar_state",
         "view_name": "me's museum count: 2. current museum count = 2.",
         "view_sig": "2|2026-02-05T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "view_subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "view_subtype": "scalar_state",
         "view_summary": "me — museum count = 2 (current as of 2026-02-05)",
         "view_value": 2.0
@@ -4355,7 +4355,7 @@
         "ss_scope": "",
         "ss_unit": "",
         "ss_value": "3",
-        "ss_view_key_current": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_7ce513bacd7edda4",
+        "ss_view_key_current": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_7ce513bacd7edda4",
         "summary": "",
         "supporting_event_count": 3,
         "type": "SEMANTIC",
@@ -4366,12 +4366,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_7ce513bacd7edda4",
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_7ce513bacd7edda4",
         "view_kind": "scalar_state",
         "view_name": "me's model kit count: 3. current model kit count = 3.",
         "view_sig": "3|2026-02-03T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "view_subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "view_subtype": "scalar_state",
         "view_summary": "me — model kit count = 3 (current as of 2026-02-03)",
         "view_value": 3.0
@@ -4409,7 +4409,7 @@
         "ss_scope": "",
         "ss_unit": "usd",
         "ss_value": "20",
-        "ss_view_key_current": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_cf43d1ce071539ac",
+        "ss_view_key_current": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_cf43d1ce071539ac",
         "summary": "",
         "supporting_event_count": 1,
         "type": "SEMANTIC",
@@ -4420,12 +4420,12 @@
         "view_class": "FACT",
         "view_current": true,
         "view_fence_generation": 0,
-        "view_key": "a0-count-match::e66b93cb-3843-5e6c-88a3-21c3f7ce7899::ss_cf43d1ce071539ac",
+        "view_key": "a0-count-match::3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3::ss_cf43d1ce071539ac",
         "view_kind": "scalar_state",
         "view_name": "me's concert ticket spend: 20. current concert ticket spend = 20.",
         "view_sig": "20|2026-02-06T00:00:00Z",
         "view_subject": "me",
-        "view_subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "view_subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "view_subtype": "scalar_state",
         "view_summary": "me — concert ticket spend = 20 (current as of 2026-02-06)",
         "view_value": 20.0
