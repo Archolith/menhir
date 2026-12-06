@@ -1394,6 +1394,14 @@ class MemoryGraphAdapter:
     def force_reset_failed_episode(self, episode_uuid: str) -> bool:
         return self._episodes.force_reset_failed_episode(episode_uuid)
 
+    def detach_ready_episode_for_reextraction(
+        self, episode_uuid: str, *, namespace_key: str | None = None, max_unknown: int = 0,
+        run_id: str | None = None,
+    ) -> Any:
+        return self._episodes.detach_ready_episode_for_reextraction(
+            episode_uuid, namespace_key=namespace_key, max_unknown=max_unknown, run_id=run_id
+        )
+
     def force_release_episode_lease(
         self, episode_uuid: str, *, max_attempts: int
     ) -> bool:

@@ -30,6 +30,23 @@ _EXHAUSTED_EPISODE_FETCH_LIMIT = 200
 #: rather than passed as a parameter so the parameter set stays exactly ``{session_id}``.
 _ORPHAN_EPISODE_MIN_AGE_DAYS = 7
 
+#: ``force_reenrich``'s PENDING reset, over ``n``. The READY detach for in-place re-extraction
+#: (#469, ``episode_reextract_detach``) applies the same reset instead of keeping a second one.
+FORCE_RESET_SET: tuple[str, ...] = (
+    "n.processing_state = 'PENDING'",
+    "n.processing_stage = 'queued'",
+    "n.processing_progress = 0.0",
+    "n.processing_steps_completed = 0",
+    "n.processing_llm_tasks_attempt = 0",
+    "n.processing_attempts = 0",
+    "n.processing_owner = null",
+    "n.processing_lease_expires_at = null",
+    "n.processing_heartbeat_at = datetime()",
+    "n.processing_started_at = null",
+    "n.processing_completed_at = null",
+    "n.processing_error = null",
+)
+
 
 class EpisodeMaintenanceRepository:
     """Scheduled reset, recovery, and cleanup operations."""
@@ -123,27 +140,27 @@ class EpisodeMaintenanceRepository:
             Cypher()
             .match("(n:Episodic {uuid: $uuid})")
             .where("n.processing_state IN ['FAILED', 'PENDING']", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
-            .set(
-                (
-                    "n.processing_state = 'PENDING'",
-                    "n.processing_stage = 'queued'",
-                    "n.processing_progress = 0.0",
-                    "n.processing_steps_completed = 0",
-                    "n.processing_llm_tasks_attempt = 0",
-                    "n.processing_attempts = 0",
-                    "n.processing_owner = null",
-                    "n.processing_lease_expires_at = null",
-                    "n.processing_heartbeat_at = datetime()",
-                    "n.processing_started_at = null",
-                    "n.processing_completed_at = null",
-                    "n.processing_error = null",
-                )
-            )
+            .set(FORCE_RESET_SET)
             .return_raw("count(n) AS reset")
             .build()
         )
         rows = self.neo4j.execute(query, {"uuid": episode_uuid})
         return bool(rows and int(rows[0].get("reset", 0)) > 0)
+
+    def detach_ready_episode_for_reextraction(
+        self, episode_uuid: str, *, namespace_key: str | None = None, max_unknown: int = 0,
+        run_id: str | None = None,
+    ) -> Any:
+        """In-place re-extraction (#469): detach a READY episode's extraction and requeue it.
+
+        Returns a ``DetachResult``; raises ``DetachRefused`` with nothing written.
+        """
+        from menhir.infrastructure.episode_reextract_detach import detach_ready_episode
+
+        return detach_ready_episode(
+            self.neo4j, episode_uuid, namespace_key=namespace_key, max_unknown=max_unknown,
+            run_id=run_id,
+        )
 
     def force_release_episode_lease(self, episode_uuid: str, *, max_attempts: int) -> bool:
         query = build_reset_or_fail_query(
