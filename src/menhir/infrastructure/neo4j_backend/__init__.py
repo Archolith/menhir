@@ -6,6 +6,14 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.base.graph_writes import (
+    REPLAY_SEED_INSTANTS,
+    REPLAY_TURN_INSTANTS,
+    carry_replay_evidence,
+    map_replay_instants,
+    write_replay_loose_turns,
+    write_replay_verbatim_episodes,
+)
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 
 if TYPE_CHECKING:
@@ -17,6 +25,22 @@ if TYPE_CHECKING:
 
 # Match the namespace precedence used by merge eligibility and tenancy predicates.
 _SUBJECT_EXPORT_NAMESPACE = "coalesce({var}.namespace, {var}.group_id, 'default')"
+
+
+def _portable_replay_properties(properties: dict[str, Any]) -> dict[str, Any]:
+    """Translate typed instants to the portable Python representation for another engine."""
+    from neo4j.time import DateTime
+
+    def portable(value: Any) -> Any:
+        if isinstance(value, DateTime):
+            if value.nanosecond % 1000:
+                raise ValueError("Cross-engine replay cannot preserve a timestamp finer than microseconds")
+            return value.to_native()
+        if isinstance(value, list):
+            return [portable(item) for item in value]
+        return value
+
+    return {key: portable(value) for key, value in properties.items()}
 
 
 class Neo4jBackend(GraphBackend):
@@ -246,6 +270,20 @@ class Neo4jBackend(GraphBackend):
             namespaces,
             max_embedding_failures=max_embedding_failures,
             embedding_model=embedding_model,
+        )
+
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        from menhir.infrastructure.ingest_receipt_inventory import read_graphiti_coverage
+
+        return read_graphiti_coverage(
+            self._store,
+            namespaces,
+            declared_version=declared_version,
         )
 
     def resolve_structural_entities(
@@ -519,7 +557,7 @@ class Neo4jBackend(GraphBackend):
             item_kind, item_uuid
         )
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         from menhir.infrastructure.schema import (
             GRAPHITI_OWNED_INDEXES,
             PHASE_ONE_REQUIRED_CONSTRAINTS,
@@ -585,11 +623,11 @@ class Neo4jBackend(GraphBackend):
         online = {str(name) for name in (rows[0].get("names", []) if rows else [])}
         return all(name in online for name in SCALAR_STATE_REQUIRED_INDEXES)
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
         from menhir.infrastructure.memory_graph_adapter import PhaseOneSchemaResult
         from menhir.infrastructure.schema import get_phase1_bootstrap_queries
 
-        queries = get_phase1_bootstrap_queries()
+        queries = get_phase1_bootstrap_queries(schema_only=schema_only)
         failures: list[str] = []
         for query in queries:
             try:
@@ -891,33 +929,17 @@ class Neo4jBackend(GraphBackend):
                 params=tenant_scope_params(namespace),
             ) or []
         ]
-        if loose:
-            target.write_replay_loose_turns(loose)
         rows = self._store.execute(
             f"MATCH (n:Episodic) WHERE {tenant_scope_cypher('n')} AND {verbatim_skipped_cypher('n')} "
             "OPTIONAL MATCH (n)-[:ADMITTED_ON]->(t:TurnEvidence) "
             "RETURN properties(n) AS node, [x IN collect(t) WHERE x IS NOT NULL | properties(x)] AS turns",
             params=tenant_scope_params(namespace),
         ) or []
-        if not rows:
-            return len(loose)
-        ready = target.ready_replay_projections(
-            sorted({r["node"]["extraction_skipped_for"] for r in rows})
-        )
-        batch = [
-            {"node": r["node"], "turns": [t for t in r["turns"] if t.get("turn_id")]}
-            for r in rows
-            if r["node"].get("extraction_skipped_for") in ready
-        ]
-        if batch:
-            target.write_replay_verbatim_episodes(batch)
-        return len(batch) + len(loose)
+        portable = _portable_replay_properties if target.name != self.name else dict
+        return carry_replay_evidence(target, loose, rows, episode_properties=portable, turn_properties=portable)
 
     def write_replay_loose_turns(self, turns: list[dict[str, Any]]) -> None:
-        self._store.execute(
-            "UNWIND $turns AS turn MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn",
-            params={"turns": turns},
-        )
+        write_replay_loose_turns(self._store.execute, turns)
 
     def ready_replay_projections(self, uuids: list[str]) -> set[str]:
         rows = self._store.execute(
@@ -928,13 +950,7 @@ class Neo4jBackend(GraphBackend):
         return {r["uuid"] for r in (rows or [])}
 
     def write_replay_verbatim_episodes(self, batch: list[dict[str, Any]]) -> None:
-        self._store.execute(
-            "UNWIND $rows AS row MERGE (n:Episodic {uuid: row.node.uuid}) SET n = row.node "
-            "WITH n, row UNWIND row.turns AS turn "
-            "MERGE (t:TurnEvidence {turn_id: turn.turn_id}) SET t += turn "
-            "MERGE (n)-[:ADMITTED_ON]->(t)",
-            params={"rows": batch},
-        )
+        write_replay_verbatim_episodes(self._store.execute, batch)
 
     def close(self) -> None:
         self._store.close()
@@ -1185,6 +1201,24 @@ class Neo4jBackend(GraphBackend):
             params=tenant_scope_params(namespace),
         )
         return [dict(row) for row in rows]
+
+    def prepare_replay_seed(
+        self, episode: Mapping[str, Any], turns: tuple[Mapping[str, Any], ...]
+    ) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+        from menhir.domain.temporal import parse_iso8601
+
+        def typed(value: Any) -> Any:
+            if not isinstance(value, str):
+                return value
+            instant = parse_iso8601(value)
+            if instant is None:
+                raise ValueError("Invalid ISO timestamp in replay seed")
+            return instant
+
+        return (
+            map_replay_instants(episode, REPLAY_SEED_INSTANTS, typed),
+            tuple(map_replay_instants(turn, REPLAY_TURN_INSTANTS, typed) for turn in turns),
+        )
 
     def replay_queue_link_state(self, queue_uuid: str) -> str | None:
         """The queue node's state when its publish already linked a twin, else None (read-only)."""

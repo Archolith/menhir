@@ -257,6 +257,21 @@ def test_export_requires_an_explicit_bolt_address(tmp_path, manifests):
     assert "explicit port" in result.output
 
 
+def test_export_requires_offline_attestation_for_falkor(tmp_path, manifests):
+    from click import unstyle
+
+    _, target = manifests
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps(target), encoding="utf-8")
+    snapshot = tmp_path / "snapshot.rdb"
+    snapshot.touch()
+
+    result = CliRunner().invoke(app, ["ingest-export", str(contract), f"falkor:{snapshot}"])
+
+    assert result.exit_code == 2
+    assert "--offline-snapshot" in unstyle(result.output)
+
+
 def test_planner_rejects_receipt_inventory_outside_declared_scope(tmp_path, manifests):
     source, _ = manifests
     source["receipt_inventory"] = {
@@ -532,6 +547,43 @@ def test_export_marks_receipts_stale_when_the_contract_version_differs(
     assert seen["embedding_model"] == "m-1"
     # It records the store id, so ingest-apply can refuse another graph (review F7).
     assert json.loads(result.stdout)["store_id"] == "store-1"
+
+
+def test_export_uses_read_only_snapshot_endpoint(tmp_path, manifests, monkeypatch):
+    from types import SimpleNamespace
+
+    import menhir.infrastructure.neo4j as neo4j_module
+    from menhir.cli import replay_endpoint
+    from menhir.domain.ingest_manifest import Coverage
+
+    _, target = manifests
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps(target), encoding="utf-8")
+    snapshot = tmp_path / "snapshot.rdb"
+    seen = _fake_export(
+        monkeypatch,
+        Coverage(unit="episode", expected=2, outcomes={"complete": 2}, basis="observed_snapshot"),
+    )
+
+    def open_store(_settings, *, read_only):
+        seen["read_only"] = read_only
+        return neo4j_module.Neo4jRepository()
+
+    def parse(address):
+        assert address == f"falkor:{snapshot}"
+        return SimpleNamespace(embedded_path=snapshot, open_store=open_store)
+
+    monkeypatch.setattr(replay_endpoint, "parse_replay_endpoint", parse)
+    result = CliRunner().invoke(
+        app, ["ingest-export", str(contract), f"falkor:{snapshot}", "--offline-snapshot"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert seen["read_only"] is True
+    assert seen["embedding_model"] == "m-1"
+    exported = json.loads(result.stdout)
+    assert exported["store_id"] == "store-1"
+    assert exported["stages"]["embeddings"]["coverage"]["outcomes"] == {"complete": 2}
 
 
 @pytest.mark.parametrize("version", ['"1"', "1.0", "null"])

@@ -29,6 +29,8 @@ from menhir.domain.namespace import (
     tenant_scope_params,
     turn_evidence_cursor_keys,
 )
+from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
+from menhir.infrastructure.base.graph_writes import write_turn_evidence
 
 # Discovery over the stored spellings of a silo (#170). A row's silo: null and '' are the default
 # silo (namespace_spellings). A row's cursor key: its stored spelling (null -> $null_key), so each
@@ -298,52 +300,11 @@ class TurnEvidenceRepository:
                 prompt_id=prompt_id, namespace=namespace,
             )
         )
-        rows = self._neo4j.execute(
-            """
-            MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
-            ON CREATE SET f.generation = 0, f.created_at = datetime()
-            SET f.lock_nonce = $operation_id, f.locked_at = datetime()
-            WITH f
-            MERGE (t:TurnEvidence {turn_key: $turn_key})
-            ON CREATE SET
-                t.turn_id = randomUuid(),
-                t.recorded_at = datetime(),
-                t.occurred_at = CASE
-                    WHEN $occurred_at IS NULL THEN null
-                    ELSE datetime($occurred_at)
-                END,
-                t.role = $role,
-                t.declarant = $declarant,
-                t.text = $text,
-                t.session_id = $session_id,
-                t.namespace = $namespace,
-                t.source_kind = $source_kind,
-                t.source_id = $source_id,
-                t.source_client = $source_client,
-                t.hook_version = $hook_version,
-                t.cwd = $cwd,
-                t.transcript_path = $transcript_path,
-                t.triage_reason = $triage_reason,
-                t.triage_version = $triage_version,
-                t.prompt_length = $prompt_length,
-                t.prompt_hash = $prompt_hash,
-                t.prompt_id = $prompt_id,
-                t.metadata = $metadata_json,
-                t.evidence_finalized = true,
-                t.evidence_generation = f.generation,
-                t._created = true
-            ON MATCH SET
-                t._created = false,
-                t.occurred_at = coalesce(
-                    t.occurred_at,
-                    CASE WHEN $occurred_at IS NULL THEN null ELSE datetime($occurred_at) END
-                ),
-                t.evidence_finalized = true,
-                t.evidence_generation = f.generation
-            RETURN t.turn_id AS turn_id, coalesce(t._created, false) AS created,
-                   toString(t.recorded_at) AS recorded_at,
-                   toString(t.occurred_at) AS occurred_at
-            """,
+        rows = write_turn_evidence(
+            self._neo4j.execute,
+            now_expression="datetime()",
+            turn_id_expression="randomUuid()",
+            occurred_at_expression="CASE WHEN $occurred_at IS NULL THEN null ELSE datetime($occurred_at) END",
             params={
                 "turn_key": key,
                 "operation_id": f"turn-evidence:{key}",
@@ -448,28 +409,7 @@ class TurnEvidenceRepository:
 
         safe_limit = max(1, min(int(limit), 4))
         rows = self._neo4j.execute(
-            """
-            MATCH (current:TurnEvidence {turn_id: $turn_id})
-            WHERE current.session_id IS NOT NULL
-                  AND current.recorded_at IS NOT NULL
-                  AND CASE WHEN trim(coalesce(current.namespace, '')) = '' THEN 'default'
-                           ELSE trim(current.namespace) END = $namespace
-            MATCH (prior:TurnEvidence)
-            WHERE CASE WHEN trim(coalesce(prior.namespace, '')) = '' THEN 'default'
-                       ELSE trim(prior.namespace) END =
-                  CASE WHEN trim(coalesce(current.namespace, '')) = '' THEN 'default'
-                       ELSE trim(current.namespace) END
-                  AND prior.session_id = current.session_id
-                  AND prior.turn_id <> current.turn_id
-                  AND prior.recorded_at < current.recorded_at
-                  AND prior.role IN ['user', 'assistant']
-                  AND prior.text IS NOT NULL AND trim(prior.text) <> ''
-            WITH prior
-            ORDER BY prior.recorded_at DESC, prior.turn_key DESC
-            LIMIT $limit
-            RETURN prior.turn_id AS turn_id, prior.role AS role, prior.text AS text,
-                   toString(prior.recorded_at) AS recorded_at
-            """,
+            PRECEDING_TURN_QUERY,
             params={"turn_id": turn_id, "limit": safe_limit, "namespace": namespace},
         )
         return [dict(row) for row in reversed(rows)]

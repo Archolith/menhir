@@ -81,7 +81,9 @@ def _validate_node(node: str) -> None:
         raise ValueError(f"invalid Cypher node identifier {node!r}")
 
 
-def coverage_set_clauses(node: str, bound_state: BoundState) -> tuple[str, ...]:
+def coverage_set_clauses(
+    node: str, bound_state: BoundState, *, clock_expr: str = "datetime()"
+) -> tuple[str, ...]:
     """Return the SET clauses that write the receipt and bind it to the node's current state."""
     _validate_node(node)
     if bound_state not in _BOUND_STATES:
@@ -91,29 +93,36 @@ def coverage_set_clauses(node: str, bound_state: BoundState) -> tuple[str, ...]:
     clauses.append(
         f"{p}bound_state = CASE WHEN $cov_schema_version IS NULL THEN null ELSE '{bound_state}' END"
     )
-    # datetime() is Neo4j's statement clock, so this equals processing_completed_at = datetime() in the same statement.
-    clauses.append(f"{p}bound_at = CASE WHEN $cov_schema_version IS NULL THEN null ELSE datetime() END")
+    # clock_expr matches processing_completed_at in the same statement (Neo4j datetime() or Falkor $episode_now).
+    clauses.append(f"{p}bound_at = CASE WHEN $cov_schema_version IS NULL THEN null ELSE {clock_expr} END")
     return tuple(clauses)
 
 
-def coverage_current_cypher(node: str) -> str:
+def coverage_current_cypher(node: str, *, native_instant: bool = False) -> str:
     """Return the predicate that is true only while the receipt is bound to the node's state."""
     _validate_node(node)
     p = f"{node}.{COVERAGE_PREFIX}"
+    instant_eq = (
+        f"{p}bound_at = {node}.processing_completed_at"
+        if native_instant
+        else (
+            f"{p}bound_at.epochSeconds = {node}.processing_completed_at.epochSeconds "
+            f"AND {p}bound_at.nanosecond = {node}.processing_completed_at.nanosecond"
+        )
+    )
     return (
         f"({p}schema_version = {GRAPHITI_COVERAGE_RECEIPT_SCHEMA_VERSION} "
         f"AND {p}bound_state = {node}.processing_state "
         f"AND {p}bound_at IS NOT NULL "
         f"AND {node}.processing_completed_at IS NOT NULL "
-        f"AND {p}bound_at.epochSeconds = {node}.processing_completed_at.epochSeconds "
-        f"AND {p}bound_at.nanosecond = {node}.processing_completed_at.nanosecond)"
+        f"AND {instant_eq})"
     )
 
 
-def coverage_outcome_cypher(node: str) -> str:
+def coverage_outcome_cypher(node: str, *, native_instant: bool = False) -> str:
     """Return the CASE expression that reads the receipt's outcome, or why it cannot be trusted."""
     _validate_node(node)
-    cur = coverage_current_cypher(node)
+    cur = coverage_current_cypher(node, native_instant=native_instant)
     p = f"{node}.{COVERAGE_PREFIX}"
     return (
         f"CASE WHEN {cur} AND {node}.processing_state = 'READY' "

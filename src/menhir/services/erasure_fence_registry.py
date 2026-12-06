@@ -89,14 +89,54 @@ COPIERS: tuple[CopierEntry, ...] = (
         "and checks the source erasure markers (#469 Phase 4b)",
     ),
     CopierEntry(
-        _I + "neo4j_backend", "Neo4jBackend.write_replay_loose_turns",
+        _I + "base.graph_writes", "write_replay_loose_turns",
         "unadmitted TurnEvidence of a source namespace", Gate.EXEMPT,
         "bench-only migration into the same disposable target as replay seeding (#469 proof 8)",
     ),
     CopierEntry(
-        _I + "neo4j_backend", "Neo4jBackend.write_replay_verbatim_episodes",
+        _I + "base.graph_writes", "write_replay_verbatim_episodes",
         "verbatim-skipped queue nodes of a source namespace", Gate.EXEMPT,
         "bench-only migration into a disposable target after its projection is READY (#469 proof 8)",
+    ),
+    CopierEntry(
+        _I + "falkor_backend", "FalkorBackend.restore_replay_episode_metadata",
+        "queue-node metadata and TurnEvidence of a source episode", Gate.EXEMPT,
+        "replay into a disposable target after the CLI verifies the source markers and target",
+    ),
+    CopierEntry(
+        _I + "falkor_backend._consolidation_cypher", "compress_node_falkor",
+        "entity content read before the scrub", Gate.G_COPY,
+        "native implementation of R2 CF-338 with the same epoch, marker and rederive guards",
+    ),
+    CopierEntry(
+        _I + "falkor_backend._consolidation_cypher", "complete_rehydration_falkor",
+        "merged text over an archived original", Gate.G_COPY,
+        "native implementation of R2 CF-338 checks source markers and in-flight erasure",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.lifecycle_and_repairs", "FalkorCandidateRepository.create_candidate",
+        "candidate text supplied by the caller", Gate.EXEMPT,
+        "fresh caller-supplied text with a new identifier and no graph source",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.lifecycle_and_repairs", "FalkorCandidateRepository.promote_candidate",
+        "the candidate's own content copied to its summary", Gate.EXEMPT,
+        "the write stays on the existing candidate so deletion removes both fields",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.lifecycle_and_repairs", "FalkorVerifierRepository.flag_referencing_beliefs",
+        "verifier configuration display string", Gate.EXEMPT,
+        "the review reason comes from the verifier configuration and has no memory source",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.todos_and_artifacts", "FalkorArtifactRepository.create_artifact",
+        "artifact summary and body supplied by the caller", Gate.EXEMPT,
+        "fresh caller-supplied text with a new identifier and no graph source",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.todos_and_artifacts", "FalkorTodoRepository.create_todo",
+        "todo text supplied by the caller", Gate.EXEMPT,
+        "fresh caller-supplied text with a new identifier and no graph source",
     ),
     # ------------------------------------------------------------------ R2 / P5 violators
     CopierEntry(
@@ -125,7 +165,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "execute_copy_fenced with both uuids as sources; records absorbed_from for the erase",
     ),
     CopierEntry(
-        _I + "consolidation_queries", "ConsolidationRepository.update_edge_facts",
+        _I + "base.graph_writes", "write_edge_facts",
         "in-memory fact of every extracted edge, pre-checked by _fence_check only", Gate.UNFENCED,
         "P5 lane G G-3 (not an R2 row): no rederive_pending guard, no lock; check-then-act",
     ),
@@ -141,13 +181,13 @@ COPIERS: tuple[CopierEntry, ...] = (
         "P5 lane G G-10 / plan 3.6 unmerge needs G-copy; refuses only an already-erased snapshot",
     ),
     CopierEntry(
-        _I + "turn_evidence_repository", "TurnEvidenceRepository.record_turn_evidence",
+        _I + "base.graph_writes", "write_turn_evidence",
         "new turn text for a turn_key", Gate.UNFENCED,
         "P5 lane G G-9: locks f but no erasing_ops refusal, no turn_key tombstone, no created_epoch "
         "(plan 2.2 G-create)",
     ),
     CopierEntry(
-        _I + "typed_assertion_write_repository", "TypedAssertionWriteMixin.record_assertion",
+        _I + "typed_assertion_models", "_record_cypher",
         "stated span and value of a turn read before the seal", Gate.UNFENCED,
         "P5 lane G O-2: marker predicate only (G-q half of G-copy); no lock, no epoch check, "
         "so a commit-race leaves an assertion. Plan 3.6 wants G-copy with source turn and episode uuids",
@@ -191,6 +231,18 @@ COPIERS: tuple[CopierEntry, ...] = (
         "episode content replayed from a file into new Episodic nodes", Gate.UNFENCED,
         "P5 plan v2 3.6 operator script (replay_fold_flags.py:226): needs G-copy or an "
         "owner-accepted reason",
+    ),
+    CopierEntry(
+        "scripts.falkordblite_prepared_materialization", "real_view_statement",
+        "synthetic view materialization proof query on disposable FalkorDBLite temp graph",
+        Gate.EXEMPT,
+        "isolated #109 compatibility proof helper; never invoked by production runtime",
+    ),
+    CopierEntry(
+        "scripts.falkordblite_prepared_proof", "production_schema_proofs",
+        "synthetic schema proof query on disposable FalkorDBLite temp graph",
+        Gate.EXEMPT,
+        "isolated #109 compatibility proof helper; never invoked by production runtime",
     ),
     # ------------------------------------------------------------------ exempt: erase path
     CopierEntry(
