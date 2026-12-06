@@ -650,6 +650,20 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
                 task.cancel()
 
 
+def _count_unavailable_note(service: Any, query: str, namespace: str | None, authority_layer: Any) -> str | None:
+    """The #1110 note for a count question that recall answers with mentions and no total.
+
+    Only where a total could have come back: counting and the authority layer on, and a namespace
+    (the layer is built only for one). Any current verdict, stated or counted, is an answer."""
+    applies = (
+        service.counting_enabled
+        and getattr(service, "scalar_view_authority_enabled", False)
+        and namespace is not None
+        and not any(getattr(v, "kind", None) == "current" for v in (authority_layer or ()))
+    )
+    return count_unavailable_hint(query, has_counted_total=not applies)
+
+
 async def _run_recall(
     service: Any,
     query: str,
@@ -1985,6 +1999,7 @@ async def _run_recall(
                 search_error=search_error,
                 authority_layer=tuple(authority_layer) or None,
                 source_memories=source_memories,
+                query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
             )
         empty_note = (
             "Recall search backend failed; this is not a confirmed zero-match result."
@@ -2009,6 +2024,7 @@ async def _run_recall(
             search_error=search_error,
             authority_layer=tuple(authority_layer) or None,
             source_memories=source_memories,
+            query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
         )
 
     # --- Frontier provenance: derive evidence_kinds + project for the oracle/warden path ---
@@ -2500,15 +2516,9 @@ async def _run_recall(
             ),
         )
 
-    # A count question with no counted View in the authority layer gets raw mentions only;
-    # say so, so a client does not present them as a total (#1110).
     _hints = [
         count_anchor_hint(query) if getattr(service, "anchored_count_hint", True) else None,
-        count_unavailable_hint(
-            query,
-            has_counted_total=not service.counting_enabled
-            or any(getattr(v, "basis", None) == "counted" for v in (authority_layer or ())),
-        ),
+        _count_unavailable_note(service, query, namespace, authority_layer),
     ]
     return RecallResult(
         warden_status=warden_status if include_warden_status else None,

@@ -52,16 +52,16 @@ _COUNT_QUESTION = re.compile(
 
 
 def count_unavailable_hint(query: str | None, *, has_counted_total: bool) -> str | None:
-    """Return a note when ``query`` asks for a count and recall produced no counted total.
+    """Return a note when ``query`` asks for a count and recall returned no current total.
 
-    Counts are built in the background from things the user said, so a count question asked
-    before that pass has run, or about something the user never stated, gets raw mentions only.
-    The note keeps a client from presenting those mentions as a total.
+    ``has_counted_total`` is True when the note does not apply: recall carried a current-value
+    verdict (counted or stated), or it never consults counted Views for this call. The note keeps
+    a client from presenting raw mentions as a total; it does not claim no total exists.
     """
     if has_counted_total or not query or not _COUNT_QUESTION.search(query):
         return None
     return (
-        "No counted total was found for this question. Counts are built in the background "
-        "(every few minutes) from things the user said; the memories below are individual "
-        "mentions, not a total."
+        "No counted total came back for this question; the memories below are individual "
+        "mentions, not a total. Counts are built in the background (every few minutes) from "
+        "things the user said, so a recent mention may not be counted yet."
     )

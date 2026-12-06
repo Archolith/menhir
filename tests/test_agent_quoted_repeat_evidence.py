@@ -96,6 +96,24 @@ async def test_same_idempotency_key_reuses_one_prompt_id_even_when_racing():
     assert first_prompt == episode_ingest_key("req-1", normalize_namespace(None))
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_failed_episode_write_records_no_evidence():
+    """Catches evidence written before the episode: a request that fails would leave a counted
+    statement behind, and the client's retry (no idempotency key) would add a second one."""
+    adapter = _intake_adapter()
+    adapter.create_pending_episode.side_effect = RuntimeError("neo4j down")
+    intake = _Intake(adapter)
+    result = await intake.queue_episode_for_enrichment(
+        episode="The deploy failed again",
+        session=_session(),
+        source="claude-code",
+        user_statement="The deploy failed again.",
+    )
+    assert result.status.value == "failed" or str(result.status).lower().endswith("failed")
+    adapter.record_turn_evidence.assert_not_called()
+
+
 # ---- derive_turn_key --------------------------------------------------------------------------
 
 

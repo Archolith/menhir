@@ -330,7 +330,7 @@ def apply_setup(
     configure_git_hooks: bool = True,
     force_git_hooks: bool = False,
     install_claude: bool = False,
-    capture_turns: bool = False,
+    capture_turns: bool | None = None,
     hook_location: str = "project",
     workspace: str = "",
     provider: str | None = None,
@@ -410,14 +410,14 @@ def apply_setup(
                 changes.append(f"made {pre_push} executable")
 
     if install_claude:
-        settings_path, _ = install_hooks(
+        settings_path, commands = install_hooks(
             location=hook_location,
             workspace=workspace,
             project_dir=repo,
             capture_turns=capture_turns,
         )
         changes.append(f"installed Claude-compatible hooks in {settings_path}")
-        if capture_turns:
+        if "capture" in commands:
             changes.append("enabled turn capture (UserPromptSubmit) for counts and current values")
 
     return changes
@@ -516,7 +516,10 @@ def setup(
                 raise typer.Exit(1)
             typer.echo("Next: run 'menhir setup' to apply, then 'menhir up' to start the server.")
         else:
-            capture_enabled = False
+            # None keeps whatever is installed: a non-interactive rerun never switches capture off.
+            capture_enabled: bool | None = None
+            if capture_turns is not None and not install_claude:
+                typer.echo("--capture-turns/--no-capture-turns needs --install-claude-hooks; ignored.")
             if install_claude:
                 if capture_turns is not None:
                     capture_enabled = capture_turns
@@ -526,10 +529,6 @@ def setup(
                         "  Only prompts matching a keyword filter (about 1 in 5 in testing) are kept, scrubbed of\n"
                         "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
                         default=True,
-                    )
-                else:
-                    typer.echo(
-                        "Turn capture is off; rerun with --capture-turns to record user statements for counts."
                     )
             changes = apply_setup(
                 checkout,
@@ -552,6 +551,10 @@ def setup(
                     typer.echo(f"[CHANGED] {change}")
             else:
                 typer.echo("[OK] already configured")
+            if install_claude and not any("turn capture" in change for change in changes):
+                typer.echo(
+                    "Turn capture is off; rerun with --capture-turns to record user statements for counts."
+                )
             # End where `menhir up --check` would: the same tier report, one next command.
             # Three cold-start evaluators read "Next: configure .env, check, serve" here and
             # never tried `up`; showing the report removes the choice.

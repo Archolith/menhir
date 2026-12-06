@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import threading
 import logging
 from typing import Any, Callable
 
@@ -127,8 +128,10 @@ def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
 # --- capture ----------------------------------------------------------------------------------------
 
 
-def build_capture_record(hook_input: dict) -> dict[str, Any] | None:
-    """Keyword arguments for ``record_turn_evidence``, or None when there is nothing to store."""
+def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict[str, Any] | None:
+    """Keyword arguments for ``record_turn_evidence``, or None when there is nothing to store.
+
+    ``namespace`` is the hook's ``--workspace``, the namespace the recall hook beside it reads."""
     prompt = hook_input.get("prompt")
     if not prompt or not str(prompt).strip():
         return None
@@ -140,9 +143,13 @@ def build_capture_record(hook_input: dict) -> dict[str, Any] | None:
     is_candidate, reasons = triage_user_prompt(text)
     if not is_candidate:
         return None
-    # None is the default silo, the same one add_memory and recall use without a namespace; unlike
-    # the script producer it does NOT use the cwd folder name.
-    namespace = (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip() or None
+    # Write where the recall hook reads: its --workspace, else MENHIR_TURN_NAMESPACE, else the default
+    # silo. Unlike the script producer it never uses the cwd folder name.
+    namespace = (
+        (namespace or "").strip()
+        or (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip()
+        or None
+    )
     session_id = hook_input.get("session_id") or None
     return dict(
         text=text,
@@ -177,7 +184,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     """Open only the graph fast path; return ``(record_turn_evidence, close)``.
 
     Mirrors the first lines of ``menhir.cli.bootstrap.build_hook_services``. Imports stay inside
-    the function so a dropped prompt never pays the menhir import cost."""
+    the function so a dropped prompt skips the settings and graph imports."""
     from menhir.cli.hook import _load_env
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter, resolve_graph_extensions
@@ -202,11 +209,50 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
 Opener = Callable[[], tuple[Callable[..., Any], Callable[[], None]]]
 
 
-def run_capture(stdin: Any = None, opener: Opener | None = None) -> bool:
+# The driver has no connect deadline, and Claude Code waits for the hook before sending the prompt.
+CAPTURE_DEADLINE_S = 5.0
+
+
+def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: float) -> bool:
+    """Run open+record+close on a daemon thread; False (turn not recorded) past the deadline.
+
+    A stuck connection is abandoned with the thread when the hook process exits."""
+    outcome: dict[str, BaseException | None] = {}
+
+    def work() -> None:
+        try:
+            record, close = opener()
+            try:
+                record(**kwargs)
+            finally:
+                close()
+            outcome["error"] = None
+        except BaseException as exc:  # reported by the caller, never raised into the turn
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=work, name="menhir-capture", daemon=True)
+    worker.start()
+    worker.join(deadline_s)
+    if "error" not in outcome:
+        print(f"menhir capture: not recorded (no answer within {deadline_s:g}s)", file=sys.stderr)
+        return False
+    if outcome["error"] is not None:
+        print(f"menhir capture: not recorded ({type(outcome['error']).__name__})", file=sys.stderr)
+        return False
+    return True
+
+
+def run_capture(
+    stdin: Any = None,
+    opener: Opener | None = None,
+    *,
+    namespace: str | None = None,
+    deadline_s: float = CAPTURE_DEADLINE_S,
+) -> bool:
     """Entry point for ``menhir hook run --event capture``; True when a turn was recorded.
 
-    Never writes to stdout (a UserPromptSubmit hook's stdout is injected into the user's prompt)
-    and never raises."""
+    Never writes to stdout (a UserPromptSubmit hook's stdout is injected into the user's prompt),
+    never raises, and gives up after ``deadline_s``."""
     stdin = stdin if stdin is not None else sys.stdin
     isatty = getattr(stdin, "isatty", None)
     if callable(isatty) and isatty():
@@ -219,16 +265,7 @@ def run_capture(stdin: Any = None, opener: Opener | None = None) -> bool:
     if not isinstance(hook_input, dict):
         return False
     # Triage first: a dropped prompt never opens a DB connection.
-    kwargs = build_capture_record(hook_input)
+    kwargs = build_capture_record(hook_input, namespace=namespace)
     if kwargs is None:
         return False
-    try:
-        record, close = (opener or _open_recorder)()
-        try:
-            record(**kwargs)
-            return True
-        finally:
-            close()
-    except Exception as exc:
-        print(f"menhir capture: not recorded ({type(exc).__name__})", file=sys.stderr)
-        return False
+    return _record_with_deadline(opener or _open_recorder, kwargs, deadline_s)

@@ -225,36 +225,8 @@ class IngestIntakeMixin:
             if existing is not None:
                 return self._idempotent_replay_result(existing, ingest_digest)
 
-        # Agent-quoted evidence (best-effort, like every other provenance write below): record
-        # the caller's verbatim user words as a role='user' :TurnEvidence stamped
-        # source_kind='agent_quoted'. A failure is logged and NEVER fails the ingest; a
-        # whitespace-only statement is ignored. The returned turn id feeds ONLY the ungated
-        # provenance branch below -- it must never reach the admission gate as grounds.
         agent_quoted_turn_id: str | None = None
         statement_text = (user_statement or "").strip()
-        if statement_text:
-            # One add_memory request is one statement: key the evidence on the request so a repeated
-            # identical statement stays a separate observation instead of merging onto the first
-            # (#1110). With an idempotency key, use it: two racing first submits of one request
-            # must merge onto one node, since the loser returns the winner's anchor below.
-            try:
-                recorded = self.graph_adapter.record_turn_evidence(
-                    text=statement_text,
-                    role="user",
-                    declarant="user",
-                    source_kind="agent_quoted",
-                    session_id=session.session_id,
-                    namespace=namespace,
-                    source_client=(session.client_name or None),
-                    prompt_id=ingest_key or episode_uuid,
-                )
-                agent_quoted_turn_id = str(recorded.get("turn_id") or "").strip() or None
-            except Exception:
-                logger.warning(
-                    "Failed to record agent_quoted turn evidence for session=%s; "
-                    "memory proceeds without it (non-fatal)",
-                    session.session_id, exc_info=True,
-                )
 
         try:
             # Gate user-tier claims: fetch turn evidence and evaluate.
@@ -323,6 +295,35 @@ class IngestIntakeMixin:
                 if existing is None:
                     raise
                 return self._idempotent_replay_result(existing, ingest_digest)
+
+            # Agent-quoted evidence (best-effort, like every other provenance write below): record
+            # the caller's verbatim user words as a role='user' :TurnEvidence stamped
+            # source_kind='agent_quoted'. A failure is logged and NEVER fails the ingest; a
+            # whitespace-only statement is ignored. The returned turn id feeds ONLY the ungated
+            # provenance branch below -- it must never reach the admission gate as grounds.
+            if statement_text:
+                # One add_memory request is one statement: key the evidence on the request so a repeated
+                # identical statement stays a separate observation instead of merging onto the first
+                # (#1110). Written only after the episode exists: a request that fails or loses the
+                # idempotency race leaves no evidence, so a client's retry is not a second observation.
+                try:
+                    recorded = self.graph_adapter.record_turn_evidence(
+                        text=statement_text,
+                        role="user",
+                        declarant="user",
+                        source_kind="agent_quoted",
+                        session_id=session.session_id,
+                        namespace=namespace,
+                        source_client=(session.client_name or None),
+                        prompt_id=ingest_key or episode_uuid,
+                    )
+                    agent_quoted_turn_id = str(recorded.get("turn_id") or "").strip() or None
+                except Exception:
+                    logger.warning(
+                        "Failed to record agent_quoted turn evidence for session=%s; "
+                        "memory proceeds without it (non-fatal)",
+                        session.session_id, exc_info=True,
+                    )
 
             # Provenance (best-effort): persist the evidence->memory join, so a scalar View founded on
             # this turn can reach the memory built from it (and back).

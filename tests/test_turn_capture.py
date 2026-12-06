@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import threading
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -51,8 +53,8 @@ def test_triage_tables_match_the_script_producer():
         "remember to save this note",
     ]
     for prompt in prompts:
-        for mod in (turn_capture, script):
-            stripped = mod.strip_harness_blocks(prompt)
+        stripped = turn_capture.strip_harness_blocks(prompt)
+        assert stripped == script.strip_harness_blocks(prompt)
         assert turn_capture.triage_user_prompt(stripped) == script.triage_user_prompt(stripped)
 
 
@@ -94,6 +96,49 @@ def test_namespace_override_env(monkeypatch):
     record = turn_capture.build_capture_record({"prompt": "The deploy failed again."})
     assert record is not None
     assert record["namespace"] == "work"
+
+
+@pytest.mark.unit
+def test_workspace_beats_env_namespace(monkeypatch):
+    """Catches capture writing somewhere other than the --workspace the recall hook reads."""
+    monkeypatch.setenv("MENHIR_TURN_NAMESPACE", "work")
+    record = turn_capture.build_capture_record({"prompt": "The deploy failed again."}, namespace="proj")
+    assert record is not None
+    assert record["namespace"] == "proj"
+
+
+@pytest.mark.unit
+def test_run_capture_passes_workspace_namespace(monkeypatch):
+    """Catches run_capture dropping the hook's --workspace on the way to the record."""
+    monkeypatch.delenv("MENHIR_TURN_NAMESPACE", raising=False)
+    recorder, close = MagicMock(), MagicMock()
+    assert turn_capture.run_capture(
+        stdin=io.StringIO(_payload("The deploy failed again.")),
+        opener=MagicMock(return_value=(recorder, close)), namespace="proj") is True
+    assert recorder.call_args.kwargs["namespace"] == "proj"
+
+
+@pytest.mark.unit
+def test_unreachable_graph_gives_up_at_the_deadline(capsys):
+    """Catches the hook blocking the user's prompt on a graph that never answers."""
+    release = threading.Event()
+
+    def stuck_opener():
+        release.wait(30)
+        raise RuntimeError("released")
+
+    started = time.monotonic()
+    try:
+        assert turn_capture.run_capture(
+            stdin=io.StringIO(_payload("The deploy failed again.")),
+            opener=stuck_opener, deadline_s=0.2) is False
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+    assert elapsed < 5
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no answer within" in captured.err
 
 
 @pytest.mark.unit

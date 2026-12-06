@@ -31,7 +31,7 @@ def test_count_question_without_counted_total_yields_note(query) -> None:
     # Fails if the count-question gate misses a phrasing or the note text changes.
     hint = count_unavailable_hint(query, has_counted_total=False)
     assert hint is not None
-    assert hint.startswith("No counted total was found for this question.")
+    assert hint.startswith("No counted total came back for this question;")
 
 
 @pytest.mark.unit
@@ -82,13 +82,14 @@ def _setup_search_and_metadata(client, adapter) -> None:
     ]
 
 
-async def _recall(client, adapter, query, **svc_kw) -> RecallResult:
+async def _recall(client, adapter, query, namespace="proj", **svc_kw) -> RecallResult:
     _setup_search_and_metadata(client, adapter)
     for row in adapter.candidate_metadata:  # in-namespace, so candidates survive
-        row["namespace"] = "proj"
+        row["namespace"] = namespace
+    svc_kw.setdefault("scalar_view_authority_enabled", True)
     svc = RecallService(
         graphiti_client=client, graph_adapter=adapter, scoring_service=ScoringService(), **svc_kw)
-    return await svc.recall(query, namespace="proj")
+    return await svc.recall(query, namespace=namespace)
 
 
 @pytest.mark.unit
@@ -100,7 +101,7 @@ async def test_counting_enabled_count_question_without_counted_view_gets_note(
     res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, COUNT_QUERY,
                         counting_enabled=True)
     assert res.query_hint is not None
-    assert "No counted total was found" in res.query_hint
+    assert "No counted total came back" in res.query_hint
 
 
 @pytest.mark.unit
@@ -124,7 +125,7 @@ async def test_anchored_count_question_gets_both_hints(
                         counting_enabled=True)
     assert res.query_hint is not None
     assert "This count is anchored on" in res.query_hint
-    assert "No counted total was found" in res.query_hint
+    assert "No counted total came back" in res.query_hint
 
 
 @pytest.mark.unit
@@ -136,3 +137,88 @@ async def test_non_count_query_with_counting_enabled_has_no_hint(
     res = await _recall(stub_graphiti_client, stub_memory_graph_adapter,
                         "what database do we use", counting_enabled=True)
     assert res.query_hint is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_count_question_without_namespace_has_no_note(
+    stub_graphiti_client, stub_memory_graph_adapter,
+) -> None:
+    # Fails if the note fires where recall never builds the authority layer (no namespace), so a
+    # total could never come back however long the client waits.
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, COUNT_QUERY,
+                        namespace=None, counting_enabled=True)
+    assert res.query_hint is None or "No counted total" not in res.query_hint
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_count_question_with_no_candidates_still_gets_note(
+    stub_graphiti_client, stub_memory_graph_adapter,
+) -> None:
+    # Fails if the early empty-result return drops the note: right after the statements are
+    # written is exactly when nothing has been counted or extracted yet.
+    stub_graphiti_client.search_scored_results = []
+    stub_memory_graph_adapter.candidate_metadata = []
+    svc = RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
+                        scoring_service=ScoringService(), counting_enabled=True,
+                        scalar_view_authority_enabled=True)
+    res = await svc.recall(COUNT_QUERY, namespace="proj")
+    assert res.results == []
+    assert res.query_hint is not None and "No counted total came back" in res.query_hint
+
+
+class _Svc:
+    counting_enabled = True
+    scalar_view_authority_enabled = True
+
+
+class _Verdict:
+    def __init__(self, kind, basis):
+        self.kind, self.basis = kind, basis
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("basis", ["counted", None])
+def test_any_current_verdict_suppresses_note(basis) -> None:
+    # Fails if a stated total (basis None) still gets "no counted total" printed under its answer.
+    from menhir.services.recall_pipeline import _count_unavailable_note
+
+    assert _count_unavailable_note(_Svc(), COUNT_QUERY, "proj", [_Verdict("current", basis)]) is None
+    assert _count_unavailable_note(_Svc(), COUNT_QUERY, "proj", []) is not None
+
+
+@pytest.mark.unit
+def test_authority_off_has_no_note() -> None:
+    # Fails if the note fires when the authority layer, the only place a total comes back, is off.
+    from menhir.services.recall_pipeline import _count_unavailable_note
+
+    svc = _Svc()
+    svc.scalar_view_authority_enabled = False
+    assert _count_unavailable_note(svc, COUNT_QUERY, "proj", []) is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_count_question_answered_only_by_pending_memories_gets_note(
+    stub_graphiti_client, stub_memory_graph_adapter,
+) -> None:
+    # Fails if the pending-only return drops the note: the statements were just written, nothing
+    # is extracted or counted yet, and the client would read the pending rows as the total.
+    stub_graphiti_client.search_scored_results = []
+    stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
+        "uuid": "pending-1", "name": "pending memory", "content": COUNT_QUERY,  # stub matches the query
+        "scope": "SESSION", "processing_state": "PENDING", "group_id": "proj", "namespace": "proj",
+    }
+
+    class StubIngestService:
+        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
+            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
+
+    svc = RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
+                        scoring_service=ScoringService(), ingest_service=StubIngestService(),
+                        counting_enabled=True, scalar_view_authority_enabled=True)
+    res = await svc.recall(COUNT_QUERY, namespace="proj", wait_for_pending=True, include_session=True,
+                           pending_wait_timeout_s=0.01)
+    assert [r.memory_type for r in res.results] == ["EPISODIC_PENDING"]
+    assert res.query_hint is not None and "No counted total came back" in res.query_hint

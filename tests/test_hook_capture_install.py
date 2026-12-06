@@ -73,6 +73,21 @@ def test_capture_on_adds_capture_after_recall_in_one_entry(tmp_path: Path) -> No
     hooks = entries[0]["hooks"]
     assert [hook["command"] for hook in hooks] == [commands["recall"], commands["capture"]]
     assert all("menhir.cli" in hook["command"] for hook in hooks)
+    # Capture writes to the namespace recall reads.
+    assert "--workspace example" in commands["capture"]
+
+
+@pytest.mark.unit
+def test_reinstall_without_a_choice_keeps_capture(tmp_path: Path) -> None:
+    """Catches a plain reinstall (no --capture-turns flag) silently switching capture off."""
+    repo = _make_checkout(tmp_path / "menhir")
+    install_hooks(location="project", workspace="example", project_dir=repo, capture_turns=True)
+
+    _settings_path, commands = install_hooks(location="project", workspace="example", project_dir=repo)
+
+    assert "capture" in commands
+    prompt_commands = _prompt_commands(repo)
+    assert sum("--event capture" in command for command in prompt_commands) == 1
 
 
 @pytest.mark.unit
@@ -162,4 +177,19 @@ def test_setup_cli_capture_flag_turns_it_on(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
+    assert any("--event capture" in command for command in _prompt_commands(repo))
+
+
+@pytest.mark.unit
+def test_setup_cli_noninteractive_rerun_keeps_capture(tmp_path: Path) -> None:
+    """Catches a non-interactive setup rerun turning off capture the operator enabled earlier."""
+    repo = _make_checkout(tmp_path / "menhir")
+    base = ["setup", "--repo", str(repo), "--install-claude-hooks", "--workspace", "example",
+            "--no-git-hooks", "--no-env"]
+    assert CliRunner().invoke(app, [*base, "--capture-turns"]).exit_code == 0
+
+    result = CliRunner().invoke(app, base)
+
+    assert result.exit_code == 0, result.output
+    assert "Turn capture is off" not in result.output
     assert any("--event capture" in command for command in _prompt_commands(repo))
