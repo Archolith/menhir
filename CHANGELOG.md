@@ -3,9 +3,10 @@
 - `src/menhir/mcp/tools/ingest/add_memory.py`, `add_memory_and_track.py`: an optional
   `idempotency_key` (up to 256 characters, stripped) is forwarded to the write. A retry with the same
   key returns the first episode with "Already stored (same idempotency_key); nothing new was
-  queued." and its processing state; the tracking tool keeps that note on terminal states. The same
-  key with different content is refused with code `idempotency_conflict`, in process and over HTTP.
-  TEMPORAL writes ignore the key.
+  queued." and its processing state, plus repair guidance when that write failed; the tracking tool
+  keeps the note on terminal states. The same key with any other text or option, or through the
+  other tool, is refused with code `idempotency_conflict`, in process and over HTTP. Blank `diff` and
+  `turn_evidence_uuid` count as absent. TEMPORAL writes ignore (and do not validate) the key.
 - `src/menhir/domain/ingest.py`, `src/menhir/services/ingest_intake.py`: the conflict message is a
   shared constant, so the tools recognize the HTTP 400 form by its text.
 - `docs/agent-usage.md`: when to pass the key.

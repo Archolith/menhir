@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 
-from menhir.domain.ingest import IDEMPOTENCY_CONFLICT_MESSAGE, IdempotencyKeyConflict
 from menhir.domain.turn_role import TURN_ROLES
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.formatters import (
@@ -15,7 +14,12 @@ from menhir.mcp.formatters import (
 )
 from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.telemetry.tracker import McpToolRefusal
-from menhir.mcp.tools.ingest.add_memory import failed_write_reason
+from menhir.mcp.tools.ingest.add_memory import (
+    failed_write_reason,
+    idempotency_conflict_refusal,
+    idempotent_replay_note,
+    normalize_idempotency_key,
+)
 from menhir.mcp.tools.base import BaseTextTool
 
 logger = logging.getLogger(__name__)
@@ -47,7 +51,7 @@ async def add_memory_and_track(
         turn_evidence_uuid: Optional UUID of the :TurnEvidence node for the turn this memory was written in the context of. For source='user'/'manual' it also grounds the user-tier claim (an ungrounded claim is downgraded). For every other source it draws the provenance edge only, which is what lets a typed-scalar assertion reach the entities extracted from this memory -- pass it whenever you know it.
         namespace: Silo to write into.
         role: Optional speaker of this text, exactly one of user, assistant, tool, agent, system. Declare it when the text is a raw conversation turn; never write the role into the text. A raw assistant turn is stored for verbatim recall and never extracted. A matching linked :TurnEvidence overrides it. Omit when unsure.
-        idempotency_key: Optional key for this write, up to 256 characters. Reuse the same key when you retry a call that failed or timed out, so the memory is stored once; a key reused with different content is refused.
+        idempotency_key: Optional key for this write, up to 256 characters, unique to this memory (keys are shared by every client of the namespace). Retry a call that errored or timed out with this same tool, arguments and key, so the memory is stored once; the same key with any other text or option is refused, including a retry through add_memory.
 
     Returns:
         Episode status summary plus observed state transitions.
@@ -124,16 +128,14 @@ class AddMemoryAndTrackTool(BaseTextTool):
                 existing is what makes that possible -- the pin is injected only into endpoints
                 whose signature declares it.
             role: Optional speaker of this text, exactly one of user, assistant, tool, agent, system. Declare it when the text is a raw conversation turn; never write the role into the text. A raw assistant turn is stored for verbatim recall and never extracted. A matching linked :TurnEvidence overrides it. Omit when unsure.
-            idempotency_key: Optional key for this write, up to 256 characters. Reuse the same key when you retry a call that failed or timed out, so the memory is stored once; a key reused with different content is refused.
+            idempotency_key: Optional key for this write, up to 256 characters, unique to this memory (keys are shared by every client of the namespace). Retry a call that errored or timed out with this same tool, arguments and key, so the memory is stored once; the same key with any other text or option is refused, including a retry through add_memory.
 
         Returns:
             Episode status summary plus observed state transitions.
         """
         if role is not None and (not isinstance(role, str) or role not in TURN_ROLES):
             raise McpToolRefusal(f"Cannot store memory: invalid role {role!r}; use one of {', '.join(sorted(TURN_ROLES))}.")
-        key = (idempotency_key or "").strip() or None
-        if key is not None and len(key) > 256:
-            raise McpToolRefusal("Cannot store memory: idempotency_key must be at most 256 characters.")
+        key = normalize_idempotency_key(idempotency_key)
         backend = self.get_backend()
         session = get_mcp_session()
         write_kwargs: dict[str, str] = {"role": role} if role is not None else {}
@@ -145,21 +147,19 @@ class AddMemoryAndTrackTool(BaseTextTool):
                 user_id=session.user_id,
                 session_id=session.session_id,
                 source=source,
-                diff=diff,
-                turn_evidence_uuid=turn_evidence_uuid,
+                # Blank and absent must fingerprint alike, or a retry is refused as a conflict.
+                diff=diff or None,
+                turn_evidence_uuid=turn_evidence_uuid or None,
                 # CF-220: `add_memory` declares `namespace` and is therefore pinnable; this tool
                 # performs the SAME write and did not, so a pinned client escaped its pin simply by
                 # calling the sibling. `queue_episode` accepted the argument all along.
                 namespace=namespace or None,
                 **write_kwargs,
             )
-        except ValueError as exc:  # HTTP mode returns a plain ValueError
-            if isinstance(exc, IdempotencyKeyConflict) or str(exc) == IDEMPOTENCY_CONFLICT_MESSAGE:
-                raise McpToolRefusal(
-                    "Cannot store memory: idempotency_key was already used with different content; "
-                    "use a new key for a different memory.",
-                    code="idempotency_conflict",
-                ) from exc
+        except ValueError as exc:
+            refusal = idempotency_conflict_refusal(exc)
+            if refusal is not None:
+                raise refusal from exc
             raise
         if str(queued.get("status") or "") == "failed":
             raise McpToolRefusal(
@@ -168,7 +168,7 @@ class AddMemoryAndTrackTool(BaseTextTool):
         episode_uuid = str(queued.get("episode_id") or "")
         replayed = bool(queued.get("idempotent_replay"))
         if replayed:
-            receipt_note = "Already stored (same idempotency_key); nothing new was queued.\n"
+            receipt_note = f"{idempotent_replay_note(queued)}\n"
         else:
             warning = queued.get("warning")
             receipt_note = f"{warning}\n" if warning else ""
