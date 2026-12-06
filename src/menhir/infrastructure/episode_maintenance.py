@@ -22,7 +22,10 @@ from menhir.infrastructure.cypher import (
     LLM_RESET_SET,
     build_reset_or_fail_query,
 )
-from menhir.infrastructure.episode_reextract_detach import DetachResult, detach_ready_episode
+from menhir.infrastructure.namespace_rebuild_erase import (
+    NamespaceEraseResult,
+    erase_namespace_for_rebuild,
+)
 
 #: Rows per terminal-failure sweep. Each row becomes a full-content read plus one MERGE on
 #: ``:Entity`` by ``raw_capture_for``, so this bounds both the fetch and the write loop above it.
@@ -132,17 +135,16 @@ class EpisodeMaintenanceRepository:
         rows = self.neo4j.execute(query, {"uuid": episode_uuid})
         return bool(rows and int(rows[0].get("reset", 0)) > 0)
 
-    def detach_ready_episode_for_reextraction(
-        self, episode_uuid: str, *, namespace_key: str | None = None, max_unknown: int = 0,
-        run_id: str | None = None,
-    ) -> DetachResult:
-        """In-place re-extraction (#469): detach a READY episode's extraction and requeue it.
+    def erase_namespace_for_rebuild(
+        self, namespace_key: str, planned: list[tuple[str, str]], *, run_id: str,
+        max_unknown: int = 0,
+    ) -> NamespaceEraseResult:
+        """In-place rebuild (#469): erase a namespace's Graphiti layer and requeue its episodes.
 
-        Returns a ``DetachResult``; raises ``DetachRefused`` with nothing written.
+        Raises ``EraseRefused`` with nothing written.
         """
-        return detach_ready_episode(
-            self.neo4j, episode_uuid, namespace_key=namespace_key, max_unknown=max_unknown,
-            run_id=run_id,
+        return erase_namespace_for_rebuild(
+            self.neo4j, namespace_key, planned, run_id=run_id, max_unknown=max_unknown
         )
 
     def force_release_episode_lease(self, episode_uuid: str, *, max_attempts: int) -> bool:

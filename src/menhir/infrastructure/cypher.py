@@ -606,7 +606,7 @@ def build_reset_or_fail_query(
 
 #: ``force_reenrich``'s PENDING reset, as SET clauses over ``n``. Shared by
 #: ``EpisodeMaintenanceRepository.force_reset_failed_episode`` and the in-place re-extraction
-#: detach (#469, ``episode_reextract_detach``), so the two resets cannot drift apart.
+#: rebuild erase (#469, ``namespace_rebuild_erase``), so the two resets cannot drift apart.
 FORCE_RESET_SET: tuple[str, ...] = (
     "n.processing_state = 'PENDING'",
     "n.processing_stage = 'queued'",

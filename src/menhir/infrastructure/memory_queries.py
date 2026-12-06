@@ -3398,7 +3398,7 @@ class MemoryQueryRepository:
 
 
 #: Erasure's derived-data classification, public for the in-place re-extraction detach (#469,
-#: ``episode_reextract_detach``): it must classify a removed episode's edges and entities exactly as
+#: ``namespace_rebuild_erase``): it must classify a removed episode's edges and entities exactly as
 #: erasure does, so it uses these rather than copies.
 DERIVED_ENTITY_MATCH_SCOPED = MemoryQueryRepository._DERIVED_ENTITY_MATCH.replace(
     "__ENTITY_NS_FILTER__", MemoryQueryRepository._DERIVED_ENTITY_NS_FILTER

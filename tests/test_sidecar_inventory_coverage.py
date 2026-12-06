@@ -43,6 +43,11 @@ OTHER_DB_TABLES: dict[str, str] = {
     ),
     "graphiti_migrate_spend": "graphiti_migrate_paid_store.py: the run store's spend journal (no content)",
     "graphiti_migrate_state": "graphiti_migrate_paid_store.py: the run store's namespace state (no content)",
+    "graphiti_rebuild_plan": (
+        "graphiti_migrate_paid_store.py: the run store's ingest-reextract plan (receipt hashes, "
+        "ids and seqs; no content); drop_namespace on erasure"
+    ),
+    "graphiti_rebuild_state": "graphiti_migrate_paid_store.py: the run store's rebuild erase state (no content)",
 }
 
 # (table, column) -> reason / R2 tag. Unclassified today; this list may only shrink.
