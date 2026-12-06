@@ -8,9 +8,12 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
+
+if TYPE_CHECKING:
+    from menhir.config import MemorySettings
 
 from menhir.cli.output import (
     HOOK_EVENT_NAMES,
@@ -215,6 +218,17 @@ def _parse_stdin() -> tuple[str, str]:
     return session_id, prompt
 
 
+def client_namespace_pin(settings: MemorySettings) -> str:
+    """This client's `MENHIR_CLIENT_NAMESPACES` pin, or "" when unpinned (#1187).
+
+    Hooks have no MCP request session, so the pin is looked up by `MENHIR_CLIENT_NAME`, the name
+    the stdio proxy sends. A pinned client's hooks read and capture only in the pinned namespace;
+    `--workspace` still selects the bootstrap scope of the flagged pins."""
+    from menhir.core.tenancy import pinned_namespace_for
+
+    return pinned_namespace_for(settings.mcp_client_name, settings)
+
+
 def _load_env() -> None:
     """Load .env from ENV_FILE env var or package root."""
     import os
@@ -246,9 +260,8 @@ def _run_prompt_impl(
     _load_env()
     from menhir.config import MemorySettings
     settings = MemorySettings.from_env()
-    from menhir.core.tenancy import pinned_namespace_for
-    # A pinned client reads its pinned namespace, as its MCP calls do (#1187).
-    read_namespace = pinned_namespace_for(settings.mcp_client_name, settings) or workspace
+    pin = client_namespace_pin(settings)
+    read_namespace = pin or workspace
 
     # Gate check first so we know whether to compute temporal_line
     recall_gated = frequency > 0 and not should_run_this_turn(session_id, frequency)
@@ -279,7 +292,9 @@ def _run_prompt_impl(
     svc = build_hook_services(settings)
 
     # Fast path: flagged memories + open TODOs + TEMPORAL reminders (always)
-    flagged = svc.graph_adapter.fetch_flagged_memories(limit=10, workspace=workspace)
+    # Unpinned calls stay exactly as before; a pin also scopes the flagged pins.
+    flagged = svc.graph_adapter.fetch_flagged_memories(
+        limit=10, workspace=workspace, **({"namespace": pin} if pin else {}))
 
     todos: list[dict] = []
     try:
@@ -387,9 +402,8 @@ def _run_postcompact_impl(*, max_tokens: int, workspace: str | None = None) -> N
     from menhir.config import MemorySettings
 
     settings = MemorySettings.from_env()
-    from menhir.core.tenancy import pinned_namespace_for
-    # A pinned client reads its pinned namespace, as its MCP calls do (#1187).
-    read_namespace = pinned_namespace_for(settings.mcp_client_name, settings) or workspace
+    pin = client_namespace_pin(settings)
+    read_namespace = pin or workspace
     svc = build_hook_services(settings)
 
     # Use the compact summary as query — it's the most targeted signal available
@@ -406,7 +420,9 @@ def _run_postcompact_impl(*, max_tokens: int, workspace: str | None = None) -> N
         print(f"menhir hook: temporal telemetry failed ({type(exc).__name__})", file=sys.stderr)
 
     # Fast path: flagged memories + open TODOs + TEMPORAL reminders
-    flagged = svc.graph_adapter.fetch_flagged_memories(limit=10, workspace=workspace)
+    # Unpinned calls stay exactly as before; a pin also scopes the flagged pins.
+    flagged = svc.graph_adapter.fetch_flagged_memories(
+        limit=10, workspace=workspace, **({"namespace": pin} if pin else {}))
 
     todos: list[dict] = []
     try:

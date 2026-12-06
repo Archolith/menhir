@@ -131,7 +131,8 @@ def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
 def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict[str, Any] | None:
     """Keyword arguments for ``record_turn_evidence``, or None when there is nothing to store.
 
-    ``namespace`` is the hook's ``--workspace``, the namespace the recall hook beside it reads."""
+    ``namespace`` is the hook's ``--workspace``. A client pin replaces it when the record is written
+    (``_open_recorder``), as it does for the recall hook's reads."""
     prompt = hook_input.get("prompt")
     if not prompt or not str(prompt).strip():
         return None
@@ -144,7 +145,8 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     if not is_candidate:
         return None
     # Write where the recall hook reads: its --workspace, else MENHIR_TURN_NAMESPACE, else the default
-    # silo. A namespace pin for this client (MENHIR_CLIENT_NAMESPACES) overrides all three when opened.
+    # silo; unlike the script producer it never uses the cwd folder name. A client pin overrides all
+    # three in `_open_recorder`.
     namespace = (
         (namespace or "").strip()
         or (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip()
@@ -170,14 +172,15 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
 
 
 def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
-    """Open only the graph fast path; return ``(record_turn_evidence, close)``.
+    """Open only the graph fast path; return ``(record, close)``.
+
+    ``record`` is ``record_turn_evidence`` with the namespace forced to this client's pin, if any.
 
     Mirrors the first lines of ``menhir.cli.bootstrap.build_hook_services``. Imports stay inside
     the function so a dropped prompt skips the settings and graph imports."""
-    from menhir.cli.hook import _load_env
+    from menhir.cli.hook import _load_env, client_namespace_pin
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter, resolve_graph_extensions
-    from menhir.core.tenancy import pinned_namespace_for
     from menhir.infrastructure.graph_backend import open_graph_store
 
     _load_env()
@@ -185,8 +188,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     store = open_graph_store(settings)
     adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
 
-    # The pin wins over --workspace, as it does for this client's MCP calls (#1187).
-    pin = pinned_namespace_for(settings.mcp_client_name, settings)
+    pin = client_namespace_pin(settings)
 
     def record(**kwargs: Any) -> Any:
         if pin:

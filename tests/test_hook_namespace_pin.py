@@ -93,8 +93,8 @@ class _Adapter:
     def __init__(self):
         self.calls = []
 
-    def fetch_flagged_memories(self, limit=10, workspace=None):
-        self.calls.append(("flagged", workspace))
+    def fetch_flagged_memories(self, limit=10, workspace=None, *, namespace=None):
+        self.calls.append(("flagged", (workspace, namespace)))
         return []
 
     def list_todos(self, status="open", limit=5, namespace=None):
@@ -112,7 +112,7 @@ class _Adapter:
 def test_hook_reads_pinned_namespace(
     monkeypatch, capsys, event, pinned
 ):
-    # Regression: hooks must read the pinned namespace while keeping flagged reads in the workspace.
+    # Regression: a pinned client's hooks read todos, reminders, context and flagged pins from the pin.
     settings = _settings_with_pin(pinned=pinned)
     adapter = _Adapter()
     builder = _RecordingBuilder()
@@ -150,6 +150,28 @@ def test_hook_reads_pinned_namespace(
         namespace for kind, namespace in adapter.calls if kind == "temporal"
     ] == [expected_namespace]
     assert builder.calls[0]["namespace"] == expected_namespace
-    assert [
-        workspace for kind, workspace in adapter.calls if kind == "flagged"
-    ] == ["ws"]
+    # The pin scopes flagged reads too; --workspace still picks their bootstrap scope.
+    assert [args for kind, args in adapter.calls if kind == "flagged"] == [
+        ("ws", "proj" if pinned else None)
+    ]
+
+
+@pytest.mark.unit
+def test_capture_pin_from_environment_overrides_turn_namespace(monkeypatch):
+    # Regression: the pin parsed from MENHIR_CLIENT_NAMESPACES beats --workspace and
+    # MENHIR_TURN_NAMESPACE on the real capture entry point.
+    monkeypatch.setenv("MENHIR_CLIENT_NAMESPACES", "Claude-Code=proj,other=elsewhere")
+    monkeypatch.setenv("MENHIR_CLIENT_NAME", "claude-code")
+    monkeypatch.setenv("MENHIR_TURN_NAMESPACE", "turn-ns")
+    recorded = []
+    adapter = SimpleNamespace(record_turn_evidence=lambda **kw: recorded.append(kw) or True)
+    monkeypatch.setattr("menhir.cli.hook._load_env", lambda: None)
+    monkeypatch.setattr("menhir.infrastructure.graph_backend.open_graph_store",
+                        lambda settings: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr("menhir.core.bootstrap.resolve_graph_extensions", lambda _: None)
+    monkeypatch.setattr("menhir.core.bootstrap.build_graph_adapter",
+                        lambda store, settings, extensions=None: adapter)
+    stdin = _FakeStdin('{"prompt": "I have 3 bikes now and we decided to sell one"}')
+
+    assert turn_capture.run_capture(stdin, namespace="ws") is True
+    assert [kw["namespace"] for kw in recorded] == ["proj"]

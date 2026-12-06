@@ -62,9 +62,9 @@ def pinned_namespace(settings: MemorySettings | None = None) -> str:
     It exists because a caller cannot always be trusted to scope its own writes -- a game-chat
     bot driven by a small model will not reliably pass the right namespace argument.
 
-    This is the single authority for that resolution. `mcp.service_access.get_pinned_namespace`
-    delegates here rather than reimplementing it: two copies of "which silo is this caller in"
-    would agree until someone edited one of them.
+    `pinned_namespace_for` is the single lookup; this resolves the caller from the request session
+    and `mcp.service_access.get_pinned_namespace` delegates here. Two copies of "which silo is this
+    caller in" would agree until someone edited one of them.
     """
     session = get_request_session()
     if session is None:
