@@ -89,6 +89,13 @@ COPIERS: tuple[CopierEntry, ...] = (
         "and checks the source erasure markers (#469 Phase 4b)",
     ),
     CopierEntry(
+        _I + "episode_reextract_detach", "detach_ready_episode",
+        "the deleted twin's ingest_graphiti_* receipt, onto its own queue node", Gate.EXEMPT,
+        "receipt hashes, ids, statuses and seq, not memory text; bench-only in-place "
+        "re-extraction, one tx under the fence lock that refuses erased or marked episodes and "
+        "erasing ops (#469)",
+    ),
+    CopierEntry(
         _I + "neo4j_backend", "Neo4jBackend.write_replay_loose_turns",
         "unadmitted TurnEvidence of a source namespace", Gate.EXEMPT,
         "bench-only migration into the same disposable target as replay seeding (#469 proof 8)",

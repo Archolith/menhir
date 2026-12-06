@@ -674,8 +674,12 @@ async def migrate_episode(
     source_sidecar: Path | str,
     run: MigrationRun,
     seed: Callable[[Any, SourceEpisode], None] = seed_target,
+    twin_uuid: str | None = None,
 ) -> ReplayResult:
-    """Migrate one episode: run the current code with the source's answers, pay the rest."""
+    """Migrate one episode: run the current code with the source's answers, pay the rest.
+
+    ``twin_uuid``: the new twin's uuid (default: the source twin's); see ``ReplayContext``.
+    """
     from menhir.infrastructure.graphiti_replay_serving import ReplayBudgetExhausted
 
     try:
@@ -684,6 +688,7 @@ async def migrate_episode(
         outcome, reason = classify_blocked(str(exc))
         return ReplayResult(outcome, reason)
     ctx = prepared.context
+    ctx.twin_uuid = twin_uuid
     try:
         seed(target_graph, source)
     except ReplayInterrupted as exc:

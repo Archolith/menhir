@@ -206,6 +206,12 @@ class GraphBackend(ABC):
     def read_replay_output(self, queue_uuid: str, twin_uuid: str) -> tuple[str | None, str | None]:
         raise GraphOperationNotImplemented(self.name, "read_replay_output")
 
+    def reextract_queue_state(self, queue_uuid: str) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "reextract_queue_state")
+
+    def reextract_run_queues(self, namespace: str, run_id: str) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "reextract_run_queues")
+
     def typed_assertion_repairs(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "typed_assertion_repairs")
 
