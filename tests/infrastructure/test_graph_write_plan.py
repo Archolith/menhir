@@ -225,3 +225,90 @@ def test_a_literal_write_is_still_staged_as_a_write() -> None:
     )
     assert len(store.calls) == 1
     assert "'DELETE'" in store.calls[0][0]
+
+
+def test_plan_bounds_refuse_excess_write_steps_reads_and_snapshot_rows() -> None:
+    from menhir.infrastructure.falkor_atomic import (
+        AtomicWriteStep,
+        MAX_ATOMIC_SNAPSHOT_READS,
+        MAX_ATOMIC_SNAPSHOT_ROWS,
+        MAX_ATOMIC_WRITE_STEPS,
+        SnapshotRead,
+        compose_atomic_write,
+    )
+
+    store = _Store({"MATCH (n:Src)": [{"id": "a"}, {"id": "b"}, {"id": "c"}]})
+    plan = FalkorWritePlan(reader=lambda q, p: store.execute(q, p), max_steps=2, max_reads=2, max_snapshot_rows=4)
+    plan.execute("MERGE (n:Dst {id: '1'})")
+    plan.execute("MERGE (n:Dst {id: '2'})")
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="maximum write steps"):
+        plan.execute("MERGE (n:Dst {id: '3'})")
+
+    plan.snapshot("MATCH (n:Src) RETURN n.id AS id", order_by=["id"])
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="maximum snapshot rows"):
+        plan.snapshot("MATCH (n:Src) RETURN n.id AS id", order_by=["id"])
+
+    empty_store = _Store()
+    read_plan = FalkorWritePlan(reader=lambda q, p: empty_store.execute(q, p), max_reads=1)
+    read_plan.snapshot("MATCH (n:Src) RETURN n.id AS id", order_by=[])
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="maximum snapshot reads"):
+        read_plan.snapshot("MATCH (n:Src) RETURN n.id AS id", order_by=[])
+
+    # Default module bounds are also enforced directly in compose_atomic_write.
+    step = AtomicWriteStep("MERGE (n:Dst {id: 'x'})", {})
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="maximum write steps"):
+        compose_atomic_write([step] * (MAX_ATOMIC_WRITE_STEPS + 1))
+    empty_read = SnapshotRead("MATCH (n:Src) RETURN n.id AS id", {}, (), (), [])
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="maximum snapshot reads"):
+        compose_atomic_write([step], [empty_read] * (MAX_ATOMIC_SNAPSHOT_READS + 1))
+    big_read = SnapshotRead(
+        "MATCH (n:Src) RETURN n.id AS id",
+        {},
+        ("id",),
+        ("id",),
+        [{"id": str(i)} for i in range(MAX_ATOMIC_SNAPSHOT_ROWS + 1)],
+    )
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="maximum snapshot rows"):
+        compose_atomic_write([step], [big_read])
+
+
+def test_view_repository_fails_closed_for_unsupported_falkor_write_plan_paths() -> None:
+    from menhir.infrastructure.view_repository import ViewRepository
+
+    store = _Store()
+    plan = FalkorWritePlan(reader=lambda q, p: store.execute(q, p))
+    views = ViewRepository(plan)
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="evidence contributors"):
+        views._write_version(
+            kind="timeline",
+            key="k",
+            subject="proj",
+            name="proj",
+            summary="s",
+            sig="sig1",
+            extra_props={},
+            namespace="ns",
+            valid_at="2026-12-05T00:00:00+00:00",
+            source="test",
+            source_confidence=0.8,
+            episode_uuids=["ep-1"],
+            name_embedding=None,
+        )
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="scalar_state"):
+        views._write_version(
+            kind="scalar_state",
+            key="k",
+            subject="proj",
+            name="proj",
+            summary="s",
+            sig="sig1",
+            extra_props={},
+            namespace="ns",
+            valid_at="2026-12-05T00:00:00+00:00",
+            source="test",
+            source_confidence=0.8,
+            episode_uuids=[],
+            name_embedding=None,
+        )
+    assert plan.steps == []
+    assert store.calls == []

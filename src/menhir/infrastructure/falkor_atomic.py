@@ -43,6 +43,12 @@ _READ_ONLY_FORBIDDEN = re.compile(
 )
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
+#: Explicit bounds on composed Falkor write plans (upstream FalkorDB#1482: CALL {} buffers
+#: pending writes without a server-side quota and can OOM on unbounded plans).
+MAX_ATOMIC_WRITE_STEPS = 64
+MAX_ATOMIC_SNAPSHOT_READS = 32
+MAX_ATOMIC_SNAPSHOT_ROWS = 256
+
 
 class FalkorAtomicWriteUnsupported(NotImplementedError):
     """The callback needs a real transaction, so no write may be dispatched."""
@@ -135,10 +141,14 @@ class FalkorWritePlan:
     is dispatched until ``execute_atomic_writes`` commits the composed command.
     """
 
+    _is_falkor_write_plan: bool = field(default=True, init=False, repr=False)
     steps: list[AtomicWriteStep] = field(default_factory=list)
     reads: list[SnapshotRead] = field(default_factory=list)
     lock_keys: list[str] = field(default_factory=list)
     reader: Any = None
+    max_steps: int = MAX_ATOMIC_WRITE_STEPS
+    max_reads: int = MAX_ATOMIC_SNAPSHOT_READS
+    max_snapshot_rows: int = MAX_ATOMIC_SNAPSHOT_ROWS
 
     def snapshot(
         self,
@@ -149,6 +159,10 @@ class FalkorWritePlan:
     ) -> list[dict[str, Any]]:
         if self.reader is None:
             raise ValueError("this plan has no reader to answer snapshot reads")
+        if len(self.reads) >= self.max_reads:
+            raise FalkorAtomicWriteUnsupported(
+                f"atomic write plan exceeded maximum snapshot reads ({self.max_reads})"
+            )
         plain = _strip_literals_and_comments(query or "")
         if _READ_ONLY_FORBIDDEN.search(plain):
             raise FalkorAtomicWriteUnsupported("a snapshot read must not write")
@@ -163,6 +177,11 @@ class FalkorWritePlan:
             if not isinstance(column, str) or not _IDENTIFIER.match(column):
                 raise ValueError(f"order_by entries must be plain column names, got {column!r}")
         rows = [dict(row) for row in self.reader(query, dict(params or {}))]
+        total_rows = sum(len(existing.rows) for existing in self.reads) + len(rows)
+        if total_rows > self.max_snapshot_rows:
+            raise FalkorAtomicWriteUnsupported(
+                f"atomic write plan exceeded maximum snapshot rows ({self.max_snapshot_rows})"
+            )
         columns: tuple[str, ...] = ()
         if rows:
             columns = tuple(sorted(rows[0]))
@@ -194,6 +213,10 @@ class FalkorWritePlan:
         count_expression: str = "1",
         required: int | None = None,
     ) -> None:
+        if len(self.steps) >= self.max_steps:
+            raise FalkorAtomicWriteUnsupported(
+                f"atomic write plan exceeded maximum write steps ({self.max_steps})"
+            )
         self.steps.append(
             AtomicWriteStep(
                 query=query,
@@ -233,7 +256,12 @@ def _sort_key(value: Any) -> tuple[int, str]:
 
 
 def compose_atomic_write(
-    steps: list[AtomicWriteStep], reads: Sequence[SnapshotRead] = ()
+    steps: list[AtomicWriteStep],
+    reads: Sequence[SnapshotRead] = (),
+    *,
+    max_steps: int = MAX_ATOMIC_WRITE_STEPS,
+    max_reads: int = MAX_ATOMIC_SNAPSHOT_READS,
+    max_snapshot_rows: int = MAX_ATOMIC_SNAPSHOT_ROWS,
 ) -> tuple[str, dict[str, Any]]:
     """Fold captured reads and writes into one command that commits everything or nothing.
 
@@ -244,6 +272,18 @@ def compose_atomic_write(
     """
     if not steps:
         raise ValueError("an atomic write requires at least one step")
+    if len(steps) > max_steps:
+        raise FalkorAtomicWriteUnsupported(
+            f"atomic write plan exceeded maximum write steps ({max_steps})"
+        )
+    if len(reads) > max_reads:
+        raise FalkorAtomicWriteUnsupported(
+            f"atomic write plan exceeded maximum snapshot reads ({max_reads})"
+        )
+    if sum(len(read.rows) for read in reads) > max_snapshot_rows:
+        raise FalkorAtomicWriteUnsupported(
+            f"atomic write plan exceeded maximum snapshot rows ({max_snapshot_rows})"
+        )
     parameters: dict[str, Any] = {}
     parts: list[str] = []
     if reads:

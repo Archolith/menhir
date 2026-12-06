@@ -19,6 +19,11 @@ from menhir.domain.projection_lifecycle import (
     StaleProjectionDefinitionError,
     StaleProjectionWorkError,
 )
+from menhir.infrastructure.falkor_atomic import (
+    FalkorAtomicWriteUnsupported,
+    FalkorWritePlan,
+    compose_atomic_write,
+)
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.projection_lifecycle_repository_encoding import (
     MaterializationCallback,
@@ -58,24 +63,68 @@ def _strip_cypher_literals_and_comments(query: str) -> str:
 
 
 class FalkorTxAdapter:
-    """Read-only transaction-shaped adapter for FalkorProjectionLifecycleRepository.commit().
+    """Write-plan adapter for FalkorProjectionLifecycleRepository.commit().
 
-    FalkorDBLite does not support multi-statement rollback transactions. Allowing arbitrary
-    materializer writes before receipt certification would leave uncertified partial writes if
-    the callback or certification failed. Fail closed before executing any mutating clause.
+    Supports two modes, both failing closed before dispatching uncertified writes:
+    - Read-only callbacks (legacy tests/no-op materializers) may issue reads via ``execute``
+      as long as they never stage a write.
+    - Writing materializers declare reads via ``snapshot(query, order_by=...)`` and stage
+      blind writes via ``execute`` / ``add_step``. Everything is composed with the
+      certification receipt into ONE native Falkor command at commit time.
     """
+
+    _is_falkor_write_plan = True
 
     def __init__(self, repo: Any) -> None:
         self._repo = repo
+        self.plan = FalkorWritePlan(reader=self._read)
+        self._unguarded_read = False
+
+    def _read(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        return self._repo.execute(query, params=params)
+
+    @property
+    def has_staged_writes(self) -> bool:
+        return bool(self.plan.steps)
+
+    def snapshot(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        order_by: tuple[str, ...] | list[str],
+    ) -> list[dict[str, Any]]:
+        return self.plan.snapshot(query, params, order_by=order_by)
+
+    def add_step(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        count_expression: str = "1",
+        required: int | None = None,
+    ) -> None:
+        if self._unguarded_read:
+            raise FalkorAtomicWriteUnsupported(
+                "cannot stage writes after an unguarded read; use snapshot(query, order_by=...)"
+            )
+        self.plan.add_step(query, params, count_expression=count_expression, required=required)
 
     def execute(
         self, query: str, params: dict[str, Any] | None = None, **_: Any
-    ) -> list[dict[str, Any]]:
+    ) -> Any:
         if _CYPHER_WRITE_RE.search(_strip_cypher_literals_and_comments(query or "")):
-            raise NotImplementedError(
-                "FalkorProjectionLifecycleRepository.commit() cannot execute arbitrary "
-                "mutating Cypher atomically; use a single-statement native command"
+            if self._unguarded_read:
+                raise FalkorAtomicWriteUnsupported(
+                    "cannot stage writes after an unguarded read; use snapshot(query, order_by=...)"
+                )
+            return self.plan.execute(query, params)
+        if self.plan.steps:
+            raise FalkorAtomicWriteUnsupported(
+                "cannot issue a read via execute after staging writes; declare reads with "
+                "snapshot(query, order_by=...) before writing"
             )
+        self._unguarded_read = True
         return self._repo.execute(query, params=params)
 
 
@@ -561,8 +610,7 @@ class FalkorProjectionLifecycleRepository:
                 "materialized projection_hash", materialize(tx, token)
             )
             now = falkor_now()
-            certified = self._repo.execute(
-                """
+            cert_body = """
                 MATCH (d:ProjectionDefinitionState {definition_id: $definition_id})
                 WHERE d.current_version = $definition_version
                 MATCH (w:ProjectionWorkState {work_key: $work_key})
@@ -606,15 +654,51 @@ class FalkorProjectionLifecycleRepository:
                     w.certified_receipt_key = $receipt_key,
                     w.completed_at = $now,
                     w.certified_at = $now
+                """
+            cert_params = {
+                **receipt_identity,
+                "projection_hash": projection_hash,
+                "receipt_key": receipt_key,
+                "now": now,
+            }
+            if tx.has_staged_writes:
+                tx.plan.add_step(cert_body, cert_params, count_expression="1", required=1)
+                composed_query, composed_params = compose_atomic_write(
+                    tx.plan.steps,
+                    tx.plan.reads,
+                    max_steps=tx.plan.max_steps,
+                    max_reads=tx.plan.max_reads,
+                    max_snapshot_rows=tx.plan.max_snapshot_rows,
+                )
+                try:
+                    committed = self._repo.execute(composed_query, params=composed_params)
+                except Exception as exc:
+                    if "step" in str(exc).lower() and "0" in str(exc):
+                        raise ProjectionLifecycleCorruptionError(
+                            "projection derivation receipt/certificate did not match the fenced write"
+                        ) from exc
+                    raise
+                if not committed:
+                    raise StaleProjectionWorkError(
+                        "projection commit rolled back because a snapshotted input changed before commit"
+                    )
+                return ProjectionFreshnessCertificate(
+                    definition_id=token.definition_id,
+                    definition_version=token.definition_version,
+                    target=token.target,
+                    generation=token.generation,
+                    target_present=token.target_present,
+                    projection_hash=projection_hash,
+                    derivation_id=derivation_id,
+                )
+
+            certified = self._repo.execute(
+                cert_body
+                + """
                 RETURN w.certified_projection_hash AS projection_hash,
                        w.certified_derivation_id AS derivation_id
                 """,
-                {
-                    **receipt_identity,
-                    "projection_hash": projection_hash,
-                    "receipt_key": receipt_key,
-                    "now": now,
-                },
+                cert_params,
             )
             if len(certified) != 1:
                 raise ProjectionLifecycleCorruptionError(

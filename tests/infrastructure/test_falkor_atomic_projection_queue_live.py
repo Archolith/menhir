@@ -214,3 +214,125 @@ def test_an_erasure_queues_its_fold_and_removes_the_source_row_together(
     assert work is not None
     assert work["generation"] == 2
     assert work["reason"] == "decision_erased"
+
+
+def test_decision_timeline_view_commits_atomically_with_its_certification_receipt(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    from datetime import date
+
+    from examples.decision_timeline import (
+        DEFINITION,
+        VIEW_KIND,
+        Decision,
+        DecisionTimeline,
+        _materialize,
+    )
+    from menhir.infrastructure.view_repository import ViewRepository
+
+    views = ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND})
+    timeline = DecisionTimeline(falkor_repo, views)  # type: ignore[arg-type]
+    timeline.initialize()
+
+    timeline.put(
+        namespace="tenant-a",
+        project="proj",
+        decision=Decision("d1", date(2026, 12, 4), "Use FalkorDBLite", "adr-1"),
+    )
+    lifecycle = FalkorProjectionLifecycleRepository(falkor_repo)
+    (token,) = lifecycle.pending(definition_id=DEFINITION.definition_id, definition_version=1)
+    cert = lifecycle.commit(
+        token,
+        derivation_id="deriv-1",
+        materialize=lambda tx, tok: _materialize(
+            ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok
+        ),
+    )
+    current = timeline.current(namespace="tenant-a", project="proj")
+    assert current is not None
+    assert len(current["entries"]) == 1
+    assert current["entries"][0]["id"] == "d1"
+    assert cert.projection_hash == VIEW_KIND.signature({"entries": current["entries"]})
+
+    # A second put + commit supersedes the View version and advances certification atomically.
+    timeline.put(
+        namespace="tenant-a",
+        project="proj",
+        decision=Decision("d2", date(2026, 12, 5), "Bound write plans", "adr-2"),
+    )
+    (token2,) = lifecycle.pending(definition_id=DEFINITION.definition_id, definition_version=1)
+    cert2 = lifecycle.commit(
+        token2,
+        derivation_id="deriv-2",
+        materialize=lambda tx, tok: _materialize(
+            ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok
+        ),
+    )
+    current2 = timeline.current(namespace="tenant-a", project="proj")
+    assert current2 is not None
+    assert [e["id"] for e in current2["entries"]] == ["d1", "d2"]
+    assert cert2.projection_hash == VIEW_KIND.signature({"entries": current2["entries"]})
+    # Exactly one current version and one superseded version exist.
+    versions = falkor_repo.execute(
+        "MATCH (n:Entity {is_view: true, view_kind: $k}) RETURN n.view_current AS cur",
+        params={"k": VIEW_KIND.name},
+    )
+    assert sorted(bool(v["cur"]) for v in versions) == [False, True]
+
+
+def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_failure(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    from datetime import date
+
+    from examples.decision_timeline import (
+        DEFINITION,
+        VIEW_KIND,
+        Decision,
+        DecisionTimeline,
+        _materialize,
+    )
+    from menhir.domain.projection_lifecycle import (
+        ProjectionLifecycleCorruptionError,
+        StaleProjectionWorkError,
+    )
+    from menhir.infrastructure.view_repository import ViewRepository
+
+    views = ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND})
+    timeline = DecisionTimeline(falkor_repo, views)  # type: ignore[arg-type]
+    timeline.initialize()
+    timeline.put(
+        namespace="tenant-a",
+        project="proj",
+        decision=Decision("d1", date(2026, 12, 4), "Initial", "adr-1"),
+    )
+    lifecycle = FalkorProjectionLifecycleRepository(falkor_repo)
+    (token,) = lifecycle.pending(definition_id=DEFINITION.definition_id, definition_version=1)
+
+    # 1. Stale snapshot: mutate the decision row after _materialize snapshotted it.
+    def materialize_then_mutate(tx: Any, tok: Any) -> str:
+        digest = _materialize(ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok)
+        falkor_repo.execute(
+            "MATCH (n:ExampleProjectDecision {decision_id: 'd1'}) SET n.decision = 'Mutated'"
+        )
+        return digest
+
+    with pytest.raises(StaleProjectionWorkError):
+        lifecycle.commit(token, derivation_id="deriv-stale", materialize=materialize_then_mutate)
+    assert timeline.current(namespace="tenant-a", project="proj") is None
+    assert falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) RETURN r") == []
+
+    # 2. Certification fence failure: bump work generation after materialize so cert step fails,
+    #    proving FalkorDBLite rolls back the View write staged before the cert step.
+    def materialize_then_bump_work(tx: Any, tok: Any) -> str:
+        digest = _materialize(ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok)
+        falkor_repo.execute(
+            "MATCH (w:ProjectionWorkState {work_key: $k}) SET w.generation = w.generation + 1",
+            params={"k": tok.work_key},
+        )
+        return digest
+
+    with pytest.raises(ProjectionLifecycleCorruptionError):
+        lifecycle.commit(token, derivation_id="deriv-fenced", materialize=materialize_then_bump_work)
+    assert timeline.current(namespace="tenant-a", project="proj") is None
+    assert falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) RETURN r") == []
