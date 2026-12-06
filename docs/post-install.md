@@ -182,12 +182,18 @@ own entries and preserves unrelated hooks. Malformed JSON is rejected rather tha
 (`menhir hook run --event capture` on `UserPromptSubmit`). It records what you type, keeping only
 prompts that match a keyword filter (numbers, dates, "I have", "we decided", "again", "failed" and
 similar), scrubs secrets, and writes them to your own Menhir as user statements, in the same
-workspace the recall hook reads (`MENHIR_TURN_NAMESPACE` when the hook has none). It gives up after
-5 seconds if the graph does not answer, so a down database never holds up a prompt. Counting and
-current-value answers are built only from user statements, so without this hook (or agents passing
+workspace the recall hook reads (`MENHIR_TURN_NAMESPACE` when the hook has none). The capture
+hook gives up after 5 seconds if the graph does not answer, so a down database never holds up a
+prompt. Counting and current-value answers are built only from user statements, so without this hook (or agents passing
 `user_statement` to `add_memory`) they stay empty. Pass `--capture-turns` or `--no-capture-turns` to
 skip the question; non-interactive runs keep the current choice (off on a first install). `menhir hook install --capture-turns` does the
 same, and `menhir hook uninstall` removes it with the other Menhir hooks.
+
+If `MENHIR_CLIENT_NAMESPACES` pins this client, the recall, post-compact and capture hooks read and
+write only the pinned namespace, as a pinned client's MCP calls do; `--workspace` still picks which
+flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` (default
+`claude-code`), so it must match the client name the server pins, and both variables must be in
+the hooks' environment (the shell, `ENV_FILE`, or the Menhir checkout's `.env`).
 
 ### Evidence and file-event producers
 

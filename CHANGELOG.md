@@ -13,6 +13,58 @@
 - `README.md`: totals without a namespace come from the default namespace; pass the hook's
   workspace as `namespace=` for its totals.
 
+## 2026-12-06 - The A0 recall baseline answers its museum count question with a counted total (#1185)
+
+- `tests/view_baselines/corpus.py`: the corpus subject "me" is the namespace's canonical self, so
+  first-person questions resolve to it and the subject gate admits its slots.
+- `tests/view_baselines/test_stored_view_baselines_live.py`, `test_recall_baselines_live.py`:
+  `populate()` takes a `mode` override. The recall harness rebuilds its namespace with count
+  matching on, as live recall reads it, and embeds the planted assertions before the graph is
+  exported. The frozen-graph test fails if the fixture holds no embedded assertions.
+- `tests/view_baselines/test_recall_baselines_live.py`, `tests/e2e/_harness/providers.py`: the
+  recall harness passes the configured retrieval tuning, as the backend and `build_context` do (the
+  default config has no similarity floor), and embeds through a provider whose shared slot weighs as
+  much as one token (`EMBEDDING_ANCHOR = 0.05`; other users keep 1.0). Unrelated texts now fall below
+  the 0.675 floor instead of scoring about 0.99.
+- `tests/fixtures/view_baselines/`: regenerated. The stored and fold goldens differ only by the
+  new "me" uuid (`stored_raw_properties.json` also reorders its hash-derived ids). The token
+  embedder also serves ingest, so the fixed graph resolves entities differently (38 -> 40). Its
+  assertion embed stamps carry a pinned provider port. The recall golden answers "How many museum
+  visits have I made?" in a0-base-a with an advisory counted verdict, `museum_count` at least 7,
+  and gives no other query a verdict; the frozen test now asserts both.
+- `CHANGELOG-archive.md`: the oldest entry moved there to keep ten.
+
+## 2026-12-06 - MCP writes accept an idempotency key for safe retries (#1186)
+
+- `src/menhir/mcp/tools/ingest/add_memory.py`, `add_memory_and_track.py`: an optional
+  `idempotency_key` (up to 256 characters, stripped) is forwarded to the write. A retry with the same
+  key returns the first episode with "Already stored (same idempotency_key); nothing new was
+  queued." and its processing state, plus repair guidance when that write failed; the tracking tool
+  keeps the note on terminal states. The same key with any other text or option, or through the
+  other tool, is refused with code `idempotency_conflict`, in process and over HTTP. Blank `diff` and
+  `turn_evidence_uuid` count as absent. TEMPORAL writes ignore (and do not validate) the key.
+- `src/menhir/domain/ingest.py`, `src/menhir/services/ingest_intake.py`: the conflict message is a
+  shared constant, so the tools recognize the HTTP 400 form by its text.
+- `docs/agent-usage.md`: when to pass the key.
+
+## 2026-12-06 - Claude Code hooks honor the client's namespace pin (#1187)
+
+- `src/menhir/core/tenancy.py`: `pinned_namespace_for(client_name, settings)` resolves a pin
+  without a request session; `pinned_namespace` uses it.
+- `src/menhir/cli/hook.py`: the recall and post-compact hooks read todos, reminders, context and
+  flagged pins from the pinned namespace of `MENHIR_CLIENT_NAME` when `MENHIR_CLIENT_NAMESPACES`
+  pins it, else from `--workspace`, which still selects the flagged pins' bootstrap scope.
+- `src/menhir/cli/turn_capture.py`: captured turns are written to the pin, overriding
+  `--workspace` and `MENHIR_TURN_NAMESPACE`.
+- `docs/post-install.md`: the pin rule. `tests/test_hook_namespace_pin.py` covers both hooks and
+  capture, pinned and unpinned.
+
+## 2026-12-06 - Falkor commits Views atomically with certification receipts and bounds write plans (#1174)
+
+- Upgrade `FalkorTxAdapter` and `FalkorProjectionLifecycleRepository.commit()` to compose staged View writes, snapshot re-checks, and the certification receipt into one atomic FalkorDBLite command, with fail-closed refusals for unsupported `ViewRepository._write_version` paths.
+- Bound `FalkorWritePlan` and `compose_atomic_write` (`MAX_ATOMIC_WRITE_STEPS`, `MAX_ATOMIC_SNAPSHOT_READS`, `MAX_ATOMIC_SNAPSHOT_ROWS`) against unbounded `CALL {}` buffering (`FalkorDB#1482`).
+- Route `examples/decision_timeline.py` through `build_graph_backend(graph).projection_lifecycle()` and `snapshot(..., order_by=("decision_id",))`, verified live on FalkorDBLite for create, supersede, stale-snapshot rollback, and certification-fence rollback.
+
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 
 - `src/menhir/services/ingest_intake.py`: `add_memory(user_statement=...)` keys its evidence on the
@@ -48,6 +100,87 @@
   `tests/test_hook_capture_install.py`, `tests/test_count_unavailable_hint.py`, and E2E-22
   (`tests/e2e/test_e2e_22_repeated_user_statement_count.py`: three identical statements, one
   pass, a counted View of 3).
+
+## 2026-12-04 - One write plan with Neo4j and Falkor adapters (#109)
+
+- Add a backend-neutral write plan: stage blind writes, declare reads with `snapshot`, and commit once. Nothing is dispatched until commit, so there is nothing to undo.
+- Neo4j runs the plan in a real transaction; Falkor re-asks each snapshot read inside the composed command and refuses the commit when the rows changed.
+- Report a Falkor plan that committed nothing instead of returning success, and stop mistaking a write keyword inside a string literal for a write clause.
+
+## 2026-12-04 - Falkor commits a source edit together with its queued projection fold (#109)
+
+- Queue projection work inside the host's own write on FalkorDBLite by composing both into one native command, so an edit or erasure can never commit without its queued fold.
+- Re-check the published definition version and refuse retained work inside that command, where a failed postcondition rolls back every write.
+- Add the backend-neutral `execute_atomic_writes` entry point and use it for the decision timeline's put and erase. `execute_write` still refuses without running its callback.
+- Verify the composition offline and the rollback on a live embedded store.
+
+## 2026-12-04 - Paid ingest-migrate accepts embedded FalkorDBLite endpoints (#109)
+
+- Extend the paid `ingest-migrate` to `falkor:<absolute .rdb path>` sources and targets, alongside Bolt.
+- Preflight every captured timestamp against the embedded target's microsecond contract before any write or paid call.
+- Require `--offline-snapshot` for embedded endpoints and refuse an RDB that aliases the manifest, sidecar, journal, or run store.
+- Add offline CLI contract tests and a cross-engine paid-migration parity test on disposable Neo4j and FalkorDBLite.
+
+## 2026-12-04 - Replay captured snapshots through Bolt or FalkorDBLite
+
+- Support explicit FalkorDBLite RDB endpoints in snapshot export and provider-free replay.
+- Initialize a new embedded target with a stable approval identity or create a stamped source copy.
+- Read embedded snapshots from private copies and preflight replay timestamps before applying.
+
+## 2026-12-04 - Tighten replay and projection recovery on both graph engines
+
+- Require a matching run journal before replay can apply to a populated target.
+- Prepare replay targets without startup maintenance and release the run lease when startup fails.
+- Require matching existing projection receipts before Falkor certifies completed work.
+- Compare duplicate constraint groups and receipt conflicts on disposable Neo4j and FalkorDBLite.
+
+## 2026-12-03 - Match Falkor projection and embedding health checks
+
+- Refuse stale, quarantined, or inconsistent projection work before invoking a materializer.
+- Count native Falkor vectors and legacy empty lists in embedding health checks.
+- Apply the same legacy default-namespace rules to Falkor subject exports as to Neo4j.
+- Compare projection fences, embedding health, symbol results, and subject exports on both graph engines.
+
+## 2026-12-03 - Verify interrupted worker replay across graph engines
+
+- Replay captured episodes from Neo4j to FalkorDBLite and back with provider calls disabled.
+- Preserve capture authorization, order correlation veto inputs consistently, and compare replay graph output at the engines' common precision.
+- Clean up reserved FalkorDBLite twins from interrupted publication and verify published twins during resume.
+
+## 2026-12-03 - Preserve replay seed timestamps on both graph engines
+
+- Normalize the queue timestamp, embedding receipt and admitted turns before retrying an interrupted worker replay seed.
+- Check that both replay directions preserve native timestamp types and rebuild one pending queue row and admission link.
+
+## 2026-12-03 - Share and verify replay evidence writes
+
+- Route both graph engines through the same registered writers for loose turns and verbatim episodes.
+- Verify that replay retries preserve one copy of the episode, evidence, and admission link.
+- Carry verbatim replay across Neo4j and FalkorDBLite with native timestamps and projection readiness checks.
+
+## 2026-12-03 - Persist Falkor snapshot store identity
+
+- Bind snapshot approvals and replay identity checks to the embedded graph's persisted identity.
+- Verify that reopening or copying a store preserves its identity and separate graphs get distinct identities.
+- Normalize FalkorDBLite ISO-8601 instant strings in `ingest_replay.semantic_rows()` so `semantic_digest()` matches Neo4j `DateTime` values across engines.
+- Implement the remaining 14 `GraphBackend` operations on `FalkorBackend` (replay carry-over/writes, structure & facet reads, symbol queries, embedding dimension health, constraint duplicate checks, secret scan paging, extraction candidate names, typed-assertion hydration, node namespaces, and artifact source owner lookup).
+
+## 2026-12-03 - Match Falkor snapshot and repair receipt freshness
+
+- Falkor snapshot coverage and embedding repair require the receipt timestamp to match the current vector, as Neo4j does.
+- The dual-backend test checks current, replaced, undated, and malformed receipts through the snapshot and repair operations.
+
+## 2026-12-03 - Keep backend refactor checks on the active query and artifact paths (#1159)
+
+- Reuse the shared derived-view exclusion in Falkor erasure preview.
+- Install the embedded FalkorDBLite dependency in the online CI job.
+- Verify artifact domain rules at the shared repository, and retain coverage of injected Graphiti drivers and the structure pruning queries.
+
+## 2026-12-03 - Embedded FalkorDBLite on GraphBackend (#1159)
+
+- Wire the embedded store to the named graph operations and keep the standard runtime on Neo4j.
+- Implement Falkor projection upgrade reporting, retained-work inspection, and version-checked operator resolution.
+- Exercise both engines through named operations, erasure and retained projection work against disposable graphs.
 
 ## 2026-12-03 - Route application graph access through GraphBackend (#1158)
 

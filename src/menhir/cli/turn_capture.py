@@ -131,7 +131,8 @@ def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
 def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict[str, Any] | None:
     """Keyword arguments for ``record_turn_evidence``, or None when there is nothing to store.
 
-    ``namespace`` is the hook's ``--workspace``, the namespace the recall hook beside it reads."""
+    ``namespace`` is the hook's ``--workspace``. A client pin replaces it when the record is written
+    (``_open_recorder``), as it does for the recall hook's reads."""
     prompt = hook_input.get("prompt")
     if not prompt or not str(prompt).strip():
         return None
@@ -144,7 +145,8 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     if not is_candidate:
         return None
     # Write where the recall hook reads: its --workspace, else MENHIR_TURN_NAMESPACE, else the default
-    # silo. Unlike the script producer it never uses the cwd folder name.
+    # silo; unlike the script producer it never uses the cwd folder name. A client pin overrides all
+    # three in `_open_recorder`.
     namespace = (
         (namespace or "").strip()
         or (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip()
@@ -170,11 +172,13 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
 
 
 def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
-    """Open only the graph fast path; return ``(record_turn_evidence, close)``.
+    """Open only the graph fast path; return ``(record, close)``.
+
+    ``record`` is ``record_turn_evidence`` with the namespace forced to this client's pin, if any.
 
     Mirrors the first lines of ``menhir.cli.bootstrap.build_hook_services``. Imports stay inside
     the function so a dropped prompt skips the settings and graph imports."""
-    from menhir.cli.hook import _load_env
+    from menhir.cli.hook import _load_env, client_namespace_pin
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter, resolve_graph_extensions
     from menhir.infrastructure.graph_backend import open_graph_store
@@ -184,6 +188,13 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     store = open_graph_store(settings)
     adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
 
+    pin = client_namespace_pin(settings)
+
+    def record(**kwargs: Any) -> Any:
+        if pin:
+            kwargs["namespace"] = pin
+        return adapter.record_turn_evidence(**kwargs)
+
     def close() -> None:
         try:
             closer = getattr(store, "close", None)
@@ -192,7 +203,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
         except Exception:
             logger.debug("menhir capture: graph store close failed", exc_info=True)
 
-    return adapter.record_turn_evidence, close
+    return record, close
 
 
 Opener = Callable[[], tuple[Callable[..., Any], Callable[[], None]]]

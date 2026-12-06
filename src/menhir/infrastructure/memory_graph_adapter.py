@@ -34,6 +34,7 @@ from menhir.infrastructure.episode_repository import (
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.infrastructure.schema import PhaseOneSchemaResult
 from menhir.infrastructure.vector_indexes import VectorIndexCatalog
 
 logger = logging.getLogger(__name__)
@@ -52,20 +53,6 @@ __all__ = [
     "is_context_window_error_text",
     "is_recoverable_context_window_error",
 ]
-
-
-@dataclass
-class PhaseOneSchemaResult:
-    """Result shape for phase-1 schema bootstrap."""
-
-    success: bool
-    queries_executed: int
-    failures: list[str]
-
-    @property
-    def query_failures(self) -> list[str]:
-        """Compatibility alias for callers that expect a descriptive failure list."""
-        return self.failures
 
 
 @dataclass
@@ -125,7 +112,7 @@ class MemoryGraphAdapter:
     # Schema bootstrap (stays here — uses SHOW INDEXES admin query)
     # -------------------------------------------------------------------------
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         """Return True when the core phase-one indexes already exist and are online.
 
         ``require_graphiti=False`` drops the three indexes Graphiti creates
@@ -143,7 +130,8 @@ class MemoryGraphAdapter:
         Graphiti index there still refuses the writer, because there it means the build failed
         rather than never ran.
         """
-        return self._backend.phase_one_schema_ready(require_graphiti=require_graphiti)
+        options = {"schema_only": True} if schema_only else {}
+        return self._backend.phase_one_schema_ready(require_graphiti=require_graphiti, **options)
 
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
         """Per required uniqueness constraint, how many values are held by more than one node.
@@ -258,9 +246,10 @@ class MemoryGraphAdapter:
         )
         return service.run_pending(owner_id=owner_id, limit=limit, namespaces=namespaces)
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> PhaseOneSchemaResult:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> PhaseOneSchemaResult:
         """Apply phase-1 schema fields and indexes in an idempotent manner."""
-        return self._backend.bootstrap_phase_one(require_graphiti=require_graphiti)
+        options = {"schema_only": True} if schema_only else {}
+        return self._backend.bootstrap_phase_one(require_graphiti=require_graphiti, **options)
 
     def retire_obsolete_indexes(self) -> list[str]:
         """Drop RETIRED_INDEXES; return failure messages. Separate from bootstrap_phase_one
@@ -1915,7 +1904,7 @@ class MemoryGraphAdapter:
         return self._turn_evidence.counting_flag_sweep_targets(
             enabled=enabled, namespaces=namespaces, limit=limit, match=match)
 
-    # ---- unit 4R count decisions -> CountDecisionRepository ----
+    # ---- unit 4R count decisions -> GraphBackend.count_decisions() ----
 
     def count_occurrences_by_ids(
         self, namespace: str, assertion_ids: list[str], *, perceiver_version: str,

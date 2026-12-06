@@ -80,6 +80,9 @@ RETURN count(c) AS recorded
 """
 
 
+KEPT_CONFLICT_CYPHER_NATIVE = KEPT_CONFLICT_CYPHER.replace("datetime()", "$now")
+
+
 def is_human_source(source: object) -> bool:
     return str(source or "").strip().lower() in GATE_APPROVED_HUMAN_SOURCES
 
@@ -315,24 +318,45 @@ def kept_conflict_rows(
     return list(rows.values())
 
 
+def _is_falkor_driver(driver: Any) -> bool:
+    return (
+        getattr(driver, "_menhir_falkor_repo", None) is not None
+        or "falkor" in type(driver).__name__.lower()
+    )
+
+
 def kept_conflict_statement(
-    kept: list[KeptEdge], cause_episode_uuid: str | None = None
+    kept: list[KeptEdge],
+    cause_episode_uuid: str | None = None,
+    *,
+    native: bool = False,
 ) -> tuple[str, dict[str, Any]] | None:
     """``(cypher, params)`` recording ``kept``, or None when there is nothing to record."""
     rows = kept_conflict_rows(kept, cause_episode_uuid)
     if not rows:
         return None
+    if native:
+        from menhir.infrastructure.falkor import encode_instant
+
+        return KEPT_CONFLICT_CYPHER_NATIVE, {
+            "rows": rows,
+            "now": encode_instant(datetime.now(timezone.utc)),
+        }
     return KEPT_CONFLICT_CYPHER, {"rows": rows}
 
 
 async def record_kept_conflicts_in_tx(
-    run: Any, kept: list[KeptEdge], cause_episode_uuid: str | None = None
+    run: Any,
+    kept: list[KeptEdge],
+    cause_episode_uuid: str | None = None,
+    *,
+    native: bool = False,
 ) -> int:
     """Same write inside an open publish transaction; ``run`` is ``async (cypher, params) -> rows``.
 
     A Cypher error propagates (it poisons the transaction), rolling the publish back.
     """
-    statement = kept_conflict_statement(kept, cause_episode_uuid)
+    statement = kept_conflict_statement(kept, cause_episode_uuid, native=native)
     if statement is None:
         return 0
     cypher, params = statement
@@ -344,7 +368,9 @@ async def record_kept_conflicts(
     driver: Any, kept: list[KeptEdge], cause_episode_uuid: str | None = None
 ) -> int:
     """Write unresolved conflict records for ``kept``; returns the number of rows sent."""
-    statement = kept_conflict_statement(kept, cause_episode_uuid)
+    statement = kept_conflict_statement(
+        kept, cause_episode_uuid, native=_is_falkor_driver(driver)
+    )
     if statement is None:
         return 0
     cypher, params = statement

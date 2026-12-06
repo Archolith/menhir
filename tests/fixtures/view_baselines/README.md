@@ -58,7 +58,7 @@ generated with that fix and reproduced in two fresh processes; the test is a pla
 
 ## NOT frozen (historical note): recall over a fresh ingest
 
-`test_recall_baselines_live.py` ingests through the loopback `DeterministicProviderHandler` with rerank
+`test_recall_baselines_live.py` ingests through the loopback `_TokenProviderHandler` with rerank
 pinned off and `update_access=False`. Within one process the output is identical (that gate is kept).
 Across fresh ingests it is not: RELATES_TO `episodes` list order, memory order in the `build_context`
 block and `token_estimate` differ, so no golden is written. Nothing is sorted or loosened to hide it.
