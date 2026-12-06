@@ -20,6 +20,9 @@ from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_identity_binding import (
+    BindingState,
+    IdentityBindingConflict,
+    IdentityRootContested,
     binding_host,
     root_key_for,
 )
@@ -270,7 +273,12 @@ def test_flagged_pins_recent_memories_and_session_neighbors_parity(
         f"CREATE (:Entity {{uuid: $u, name: 'Second WS Pin', summary: 'new ws rule', "
         f"namespace: $ns, group_id: $ns, scope: 'PERSISTENT', user_flagged: true, "
         f"bootstrap_scope: $ws_scope, created_at: {ts4}}})",
-        {"u": f"pin2-{uuid4().hex}", "ns": ns, "ws_scope": f"workspace:{ws}", "t4": _iso_param(backend.name, base + timedelta(minutes=5))},
+        {
+            "u": f"pin2-{uuid4().hex}",
+            "ns": ns,
+            "ws_scope": f"workspace:{ws}",
+            "t4": _iso_param(backend.name, base + timedelta(minutes=5)),
+        },
     )
     v2 = backend.fetch_flagged_memory_bootstrap_version(workspace=ws, namespace=ns)
     assert v2 != v1
@@ -436,12 +444,40 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
     )
 
     project_id = f"pid-{uuid4().hex}"
-    binding = backend.project_identity_bindings().bind_project_identity(
+    bindings = backend.project_identity_bindings()
+    binding = bindings.bind_project_identity(
         project_id=project_id, root_path=str(proj_root)
     )
+    assert isinstance(binding, BindingState)
+    assert binding.state == "bound"
+    assert binding.canonical_root_path == str(proj_root)
     assert backend.active_project_id_for_root(str(proj_root)) == project_id
     rb = backend.lookup_project_root_binding(str(proj_root))
     assert rb is not None and rb.project_id == project_id
+
+    # Ordinary same-root re-bind must keep claim_generation stable on both engines.
+    rebound = bindings.bind_project_identity(
+        project_id=project_id, root_path=str(proj_root)
+    )
+    assert rebound.claim_generation == binding.claim_generation
+
+    # A different project_id presenting the same bound root must fail with IdentityRootContested.
+    with pytest.raises(IdentityRootContested):
+        bindings.bind_project_identity(
+            project_id=f"rival-{uuid4().hex}", root_path=str(proj_root)
+        )
+
+    # One project_id presented from two different roots must fail with IdentityBindingConflict.
+    conflict_pid = f"conflict-{uuid4().hex}"
+    root_a = tmp_path / f"root-a-{uuid4().hex[:6]}"
+    root_b = tmp_path / f"root-b-{uuid4().hex[:6]}"
+    root_a.mkdir()
+    root_b.mkdir()
+    bindings.bind_project_identity(project_id=conflict_pid, root_path=str(root_a))
+    with pytest.raises(IdentityBindingConflict):
+        bindings.bind_project_identity(project_id=conflict_pid, root_path=str(root_b))
+    with pytest.raises(IdentityBindingConflict):
+        bindings.bind_project_identity(project_id=conflict_pid, root_path=str(root_a))
 
     claim = IdentityClaim(
         project_id=project_id,
@@ -709,7 +745,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
 
     tfacts = backend.fetch_temporal_facts([ent_a], namespace=ns)
     assert len(tfacts) == 1
-    assert tfacts[0].get("node_uuid") == ent_a or tfacts[0].get("uuid") == ent_a
+    assert tfacts[0]["node_uuid"] == ent_a
 
     fedges = backend.fetch_candidate_fact_edges([ent_a])
     assert any(row.get("fact_text") == "Router forwards to Gateway" for row in fedges)
@@ -721,6 +757,9 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
     assert cprov[0]["anchor_projects"] == ["net"]
     assert cprov[0]["anchor_paths"] == ["src/router.py"]
     assert cprov[0]["episode_sources"] == ["chat"]
+    assert cprov[0]["work_artifacts"] == [
+        {"status": "active", "artifact_type": "plan", "superseded_by": None}
+    ]
     assert cprov[0]["fact_temporal"]["active"] == 1
 
     rprov = backend.fetch_result_provenance([ent_a], ns)
@@ -759,6 +798,7 @@ def test_publish_fence_coverage_maintenance_and_rederive_parity(
 
     ts_claim = _ts_expr(backend.name, "claim_ts")
     ts_old = _ts_expr(backend.name, "old_ts")
+    ts_later = _ts_expr(backend.name, "later_ts")
 
     matrix_store.execute(
         f"""
@@ -845,7 +885,8 @@ def test_publish_fence_coverage_maintenance_and_rederive_parity(
     cov = backend.read_graphiti_coverage([ns], declared_version="v-test")
     assert cov is not None
     assert cov.basis == "observed_snapshot"
-    assert cov.expected >= 1
+    assert cov.expected == 2
+    assert sum(cov.outcomes.values()) == 2
 
     # Active erasure on fence withholds coverage identically on both engines.
     matrix_store.execute(
@@ -898,7 +939,7 @@ def test_publish_fence_coverage_maintenance_and_rederive_parity(
                                          created_at: {ts_claim}}})
         CREATE (:DerivedRederiveRepair {{repair_key: $rrdef, item_uuid: $eidle, item_kind: 'entity',
                                          namespace: $ns, status: 'pending', attempts: 2,
-                                         created_at: {ts_old}, deferred_at: {ts_claim}}})
+                                         created_at: {ts_old}, deferred_at: {ts_later}}})
         CREATE (:DerivedRederiveRepair {{repair_key: $rrdone, item_uuid: $epin, item_kind: 'entity',
                                          namespace: $ns, status: 'done', attempts: 1,
                                          created_at: {ts_old}}})
@@ -919,6 +960,7 @@ def test_publish_fence_coverage_maintenance_and_rederive_parity(
             "rrdone": rr_done,
             "claim_ts": _iso_param(backend.name, claim_dt),
             "old_ts": _iso_param(backend.name, old_dt),
+            "later_ts": _iso_param(backend.name, claim_dt + timedelta(minutes=1)),
         },
     )
 
@@ -959,9 +1001,7 @@ def test_publish_fence_coverage_maintenance_and_rederive_parity(
         row for row in backend.list_pending_derived_rederive(limit=50)
         if row["namespace"] == ns
     ]
-    assert [row["repair_key"] for row in pending_rr] == [rr1, rr2, rr_def] or (
-        pending_rr[0]["repair_key"] == rr1 and set(r["repair_key"] for r in pending_rr) == {rr1, rr2, rr_def}
-    )
+    assert [row["repair_key"] for row in pending_rr] == [rr1, rr2, rr_def]
 
     loaded = backend.load_derived_rederive_item("entity", ent_a)
     assert loaded is not None and loaded.get("name") == "Keeper One"

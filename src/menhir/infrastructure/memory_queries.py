@@ -984,9 +984,13 @@ class MemoryQueryRepository:
                     "NOT coalesce(g.is_view, false)",
                 ]
                 if not include_retired:
-                    g_vis_parts.append(
-                        f"NOT {memory_retired_cypher('g', protection_checked_by_caller=True, native=True, mentioning_episodes='[]')}"
+                    g_retired = memory_retired_cypher(
+                        "g",
+                        protection_checked_by_caller=True,
+                        native=True,
+                        mentioning_episodes="[]",
                     )
+                    g_vis_parts.append(f"NOT {g_retired}")
                 g_visibility = " AND ".join(g_vis_parts)
             else:
                 g_visibility = default_recall_visibility_cypher("g", include_retired=include_retired)

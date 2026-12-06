@@ -358,38 +358,200 @@ class FalkorProjectIdentityBindingRepository:
         rebind: bool = False,
         resolve_conflict: bool = False,
         repository: str | None = None,
-    ) -> ProjectIdentityClaim:
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+    ) -> Any:
+        from menhir.infrastructure.project_identity_binding import (
+            BindingState,
+            IdentityBindingConflict,
+            IdentityRootContested,
+            binding_host,
+            root_key_for,
+        )
 
-        _ = (rebind, resolve_conflict)
         now = falkor_now()
         host = binding_host()
         root_key = root_key_for(root_path)
-        with self._repo.fence_locks.hold(f"project_identity:{project_id}"):
-            rows = self._repo.execute(
+
+        def _active_rivals() -> list[str]:
+            rival_rows = self._repo.execute(
                 """
-                MERGE (p:ProjectIdentity {project_id: $pid})
-                ON CREATE SET
-                    p.canonical_root_path = $root_path,
-                    p.root_path = $root_path,
-                    p.state = 'bound',
-                    p.bound_host = $host,
-                    p.root_key = $root_key,
-                    p.bound_repository = $repository,
-                    p.repository = $repository,
-                    p.bound_at = $now,
-                    p.claim_generation = 0,
-                    p.created_at = $now
-                SET p.canonical_root_path = $root_path,
-                    p.root_path = $root_path,
-                    p.state = 'bound',
-                    p.bound_host = $host,
-                    p.root_key = $root_key,
-                    p.bound_repository = coalesce($repository, p.bound_repository),
-                    p.repository = coalesce($repository, p.repository),
-                    p.claim_generation = coalesce(p.claim_generation, 0) + 1,
-                    p.updated_at = $now
-                RETURN p.claim_generation AS gen
+                MATCH (r:ProjectIdentity)
+                WHERE r.project_id <> $pid
+                  AND coalesce(r.state, 'bound') = 'bound'
+                  AND r.bound_host = $host
+                RETURN r.project_id AS id, r.root_key AS rk, r.canonical_root_path AS root
+                """,
+                {"pid": project_id, "host": host},
+            )
+            rivals: list[str] = []
+            for row in rival_rows:
+                claimed = str(row.get("rk") or "")
+                if not claimed and row.get("root"):
+                    claimed = root_key_for(str(row["root"]))
+                if claimed == root_key:
+                    rivals.append(str(row["id"]))
+            return rivals
+
+        lock_keys = [f"project_identity:{project_id}", f"project_root:{host}:{root_key}"]
+        with self._repo.fence_locks.hold(lock_keys):
+            existing = self._repo.execute(
+                """
+                MATCH (p:ProjectIdentity {project_id: $pid})
+                RETURN p.canonical_root_path AS bound_root,
+                       coalesce(p.state, 'bound') AS state,
+                       p.bound_host AS bound_host,
+                       p.root_key AS root_key,
+                       p.bound_repository AS bound_repository,
+                       coalesce(p.claim_generation, 0) AS claim_generation
+                """,
+                {"pid": project_id},
+            )
+            if rebind:
+                if existing and existing[0].get("state") == "conflicted" and not resolve_conflict:
+                    raise IdentityBindingConflict(
+                        f"Project id {project_id} is marked CONFLICTED and cannot be transferred "
+                        f"until an operator resolves it by naming the root to keep."
+                    )
+                for rival_id in _active_rivals():
+                    self._repo.execute(
+                        """
+                        MATCH (r:ProjectIdentity {project_id: $rival_id})
+                        SET r.state = 'superseded',
+                            r.root_key = null,
+                            r.superseded_at = $now,
+                            r.superseded_by = $pid
+                        """,
+                        {"rival_id": rival_id, "now": now, "pid": project_id},
+                    )
+                rows = self._repo.execute(
+                    """
+                    MERGE (p:ProjectIdentity {project_id: $pid})
+                    ON CREATE SET p.created_at = $now
+                    SET p.canonical_root_path = $root_path,
+                        p.root_path = $root_path,
+                        p.state = 'bound',
+                        p.bound_host = $host,
+                        p.root_key = $root_key,
+                        p.bound_repository = $repository,
+                        p.repository = $repository,
+                        p.bound_at = $now,
+                        p.claim_generation = coalesce(p.claim_generation, 0) + 1,
+                        p.updated_at = $now
+                    RETURN p.claim_generation AS gen
+                    """,
+                    {
+                        "pid": project_id,
+                        "root_path": root_path,
+                        "host": host,
+                        "root_key": root_key,
+                        "repository": repository,
+                        "now": now,
+                    },
+                )
+                gen = int(rows[0]["gen"]) if rows else 1
+                return BindingState(
+                    project_id=project_id,
+                    canonical_root_path=root_path,
+                    state="bound",
+                    claim_generation=gen,
+                )
+
+            if existing:
+                row = existing[0]
+                bound_root = str(row.get("bound_root") or "")
+                state = str(row.get("state") or "bound")
+                bound_host = row.get("bound_host")
+                stamped_key = row.get("root_key")
+                gen = int(row.get("claim_generation") or 0)
+
+                if state == "conflicted":
+                    raise IdentityBindingConflict(
+                        f"Project id {project_id} is marked CONFLICTED. Recorded root: {bound_root}."
+                    )
+                if state == "superseded":
+                    raise IdentityBindingConflict(
+                        f"Project id {project_id} was SUPERSEDED."
+                    )
+                host_conflict = bool(bound_host) and bound_host != host
+                root_conflict = bool(bound_root) and root_key_for(bound_root) != root_key
+                if host_conflict or root_conflict:
+                    self._repo.execute(
+                        """
+                        MATCH (p:ProjectIdentity {project_id: $pid})
+                        SET p.state = 'conflicted',
+                            p.conflicting_root_path = $root_path,
+                            p.conflicting_bound_host = $host,
+                            p.conflicted_at = $now
+                        """,
+                        {"pid": project_id, "root_path": root_path, "host": host, "now": now},
+                    )
+                    raise IdentityBindingConflict(
+                        f"Project id {project_id} is bound to {bound_root} but was presented "
+                        f"from host {host!r}, root {root_path}."
+                    )
+                rivals = _active_rivals()
+                if rivals:
+                    raise IdentityRootContested(
+                        f"{root_path} is already bound on {host!r} to project id {rivals[0]}, "
+                        f"but {project_id} was presented for it."
+                    )
+                if not bound_host or stamped_key != root_key:
+                    self._repo.execute(
+                        """
+                        MATCH (p:ProjectIdentity {project_id: $pid})
+                        WHERE coalesce(p.state, 'bound') = 'bound'
+                        SET p.bound_host = $host,
+                            p.root_key = $root_key,
+                            p.canonical_root_path = $root_path,
+                            p.root_path = $root_path,
+                            p.updated_at = $now
+                        """,
+                        {
+                            "pid": project_id,
+                            "host": host,
+                            "root_key": root_key,
+                            "root_path": root_path,
+                            "now": now,
+                        },
+                    )
+                if repository is not None and row.get("bound_repository") is None:
+                    self._repo.execute(
+                        """
+                        MATCH (p:ProjectIdentity {project_id: $pid})
+                        WHERE coalesce(p.state, 'bound') = 'bound' AND p.bound_repository IS NULL
+                        SET p.bound_repository = $repository,
+                            p.repository = $repository
+                        """,
+                        {"pid": project_id, "repository": repository},
+                    )
+                return BindingState(
+                    project_id=project_id,
+                    canonical_root_path=root_path,
+                    state="bound",
+                    claim_generation=gen,
+                )
+
+            rivals = _active_rivals()
+            if rivals:
+                raise IdentityRootContested(
+                    f"{root_path} is already bound on {host!r} to project id {rivals[0]}, "
+                    f"but {project_id} was presented for it."
+                )
+            self._repo.execute(
+                """
+                CREATE (:ProjectIdentity {
+                    project_id: $pid,
+                    canonical_root_path: $root_path,
+                    root_path: $root_path,
+                    state: 'bound',
+                    bound_host: $host,
+                    root_key: $root_key,
+                    bound_repository: $repository,
+                    repository: $repository,
+                    bound_at: $now,
+                    claim_generation: 1,
+                    created_at: $now,
+                    updated_at: $now
+                })
                 """,
                 {
                     "pid": project_id,
@@ -400,10 +562,9 @@ class FalkorProjectIdentityBindingRepository:
                     "now": now,
                 },
             )
-        gen = int(rows[0]["gen"]) if rows else 1
-        return ProjectIdentityClaim(
-            project_id=project_id,
-            root_path=root_path,
-            repository=repository,
-            claim_generation=gen,
-        )
+            return BindingState(
+                project_id=project_id,
+                canonical_root_path=root_path,
+                state="bound",
+                claim_generation=1,
+            )
