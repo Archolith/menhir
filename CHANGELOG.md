@@ -22,6 +22,13 @@
   the anchored-count hint when both apply.
 - `README.md`, `docs/post-install.md`: where counting evidence comes from, the capture opt-in and
   the five-minute delay.
+- Review fixes: the agent-quoted evidence is written only after the episode exists, so a failed
+  request leaves none and a retry is not counted twice. The count note appears only where a total
+  could come back (counting and authority on, a namespace given) and no current value, stated or
+  counted, came back, including on the empty and pending-only returns. The capture hook writes to
+  its `--workspace`, gives up after 5 seconds, and a reinstall without a capture flag keeps the
+  current choice. `MENHIR_TURN_NAMESPACE` is registered. The A0 recall golden gains the note on its
+  five count questions, none of which gets a verdict from recall.
 - Tests: `tests/test_agent_quoted_repeat_evidence.py`, `tests/test_turn_capture.py`,
   `tests/test_hook_capture_install.py`, `tests/test_count_unavailable_hint.py`, and E2E-22
   (`tests/e2e/test_e2e_22_repeated_user_statement_count.py`: three identical statements, one

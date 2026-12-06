@@ -292,7 +292,9 @@ comes from the turn-capture hook, which `menhir setup --install-claude-hooks` of
 `--capture-turns`), or from `add_memory` calls that pass the user's exact words as
 `user_statement`. Without either, counts and current values stay empty. The lanes run every
 5 minutes, so a count shows up a few minutes after the statements it counts; until then a count
-question returns the individual mentions with a note that no total exists yet.
+question returns the individual mentions with a note that no total came back. Totals are returned
+only by recall that names a namespace (the hook's `--workspace`, or `namespace=` on
+`recall_memories`); recall without one returns mentions only.
 
 ### Why ingestion comes first
 
@@ -429,7 +431,7 @@ run them by hand.
   memory. Set any of them to `false` to turn that lane off.
 - **Turn capture is opt-in.** `menhir setup --install-claude-hooks` asks before installing the
   hook that records what you type; non-interactive runs leave it off unless `--capture-turns` is
-  passed. It keeps only prompts that match a keyword filter (numbers, dates, "I have", "we
+  passed, and a rerun keeps whatever was chosen before. It writes to the hook's workspace, keeps only prompts that match a keyword filter (numbers, dates, "I have", "we
   decided", "again", "failed" and similar), scrubs secrets, and writes to your own Menhir.
   `menhir hook uninstall` removes it.
 - **Conflict review.** An hourly scheduler job sends up to 20 newly detected contradictions to

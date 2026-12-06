@@ -181,10 +181,12 @@ own entries and preserves unrelated hooks. Malformed JSON is rejected rather tha
 `menhir setup --install-claude-hooks` also asks whether to install the packaged turn-capture hook
 (`menhir hook run --event capture` on `UserPromptSubmit`). It records what you type, keeping only
 prompts that match a keyword filter (numbers, dates, "I have", "we decided", "again", "failed" and
-similar), scrubs secrets, and writes them to your own Menhir as user statements. Counting and
+similar), scrubs secrets, and writes them to your own Menhir as user statements, in the same
+workspace the recall hook reads (`MENHIR_TURN_NAMESPACE` when the hook has none). It gives up after
+5 seconds if the graph does not answer, so a down database never holds up a prompt. Counting and
 current-value answers are built only from user statements, so without this hook (or agents passing
 `user_statement` to `add_memory`) they stay empty. Pass `--capture-turns` or `--no-capture-turns` to
-skip the question; non-interactive runs leave it off. `menhir hook install --capture-turns` does the
+skip the question; non-interactive runs keep the current choice (off on a first install). `menhir hook install --capture-turns` does the
 same, and `menhir hook uninstall` removes it with the other Menhir hooks.
 
 ### Evidence and file-event producers
