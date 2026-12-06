@@ -539,6 +539,15 @@ def _memory_admitted(
         candidate_namespace = meta.get("namespace") or stamped_namespace(None)
         if candidate_namespace != stamped_namespace(namespace):
             return False
+    elif (
+        meta.get("view_kind") in ("scalar_state", "scalar_history")
+        and (getattr(service, "scalar_view_authority_enabled", False)
+             or getattr(service, "scalar_history_enabled", False))
+        and (meta.get("namespace") or stamped_namespace(None)) != stamped_namespace(None)
+    ):
+        # #1183: with no namespace the scalar lanes answer from the default silo, so another
+        # silo's scalar View would sit beside that verdict as a second, conflicting total.
+        return False
     return True
 
 
@@ -1027,7 +1036,8 @@ async def _run_recall(
     # when NO :Entity candidate matched -- the exact "the fact lives only on the assertion log" case.
     # Only MATERIALIZABLE observations surface (the lane query filters superseded/binding_pending).
     # Flag-OFF -> no search, byte-identical recall. Failures never break recall.
-    # No namespace reads the default silo here: every lane query stamps None as the default (#1183).
+    # No namespace reads the default silo here (#1183): lane reads pass stamped_namespace(None),
+    # the key the scalar and counting lanes write namespace-less evidence under.
     if service.scalar_view_authority_enabled or service.scalar_history_enabled:
         _t = perf_counter()
         # Phase 4b instrumentation: the additive authority path emits its own recall_audit events
@@ -1882,10 +1892,12 @@ async def _run_recall(
     # scalar_state View may suppress an older PROVENANCE-LINKED graph fact for an explicit
     # current-state query, only if all six authority gates pass. Failures never break recall
     # (logged, recall proceeds unchanged).
-    if service.scalar_view_authority_enabled and namespace is not None and candidate_inputs:
+    if service.scalar_view_authority_enabled and candidate_inputs:
         _t = perf_counter()
         try:
-            suppressed = service._plan_view_authority_suppression(query, namespace, candidate_inputs)
+            # No namespace suppresses against the default silo, where its verdicts came from (#1183).
+            suppressed = service._plan_view_authority_suppression(
+                query, stamped_namespace(namespace), candidate_inputs)
             if suppressed:
                 candidate_inputs = [
                     c for c in candidate_inputs if str(c["uuid"]) not in suppressed

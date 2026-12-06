@@ -1,13 +1,17 @@
 ## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
 
 - `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
-  recall names no namespace, reading the default silo where namespace-less writes land (every lane
-  query already stamped no namespace as "default"). The count note follows the same rule. Fact
-  suppression and self-tier labeling still need a namespace.
-- `tests/test_counting_recall_authority_only.py`: a namespace-less recall returns the default
-  silo's counted verdict and reads no other silo; `tests/test_count_unavailable_hint.py` expects
-  the count note there.
-- `README.md`: totals without a namespace come from the default namespace.
+  recall names no namespace, reading the default silo where namespace-less writes land (lane reads
+  pass `stamped_namespace(None)`). Other silos' scalar Views stay out of that ranked list, so it
+  never holds a second, conflicting total, and stale-fact suppression runs against the default
+  silo. The count note follows the same rule. Self-tier labeling still needs a namespace. These
+  lanes now also run on unpinned recall that omits the namespace, which adds their reads there.
+- `tests/test_counting_recall_authority_only.py`: a namespace-less recall searches assertions and
+  reads the slot's View in the default silo only, ranks no other silo's scalar View, and plans
+  suppression against the default silo; `tests/test_count_unavailable_hint.py` expects the count
+  note there.
+- `README.md`: totals without a namespace come from the default namespace; pass the hook's
+  workspace as `namespace=` for its totals.
 
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 

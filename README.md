@@ -293,7 +293,9 @@ comes from the turn-capture hook, which `menhir setup --install-claude-hooks` of
 `user_statement`. Without either, counts and current values stay empty. The lanes run every
 5 minutes, so a count shows up a few minutes after the statements it counts; until then a count
 question returns the individual mentions with a note that no total came back. Recall without a
-namespace reads totals from the default namespace, where writes without one land.
+namespace reads totals and current values from the default namespace, where writes without one
+land; mentions still come from every namespace. Turns captured with the hook's `--workspace` are
+counted in that namespace, so pass it as `namespace=` to get their totals.
 
 ### Why ingestion comes first
 
