@@ -12,8 +12,12 @@
   much as one token (`EMBEDDING_ANCHOR = 0.05`; other users keep 1.0). Unrelated texts now fall below
   the 0.675 floor instead of scoring about 0.99.
 - `tests/fixtures/view_baselines/`: regenerated. The stored and fold goldens differ only by the
-  new "me" uuid. The recall golden returns `museum_count = 7` (counted) for "How many museum
-  visits have I made?" in a0-base-a and no unrelated verdicts.
+  new "me" uuid (`stored_raw_properties.json` also reorders its hash-derived ids). The token
+  embedder also serves ingest, so the fixed graph resolves entities differently (38 -> 40). Its
+  assertion embed stamps carry a pinned provider port. The recall golden answers "How many museum
+  visits have I made?" in a0-base-a with an advisory counted verdict, `museum_count` at least 7,
+  and gives no other query a verdict; the frozen test now asserts both.
+- `CHANGELOG-archive.md`: the oldest entry moved there to keep ten.
 
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 

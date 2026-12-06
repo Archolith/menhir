@@ -81,7 +81,7 @@ def populate(adapter, namespace: str, *, extras: bool = True,
     for assertion in corpus.typed_assertions(namespace):
         res = adapter.record_typed_assertion(assertion)
         assert res, res
-    counting, match = mode or MODE[namespace]
+    counting, match = mode if mode is not None else MODE[namespace]
     service = adapter.scalar_state_service(
         scalar_history_enabled=True, counting_enabled=counting, count_match=match)
     for subject in corpus.subjects(namespace):

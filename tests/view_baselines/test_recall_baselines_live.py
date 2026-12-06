@@ -3,7 +3,7 @@
 Recall is frozen against a FIXED graph (`tests/fixtures/view_baselines/recall_graph.json`), not a fresh
 ingest: output differs across fresh ingests. The test loads that fixture and never ingests, unless
 `MENHIR_REBUILD_RECALL_GRAPH=1`: then it ingests a small fixed corpus through the real ingest path under
-the in-process loopback `DeterministicProviderHandler` (no model, no network beyond 127.0.0.1), plants
+the in-process loopback `_TokenProviderHandler` (no model, no network beyond 127.0.0.1), plants
 the typed scalar and counted corpus, rewrites the fixture from the export, and fails by design. The
 graph is rebuilt only on purpose, because every rebuild changes every uuid and so the whole golden.
 `MENHIR_UPDATE_VIEW_BASELINES=1` rewrites only the ordered recall and build_context golden
@@ -26,6 +26,7 @@ import dataclasses
 import datetime as datetime_module
 import json
 import os
+import re
 import sys
 import threading
 from collections.abc import Iterator
@@ -39,6 +40,8 @@ from menhir.config import MemorySettings
 from menhir.core.backend_shared import _to_jsonable
 from menhir.domain.recall import QueryPreset
 from menhir.domain.session import new_session
+from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+from menhir.infrastructure.view_embedder import make_view_embedder, view_embedder_version
 from tests.e2e._harness.providers import (
     DeterministicProviderHandler,
     local_provider_environment,
@@ -52,7 +55,6 @@ from tests.view_baselines.test_stored_view_baselines_live import populate
 pytestmark = [pytest.mark.online]
 
 NS_ONE = corpus.NS_A          # typed corpus planted here too (scalar + counted slots)
-_RECALL_MODE = (True, True)    # (counting_enabled, count_match), as live recall reads
 NS_TWO = "a0-recall-b"
 
 TURNS: tuple[tuple[str, str], ...] = (
@@ -87,7 +89,9 @@ TS_KEYS = (
 
 
 class _TokenProviderHandler(DeterministicProviderHandler):
-    """Embeds by shared tokens: unrelated texts fall below the recall similarity floors (#1185)."""
+    """Embeds by shared tokens: unrelated texts fall below the recall similarity floors (#1185).
+
+    It serves ingest as well as recall, so it also shapes the fixed graph's entity resolution."""
 
     EMBEDDING_ANCHOR = 0.05
 
@@ -232,12 +236,22 @@ def _build(provider: str, monkeypatch: pytest.MonkeyPatch):
     return build_memory_services(_settings(provider, monkeypatch))
 
 
+def _recall_mode(services: Any) -> tuple[bool, bool]:
+    """(counting_enabled, count_match) as recall reads them, so populate keys Views the same way."""
+    return (bool(services.recall_service.counting_enabled),
+            bool(services.recall_service.counting_enabled
+                 and getattr(services.graph_adapter, "counting_match_enabled", True)))
+
+
+def _populate_for_recall(services: Any, repo: Any) -> None:
+    """Plant the typed corpus keyed as recall reads it, with the embeddings production writes carry."""
+    populate(services.graph_adapter, NS_ONE, mode=_recall_mode(services))
+    _embed_assertions(repo, services.settings)
+
+
 def _embed_assertions(repo: Any, settings: MemorySettings) -> None:
     """Give the planted assertions the `name_embedding` production writes carry: the observation lane
     matches only embedded assertions, so without this the fixture never yields a verdict (#1185)."""
-    from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
-    from menhir.infrastructure.view_embedder import make_view_embedder, view_embedder_version
-
     embed, version = make_view_embedder(settings), view_embedder_version(settings)
     assert embed is not None and version, "the deterministic provider must back the view embedder"
     assertions = TypedAssertionRepository(repo)
@@ -246,7 +260,21 @@ def _embed_assertions(repo: Any, settings: MemorySettings) -> None:
         progress = assertions.backfill_assertion_embeddings(embed, embed_version=version)
         if not progress["remaining"]:
             return
+        if not progress["embedded"]:
+            break
     pytest.fail(f"assertion embedding backfill did not finish: {progress}")
+
+
+# The embed stamp names the provider URL; the rebuild's ephemeral port would churn every rebuild.
+_EMBED_PORT = re.compile(r"^http://127\.0\.0\.1:\d+/")
+
+
+def _pin_embed_version(data: dict[str, Any]) -> dict[str, Any]:
+    for node in data["nodes"]:
+        version = node["props"].get("embed_version")
+        if isinstance(version, str):
+            node["props"]["embed_version"] = _EMBED_PORT.sub("http://127.0.0.1:0/", version)
+    return data
 
 
 def _fresh_ingest_and_export(repo: Any, provider: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -258,12 +286,10 @@ def _fresh_ingest_and_export(repo: Any, provider: str, monkeypatch: pytest.Monke
     try:
         loop.run_until_complete(prepare_memory_runtime(services))
         loop.run_until_complete(_ingest(services))
-        # Views keyed the way recall reads them: recall always matches counts (#1185).
-        populate(services.graph_adapter, NS_ONE, mode=_RECALL_MODE)
-        _embed_assertions(repo, _settings(provider, monkeypatch))
+        _populate_for_recall(services, repo)
     finally:
         loop.close()
-    data = export_graph(repo)
+    data = _pin_embed_version(export_graph(repo))
     namespaces = {n["props"].get("group_id") for n in data["nodes"]}
     assert {NS_ONE, NS_TWO} <= namespaces, "ingest produced no graph output"
     return data
@@ -299,10 +325,9 @@ def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     if not GRAPH_PATH.exists():
         pytest.fail(f"missing graph fixture {GRAPH_PATH.name}; generate with {REBUILD_GRAPH_ENV}=1")
     data = read_graph(GRAPH_PATH)
-    assert any(
-        "TypedAssertion" in n.get("labels", []) and n["props"].get("name_embedding") for n in data["nodes"]
-    ), (
-        f"{GRAPH_PATH.name} has no assertion embeddings, so recall can never return a verdict; "
+    assertions = [n for n in data["nodes"] if "TypedAssertion" in n.get("labels", [])]
+    assert assertions and all(n["props"].get("name_embedding") for n in assertions), (
+        f"{GRAPH_PATH.name} has unembedded assertions, so recall misses their verdicts; "
         f"rebuild it with {REBUILD_GRAPH_ENV}=1"
     )
 
@@ -329,7 +354,11 @@ def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     # determinism gate: identical before anything is compared with a golden
     diffs = _diff_paths(norm(first), norm(second))
     assert not diffs, "recall output is not deterministic within one process:\n" + "\n".join(diffs[:20])
-    assert any(q["recall"] for q in first)
+    verdicts = {(q["namespace"], q["query"]): [v["attribute"] for v in q["recall"]["authority_layer"] or ()]
+                for q in first}
+    # The museum question gets its counted total; nothing else clears the similarity floor (#1185).
+    assert verdicts.pop((NS_ONE, "How many museum visits have I made?")) == ["museum_count"]
+    assert not any(verdicts.values()), verdicts
     after = export_graph(test_neo4j_repo)
     assert after == data, "recall mutated the fixed graph:\n" + "\n".join(_graph_changes(data, after))
     assert_matches_golden("recall_results", {"frozen_now": FROZEN_NOW.isoformat(), "queries": norm(first)})
@@ -349,7 +378,7 @@ def test_recall_baseline_rerank_on(test_neo4j_repo, provider, monkeypatch):
     try:
         loop.run_until_complete(prepare_memory_runtime(services))
         loop.run_until_complete(_ingest(services))
-        populate(services.graph_adapter, NS_ONE, mode=_RECALL_MODE)
+        _populate_for_recall(services, test_neo4j_repo)
         first = loop.run_until_complete(_run_queries(services))
         second = loop.run_until_complete(_run_queries(services))
         diffs = _diff_paths(_norm(first), _norm(second))

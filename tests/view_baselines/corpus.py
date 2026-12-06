@@ -1,6 +1,6 @@
 """Fixed inputs for the frozen View baselines (#727 A0, #576 M0).
 
-Everything here is deterministic: fixed namespaces, uuid5 subject uuids, fixed episode ids, fixed
+Everything here is deterministic: fixed namespaces, subject uuids (uuid5, or the namespace's canonical self for "me"), fixed episode ids, fixed
 UTC datetimes. Every assertion of one subject has a DISTINCT `valid_at`, so no fold tie is ever
 broken by an `assertion_id` (random in live runs). `Spec` is the single source for both the offline
 fold rows (`offline_rows`) and the live planted `TypedAssertion`s (`typed_assertions`).
@@ -9,6 +9,7 @@ Namespaces:
   a0-base-a       base corpus, rebuilt with counting ON (match off)
   a0-base-b       the same corpus under different subject uuids, rebuilt with counting OFF
   a0-count-match  counted-only corpus, rebuilt with counting ON and count_match=True
+The modes are the stored tests'; the recall harness rebuilds a0-base-a keyed as recall reads it.
 """
 
 from __future__ import annotations
