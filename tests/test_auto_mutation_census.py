@@ -160,6 +160,12 @@ CLASSIFIED = {
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
     _I + "neo4j_backend/__init__.py::Neo4jBackend.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
+    _I + "episode_reextract_detach.py::EDGE_CYPHER":
+        ("replay-only", "#469 ingest-reextract drops edges only the detached twin supported"),
+    _I + "episode_reextract_detach.py::ENTITY_CYPHER":
+        ("replay-only", "#469 ingest-reextract drops entities only the detached twin supported"),
+    _I + "episode_reextract_detach.py::RESET_CYPHER":
+        ("replay-only", "#469 ingest-reextract deletes the old twin before extracting again"),
 }
 
 _DELETE_RE = re.compile(r"DETACH\s+DELETE|(?<![A-Za-z_])DELETE\s+(?!FROM\b)[a-z_(]")

@@ -12,7 +12,7 @@ One write transaction:
      deletes, and the publish fence requeues it on a moved epoch (same mechanism as erasure);
   4. strip the twin from fact edges (an edge left with no episode is deleted);
   5. delete entities only the twin supported (the erasure classification,
-     ``_DERIVED_ENTITY_MATCH``); shared ones lose the twin's MENTIONS with the twin;
+     ``DERIVED_ENTITY_MATCH_SCOPED``); shared ones lose the twin's MENTIONS with the twin;
   6. delete the twin, and reset the queue node with ``force_reenrich``'s reset.
 
 Owner decision R4: shared text keeps its wording; nothing is flagged for rederive.
@@ -26,11 +26,17 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
-from menhir.infrastructure.episode_maintenance import FORCE_RESET_SET
-from menhir.infrastructure.erasure_fence import fence_key_cypher, fence_lock_cypher
-from menhir.infrastructure.erasure_fence import marker_absent_cypher
-from menhir.infrastructure.memory_queries import MemoryQueryRepository as _Q
+from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, FORCE_RESET_SET
+from menhir.infrastructure.erasure_fence import (
+    fence_key_cypher,
+    fence_lock_cypher,
+    marker_absent_cypher,
+)
+from menhir.infrastructure.memory_queries import (
+    DERIVED_CONFLICT_NS_FILTER,
+    DERIVED_EDGE_NS_FILTER,
+    DERIVED_ENTITY_MATCH_SCOPED,
+)
 
 #: Step 1: lock the fence of the queue node's namespace, then the node; read the facts the
 #: detach rests on, all under those locks.
@@ -57,10 +63,7 @@ LOCK_AND_READ_CYPHER = (
 )
 
 #: Step 2: unknown-provenance count for the twin's entities (read only).
-UNKNOWN_CYPHER = (
-    _Q._DERIVED_ENTITY_MATCH.replace("__ENTITY_NS_FILTER__", _Q._DERIVED_ENTITY_NS_FILTER)
-    + " RETURN unknown_n"
-)
+UNKNOWN_CYPHER = DERIVED_ENTITY_MATCH_SCOPED + " RETURN unknown_n"
 
 #: Step 3.
 BUMP_EPOCH_CYPHER = (
@@ -97,13 +100,13 @@ EDGE_CYPHER = (
     FOREACH (x IN conflicts | DETACH DELETE x)
     RETURN dead_uuids, live_n, size(conflicts) AS conflicts_deleted
     """
-    .replace("__EDGE_NS_FILTER__", _Q._DERIVED_EDGE_NS_FILTER)
-    .replace("__CONFLICT_NS_FILTER__", _Q._DERIVED_CONFLICT_NS_FILTER)
+    .replace("__EDGE_NS_FILTER__", DERIVED_EDGE_NS_FILTER)
+    .replace("__CONFLICT_NS_FILTER__", DERIVED_CONFLICT_NS_FILTER)
 )
 
 #: Step 5. Reads the stripped edges, so it runs after step 4 (same order as erasure).
 ENTITY_CYPHER = (
-    _Q._DERIVED_ENTITY_MATCH.replace("__ENTITY_NS_FILTER__", _Q._DERIVED_ENTITY_NS_FILTER)
+    DERIVED_ENTITY_MATCH_SCOPED
     + """
     FOREACH (e IN doomed | DETACH DELETE e)
     RETURN unknown_n, entities_deleted_uuids, size(shared) AS shared_n
@@ -196,7 +199,8 @@ def detach_ready_episode(
     """Detach ``q_uuid``'s extraction in one transaction. Raises ``DetachRefused``."""
 
     def work(tx: Any) -> DetachResult:
-        rows = list(tx.execute(LOCK_AND_READ_CYPHER, {"q_uuid": q_uuid, "fence_nonce": uuid4().hex}))
+        nonce = uuid4().hex
+        rows = list(tx.execute(LOCK_AND_READ_CYPHER, {"q_uuid": q_uuid, "fence_nonce": nonce}))
         row = dict(rows[0]) if rows else None
         reason = detach_refusal(row, q_uuid, namespace_key=namespace_key)
         if reason is not None:

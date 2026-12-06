@@ -23,6 +23,7 @@ from menhir.infrastructure.view_models import ViewKind
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
+    from menhir.infrastructure.episode_reextract_detach import DetachResult
     from menhir.infrastructure.graph_backend import GraphBackend
     from menhir.infrastructure.view_repository import ViewRepository
 
@@ -1397,7 +1398,7 @@ class MemoryGraphAdapter:
     def detach_ready_episode_for_reextraction(
         self, episode_uuid: str, *, namespace_key: str | None = None, max_unknown: int = 0,
         run_id: str | None = None,
-    ) -> Any:
+    ) -> DetachResult:
         return self._episodes.detach_ready_episode_for_reextraction(
             episode_uuid, namespace_key=namespace_key, max_unknown=max_unknown, run_id=run_id
         )

@@ -4,9 +4,9 @@ Plan: ``.agent/plans/menhir-469-inplace-reextraction-plan-2026-12-06.md`` (works
 
 Each episode: check the observation (``prepare``) before touching the graph, detach it
 (``episode_reextract_detach``), then run ``migrate_episode`` on the same graph with no seed. The
-replay context reserves the old twin uuid, serves captured answers by request digest and pays
-misses under the run's cap. Every namespace starts outside the source-identical state, so BM25
-rankings run live against the current graph rather than being served from the capture.
+replay context serves captured answers by request digest and pays misses under the run's cap.
+Every namespace starts outside the source-identical state, so BM25 rankings run live against the
+current graph rather than being served from the capture.
 
 The new twin gets a fresh uuid, not the old one. The fork seeds every extracted node and edge
 uuid from the twin uuid and the extraction index, before resolution; a node that resolves to no
@@ -26,6 +26,7 @@ State per queue node (``reextract_run_id`` names the run that detached it):
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,9 @@ from menhir.services.graphiti_replay import (
 
 #: Why every namespace of an in-place run is outside the source-identical state.
 IN_PLACE = "in_place"
+
+#: Longest reason recorded for an outcome (the same cut ``graphiti_replay`` applies).
+REASON_MAX = 120
 
 
 def queue_access_probe(backend: Any, queue_uuid: str) -> Callable[[], str]:
@@ -127,7 +131,7 @@ def open_in_place_run(
     """A ``MigrationRun`` whose namespaces start outside the source-identical state."""
     run = MigrationRun.open(run_id, store, max_spend_usd=max_spend_usd, **identity)
     for namespace in scope:
-        run._left(namespace, IN_PLACE)  # noqa: SLF001 -- journaled, so a resume keeps it
+        run.mark_left(namespace, IN_PLACE)  # journaled, so a resume keeps it
     return run
 
 
@@ -169,12 +173,13 @@ async def reextract_episode(
     state, resolved, ours = st.get("state"), st.get("resolved"), st.get("run_id") == run_id
     if state == "READY" and resolved == source.twin_uuid and not ours:
         try:
-            graph.detach_ready_episode_for_reextraction(
+            await asyncio.to_thread(
+                graph.detach_ready_episode_for_reextraction,
                 q, namespace_key=normalize_namespace(source.namespace),
                 max_unknown=max_unknown, run_id=run_id,
             )
         except DetachRefused as exc:
-            return ReplayResult(UNAVAILABLE, f"detach_refused: {exc.reason}"[:120])
+            return ReplayResult(UNAVAILABLE, f"detach_refused: {exc.reason}"[:REASON_MAX])
     elif ours and resolved is None and _last_twin(st.get("reextracted_from")) == source.twin_uuid:
         if state == "FAILED":
             if not graph.force_reset_failed_episode(q):
@@ -182,7 +187,7 @@ async def reextract_episode(
         elif state != "PENDING":
             return ReplayResult(UNAVAILABLE, f"in_place_state: {state}")
     elif ours and resolved is not None and state != "READY":
-        return ReplayResult(UNAVAILABLE, f"{FINALIZE_INTERRUPTED}: {state}"[:120])
+        return ReplayResult(UNAVAILABLE, f"{FINALIZE_INTERRUPTED}: {state}"[:REASON_MAX])
     else:
         return ReplayResult(UNAVAILABLE, f"in_place_state: {state}")
     return await migrate_episode(

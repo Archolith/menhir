@@ -154,7 +154,7 @@ def hard_erasures(sidecar: Path, namespace: str) -> int:
     return int(row[0])
 
 
-def _store_id(backend: GraphBackend) -> str:
+def store_id(backend: GraphBackend) -> str:
     identity = backend.snapshot_store_identity()
     if identity is None:
         return "unknown"
@@ -278,8 +278,8 @@ def _run(
                         twin.get("ingest_graphiti_observation_sha256"),
                     ))
             target_empty = tgt.replay_target_is_empty()
-            target_id = _store_id(tgt)
-            if target_id == _store_id(src):
+            target_id = store_id(tgt)
+            if target_id == store_id(src):
                 raise svc.ReplayRefused("the target is the source graph")
             build = svc.current_build()
             if migrate is not None:
