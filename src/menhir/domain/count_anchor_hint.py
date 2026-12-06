@@ -51,6 +51,9 @@ _COUNT_QUESTION = re.compile(
 )
 
 
+COUNT_UNAVAILABLE_PREFIX = "No counted total came back for this question"
+
+
 def count_unavailable_hint(query: str | None, *, has_counted_total: bool) -> str | None:
     """Return a note when ``query`` asks for a count and recall returned no current total.
 
@@ -61,7 +64,7 @@ def count_unavailable_hint(query: str | None, *, has_counted_total: bool) -> str
     if has_counted_total or not query or not _COUNT_QUESTION.search(query):
         return None
     return (
-        "No counted total came back for this question; the memories below are individual "
+        f"{COUNT_UNAVAILABLE_PREFIX}; the memories below are individual "
         "mentions, not a total. Counts are built in the background (every few minutes) from "
         "things the user said, so a recent mention may not be counted yet."
     )

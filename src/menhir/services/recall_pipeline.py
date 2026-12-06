@@ -654,12 +654,12 @@ def _count_unavailable_note(service: Any, query: str, namespace: str | None, aut
     """The #1110 note for a count question that recall answers with mentions and no total.
 
     Only where a total could have come back: counting and the authority layer on, and a namespace
-    (the layer is built only for one). Any current verdict, stated or counted, is an answer."""
+    (the layer is built only for one). A current or as-of verdict, stated or counted, is an answer."""
     applies = (
         getattr(service, "counting_enabled", False)
         and getattr(service, "scalar_view_authority_enabled", False)
         and namespace is not None
-        and not any(getattr(v, "kind", None) == "current" for v in (authority_layer or ()))
+        and not any(getattr(v, "kind", None) in ("current", "as_of") for v in (authority_layer or ()))
     )
     return count_unavailable_hint(query, has_counted_total=not applies)
 

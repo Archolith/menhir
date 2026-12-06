@@ -37,6 +37,8 @@ from tests.e2e._harness.phase3 import (
 from tests.e2e._harness.scripted_provider import Rule, Script, scripted_model
 from tests.e2e._harness.stack import graph_query
 
+from menhir.domain.count_anchor_hint import COUNT_UNAVAILABLE_PREFIX
+
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(1500)]
 
 COUNTING_ON = {
@@ -47,7 +49,7 @@ COUNTING_ON = {
 STATEMENT = "The deploy failed again."
 ATTRIBUTE = "deploy_failure_count"
 QUESTION = "How many times has the deploy failed?"
-NO_TOTAL_NOTE = "No counted total was found"
+NO_TOTAL_NOTE = COUNT_UNAVAILABLE_PREFIX
 REPEATS = 3
 
 DEPLOY_FAILED = Obs("deploy failed", {

@@ -169,17 +169,6 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     )
 
 
-def capture_turn(hook_input: dict, record: Callable[..., Any]) -> bool:
-    """Build the record and hand it to ``record``; True when a turn was recorded.
-
-    Does not catch exceptions -- the caller owns fail-open handling."""
-    kwargs = build_capture_record(hook_input)
-    if kwargs is None:
-        return False
-    record(**kwargs)
-    return True
-
-
 def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     """Open only the graph fast path; return ``(record_turn_evidence, close)``.
 

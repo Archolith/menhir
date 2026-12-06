@@ -179,6 +179,14 @@ class _Verdict:
 
 
 @pytest.mark.unit
+def test_as_of_answer_suppresses_note() -> None:
+    # Fails if a dated question ("As of January, how many...") gets the note under its dated answer.
+    from menhir.services.recall_pipeline import _count_unavailable_note
+
+    assert _count_unavailable_note(_Svc(), COUNT_QUERY, "proj", [_Verdict("as_of", None)]) is None
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("basis", ["counted", None])
 def test_any_current_verdict_suppresses_note(basis) -> None:
     # Fails if a stated total (basis None) still gets "no counted total" printed under its answer.

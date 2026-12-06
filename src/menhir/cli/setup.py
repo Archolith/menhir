@@ -15,7 +15,7 @@ from typing import Annotated
 
 import typer
 
-from menhir.cli.hook import _entry_has_menhir_hook, install_hooks
+from menhir.cli.hook import _entry_has_menhir_hook, install_hooks, installed_capture_state
 from menhir.config.settings_model import MemorySettings
 
 
@@ -524,11 +524,13 @@ def setup(
                 if capture_turns is not None:
                     capture_enabled = capture_turns
                 elif sys.stdin.isatty():
+                    # An earlier "no" stays the default; only a first install defaults to yes.
+                    previous = installed_capture_state(hook_location, checkout)
                     capture_enabled = typer.confirm(
                         "Also record what you type to Menhir so counts and current values work?\n"
                         "  Only prompts matching a keyword filter (about 1 in 5 in testing) are kept, scrubbed of\n"
                         "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
-                        default=True,
+                        default=previous is not False,
                     )
             changes = apply_setup(
                 checkout,

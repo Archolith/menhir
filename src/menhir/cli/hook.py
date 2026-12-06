@@ -753,11 +753,25 @@ def _capture_installed(hooks: dict) -> bool:
     """True when a Menhir turn-capture command is registered on UserPromptSubmit."""
     entries = hooks.get("UserPromptSubmit")
     for entry in entries if isinstance(entries, list) else ():
-        for hook in (entry.get("hooks") or []) if isinstance(entry, dict) else ():
-            command = hook.get("command", "") if isinstance(hook, dict) else ""
-            if "menhir.cli" in command and "--event capture" in command:
+        inner = entry.get("hooks") if isinstance(entry, dict) else None
+        for hook in inner if isinstance(inner, list) else ():
+            command = hook.get("command") if isinstance(hook, dict) else None
+            if isinstance(command, str) and "menhir.cli" in command and "--event capture" in command:
                 return True
     return False
+
+
+def installed_capture_state(location: str, project_dir: Path | None = None) -> bool | None:
+    """Whether the Menhir hooks at *location* include capture; None when no Menhir hook is there
+    (first install) or the settings cannot be read."""
+    path = _resolve_settings_path(location.strip().lower(), project_dir)
+    try:
+        hooks = json.loads(path.read_text(encoding="utf-8")).get("hooks")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(hooks, dict) or "menhir.cli" not in json.dumps(hooks):
+        return None
+    return _capture_installed(hooks)
 
 
 def _remove_managed_hook_entries(hooks: dict, event: str) -> None:

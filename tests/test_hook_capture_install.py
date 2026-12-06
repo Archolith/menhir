@@ -10,7 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from menhir.cli import app
-from menhir.cli.hook import install_hooks, uninstall
+from menhir.cli.hook import install_hooks, installed_capture_state, uninstall
 from menhir.cli.setup import apply_setup
 
 
@@ -193,3 +193,29 @@ def test_setup_cli_noninteractive_rerun_keeps_capture(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "Turn capture is off" not in result.output
     assert any("--event capture" in command for command in _prompt_commands(repo))
+
+
+@pytest.mark.unit
+def test_malformed_settings_entries_do_not_crash_reinstall(tmp_path: Path) -> None:
+    """Catches the capture check raising on hand-edited settings (null command, non-list hooks)."""
+    repo = _make_checkout(tmp_path / "menhir")
+    settings_path = repo / ".claude" / "settings.local.json"
+    settings_path.parent.mkdir()
+    settings_path.write_text(json.dumps({"hooks": {"UserPromptSubmit": [
+        {"hooks": 5}, {"hooks": [{"type": "command", "command": None}]}, "junk",
+    ]}}), encoding="utf-8")
+
+    _settings_path, commands = install_hooks(location="project", workspace="example", project_dir=repo)
+
+    assert "capture" not in commands
+
+
+@pytest.mark.unit
+def test_installed_capture_state_tells_first_install_from_declined(tmp_path: Path) -> None:
+    """Catches setup re-asking with "yes" as the default after the operator declined capture."""
+    repo = _make_checkout(tmp_path / "menhir")
+    assert installed_capture_state("project", repo) is None
+    install_hooks(location="project", workspace="example", project_dir=repo, capture_turns=False)
+    assert installed_capture_state("project", repo) is False
+    install_hooks(location="project", workspace="example", project_dir=repo, capture_turns=True)
+    assert installed_capture_state("project", repo) is True
