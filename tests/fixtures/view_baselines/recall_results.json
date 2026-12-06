@@ -252,7 +252,7 @@
     },
     {
       "context": {
-        "context": "[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
+        "context": "Query note: No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.\n\n[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
         "estimation_mode": "tokenizer",
         "memory_count": 2,
         "memory_ids": [
@@ -261,7 +261,7 @@
         ],
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
-        "token_estimate": 435,
+        "token_estimate": 485,
         "truncated": false
       },
       "history": {
@@ -324,7 +324,7 @@
         "note": null,
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
-        "query_hint": null,
+        "query_hint": "No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.",
         "results": [],
         "search_error": null,
         "source_memories": null,
@@ -335,7 +335,7 @@
     },
     {
       "context": {
-        "context": "[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
+        "context": "Query note: No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.\n\n[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
         "estimation_mode": "tokenizer",
         "memory_count": 2,
         "memory_ids": [
@@ -344,7 +344,7 @@
         ],
         "preset": "knowledge",
         "query": "How many do I own?",
-        "token_estimate": 435,
+        "token_estimate": 485,
         "truncated": false
       },
       "history": {
@@ -407,7 +407,7 @@
         "note": null,
         "preset": "knowledge",
         "query": "How many do I own?",
-        "query_hint": null,
+        "query_hint": "No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.",
         "results": [],
         "search_error": null,
         "source_memories": null,
@@ -418,7 +418,7 @@
     },
     {
       "context": {
-        "context": "[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
+        "context": "Query note: No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.\n\n[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
         "estimation_mode": "tokenizer",
         "memory_count": 2,
         "memory_ids": [
@@ -427,7 +427,7 @@
         ],
         "preset": "knowledge",
         "query": "As of January 2026, how many did I own?",
-        "token_estimate": 435,
+        "token_estimate": 485,
         "truncated": false
       },
       "history": {
@@ -490,7 +490,7 @@
         "note": null,
         "preset": "knowledge",
         "query": "As of January 2026, how many did I own?",
-        "query_hint": null,
+        "query_hint": "No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.",
         "results": [],
         "search_error": null,
         "source_memories": null,
@@ -584,7 +584,7 @@
     },
     {
       "context": {
-        "context": "[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
+        "context": "Query note: No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.\n\n[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\nThe Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:33.814Z | The Atlas Lantern refund approval threshold is 3840 dollars now; 1275 dollars is the historical value. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:30.691Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:30.691Z[UTC] | The Atlas Lantern service uses Stripe for card payments.\n  - 2026-12-03T02:11:32.961Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:33.814Z[UTC] | Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.\n  - 2026-12-03T02:11:34.809Z[UTC] | The Atlas Lantern on-call rotation changes every Monday morning.\n  - 2026-12-03T02:11:35.998Z[UTC] | Quarterly review notes were filed under the finance folder.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
         "estimation_mode": "tokenizer",
         "memory_count": 2,
         "memory_ids": [
@@ -593,7 +593,7 @@
         ],
         "preset": "knowledge",
         "query": "How many croissants are in the bakery order?",
-        "token_estimate": 435,
+        "token_estimate": 485,
         "truncated": false
       },
       "history": {
@@ -656,7 +656,7 @@
         "note": null,
         "preset": "knowledge",
         "query": "How many croissants are in the bakery order?",
-        "query_hint": null,
+        "query_hint": "No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.",
         "results": [],
         "search_error": null,
         "source_memories": null,
@@ -733,7 +733,7 @@
     },
     {
       "context": {
-        "context": "[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] refund approval threshold (agent-recorded): The Atlas Lantern refund approval threshold is 1275 dollars.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n\n[Memory 3] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:42.237Z[UTC] | The Atlas Lantern service in the second tenant uses Stripe.\n  - 2026-12-03T02:11:44.503Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:45.262Z[UTC] | The bakery order for the offsite is forty croissants.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
+        "context": "Query note: No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.\n\n[Memory 1] Stripe (agent-recorded): The Atlas Lantern service uses Stripe.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\n[Memory 2] refund approval threshold (agent-recorded): The Atlas Lantern refund approval threshold is 1275 dollars.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n\n[Memory 3] Atlas Lantern service (agent-recorded): The Atlas Lantern service uses Stripe.\nThe Atlas Lantern refund approval threshold is 1275 dollars.\n  Source-time evidence:\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern refund approval threshold is 1275 dollars. | belief: current belief\n  - unknown | said 2026-12-03T02:11:42.237Z | The Atlas Lantern service uses Stripe. | belief: current belief\n\nSource memories (raw episodes, oldest first):\n  - 2026-12-03T02:11:42.237Z[UTC] | The Atlas Lantern service in the second tenant uses Stripe.\n  - 2026-12-03T02:11:44.503Z[UTC] | The Atlas Lantern refund approval threshold is 1275 dollars.\n  - 2026-12-03T02:11:45.262Z[UTC] | The bakery order for the offsite is forty croissants.\n\nMemory note: frontier: oracle_ranking,warden_gate,intent_lens",
         "estimation_mode": "tokenizer",
         "memory_count": 3,
         "memory_ids": [
@@ -743,7 +743,7 @@
         ],
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
-        "token_estimate": 367,
+        "token_estimate": 417,
         "truncated": false
       },
       "history": {
@@ -788,7 +788,7 @@
         "note": null,
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
-        "query_hint": null,
+        "query_hint": "No counted total came back for this question; the memories below are individual mentions, not a total. Counts are built in the background (every few minutes) from things the user said, so a recent mention may not be counted yet.",
         "results": [],
         "search_error": null,
         "source_memories": null,

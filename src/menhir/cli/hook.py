@@ -98,10 +98,18 @@ def run(
         typer.Option(help="Token budget for the whole injected block, context recall included."),
     ] = DEFAULT_HOOK_TOKEN_BUDGET,
     frequency: Annotated[int, typer.Option(help="Run every N turns (0 = every turn).")] = 5,
-    event: Annotated[str, typer.Option(help="Hook event type: 'prompt' (UserPromptSubmit) or 'stop' (Stop).")] = "prompt",
+    event: Annotated[str, typer.Option(help="Hook event type: 'prompt' (UserPromptSubmit), 'stop' (Stop), 'postcompact', or 'capture' (record the user's prompt as evidence).")] = "prompt",
     workspace: Annotated[str, typer.Option(help="Explicit workspace key for scoped bootstrap recall.")] = "",
 ) -> None:
     """Execute memory recall or save checkpoint for Claude Code hook injection."""
+    if event == "capture":
+        # Records evidence only; it must print nothing, since UserPromptSubmit stdout is injected
+        # into the user's prompt, so it bypasses the empty-response fallback below.
+        from menhir.cli.turn_capture import run_capture
+
+        run_capture(namespace=workspace or None)
+        return
+
     try:
         if event == "stop":
             _run_stop_impl(frequency=frequency)
@@ -498,6 +506,13 @@ def install(
         str,
         typer.Option(help="Required explicit workspace key for project hooks; user hooks remain general-only."),
     ] = "",
+    capture_turns: Annotated[
+        bool | None,
+        typer.Option(
+            "--capture-turns/--no-capture-turns",
+            help="Also record what you type (prompts that pass a keyword filter) as user statements, so counts and current values work. Omitted: keep the current choice.",
+        ),
+    ] = None,
 ) -> None:
     """Write menhir hook config to Claude Code settings."""
     if not location:
@@ -512,6 +527,7 @@ def install(
             frequency=frequency,
             save_frequency=save_frequency,
             workspace=workspace,
+            capture_turns=capture_turns,
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         typer.echo(str(exc), err=True)
@@ -521,6 +537,8 @@ def install(
     typer.echo(f"  Recall:      {commands['recall']}")
     typer.echo(f"  Save check:  {commands['save']}")
     typer.echo(f"  SessionStart (post-compaction): {commands['postcompact']}")
+    if "capture" in commands:
+        typer.echo(f"  Turn capture: {commands['capture']}")
 
 
 # ---------------------------------------------------------------------------
@@ -640,8 +658,12 @@ def install_hooks(
     save_frequency: int = 10,
     workspace: str = "",
     project_dir: Path | None = None,
+    capture_turns: bool | None = None,
 ) -> tuple[Path, dict[str, str]]:
-    """Install the package-native recall hooks and preserve unrelated client config."""
+    """Install the package-native recall hooks (and, with capture_turns, the turn-capture hook) and preserve unrelated client config.
+
+    ``capture_turns=None`` keeps the capture hook if it is already installed, so a plain reinstall
+    does not switch it off."""
     from menhir.domain.bootstrap_scope import normalize_workspace_key
 
     location = location.strip().lower()
@@ -697,11 +719,19 @@ def install_hooks(
     if not isinstance(hooks, dict):
         raise ValueError(f"Expected 'hooks' to be a JSON object in {settings_path}")
 
-    _upsert_hook_entry(
-        hooks,
-        "UserPromptSubmit",
-        {"hooks": [{"type": "command", "command": commands["recall"]}]},
-    )
+    if capture_turns is None:
+        capture_turns = _capture_installed(hooks)
+    if capture_turns:
+        # Same --workspace as recall, so captured statements land where recall reads.
+        capture_args = [python_exe, "-m", "menhir.cli", "hook", "run", "--event", "capture"]
+        if workspace:
+            capture_args.extend(("--workspace", workspace))
+        commands["capture"] = _format_hook_command(capture_args)
+
+    prompt_hooks = [{"type": "command", "command": commands["recall"]}]
+    if capture_turns:
+        prompt_hooks.append({"type": "command", "command": commands["capture"]})
+    _upsert_hook_entry(hooks, "UserPromptSubmit", {"hooks": prompt_hooks})
     _upsert_hook_entry(
         hooks,
         "Stop",
@@ -717,6 +747,31 @@ def install_hooks(
     settings_path.parent.mkdir(parents=True, exist_ok=True)
     settings_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
     return settings_path, commands
+
+
+def _capture_installed(hooks: dict) -> bool:
+    """True when a Menhir turn-capture command is registered on UserPromptSubmit."""
+    entries = hooks.get("UserPromptSubmit")
+    for entry in entries if isinstance(entries, list) else ():
+        inner = entry.get("hooks") if isinstance(entry, dict) else None
+        for hook in inner if isinstance(inner, list) else ():
+            command = hook.get("command") if isinstance(hook, dict) else None
+            if isinstance(command, str) and "menhir.cli" in command and "--event capture" in command:
+                return True
+    return False
+
+
+def installed_capture_state(location: str, project_dir: Path | None = None) -> bool | None:
+    """Whether the Menhir hooks at *location* include capture; None when no Menhir hook is there
+    (first install) or the settings cannot be read."""
+    path = _resolve_settings_path(location.strip().lower(), project_dir)
+    try:
+        hooks = json.loads(path.read_text(encoding="utf-8")).get("hooks")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(hooks, dict) or "menhir.cli" not in json.dumps(hooks):
+        return None
+    return _capture_installed(hooks)
 
 
 def _remove_managed_hook_entries(hooks: dict, event: str) -> None:
