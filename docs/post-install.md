@@ -182,7 +182,10 @@ own entries and preserves unrelated hooks. Malformed JSON is rejected rather tha
 (`menhir hook run --event capture` on `UserPromptSubmit`). It records what you type, keeping only
 prompts that match a keyword filter (numbers, dates, "I have", "we decided", "again", "failed" and
 similar), scrubs secrets, and writes them to your own Menhir as user statements, in the same
-workspace the recall hook reads (`MENHIR_TURN_NAMESPACE` when the hook has none). It gives up after
+workspace the recall hook reads (`MENHIR_TURN_NAMESPACE` when the hook has none). If
+`MENHIR_CLIENT_NAMESPACES` pins this client (`MENHIR_CLIENT_NAME`, default `claude-code`), both
+hooks use the pinned namespace instead, as the client's MCP calls do; flagged pins still come
+from `--workspace`. It gives up after
 5 seconds if the graph does not answer, so a down database never holds up a prompt. Counting and
 current-value answers are built only from user statements, so without this hook (or agents passing
 `user_statement` to `add_memory`) they stay empty. Pass `--capture-turns` or `--no-capture-turns` to

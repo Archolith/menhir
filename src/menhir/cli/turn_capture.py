@@ -144,7 +144,7 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     if not is_candidate:
         return None
     # Write where the recall hook reads: its --workspace, else MENHIR_TURN_NAMESPACE, else the default
-    # silo. Unlike the script producer it never uses the cwd folder name.
+    # silo. A namespace pin for this client (MENHIR_CLIENT_NAMESPACES) overrides all three when opened.
     namespace = (
         (namespace or "").strip()
         or (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip()
@@ -177,12 +177,21 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     from menhir.cli.hook import _load_env
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter, resolve_graph_extensions
+    from menhir.core.tenancy import pinned_namespace_for
     from menhir.infrastructure.graph_backend import open_graph_store
 
     _load_env()
     settings = MemorySettings.from_env()
     store = open_graph_store(settings)
     adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
+
+    # The pin wins over --workspace, as it does for this client's MCP calls (#1187).
+    pin = pinned_namespace_for(settings.mcp_client_name, settings)
+
+    def record(**kwargs: Any) -> Any:
+        if pin:
+            kwargs["namespace"] = pin
+        return adapter.record_turn_evidence(**kwargs)
 
     def close() -> None:
         try:
@@ -192,7 +201,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
         except Exception:
             logger.debug("menhir capture: graph store close failed", exc_info=True)
 
-    return adapter.record_turn_evidence, close
+    return record, close
 
 
 Opener = Callable[[], tuple[Callable[..., Any], Callable[[], None]]]

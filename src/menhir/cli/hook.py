@@ -246,6 +246,9 @@ def _run_prompt_impl(
     _load_env()
     from menhir.config import MemorySettings
     settings = MemorySettings.from_env()
+    from menhir.core.tenancy import pinned_namespace_for
+    # A pinned client reads its pinned namespace, as its MCP calls do (#1187).
+    read_namespace = pinned_namespace_for(settings.mcp_client_name, settings) or workspace
 
     # Gate check first so we know whether to compute temporal_line
     recall_gated = frequency > 0 and not should_run_this_turn(session_id, frequency)
@@ -280,14 +283,14 @@ def _run_prompt_impl(
 
     todos: list[dict] = []
     try:
-        todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=workspace)
+        todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
     except Exception as exc:
         print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
 
     temporal_memories: list[dict] = []
     try:
         temporal_memories = svc.graph_adapter.list_temporal_in_window(
-            window_days=30, namespace=workspace, limit=REMINDER_LIMIT
+            window_days=30, namespace=read_namespace, limit=REMINDER_LIMIT
         )
     except Exception as exc:
         print(f"menhir hook: temporal recall failed ({type(exc).__name__})", file=sys.stderr)
@@ -314,7 +317,7 @@ def _run_prompt_impl(
                             flagged, todos, temporal_memories, max_tokens, layout=layout
                         ),
                         preset=QueryPreset.KNOWLEDGE,
-                        namespace=workspace,
+                        namespace=read_namespace,
                         exclude_todo_uuids=rendered_todo_uuids(
                             flagged, todos, temporal_memories, max_tokens, layout=layout
                         ),
@@ -384,6 +387,9 @@ def _run_postcompact_impl(*, max_tokens: int, workspace: str | None = None) -> N
     from menhir.config import MemorySettings
 
     settings = MemorySettings.from_env()
+    from menhir.core.tenancy import pinned_namespace_for
+    # A pinned client reads its pinned namespace, as its MCP calls do (#1187).
+    read_namespace = pinned_namespace_for(settings.mcp_client_name, settings) or workspace
     svc = build_hook_services(settings)
 
     # Use the compact summary as query — it's the most targeted signal available
@@ -404,14 +410,14 @@ def _run_postcompact_impl(*, max_tokens: int, workspace: str | None = None) -> N
 
     todos: list[dict] = []
     try:
-        todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=workspace)
+        todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
     except Exception as exc:
         print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
 
     temporal_memories: list[dict] = []
     try:
         temporal_memories = svc.graph_adapter.list_temporal_in_window(
-            window_days=30, namespace=workspace, limit=REMINDER_LIMIT
+            window_days=30, namespace=read_namespace, limit=REMINDER_LIMIT
         )
     except Exception as exc:
         print(f"menhir hook: temporal recall failed ({type(exc).__name__})", file=sys.stderr)
@@ -437,7 +443,7 @@ def _run_postcompact_impl(*, max_tokens: int, workspace: str | None = None) -> N
                             flagged, todos, temporal_memories, max_tokens, layout=layout
                         ),
                         preset=QueryPreset.KNOWLEDGE,
-                        namespace=workspace,
+                        namespace=read_namespace,
                         exclude_todo_uuids=rendered_todo_uuids(
                             flagged, todos, temporal_memories, max_tokens, layout=layout
                         ),

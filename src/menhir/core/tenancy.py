@@ -43,6 +43,18 @@ from menhir.config import MemorySettings
 from .request_context import get_request_session
 
 
+def pinned_namespace_for(client_name: str | None, settings: MemorySettings) -> str:
+    """The namespace `client_name` is pinned to by `MENHIR_CLIENT_NAMESPACES`, or "" when none.
+
+    For callers with no request session, such as the Claude Code hooks, which act for the client
+    named by `MENHIR_CLIENT_NAME`. `pinned_namespace` resolves request callers through this too.
+    """
+    key = (client_name or "").strip().lower()
+    if not key:
+        return ""
+    return (settings.client_namespaces or {}).get(key, "")
+
+
 def pinned_namespace(settings: MemorySettings | None = None) -> str:
     """The namespace this caller is pinned to, or "" when it is not pinned.
 
@@ -57,11 +69,10 @@ def pinned_namespace(settings: MemorySettings | None = None) -> str:
     session = get_request_session()
     if session is None:
         return ""
-    client_name = (getattr(session, "client_name", "") or "").strip().lower()
+    client_name = (getattr(session, "client_name", "") or "").strip()
     if not client_name:
         return ""
-    settings = settings or MemorySettings.from_env()
-    return (settings.client_namespaces or {}).get(client_name, "")
+    return pinned_namespace_for(client_name, settings or MemorySettings.from_env())
 
 
 async def foreign_object_refusal(
