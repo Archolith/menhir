@@ -291,24 +291,27 @@ def _run_prompt_impl(
     from menhir.cli.bootstrap import build_hook_services
     svc = build_hook_services(settings)
 
-    # Fast path: flagged memories + open TODOs + TEMPORAL reminders (always)
-    # Unpinned calls stay exactly as before; a pin also scopes the flagged pins.
-    flagged = svc.graph_adapter.fetch_flagged_memories(
-        limit=10, workspace=workspace, **({"namespace": pin} if pin else {}))
-
+    # Fast path: flagged memories + open TODOs + TEMPORAL reminders (direct store only;
+    # when embedded Falkor routes online through the owning runtime, graph_adapter is None).
+    flagged: list[dict] = []
     todos: list[dict] = []
-    try:
-        todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
-    except Exception as exc:
-        print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
-
     temporal_memories: list[dict] = []
-    try:
-        temporal_memories = svc.graph_adapter.list_temporal_in_window(
-            window_days=30, namespace=read_namespace, limit=REMINDER_LIMIT
+    if svc.graph_adapter is not None:
+        flagged = svc.graph_adapter.fetch_flagged_memories(
+            limit=10, workspace=workspace, **({"namespace": pin} if pin else {})
         )
-    except Exception as exc:
-        print(f"menhir hook: temporal recall failed ({type(exc).__name__})", file=sys.stderr)
+
+        try:
+            todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
+        except Exception as exc:
+            print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
+
+        try:
+            temporal_memories = svc.graph_adapter.list_temporal_in_window(
+                window_days=30, namespace=read_namespace, limit=REMINDER_LIMIT
+            )
+        except Exception as exc:
+            print(f"menhir hook: temporal recall failed ({type(exc).__name__})", file=sys.stderr)
 
     flagged, todos, temporal_memories, withheld, layout = _scrub_hook_lists(
         flagged, todos, temporal_memories, max_tokens

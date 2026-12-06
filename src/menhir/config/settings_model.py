@@ -121,6 +121,7 @@ class MemorySettings:
     # Graph backend selection (#109): neo4j (default server) | falkor (embedded FalkorDBLite)
     graph_backend: str = "neo4j"
     falkor_db_path: str = ""
+    falkor_database: str = "menhir"
 
     # Neo4j
     neo4j_uri: str = "bolt://localhost:7687"
@@ -817,6 +818,7 @@ class MemorySettings:
             # Graph backend selection
             graph_backend=_getenv("MENHIR_GRAPH_BACKEND", default=cls.graph_backend).strip().lower(),
             falkor_db_path=_getenv("MENHIR_FALKOR_PATH", default=cls.falkor_db_path).strip(),
+            falkor_database=_getenv("MENHIR_FALKOR_DATABASE", default=cls.falkor_database).strip() or cls.falkor_database,
             # Neo4j
             neo4j_uri=_getenv("NEO4J_URI", default=cls.neo4j_uri),
             neo4j_database=_getenv("NEO4J_DATABASE", default=cls.neo4j_database),

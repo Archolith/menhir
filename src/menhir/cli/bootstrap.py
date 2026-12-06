@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.config import MemorySettings
 from menhir.config.authority_gates import scalar_view_authority_effective
-from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
+from menhir.infrastructure.graph_backend import (
+    acquire_graph_store_ownership,
+    build_graph_backend,
+    open_graph_store,
+    selected_graph_backend,
+)
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
@@ -28,7 +33,7 @@ class HookServices:
 
     settings: MemorySettings
     neo4j: Any
-    graph_adapter: MemoryGraphAdapter
+    graph_adapter: MemoryGraphAdapter | None
     context_builder: object | None  # ContextBuilderService or None
 
 
@@ -44,8 +49,35 @@ def build_hook_services(
 
     registry = resolve_graph_extensions(extensions)
     settings = settings or MemorySettings.from_env()
+    backend_url = (settings.backend_url or "").strip().rstrip("/")
 
-    neo4j = open_graph_store(settings)
+    # Embedded FalkorDBLite enforces exclusive single-process ownership of the .rdb file.
+    # When a Menhir server is configured (MENHIR_BACKEND_URL), hooks must act as an online HTTP
+    # client against the owning runtime rather than opening a second embedded server.
+    if selected_graph_backend(settings) == "falkor" and backend_url:
+        from menhir.cli._backend_context import BackendContextBuilder
+
+        return HookServices(
+            settings=settings,
+            neo4j=None,
+            graph_adapter=None,
+            context_builder=BackendContextBuilder(backend_url, api_key=settings.api_key),
+        )
+
+    try:
+        neo4j = open_graph_store(settings)
+        if selected_graph_backend(settings) == "falkor":
+            # Acquire exclusive embedded ownership eagerly so a running server triggers
+            # FalkorStoreBusy here with an actionable MENHIR_BACKEND_URL diagnostic.
+            acquire_graph_store_ownership(neo4j)
+    except Exception as exc:
+        if selected_graph_backend(settings) == "falkor" and type(exc).__name__ == "FalkorStoreBusy":
+            raise RuntimeError(
+                "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
+                "Set MENHIR_BACKEND_URL (e.g. http://127.0.0.1:8765) so CLI hooks route through "
+                "the owning runtime, or stop the server for offline direct access."
+            ) from exc
+        raise
     graph_adapter = build_graph_adapter(neo4j, settings, extensions=registry)
 
     # Attempt full path for context recall.

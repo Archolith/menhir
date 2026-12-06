@@ -809,79 +809,90 @@ async def _initialize_services(
         ),
         **({"extensions": registry} if registry else {}),
     )
-    record_lifecycle_event(component="runtime_init", event="build_memory_services", state="completed")
-    # No model dir set: fetch the pinned rerank model in the background; recall keeps the RRF
-    # floor until it has loaded (services/cross_encoder_rerank.py).
-    from menhir.services.cross_encoder_rerank import start_model_fetch
+    try:
+        record_lifecycle_event(component="runtime_init", event="build_memory_services", state="completed")
+        # No model dir set: fetch the pinned rerank model in the background; recall keeps the RRF
+        # floor until it has loaded (services/cross_encoder_rerank.py).
+        from menhir.services.cross_encoder_rerank import start_model_fetch
 
-    start_model_fetch(settings, getattr(built, "recall_service", None))
+        start_model_fetch(settings, getattr(built, "recall_service", None))
 
-    if candidate_readonly:
-        backend = runtime_graph_backend(built)
-        if backend is None:
-            raise RuntimeError("Candidate-readonly mode requires a graph backend")
-        graph_adapter = build_graph_adapter(backend, settings)
-        schema_ready = await asyncio.to_thread(graph_adapter.phase_one_schema_ready)
-        if not schema_ready:
-            from menhir.core.bootstrap import _duplicate_values_suffix
+        if candidate_readonly:
+            backend = runtime_graph_backend(built)
+            if backend is None:
+                raise RuntimeError("Candidate-readonly mode requires a graph backend")
+            graph_adapter = build_graph_adapter(backend, settings)
+            schema_ready = await asyncio.to_thread(graph_adapter.phase_one_schema_ready)
+            if not schema_ready:
+                from menhir.core.bootstrap import _duplicate_values_suffix
 
-            raise RuntimeError(
-                "candidate-readonly requires the production graph schema to be present; "
-                "schema creation is fenced." + await _duplicate_values_suffix(graph_adapter)
-            )
-    else:
-        record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="started")
-        logger.info("[init 3/6] Preparing memory runtime (Graphiti indices + schema)...")
-        await prepare_memory_runtime(built)
-        record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="completed")
+                raise RuntimeError(
+                    "candidate-readonly requires the production graph schema to be present; "
+                    "schema creation is fenced." + await _duplicate_values_suffix(graph_adapter)
+                )
+        else:
+            record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="started")
+            logger.info("[init 3/6] Preparing memory runtime (Graphiti indices + schema)...")
+            await prepare_memory_runtime(built)
+            record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="completed")
 
-    record_lifecycle_event(component="runtime_init", event="new_session", state="started")
-    logger.info("[init 4/6] Creating session...")
-    session = new_session("claude-code")
-    record_lifecycle_event(
-        component="runtime_init",
-        event="new_session",
-        state="completed",
-        details={"session_id": session.session_id},
-    )
+        record_lifecycle_event(component="runtime_init", event="new_session", state="started")
+        logger.info("[init 4/6] Creating session...")
+        session = new_session("claude-code")
+        record_lifecycle_event(
+            component="runtime_init",
+            event="new_session",
+            state="completed",
+            details={"session_id": session.session_id},
+        )
 
-    # Observe the saga backlog BEFORE any local saga writer can start (CF-20b).
-    #
-    # This MUST precede resume_pending_episodes: that call starts the enrichment worker, enrichment
-    # performs correlation, and a sufficiently similar pair reaches MergeCoordinator.merge() through
-    # a worker thread. An earlier version of this ran after the scheduler instead and claimed to
-    # precede "a local writer", which was simply false -- the enrichment path had already been
-    # running for two init steps by then.
-    #
-    # For observation the consequence is only an inaccurate report. For CF-20c it is a hard ordering
-    # requirement: the gate and any recovery must close before workers exist to race them.
-    if not candidate_readonly:
-        await _run_startup_saga_observe(built, settings)
+        # Observe the saga backlog BEFORE any local saga writer can start (CF-20b).
+        if not candidate_readonly:
+            await _run_startup_saga_observe(built, settings)
 
-    if not candidate_readonly:
-        record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="started")
-        logger.info("[init 5/6] Resuming pending episodes...")
-        try:
-            await asyncio.wait_for(built.ingest_service.resume_pending_episodes(), timeout=INIT_TIMEOUT)
-            record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="completed")
-        except asyncio.TimeoutError:
-            logger.warning("resume_pending_episodes timed out after %ds — continuing (scheduler will retry)", INIT_TIMEOUT)
-            record_lifecycle_event(
-                component="runtime_init",
-                event="resume_pending_episodes",
-                state="timeout_skipped",
-                details={"timeout_s": INIT_TIMEOUT},
-            )
-        except Exception:
-            logger.warning("resume_pending_episodes failed during init — continuing", exc_info=True)
-            record_lifecycle_event(
-                component="runtime_init",
-                event="resume_pending_episodes",
-                state="error_skipped",
-            )
+        if not candidate_readonly:
+            record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="started")
+            logger.info("[init 5/6] Resuming pending episodes...")
+            try:
+                await asyncio.wait_for(built.ingest_service.resume_pending_episodes(), timeout=INIT_TIMEOUT)
+                record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="completed")
+            except asyncio.TimeoutError:
+                logger.warning("resume_pending_episodes timed out after %ds — continuing (scheduler will retry)", INIT_TIMEOUT)
+                record_lifecycle_event(
+                    component="runtime_init",
+                    event="resume_pending_episodes",
+                    state="timeout_skipped",
+                    details={"timeout_s": INIT_TIMEOUT},
+                )
+            except Exception:
+                logger.warning("resume_pending_episodes failed during init — continuing", exc_info=True)
+                record_lifecycle_event(
+                    component="runtime_init",
+                    event="resume_pending_episodes",
+                    state="error_skipped",
+                )
 
-    _state.built = built
-    _state.session = session
+        _state.built = built
+        _state.session = session
+    except BaseException:
+        # Release Graphiti client before closing the graph store so an embedded FalkorDBLite
+        # lock/server is never stranded when initialization fails or is cancelled.
+        if _state.built is not built:
+            close_graphiti = getattr(built.graphiti_client, "close", None)
+            if callable(close_graphiti):
+                try:
+                    res = close_graphiti()
+                    if asyncio.iscoroutine(res):
+                        await res
+                except Exception:
+                    logger.debug("Cleanup of Graphiti client after failed init raised", exc_info=True)
+            failed_backend = runtime_graph_backend(built)
+            if failed_backend is not None:
+                try:
+                    await asyncio.to_thread(failed_backend.close)
+                except Exception:
+                    logger.debug("Cleanup of graph backend after failed init raised", exc_info=True)
+        raise
     if candidate_readonly:
         logger.info(
             "[init done] session=%s, candidate-readonly mutation fence active; "

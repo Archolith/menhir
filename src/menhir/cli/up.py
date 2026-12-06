@@ -291,36 +291,45 @@ def up(
         from menhir.infrastructure import graph_backend
 
         settings = MemorySettings.from_env()
+        backend_kind = graph_backend.selected_graph_backend(settings)
 
-        # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
-        if compose_neo4j:
-            if not neo4j_is_loopback(settings.neo4j_uri):
+        if backend_kind == "falkor":
+            if compose_neo4j:
                 raise UpError(
-                    f"--compose-neo4j only applies to a loopback NEO4J_URI; .env has {settings.neo4j_uri}."
+                    "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j; "
+                    "embedded FalkorDBLite needs no Neo4j container."
                 )
-            if check:
-                typer.echo("[neo4j] would run: docker compose up -d neo4j (skipped by --check)")
-            else:
-                typer.echo(f"[neo4j] {compose_neo4j_up(checkout)}")
+            typer.echo(f"[falkor] embedded store: {graph_backend.resolve_falkor_db_path(settings)}")
+        else:
+            # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
+            if compose_neo4j:
+                if not neo4j_is_loopback(settings.neo4j_uri):
+                    raise UpError(
+                        f"--compose-neo4j only applies to a loopback NEO4J_URI; .env has {settings.neo4j_uri}."
+                    )
+                if check:
+                    typer.echo("[neo4j] would run: docker compose up -d neo4j (skipped by --check)")
+                else:
+                    typer.echo(f"[neo4j] {compose_neo4j_up(checkout)}")
 
-        # 3. wait for Bolt (skipped under --check when we did not start anything)
-        if not check or not compose_neo4j:
-            if check:
-                typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
-            else:
-                typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
-            connection = graph_backend.neo4j_connection_options(settings)
-            status = wait_for_neo4j(
-                uri=connection["uri"],
-                user=connection["user"],
-                password=connection["password"],
-                timeout_s=wait_timeout if not check else 0.0,
-                probe=probe_neo4j,
-            )
-            if status == "unauthorized":
-                typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
-            elif status != "ok":
-                typer.echo("[neo4j] not answering yet", err=True)
+            # 3. wait for Bolt (skipped under --check when we did not start anything)
+            if not check or not compose_neo4j:
+                if check:
+                    typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
+                else:
+                    typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
+                connection = graph_backend.neo4j_connection_options(settings)
+                status = wait_for_neo4j(
+                    uri=connection["uri"],
+                    user=connection["user"],
+                    password=connection["password"],
+                    timeout_s=wait_timeout if not check else 0.0,
+                    probe=probe_neo4j,
+                )
+                if status == "unauthorized":
+                    typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
+                elif status != "ok":
+                    typer.echo("[neo4j] not answering yet", err=True)
 
         # 4. preflight + tier report
         capabilities = collect_runtime_capabilities(settings)

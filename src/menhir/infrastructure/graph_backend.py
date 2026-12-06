@@ -660,10 +660,11 @@ def resolve_falkor_db_path(settings: Any) -> Path:
     return path
 
 
-def _falkor_database_name(settings: Any, database: str | None = None) -> str:
+def resolve_falkor_database(settings: Any, database: str | None = None) -> str:
+    """Resolve the canonical FalkorDBLite graph name (default 'menhir', independent of Neo4j)."""
     if database is not None and database.strip():
         return database.strip()
-    configured = str(getattr(settings, "neo4j_database", "") or "").strip()
+    configured = str(getattr(settings, "falkor_database", "") or "").strip()
     return configured or "menhir"
 
 
@@ -690,7 +691,7 @@ def open_graph_store(
         from menhir.infrastructure.falkor import FalkorLiteRepository
 
         path = resolve_falkor_db_path(settings)
-        return FalkorLiteRepository(path=path, database=_falkor_database_name(settings, database))
+        return FalkorLiteRepository(path=path, database=resolve_falkor_database(settings, database))
 
     from menhir.infrastructure.neo4j import Neo4jRepository
 
@@ -748,6 +749,14 @@ def neo4j_connection_options(
         "user": user if user is not None else settings.neo4j_user,
         "password": password if password is not None else settings.neo4j_password,
     }
+
+
+def acquire_graph_store_ownership(store: Any) -> None:
+    """Eagerly acquire exclusive ownership for an embedded store (no-op for Neo4j)."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(store, FalkorLiteRepository):
+        store.execute("RETURN 1 AS ok")
 
 
 def probe_neo4j_connection(uri: str, user: str, password: str) -> bool:

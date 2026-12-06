@@ -328,10 +328,13 @@ def serve_watch(
     # container is pointless and would burn a 30s readiness wait each restart. Only manage
     # a local container when the graph is actually local.
     from menhir.config.settings import is_loopback_host
+    from menhir.infrastructure.graph_backend import selected_graph_backend
     from urllib.parse import urlparse
 
     _neo4j_host = urlparse(settings.neo4j_uri).hostname or ""
-    _neo4j_is_local = is_loopback_host(_neo4j_host)
+    _neo4j_is_local = (
+        selected_graph_backend(settings) == "neo4j" and is_loopback_host(_neo4j_host)
+    )
 
     try:
         while True:

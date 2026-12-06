@@ -10,13 +10,20 @@ from uuid import uuid4
 
 import pytest
 
+from menhir.cli import up as cli_up
+from menhir.cli._backend_context import BackendContextBuilder
+from menhir.cli.bootstrap import build_hook_services
 from menhir.config import MemorySettings
+from menhir.core import runtime as core_runtime
 from menhir.core import runtime_preflight
-from menhir.core.bootstrap import build_memory_services
+from menhir.core.runtime import start_runtime, stop_runtime
 from menhir.infrastructure import graph_backend
 from menhir.infrastructure.graph_backend import (
     build_graph_backend,
+    initialize_embedded_graph_snapshot,
+    open_graph_snapshot,
     open_graph_store,
+    resolve_falkor_database,
     resolve_falkor_db_path,
     selected_graph_backend,
 )
@@ -27,17 +34,22 @@ def test_settings_from_env_loads_graph_backend_and_defaults_to_neo4j(
 ) -> None:
     monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
     monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
+    monkeypatch.delenv("MENHIR_FALKOR_DATABASE", raising=False)
     default_settings = MemorySettings.from_env()
     assert default_settings.graph_backend == "neo4j"
     assert selected_graph_backend(default_settings) == "neo4j"
+    assert resolve_falkor_database(default_settings) == "menhir"
 
     db_file = tmp_path / "local.rdb"
     monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "Falkor")
     monkeypatch.setenv("MENHIR_FALKOR_PATH", str(db_file))
+    monkeypatch.setenv("NEO4J_DATABASE", "custom_neo4j_db")
     falkor_settings = MemorySettings.from_env()
     assert falkor_settings.graph_backend == "falkor"
     assert selected_graph_backend(falkor_settings) == "falkor"
     assert resolve_falkor_db_path(falkor_settings) == db_file.resolve()
+    # Canonical Falkor graph name is decoupled from NEO4J_DATABASE.
+    assert resolve_falkor_database(falkor_settings) == "menhir"
 
 
 def test_selected_graph_backend_fails_closed_on_invalid_value() -> None:
@@ -105,7 +117,7 @@ def test_runtime_preflight_routes_falkor_without_probing_neo4j(
     monkeypatch.setattr(runtime_preflight, "check_llama_connectivity", lambda **_kw: False)
 
     caps = runtime_preflight.collect_runtime_capabilities(settings, require_venv=False)
-    assert probed == [(db_file.resolve(), "neo4j")]
+    assert probed == [(db_file.resolve(), "menhir")]
     assert caps.neo4j_ready is True
     assert caps.neo4j_status == runtime_preflight.NEO4J_OK
     assert not any("Neo4j" in f or "Falkor" in f for f in caps.failures)
@@ -139,77 +151,153 @@ def test_runtime_preflight_falkor_failure_marks_reads_not_ready(
     assert any("FalkorDBLite" in f for f in caps.failures)
 
 
+def test_hook_services_route_online_for_embedded_falkor_when_backend_url_set(
+    tmp_path: Path,
+) -> None:
+    settings = MemorySettings(
+        graph_backend="falkor",
+        falkor_db_path=str(tmp_path / "owned-by-server.rdb"),
+        backend_url="http://127.0.0.1:8765",
+    )
+    svc = build_hook_services(settings)
+    assert svc.neo4j is None
+    assert svc.graph_adapter is None
+    assert isinstance(svc.context_builder, BackendContextBuilder)
+
+
+def test_menhir_up_rejects_compose_neo4j_in_falkor_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".env").write_text(
+        f"MENHIR_GRAPH_BACKEND=falkor\nMENHIR_FALKOR_PATH={tmp_path / 'up.rdb'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
+    monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "up.rdb"))
+    monkeypatch.setattr(cli_up, "find_home", lambda _start=None, explicit=False: tmp_path)
+    monkeypatch.setattr(cli_up, "apply_setup", lambda *_a, **_kw: [])
+    monkeypatch.setattr(
+        cli_up,
+        "wait_for_neo4j",
+        lambda **_kw: (_ for _ in ()).throw(AssertionError("wait_for_neo4j must not run")),
+    )
+    monkeypatch.setattr(
+        cli_up,
+        "compose_neo4j_up",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("compose_neo4j_up must not run")),
+    )
+
+    from typer.testing import CliRunner
+    import typer
+
+    app = typer.Typer()
+    app.command()(cli_up.up)
+    result = CliRunner().invoke(app, ["--compose-neo4j", "--check"])
+    assert result.exit_code != 0
+    assert "embedded FalkorDBLite needs no Neo4j container" in result.output
+
+
 @pytest.mark.online
-@pytest.mark.timeout(120)
-def test_embedded_falkor_normal_startup_and_restart_persistence(
+@pytest.mark.timeout(180)
+async def test_embedded_falkor_full_runtime_lifecycle_degraded_failure_cleanup_and_interop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Qualify full embedded FalkorDBLite startup without any Neo4j server:
+    1. Migration/snapshot-to-startup default graph name ('menhir') interoperability.
+    2. Hook exclusive-ownership enforcement while an embedded server owns menhir.rdb.
+    3. Failure injection inside prepare_memory_runtime releases ownership cleanly.
+    4. Full start_runtime() -> public ingest_service admission -> public recall ->
+       stop_runtime() -> restart start_runtime() -> public recall persistence.
+    """
     pytest.importorskip("redislite.falkordb_client")
 
     db_file = tmp_path / "menhir-embedded.rdb"
-    ns = f"ns-startup-{uuid4().hex[:8]}"
-    ent_uuid = f"ent-{uuid4().hex}"
-    ep_uuid = f"ep-{uuid4().hex}"
+    ns = f"ns-lifecycle-{uuid4().hex[:8]}"
+    migrated_uuid = f"mig-{uuid4().hex}"
 
-    # Deliberately point NEO4J_URI at an unreachable port to prove normal startup
-    # never touches Neo4j when MENHIR_GRAPH_BACKEND=falkor.
-    settings = MemorySettings(
+    # 1. Migration/snapshot-to-startup interoperability with default graph name ('menhir').
+    base_settings = MemorySettings(
         graph_backend="falkor",
         falkor_db_path=str(db_file),
         neo4j_uri="bolt://127.0.0.1:1",
-        neo4j_database="menhir",
+        neo4j_database="neo4j",  # Deliberately different from canonical Falkor 'menhir'.
         recall_rerank_enabled=False,
+        benchmark_mode=True,
     )
-    monkeypatch.setattr(runtime_preflight, "check_llama_connectivity", lambda **_kw: False)
-
-    caps = runtime_preflight.collect_runtime_capabilities(settings, require_venv=False)
-    assert caps.neo4j_ready is True
-    assert caps.neo4j_status == runtime_preflight.NEO4J_OK
-    assert not any("Neo4j" in f or "Falkor" in f for f in caps.failures)
-
-    # Context-manager contract matches Neo4jRepository (`with open_graph_store(settings) as store:`).
-    with open_graph_store(settings) as ctx_store:
-        assert build_graph_backend(ctx_store).name == "falkor"
-        assert ctx_store.execute("RETURN 1 AS ok") == [{"ok": 1}]
-
-    # First boot: assemble full runtime through normal build_memory_services(settings).
-    artifacts = build_memory_services(settings=settings, capabilities=caps)
-    try:
-        backend = build_graph_backend(artifacts.neo4j)
-        assert backend.name == "falkor"
-        backend.prepare_runtime()
-        backend.bootstrap_phase_one(require_graphiti=False, schema_only=True)
-        assert backend.phase_one_schema_ready(require_graphiti=False, schema_only=True) is True
-        assert isinstance(backend.ensure_evidence_lifecycle_schema(), dict)
-
-        artifacts.neo4j.execute(
-            """
-            CREATE (:Entity {uuid: $eu, name: 'Embedded Startup Entity', namespace: $ns,
-                             group_id: $ns, scope: 'PERSISTENT', freshness: 'ACTIVE',
-                             created_at: '2026-12-06T12:00:00Z'})
-            CREATE (:Episodic {uuid: $epu, content: 'embedded persistence test', namespace: $ns,
-                               group_id: $ns, scope: 'SESSION', processing_state: 'READY',
-                               created_at: '2026-12-06T12:00:00Z'})
-            """,
-            {"eu": ent_uuid, "epu": ep_uuid, "ns": ns},
+    initialize_embedded_graph_snapshot(db_file)
+    with open_graph_snapshot(
+        base_settings, uri="", embedded_path=db_file, read_only=False
+    ) as snap:
+        snap.execute(
+            "CREATE (:Entity {uuid: $u, name: 'Migrated Node', namespace: $ns, "
+            "group_id: $ns, scope: 'PERSISTENT', freshness: 'ACTIVE', "
+            "created_at: '2026-12-06T12:00:00Z'})",
+            {"u": migrated_uuid, "ns": ns},
         )
-        overview = backend.fetch_memory_overview(namespace=ns)
-        assert overview["entity_count"] == 1
-        assert overview["episode_count"] == 1
-    finally:
-        artifacts.neo4j.close()
+        snap.persist_snapshot()
 
-    assert db_file.exists()
+    # Open through normal open_graph_store(base_settings) without any database override.
+    with open_graph_store(base_settings) as store:
+        backend = build_graph_backend(store)
+        assert backend.name == "falkor"
+        assert backend.fetch_memory_by_uuid(migrated_uuid, namespace=ns) is not None
 
-    # Second boot: reopen the exact same .rdb file in a fresh runtime and verify persistence.
-    reopened = build_memory_services(settings=settings, capabilities=caps)
+        # 2. While the embedded store is exclusively owned, CLI hooks without MENHIR_BACKEND_URL
+        #    must fail with an actionable error instead of weakening the exclusive lock.
+        with pytest.raises(RuntimeError, match="MENHIR_BACKEND_URL"):
+            build_hook_services(base_settings)
+
+    # 3. Failure injection during start_runtime() after build_memory_services() opens the store
+    #    must close the embedded repository and release the file lock cleanly.
+    monkeypatch.setattr(runtime_preflight, "check_llama_connectivity", lambda **_kw: False)
+    monkeypatch.setattr(runtime_preflight, "venv_guard_applies", lambda: False)
+    real_prepare = core_runtime.prepare_memory_runtime
+
+    async def _boom_prepare(_built: Any) -> None:
+        raise RuntimeError("injected prepare_memory_runtime failure")
+
+    monkeypatch.setattr(core_runtime, "prepare_memory_runtime", _boom_prepare)
     try:
-        backend2 = build_graph_backend(reopened.neo4j)
-        assert backend2.name == "falkor"
-        overview2 = backend2.fetch_memory_overview(namespace=ns)
-        assert overview2["entity_count"] == 1
-        assert overview2["episode_count"] == 1
-        recent = backend2.fetch_recent_memories(limit=5, namespace=ns)
-        assert {row["uuid"] for row in recent} == {ent_uuid, ep_uuid}
+        with pytest.raises(RuntimeError, match="injected prepare_memory_runtime failure"):
+            await start_runtime(base_settings)
     finally:
-        reopened.neo4j.close()
+        monkeypatch.setattr(core_runtime, "prepare_memory_runtime", real_prepare)
+        await stop_runtime()
+
+    # 4. Degraded normal startup via start_runtime() -> public ingest_service admission ->
+    #    public adapter read -> stop_runtime() -> restart -> verify persistence.
+    ctx1 = await start_runtime(base_settings)
+    try:
+        assert build_graph_backend(ctx1.built.neo4j).name == "falkor"
+        assert ctx1.capabilities is not None
+        assert ctx1.capabilities.neo4j_ready is True
+
+        ingest_res = await ctx1.built.ingest_service.queue_episode_for_enrichment(
+            episode="Embedded FalkorDBLite survived normal runtime startup and restart.",
+            session=ctx1.session,
+            source="agent",
+            namespace=ns,
+            store_only=True,
+        )
+        assert ingest_res.episode_id
+        admitted_uuid = ingest_res.episode_id
+
+        overview1 = ctx1.built.graph_adapter.fetch_memory_overview(namespace=ns)
+        assert overview1["entity_count"] == 1
+        assert overview1["episode_count"] >= 1
+    finally:
+        await stop_runtime()
+
+    # Restart full runtime against the exact same .rdb file and verify both the migrated entity
+    # and the publicly admitted episode persisted across shutdown/restart.
+    ctx2 = await start_runtime(base_settings)
+    try:
+        assert build_graph_backend(ctx2.built.neo4j).name == "falkor"
+        assert ctx2.built.graph_adapter.fetch_memory_by_uuid(migrated_uuid, namespace=ns) is not None
+        assert ctx2.built.graph_adapter.fetch_memory_by_uuid(admitted_uuid, namespace=ns) is not None
+        recent = ctx2.built.graph_adapter.fetch_recent_memories(limit=10, namespace=ns)
+        recent_uuids = {row["uuid"] for row in recent}
+        assert migrated_uuid in recent_uuids
+        assert admitted_uuid in recent_uuids
+    finally:
+        await stop_runtime()

@@ -280,7 +280,7 @@ def collect_runtime_capabilities(
     health: dict[str, object] | None = None
     if backend_kind == "falkor":
         falkor_path = graph_backend.resolve_falkor_db_path(settings)
-        falkor_db = (getattr(settings, "neo4j_database", "") or "").strip() or "menhir"
+        falkor_db = graph_backend.resolve_falkor_database(settings)
         try:
             neo4j_ready = graph_backend.probe_falkor_connection(
                 falkor_path,
