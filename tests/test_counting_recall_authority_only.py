@@ -426,3 +426,65 @@ def test_drop_helper_only_drops_occurrences_in_counted_slots():
     only_history = _drop_counted_occurrence_observations(
         inputs, meta, [_cverdict("a", "counted", kind="history")], {"occ-counted"})
     assert len(only_history) == 4
+
+
+# --------------------------------------------------------------------------- #1183 no namespace
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("namespace", [None, "default"])
+async def test_namespaceless_recall_returns_default_silo_counted_total(
+    stub_graphiti_client, stub_memory_graph_adapter, namespace,
+):
+    # Fails if recall without a namespace skips the authority lane (the pre-#1183 guard) or reads
+    # any silo but the default one a namespace-less write lands in.
+    seen: dict[str, list] = {"search": [], "view": []}
+    hit = dict(_postcard_observation_hit()[0], namespace="default")
+    _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[hit], state_view=_state_view("counted"))
+    stub_memory_graph_adapter.search_assertion_embeddings = (
+        lambda vec, *, limit, namespaces: seen["search"].append(namespaces) or [hit])
+
+    def _view(*, subject_uuid, attribute, scope, value_kind, unit, namespace):
+        seen["view"].append(namespace)
+        return _state_view("counted") if attribute == "postcard_count" else None
+
+    stub_memory_graph_adapter.fetch_current_scalar_view_for_slot = _view
+    res = await _svc(stub_graphiti_client, stub_memory_graph_adapter, **R_ON).recall(
+        QUERY, namespace=namespace)
+    verdict = _verdict_for(res, "sv-1")
+    assert verdict is not None and verdict.basis == "counted" and verdict.kind == "current"
+    assert seen["search"] and all(ns == ["default"] for ns in seen["search"])
+    assert seen["view"] and set(seen["view"]) == {"default"}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("view_ns, kept", [("work", False), ("default", True), (None, True)])
+async def test_namespaceless_recall_ranks_scalar_views_from_default_silo_only(
+    stub_graphiti_client, stub_memory_graph_adapter, view_ns, kept,
+):
+    # Fails if another silo's counted View, which won vector search, sits beside the default
+    # silo's verdict as a second total (#1183 review F1/F2), or a default one is dropped.
+    _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[], state_view=None)
+    _view_wins_search(stub_graphiti_client, stub_memory_graph_adapter)
+    stub_memory_graph_adapter.candidate_metadata[-1]["namespace"] = view_ns
+    res = await _svc(stub_graphiti_client, stub_memory_graph_adapter, counting_enabled=True,
+                     counting_recall_authority_only=False).recall(QUERY, namespace=None)
+    assert ("sv-1" in _ids(res)) is kept
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_namespaceless_recall_suppresses_against_default_silo(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+):
+    # Fails if unscoped recall skips stale-fact suppression while its verdict comes from the
+    # default silo (#1183 review F3), or plans it against any other silo.
+    seen: list = []
+    _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[], state_view=None)
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    svc = _svc(stub_graphiti_client, stub_memory_graph_adapter, **R_ON)
+    monkeypatch.setattr(svc, "_plan_view_authority_suppression",
+                        lambda q, ns, cands: seen.append(ns) or frozenset(), raising=False)
+    await svc.recall(QUERY, namespace=None)
+    assert seen == ["default"]
