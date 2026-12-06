@@ -1038,6 +1038,32 @@ class FalkorBackend(GraphBackend):
             published.append(result)
         return published
 
+    def reextract_queue_state(self, queue_uuid: str) -> dict[str, Any] | None:
+        rows = self._store.execute(
+            "MATCH (q:Episodic {uuid: $u}) RETURN q.processing_state AS state, "
+            "q.resolved_episode_uuid AS resolved, q.reextract_run_id AS run_id, "
+            "coalesce(q.reextracted_from, []) AS reextracted_from",
+            params={"u": queue_uuid},
+        )
+        return dict(rows[0]) if rows else None
+
+    def reextract_run_queues(self, namespace: str, run_id: str) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.falkor import decode_instant
+
+        rows = self._store.execute(
+            f"MATCH (q:Episodic) WHERE {tenant_scope_cypher('q')} "
+            "AND q.reextract_run_id = $run_id RETURN properties(q) AS queue",
+            params={**tenant_scope_params(namespace), "run_id": run_id},
+        )
+        # Same instant decoding as replay_published_sources: these rows feed the source receipt.
+        return [
+            map_replay_instants(
+                dict(row["queue"]), frozenset({"reference_time", "queued_at"}), decode_instant
+            )
+            for row in rows
+        ]
+
     def count_replay_erased_twins(self, namespace: str) -> int:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
