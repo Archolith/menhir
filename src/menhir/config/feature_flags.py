@@ -148,6 +148,8 @@ _SETTINGS = (
 _ENV_ONLY = (
     ('MENHIR_CONSOLE_SCHEME', None, 'runtime', 'Console color scheme; absent chooses by terminal/background.'),
     ('MENHIR_LOG_DIR', None, 'telemetry', 'Log directory override; absent uses runtime log location.'),
+    ('MENHIR_TURN_NAMESPACE', None, 'runtime',
+        'Turn-capture hook namespace when the hook has no --workspace; absent uses the default silo.'),
     ('MENHIR_SNAPSHOT_RECEIVE_MODE', None, 'runtime', 'Snapshot receive mode; absent resolves to off.'),
     ('MENHIR_INGEST_ALLOWED_ROOTS', '', 'runtime', 'Allowed ingest roots; empty refuses every non-operator ingest.'),
     ('MENHIR_ALLOW_SYSTEM_PYTHON', '', 'runtime', 'Explicit system-interpreter opt-in; empty is disabled.'),
