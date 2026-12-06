@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.config import MemorySettings
 from menhir.config.authority_gates import scalar_view_authority_effective
-from menhir.infrastructure.graph_backend import open_graph_store
+from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
@@ -60,7 +60,10 @@ def build_hook_services(
         from menhir.services.scoring_service import ScoringService
 
         configure_threads(int(getattr(settings, "recall_rerank_threads", 0) or 0))
-        graphiti_client = GraphitiClient.from_settings(settings)
+        graphiti_client = GraphitiClient.from_settings_with_capabilities(
+            settings,
+            graph_driver_factory=build_graph_backend(neo4j).build_graphiti_driver,
+        )
         scoring_service = ScoringService()
         recall_service = RecallService(
             graphiti_client=graphiti_client,

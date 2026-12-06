@@ -118,6 +118,10 @@ def _parse_auto_mutation_mode(env_name: str, raw: str) -> str:
 class MemorySettings:
     """Runtime settings used by menhir."""
 
+    # Graph backend selection (#109): neo4j (default server) | falkor (embedded FalkorDBLite)
+    graph_backend: str = "neo4j"
+    falkor_db_path: str = ""
+
     # Neo4j
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_database: str = "neo4j"
@@ -810,6 +814,9 @@ class MemorySettings:
     def from_env(cls) -> "MemorySettings":
         """Load settings from environment variables."""
         return cls(
+            # Graph backend selection
+            graph_backend=_getenv("MENHIR_GRAPH_BACKEND", default=cls.graph_backend).strip().lower(),
+            falkor_db_path=_getenv("MENHIR_FALKOR_PATH", default=cls.falkor_db_path).strip(),
             # Neo4j
             neo4j_uri=_getenv("NEO4J_URI", default=cls.neo4j_uri),
             neo4j_database=_getenv("NEO4J_DATABASE", default=cls.neo4j_database),
