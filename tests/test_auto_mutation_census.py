@@ -32,6 +32,10 @@ TARGETS = {
     "bridge_and_delete": "delete",
     "delete_session_nodes": "delete",
     "cleanup_orphan_episodes": "delete",
+    "bridge_and_delete_falkor": "delete",
+    "delete_entities_returning_uuids_falkor": "delete",
+    "delete_session_nodes_falkor": "delete",
+    "_orphan_query": "delete",
     "_run": "delete",  # only _run(kind="SESSION_TTL_DELETE"), see _call_targets
 }
 
@@ -69,6 +73,21 @@ ALLOWED = {
     ("cleanup_orphan_episodes",
      "infrastructure/neo4j_backend/__init__.py::Neo4jBackend.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
         "delegate", "Neo4jBackend facade forwards to EpisodeMaintenanceRepository"),
+    ("bridge_and_delete_falkor",
+     "infrastructure/falkor_backend/consolidation.py::FalkorConsolidationRepository.bridge_and_delete"):
+        ("internal", "native implementation of the adapter's gated decay delete"),
+    ("delete_entities_returning_uuids_falkor",
+     "infrastructure/falkor_backend/consolidation.py::FalkorConsolidationRepository.delete_entities_returning_uuids"):
+        ("internal", "native implementation of the adapter's operator and gated TTL delete"),
+    ("delete_session_nodes_falkor",
+     "infrastructure/falkor_backend/consolidation.py::FalkorConsolidationRepository.delete_session_nodes"):
+        ("internal", "native implementation of the adapter's session purge"),
+    ("_orphan_query",
+     "infrastructure/falkor_backend/lifecycle_and_repairs.py::FalkorEpisodeMaintenanceRepository.fetch_orphan_episode_uuids"):
+        ("internal", "passes delete=False for the read-only orphan listing"),
+    ("_orphan_query",
+     "infrastructure/falkor_backend/lifecycle_and_repairs.py::FalkorEpisodeMaintenanceRepository.cleanup_orphan_episodes"):
+        ("internal", "native implementation behind the gated orphan cleanup"),
     # The dry-run preview in lifecycle_consolidation passes dry_run=True and deletes nothing; it is
     # a read-only count (see test_cleanup_orphan_episodes_call_sites).
     ("cleanup_orphan_episodes",
@@ -111,9 +130,9 @@ CLASSIFIED = {
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.purge_namespace":
         ("operator", "namespace purge"),
     _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
-    _I + "work_artifact_repository.py::WorkArtifactRepository.delete_artifact":
+    _I + "base/work_artifact_base.py::BaseWorkArtifactRepository.delete_artifact":
         ("operator", "explicit artifact delete"),
-    _I + "typed_assertion_models.py::_RECORD_CYPHER":
+    _I + "typed_assertion_models.py::_record_cypher":
         ("derived", "replaces superseded typed assertion link"),
     _I + "cypher.py::Cypher._render_op": ("derived", "query builder rendering, not a call site"),
     _I + "episode_lifecycle.py::EpisodeLifecycleRepository.clear_uncompleted_twin_link":
@@ -158,6 +177,32 @@ CLASSIFIED = {
     _I + "view_write_repository.py::ViewWriteRepositoryMixin._replace_fact_provenance":
         ("derived", "view provenance rewrite"),
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
+    _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":
+        ("derived", "removes a rejected Graphiti twin during fenced publish compensation"),
+    _I + "falkor_backend/__init__.py::FalkorBackend.reset_incomplete_replay_episode":
+        ("replay-only", "clears an unpublished queue node before replay into the target"),
+    _I + "falkor_backend/_consolidation_cypher.py::bridge_and_delete_falkor":
+        ("automatic", "native decay deletion behind the same _run_decay switch"),
+    _I + "falkor_backend/_consolidation_cypher.py::delete_entities_returning_uuids_falkor":
+        ("automatic", "native TTL sweep and operator delete behind the same coordinator"),
+    _I + "falkor_backend/_consolidation_cypher.py::delete_session_nodes_falkor":
+        ("automatic", "native session purge behind the same adapter delegate"),
+    _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
+        ("derived", "clears an unlinked empty twin before re-extraction"),
+    _I + "falkor_backend/_turn_evidence_cypher.py::purge_namespace_falkor":
+        ("operator", "explicit namespace purge"),
+    _I + "falkor_backend/_turn_evidence_cypher.py::retire_prior_version_occurrences_falkor":
+        ("derived", "retires superseded evidence projections"),
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
+        ("operator", "explicit candidate rejection"),
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorEpisodeMaintenanceRepository._orphan_query":
+        ("automatic", "native implementation behind the same gated orphan cleanup"),
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":
+        ("derived", "retires superseded scalar projections"),
+    _I + "falkor_backend/projection_lifecycle.py::FalkorProjectionLifecycleRepository.record_preparation_report":
+        ("derived", "prunes per-host upgrade status reports untouched for 30 days"),
+    _I + "falkor_backend/todos_and_artifacts.py::FalkorTodoRepository.delete_todo":
+        ("operator", "explicit todo delete"),
     _I + "neo4j_backend/__init__.py::Neo4jBackend.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
 }
@@ -222,8 +267,7 @@ def _call_targets(call: ast.Call) -> set[str]:
     keywords = {k.arg: k.value for k in call.keywords}
     handed = [_attr_or_name(a) for a in call.args]
     for name in [_attr_or_name(call.func), *handed]:
-        if name in ("merge_entity", "delete_entities_returning_uuids", "bridge_and_delete",
-                    "delete_session_nodes", "cleanup_orphan_episodes"):
+        if name in TARGETS and name not in ("merge", "_run"):
             found.add(name)
         if name == "merge" and "survivor_uuid" in keywords:
             found.add("merge")

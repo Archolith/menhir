@@ -34,6 +34,11 @@ class IngestResult:
     warning: str | None = None
 
 
+#: Message of `IdempotencyKeyConflict`; over HTTP the backend returns it as a plain 400 ValueError,
+#: so MCP tools recognize the conflict by this text in both modes.
+IDEMPOTENCY_CONFLICT_MESSAGE = "idempotency_key was already used with a different request"
+
+
 class IdempotencyKeyConflict(ValueError):
     """An idempotency key was reused with different episode content."""
 

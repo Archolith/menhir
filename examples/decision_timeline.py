@@ -24,8 +24,9 @@ from menhir.domain.projection import (
 )
 from menhir.domain.projection_lifecycle import ProjectionWorkToken
 from menhir.extensions import EXTENSION_API_VERSION, ProjectionExtension
+from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.graph_write_plan import GraphWritePlan
 from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
-from menhir.infrastructure.projection_lifecycle_repository import ProjectionLifecycleRepository
 from menhir.infrastructure.view_repository import ViewKind, ViewRepository
 
 _KIND = "project_decision_timeline"
@@ -129,13 +130,17 @@ def _materialize(views: ViewRepository, token: ProjectionWorkToken) -> str:
     target = _target(token.target.namespace, token.target.subject_id)
     if target != token.target:
         raise ValueError("decision timeline only accepts one slot per project")
-    rows = views.neo4j.execute(
-        """
+    read_query = """
         MATCH (n:ExampleProjectDecision {namespace:$namespace, project:$project})
         RETURN n.decision_id AS decision_id, n.when AS when, n.decision AS decision, n.source AS source
-        """,
-        {"namespace": target.namespace, "project": target.subject_id},
-    ) if token.target_present else []
+        """
+    read_params = {"namespace": target.namespace, "project": target.subject_id}
+    if not token.target_present:
+        rows = []
+    elif isinstance(views.neo4j, GraphWritePlan):
+        rows = views.neo4j.snapshot(read_query, read_params, order_by=("decision_id",))
+    else:
+        rows = views.neo4j.execute(read_query, read_params)
     decisions = tuple(
         _ScopedDecision(
             target, Decision(row["decision_id"], date.fromisoformat(row["when"]), row["decision"], row["source"]),
@@ -149,6 +154,8 @@ def _materialize(views: ViewRepository, token: ProjectionWorkToken) -> str:
     if not isinstance(outcome, ProjectionMaterialization):
         raise ValueError("unexpected decision timeline outcome")
     views.record(_KIND, subject=target.subject_id, namespace=target.namespace, entries=outcome.payload)
+    if getattr(views.neo4j, "_is_falkor_write_plan", False):
+        return VIEW_KIND.signature({"entries": outcome.payload})
     current = views.fetch_current(_KIND, subject=target.subject_id, namespace=target.namespace)
     if current is None or current["entries"] != outcome.payload:
         raise RuntimeError("decision timeline materialization did not persist the fold")
@@ -174,7 +181,7 @@ class DecisionTimeline:
             raise ValueError("the host must register the decision timeline extension")
         self._graph = graph
         self._views = views
-        self._queue = ProjectionLifecycleRepository(graph)
+        self._queue = build_graph_backend(graph).projection_lifecycle()
 
     def initialize(self) -> None:
         """Publish the definition without a running scheduler, as tests and the conformance kit do.
@@ -204,7 +211,7 @@ class DecisionTimeline:
                  "when": decision.when.isoformat(), "decision": decision.decision, "source": decision.source},
             )
 
-        self._graph.execute_write(work)
+        self._graph.execute_atomic_writes(work)
 
     def erase(self, *, namespace: str, project: str, decision_id: str) -> None:
         target = _target(namespace, project)
@@ -219,7 +226,7 @@ class DecisionTimeline:
             # the slot now, then let the queued fold restore surviving entries.
             _remove_views(tx, target)
 
-        self._graph.execute_write(work)
+        self._graph.execute_atomic_writes(work)
 
     def current(self, *, namespace: str, project: str) -> dict[str, Any] | None:
         _target(namespace, project)

@@ -498,16 +498,26 @@ _CARRIED = (
 )
 
 
+def prepare_seed(backend: Any, source: SourceEpisode) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+    """Convert replay inputs to the target's supported representation before any writes."""
+    q = source.queue
+    carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
+    carried["reference_time"] = q.get("reference_time")
+    return backend.prepare_replay_seed(carried, source.turn_evidence)
+
+
 def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     """Copy the queue node into the (empty) target as PENDING."""
-    q = dict(source.queue)
-    # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
+    q = source.queue
     backend = target_graph.backend
     # Its publish committed but READY did not: re-running would claim nothing (ENRICHING) or
     # finalize without the capture, so report it.
     linked = backend.replay_queue_link_state(source.queue_uuid)
     if linked is not None:
         raise ReplayInterrupted(linked)
+    carried, turns = prepare_seed(backend, source)
+    reference_time = carried.pop("reference_time")
+    # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
     backend.reset_incomplete_replay_episode(source.queue_uuid)
     target_graph.create_pending_episode(
         episode_uuid=source.queue_uuid,
@@ -521,11 +531,10 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
         user_flagged=bool(q.get("user_flagged")),
         bootstrap_scope=q.get("bootstrap_scope"),
         namespace=source.namespace,
-        reference_time=q.get("reference_time"),
+        reference_time=reference_time,
         turn_role=q.get("turn_role"),
     )
-    carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
-    backend.restore_replay_episode_metadata(source.queue_uuid, carried, source.turn_evidence)
+    backend.restore_replay_episode_metadata(source.queue_uuid, carried, turns)
 
 
 def carry_verbatim(source_graph: Any, target_graph: Any, namespace: str) -> int:

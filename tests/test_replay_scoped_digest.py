@@ -119,3 +119,64 @@ def test_a_graphiti_output_difference_still_counts(change):
     target = _replayed()
     change(target)
     assert semantic_digest(_source(), NS) != semantic_digest(target, NS)
+
+
+def test_falkor_iso8601_instants_match_neo4j_datetimes():
+    """Falkor's ISO-8601 instants normalize like Neo4j datetimes; a non-instant does not."""
+    t1 = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    stamps = {T0: "2026-01-01T00:00:00Z", t1: "2026-06-01T00:00:00+00:00"}
+
+    def iso8601(value: Any) -> Any:
+        if isinstance(value, datetime):
+            return stamps[value]
+        if isinstance(value, dict):
+            return {key: iso8601(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [iso8601(item) for item in value]
+        return value
+
+    g = copy.deepcopy(_source())
+    _node(g, "e1")["created_at"] = t1
+    falkor_like = _Graph(
+        [(labels, iso8601(props)) for labels, props in g.nodes],
+        [(kind, a, b, iso8601(rel)) for kind, a, b, rel in g.edges],
+    )
+    assert _node(falkor_like, "e1")["created_at"] == "2026-06-01T00:00:00+00:00"
+    assert semantic_digest(falkor_like, NS) == semantic_digest(_source(), NS)
+    for valid_at in ("not-an-instant", None):
+        changed = copy.deepcopy(falkor_like)
+        assert changed.edges[0][0] == "RELATES_TO"
+        changed.edges[0][3]["valid_at"] = valid_at
+        assert semantic_digest(changed, NS) != semantic_digest(_source(), NS)
+
+
+def test_replay_digest_preserves_timestamp_like_text_and_real_label_differences():
+    source = _source()
+    target = copy.deepcopy(source)
+    _node(source, "t1")["content"] = "2026-01-01T00:00:00Z"
+    _node(target, "t1")["content"] = "2026-06-01T00:00:00Z"
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)
+
+    _node(target, "t1")["content"] = _node(source, "t1")["content"]
+    _node(target, "e1")["labels"] = ["Entity"]
+    _node(source, "t1")["ingest_graphiti_source_revision_sha256"] = "a" * 64
+    _node(target, "t1")["ingest_graphiti_source_revision_sha256"] = "b" * 64
+    assert semantic_digest(source, NS) == semantic_digest(target, NS)
+
+    _node(target, "e1")["labels"] = ["Person"]
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)
+
+
+def test_replay_digest_matches_edge_score_precision_and_traversal_stamp_across_engines():
+    source = _source()
+    target = copy.deepcopy(source)
+    source.edges[0][3].update(similarity=0.8333333333333333, weight=0.8333333333333333, last_traversed=T0)
+    target.edges[0][3].update(
+        similarity=0.833333333333333, weight=0.833333333333333, last_traversed="2026-01-01T00:00:00Z"
+    )
+    assert semantic_digest(source, NS) == semantic_digest(target, NS)
+    target.edges[0][3]["similarity"] = 0.83
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)
+    target.edges[0][3]["similarity"] = 0.833333333333333
+    del target.edges[0][3]["last_traversed"]
+    assert semantic_digest(source, NS) != semantic_digest(target, NS)

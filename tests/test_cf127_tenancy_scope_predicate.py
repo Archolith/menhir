@@ -79,7 +79,10 @@ BASELINE: dict[str, int] = {
     # #729, owner-approved 2026-11-20: cross_namespace_links is a tenancy-LEAK audit, not a scope
     # filter -- it compares namespace/group_id across silos (case-insensitive, split nodes), which
     # tenant_scope_cypher would stop seeing. Other predicates in the file are property maps.
-    "infrastructure/build_report_queries.py": 6,
+    # Existing cross-silo audit and caller-scoped context moved to shared queries.
+    "infrastructure/base/graph_reads.py": 7,
+    # This class moved verbatim from work_artifact_repository.py during backend extraction.
+    "infrastructure/base/work_artifact_base.py": 8,
     "infrastructure/episode_lifecycle.py": 7,
     "infrastructure/episode_maintenance.py": 3,
     "infrastructure/episode_stamping.py": 1,
@@ -90,12 +93,10 @@ BASELINE: dict[str, int] = {
     "infrastructure/scalar_view_repository.py": 8,
     "infrastructure/temporal_repository.py": 1,
     "infrastructure/todo_repository.py": 3,
-    "infrastructure/turn_evidence_repository.py": 1,
     "infrastructure/typed_assertion_reconciliation.py": 3,
     "infrastructure/typed_assertion_repair_repository.py": 2,
     "infrastructure/typed_assertion_write_repository.py": 6,
     "infrastructure/view_query_repository.py": 5,
-    "infrastructure/work_artifact_repository.py": 8,
 }
 
 
