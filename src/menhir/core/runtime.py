@@ -623,6 +623,74 @@ def _clear_runtime_state() -> None:
     _state.clear_all()
 
 
+async def _cleanup_built_artifacts(built: Any) -> None:
+    """Stop workers and release Graphiti + graph backend in canonical shutdown order."""
+    if built is None:
+        return
+    if hasattr(built, "ingest_service"):
+        try:
+            released = await built.ingest_service.shutdown()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="ingest_service_shutdown",
+                state="completed",
+                details={"released": released},
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="ingest_service_shutdown",
+                state="failed",
+            )
+            logger.exception("ingest_service shutdown failed")
+    if hasattr(built, "recall_service"):
+        try:
+            await built.recall_service.shutdown()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="recall_service_shutdown",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="recall_service_shutdown",
+                state="failed",
+            )
+            logger.exception("recall_service shutdown failed")
+    if hasattr(built, "graphiti_client"):
+        try:
+            await built.graphiti_client.close()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="graphiti_client_close",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="graphiti_client_close",
+                state="failed",
+            )
+            logger.exception("Graphiti client close failed")
+    backend = runtime_graph_backend(built)
+    if backend is not None:
+        try:
+            await asyncio.to_thread(backend.close)
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="neo4j_driver_close",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="neo4j_driver_close",
+                state="failed",
+            )
+            logger.exception("Neo4j driver close failed")
+
+
 async def _shutdown_runtime() -> None:
     built = _state.built
     try:
@@ -633,68 +701,7 @@ async def _shutdown_runtime() -> None:
                 await orphan_task
             _state.orphan_recovery_task = None
         await _stop_scheduler()
-        if built is not None and hasattr(built, "ingest_service"):
-            try:
-                released = await built.ingest_service.shutdown()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="ingest_service_shutdown",
-                    state="completed",
-                    details={"released": released},
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="ingest_service_shutdown",
-                    state="failed",
-                )
-                logger.exception("ingest_service shutdown failed")
-        if built is not None and hasattr(built, "recall_service"):
-            try:
-                await built.recall_service.shutdown()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="recall_service_shutdown",
-                    state="completed",
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="recall_service_shutdown",
-                    state="failed",
-                )
-                logger.exception("recall_service shutdown failed")
-        if built is not None and hasattr(built, "graphiti_client"):
-            try:
-                await built.graphiti_client.close()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="graphiti_client_close",
-                    state="completed",
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="graphiti_client_close",
-                    state="failed",
-                )
-                logger.exception("Graphiti client close failed")
-        backend = runtime_graph_backend(built)
-        if backend is not None:
-            try:
-                backend.close()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="neo4j_driver_close",
-                    state="completed",
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="neo4j_driver_close",
-                    state="failed",
-                )
-                logger.exception("Neo4j driver close failed")
+        await _cleanup_built_artifacts(built)
     finally:
         _clear_runtime_state()
 
@@ -875,23 +882,10 @@ async def _initialize_services(
         _state.built = built
         _state.session = session
     except BaseException:
-        # Release Graphiti client before closing the graph store so an embedded FalkorDBLite
-        # lock/server is never stranded when initialization fails or is cancelled.
+        # Reuse the canonical shutdown order (ingest/recall workers -> Graphiti -> graph backend)
+        # so an embedded FalkorDBLite lock/server is never stranded when init fails or cancels.
         if _state.built is not built:
-            close_graphiti = getattr(built.graphiti_client, "close", None)
-            if callable(close_graphiti):
-                try:
-                    res = close_graphiti()
-                    if asyncio.iscoroutine(res):
-                        await res
-                except Exception:
-                    logger.debug("Cleanup of Graphiti client after failed init raised", exc_info=True)
-            failed_backend = runtime_graph_backend(built)
-            if failed_backend is not None:
-                try:
-                    await asyncio.to_thread(failed_backend.close)
-                except Exception:
-                    logger.debug("Cleanup of graph backend after failed init raised", exc_info=True)
+            await _cleanup_built_artifacts(built)
         raise
     if candidate_readonly:
         logger.info(

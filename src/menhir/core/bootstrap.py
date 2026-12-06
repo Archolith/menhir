@@ -326,6 +326,23 @@ def build_memory_services(
         )
     except BaseException:
         if owns_store:
+            # Close Graphiti client before releasing the graph store (FalkorLiteRepository
+            # requires clients sharing its embedded socket to close first).
+            close_graphiti = getattr(graphiti_client, "close", None)
+            if callable(close_graphiti):
+                try:
+                    import asyncio
+
+                    res = close_graphiti()
+                    if asyncio.iscoroutine(res):
+                        try:
+                            asyncio.get_running_loop()
+                        except RuntimeError:
+                            asyncio.run(res)
+                        else:
+                            res.close()
+                except Exception:
+                    pass
             close_store = getattr(graph_store, "close", None)
             if callable(close_store):
                 try:

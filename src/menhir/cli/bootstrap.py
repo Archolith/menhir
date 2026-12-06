@@ -13,6 +13,7 @@ from menhir.infrastructure.graph_backend import (
     acquire_graph_store_ownership,
     build_graph_backend,
     open_graph_store,
+    runtime_graph_backend,
     selected_graph_backend,
 )
 
@@ -33,8 +34,16 @@ class HookServices:
 
     settings: MemorySettings
     neo4j: Any
-    graph_adapter: MemoryGraphAdapter | None
-    context_builder: object | None  # ContextBuilderService or None
+    graph_adapter: Any  # MemoryGraphAdapter or online BackendContextBuilder
+    context_builder: object | None  # ContextBuilderService or BackendContextBuilder or None
+
+    def close(self) -> None:
+        backend = runtime_graph_backend(self)
+        if backend is not None:
+            try:
+                backend.close()
+            except Exception:
+                pass
 
 
 def build_hook_services(
@@ -57,11 +66,12 @@ def build_hook_services(
     if selected_graph_backend(settings) == "falkor" and backend_url:
         from menhir.cli._backend_context import BackendContextBuilder
 
+        client = BackendContextBuilder(backend_url, api_key=settings.api_key)
         return HookServices(
             settings=settings,
             neo4j=None,
-            graph_adapter=None,
-            context_builder=BackendContextBuilder(backend_url, api_key=settings.api_key),
+            graph_adapter=client,
+            context_builder=client,
         )
 
     try:

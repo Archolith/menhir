@@ -246,6 +246,39 @@ def _load_env() -> None:
 # UserPromptSubmit event (reading + write nudges)
 # ---------------------------------------------------------------------------
 
+def _fetch_hook_fast_path(
+    svc: Any,
+    *,
+    workspace: str | None,
+    pin: str | None,
+    read_namespace: str | None,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Fetch flagged memories, open TODOs, and temporal reminders via the shared hook adapter."""
+    flagged = svc.graph_adapter.fetch_flagged_memories(
+        limit=10, workspace=workspace, **({"namespace": pin} if pin else {})
+    )
+    todos: list[dict] = []
+    try:
+        todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
+    except Exception as exc:
+        print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
+
+    temporal_memories: list[dict] = []
+    try:
+        temporal_memories = svc.graph_adapter.list_temporal_in_window(
+            window_days=30, namespace=read_namespace, limit=REMINDER_LIMIT
+        )
+    except Exception as exc:
+        print(f"menhir hook: temporal recall failed ({type(exc).__name__})", file=sys.stderr)
+    return flagged, todos, temporal_memories
+
+
+def _close_hook_services(svc: Any) -> None:
+    close = getattr(svc, "close", None)
+    if callable(close):
+        close()
+
+
 def _run_prompt_impl(
     *, query: str, max_tokens: int, frequency: int, workspace: str | None = None
 ) -> None:
@@ -290,71 +323,55 @@ def _run_prompt_impl(
 
     from menhir.cli.bootstrap import build_hook_services
     svc = build_hook_services(settings)
-
-    # Fast path: flagged memories + open TODOs + TEMPORAL reminders (direct store only;
-    # when embedded Falkor routes online through the owning runtime, graph_adapter is None).
-    flagged: list[dict] = []
-    todos: list[dict] = []
-    temporal_memories: list[dict] = []
-    if svc.graph_adapter is not None:
-        flagged = svc.graph_adapter.fetch_flagged_memories(
-            limit=10, workspace=workspace, **({"namespace": pin} if pin else {})
+    try:
+        flagged, todos, temporal_memories = _fetch_hook_fast_path(
+            svc, workspace=workspace, pin=pin, read_namespace=read_namespace
         )
 
-        try:
-            todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
-        except Exception as exc:
-            print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
+        flagged, todos, temporal_memories, withheld, layout = _scrub_hook_lists(
+            flagged, todos, temporal_memories, max_tokens
+        )
 
-        try:
-            temporal_memories = svc.graph_adapter.list_temporal_in_window(
-                window_days=30, namespace=read_namespace, limit=REMINDER_LIMIT
-            )
-        except Exception as exc:
-            print(f"menhir hook: temporal recall failed ({type(exc).__name__})", file=sys.stderr)
+        # Full path: context recall (if prompt is long enough and services available)
+        context_text: str | None = None
+        effective_query = prompt.strip() if len(prompt.strip()) >= MIN_PROMPT_LEN else None
+        if effective_query and svc.context_builder is not None:
+            try:
+                from menhir.domain.recall import QueryPreset
+                from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 
-    flagged, todos, temporal_memories, withheld, layout = _scrub_hook_lists(
-        flagged, todos, temporal_memories, max_tokens
-    )
-
-    # Full path: context recall (if prompt is long enough and services available)
-    context_text: str | None = None
-    effective_query = prompt.strip() if len(prompt.strip()) >= MIN_PROMPT_LEN else None
-    if effective_query and svc.context_builder is not None:
-        try:
-            from menhir.domain.recall import QueryPreset
-            from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
-
-            result = asyncio.run(
-                await_with_backoff_aware_timeout(
-                    svc.context_builder.build_context(
-                        effective_query,
-                        # The Context allowance left after the list sections, so what comes
-                        # back already fits and is never cut mid-memory by the formatter.
-                        max_tokens=hook_context_max_tokens(
-                            flagged, todos, temporal_memories, max_tokens, layout=layout
+                result = asyncio.run(
+                    await_with_backoff_aware_timeout(
+                        svc.context_builder.build_context(
+                            effective_query,
+                            # The Context allowance left after the list sections, so what comes
+                            # back already fits and is never cut mid-memory by the formatter.
+                            max_tokens=hook_context_max_tokens(
+                                flagged, todos, temporal_memories, max_tokens, layout=layout
+                            ),
+                            preset=QueryPreset.KNOWLEDGE,
+                            namespace=read_namespace,
+                            exclude_todo_uuids=rendered_todo_uuids(
+                                flagged, todos, temporal_memories, max_tokens, layout=layout
+                            ),
                         ),
-                        preset=QueryPreset.KNOWLEDGE,
-                        namespace=read_namespace,
-                        exclude_todo_uuids=rendered_todo_uuids(
-                            flagged, todos, temporal_memories, max_tokens, layout=layout
-                        ),
-                    ),
-                    timeout_s=CONTEXT_TIMEOUT_S,
-                    max_extension=0.0,  # latency budget: a throttled recall is skipped, not awaited
+                        timeout_s=CONTEXT_TIMEOUT_S,
+                        max_extension=0.0,  # latency budget: a throttled recall is skipped, not awaited
+                    )
                 )
-            )
-            context_text = result.context
-        except TimeoutError:
-            print(
-                f"menhir hook: context recall timed out after {CONTEXT_TIMEOUT_S}s, using flagged only",
-                file=sys.stderr,
-            )
-        except Exception as exc:
-            print(
-                f"menhir hook: context recall failed ({type(exc).__name__}), using flagged only",
-                file=sys.stderr,
-            )
+                context_text = result.context
+            except TimeoutError:
+                print(
+                    f"menhir hook: context recall timed out after {CONTEXT_TIMEOUT_S}s, using flagged only",
+                    file=sys.stderr,
+                )
+            except Exception as exc:
+                print(
+                    f"menhir hook: context recall failed ({type(exc).__name__}), using flagged only",
+                    file=sys.stderr,
+                )
+    finally:
+        _close_hook_services(svc)
 
     output = _render_hook_output(
         flagged=flagged,
@@ -422,66 +439,54 @@ def _run_postcompact_impl(*, max_tokens: int, workspace: str | None = None) -> N
     except Exception as exc:
         print(f"menhir hook: temporal telemetry failed ({type(exc).__name__})", file=sys.stderr)
 
-    # Fast path: flagged memories + open TODOs + TEMPORAL reminders
-    # Unpinned calls stay exactly as before; a pin also scopes the flagged pins.
-    flagged = svc.graph_adapter.fetch_flagged_memories(
-        limit=10, workspace=workspace, **({"namespace": pin} if pin else {}))
-
-    todos: list[dict] = []
     try:
-        todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
-    except Exception as exc:
-        print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
-
-    temporal_memories: list[dict] = []
-    try:
-        temporal_memories = svc.graph_adapter.list_temporal_in_window(
-            window_days=30, namespace=read_namespace, limit=REMINDER_LIMIT
+        flagged, todos, temporal_memories = _fetch_hook_fast_path(
+            svc, workspace=workspace, pin=pin, read_namespace=read_namespace
         )
-    except Exception as exc:
-        print(f"menhir hook: temporal recall failed ({type(exc).__name__})", file=sys.stderr)
 
-    flagged, todos, temporal_memories, withheld, layout = _scrub_hook_lists(
-        flagged, todos, temporal_memories, max_tokens
-    )
+        flagged, todos, temporal_memories, withheld, layout = _scrub_hook_lists(
+            flagged, todos, temporal_memories, max_tokens
+        )
 
-    # Context recall — always, no frequency gate
-    context_text: str | None = None
-    if svc.context_builder is not None:
-        try:
-            from menhir.domain.recall import QueryPreset
-            from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+        # Context recall — always, no frequency gate
+        context_text: str | None = None
+        if svc.context_builder is not None:
+            try:
+                from menhir.domain.recall import QueryPreset
+                from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 
-            result = asyncio.run(
-                await_with_backoff_aware_timeout(
-                    svc.context_builder.build_context(
-                        effective_query,
-                        # The Context allowance left after the list sections, so what comes
-                        # back already fits and is never cut mid-memory by the formatter.
-                        max_tokens=hook_context_max_tokens(
-                            flagged, todos, temporal_memories, max_tokens, layout=layout
+                result = asyncio.run(
+                    await_with_backoff_aware_timeout(
+                        svc.context_builder.build_context(
+                            effective_query,
+                            # The Context allowance left after the list sections, so what comes
+                            # back already fits and is never cut mid-memory by the formatter.
+                            max_tokens=hook_context_max_tokens(
+                                flagged, todos, temporal_memories, max_tokens, layout=layout
+                            ),
+                            preset=QueryPreset.KNOWLEDGE,
+                            namespace=read_namespace,
+                            exclude_todo_uuids=rendered_todo_uuids(
+                                flagged, todos, temporal_memories, max_tokens, layout=layout
+                            ),
                         ),
-                        preset=QueryPreset.KNOWLEDGE,
-                        namespace=read_namespace,
-                        exclude_todo_uuids=rendered_todo_uuids(
-                            flagged, todos, temporal_memories, max_tokens, layout=layout
-                        ),
-                    ),
-                    timeout_s=CONTEXT_TIMEOUT_S,
-                    max_extension=0.0,  # latency budget: a throttled recall is skipped, not awaited
+                        timeout_s=CONTEXT_TIMEOUT_S,
+                        max_extension=0.0,  # latency budget: a throttled recall is skipped, not awaited
+                    )
                 )
-            )
-            context_text = result.context
-        except TimeoutError:
-            print(
-                f"menhir hook: postcompact recall timed out after {CONTEXT_TIMEOUT_S}s, using flagged only",
-                file=sys.stderr,
-            )
-        except Exception as exc:
-            print(
-                f"menhir hook: postcompact recall failed ({type(exc).__name__})",
-                file=sys.stderr,
-            )
+                context_text = result.context
+            except TimeoutError:
+                print(
+                    f"menhir hook: postcompact recall timed out after {CONTEXT_TIMEOUT_S}s, using flagged only",
+                    file=sys.stderr,
+                )
+            except Exception as exc:
+                print(
+                    f"menhir hook: postcompact recall failed ({type(exc).__name__})",
+                    file=sys.stderr,
+                )
+    finally:
+        _close_hook_services(svc)
 
     output = _render_hook_output(
         flagged=flagged,
