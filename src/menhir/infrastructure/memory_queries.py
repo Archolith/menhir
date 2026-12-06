@@ -916,7 +916,8 @@ class MemoryQueryRepository:
         )
         where = [
             "n.content_embedding IS NOT NULL",
-            "size(n.content_embedding) = size($query_vector)",
+            # FalkorDBLite stores native Vectorf32 values, which Cypher size() rejects.
+            *([] if native else ["size(n.content_embedding) = size($query_vector)"]),
             menhir_queue_episode_cypher("n"),
             "n.processing_state IS NOT NULL",
             # A FAILED enrichment keeps its text recallable here (#662); an erase tombstone
@@ -933,11 +934,20 @@ class MemoryQueryRepository:
         ]
         # The twin lookup labels history rows only; the default lane hides retired rows already and
         # must read memory nodes through the vector index alone (#574 index-only plan).
-        retired_label = (
-            "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rt:Episodic) "
-            "WHERE rt.uuid = n.resolved_episode_uuid AND coalesce(rt.memory_retired, false) })"
-            if include_retired else "coalesce(n.memory_retired, false)"
-        )
+        if include_retired and native:
+            evidence_lookup += (
+                " CALL { WITH n OPTIONAL MATCH (_rt:Episodic) "
+                "WHERE _rt.uuid = n.resolved_episode_uuid AND coalesce(_rt.memory_retired, false) "
+                "RETURN count(_rt) > 0 AS _rt_retired }"
+            )
+            retired_label = "(coalesce(n.memory_retired, false) OR _rt_retired)"
+        elif include_retired:
+            retired_label = (
+                "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rt:Episodic) "
+                "WHERE rt.uuid = n.resolved_episode_uuid AND coalesce(rt.memory_retired, false) })"
+            )
+        else:
+            retired_label = "coalesce(n.memory_retired, false)"
         params: dict[str, Any] = {
             "query_vector": query_vector,
             "limit": safe_limit,
@@ -967,19 +977,38 @@ class MemoryQueryRepository:
                 [tenant_scope_prefilter_cypher("g")]
                 if namespace_spellings(namespace) is not None else []
             )
-            where.append(
-                f"EXISTS {{ MATCH {episode_pattern}"
-                " WHERE g.uuid = n.resolved_episode_uuid AND "
-                + " AND ".join([
-                    *prefilter,
-                    "g.valid_at IS NOT NULL",
-                    "coalesce(g.processing_state, '') <> 'FAILED'",
-                    non_structural_memory_cypher("g"),
-                    default_recall_visibility_cypher("g", include_retired=include_retired),
-                    tenant_scope_cypher("g"),
-                ])
-                + " }"
-            )
+            if native:
+                g_vis_parts = [
+                    "coalesce(g.scope, 'PERSISTENT') <> 'CANDIDATE'",
+                    "coalesce(g.freshness, 'ACTIVE') <> 'GONE'",
+                    "NOT coalesce(g.is_view, false)",
+                ]
+                if not include_retired:
+                    g_vis_parts.append(
+                        f"NOT {memory_retired_cypher('g', protection_checked_by_caller=True, native=True, mentioning_episodes='[]')}"
+                    )
+                g_visibility = " AND ".join(g_vis_parts)
+            else:
+                g_visibility = default_recall_visibility_cypher("g", include_retired=include_retired)
+            resolved_predicates = " AND ".join([
+                *prefilter,
+                "g.valid_at IS NOT NULL",
+                "coalesce(g.processing_state, '') <> 'FAILED'",
+                non_structural_memory_cypher("g"),
+                g_visibility,
+                tenant_scope_cypher("g"),
+            ])
+            if native:
+                evidence_lookup += (
+                    f" CALL {{ WITH n OPTIONAL MATCH {episode_pattern} "
+                    f"WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} "
+                    "RETURN count(g) > 0 AS _has_resolved }"
+                )
+            else:
+                where.append(
+                    f"EXISTS {{ MATCH {episode_pattern}"
+                    f" WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} }}"
+                )
         # menhir #171: when scoped, lead with the index-friendly prefilter so the planner can
         # seek the :Episodic(namespace)/:Episodic(group_id) RANGE indexes. It is a superset;
         # tenant_scope_cypher below still decides membership. Unscoped (None) is unchanged.
@@ -987,7 +1016,7 @@ class MemoryQueryRepository:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
         where.append(tenant_scope_cypher("n"))
         cosine = (
-            "1 - vec.cosineDistance(vecf32(n.content_embedding), vecf32($query_vector))"
+            "1 - vec.cosineDistance(n.content_embedding, vecf32($query_vector))"
             if native
             else "vector.similarity.cosine(n.content_embedding, $query_vector)"
         )
@@ -997,10 +1026,20 @@ class MemoryQueryRepository:
             )
             if vis in where:
                 where.remove(vis)
-            evidence_lookup += f" WITH n, _em, ({vis}) AS _vis WHERE _em IS NULL AND _vis"
+            extra_vars = []
+            extra_checks = ["_em IS NULL", "_vis"]
+            if include_retired:
+                extra_vars.append("_rt_retired")
+            if resolved_only or subject_uuid is not None:
+                extra_vars.append("_has_resolved")
+                extra_checks.append("_has_resolved")
+            extra_with = (", " + ", ".join(extra_vars)) if extra_vars else ""
+            evidence_lookup += (
+                f" WITH n, _em{extra_with}, ({vis}) AS _vis WHERE {' AND '.join(extra_checks)}"
+            )
         tail = f"""
             {evidence_lookup}
-            WITH n, {cosine} AS cosine
+            WITH n{', _rt_retired' if (native and include_retired) else ''}, {cosine} AS cosine
             WHERE cosine IS NOT NULL
             RETURN n.uuid AS uuid, n.content AS content, n.source AS source,
                    n.session_id AS session_id,

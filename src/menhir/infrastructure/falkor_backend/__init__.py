@@ -1342,10 +1342,10 @@ class FalkorBackend(GraphBackend):
                    [ (n)-[supported_by]->(ev:Evidence)
                      WHERE type(supported_by) = $supported_by_type
                      | ev[$evidence_kind_key] ] AS evidence_node_kinds,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
+                   [ (n)-[:ANCHORED_TO]->(st_proj:Entity)
+                     WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
+                   [ (n)-[:ANCHORED_TO]->(st_path:Entity)
+                     WHERE st_path.structure_role IS NOT NULL | st_path.structure_path ] AS anchor_paths,
                    [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
                    [ (wa)-[about_rel]->(n)
                      WHERE type(about_rel) = $about_type

@@ -359,18 +359,33 @@ class FalkorProjectIdentityBindingRepository:
         resolve_conflict: bool = False,
         repository: str | None = None,
     ) -> ProjectIdentityClaim:
+        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+
         _ = (rebind, resolve_conflict)
         now = falkor_now()
+        host = binding_host()
+        root_key = root_key_for(root_path)
         with self._repo.fence_locks.hold(f"project_identity:{project_id}"):
             rows = self._repo.execute(
                 """
                 MERGE (p:ProjectIdentity {project_id: $pid})
                 ON CREATE SET
+                    p.canonical_root_path = $root_path,
                     p.root_path = $root_path,
+                    p.state = 'bound',
+                    p.bound_host = $host,
+                    p.root_key = $root_key,
+                    p.bound_repository = $repository,
                     p.repository = $repository,
+                    p.bound_at = $now,
                     p.claim_generation = 0,
                     p.created_at = $now
-                SET p.root_path = $root_path,
+                SET p.canonical_root_path = $root_path,
+                    p.root_path = $root_path,
+                    p.state = 'bound',
+                    p.bound_host = $host,
+                    p.root_key = $root_key,
+                    p.bound_repository = coalesce($repository, p.bound_repository),
                     p.repository = coalesce($repository, p.repository),
                     p.claim_generation = coalesce(p.claim_generation, 0) + 1,
                     p.updated_at = $now
@@ -379,6 +394,8 @@ class FalkorProjectIdentityBindingRepository:
                 {
                     "pid": project_id,
                     "root_path": root_path,
+                    "host": host,
+                    "root_key": root_key,
                     "repository": repository,
                     "now": now,
                 },
