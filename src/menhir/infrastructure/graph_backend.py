@@ -200,6 +200,9 @@ class GraphBackend(ABC):
         """Validate and encode worker replay input for this backend before resetting the queue."""
         raise GraphOperationNotImplemented(self.name, "replay.prepare_seed")
 
+    def replay_queue_link_state(self, queue_uuid: str) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "replay_queue_link_state")
+
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         raise GraphOperationNotImplemented(self.name, "reset_incomplete_replay_episode")
 
@@ -251,6 +254,14 @@ class GraphBackend(ABC):
         embedding_model: str | None = None,
     ) -> tuple[Any, Any]:
         raise GraphOperationNotImplemented(self.name, "read_snapshot_receipts")
+
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        raise GraphOperationNotImplemented(self.name, "read_graphiti_coverage")
 
     def resolve_structural_entities(
         self,

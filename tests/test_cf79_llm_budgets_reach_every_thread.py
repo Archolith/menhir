@@ -39,6 +39,7 @@ _KNOWN_RAW_THREADS = {
     "infrastructure/dns_cache.py": "one getaddrinfo per thread, copied context (#409) -- no model calls",
     "infrastructure/telemetry/async_writer.py": "telemetry SQLite writer (#527) -- no model calls",
     "services/cross_encoder_rerank.py": "pinned rerank model download + local ONNX load -- no LLM calls",
+    "cli/turn_capture.py": "capture hook deadline: one :TurnEvidence graph write (#1110) -- no model calls",
 }
 
 

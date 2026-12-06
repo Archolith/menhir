@@ -272,6 +272,20 @@ class Neo4jBackend(GraphBackend):
             embedding_model=embedding_model,
         )
 
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        from menhir.infrastructure.ingest_receipt_inventory import read_graphiti_coverage
+
+        return read_graphiti_coverage(
+            self._store,
+            namespaces,
+            declared_version=declared_version,
+        )
+
     def resolve_structural_entities(
         self,
         project: str | list[str] | None,
@@ -1205,6 +1219,15 @@ class Neo4jBackend(GraphBackend):
             map_replay_instants(episode, REPLAY_SEED_INSTANTS, typed),
             tuple(map_replay_instants(turn, REPLAY_TURN_INSTANTS, typed) for turn in turns),
         )
+
+    def replay_queue_link_state(self, queue_uuid: str) -> str | None:
+        """The queue node's state when its publish already linked a twin, else None (read-only)."""
+        rows = self._store.execute(
+            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NOT NULL "
+            "RETURN coalesce(n.processing_state, 'UNKNOWN') AS state",
+            params={"u": queue_uuid},
+        )
+        return str(rows[0]["state"]) if rows else None
 
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         self._store.execute(

@@ -84,6 +84,8 @@ async def test_declared_assistant_turn_is_embedded_and_finished_store_only(steps
     assert not svc.budget_checked
     (_, args, kwargs), = _store_only_calls(svc)
     assert args == ("ep-1",)
+    coverage = kwargs.pop("coverage")
+    assert (coverage.outcome, coverage.reason) == ("no_output", "store_only")
     assert kwargs == {"worker_id": "worker-A", "claim_started_at": "STARTED-TOKEN",
                       "by_turn_role": True}
 
