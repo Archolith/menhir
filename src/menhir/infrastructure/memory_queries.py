@@ -977,23 +977,14 @@ class MemoryQueryRepository:
                 [tenant_scope_prefilter_cypher("g")]
                 if namespace_spellings(namespace) is not None else []
             )
-            if native:
-                g_vis_parts = [
-                    "coalesce(g.scope, 'PERSISTENT') <> 'CANDIDATE'",
-                    "coalesce(g.freshness, 'ACTIVE') <> 'GONE'",
-                    "NOT coalesce(g.is_view, false)",
-                ]
-                if not include_retired:
-                    g_retired = memory_retired_cypher(
-                        "g",
-                        protection_checked_by_caller=True,
-                        native=True,
-                        mentioning_episodes="[]",
-                    )
-                    g_vis_parts.append(f"NOT {g_retired}")
-                g_visibility = " AND ".join(g_vis_parts)
-            else:
-                g_visibility = default_recall_visibility_cypher("g", include_retired=include_retired)
+            g_visibility = default_recall_visibility_cypher(
+                "g",
+                include_retired=include_retired,
+                incoming_evidence="[]" if native else None,
+                mentioning_episodes="[]" if native else None,
+                protection_checked_by_caller=native,
+                native=native,
+            )
             resolved_predicates = " AND ".join([
                 *prefilter,
                 "g.valid_at IS NOT NULL",
@@ -1061,13 +1052,92 @@ class MemoryQueryRepository:
             )
             if rows is not None:
                 return rows
-        return self.neo4j.execute(
+        try:
+            return self.neo4j.execute(
+                f"""
+                MATCH (n:Episodic)
+                WHERE {" AND ".join(where)}
+                """ + tail,
+                params=params,
+            )
+        except Exception as exc:
+            if not (native and "Vector dimension mismatch" in str(exc)):
+                raise
+            return self._search_episode_embeddings_mixed_dim_native(
+                where=where,
+                evidence_lookup=evidence_lookup,
+                retired_label=retired_label,
+                include_retired=include_retired,
+                params=params,
+                query_vector=query_vector,
+                limit=safe_limit,
+            )
+
+    @staticmethod
+    def _cosine_similarity_py(
+        candidate: object, query_vector: Sequence[float]
+    ) -> float | None:
+        if not isinstance(candidate, (list, tuple)) or len(candidate) != len(query_vector):
+            return None
+        dot = 0.0
+        norm_a = 0.0
+        norm_b = 0.0
+        for a, b in zip(candidate, query_vector, strict=True):
+            fa = float(a)
+            fb = float(b)
+            dot += fa * fb
+            norm_a += fa * fa
+            norm_b += fb * fb
+        if norm_a <= 0.0 or norm_b <= 0.0:
+            return None
+        return dot / ((norm_a ** 0.5) * (norm_b ** 0.5))
+
+    def _search_episode_embeddings_mixed_dim_native(
+        self,
+        *,
+        where: list[str],
+        evidence_lookup: str,
+        retired_label: str,
+        include_retired: bool,
+        params: dict[str, Any],
+        query_vector: Sequence[float],
+        limit: int,
+    ) -> list[dict[str, object]]:
+        """Score native episode embeddings in Python when legacy mixed-dimension vectors exist."""
+        rows = self.neo4j.execute(
             f"""
             MATCH (n:Episodic)
             WHERE {" AND ".join(where)}
-            """ + tail,
+            {evidence_lookup}
+            RETURN n.uuid AS uuid, n.content AS content, n.source AS source,
+                   n.session_id AS session_id,
+                   toString(coalesce(n.reference_time, n.created_at)) AS reference_time,
+                   {retired_label} AS memory_retired,
+                   n.content_embedding AS _embedding
+            """,
             params=params,
         )
+        scored: list[dict[str, object]] = []
+        for row in rows:
+            sim = self._cosine_similarity_py(row.pop("_embedding", None), query_vector)
+            if sim is None:
+                continue
+            row["cosine"] = sim
+            scored.append(row)
+        scored.sort(
+            key=lambda r: (
+                -float(r.get("cosine") or 0.0),
+                "" if r.get("reference_time") is None else str(r["reference_time"]),
+            )
+        )
+        scored.sort(
+            key=lambda r: (
+                float(r.get("cosine") or 0.0),
+                str(r.get("reference_time") or ""),
+            ),
+            reverse=True,
+        )
+        return scored[:limit]
 
     def get_session_episode_neighbors(
         self,
@@ -1515,9 +1585,36 @@ class MemoryQueryRepository:
         )
         if rows is not None:
             return rows
-        return self.neo4j.execute(
-            f"MATCH (a:TypedAssertion) WHERE {' AND '.join(where)}" + tail, params=params
-        )
+        try:
+            return self.neo4j.execute(
+                f"MATCH (a:TypedAssertion) WHERE {' AND '.join(where)}" + tail, params=params
+            )
+        except Exception as exc:
+            if not (native and "Vector dimension mismatch" in str(exc)):
+                raise
+            rows = self.neo4j.execute(
+                f"MATCH (a:TypedAssertion) WHERE {' AND '.join(where)} "
+                "RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span, "
+                "a.name_embedding AS _embedding, "
+                "a.subject_uuid AS subject_uuid, a.subject_display AS subject_display, "
+                "a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind, "
+                "a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier, "
+                "a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at, "
+                "coalesce(a.count_object, '') AS count_object, "
+                "coalesce(a.count_family, '') AS count_family",
+                params=params,
+            )
+            scored: list[dict[str, object]] = []
+            for row in rows:
+                sim = self._cosine_similarity_py(row.pop("_embedding", None), query_vector)
+                if sim is None:
+                    continue
+                row["cosine"] = sim
+                scored.append(row)
+            scored.sort(
+                key=lambda r: (-float(r.get("cosine") or 0.0), str(r.get("assertion_id") or ""))
+            )
+            return scored[:safe_limit]
 
     def fetch_assertion_candidate_metadata(
         self, assertion_ids: list[str]

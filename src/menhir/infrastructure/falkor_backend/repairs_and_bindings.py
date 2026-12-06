@@ -357,6 +357,7 @@ class FalkorProjectIdentityBindingRepository:
         root_path: str,
         rebind: bool = False,
         resolve_conflict: bool = False,
+        publication_pending: bool = False,
         repository: str | None = None,
     ) -> Any:
         from menhir.infrastructure.project_identity_binding import (
@@ -366,6 +367,7 @@ class FalkorProjectIdentityBindingRepository:
             binding_host,
             root_key_for,
         )
+        from menhir.infrastructure.structure_write_fence import writers_holding_identities
 
         now = falkor_now()
         host = binding_host()
@@ -377,8 +379,10 @@ class FalkorProjectIdentityBindingRepository:
                 MATCH (r:ProjectIdentity)
                 WHERE r.project_id <> $pid
                   AND coalesce(r.state, 'bound') = 'bound'
-                  AND r.bound_host = $host
-                RETURN r.project_id AS id, r.root_key AS rk, r.canonical_root_path AS root
+                  AND (r.bound_host IS NULL OR r.bound_host = $host)
+                RETURN r.project_id AS id,
+                       r.root_key AS rk,
+                       coalesce(r.canonical_root_path, r.root_path) AS root
                 """,
                 {"pid": project_id, "host": host},
             )
@@ -393,10 +397,122 @@ class FalkorProjectIdentityBindingRepository:
 
         lock_keys = [f"project_identity:{project_id}", f"project_root:{host}:{root_key}"]
         with self._repo.fence_locks.hold(lock_keys):
+            if rebind:
+                rival_ids = _active_rivals()
+                lock_ids = sorted({*rival_ids, project_id})
+                # Execute rival retirement, active-writer gate, conflict guard, and target claim
+                # in ONE atomic native statement so a failure or refusal commits nothing.
+                rows = self._repo.execute(
+                    """
+                    OPTIONAL MATCH (n:ProjectIdentity)
+                    WHERE n.project_id IN $lock_ids
+                    WITH collect(n) AS locked
+                    WITH locked,
+                         reduce(c = 0, x IN locked | c + size(coalesce(x.active_writers, []))) AS held,
+                         [x IN locked WHERE x.project_id IN $rival_ids] AS rivals,
+                         any(x IN locked WHERE x.project_id = $project_id
+                             AND coalesce(x.state, 'bound') = 'conflicted') AS target_conflicted
+                    WHERE held = 0 AND ($resolve_conflict OR NOT target_conflicted)
+                    CALL {
+                        WITH rivals
+                        UNWIND CASE WHEN size(rivals) = 0 THEN [null] ELSE rivals END AS o
+                        WITH o WHERE o IS NOT NULL
+                        SET o.previous_root_key = o.root_key,
+                            o.root_key = null,
+                            o.state = 'superseded',
+                            o.superseded_by = $project_id,
+                            o.superseded_at = $now,
+                            o.publication_pending = null,
+                            o.publication_pending_host = null,
+                            o.publication_pending_root_key = null,
+                            o.publication_pending_generation = null,
+                            o.publication_pending_at = null,
+                            o.updated_at = $now
+                        RETURN count(o) AS retired
+                    }
+                    MERGE (p:ProjectIdentity {project_id: $project_id})
+                      ON CREATE SET p.bound_at = $now, p.created_at = $now
+                    WITH retired, p, coalesce(p.claim_generation, 0) + 1 AS next_generation
+                    SET p.previous_root_path = coalesce(p.canonical_root_path, p.root_path),
+                        p.canonical_root_path = $root_path,
+                        p.root_path = $root_path,
+                        p.state = 'bound',
+                        p.bound_host = $host,
+                        p.root_key = $root_key,
+                        p.bound_repository = coalesce($repository, p.bound_repository),
+                        p.repository = coalesce($repository, p.repository),
+                        p.rebound_at = $now,
+                        p.updated_at = $now,
+                        p.claim_generation = next_generation,
+                        p.conflicting_root_path = CASE WHEN $resolve_conflict
+                                                      THEN null ELSE p.conflicting_root_path END,
+                        p.conflicting_bound_host = CASE WHEN $resolve_conflict
+                                                       THEN null ELSE p.conflicting_bound_host END,
+                        p.conflicted_at = CASE WHEN $resolve_conflict
+                                               THEN null ELSE p.conflicted_at END,
+                        p.publication_pending = CASE WHEN $publication_pending
+                                                     THEN true ELSE null END,
+                        p.publication_pending_host = CASE WHEN $publication_pending
+                                                          THEN $host ELSE null END,
+                        p.publication_pending_root_key = CASE WHEN $publication_pending
+                                                              THEN $root_key ELSE null END,
+                        p.publication_pending_generation = CASE WHEN $publication_pending
+                                                                THEN next_generation ELSE null END,
+                        p.publication_pending_at = CASE WHEN $publication_pending
+                                                        THEN $now ELSE null END
+                    RETURN retired, p.claim_generation AS claim_generation
+                    """,
+                    {
+                        "project_id": project_id,
+                        "root_path": root_path,
+                        "host": host,
+                        "root_key": root_key,
+                        "rival_ids": rival_ids,
+                        "lock_ids": lock_ids,
+                        "resolve_conflict": resolve_conflict,
+                        "publication_pending": publication_pending,
+                        "repository": repository,
+                        "now": now,
+                    },
+                )
+                if not rows:
+                    conflicted_now = self._repo.execute(
+                        """
+                        MATCH (p:ProjectIdentity {project_id: $pid})
+                        WHERE coalesce(p.state, 'bound') = 'conflicted'
+                        RETURN p.project_id AS id
+                        """,
+                        {"pid": project_id},
+                    )
+                    if conflicted_now and not resolve_conflict:
+                        raise IdentityBindingConflict(
+                            f"Project id {project_id} is marked CONFLICTED and cannot be "
+                            f"transferred until an operator resolves it by naming the root to keep."
+                        )
+                    blockers = writers_holding_identities(self._repo, lock_ids)
+                    detail = (
+                        ", ".join(
+                            f"{b['id']} on {b['identity']} ({b['label'] or 'unlabelled'}, {b['age_s']}s)"
+                            for b in blockers
+                        )
+                        or "a writer that was released between the refusal and this diagnostic"
+                    )
+                    raise IdentityRootContested(
+                        f"Refusing to transfer {root_path} on {host!r} to {project_id}: a structure "
+                        f"writer is registered against an identity this transfer would invalidate. "
+                        f"Blocking writers: {detail}."
+                    )
+                return BindingState(
+                    project_id=project_id,
+                    canonical_root_path=root_path,
+                    state="bound",
+                    claim_generation=int(rows[0].get("claim_generation") or 0),
+                )
+
             existing = self._repo.execute(
                 """
                 MATCH (p:ProjectIdentity {project_id: $pid})
-                RETURN p.canonical_root_path AS bound_root,
+                RETURN coalesce(p.canonical_root_path, p.root_path) AS bound_root,
                        coalesce(p.state, 'bound') AS state,
                        p.bound_host AS bound_host,
                        p.root_key AS root_key,
@@ -405,56 +521,6 @@ class FalkorProjectIdentityBindingRepository:
                 """,
                 {"pid": project_id},
             )
-            if rebind:
-                if existing and existing[0].get("state") == "conflicted" and not resolve_conflict:
-                    raise IdentityBindingConflict(
-                        f"Project id {project_id} is marked CONFLICTED and cannot be transferred "
-                        f"until an operator resolves it by naming the root to keep."
-                    )
-                for rival_id in _active_rivals():
-                    self._repo.execute(
-                        """
-                        MATCH (r:ProjectIdentity {project_id: $rival_id})
-                        SET r.state = 'superseded',
-                            r.root_key = null,
-                            r.superseded_at = $now,
-                            r.superseded_by = $pid
-                        """,
-                        {"rival_id": rival_id, "now": now, "pid": project_id},
-                    )
-                rows = self._repo.execute(
-                    """
-                    MERGE (p:ProjectIdentity {project_id: $pid})
-                    ON CREATE SET p.created_at = $now
-                    SET p.canonical_root_path = $root_path,
-                        p.root_path = $root_path,
-                        p.state = 'bound',
-                        p.bound_host = $host,
-                        p.root_key = $root_key,
-                        p.bound_repository = $repository,
-                        p.repository = $repository,
-                        p.bound_at = $now,
-                        p.claim_generation = coalesce(p.claim_generation, 0) + 1,
-                        p.updated_at = $now
-                    RETURN p.claim_generation AS gen
-                    """,
-                    {
-                        "pid": project_id,
-                        "root_path": root_path,
-                        "host": host,
-                        "root_key": root_key,
-                        "repository": repository,
-                        "now": now,
-                    },
-                )
-                gen = int(rows[0]["gen"]) if rows else 1
-                return BindingState(
-                    project_id=project_id,
-                    canonical_root_path=root_path,
-                    state="bound",
-                    claim_generation=gen,
-                )
-
             if existing:
                 row = existing[0]
                 bound_root = str(row.get("bound_root") or "")
@@ -494,7 +560,7 @@ class FalkorProjectIdentityBindingRepository:
                         f"{root_path} is already bound on {host!r} to project id {rivals[0]}, "
                         f"but {project_id} was presented for it."
                     )
-                if not bound_host or stamped_key != root_key:
+                if not bound_host or stamped_key != root_key or publication_pending:
                     self._repo.execute(
                         """
                         MATCH (p:ProjectIdentity {project_id: $pid})
@@ -503,6 +569,21 @@ class FalkorProjectIdentityBindingRepository:
                             p.root_key = $root_key,
                             p.canonical_root_path = $root_path,
                             p.root_path = $root_path,
+                            p.state = 'bound',
+                            p.publication_pending = CASE WHEN $publication_pending
+                                                         THEN true ELSE p.publication_pending END,
+                            p.publication_pending_host = CASE WHEN $publication_pending
+                                                              THEN $host
+                                                              ELSE p.publication_pending_host END,
+                            p.publication_pending_root_key = CASE WHEN $publication_pending
+                                                                  THEN $root_key
+                                                                  ELSE p.publication_pending_root_key END,
+                            p.publication_pending_generation = CASE WHEN $publication_pending
+                                                                    THEN coalesce(p.claim_generation, 0)
+                                                                    ELSE p.publication_pending_generation END,
+                            p.publication_pending_at = CASE WHEN $publication_pending
+                                                            THEN $now
+                                                            ELSE p.publication_pending_at END,
                             p.updated_at = $now
                         """,
                         {
@@ -510,6 +591,7 @@ class FalkorProjectIdentityBindingRepository:
                             "host": host,
                             "root_key": root_key,
                             "root_path": root_path,
+                            "publication_pending": publication_pending,
                             "now": now,
                         },
                     )
@@ -549,6 +631,11 @@ class FalkorProjectIdentityBindingRepository:
                     repository: $repository,
                     bound_at: $now,
                     claim_generation: 1,
+                    publication_pending: CASE WHEN $publication_pending THEN true ELSE null END,
+                    publication_pending_host: CASE WHEN $publication_pending THEN $host ELSE null END,
+                    publication_pending_root_key: CASE WHEN $publication_pending THEN $root_key ELSE null END,
+                    publication_pending_generation: CASE WHEN $publication_pending THEN 1 ELSE null END,
+                    publication_pending_at: CASE WHEN $publication_pending THEN $now ELSE null END,
                     created_at: $now,
                     updated_at: $now
                 })
@@ -559,6 +646,7 @@ class FalkorProjectIdentityBindingRepository:
                     "host": host,
                     "root_key": root_key,
                     "repository": repository,
+                    "publication_pending": publication_pending,
                     "now": now,
                 },
             )

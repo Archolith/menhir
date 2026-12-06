@@ -198,6 +198,7 @@ class Neo4jBackend(GraphBackend):
                 root_path: str,
                 rebind: bool = False,
                 resolve_conflict: bool = False,
+                publication_pending: bool = False,
                 repository: str | None = None,
             ) -> Any:
                 return bind_project_identity(
@@ -206,6 +207,7 @@ class Neo4jBackend(GraphBackend):
                     root_path=root_path,
                     rebind=rebind,
                     resolve_conflict=resolve_conflict,
+                    publication_pending=publication_pending,
                     repository=repository,
                 )
 

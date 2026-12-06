@@ -122,6 +122,8 @@ def default_recall_visibility_cypher(
     *,
     include_retired: bool = False,
     incoming_evidence: str | None = None,
+    mentioning_episodes: str | None = None,
+    protection_checked_by_caller: bool = False,
     native: bool | None = None,
 ) -> str:
     """Return the fail-closed predicate used by generic recall/listing surfaces.
@@ -140,7 +142,18 @@ def default_recall_visibility_cypher(
 
     use_native = (incoming_evidence is not None) if native is None else native
     retired_clause = (
-        "" if include_retired else f"AND NOT {memory_retired_cypher(variable, native=use_native)} "
+        ""
+        if include_retired
+        else (
+            "AND NOT "
+            + memory_retired_cypher(
+                variable,
+                protection_checked_by_caller=protection_checked_by_caller,
+                native=use_native,
+                mentioning_episodes=mentioning_episodes,
+            )
+            + " "
+        )
     )
     return (
         f"coalesce({variable}.scope, 'PERSISTENT') <> 'CANDIDATE' "

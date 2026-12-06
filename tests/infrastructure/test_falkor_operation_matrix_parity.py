@@ -9,6 +9,7 @@ parity suites — including refusal, fencing, withholding, and durable state.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,12 @@ from menhir.infrastructure.project_identity_binding import (
 )
 from menhir.infrastructure.project_scanner import ProjectScanner
 from menhir.infrastructure.publish_fence import ClaimFence, FenceLost, GateFence
-from menhir.infrastructure.structure_write_fence import IdentityClaim, StaleStructureScan
+from menhir.infrastructure.structure_write_fence import (
+    IdentityClaim,
+    StaleStructureScan,
+    admit_structure_writer,
+    release_structure_writer,
+)
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -473,11 +479,195 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
     root_b = tmp_path / f"root-b-{uuid4().hex[:6]}"
     root_a.mkdir()
     root_b.mkdir()
-    bindings.bind_project_identity(project_id=conflict_pid, root_path=str(root_a))
+    bindings.bind_project_identity(
+        project_id=conflict_pid,
+        root_path=str(root_a),
+        repository="https://example.invalid/orig.git",
+    )
     with pytest.raises(IdentityBindingConflict):
         bindings.bind_project_identity(project_id=conflict_pid, root_path=str(root_b))
     with pytest.raises(IdentityBindingConflict):
         bindings.bind_project_identity(project_id=conflict_pid, root_path=str(root_a))
+
+    # Failed transfer (conflicted target without resolve_conflict) must leave incumbent untouched.
+    incumbent_root = tmp_path / f"incumbent-{uuid4().hex[:6]}"
+    incumbent_root.mkdir()
+    incumbent_pid = f"inc-{uuid4().hex}"
+    bindings.bind_project_identity(project_id=incumbent_pid, root_path=str(incumbent_root))
+    with pytest.raises(IdentityBindingConflict):
+        bindings.bind_project_identity(
+            project_id=conflict_pid,
+            root_path=str(incumbent_root),
+            rebind=True,
+            resolve_conflict=False,
+        )
+    assert backend.active_project_id_for_root(str(incumbent_root)) == incumbent_pid
+
+    # Conflict resolution via rebind=True, resolve_conflict=True preserves repository, clears
+    # conflict metadata, records previous_root_path, and stamps publication_pending metadata.
+    resolved_binding = bindings.bind_project_identity(
+        project_id=conflict_pid,
+        root_path=str(root_b),
+        rebind=True,
+        resolve_conflict=True,
+        publication_pending=True,
+        repository=None,
+    )
+    assert resolved_binding.state == "bound"
+    assert resolved_binding.canonical_root_path == str(root_b)
+    meta_rows = matrix_store.execute(
+        """
+        MATCH (p:ProjectIdentity {project_id: $pid})
+        RETURN p.bound_repository AS repo,
+               p.previous_root_path AS prev_root,
+               p.conflicting_root_path AS c_root,
+               p.conflicting_bound_host AS c_host,
+               p.conflicted_at AS c_at,
+               p.publication_pending AS pub_pending
+        """,
+        {"pid": conflict_pid},
+    )
+    assert meta_rows[0]["repo"] == "https://example.invalid/orig.git"
+    assert meta_rows[0]["prev_root"] == str(root_a)
+    assert meta_rows[0]["c_root"] is None
+    assert meta_rows[0]["c_host"] is None
+    assert meta_rows[0]["c_at"] is None
+    assert meta_rows[0]["pub_pending"] is True
+
+    # Failure-injection rollback: if the atomic transfer statement fails mid-execution
+    # (e.g. a runtime error after superseding rivals), the incumbent must remain bound intact.
+    if backend.name == "falkor":
+        rb_root = tmp_path / f"rollback-{uuid4().hex[:6]}"
+        rb_root.mkdir()
+        rb_inc = f"rb-inc-{uuid4().hex}"
+        rb_new = f"rb-new-{uuid4().hex}"
+        bindings.bind_project_identity(project_id=rb_inc, root_path=str(rb_root))
+        orig_execute = matrix_store.execute
+
+        def _failing_transfer_execute(query: str, params: dict[str, Any] | None = None, **kw: Any) -> Any:
+            if "o.state = 'superseded'" in query:
+                # Inject a server-side failure after the rival-supersede CALL block so FalkorDB
+                # must roll back the entire single atomic statement.
+                bad_query = query.replace(
+                    "RETURN retired, p.claim_generation AS claim_generation",
+                    "WITH retired, p, 1 / 0 AS boom RETURN retired, p.claim_generation AS claim_generation",
+                )
+                return orig_execute(bad_query, params, **kw)
+            return orig_execute(query, params, **kw)
+
+        matrix_store.execute = _failing_transfer_execute  # type: ignore[method-assign]
+        try:
+            with pytest.raises(Exception):
+                bindings.bind_project_identity(
+                    project_id=rb_new, root_path=str(rb_root), rebind=True
+                )
+        finally:
+            matrix_store.execute = orig_execute  # type: ignore[method-assign]
+
+        assert backend.active_project_id_for_root(str(rb_root)) == rb_inc
+        rb_rows = matrix_store.execute(
+            "MATCH (p:ProjectIdentity {project_id: $pid}) "
+            "RETURN p.state AS state, p.root_key AS rk",
+            {"pid": rb_inc},
+        )
+        assert rb_rows[0]["state"] == "bound"
+        assert rb_rows[0]["rk"] == root_key_for(str(rb_root))
+
+    # Transfer during an active structure writer must be refused and leave incumbent intact.
+    xfer_root = tmp_path / f"xfer-{uuid4().hex[:6]}"
+    xfer_root.mkdir()
+    xfer_inc = f"xinc-{uuid4().hex}"
+    xfer_new = f"xnew-{uuid4().hex}"
+    xfer_inc_state = bindings.bind_project_identity(
+        project_id=xfer_inc, root_path=str(xfer_root)
+    )
+    xfer_claim = IdentityClaim(
+        project_id=xfer_inc,
+        root_key=root_key_for(str(xfer_root)),
+        generation=xfer_inc_state.claim_generation,
+        host=binding_host(),
+    )
+    writer_handle = admit_structure_writer(
+        matrix_store, label="active-xfer-test", claim=xfer_claim
+    )
+    try:
+        with pytest.raises(IdentityRootContested):
+            bindings.bind_project_identity(
+                project_id=xfer_new, root_path=str(xfer_root), rebind=True
+            )
+        assert backend.active_project_id_for_root(str(xfer_root)) == xfer_inc
+    finally:
+        release_structure_writer(matrix_store, writer_handle)
+
+    # Once the writer releases, the transfer succeeds and supersedes the incumbent.
+    xfer_done = bindings.bind_project_identity(
+        project_id=xfer_new, root_path=str(xfer_root), rebind=True
+    )
+    assert xfer_done.project_id == xfer_new
+    assert backend.active_project_id_for_root(str(xfer_root)) == xfer_new
+    sup_rows = matrix_store.execute(
+        "MATCH (p:ProjectIdentity {project_id: $pid}) "
+        "RETURN p.state AS state, p.root_key AS rk, p.superseded_by AS by_id",
+        {"pid": xfer_inc},
+    )
+    assert sup_rows[0]["state"] == "superseded"
+    assert sup_rows[0]["rk"] is None
+    assert sup_rows[0]["by_id"] == xfer_new
+
+    # Concurrent competing transfers on the same root must leave exactly one active bound winner.
+    race_root = tmp_path / f"race-{uuid4().hex[:6]}"
+    race_root.mkdir()
+    race_a, race_b = f"race-a-{uuid4().hex}", f"race-b-{uuid4().hex}"
+
+    def _run_transfer(pid: str) -> str:
+        try:
+            bindings.bind_project_identity(
+                project_id=pid, root_path=str(race_root), rebind=True
+            )
+            return "ok"
+        except IdentityRootContested:
+            return "contested"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_a = pool.submit(_run_transfer, race_a)
+        f_b = pool.submit(_run_transfer, race_b)
+        outcomes = [f_a.result(), f_b.result()]
+    assert "ok" in outcomes
+    race_rows = matrix_store.execute(
+        "MATCH (p:ProjectIdentity) WHERE p.project_id IN $pids "
+        "RETURN p.project_id AS pid, p.state AS state, p.root_key AS rk",
+        {"pids": [race_a, race_b]},
+    )
+    bound_winners = [r for r in race_rows if r["state"] == "bound"]
+    assert len(bound_winners) == 1
+    assert backend.active_project_id_for_root(str(race_root)) == bound_winners[0]["pid"]
+    for loser in [r for r in race_rows if r["state"] != "bound"]:
+        assert loser["state"] == "superseded"
+        assert loser["rk"] is None
+
+    # Legacy Falkor-format ProjectIdentity records (root_path only, no canonical_root_path)
+    # must reject a mismatched directory and preserve claim_generation when stamped on match.
+    if backend.name == "falkor":
+        leg_dir_1 = tmp_path / f"legacy-1-{uuid4().hex[:6]}"
+        leg_dir_2 = tmp_path / f"legacy-2-{uuid4().hex[:6]}"
+        leg_dir_1.mkdir()
+        leg_dir_2.mkdir()
+        leg_conflict_pid = f"leg-conf-{uuid4().hex}"
+        leg_ok_pid = f"leg-ok-{uuid4().hex}"
+        matrix_store.execute(
+            """
+            CREATE (:ProjectIdentity {project_id: $p1, root_path: $r1, claim_generation: 3})
+            CREATE (:ProjectIdentity {project_id: $p2, root_path: $r2, claim_generation: 5})
+            """,
+            {"p1": leg_conflict_pid, "r1": str(leg_dir_1), "p2": leg_ok_pid, "r2": str(leg_dir_2)},
+        )
+        with pytest.raises(IdentityBindingConflict):
+            bindings.bind_project_identity(project_id=leg_conflict_pid, root_path=str(leg_dir_2))
+        leg_stamped = bindings.bind_project_identity(
+            project_id=leg_ok_pid, root_path=str(leg_dir_2)
+        )
+        assert leg_stamped.claim_generation == 5
+        assert backend.active_project_id_for_root(str(leg_dir_2)) == leg_ok_pid
 
     claim = IdentityClaim(
         project_id=project_id,
@@ -615,7 +805,9 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
     backend = build_graph_backend(matrix_store)
     ns = f"ns-rec-{uuid4().hex[:8]}"
     other_ns = f"ns-rec-other-{uuid4().hex[:8]}"
-    ep_near, ep_far, ep_ret, ep_other, ep_queue = (f"vep-{i}-{uuid4().hex}" for i in range(5))
+    ep_near, ep_far, ep_ret, ep_other, ep_queue, ep_mixed, ep_q_ret_twin, ep_ret_twin = (
+        f"vep-{i}-{uuid4().hex}" for i in range(8)
+    )
     ent_a, ent_b, struct_f = (f"ent-{i}-{uuid4().hex}" for i in range(3))
     a_live, a_sup, a_pend = (f"asrt-{i}-{uuid4().hex}" for i in range(3))
     ev_uuid = f"ev-{uuid4().hex}"
@@ -624,6 +816,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
     ts = _ts_expr(backend.name, "now")
     v1 = _vec_expr(backend.name, "v_near")
     v2 = _vec_expr(backend.name, "v_far")
+    v3 = _vec_expr(backend.name, "v_mixed")
 
     matrix_store.execute(
         f"""
@@ -645,6 +838,21 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                             namespace: $ns, group_id: $ns, scope: 'SESSION',
                             processing_state: 'READY', memory_retired: true,
                             content_embedding: {v1}, content_embedding_model: 'test-emb',
+                            created_at: {ts}}})
+        CREATE (:Episodic {{uuid: $epq_rt, content: 'retired twin queue', source: 'chat',
+                            namespace: $ns, group_id: $ns, scope: 'SESSION',
+                            processing_state: 'READY', memory_retired: false,
+                            resolved_episode_uuid: $ep_rt,
+                            content_embedding: {v1}, content_embedding_model: 'test-emb',
+                            created_at: {ts}}})
+        CREATE (:Episodic {{uuid: $ep_rt, content: 'retired graphiti twin', source: 'chat',
+                            namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
+                            processing_state: 'READY', memory_retired: true,
+                            created_at: {ts}, valid_at: {ts}}})
+        CREATE (:Episodic {{uuid: $epmix, content: 'mixed dim', source: 'chat',
+                            namespace: $ns, group_id: $ns, scope: 'SESSION',
+                            processing_state: 'READY',
+                            content_embedding: {v3}, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (:Episodic {{uuid: $epo, content: 'foreign match', source: 'chat',
                             namespace: $other_ns, group_id: $other_ns, scope: 'SESSION',
@@ -695,6 +903,9 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
             "ep1": ep_near,
             "ep2": ep_far,
             "epr": ep_ret,
+            "epq_rt": ep_q_ret_twin,
+            "ep_rt": ep_ret_twin,
+            "epmix": ep_mixed,
             "epo": ep_other,
             "ea": ent_a,
             "eb": ent_b,
@@ -708,19 +919,30 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
             "now": _iso_param(backend.name, now),
             "v_near": [1.0, 0.0],
             "v_far": [0.0, 1.0],
+            "v_mixed": [1.0, 0.0, 0.0],
         },
     )
 
-    # Episode vector search: excludes retired and foreign namespace by default, ordered by similarity.
+    # Episode vector search: excludes retired, mixed-dimension, and foreign namespace by default.
     hits = backend.search_episode_embeddings(
         [1.0, 0.0], limit=5, namespace=ns, model="test-emb"
     )
-    assert [row["uuid"] for row in hits] == [ep_queue, ep_far]
+    assert ep_mixed not in {row["uuid"] for row in hits}
+    assert ep_ret not in {row["uuid"] for row in hits}
+    assert ep_other not in {row["uuid"] for row in hits}
+    assert hits[-1]["uuid"] == ep_far
+    assert ep_queue in {row["uuid"] for row in hits[:2]}
 
+    # include_retired=True surfaces retired rows AND labels a queue episode whose resolved twin
+    # is retired as memory_retired=True on both engines.
     hits_with_retired = backend.search_episode_embeddings(
-        [1.0, 0.0], limit=5, namespace=ns, model="test-emb", include_retired=True
+        [1.0, 0.0], limit=10, namespace=ns, model="test-emb", include_retired=True
     )
-    assert {row["uuid"] for row in hits_with_retired} == {ep_queue, ep_far, ep_ret}
+    by_uuid = {row["uuid"]: row for row in hits_with_retired}
+    assert {ep_queue, ep_far, ep_ret, ep_q_ret_twin}.issubset(by_uuid)
+    assert ep_mixed not in by_uuid
+    assert by_uuid[ep_q_ret_twin]["memory_retired"] is True
+    assert by_uuid[ep_queue]["memory_retired"] is False
 
     # resolved_only + subject_uuid exercises the resolved-episode join on both engines.
     hits_resolved = backend.search_episode_embeddings(
