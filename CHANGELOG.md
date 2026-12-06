@@ -2,9 +2,9 @@
 
 - `src/menhir/core/tenancy.py`: `pinned_namespace_for(client_name, settings)` resolves a pin
   without a request session; `pinned_namespace` uses it.
-- `src/menhir/cli/hook.py`: the recall and post-compact hooks read todos, reminders and context
-  from the pinned namespace of `MENHIR_CLIENT_NAME` when `MENHIR_CLIENT_NAMESPACES` pins it, else
-  from `--workspace`. Flagged pins still come from `--workspace`.
+- `src/menhir/cli/hook.py`: the recall and post-compact hooks read todos, reminders, context and
+  flagged pins from the pinned namespace of `MENHIR_CLIENT_NAME` when `MENHIR_CLIENT_NAMESPACES`
+  pins it, else from `--workspace`, which still selects the flagged pins' bootstrap scope.
 - `src/menhir/cli/turn_capture.py`: captured turns are written to the pin, overriding
   `--workspace` and `MENHIR_TURN_NAMESPACE`.
 - `docs/post-install.md`: the pin rule. `tests/test_hook_namespace_pin.py` covers both hooks and
