@@ -236,10 +236,10 @@ class FalkorBackend(GraphBackend):
         *,
         declared_version: str,
     ) -> Any:
+        from menhir.domain.episode_nodes import menhir_queue_episode_cypher
         from menhir.domain.graphiti_coverage_receipt import coverage_outcome_cypher
         from menhir.domain.ingest_manifest import Coverage, Outcome
-        from menhir.domain.recall_visibility import EPISODE_NOT_ERASED
-        from menhir.infrastructure.episode_lifecycle import menhir_queue_episode_cypher
+        from menhir.infrastructure.cypher import EPISODE_NOT_ERASED
         from menhir.infrastructure.erasure_fence import fence_key_cypher
 
         fence_query = """
