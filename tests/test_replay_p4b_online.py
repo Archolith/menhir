@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import json
 import os
 import threading
 from collections.abc import Iterator
@@ -185,11 +186,21 @@ def _entries(eps: list[svc.SourceEpisode]) -> list[svc.PlanEntry]:
 
 @pytest.fixture
 def env(test_neo4j_repo: Neo4jRepository, target: Neo4jRepository, provider: str,
-        monkeypatch: pytest.MonkeyPatch, isolated_telemetry_db: Path) -> Env:
+        monkeypatch: pytest.MonkeyPatch, isolated_telemetry_db: Path) -> Iterator[Env]:
     e = Env(test_neo4j_repo, target, provider, monkeypatch, isolated_telemetry_db)
-    e.capture()
-    _Counting.hits.clear()
-    return e
+    try:
+        e.capture()
+        _Counting.hits.clear()
+        yield e
+    finally:
+        try:
+            for services in (e.tgt_services, e.src_services):
+                e.loop.run_until_complete(services.ingest_service.shutdown())
+                e.loop.run_until_complete(services.graphiti_client.close())
+        finally:
+            e.loop.close()
+            e.tgt_services.neo4j.close()
+            e.src_services.neo4j.close()
 
 
 def test_unchanged_replay_makes_zero_http_calls_and_matches_the_source(env: Env) -> None:
@@ -203,6 +214,70 @@ def test_unchanged_replay_makes_zero_http_calls_and_matches_the_source(env: Env)
     for src_twin, tgt_twin in zip(env.twins(env.source), env.twins(), strict=True):
         assert tgt_twin["uuid"] == src_twin["uuid"]
         assert tgt_twin["ingest_graphiti_output_sha256"] == src_twin["ingest_graphiti_output_sha256"]
+
+
+def test_public_replay_command_applies_into_the_approved_store(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typer.testing import CliRunner
+
+    from menhir.cli import app
+    from menhir.domain.ingest_manifest import Snapshot
+
+    for key, value in (
+        ("NEO4J_USER", os.environ.get("MENHIR_TEST_NEO4J_USER", "neo4j")),
+        ("NEO4J_PASSWORD", os.environ.get("MENHIR_TEST_NEO4J_PASSWORD", "testpassword")),
+        ("NEO4J_DATABASE", os.environ.get("MENHIR_TEST_NEO4J_DATABASE", "neo4j")),
+        ("MENHIR_CANONICAL_SELF_BINDING_MODE", "off"),
+        ("MENHIR_INFERRED_SELF_MODE", "off"),
+    ):
+        monkeypatch.setenv(key, value)
+
+    snapshot = Snapshot(
+        manifest_schema_version=1,
+        generation="replay-cli-proof",
+        dataset_sha256="a" * 64,
+        namespaces=[NS],
+        menhir_version="fixture",
+        graphiti_version="fixture",
+        graph_schema_version="fixture",
+        stages={},
+    )
+    contract_path = tmp_path / "contract.json"
+    contract_path.write_text(snapshot.model_dump_json(), encoding="utf-8")
+    source_uri = os.environ["MENHIR_TEST_NEO4J_URI"]
+    target_uri = os.environ["MENHIR_TEST_REPLAY_TARGET_URI"]
+    runner = CliRunner()
+    exported = runner.invoke(app, ["ingest-export", str(contract_path), source_uri])
+    assert exported.exit_code == 0, (exported.output, exported.exception)
+    source_path = tmp_path / "snapshot.json"
+    source_path.write_text(exported.stdout, encoding="utf-8")
+    journal = tmp_path / "run.db"
+    command = [
+        "ingest-replay", str(source_path), source_uri, target_uri,
+        "--namespace", NS, "--journal-db", str(journal),
+    ]
+
+    planned = runner.invoke(app, command)
+    assert planned.exit_code == 0, (planned.output, planned.exception)
+    approval = json.loads(planned.stdout)["approval_sha"]
+    assert env.twins() == [] and not journal.exists()
+    source_sidecar_hash = env.sidecar_sha()
+    apply_args = [
+        *command, "--apply", "--approval-sha", approval,
+        "--offline-snapshot", "--sidecar", str(env.sidecar),
+    ]
+    applied = runner.invoke(app, apply_args)
+
+    assert applied.exit_code == 0, (applied.output, applied.exception)
+    assert json.loads(applied.stdout)["state"] == "APPLIED"
+    assert _Counting.hits == [] and env.sidecar_sha() == source_sidecar_hash
+    assert cli.semantic_digest(env.source, NS) == cli.semantic_digest(env.target, NS)
+
+    repeated = runner.invoke(app, apply_args)
+    assert repeated.exit_code == 2
+    assert "this run is already applied" in repeated.stderr
+    assert _Counting.hits == []
 
 
 def test_a_flipped_candidate_summary_differs_and_publishes_nothing(env: Env) -> None:

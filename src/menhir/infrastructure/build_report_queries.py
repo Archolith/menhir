@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.base.graph_reads import CROSS_NAMESPACE_QUERY
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
 from menhir.domain.namespace import namespace_to_group_id
 
@@ -91,17 +92,6 @@ _TIME_UNPAIRED_QUERY = (
     "WHEN size(gs) <> 1 OR q.reference_time IS NULL THEN 1 "
     "WHEN datetime(toString(gs[0].valid_at)).epochMillis "
     "<> datetime(toString(q.reference_time)).epochMillis THEN 1 ELSE 0 END) AS c"
-)
-
-_CROSS_NAMESPACE_QUERY = (
-    "MATCH (a) WHERE toLower(a.namespace) = $nl OR toLower(a.group_id) = $gl "
-    "WITH a, CASE WHEN a.namespace IS NOT NULL AND a.group_id IS NOT NULL "
-    "AND [toLower(a.namespace), toLower(a.group_id)] <> [$nl, $gl] THEN 1 ELSE 0 END AS split "
-    "OPTIONAL MATCH (a)-[r]-(b) WHERE toLower(coalesce(b.namespace, $nl)) <> $nl "
-    "OR toLower(coalesce(b.group_id, $gl)) <> $gl "
-    "OR toLower(coalesce(r.namespace, $nl)) <> $nl "
-    "OR toLower(coalesce(r.group_id, $gl)) <> $gl "
-    "WITH a, split, count(r) AS crossing RETURN sum(split) + sum(crossing) AS c"
 )
 
 _FAILED_PROJECTIONS_QUERY = (
@@ -193,7 +183,7 @@ class BuildReportQueries:
             "ready_episodes_time_unpaired": self._count(
                 _TIME_UNPAIRED_QUERY, store_params, "integrity.ready_episodes_time_unpaired"),
             "cross_namespace_links": self._count(
-                _CROSS_NAMESPACE_QUERY, {"nl": ns.lower(), "gl": gid.lower()}, "integrity.cross_namespace_links"),
+                CROSS_NAMESPACE_QUERY, {"nl": ns.lower(), "gl": gid.lower()}, "integrity.cross_namespace_links"),
         }
 
     def failed_evidence_projections(self, namespace: str) -> list[dict[str, Any]]:

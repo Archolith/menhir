@@ -70,6 +70,18 @@ def test_begin_creates_applying_run_with_sorted_targets(store: IngestApplyRunSto
     assert store.get("0" * 64) is None
 
 
+def test_resume_only_requires_an_existing_run(store: IngestApplyRunStore) -> None:
+    with pytest.raises(IngestApplyRunError, match="no matching run to resume"):
+        _begin(store, "A", resume_only=True)
+    assert store.get(MANIFEST) is None
+
+    _begin(store, "A")
+    store.finish(MANIFEST, "A", complete=False)
+    resumed = _begin(store, "B", resume_only=True)
+    assert resumed["owner_token"] == "B"
+    assert resumed["state"] == "APPLYING"
+
+
 def test_resume_by_other_owner_refused_until_lease_expires(
     store: IngestApplyRunStore, clock: Clock
 ) -> None:

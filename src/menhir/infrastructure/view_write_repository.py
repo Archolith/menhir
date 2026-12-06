@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 from menhir.infrastructure.neo4j import Neo4jTransaction, SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.view_kind_registry import resolve_view_kinds
 from menhir.infrastructure.view_models import (
@@ -80,12 +81,41 @@ class ViewWriteRepositoryMixin:
         self.neo4j = neo4j
         self.KINDS = resolve_view_kinds(self.KINDS, kinds)
 
+    @property
+    def _is_falkor_write_plan(self) -> bool:
+        return bool(getattr(self.neo4j, "_is_falkor_write_plan", False))
+
+    @property
+    def _is_falkor(self) -> bool:
+        return isinstance(self.neo4j, FalkorLiteRepository) or self._is_falkor_write_plan
+
+    @property
+    def _embedding_expression(self) -> str:
+        return "vecf32($emb)" if self._is_falkor else "$emb"
+
+    def _instant_expression(self, parameter: str | None = None) -> str:
+        if self._is_falkor:
+            return "$" + (parameter or "view_now")
+        return "datetime($" + parameter + ")" if parameter else "datetime()"
+
+    def _execute(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        if not isinstance(self.neo4j, FalkorLiteRepository):
+            return self.neo4j.execute(query, *args, **kwargs)
+        params = dict((args[0] if args else kwargs.get("params")) or {})
+        params["view_now"] = encode_instant(datetime.now(timezone.utc))
+        for name in ("now", "valid_at", "after", "before"):
+            if params.get(name) is not None:
+                params[name] = encode_instant(params[name])
+        if args:
+            return self.neo4j.execute(query, params, *args[1:], **kwargs)
+        return self.neo4j.execute(query, **{**kwargs, "params": params})
+
     def _execute_view_mutation(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         # An explicit transaction inherits its owner's timeout. Neo4j only
         # accepts the per-query timeout on the auto-commit path.
         if isinstance(self.neo4j, Neo4jTransaction):
             return self.neo4j.execute(query, params)
-        return self.neo4j.execute(query, params, timeout_s=SAGA_MUTATION_TIMEOUT_S)
+        return self._execute(query, params, timeout_s=SAGA_MUTATION_TIMEOUT_S)
 
     # ------------------------------------------------------------------ keys / surfaces (compat)
 
@@ -172,7 +202,7 @@ class ViewWriteRepositoryMixin:
         if not eps:
             return []
         namespace_key = normalize_namespace(namespace)
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             UNWIND $eps AS eid
             OPTIONAL MATCH (te:TurnEvidence {{turn_id: eid}})
@@ -312,14 +342,19 @@ class ViewWriteRepositoryMixin:
         """The current version for a view_key, or None. Label-scoped to view_class so a FACT
         and a METRIC sharing a key are independent (never supersede each other). Falls back to
         qs_key/qs_current so pre-View counter nodes still supersede (no migration needed)."""
+        from menhir.infrastructure.graph_write_plan import GraphWritePlan
+
         label = _label_for(view_class)
-        rows = self.neo4j.execute(
+        query = (
             f"MATCH (n:{label}) WHERE (n.view_key = $k OR n.qs_key = $k) "
             "AND coalesce(n.view_current, n.qs_current, true) "
             "RETURN n.uuid AS uuid, coalesce(n.view_sig, toString(n.qs_value)) AS sig, "
-            "toString(n.valid_at) AS valid_at LIMIT 1",
-            {"k": key},
+            "toString(n.valid_at) AS valid_at ORDER BY n.uuid LIMIT 1"
         )
+        if isinstance(self.neo4j, GraphWritePlan):
+            rows = self.neo4j.snapshot(query, {"k": key}, order_by=("uuid",))
+        else:
+            rows = self._execute(query, {"k": key})
         return dict(rows[0]) if rows else None
 
     def _write_version(
@@ -373,12 +408,72 @@ class ViewWriteRepositoryMixin:
                 "name_embedding or episode provenance (plan A3)."
             )
 
+        if self._is_falkor_write_plan:
+            from menhir.infrastructure.falkor_atomic import FalkorAtomicWriteUnsupported
+
+            if eps:
+                raise FalkorAtomicWriteUnsupported(
+                    "ViewRepository._write_version with evidence contributors cannot yet compose "
+                    "into a Falkor write plan"
+                )
+            if guarded_turn_evidence_uuid:
+                raise FalkorAtomicWriteUnsupported(
+                    "ViewRepository._write_version with guarded_turn_evidence_uuid cannot yet "
+                    "compose into a Falkor write plan"
+                )
+            if kind == "scalar_state":
+                raise FalkorAtomicWriteUnsupported(
+                    "ViewRepository._write_version for scalar_state cannot yet compose into a "
+                    "Falkor write plan"
+                )
+            if view_class is ViewClass.FACT and replace_provenance:
+                raise FalkorAtomicWriteUnsupported(
+                    "ViewRepository._write_version with replace_provenance cannot yet compose "
+                    "into a Falkor write plan"
+                )
+
         now = datetime.now(timezone.utc).isoformat()
         namespace_key = normalize_namespace(namespace)
         ns_stamped = stamped_namespace(namespace)
         current = self._current_by_key(key, view_class=view_class)
 
         if current is not None and str(current.get("sig")) == str(sig):
+            if self._is_falkor_write_plan:
+                encoded_now = encode_instant(now)
+                if view_class is ViewClass.FACT:
+                    self.neo4j.add_step(
+                        f"""
+                        MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+                        ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
+                        SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
+                        WITH f
+                        MATCH (n:Entity {{uuid: $u}})
+                        WHERE coalesce(n.view_current, n.qs_current, true)
+                          AND NOT coalesce(n.retired, false)
+                        SET n.last_accessed = {self._instant_expression('now')},
+                            n.view_fence_generation = f.generation
+                        SET n += $refresh
+                        """,
+                        {
+                            "namespace_key": namespace_key,
+                            "operation_id": f"touch:{current['uuid']}:{encoded_now}",
+                            "u": current["uuid"],
+                            "now": encoded_now,
+                            "refresh": dict(refresh_props or {}),
+                        },
+                        count_expression="1",
+                        required=1,
+                    )
+                else:
+                    self.neo4j.add_step(
+                        f"MATCH (n:{label} {{uuid:$u}}) SET n.last_accessed={self._instant_expression('now')}, "
+                        "n += $refresh",
+                        {"u": current["uuid"], "now": encoded_now, "refresh": dict(refresh_props or {})},
+                        count_expression="1",
+                        required=1,
+                    )
+                return {"uuid": current["uuid"], "view_key": key, "kind": kind,
+                        "created": False, "superseded": False}
             # An unchanged write refreshes access AND the provenance pointer -- it does not create a
             # new version (plan A4). `refresh_props` carries metric_last_receipt_op_id for a Metric:
             # a same-value fold still produces a NEW receipt, and the node must point at it. Without
@@ -402,15 +497,15 @@ class ViewWriteRepositoryMixin:
             elif view_class is ViewClass.FACT:
                 namespace_key = normalize_namespace(namespace)
                 touched = self._execute_view_mutation(
-                    """
-                    MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
-                    ON CREATE SET f.generation = 0, f.created_at = datetime($now)
-                    SET f.lock_nonce = $operation_id, f.locked_at = datetime($now)
+                    f"""
+                    MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+                    ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
+                    SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
                     WITH f
-                    MATCH (n:Entity {uuid: $u})
+                    MATCH (n:Entity {{uuid: $u}})
                     WHERE coalesce(n.view_current, n.qs_current, true)
                       AND NOT coalesce(n.retired, false)
-                    SET n.last_accessed = datetime($now),
+                    SET n.last_accessed = {self._instant_expression('now')},
                         n.view_fence_generation = f.generation
                     SET n += $refresh
                     RETURN n.uuid AS uuid
@@ -432,8 +527,8 @@ class ViewWriteRepositoryMixin:
                 prov = {}
             else:
                 self._execute_view_mutation(
-                    f"MATCH (n:{label} {{uuid:$u}}) SET n.last_accessed=datetime($now), n += $refresh "
-                    "RETURN n.uuid",
+                    f"MATCH (n:{label} {{uuid:$u}}) SET n.last_accessed={self._instant_expression('now')}, "
+                    "n += $refresh RETURN n.uuid",
                     {"u": current["uuid"], "now": now, "refresh": dict(refresh_props or {})},
                 )
                 prov = {}
@@ -475,6 +570,51 @@ class ViewWriteRepositoryMixin:
         # the slot — the loser's tx fails the constraint. NULL on every other kind, so metric/FACT are
         # byte-identical. Removed from the superseded node below and on retire, so a legitimate new
         # version / re-materialization is free to claim the key.
+        if self._is_falkor_write_plan:
+            old_uuid = current["uuid"] if current is not None else None
+            plan_query = f"""
+            MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+            ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
+            SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
+            WITH f
+            OPTIONAL MATCH (actual:{label})
+            WHERE (actual.view_key = $key OR actual.qs_key = $key)
+              AND coalesce(actual.view_current, actual.qs_current, true)
+            WITH f, actual
+            WHERE ($old IS NULL AND actual IS NULL) OR actual.uuid = $old
+            OPTIONAL MATCH (old:{label} {{uuid: $old}})
+            FOREACH (o IN CASE WHEN old IS NULL THEN [] ELSE [old] END |
+                SET o.view_current = false, o.qs_current = false, o.superseded_by = $uuid,
+                    o.expired_at = {self._instant_expression('now')}, o.last_accessed = {self._instant_expression('now')})
+            WITH f, old
+            CREATE (n:{label} {{
+                uuid: $uuid, name: $name, summary: $summary, content: $content,
+                group_id: $ns, namespace: $ns_stamped, {_SHARED_STAMPS},
+                source: $source, source_confidence: $sc,
+                valid_at: {self._instant_expression('valid_at')}, created_at: {self._instant_expression('now')}, last_accessed: {self._instant_expression('now')}
+            }})
+            SET n += $extra
+            SET n.view_fence_generation = f.generation
+            FOREACH (_ IN CASE WHEN $emb IS NULL THEN [] ELSE [1] END |
+                SET n.name_embedding = {self._embedding_expression})
+            FOREACH (o IN CASE WHEN old IS NULL THEN [] ELSE [old] END |
+                SET n.supersedes = $old
+                MERGE (n)-[:SUPERSEDES]->(o))
+            """
+            plan_params = {
+                "uuid": new_uuid, "name": name[:300], "summary": summary[:1000],
+                "content": (summary if content is None else content)[:1000],
+                "ns": (namespace or ""), "ns_stamped": ns_stamped,
+                "namespace_key": namespace_key, "operation_id": new_uuid, "key": key,
+                "source": source, "sc": float(source_confidence),
+                "valid_at": encode_instant(valid_at), "now": encode_instant(now),
+                "extra": extra, "emb": name_embedding, "old": old_uuid,
+            }
+            self.neo4j.add_step(plan_query, plan_params, count_expression="1", required=1)
+            return {"uuid": new_uuid, "view_key": key, "kind": kind,
+                    "created": True, "superseded": current is not None,
+                    "episodes_present": 0, "episodes_missing": 0,
+                    "supporting_event_count": 0}
         if kind == "scalar_state":
             extra["ss_view_key_current"] = key
         # ATOMIC create-and-supersede (plan E, Phase 2). Creating the new current version and
@@ -535,8 +675,8 @@ class ViewWriteRepositoryMixin:
                 }
         create_and_supersede = f"""{guard_prefix}
             MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
-            ON CREATE SET f.generation = 0, f.created_at = datetime($now)
-            SET f.lock_nonce = $operation_id, f.locked_at = datetime($now)
+            ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
+            SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
             WITH f{carry}
             OPTIONAL MATCH (actual:{label})
             WHERE (actual.view_key = $key OR actual.qs_key = $key)
@@ -565,20 +705,20 @@ class ViewWriteRepositoryMixin:
             OPTIONAL MATCH (old:{label} {{uuid: $old}})
             FOREACH (o IN CASE WHEN old IS NULL THEN [] ELSE [old] END |
                 SET o.view_current = false, o.qs_current = false, o.superseded_by = $uuid,
-                    o.expired_at = datetime($now), o.last_accessed = datetime($now)
+                    o.expired_at = {self._instant_expression('now')}, o.last_accessed = {self._instant_expression('now')}
                 {clear_current_key})
             WITH f, old, evidence{carry}
             CREATE (n:{label} {{
                 uuid: $uuid, name: $name, summary: $summary, content: $content,
                 group_id: $ns, namespace: $ns_stamped, {_SHARED_STAMPS},
                 source: $source, source_confidence: $sc,
-                valid_at: datetime($valid_at), created_at: datetime($now), last_accessed: datetime($now)
+                valid_at: {self._instant_expression('valid_at')}, created_at: {self._instant_expression('now')}, last_accessed: {self._instant_expression('now')}
             }})
             SET n += $extra
             SET n.view_fence_generation = f.generation
             {guard_set}
             FOREACH (_ IN CASE WHEN $emb IS NULL THEN [] ELSE [1] END |
-                SET n.name_embedding = $emb)
+                SET n.name_embedding = {self._embedding_expression})
             FOREACH (o IN CASE WHEN old IS NULL THEN [] ELSE [old] END |
                 SET n.supersedes = $old
                 MERGE (n)-[:SUPERSEDES]->(o))
@@ -786,7 +926,7 @@ class ViewWriteRepositoryMixin:
         if not episode_uuids:
             return {"episodes_present": 0, "episodes_missing": 0}
         label = _label_for(view_class)
-        rows = self.neo4j.execute(
+        rows = self._execute(
             f"""
             MATCH (n:{label} {{uuid:$u}})
             UNWIND $eps AS eid
@@ -838,13 +978,13 @@ class ViewWriteRepositoryMixin:
         )
 
         namespace_key = normalize_namespace(namespace)
-        rows = self.neo4j.execute(
-            """
-            MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
-            ON CREATE SET f.generation = 0, f.created_at = datetime($now)
-            SET f.lock_nonce = $operation_id, f.locked_at = datetime($now)
+        rows = self._execute(
+            f"""
+            MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+            ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
+            SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
             WITH f
-            MATCH (n:Entity {uuid:$u})
+            MATCH (n:Entity {{uuid:$u}})
             WHERE coalesce(n.view_current, n.qs_current, true)
               AND NOT coalesce(n.retired, false)
             OPTIONAL MATCH (old_evidence)-[:MENTIONS]->(n)
@@ -853,7 +993,7 @@ class ViewWriteRepositoryMixin:
                                                  old_evidence.turn_id)) AS old_mentions
             WHERE size(old_mentions) = size(coalesce(n.episode_uuids, []))
               AND all(eid IN old_mentions WHERE eid IN coalesce(n.episode_uuids, []))
-            CALL {
+            CALL {{
                 WITH n
                 WITH n, (coalesce(n.episode_uuids, []) + $eps) AS all_eids
                 UNWIND CASE WHEN size(all_eids) = 0 THEN [null] ELSE all_eids END AS eid
@@ -861,22 +1001,22 @@ class ViewWriteRepositoryMixin:
                 OPTIONAL MATCH (e)
                 WHERE ((e:Episodic AND e.uuid = eid) OR
                        (e:TurnEvidence AND e.turn_id = eid))
-                  AND """ + tenant_scope_cypher("e") + """
+                  AND """ + tenant_scope_cypher("e") + f"""
                   AND e.evidence_finalized = true
                   AND NOT coalesce(e.evidence_quarantined, false)
                 WITH eid, [candidate IN collect(DISTINCT e)
                            WHERE candidate IS NOT NULL] AS candidates
-                WITH collect({eid: eid, candidates: candidates}) AS resolved
+                WITH collect({{eid: eid, candidates: candidates}}) AS resolved
                 RETURN [row IN resolved WHERE size(row.candidates) = 1 |
                         head(row.candidates)] AS evidence,
                        [row IN resolved | row.eid] AS requested,
                        size([row IN resolved WHERE size(row.candidates) = 1]) AS resolved_count
-            }
+            }}
             WITH f, n, evidence, requested, resolved_count
             WHERE resolved_count = size(requested)
               AND all(e IN evidence WHERE
                   coalesce(e.evidence_generation, e.publication_generation) = f.generation)
-            SET n.last_accessed = datetime($now), n.view_fence_generation = f.generation
+            SET n.last_accessed = {self._instant_expression('now')}, n.view_fence_generation = f.generation
             WITH n, (coalesce(n.episode_uuids, []) + $eps) AS all_eids
             UNWIND CASE WHEN size(all_eids) = 0 THEN [null] ELSE all_eids END AS eid
             WITH n, eid ORDER BY eid
@@ -889,17 +1029,17 @@ class ViewWriteRepositoryMixin:
                                  ELSE replace($tpl, $token, toString(size(uuids))) END
             SET n += $refresh
             WITH n, uuids
-            CALL {
+            CALL {{
                 WITH n, uuids
                 UNWIND CASE WHEN size(uuids) = 0 THEN [null] ELSE uuids END AS eid
-                OPTIONAL MATCH (ep:Episodic {uuid: eid})
-                OPTIONAL MATCH (te:TurnEvidence {turn_id: eid})
+                OPTIONAL MATCH (ep:Episodic {{uuid: eid}})
+                OPTIONAL MATCH (te:TurnEvidence {{turn_id: eid}})
                 WITH n, coalesce(ep, te) AS e
                 FOREACH (_ IN CASE WHEN e IS NULL THEN [] ELSE [1] END |
                     MERGE (e)-[:MENTIONS]->(n))
                 RETURN [uuid IN collect(coalesce(e.uuid, e.turn_id))
                         WHERE uuid IS NOT NULL] AS present
-            }
+            }}
             RETURN uuids AS stored, present
             """,
             {"u": node_uuid, "eps": episode_uuids, "now": now, "token": _COUNT_TOKEN,
@@ -939,7 +1079,7 @@ class ViewWriteRepositoryMixin:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
         try:
-            rows = self.neo4j.execute(
+            rows = self._execute(
                 """
                 OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
                 OPTIONAL MATCH (n:Entity {uuid: $u})
@@ -1020,13 +1160,13 @@ class ViewWriteRepositoryMixin:
         )
 
         namespace_key = normalize_namespace(namespace)
-        rows = self.neo4j.execute(
-            """
-            MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
-            ON CREATE SET f.generation = 0, f.created_at = datetime($now)
-            SET f.lock_nonce = $operation_id, f.locked_at = datetime($now)
+        rows = self._execute(
+            f"""
+            MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+            ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
+            SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
             WITH f
-            MATCH (n:Entity {uuid:$u})
+            MATCH (n:Entity {{uuid:$u}})
             WHERE coalesce(n.view_current, n.qs_current, true)
               AND NOT coalesce(n.retired, false)
             OPTIONAL MATCH (old_evidence)-[:MENTIONS]->(n)
@@ -1035,27 +1175,27 @@ class ViewWriteRepositoryMixin:
                                                  old_evidence.turn_id)) AS old_mentions
             WHERE size(old_mentions) = size(coalesce(n.episode_uuids, []))
               AND all(eid IN old_mentions WHERE eid IN coalesce(n.episode_uuids, []))
-            CALL {
+            CALL {{
                 WITH n
                 UNWIND CASE WHEN size($eps) = 0 THEN [null] ELSE $eps END AS eid
                 OPTIONAL MATCH (e)
                 WHERE ((e:Episodic AND e.uuid = eid) OR
                        (e:TurnEvidence AND e.turn_id = eid))
-                  AND """ + tenant_scope_cypher("e") + """
+                  AND """ + tenant_scope_cypher("e") + f"""
                   AND e.evidence_finalized = true
                   AND NOT coalesce(e.evidence_quarantined, false)
                 WITH eid, [candidate IN collect(DISTINCT e)
                            WHERE candidate IS NOT NULL] AS candidates
-                WITH collect({eid: eid, candidates: candidates}) AS resolved
+                WITH collect({{eid: eid, candidates: candidates}}) AS resolved
                 RETURN [row IN resolved WHERE size(row.candidates) = 1 |
                         head(row.candidates)] AS evidence,
                        size([row IN resolved WHERE size(row.candidates) = 1]) AS resolved_count
-            }
+            }}
             WITH f, n, evidence, resolved_count
             WHERE resolved_count = size($eps)
               AND all(e IN evidence WHERE
                   coalesce(e.evidence_generation, e.publication_generation) = f.generation)
-            SET n.last_accessed = datetime($now),
+            SET n.last_accessed = {self._instant_expression('now')},
                 n.view_fence_generation = f.generation,
                 n.episode_uuids = $eps,
                 n.supporting_event_count = size($eps),
@@ -1065,26 +1205,26 @@ class ViewWriteRepositoryMixin:
                                  ELSE replace($tpl, $token, toString(size($eps))) END
             SET n += $refresh
             WITH n
-            CALL {
+            CALL {{
                 WITH n
                 OPTIONAL MATCH (old)-[m:MENTIONS]->(n)
                 WHERE NOT coalesce(old.uuid, old.turn_id) IN $eps
                   AND (old:Episodic OR old:TurnEvidence)
                 DELETE m
                 RETURN count(*) AS pruned
-            }
+            }}
             WITH n
-            CALL {
+            CALL {{
                 WITH n
                 UNWIND CASE WHEN size($eps) = 0 THEN [null] ELSE $eps END AS eid
-                OPTIONAL MATCH (ep:Episodic {uuid: eid})
-                OPTIONAL MATCH (te:TurnEvidence {turn_id: eid})
+                OPTIONAL MATCH (ep:Episodic {{uuid: eid}})
+                OPTIONAL MATCH (te:TurnEvidence {{turn_id: eid}})
                 WITH n, coalesce(ep, te) AS e
                 FOREACH (_ IN CASE WHEN e IS NULL THEN [] ELSE [1] END |
                     MERGE (e)-[:MENTIONS]->(n))
                 RETURN [uuid IN collect(coalesce(e.uuid, e.turn_id))
                         WHERE uuid IS NOT NULL] AS present
-            }
+            }}
             RETURN present
             """,
             {"u": node_uuid, "eps": episode_uuids, "now": now, "token": _COUNT_TOKEN,

@@ -40,13 +40,14 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_EL, "EpisodeLifecycleRepository.fetch_episode_processing", VISIBILITY): "DEFAULT",
     (_MQ, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
     (_MQ, _MQR + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
+    (_MQ, _MQR + "_fetch_flagged_memories_impl", VISIBILITY): "DEFAULT",
+    (_MQ, _MQR + "_fetch_flagged_memory_bootstrap_version_impl", VISIBILITY): "DEFAULT",
+    (_MQ, _MQR + "_fetch_flagged_pin_counts_impl", VISIBILITY): "DEFAULT",
     (_MQ, _MQR + "fetch_memories_by_scope", VISIBILITY): "DEFAULT",
     (_MQ, _MQR + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
     # Views never carry memory_retired, so these are unchanged by the marker.
     (_SV, _SVM + "_fetch_current", VISIBILITY): "DEFAULT",
-    (_SV, _SVM + "fetch_current_scalar_view_for_slot", VISIBILITY): "DEFAULT",
-    (_SV, _SVM + "list_recall_visible_scalar_history_views", VISIBILITY): "DEFAULT",
-    (_SV, _SVM + "list_scalar_history_views_for_namespace", VISIBILITY): "DEFAULT",
+    (_SV, _SVM + "_view_visibility", VISIBILITY): "DEFAULT",
     (_I + "view_query_repository.py", "ViewQueryRepositoryMixin.list_views", VISIBILITY): "DEFAULT",
     # The source-memory lane of ranked recall, and its same-session neighbor window (#1057).
     ("services/recall_pipeline.py", "_build_source_memories", SEARCH): "DEFAULT",

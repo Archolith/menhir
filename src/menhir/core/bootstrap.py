@@ -179,8 +179,13 @@ def build_memory_services(
     require_scheduler_lease: bool = False,
     projection_registrations: tuple[ProjectionWorkerRegistration, ...] = (),
     extensions: RuntimeExtensions | None = None,
+    graph_repository: Any = None,
 ) -> BuildArtifacts:
-    """Build collaborators for the v1 memory pipeline."""
+    """Build collaborators for the v1 memory pipeline.
+
+    Optional ``graph_repository`` injection is an unreleased integration seam. The caller owns an
+    injected Lite repository and must close its Graphiti client first.
+    """
     proposed = resolve_graph_extensions(extensions)
     if proposed and projection_registrations:
         raise ValueError("supply runtime extensions or direct worker registrations")
@@ -195,7 +200,7 @@ def build_memory_services(
         projection_registrations = extensions.projection_workers()
     if read_only and projection_registrations:
         raise ValueError("projection workers require a writable runtime")
-    graph_store = open_graph_store(settings)
+    graph_store = graph_repository if graph_repository is not None else open_graph_store(settings)
     backend = build_graph_backend(graph_store)
     graphiti_reason = "Graphiti-backed features are unavailable in the current startup mode."
     llm_reason = "LLM-backed features are unavailable in the current startup mode."
@@ -212,6 +217,10 @@ def build_memory_services(
         except GraphOperationNotImplemented:
             raise
         except Exception as exc:
+            if graph_repository is not None:
+                # An injected backend must not silently lose its matching policy/Graphiti client.
+                # Its caller owns cleanup if assembly fails before BuildArtifacts is returned.
+                raise
             import logging
             logging.getLogger(__name__).warning("Graphiti client creation failed, degrading: %s", exc)
             graphiti_client = UnavailableGraphitiClient(f"{graphiti_reason} ({exc})")
@@ -336,12 +345,13 @@ async def prepare_memory_runtime(
     *,
     force_graphiti: bool = False,
     sync_edge_counts: bool = True,
+    schema_only: bool = False,
 ) -> dict[str, object]:
     """Prepare Graphiti and policy schema prerequisites before runtime ingestion.
 
-    ``sync_edge_counts=False`` skips the edge-count recount. An offline replay or migration
-    must not write maintenance state into its target: ``edge_count`` is a node attribute that
-    Graphiti shows in candidates, so a resumed run would see what a fresh run never does (#469).
+    ``schema_only=True`` skips maintenance data writes for offline replay and migration.
+    Recounting edge properties or sweeping reserved twins can change the candidates a resumed
+    run sees (#469). ``sync_edge_counts=False`` skips just the edge-count recount.
     """
 
     graphiti_ready = bool(getattr(artifacts.capabilities, "graphiti_ready", True))
@@ -370,8 +380,9 @@ async def prepare_memory_runtime(
     # #574: also every start. Not part of schema readiness: a populating index must not block
     # writers, and searches scan until it is ONLINE.
     vector_indexes = await asyncio.to_thread(artifacts.graph_adapter.ensure_vector_indexes)
+    schema_options = {"schema_only": True} if schema_only else {}
     schema_ready = await asyncio.to_thread(
-        artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play
+        artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play, **schema_options
     )
 
     if schema_ready:
@@ -384,14 +395,14 @@ async def prepare_memory_runtime(
     else:
         # These adapter calls are synchronous and can block the event loop on startup.
         bootstrap_result = await asyncio.to_thread(
-            artifacts.graph_adapter.bootstrap_phase_one, require_graphiti=graphiti_in_play
+            artifacts.graph_adapter.bootstrap_phase_one, require_graphiti=graphiti_in_play, **schema_options
         )
         # Bootstrap success means only that every DDL statement returned without raising. It is
         # not proof that the required schema exists: Neo4j's IF NOT EXISTS can no-op when a
         # same-named ordinary index or wrong-shaped constraint occupies the name. Re-read the
         # exact semantic contract after the repair attempt and fail before any writer starts.
         schema_ready = await asyncio.to_thread(
-            artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play
+            artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play, **schema_options
         )
         if not schema_ready:
             failure_detail = "; ".join(str(item) for item in bootstrap_result.failures)
@@ -414,7 +425,7 @@ async def prepare_memory_runtime(
         artifacts.graph_adapter.ensure_evidence_lifecycle_schema
     )
     backend = runtime_graph_backend(artifacts)
-    if backend is not None:
+    if backend is not None and not schema_only:
         await asyncio.to_thread(backend.prepare_runtime)
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
@@ -425,7 +436,7 @@ async def prepare_memory_runtime(
     try:
         edge_count_sync = (
             await asyncio.to_thread(artifacts.graph_adapter.sync_edge_counts)
-            if sync_edge_counts else 0
+            if sync_edge_counts and not schema_only else 0
         )
         edge_count_sync_error = None
     except Exception as exc:

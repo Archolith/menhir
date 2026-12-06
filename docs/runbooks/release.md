@@ -163,7 +163,36 @@ enforced only by the offline test job, so a release cut without green CI can ski
    every episode was `unchanged` with 0 misses and 0 network calls and the semantic digests match.
    The digest covers the Graphiti stage's output (entities, twins and the edges between them), not
    queue nodes, `TurnEvidence` or the bench's `scope` promotion.
-   A crash resumes at the first episode with no committed target twin.
+   To resume after a crash, use the same approval, target, and run journal. If you used
+   `--journal-db`, reuse that path. A populated target requires the matching journal entry.
+   Replay resumes at the first episode with no committed target twin.
+
+
+### Replay with FalkorDBLite
+
+Use `falkor:<absolute .rdb path>` in either graph position. Keep the embedded
+store offline while you take its snapshot and run replay. Install the embedded
+driver with `python -m pip install falkordblite==0.11.0` on Linux. These commands
+use the default embedded graph named `menhir`.
+
+- Create an empty destination with `menhir ingest-replay-init /absolute/target.rdb`.
+  The command refuses to overwrite an existing file.
+- To export an older, unstamped embedded source, run
+  `menhir ingest-replay-init /absolute/frozen.rdb --from-rdb /absolute/source.rdb --offline-snapshot`.
+  Then run `menhir ingest-export CONTRACT.json falkor:/absolute/frozen.rdb --offline-snapshot`.
+  The original source file stays intact.
+- Add `--offline-snapshot` to the dry run when you use any embedded endpoint.
+  Export and dry run read temporary copies. Replay holds the local source lock
+  and saves the destination RDB before marking the journal complete. Use the
+  same exported manifest, endpoints, and journal when resuming.
+- A FalkorDBLite target supports instants through microsecond precision. If any
+  captured queue input or admitted turn exceeds it, replay refuses the plan.
+- Paid `ingest-migrate` accepts the same `falkor:<absolute .rdb path>` endpoints
+  and the same `--offline-snapshot` attestation. It preflights every captured
+  timestamp before the embedded target is opened for writes or any request is
+  paid for, then migrates under `--max-spend` exactly as on Bolt. Keep
+  `--run-db`, `--journal-db`, the sidecar, and the manifest off the RDB paths;
+  the command refuses an endpoint that aliases any of them.
 
 ## What the gate checks
 
