@@ -6,9 +6,14 @@
   `populate()` takes a `mode` override. The recall harness rebuilds its namespace with count
   matching on, as live recall reads it, and embeds the planted assertions before the graph is
   exported. The frozen-graph test fails if the fixture holds no embedded assertions.
+- `tests/view_baselines/test_recall_baselines_live.py`, `tests/e2e/_harness/providers.py`: the
+  recall harness passes the configured retrieval tuning, as the backend and `build_context` do (the
+  default config has no similarity floor), and embeds through a provider whose shared slot weighs as
+  much as one token (`EMBEDDING_ANCHOR = 0.05`; other users keep 1.0). Unrelated texts now fall below
+  the 0.675 floor instead of scoring about 0.99.
 - `tests/fixtures/view_baselines/`: regenerated. The stored and fold goldens differ only by the
-  new "me" uuid. The recall golden now returns `museum_count = 7` (counted) for "How many museum
-  visits have I made?" in a0-base-a, and every query carries the scalar verdicts recall surfaces.
+  new "me" uuid. The recall golden returns `museum_count = 7` (counted) for "How many museum
+  visits have I made?" in a0-base-a and no unrelated verdicts.
 
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 

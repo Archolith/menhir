@@ -86,9 +86,15 @@ TS_KEYS = (
 )
 
 
+class _TokenProviderHandler(DeterministicProviderHandler):
+    """Embeds by shared tokens: unrelated texts fall below the recall similarity floors (#1185)."""
+
+    EMBEDDING_ANCHOR = 0.05
+
+
 @pytest.fixture
 def provider() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), DeterministicProviderHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _TokenProviderHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -134,9 +140,11 @@ async def _run_queries(services: Any, reset: Any = None) -> list[dict[str, Any]]
     build_context keeps every query on the fixed graph without changing what is under test."""
     out: list[dict[str, Any]] = []
     for namespace, query in QUERIES:
+        # The configured tuning, as the backend and build_context pass it; the default config has
+        # no similarity floor (#1185).
         recalled = await services.recall_service.recall(
             query, preset=QueryPreset.KNOWLEDGE, limit=10, namespace=namespace,
-            update_access=False)
+            update_access=False, tuning=services.context_builder.retrieval_tuning)
         context = await services.context_builder.build_context(
             query, max_tokens=2000, preset=QueryPreset.KNOWLEDGE, include_scores=False,
             namespace=namespace)
