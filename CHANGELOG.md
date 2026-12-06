@@ -1,3 +1,9 @@
+## 2026-12-06 - Falkor commits Views atomically with certification receipts and bounds write plans (#1174)
+
+- Upgrade `FalkorTxAdapter` and `FalkorProjectionLifecycleRepository.commit()` to compose staged View writes, snapshot re-checks, and the certification receipt into one atomic FalkorDBLite command, with fail-closed refusals for unsupported `ViewRepository._write_version` paths.
+- Bound `FalkorWritePlan` and `compose_atomic_write` (`MAX_ATOMIC_WRITE_STEPS`, `MAX_ATOMIC_SNAPSHOT_READS`, `MAX_ATOMIC_SNAPSHOT_ROWS`) against unbounded `CALL {}` buffering (`FalkorDB#1482`).
+- Route `examples/decision_timeline.py` through `build_graph_backend(graph).projection_lifecycle()` and `snapshot(..., order_by=("decision_id",))`, verified live on FalkorDBLite for create, supersede, stale-snapshot rollback, and certification-fence rollback.
+
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 
 - `src/menhir/services/ingest_intake.py`: `add_memory(user_statement=...)` keys its evidence on the
@@ -33,6 +39,26 @@
   `tests/test_hook_capture_install.py`, `tests/test_count_unavailable_hint.py`, and E2E-22
   (`tests/e2e/test_e2e_22_repeated_user_statement_count.py`: three identical statements, one
   pass, a counted View of 3).
+
+## 2026-12-04 - One write plan with Neo4j and Falkor adapters (#109)
+
+- Add a backend-neutral write plan: stage blind writes, declare reads with `snapshot`, and commit once. Nothing is dispatched until commit, so there is nothing to undo.
+- Neo4j runs the plan in a real transaction; Falkor re-asks each snapshot read inside the composed command and refuses the commit when the rows changed.
+- Report a Falkor plan that committed nothing instead of returning success, and stop mistaking a write keyword inside a string literal for a write clause.
+
+## 2026-12-04 - Falkor commits a source edit together with its queued projection fold (#109)
+
+- Queue projection work inside the host's own write on FalkorDBLite by composing both into one native command, so an edit or erasure can never commit without its queued fold.
+- Re-check the published definition version and refuse retained work inside that command, where a failed postcondition rolls back every write.
+- Add the backend-neutral `execute_atomic_writes` entry point and use it for the decision timeline's put and erase. `execute_write` still refuses without running its callback.
+- Verify the composition offline and the rollback on a live embedded store.
+
+## 2026-12-04 - Paid ingest-migrate accepts embedded FalkorDBLite endpoints (#109)
+
+- Extend the paid `ingest-migrate` to `falkor:<absolute .rdb path>` sources and targets, alongside Bolt.
+- Preflight every captured timestamp against the embedded target's microsecond contract before any write or paid call.
+- Require `--offline-snapshot` for embedded endpoints and refuse an RDB that aliases the manifest, sidecar, journal, or run store.
+- Add offline CLI contract tests and a cross-engine paid-migration parity test on disposable Neo4j and FalkorDBLite.
 
 ## 2026-12-04 - Replay captured snapshots through Bolt or FalkorDBLite
 

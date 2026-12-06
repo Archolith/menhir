@@ -187,7 +187,12 @@ use the default embedded graph named `menhir`.
   same exported manifest, endpoints, and journal when resuming.
 - A FalkorDBLite target supports instants through microsecond precision. If any
   captured queue input or admitted turn exceeds it, replay refuses the plan.
-  Paid `ingest-migrate` continues to use Bolt endpoints.
+- Paid `ingest-migrate` accepts the same `falkor:<absolute .rdb path>` endpoints
+  and the same `--offline-snapshot` attestation. It preflights every captured
+  timestamp before the embedded target is opened for writes or any request is
+  paid for, then migrates under `--max-spend` exactly as on Bolt. Keep
+  `--run-db`, `--journal-db`, the sidecar, and the manifest off the RDB paths;
+  the command refuses an endpoint that aliases any of them.
 
 ## What the gate checks
 
