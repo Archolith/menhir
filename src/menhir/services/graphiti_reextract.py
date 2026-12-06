@@ -10,6 +10,9 @@ prompts render the live graph, so only an ordered rebuild reproduces the capture
 A resume finds every planned queue node stamped with the rebuild run id: PENDING continues,
 FAILED is reset, READY linked to the original twin is finished, and any other state is
 reported.
+
+Entity scope is capture-time state too: the rebuild creates SESSION entities, so a namespace
+whose entities were all PERSISTENT at plan time is promoted again once every episode is rebuilt.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.domain.graphiti_replay_receipt import FINALIZE_INTERRUPTED
 from menhir.domain.namespace import normalize_namespace
@@ -37,6 +40,48 @@ from menhir.services.graphiti_replay import (
 
 #: Longest reason recorded for an outcome (the same cut ``graphiti_replay`` applies).
 REASON_MAX = 120
+
+#: Entity scopes the rebuild can reproduce: SESSION is what extraction writes, PERSISTENT is
+#: what ``promote_namespace_scope`` writes.
+SESSION = "SESSION"
+PERSISTENT = "PERSISTENT"
+
+
+def plan_entity_scope(namespace: str, counts: Mapping[str, int]) -> str:
+    """The entity scope to restore after rebuilding ``namespace``, from its scope counts.
+
+    The rebuild mints new entity uuids, so only a namespace-wide scope can be restored.
+    """
+    scopes = {scope for scope, n in counts.items() if n}
+    if not scopes:
+        return SESSION
+    if len(scopes) > 1:
+        detail = ", ".join(f"{scope} {counts[scope]}" for scope in sorted(scopes))
+        raise ReplayRefused(
+            f"namespace {namespace} mixes entity scopes ({detail}); the rebuild mints new "
+            "entities and can only restore one namespace-wide scope"
+        )
+    (scope,) = scopes
+    if scope not in (SESSION, PERSISTENT):
+        raise ReplayRefused(f"namespace {namespace} has entity scope {scope}, which a rebuild cannot restore")
+    return scope
+
+
+class _PromotesScope(Protocol):
+    def promote_namespace_scope(self, namespace: str) -> dict[str, Any]: ...
+
+
+async def restore_entity_scope(
+    graph: _PromotesScope, namespace: str, entity_scope: str,
+) -> dict[str, Any] | None:
+    """Promote a rebuilt namespace back to PERSISTENT. Idempotent; None when nothing to do.
+
+    Call only once every planned episode of the namespace is rebuilt: an episode rebuilt later
+    would add SESSION entities after the promotion.
+    """
+    if entity_scope != PERSISTENT:
+        return None
+    return await asyncio.to_thread(graph.promote_namespace_scope, normalize_namespace(namespace))
 
 
 def queue_access_probe(backend: Any, queue_uuid: str) -> Callable[[], str]:

@@ -1264,6 +1264,16 @@ class Neo4jBackend(GraphBackend):
         )
         return [dict(row["queue"]) for row in rows]
 
+    def namespace_entity_scopes(self, namespace: str) -> dict[str, int]:
+        """``{scope: count}`` of the entities ``promote_namespace_scope`` would touch."""
+        from menhir.domain.namespace import namespace_to_group_id
+        from menhir.infrastructure.build_report_queries import ENTITY_SCOPE_COUNT_QUERY
+
+        rows = self._store.execute(
+            ENTITY_SCOPE_COUNT_QUERY, params={"ns": namespace_to_group_id(namespace)}
+        )
+        return {str(row["scope"]): int(row["c"]) for row in rows}
+
     def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:

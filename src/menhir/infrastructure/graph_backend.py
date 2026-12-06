@@ -218,6 +218,9 @@ class GraphBackend(ABC):
     def reextract_run_queues(self, namespace: str, run_id: str) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "reextract_run_queues")
 
+    def namespace_entity_scopes(self, namespace: str) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "namespace_entity_scopes")
+
     def typed_assertion_repairs(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "typed_assertion_repairs")
 

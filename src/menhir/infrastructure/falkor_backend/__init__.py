@@ -1064,6 +1064,15 @@ class FalkorBackend(GraphBackend):
             for row in rows
         ]
 
+    def namespace_entity_scopes(self, namespace: str) -> dict[str, int]:
+        from menhir.domain.namespace import namespace_to_group_id
+        from menhir.infrastructure.build_report_queries import ENTITY_SCOPE_COUNT_QUERY
+
+        rows = self._store.execute(
+            ENTITY_SCOPE_COUNT_QUERY, params={"ns": namespace_to_group_id(namespace)}
+        )
+        return {str(row["scope"]): int(row["c"]) for row in rows}
+
     def count_replay_erased_twins(self, namespace: str) -> int:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 

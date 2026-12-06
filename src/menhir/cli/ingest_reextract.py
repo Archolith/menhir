@@ -22,6 +22,8 @@ from menhir.cli.ingest_replay import store_id
 from menhir.infrastructure.graph_backend import build_graph_backend
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from menhir.infrastructure.graphiti_migrate_paid_store import PaidAnswerStore
 
 _NOTE = (
@@ -127,19 +129,34 @@ def _run_id(graph_store_id: str, scope: list[str], build: dict[str, str], run_na
 
 def _plan(
     backend: Any, store: PaidAnswerStore, scope: list[str], run_id: str, graph_store_id: str,
-) -> tuple[list[Any], set[str]]:
+) -> tuple[list[Any], set[str], dict[str, str]]:
+    """Sources in plan order, the namespaces not yet saved, and each namespace's entity scope.
+
+    A saved plan's scope comes from the run store: after the erase the live graph no longer
+    shows the capture-time scope.
+    """
     from menhir.services import graphiti_reextract as rx
+    from menhir.services import graphiti_replay as svc
 
     sources: list[Any] = []
     unsaved: set[str] = set()
+    entity_scopes: dict[str, str] = {}
     for ns in scope:
         rows = store.load_rebuild_plan(run_id, ns)
         if rows is not None:
+            saved_scope = store.rebuild_entity_scope(run_id, ns)
+            if saved_scope is None:
+                raise svc.ReplayRefused(
+                    f"the saved rebuild plan for {ns} has no entity scope; plan again under a "
+                    "new --run-name"
+                )
+            entity_scopes[ns] = saved_scope
             sources.extend(rx.plan_from_rows(backend, ns, rows, run_id, store_id=graph_store_id))
         else:
+            entity_scopes[ns] = rx.plan_entity_scope(ns, backend.namespace_entity_scopes(ns))
             sources.extend(rx.plan_namespace(backend, ns, store_id=graph_store_id))
             unsaved.add(ns)
-    return sources, unsaved
+    return sources, unsaved, entity_scopes
 
 
 def _entries(sources: list[Any]) -> list[Any]:
@@ -157,6 +174,7 @@ def _entries(sources: list[Any]) -> list[Any]:
 def _dry_run(
     settings: Any, sha: str, run_id: str, scope: list[str], build: dict[str, str],
     sources: list[Any], entries: list[Any], sidecar: Path, unsaved: set[str],
+    entity_scopes: dict[str, str],
 ) -> dict[str, Any]:
     from menhir.infrastructure.embedding_dimensions import configured_embedding_dimension
     from menhir.infrastructure.providers import ProviderConfig
@@ -167,6 +185,7 @@ def _dry_run(
     plan: dict[str, Any] = {
         "approval_sha": sha, "run_id": run_id, "episodes": len(entries),
         "namespaces": scope, "saved_plans": sorted(set(scope) - unsaved), "build": build,
+        "entity_scopes": entity_scopes,
         "estimate": svc.estimate_migration(
             sources, sidecar,
             chat_models={
@@ -182,7 +201,7 @@ def _dry_run(
 
 def _save_unsaved_plans(
     store: PaidAnswerStore, run_id: str, scope: list[str], sources_by_ns: dict[str, list[Any]],
-    unsaved: set[str],
+    unsaved: set[str], entity_scopes: dict[str, str],
 ) -> None:
     from menhir.services import graphiti_reextract as rx
     from menhir.services import graphiti_replay as svc
@@ -194,7 +213,9 @@ def _save_unsaved_plans(
         if not ns_sources:
             continue
         try:
-            store.save_rebuild_plan(run_id, ns, rx.plan_rows(ns_sources))
+            store.save_rebuild_plan(
+                run_id, ns, rx.plan_rows(ns_sources), entity_scope=entity_scopes[ns],
+            )
         except (ValueError, TypeError) as exc:
             raise svc.ReplayRefused(f"cannot save the rebuild plan for {ns}: {exc}") from exc
 
@@ -229,11 +250,30 @@ async def _erase_namespaces(
     return refused, erased
 
 
+async def _restore_entity_scopes(
+    graph: object, scope: list[str], entries: list[Any], refused: dict[str, str],
+    entity_scopes: dict[str, str], target_has_twin: Callable[[str], bool],
+) -> dict[str, Any]:
+    """Promote each fully rebuilt namespace back to its planned scope. A namespace with an
+    episode not rebuilt yet is left for the resume: a later episode would add SESSION entities."""
+    from menhir.services import graphiti_reextract as rx
+
+    restored: dict[str, Any] = {}
+    for ns in scope:
+        twins = [e.twin_uuid for e in entries if e.namespace == ns]
+        if ns in refused or not twins or not all(target_has_twin(t) for t in twins):
+            continue
+        result = await rx.restore_entity_scope(graph, ns, entity_scopes[ns])
+        if result is not None:
+            restored[ns] = result
+    return restored
+
+
 def _apply(
     settings: Any, bolt: str, backend: Any, run_id: str, scope: list[str], build: dict[str, str],
     sources: list[Any], entries: list[Any], max_spend: float, max_unknown: int,
     store: PaidAnswerStore,
-    unsaved: set[str], sidecar: Path, journal_db: Path | None,
+    unsaved: set[str], entity_scopes: dict[str, str], sidecar: Path, journal_db: Path | None,
 ) -> int:
     from menhir.infrastructure import graphiti_replay_outcomes as outcomes
     from menhir.infrastructure.embedding_dimensions import configured_embedding_dimension
@@ -248,7 +288,7 @@ def _apply(
     sources_by_ns: dict[str, list[Any]] = {}
     for source in sources:
         sources_by_ns.setdefault(source.namespace, []).append(source)
-    _save_unsaved_plans(store, run_id, scope, sources_by_ns, unsaved)
+    _save_unsaved_plans(store, run_id, scope, sources_by_ns, unsaved, entity_scopes)
     owner = f"ingest-reextract:{uuid.uuid4().hex}"
     journal = IngestApplyRunStore(db_path=journal_db) if journal_db else IngestApplyRunStore()
     journal.begin(
@@ -297,7 +337,10 @@ def _apply(
             record=record, heartbeat=lambda: journal.heartbeat(run_id, owner),
             semantic_digest_matches=lambda ns: False, migrate=True,
         )
-        return {**out, "erased": erased, "erase_refused": refused}
+        restored = await _restore_entity_scopes(
+            worker.graph_adapter, scope, entries, refused, entity_scopes, target_has_twin,
+        )
+        return {**out, "erased": erased, "erase_refused": refused, "scope_restored": restored}
 
     result = asyncio.run(go())
     result.pop("semantic_digest_equal", None)
@@ -335,15 +378,22 @@ def _run(
                 graph_store_id = store_id(backend)
                 build = _build_identity(settings, max_spend, max_unknown)
                 run_id = _run_id(graph_store_id, scope, build, run_name)
-                sources, unsaved = _plan(backend, run_store, scope, run_id, graph_store_id)
+                sources, unsaved, entity_scopes = _plan(
+                    backend, run_store, scope, run_id, graph_store_id,
+                )
                 entries = _entries(sources)
                 sha = svc.approval_sha(
-                    store_id=graph_store_id, scope=scope, entries=entries, build=build,
+                    store_id=graph_store_id, scope=scope, entries=entries,
+                    build={
+                        **build,
+                        **{f"entity_scope:{ns}": s for ns, s in sorted(entity_scopes.items())},
+                    },
                     target_id=graph_store_id,
                 )
                 if not apply_:
                     plan = _dry_run(
                         settings, sha, run_id, scope, build, sources, entries, sidecar, unsaved,
+                        entity_scopes,
                     )
                     typer.echo(json.dumps(plan, indent=2))
                     return 0
@@ -354,7 +404,7 @@ def _run(
                     )
                 return _apply(
                     settings, bolt, backend, run_id, scope, build, sources, entries, max_spend,
-                    max_unknown, run_store, unsaved, sidecar, journal_db,
+                    max_unknown, run_store, unsaved, entity_scopes, sidecar, journal_db,
                 )
         finally:
             run_store.close()

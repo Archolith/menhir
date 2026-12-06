@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS graphiti_rebuild_state (
     plan_sha256 TEXT NOT NULL,
     planned_at TEXT NOT NULL,
     erased_at TEXT,
+    entity_scope TEXT,
     PRIMARY KEY (run_id, namespace)
 )
 """
@@ -94,6 +95,10 @@ class PaidAnswerStore:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.executescript(_SCHEMA)
+        # A run store from before entity_scope: its saved plans load with no scope and refuse.
+        columns = {r[1] for r in self._conn.execute("PRAGMA table_info(graphiti_rebuild_state)")}
+        if "entity_scope" not in columns:
+            self._conn.execute("ALTER TABLE graphiti_rebuild_state ADD COLUMN entity_scope TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -191,24 +196,28 @@ class PaidAnswerStore:
         return cur.rowcount
 
     def save_rebuild_plan(
-        self, run_id: str, namespace: str, rows: list[dict[str, Any]],
+        self, run_id: str, namespace: str, rows: list[dict[str, Any]], *, entity_scope: str,
     ) -> str:
-        """Store the rebuild plan and its digest for one namespace."""
+        """Store the rebuild plan, its digest and the entity scope to restore for one namespace."""
         if not rows:
             raise ValueError("rebuild plan cannot be empty")
+        if not entity_scope:
+            raise ValueError("rebuild plan needs an entity scope")
         plan_json = json.dumps(rows, sort_keys=True, separators=(",", ":"))
         plan_sha256 = hashlib.sha256(plan_json.encode("utf-8")).hexdigest()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 state = self._conn.execute(
-                    "SELECT plan_sha256 FROM graphiti_rebuild_state "
+                    "SELECT plan_sha256, entity_scope FROM graphiti_rebuild_state "
                     "WHERE run_id = ? AND namespace = ?",
                     (run_id, namespace),
                 ).fetchone()
                 if state is not None:
                     if state[0] != plan_sha256:
                         raise ValueError(f"rebuild plan changed for {namespace}")
+                    if state[1] != entity_scope:
+                        raise ValueError(f"rebuild entity scope changed for {namespace}")
                     self._conn.execute("COMMIT")
                     return plan_sha256
                 self._conn.executemany(
@@ -231,8 +240,8 @@ class PaidAnswerStore:
                 )
                 self._conn.execute(
                     "INSERT INTO graphiti_rebuild_state (run_id, namespace, plan_sha256, "
-                    "planned_at, erased_at) VALUES (?, ?, ?, ?, NULL)",
-                    (run_id, namespace, plan_sha256, utc_now_iso()),
+                    "planned_at, erased_at, entity_scope) VALUES (?, ?, ?, ?, NULL, ?)",
+                    (run_id, namespace, plan_sha256, utc_now_iso(), entity_scope),
                 )
                 self._conn.execute("COMMIT")
             except Exception:
@@ -267,6 +276,16 @@ class PaidAnswerStore:
             }
             for row in rows
         ]
+
+    def rebuild_entity_scope(self, run_id: str, namespace: str) -> str | None:
+        """The entity scope saved with the plan; ``None`` when unplanned or saved without one."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT entity_scope FROM graphiti_rebuild_state "
+                "WHERE run_id = ? AND namespace = ?",
+                (run_id, namespace),
+            ).fetchone()
+        return None if row is None else row[0]
 
     def mark_namespace_erased(self, run_id: str, namespace: str) -> None:
         """Mark a planned namespace as erased."""

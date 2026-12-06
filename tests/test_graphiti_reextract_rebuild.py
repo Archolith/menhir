@@ -326,7 +326,7 @@ def test_plan_rows_from_rows_round_trip(tmp_path: Path) -> None:
     )
     sources = mod.plan_namespace(backend, "ns1", store_id="s1")
     rows = mod.plan_rows(sources)
-    store.save_rebuild_plan("run", "ns1", rows)
+    store.save_rebuild_plan("run", "ns1", rows, entity_scope="SESSION")
     assert store.load_rebuild_plan("run", "ns1") == rows
     plan_backend = _plan_backend(
         [
@@ -355,7 +355,7 @@ def test_plan_from_rows_missing_queue(tmp_path: Path) -> None:
             "twin_row": {"uuid": "t1"},
         }
     ]
-    store.save_rebuild_plan("run", "ns1", rows)
+    store.save_rebuild_plan("run", "ns1", rows, entity_scope="SESSION")
     plan_backend = _plan_backend([])
     with pytest.raises(ReplayRefused):
         mod.plan_from_rows(plan_backend, "ns1", rows, "run", store_id="s1")
@@ -372,9 +372,9 @@ def test_save_rebuild_plan_different_plan_raises(tmp_path: Path) -> None:
             "twin_row": {"uuid": "t1"},
         }
     ]
-    store.save_rebuild_plan("run", "ns1", rows)
+    store.save_rebuild_plan("run", "ns1", rows, entity_scope="SESSION")
     with pytest.raises(ValueError):
-        store.save_rebuild_plan("run", "ns1", [dict(rows[0], twin_uuid="t2")])
+        store.save_rebuild_plan("run", "ns1", [dict(rows[0], twin_uuid="t2")], entity_scope="SESSION")
 
 
 def test_save_rebuild_plan_same_plan_twice_noop(tmp_path: Path) -> None:
@@ -388,8 +388,8 @@ def test_save_rebuild_plan_same_plan_twice_noop(tmp_path: Path) -> None:
             "twin_row": {"uuid": "t1"},
         }
     ]
-    first = store.save_rebuild_plan("run", "ns1", rows)
-    second = store.save_rebuild_plan("run", "ns1", rows)
+    first = store.save_rebuild_plan("run", "ns1", rows, entity_scope="SESSION")
+    second = store.save_rebuild_plan("run", "ns1", rows, entity_scope="SESSION")
     assert first == second
 
 
@@ -405,7 +405,7 @@ def test_save_rebuild_plan_not_json_safe(tmp_path: Path) -> None:
         }
     ]
     with pytest.raises(TypeError):
-        store.save_rebuild_plan("run", "ns1", rows)
+        store.save_rebuild_plan("run", "ns1", rows, entity_scope="SESSION")
 
 
 # --------------------------------------------------------------------------- namespace_erased
