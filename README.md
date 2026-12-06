@@ -287,6 +287,13 @@ text; see [known limitations](#known-limitations) and the
 [readiness page](docs/personal-memory-readiness.md) for the delay, restart behavior and
 opt-out.
 
+These lanes learn only from what the user said, never from an agent's own notes. That evidence
+comes from the turn-capture hook, which `menhir setup --install-claude-hooks` offers (or
+`--capture-turns`), or from `add_memory` calls that pass the user's exact words as
+`user_statement`. Without either, counts and current values stay empty. The lanes run every
+5 minutes, so a count shows up a few minutes after the statements it counts; until then a count
+question returns the individual mentions with a note that no total exists yet.
+
 ### Why ingestion comes first
 
 Menhir treats retrieval as the evidence selector, not the place where missing semantic
@@ -420,6 +427,11 @@ run them by hand.
   (`MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`) and counting
   (`MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED`). With a paid provider these add to the cost of each
   memory. Set any of them to `false` to turn that lane off.
+- **Turn capture is opt-in.** `menhir setup --install-claude-hooks` asks before installing the
+  hook that records what you type; non-interactive runs leave it off unless `--capture-turns` is
+  passed. It keeps only prompts that match a keyword filter (numbers, dates, "I have", "we
+  decided", "again", "failed" and similar), scrubs secrets, and writes to your own Menhir.
+  `menhir hook uninstall` removes it.
 - **Conflict review.** An hourly scheduler job sends up to 20 newly detected contradictions to
   the LLM for confirmation. It has no separate switch.
 - **Source-memory embeddings.** Each memory gets one extra embedding call at ingest, and each

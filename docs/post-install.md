@@ -178,7 +178,19 @@ menhir setup --install-claude-hooks --hook-location user
 The standalone equivalent is `menhir hook install`. Re-running either command replaces only Menhir's
 own entries and preserves unrelated hooks. Malformed JSON is rejected rather than overwritten.
 
+`menhir setup --install-claude-hooks` also asks whether to install the packaged turn-capture hook
+(`menhir hook run --event capture` on `UserPromptSubmit`). It records what you type, keeping only
+prompts that match a keyword filter (numbers, dates, "I have", "we decided", "again", "failed" and
+similar), scrubs secrets, and writes them to your own Menhir as user statements. Counting and
+current-value answers are built only from user statements, so without this hook (or agents passing
+`user_statement` to `add_memory`) they stay empty. Pass `--capture-turns` or `--no-capture-turns` to
+skip the question; non-interactive runs leave it off. `menhir hook install --capture-turns` does the
+same, and `menhir hook uninstall` removes it with the other Menhir hooks.
+
 ### Evidence and file-event producers
+
+The packaged turn-capture hook described above is the one capture hook setup offers, and it asks first.
+The producers in this section are separate scripts.
 
 TurnEvidence, memory-admission, file-event, and policy-guard producers are privacy- or policy-relevant
 and are not silently enabled by setup. Review and install only the integrations you want:

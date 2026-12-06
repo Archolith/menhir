@@ -16,7 +16,7 @@ from menhir.domain.assertion_operations import (
     is_counting_occurrence,
     is_value_claim,
 )
-from menhir.domain.count_anchor_hint import count_anchor_hint
+from menhir.domain.count_anchor_hint import count_anchor_hint, count_unavailable_hint
 from menhir.domain.count_match import match_slot_row
 from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.namespace import namespace_to_group_ids, stamped_namespace
@@ -2500,6 +2500,16 @@ async def _run_recall(
             ),
         )
 
+    # A count question with no counted View in the authority layer gets raw mentions only;
+    # say so, so a client does not present them as a total (#1110).
+    _hints = [
+        count_anchor_hint(query) if getattr(service, "anchored_count_hint", True) else None,
+        count_unavailable_hint(
+            query,
+            has_counted_total=not service.counting_enabled
+            or any(getattr(v, "basis", None) == "counted" for v in (authority_layer or ())),
+        ),
+    ]
     return RecallResult(
         warden_status=warden_status if include_warden_status else None,
         warden_notice=warden_status.notice(),
@@ -2513,8 +2523,5 @@ async def _run_recall(
         trace=retrieval_trace,
         authority_layer=tuple(authority_layer) or None,
         source_memories=source_memories,
-        query_hint=(
-            count_anchor_hint(query)
-            if getattr(service, "anchored_count_hint", True) else None
-        ),
+        query_hint=" ".join(h for h in _hints if h) or None,
     )

@@ -330,6 +330,7 @@ def apply_setup(
     configure_git_hooks: bool = True,
     force_git_hooks: bool = False,
     install_claude: bool = False,
+    capture_turns: bool = False,
     hook_location: str = "project",
     workspace: str = "",
     provider: str | None = None,
@@ -413,8 +414,11 @@ def apply_setup(
             location=hook_location,
             workspace=workspace,
             project_dir=repo,
+            capture_turns=capture_turns,
         )
         changes.append(f"installed Claude-compatible hooks in {settings_path}")
+        if capture_turns:
+            changes.append("enabled turn capture (UserPromptSubmit) for counts and current values")
 
     return changes
 
@@ -468,6 +472,14 @@ def setup(
         bool,
         typer.Option("--install-claude-hooks", help="Install opt-in Claude-compatible recall hooks."),
     ] = False,
+    capture_turns: Annotated[
+        bool | None,
+        typer.Option(
+            "--capture-turns/--no-capture-turns",
+            help="With --install-claude-hooks: also record what you type (prompts that pass a keyword filter) "
+            "as user statements in your own Menhir, so counts and current values work. Asked when omitted.",
+        ),
+    ] = None,
     hook_location: Annotated[str, typer.Option(help="Claude hook location: project or user.")] = "project",
     workspace: Annotated[str, typer.Option(help="Workspace key required for project Claude hooks.")] = "",
     install_watchdog: Annotated[
@@ -504,12 +516,28 @@ def setup(
                 raise typer.Exit(1)
             typer.echo("Next: run 'menhir setup' to apply, then 'menhir up' to start the server.")
         else:
+            capture_enabled = False
+            if install_claude:
+                if capture_turns is not None:
+                    capture_enabled = capture_turns
+                elif sys.stdin.isatty():
+                    capture_enabled = typer.confirm(
+                        "Also record what you type to Menhir so counts and current values work?\n"
+                        "  Only prompts matching a keyword filter (about 1 in 5 in testing) are kept, scrubbed of\n"
+                        "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
+                        default=True,
+                    )
+                else:
+                    typer.echo(
+                        "Turn capture is off; rerun with --capture-turns to record user statements for counts."
+                    )
             changes = apply_setup(
                 checkout,
                 create_env=create_env,
                 configure_git_hooks=git_hooks,
                 force_git_hooks=force_git_hooks,
                 install_claude=install_claude,
+                capture_turns=capture_enabled,
                 hook_location=hook_location,
                 workspace=workspace,
                 provider=provider,

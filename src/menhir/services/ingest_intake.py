@@ -233,6 +233,10 @@ class IngestIntakeMixin:
         agent_quoted_turn_id: str | None = None
         statement_text = (user_statement or "").strip()
         if statement_text:
+            # One add_memory request is one statement: key the evidence on the request so a repeated
+            # identical statement stays a separate observation instead of merging onto the first
+            # (#1110). With an idempotency key, use it: two racing first submits of one request
+            # must merge onto one node, since the loser returns the winner's anchor below.
             try:
                 recorded = self.graph_adapter.record_turn_evidence(
                     text=statement_text,
@@ -242,6 +246,7 @@ class IngestIntakeMixin:
                     session_id=session.session_id,
                     namespace=namespace,
                     source_client=(session.client_name or None),
+                    prompt_id=ingest_key or episode_uuid,
                 )
                 agent_quoted_turn_id = str(recorded.get("turn_id") or "").strip() or None
             except Exception:

@@ -1,0 +1,234 @@
+"""Packaged twin of ``scripts/hooks/menhir_turn_evidence.py`` (issue #1110).
+
+Observes every Claude Code ``UserPromptSubmit`` prompt but stores only those that pass the
+deterministic triage; no LLM runs here. Writes straight to the graph like the in-package recall
+hook (not over HTTP), prints nothing to stdout, and never fails the user's turn. The triage
+tables below are verbatim copies of ``scripts/hooks/menhir_turn_evidence_common.py``, pinned
+equal by a parity test.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import logging
+from typing import Any, Callable
+
+logger = logging.getLogger(__name__)
+
+SOURCE_KIND = "claude_code_hook"
+SOURCE_CLIENT = "claude_code"
+TRIAGE_VERSION = "menhir-cli-capture-v1"
+HOOK_VERSION = "menhir-cli-capture-v1"
+
+# --- deterministic triage (verbatim copy of menhir_turn_evidence_common.py) -------------------------
+
+
+_NUMBER_RE = re.compile(r"\b\d+(?:\.\d+)?\b")
+_MONEY_RE = re.compile(r"\$\s*\d+|\b\d+\s?(?:usd|dollars|bucks|cents)\b")
+_DATE_RE = re.compile(
+    r"\b(?:today|yesterday|tomorrow|last\s+week|next\s+week|last\s+month|this\s+year|"
+    r"january|february|march|april|may|june|july|august|september|october|november|december|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+)
+
+#: deterministic phrase signals -> reason label. Kept intentionally small and local; tune as needed.
+_PHRASE_RULES: dict[str, tuple[str, ...]] = {
+    "i_have": ("i have", "i've got", "i own", "i keep"),
+    "i_bought": ("i bought", "i purchased", "i got ", "i acquired"),
+    "i_use": ("i use", "i'm using", "i am using"),
+    "preference": ("i prefer", "i like", "i don't like", "i do not like", "i hate", "i love", "i enjoy"),
+    "cessation": ("i no longer", "i stopped", "i quit", "cancelled", "canceled", "closed",
+                  "retired", "deprecated", "archived", "shut down"),
+    "remember": ("remember", "save this", "note that", "keep in mind", "for the record"),
+    "change": ("changed from", "changed to", "now it is", "now it's", "current is", "currently",
+               "the current", "switched to", "moved to"),
+    "decision": ("we decided", "we agreed", "i decided", "decision:", "let's go with", "going with"),
+    "correction": ("actually", "correction", "not anymore", "no longer", "to be clear", "i meant"),
+    # Repeated or notable happenings, so "the deploy failed again" reaches the counting lane (#1110).
+    "occurrence": ("again", "failed", "broke", "crashed", "went down", "outage", "happened"),
+    "possession_state": ("my ", "our "),
+}
+
+
+#: Wrapper tags the HOST injects into the `prompt` field. What is inside them is machine-generated --
+#: background-task completions, slash-command envelopes, re-injected context -- and the user never
+#: typed a character of it. It arrives on the same field as their words, so without this it is stored
+#: `role='user', declarant='user'`: a claim about who said it that is simply false. ADR 0001 makes
+#: declarant load-bearing precisely because downstream consumers may not second-guess it, so the lie
+#: does not stay contained -- `create_evidence_projection` is fail-closed on `declarant='user'` and a
+#: task notification walks straight through it into an `:Episodic` stamped `source='user'`.
+_HARNESS_TAGS = (
+    "task-notification",
+    "system-reminder",
+    "local-command-caveat",
+    "local-command-stdout",
+    "command-name",
+    "command-message",
+    "command-args",
+)
+
+#: Balanced block. The backreference pins the close tag to the tag that opened it, so a stray
+#: `</command-args>` cannot terminate a `<system-reminder>` and swallow the user's words with it.
+_HARNESS_BLOCK_RE = re.compile(
+    r"<(" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*?</\1\s*>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+#: An opened-but-never-closed harness block, stripped to end-of-prompt. Observed in the wild: 6 of 469
+#: captured notifications arrived truncated mid-block. Treating the remainder as harness text can cost
+#: a turn if a user ever literally types `<system-reminder>`; treating it as user text costs a stored
+#: falsehood. Dropping a turn is recoverable, wrong provenance is not, so this errs toward dropping.
+_HARNESS_UNCLOSED_RE = re.compile(
+    r"<(?:" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*\Z",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def strip_harness_blocks(text: str) -> str:
+    """Return only what the USER typed, with host-injected blocks removed.
+
+    Runs BEFORE triage, which matters twice over. The obvious effect is that a prompt which was
+    nothing but a notification now has no text left and is dropped instead of stored as a user
+    statement. The less obvious one is that triage stops reading machine text: 468 of the 469
+    notifications captured in production qualified on reason `number`, matching the hex digits in
+    their own `task-id` and `tool-use-id`. Stripping after triage would fix neither.
+
+    Substitutes a space rather than empty string so removing a mid-sentence block cannot fuse the
+    words on either side of it into one.
+    """
+    if not text:
+        return ""
+    out = _HARNESS_BLOCK_RE.sub(" ", text)
+    out = _HARNESS_UNCLOSED_RE.sub(" ", out)
+    return out.strip()
+
+
+def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
+    """Deterministic, LLM-free triage. Returns (is_candidate, sorted_reasons). A prompt is a candidate
+    if it matches any evidence signal; a boring instruction to the agent matches nothing and is
+    dropped. This is the SINGLE triage every producer shares."""
+    t = (text or "").lower()
+    reasons: list[str] = []
+    if _NUMBER_RE.search(t):
+        reasons.append("number")
+    if _MONEY_RE.search(t):
+        reasons.append("money")
+    if _DATE_RE.search(t):
+        reasons.append("date_time")
+    for reason, phrases in _PHRASE_RULES.items():
+        if any(p in t for p in phrases):
+            reasons.append(reason)
+    return (bool(reasons), sorted(set(reasons)))
+
+
+# --- capture ----------------------------------------------------------------------------------------
+
+
+def build_capture_record(hook_input: dict) -> dict[str, Any] | None:
+    """Keyword arguments for ``record_turn_evidence``, or None when there is nothing to store."""
+    prompt = hook_input.get("prompt")
+    if not prompt or not str(prompt).strip():
+        return None
+    # Strip BEFORE triage, and store the stripped text: the record is stamped `declarant='user'`,
+    # so whatever survives here is what Menhir will assert the user said.
+    text = strip_harness_blocks(str(prompt))
+    if not text:
+        return None
+    is_candidate, reasons = triage_user_prompt(text)
+    if not is_candidate:
+        return None
+    # None is the default silo, the same one add_memory and recall use without a namespace; unlike
+    # the script producer it does NOT use the cwd folder name.
+    namespace = (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip() or None
+    session_id = hook_input.get("session_id") or None
+    return dict(
+        text=text,
+        role="user",
+        declarant="user",
+        session_id=session_id,
+        namespace=namespace,
+        source_kind=SOURCE_KIND,
+        source_client=SOURCE_CLIENT,
+        hook_version=HOOK_VERSION,
+        source_id=session_id or hook_input.get("transcript_path"),
+        cwd=hook_input.get("cwd"),
+        transcript_path=hook_input.get("transcript_path"),
+        prompt_id=(hook_input.get("prompt_id") or None),
+        triage_reason=reasons,
+        triage_version=TRIAGE_VERSION,
+    )
+
+
+def capture_turn(hook_input: dict, record: Callable[..., Any]) -> bool:
+    """Build the record and hand it to ``record``; True when a turn was recorded.
+
+    Does not catch exceptions -- the caller owns fail-open handling."""
+    kwargs = build_capture_record(hook_input)
+    if kwargs is None:
+        return False
+    record(**kwargs)
+    return True
+
+
+def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
+    """Open only the graph fast path; return ``(record_turn_evidence, close)``.
+
+    Mirrors the first lines of ``menhir.cli.bootstrap.build_hook_services``. Imports stay inside
+    the function so a dropped prompt never pays the menhir import cost."""
+    from menhir.cli.hook import _load_env
+    from menhir.config import MemorySettings
+    from menhir.core.bootstrap import build_graph_adapter, resolve_graph_extensions
+    from menhir.infrastructure.graph_backend import open_graph_store
+
+    _load_env()
+    settings = MemorySettings.from_env()
+    store = open_graph_store(settings)
+    adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
+
+    def close() -> None:
+        try:
+            closer = getattr(store, "close", None)
+            if callable(closer):
+                closer()
+        except Exception:
+            logger.debug("menhir capture: graph store close failed", exc_info=True)
+
+    return adapter.record_turn_evidence, close
+
+
+Opener = Callable[[], tuple[Callable[..., Any], Callable[[], None]]]
+
+
+def run_capture(stdin: Any = None, opener: Opener | None = None) -> bool:
+    """Entry point for ``menhir hook run --event capture``; True when a turn was recorded.
+
+    Never writes to stdout (a UserPromptSubmit hook's stdout is injected into the user's prompt)
+    and never raises."""
+    stdin = stdin if stdin is not None else sys.stdin
+    isatty = getattr(stdin, "isatty", None)
+    if callable(isatty) and isatty():
+        return False
+    try:
+        hook_input = json.load(stdin)
+    except Exception as exc:
+        print(f"menhir capture: stdin parse failed ({type(exc).__name__})", file=sys.stderr)
+        return False
+    if not isinstance(hook_input, dict):
+        return False
+    # Triage first: a dropped prompt never opens a DB connection.
+    kwargs = build_capture_record(hook_input)
+    if kwargs is None:
+        return False
+    try:
+        record, close = (opener or _open_recorder)()
+        try:
+            record(**kwargs)
+            return True
+        finally:
+            close()
+    except Exception as exc:
+        print(f"menhir capture: not recorded ({type(exc).__name__})", file=sys.stderr)
+        return False
