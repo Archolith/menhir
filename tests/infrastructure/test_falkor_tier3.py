@@ -423,8 +423,8 @@ def test_falkor_phase3_consolidation_and_projection_lifecycle(tmp_path):
         )
         assert fresh.state == "fresh"
 
-        # 3. Fail-closed atomicity: a mutating materializer callback must be rejected
-        # BEFORE executing any write against FalkorDB, leaving zero partial writes.
+        # 3. Staged-write atomicity: a materializer callback that stages a write and then
+        # raises must dispatch nothing to FalkorDB, leaving zero partial writes.
         target2 = ProjectionTarget(subject_id="subj-2", key=("k2",), namespace="ns1")
         tokens2 = proj.dirty_targets(defn, [target2], reason="atomicity_test")
         assert len(tokens2) == 1
@@ -433,7 +433,7 @@ def test_falkor_phase3_consolidation_and_projection_lifecycle(tmp_path):
             tx.execute("CREATE (p:PartialProjectionWrite {id: 'should-never-exist'})")  # type: ignore[attr-defined]
             raise RuntimeError("boom after partial write")
 
-        with pytest.raises(NotImplementedError):
+        with pytest.raises(RuntimeError, match="boom after partial write"):
             proj.commit(
                 tokens2[0],
                 derivation_id="deriv-bad",
