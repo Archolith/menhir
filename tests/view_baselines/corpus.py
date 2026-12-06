@@ -34,6 +34,11 @@ SOURCE = "a0-baseline"
 
 
 def subject_uuid(namespace: str, name: str) -> str:
+    # "me" is the namespace's canonical self, the subject a first-person question resolves to (#1185).
+    if name == "me":
+        from menhir.domain.self_identity import self_uuid_for_namespace
+
+        return self_uuid_for_namespace(namespace)
     return str(uuid.uuid5(_BASE, f"{namespace}/{name}"))
 
 

@@ -1,3 +1,15 @@
+## 2026-12-06 - The A0 recall baseline answers its museum count question with a counted total (#1185)
+
+- `tests/view_baselines/corpus.py`: the corpus subject "me" is the namespace's canonical self, so
+  first-person questions resolve to it and the subject gate admits its slots.
+- `tests/view_baselines/test_stored_view_baselines_live.py`, `test_recall_baselines_live.py`:
+  `populate()` takes a `mode` override. The recall harness rebuilds its namespace with count
+  matching on, as live recall reads it, and embeds the planted assertions before the graph is
+  exported. The frozen-graph test fails if the fixture holds no embedded assertions.
+- `tests/fixtures/view_baselines/`: regenerated. The stored and fold goldens differ only by the
+  new "me" uuid. The recall golden now returns `museum_count = 7` (counted) for "How many museum
+  visits have I made?" in a0-base-a, and every query carries the scalar verdicts recall surfaces.
+
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 
 - `src/menhir/services/ingest_intake.py`: `add_memory(user_statement=...)` keys its evidence on the
@@ -93,7 +105,3 @@
 - `src/menhir/extensions.py`: `EXTENSION_API_VERSION = 1` and a required keyword field `ProjectionExtension.extension_api`. `RuntimeExtensions` refuses a missing, non-int or different value, so an incompatible extension fails at registration, before any graph or runtime resource exists. The number is separate from the package version and goes up only when the extension contract changes.
 - `examples/decision_timeline.py`: declares `extension_api=EXTENSION_API_VERSION`. Extensions written for v0.3.22 must add the field.
 - `tests/test_runtime_extension_registry.py`: a different version, `0`, `True`, a float and a string are refused; the field is required; `create_app` fails before the runtime connects or binds the process registry.
-
-## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
-
-- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.

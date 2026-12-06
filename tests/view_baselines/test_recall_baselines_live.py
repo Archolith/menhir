@@ -52,6 +52,7 @@ from tests.view_baselines.test_stored_view_baselines_live import populate
 pytestmark = [pytest.mark.online]
 
 NS_ONE = corpus.NS_A          # typed corpus planted here too (scalar + counted slots)
+_RECALL_MODE = (True, True)    # (counting_enabled, count_match), as live recall reads
 NS_TWO = "a0-recall-b"
 
 TURNS: tuple[tuple[str, str], ...] = (
@@ -223,6 +224,23 @@ def _build(provider: str, monkeypatch: pytest.MonkeyPatch):
     return build_memory_services(_settings(provider, monkeypatch))
 
 
+def _embed_assertions(repo: Any, settings: MemorySettings) -> None:
+    """Give the planted assertions the `name_embedding` production writes carry: the observation lane
+    matches only embedded assertions, so without this the fixture never yields a verdict (#1185)."""
+    from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+    from menhir.infrastructure.view_embedder import make_view_embedder, view_embedder_version
+
+    embed, version = make_view_embedder(settings), view_embedder_version(settings)
+    assert embed is not None and version, "the deterministic provider must back the view embedder"
+    assertions = TypedAssertionRepository(repo)
+    progress: dict[str, int] = {}
+    for _ in range(20):
+        progress = assertions.backfill_assertion_embeddings(embed, embed_version=version)
+        if not progress["remaining"]:
+            return
+    pytest.fail(f"assertion embedding backfill did not finish: {progress}")
+
+
 def _fresh_ingest_and_export(repo: Any, provider: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from menhir.core.bootstrap import prepare_memory_runtime
 
@@ -232,7 +250,9 @@ def _fresh_ingest_and_export(repo: Any, provider: str, monkeypatch: pytest.Monke
     try:
         loop.run_until_complete(prepare_memory_runtime(services))
         loop.run_until_complete(_ingest(services))
-        populate(services.graph_adapter, NS_ONE)          # typed scalar + counted slots, Views rebuilt
+        # Views keyed the way recall reads them: recall always matches counts (#1185).
+        populate(services.graph_adapter, NS_ONE, mode=_RECALL_MODE)
+        _embed_assertions(repo, _settings(provider, monkeypatch))
     finally:
         loop.close()
     data = export_graph(repo)
@@ -271,6 +291,12 @@ def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     if not GRAPH_PATH.exists():
         pytest.fail(f"missing graph fixture {GRAPH_PATH.name}; generate with {REBUILD_GRAPH_ENV}=1")
     data = read_graph(GRAPH_PATH)
+    assert any(
+        "TypedAssertion" in n.get("labels", []) and n["props"].get("name_embedding") for n in data["nodes"]
+    ), (
+        f"{GRAPH_PATH.name} has no assertion embeddings, so recall can never return a verdict; "
+        f"rebuild it with {REBUILD_GRAPH_ENV}=1"
+    )
 
     # Nothing is ingested here. Schema bootstrap runs on the EMPTY database first (it would otherwise
     # recount edge_count on loaded nodes), then the fixed graph replaces whatever is there.
@@ -315,7 +341,7 @@ def test_recall_baseline_rerank_on(test_neo4j_repo, provider, monkeypatch):
     try:
         loop.run_until_complete(prepare_memory_runtime(services))
         loop.run_until_complete(_ingest(services))
-        populate(services.graph_adapter, NS_ONE)
+        populate(services.graph_adapter, NS_ONE, mode=_RECALL_MODE)
         first = loop.run_until_complete(_run_queries(services))
         second = loop.run_until_complete(_run_queries(services))
         diffs = _diff_paths(_norm(first), _norm(second))

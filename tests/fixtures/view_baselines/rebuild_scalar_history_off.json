@@ -134,7 +134,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "value_kind": "clock_time"
       },
@@ -171,7 +171,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "usd",
         "value_kind": "money"
       },
@@ -205,7 +205,7 @@
         "scope": "gym",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "value_kind": "count"
       },
@@ -239,7 +239,7 @@
         "scope": "run",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "value_kind": "count"
       },
@@ -273,7 +273,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "value_kind": "count"
       },
@@ -314,7 +314,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "value_kind": "count"
       },
@@ -348,7 +348,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "value_kind": "count"
       },
@@ -385,7 +385,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "value_kind": "clock_time"
       },
@@ -419,7 +419,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "kg",
         "value_kind": "measurement"
       },
@@ -453,7 +453,7 @@
         "scope": "",
         "source": "scalar-history",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "lb",
         "value_kind": "measurement"
       }
@@ -466,7 +466,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "bedtime",
             "",
             "clock_time",
@@ -476,7 +476,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "budget",
             "",
             "money",
@@ -486,7 +486,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "goal",
             "gym",
             "count",
@@ -496,7 +496,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "goal",
             "run",
             "count",
@@ -506,7 +506,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "gym_sessions",
             "",
             "count",
@@ -516,7 +516,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "owned",
             "",
             "count",
@@ -526,7 +526,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "savings",
             "",
             "count",
@@ -536,7 +536,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "wake",
             "",
             "clock_time",
@@ -546,7 +546,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "weight",
             "",
             "measurement",
@@ -556,7 +556,7 @@
         {
           "error": "RuntimeError: scalar_history contributor edge sink is unavailable",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "weight",
             "",
             "measurement",
@@ -566,7 +566,7 @@
       ],
       "results": [],
       "retired": 0,
-      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
       "written": 0
     }
   },
@@ -579,7 +579,7 @@
       "failed_slots": [],
       "results": [],
       "retired": 0,
-      "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+      "subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
       "written": 0
     }
   }

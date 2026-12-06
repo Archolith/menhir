@@ -72,13 +72,16 @@ def _plant(repo, namespace: str) -> None:
         )
 
 
-def populate(adapter, namespace: str, *, extras: bool = True) -> None:
-    """Plant the corpus and rebuild every View kind for one namespace."""
+def populate(adapter, namespace: str, *, extras: bool = True,
+             mode: tuple[bool, bool] | None = None) -> None:
+    """Plant the corpus and rebuild every View kind for one namespace.
+
+    `mode` (counting_enabled, count_match) overrides the namespace's MODE entry."""
     _plant(adapter.neo4j, namespace)
     for assertion in corpus.typed_assertions(namespace):
         res = adapter.record_typed_assertion(assertion)
         assert res, res
-    counting, match = MODE[namespace]
+    counting, match = mode or MODE[namespace]
     service = adapter.scalar_state_service(
         scalar_history_enabled=True, counting_enabled=counting, count_match=match)
     for subject in corpus.subjects(namespace):
