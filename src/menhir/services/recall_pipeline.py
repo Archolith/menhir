@@ -656,7 +656,7 @@ def _count_unavailable_note(service: Any, query: str, namespace: str | None, aut
     Only where a total could have come back: counting and the authority layer on, and a namespace
     (the layer is built only for one). Any current verdict, stated or counted, is an answer."""
     applies = (
-        service.counting_enabled
+        getattr(service, "counting_enabled", False)
         and getattr(service, "scalar_view_authority_enabled", False)
         and namespace is not None
         and not any(getattr(v, "kind", None) == "current" for v in (authority_layer or ()))
