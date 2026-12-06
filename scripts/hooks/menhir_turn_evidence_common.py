@@ -66,6 +66,8 @@ _PHRASE_RULES: dict[str, tuple[str, ...]] = {
                "the current", "switched to", "moved to"),
     "decision": ("we decided", "we agreed", "i decided", "decision:", "let's go with", "going with"),
     "correction": ("actually", "correction", "not anymore", "no longer", "to be clear", "i meant"),
+    # Repeated or notable happenings, so "the deploy failed again" reaches the counting lane (#1110).
+    "occurrence": ("again", "failed", "broke", "crashed", "went down", "outage", "happened"),
     "possession_state": ("my ", "our "),
 }
 

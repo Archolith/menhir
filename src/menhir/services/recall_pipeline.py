@@ -16,7 +16,7 @@ from menhir.domain.assertion_operations import (
     is_counting_occurrence,
     is_value_claim,
 )
-from menhir.domain.count_anchor_hint import count_anchor_hint
+from menhir.domain.count_anchor_hint import count_anchor_hint, count_unavailable_hint
 from menhir.domain.count_match import match_slot_row
 from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.namespace import namespace_to_group_ids, stamped_namespace
@@ -648,6 +648,20 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
         for task in owned:
             if not task.done():
                 task.cancel()
+
+
+def _count_unavailable_note(service: Any, query: str, namespace: str | None, authority_layer: Any) -> str | None:
+    """The #1110 note for a count question that recall answers with mentions and no total.
+
+    Only where a total could have come back: counting and the authority layer on, and a namespace
+    (the layer is built only for one). A current or as-of verdict, stated or counted, is an answer."""
+    applies = (
+        getattr(service, "counting_enabled", False)
+        and getattr(service, "scalar_view_authority_enabled", False)
+        and namespace is not None
+        and not any(getattr(v, "kind", None) in ("current", "as_of") for v in (authority_layer or ()))
+    )
+    return count_unavailable_hint(query, has_counted_total=not applies)
 
 
 async def _run_recall(
@@ -1985,6 +1999,7 @@ async def _run_recall(
                 search_error=search_error,
                 authority_layer=tuple(authority_layer) or None,
                 source_memories=source_memories,
+                query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
             )
         empty_note = (
             "Recall search backend failed; this is not a confirmed zero-match result."
@@ -2009,6 +2024,7 @@ async def _run_recall(
             search_error=search_error,
             authority_layer=tuple(authority_layer) or None,
             source_memories=source_memories,
+            query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
         )
 
     # --- Frontier provenance: derive evidence_kinds + project for the oracle/warden path ---
@@ -2500,6 +2516,10 @@ async def _run_recall(
             ),
         )
 
+    _hints = [
+        count_anchor_hint(query) if getattr(service, "anchored_count_hint", True) else None,
+        _count_unavailable_note(service, query, namespace, authority_layer),
+    ]
     return RecallResult(
         warden_status=warden_status if include_warden_status else None,
         warden_notice=warden_status.notice(),
@@ -2513,8 +2533,5 @@ async def _run_recall(
         trace=retrieval_trace,
         authority_layer=tuple(authority_layer) or None,
         source_memories=source_memories,
-        query_hint=(
-            count_anchor_hint(query)
-            if getattr(service, "anchored_count_hint", True) else None
-        ),
+        query_hint=" ".join(h for h in _hints if h) or None,
     )

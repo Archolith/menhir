@@ -67,7 +67,9 @@ unrelated whole-repository cleanup into part of an ordinary change.
 
 - selective Ruff correctness gates;
 - the complete offline suite with no marker filter; and
-- graph-backed online tests against a disposable Neo4j service, excluding tests requiring an LLM.
+- graph-backed online tests against disposable Neo4j and embedded FalkorDBLite, excluding tests
+  requiring an LLM. For local Falkor verification on Linux, install the `falkordblite` version
+  pinned in the online job's dependency step.
 
 Required CI must be green on the exact SHA being merged or released. A later local edit invalidates
 an earlier CI result. PyPI publication already enforces this exact-SHA test gate.
@@ -79,6 +81,16 @@ direct driver and query access from application code. Run
 temporary user, then checks that new application connections use the backend's credentials. Set
 `MENHIR_TEST_NEO4J_URI`, `MENHIR_TEST_NEO4J_PASSWORD`, and optionally `MENHIR_TEST_NEO4J_USER`.
 Use a test account that can create and drop users on the disposable database.
+
+For Neo4j/FalkorDBLite parity, run the named interface check in
+`tests/infrastructure/test_backend_isolation_lint.py` and the affected live tests with
+`--run-online` against both disposable stores. The interface check covers named operations and
+signatures. For a changed query, use `tests/infrastructure/test_falkor_named_operation_parity.py`
+to compare results and refusal cases on both engines. For a replay change, include
+`tests/infrastructure/test_worker_replay_backend_parity.py` and
+`tests/infrastructure/test_replay_recovery_backend_parity.py` to check both transfer directions,
+provider-free replay, and recovery after interruption. Add a paired live case when an operation's
+behavior changes and record any cases the run could not exercise.
 
 ## Risk tiers
 

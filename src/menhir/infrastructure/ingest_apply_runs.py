@@ -111,8 +111,9 @@ class IngestApplyRunStore:
         model: str,
         targets: list[str],
         owner_token: str,
+        resume_only: bool = False,
     ) -> dict[str, Any]:
-        """Create the run, or claim an existing one for resume after checking it matches."""
+        """Claim a matching run, or create one when the caller permits a fresh apply."""
         self._ensure_ready()
         now = _now()
         expires = _iso(now + timedelta(seconds=self.lease_ttl_s))
@@ -123,6 +124,10 @@ class IngestApplyRunStore:
                 "SELECT * FROM ingest_apply_runs WHERE manifest_sha256 = ?", (manifest_sha256,)
             ).fetchone()
             if existing is None:
+                if resume_only:
+                    raise IngestApplyRunError(
+                        "the target is not empty and the journal has no matching run to resume"
+                    )
                 conn.execute(
                     """
                     INSERT INTO ingest_apply_runs (

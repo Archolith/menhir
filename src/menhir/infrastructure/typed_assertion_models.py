@@ -54,14 +54,31 @@ class ScalarStateActivationError(RuntimeError):
             f"exact contract match; run an explicit migration or purge_scalar_state_nodes() first."
         )
 
-_RECORD_CYPHER = (
+def _record_cypher(*, native: bool = False) -> str:
+    now = "$assertion_now" if native else "datetime()"
+    valid_at = "$valid_at" if native else "datetime($valid_at)"
+    learned_at = "$learned_at" if native else "datetime($learned_at)"
+    embedding = (
+        "CASE WHEN $name_embedding IS NULL THEN null ELSE vecf32($name_embedding) END"
+        if native else "$name_embedding"
+    )
     # P4 marker half of G-copy: $episode_uuid carries the grounding anchor (an :Episodic uuid or a
     # :TurnEvidence turn_id), so one check covers the episode and its source turn. A marked anchor
     # matches nothing: no head, no assertion, no rows (the repository maps that to "nothing written").
-    "WITH 1 AS _gate\nWHERE " + marker_absent_for_param_cypher("episode_uuid") + "\n"
-) + """
-MERGE (h:TypedAssertionHead {source_key: $source_key})
-  ON CREATE SET h.created_at = datetime(), h.namespace = $namespace,
+    if native:
+        marker_prefix = (
+            "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: $episode_uuid})\n"
+            "WITH count(_em) AS _em_cnt\n"
+            "WHERE _em_cnt = 0\n"
+        )
+    else:
+        marker_prefix = (
+            "WITH 1 AS _gate\n"
+            f"WHERE {marker_absent_for_param_cypher('episode_uuid')}\n"
+        )
+    return f"""
+{marker_prefix}MERGE (h:TypedAssertionHead {{source_key: $source_key}})
+  ON CREATE SET h.created_at = {now}, h.namespace = $namespace,
                 h.subject_uuid = $subject_uuid, h.claim_key = $claim_key,
                 h.identity_version = $identity_version
 // #170 D1 read marker (scalar lane, ordinal 0): the highest perceiver rank that re-read this turn.
@@ -70,11 +87,11 @@ MERGE (h:TypedAssertionHead {source_key: $source_key})
 WITH h
 FOREACH (_ IN CASE WHEN coalesce($claim_ordinal, 0) = 0 AND coalesce($episode_uuid, '') <> ''
                    THEN [1] ELSE [] END |
-    MERGE (rm:TypedReadMarker {marker_key: 'scalar:' + $episode_uuid})
+    MERGE (rm:TypedReadMarker {{marker_key: 'scalar:' + $episode_uuid}})
       ON CREATE SET rm.rank = -1, rm.turn_id = $episode_uuid
-    SET rm.write_at = datetime())
+    SET rm.write_at = {now})
 WITH h
-OPTIONAL MATCH (rm:TypedReadMarker {marker_key: 'scalar:' + coalesce($episode_uuid, '')})
+OPTIONAL MATCH (rm:TypedReadMarker {{marker_key: 'scalar:' + coalesce($episode_uuid, '')}})
 WITH h, ($evidence_tier <> 'agent' OR coalesce($claim_ordinal, 0) <> 0
          OR $perceiver_rank >= coalesce(rm.rank, -1)) AS read_current
 // already-bound identity-mismatch (ScalarStateView C.4.4) — decided from the head's EXISTING current
@@ -90,9 +107,9 @@ OPTIONAL MATCH (h)-[cr:CURRENT]->(cur:TypedAssertion)
 WITH h, cr, cur, read_current,
      (cur IS NOT NULL AND NOT coalesce(cur.binding_pending, true)
       AND cur.subject_uuid <> $subject_uuid) AS binding_mismatch
-MERGE (a:TypedAssertion {assertion_key: $assertion_key})
+MERGE (a:TypedAssertion {{assertion_key: $assertion_key}})
   ON CREATE SET
-    a.assertion_id = randomUuid(), a.recorded_at = datetime(),
+    a.assertion_id = randomUuid(), a.recorded_at = {now},
     a.identity_version = $identity_version,
     a.claim_key = $claim_key, a.source_key = $source_key,
     a.subject_uuid = $subject_uuid, a.subject_display = $subject_display,
@@ -103,13 +120,13 @@ MERGE (a:TypedAssertion {assertion_key: $assertion_key})
     a.stated_span = $stated_span, a.span_start = $span_start, a.span_end = $span_end,
     a.claim_ordinal = $claim_ordinal,
     a.episode_uuid = $episode_uuid,
-    a.valid_at = datetime($valid_at), a.learned_at = datetime($learned_at),
+    a.valid_at = {valid_at}, a.learned_at = {learned_at},
     a.time_basis = $time_basis,
     a.evidence_tier = $evidence_tier, a.evidence_rank = $evidence_rank,
     a.perceiver_version = $perceiver_version, a.perceiver_rank = $perceiver_rank,
     a.namespace = $namespace, a.metadata = $metadata_json,
     a.absolute_semantics = $absolute_semantics,
-    // occurrences only (tracked|notable|routine); null for every other operation, so existing
+    // occurrences only (tracked|notable|routine), null for every other operation, so existing
     // assertion nodes are written byte-identically.
     a.importance = CASE WHEN $importance = '' THEN null ELSE $importance END,
     a.count_object = CASE WHEN $count_object = '' THEN null ELSE $count_object END,
@@ -118,10 +135,10 @@ MERGE (a:TypedAssertion {assertion_key: $assertion_key})
     // G19: a future-dated assertion needs a durable wake-up bit because the ingestion cursor will
     // advance before valid_at arrives. The scheduler atomically converts this into a projection
     // repair receipt when due. Historical/current writes stay false and add no work.
-    a.activation_pending = datetime($valid_at) > datetime(),
+    a.activation_pending = {valid_at} > {now},
     // 4a.1 write-time observation embedding (null when no embedder / embed failed -> backfill fills it).
     // ON CREATE only: a re-perception (ON MATCH) never overwrites an existing/backfilled embedding.
-    a.name_embedding = $name_embedding, a.embed_version = $embed_version,
+    a.name_embedding = {embedding}, a.embed_version = $embed_version,
     a.superseded = true, a._created = true
   ON MATCH SET a._created = false
 MERGE (h)-[:HAS_VERSION]->(a)
@@ -131,7 +148,7 @@ MERGE (h)-[:HAS_VERSION]->(a)
 FOREACH (_ IN CASE WHEN (NOT binding_mismatch) AND $absolute_semantics = 'correction'
                    THEN [1] ELSE [] END |
     SET a.absolute_semantics = 'correction')
-// monotonic tier upgrade on an idempotent re-write (user confirms an agent value); never down, and
+// monotonic tier upgrade on an idempotent re-write (user confirms an agent value), never down, and
 // NEVER on a mismatch (a mismatched higher-tier rewrite must not upgrade A's claim).
 FOREACH (_ IN CASE WHEN (NOT binding_mismatch) AND $evidence_rank > coalesce(a.evidence_rank, -1)
                    THEN [1] ELSE [] END |
@@ -141,7 +158,7 @@ WITH h, a, cr, cur, binding_mismatch, read_current,
       AND $perceiver_rank > coalesce(cur.perceiver_rank, -1) AND read_current) AS will_supersede
 // a becomes current: no prior current, OR it strictly out-ranks it, OR it IS the current (idempotent)
 // — but NEVER on a binding_mismatch (a mismatched version stays a non-current, superseded audit node),
-// and a new current never ranks below the turn's read marker (read_current; the idempotent case
+// and a new current never ranks below the turn's read marker (read_current, the idempotent case
 // leaves an existing current alone).
 FOREACH (_ IN CASE WHEN (NOT binding_mismatch)
                         AND (cur IS NULL OR will_supersede
@@ -152,33 +169,33 @@ FOREACH (_ IN CASE WHEN (NOT binding_mismatch)
     MERGE (h)-[:CURRENT]->(a))
 // replace + supersede the prior current when out-ranked (will_supersede is already mismatch-gated)
 FOREACH (c IN CASE WHEN will_supersede THEN [cur] ELSE [] END |
-    SET c.superseded = true, c.superseded_by = a.assertion_id, c.expired_at = datetime()
+    SET c.superseded = true, c.superseded_by = a.assertion_id, c.expired_at = {now}
     MERGE (a)-[:SUPERSEDES]->(c)
     DELETE cr)
 WITH h, a, will_supersede, binding_mismatch
 // atomic provenance: link episode + entity in the SAME statement, or flag binding_pending.
 // G14 bridge: the grounding anchor is an :Episodic (legacy/fixture path) OR a :TurnEvidence
 // (production ADR-0001 path) carrying the DECLARANT foundation. $episode_uuid holds the anchor's
-// uuid/turn_id; at most one of e/te resolves for a committed source (id spaces are disjoint
+// uuid/turn_id, at most one of e/te resolves for a committed source (id spaces are disjoint
 // randomUuids), so this is INERT for every current Episodic-sourced write (te IS NULL -> identical
 // binding, no FOUNDS edge). A TurnEvidence anchor grounds the assertion AND draws (te)-[:FOUNDS]->(a)
 // so the 10.G basis gate can trace the head to an admitted user statement.
-OPTIONAL MATCH (e:Episodic {uuid: $episode_uuid})
-OPTIONAL MATCH (te:TurnEvidence {turn_id: $episode_uuid})
-OPTIONAL MATCH (n:Entity {uuid: $subject_uuid})
+OPTIONAL MATCH (e:Episodic {{uuid: $episode_uuid}})
+OPTIONAL MATCH (te:TurnEvidence {{turn_id: $episode_uuid}})
+OPTIONAL MATCH (n:Entity {{uuid: $subject_uuid}})
 WITH h, a, will_supersede, binding_mismatch, e, te, n,
      ((e IS NOT NULL OR te IS NOT NULL) AND n IS NOT NULL) AS fully_bound,
      coalesce(a.binding_pending, true) AS was_pending
 // pending -> bound adoption (ScalarStateView C.4.3): a claim first persisted as an unbindable
 // advisory (sentinel subject_uuid, binding_pending=true) can later become uniquely bindable and be
-// re-perceived. assertion_key OMITS subject_uuid, so the re-write lands on the SAME node; without
+// re-perceived. assertion_key OMITS subject_uuid, so the re-write lands on the SAME node, without
 // adopting the now-resolved identity the node would keep the sentinel subject_uuid while
 // binding_pending cleared below, and the subject_uuid-keyed fold would never retrieve it. When this
 // write resolves a real entity for a still-pending row, adopt the identity onto BOTH the assertion
 // and its head. NEVER on a mismatch (the claim is already durably bound to a different owner).
 // `projection_pending` is a DURABLE crash-recovery marker (C.4.4.2): set true here — atomically with
 // clearing binding_pending — exactly when this write NEWLY BINDS a row (a fresh bound write or a
-// pending->bound adoption; NOT an idempotent re-write of an already-bound row, where was_pending is
+// pending->bound adoption, NOT an idempotent re-write of an already-bound row, where was_pending is
 // false). It means "bound, but the ScalarStateView has not yet been rebuilt". The caller
 // (bind_and_persist / repair) clears it via `mark_projection_complete` ONLY after the rebuild
 // succeeds, so a crash between the adoption write and the rebuild leaves the row discoverable by the
@@ -207,3 +224,6 @@ RETURN a.assertion_id AS assertion_id, coalesce(a._created, false) AS created,
        will_supersede AS superseded_prior, coalesce(a.binding_pending, false) AS binding_pending,
        binding_mismatch AS binding_mismatch
 """
+
+
+_RECORD_CYPHER = _record_cypher()

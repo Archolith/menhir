@@ -81,7 +81,9 @@ def _validate_node(node: str) -> None:
         raise ValueError(f"invalid Cypher node identifier {node!r}")
 
 
-def coverage_set_clauses(node: str, bound_state: BoundState) -> tuple[str, ...]:
+def coverage_set_clauses(
+    node: str, bound_state: BoundState, *, clock_expr: str = "datetime()"
+) -> tuple[str, ...]:
     """Return the SET clauses that write the receipt and bind it to the node's current state."""
     _validate_node(node)
     if bound_state not in _BOUND_STATES:
@@ -91,8 +93,8 @@ def coverage_set_clauses(node: str, bound_state: BoundState) -> tuple[str, ...]:
     clauses.append(
         f"{p}bound_state = CASE WHEN $cov_schema_version IS NULL THEN null ELSE '{bound_state}' END"
     )
-    # datetime() is Neo4j's statement clock, so this equals processing_completed_at = datetime() in the same statement.
-    clauses.append(f"{p}bound_at = CASE WHEN $cov_schema_version IS NULL THEN null ELSE datetime() END")
+    # clock_expr matches processing_completed_at in the same statement (Neo4j datetime() or Falkor $episode_now).
+    clauses.append(f"{p}bound_at = CASE WHEN $cov_schema_version IS NULL THEN null ELSE {clock_expr} END")
     return tuple(clauses)
 
 

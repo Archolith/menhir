@@ -192,6 +192,12 @@ class GraphBackend(ABC):
     def replay_semantic_edges(self, namespace: str) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "replay_semantic_edges")
 
+    def prepare_replay_seed(
+        self, episode: Mapping[str, Any], turns: tuple[Mapping[str, Any], ...]
+    ) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+        """Validate and encode worker replay input for this backend before resetting the queue."""
+        raise GraphOperationNotImplemented(self.name, "replay.prepare_seed")
+
     def replay_queue_link_state(self, queue_uuid: str) -> str | None:
         raise GraphOperationNotImplemented(self.name, "replay_queue_link_state")
 
@@ -716,6 +722,13 @@ def build_graph_backend(store: Any) -> GraphBackend:
     """Return the self-contained ``GraphBackend`` matching ``store``."""
     if isinstance(store, GraphBackend):
         return store
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(store, FalkorLiteRepository):
+        from menhir.infrastructure.falkor_backend import FalkorBackend
+
+        return FalkorBackend(store)
 
     from menhir.infrastructure.neo4j_backend import Neo4jBackend
 

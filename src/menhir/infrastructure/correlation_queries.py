@@ -17,6 +17,7 @@ from menhir.domain import merge_delta as md
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher, source_retention_protected_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 
 logger = logging.getLogger(__name__)
@@ -113,6 +114,14 @@ class CorrelationRepository:
         check-then-create atomic: a concurrent call on the same pair waits, then sees the edge.
         """
         low_uuid, high_uuid = sorted((str(source_uuid), str(target_uuid)))
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            create_related_to_edge_falkor,
+        )
+
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return create_related_to_edge_falkor(
+                self._neo4j, source_uuid, target_uuid, similarity=similarity, source=source
+            )
         rows = self._neo4j.execute(
             """
             MATCH (a:Entity {uuid: $low_uuid})
@@ -173,13 +182,12 @@ class CorrelationRepository:
     #: and absorbing it into an ordinary ``user`` node destroys the deterministic identity after
     #: an otherwise correct extraction. The lower-trust inferred-self node (entity_role
     #: 'inferred_self' / any self_tier) gets the same protection as the anchored self.
-    _INELIGIBLE_ROLE_PREDICATE = (
+    _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "
         "coalesce(n.is_self, false) OR "
         "toLower(trim(coalesce(n.entity_role, ''))) = 'self' OR "
         "toLower(trim(coalesce(n.entity_role, ''))) = 'inferred_self' OR "
         "n.self_tier IS NOT NULL OR "
-        "(n.name =~ $ineligible_path_regex)"
     )
     #: Regex for the path-name clause, passed as the ``$ineligible_path_regex`` query parameter.
     #: It must NOT be embedded as a Cypher string literal: Cypher unescapes ``\\`` and ``\b``
@@ -192,13 +200,22 @@ class CorrelationRepository:
         "py|md|txt|json|ya?ml|ps1|sh|java|ts|tsx|js|sql|env|toml|cfg|ini|gradle|html|css|png|jpg|svg"
     )
     _INELIGIBLE_PATH_REGEX = (
-        r"(?is)(?:"
+        r"(?is)^(?:"
         r"(?:[a-z]:[\\/]|\\\\|\.{0,2}/|~/).*"
         r"|.*[\\/].*[\\/].*"
         rf"|.*[\\/].*\.(?:{_PATH_EXTENSIONS})\b.*"
         rf"|(?:.*[\s(\[,;:\"'])?(?-i:[a-z0-9_])[\w.-]*\.(?:{_PATH_EXTENSIONS})\b.*"
-        r")"
+        r")$"
     )
+    _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + "(n.name =~ $ineligible_path_regex)"
+
+    @property
+    def _ineligible_role_predicate(self) -> str:
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return self._INELIGIBLE_ROLE_BASE + (
+                "(size(string.matchRegEx(n.name, $ineligible_path_regex)) > 0)"
+            )
+        return self._INELIGIBLE_ROLE_PREDICATE
 
     def evaluate_merge_eligibility(self, survivor_uuid: str, absorbed_uuid: str) -> "MergeEligibility":
         """Gather both nodes' material state in ONE read and decide eligibility (plan Phase 3).
@@ -213,7 +230,7 @@ class CorrelationRepository:
             f"""
             MATCH (n:Entity) WHERE n.uuid IN [$s, $a]
             RETURN n.uuid AS uuid,
-                   ({self._INELIGIBLE_ROLE_PREDICATE}) AS ineligible_role,
+                   ({self._ineligible_role_predicate}) AS ineligible_role,
                    coalesce(n.namespace, n.group_id, 'default') AS namespace,
                    n.freshness AS freshness,
                    n.scope AS scope,
@@ -276,6 +293,12 @@ class CorrelationRepository:
 
         Returns None when the node does not exist.
         """
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            capture_node_state_falkor,
+        )
+
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return capture_node_state_falkor(self._neo4j, uuid)
         rows = self._neo4j.execute(
             """
             MATCH (n {uuid: $u})
@@ -1071,6 +1094,7 @@ class CorrelationRepository:
                    n.scope AS scope,
                    n.created_at AS created_at,
                    n.structure_role AS structure_role
+            ORDER BY n.uuid
             """,
             params={"uuids": uuids},
         )
@@ -1174,7 +1198,7 @@ class CorrelationRepository:
         rows = self._neo4j.execute(
             f"""
             MATCH (n:Entity) WHERE n.uuid IN [$a, $b]
-            WITH n, ({self._INELIGIBLE_ROLE_PREDICATE}) AS ineligible_node
+            WITH n, ({self._ineligible_role_predicate}) AS ineligible_node
             RETURN count(CASE WHEN ineligible_node THEN 1 END) > 0 AS ineligible
             """,
             params={

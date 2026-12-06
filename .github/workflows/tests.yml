@@ -330,7 +330,7 @@ jobs:
         if: steps.scope.outputs.code == 'true'
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout
+          pip install -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==0.11.0"
 
       # Existing graph-backed Beacon tests use the same isolated revision as the
       # offline job. Beacon-specific release acceptance is deferred with #120;
@@ -360,7 +360,7 @@ jobs:
 
       # SCOPE: every graph-backed online test, selected by marker rather than by filename.
       #
-      # This job supplies Neo4j and NOTHING ELSE -- no LLM, no embedder. `needs_llm` marks the
+      # This job supplies disposable Neo4j and FalkorDBLite. `needs_llm` marks the
       # online tests that cannot cope with that, so a new *_live.py file is picked up here
       # AUTOMATICALLY instead of being silently missed by a hand-maintained list.
       #
