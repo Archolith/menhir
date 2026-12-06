@@ -223,7 +223,7 @@ def test_cf48_supersession_legality_is_emitted_from_the_domain() -> None:
 
 
 def test_cf48_the_repository_delegates_rather_than_deciding() -> None:
-    source = (_SRC / "infrastructure/work_artifact_repository.py").read_text(encoding="utf-8")
+    source = (_SRC / "infrastructure/base/work_artifact_base.py").read_text(encoding="utf-8")
     assert "resolve_registration(" in source
     assert "require_known_medium(" in source
     assert "supersession_cypher()" in source
@@ -234,7 +234,7 @@ def test_cf48_the_composed_supersession_query_still_interpolates_its_edge_type()
     """Splitting an f-string to concatenate the domain fragment silently drops interpolation in
     the trailing segment, and `MERGE (new)-[:{SUPERSEDES_EDGE}]->(old)` is not valid Cypher. The
     existing supersede tests caught it; this pins the property directly."""
-    source = (_SRC / "infrastructure/work_artifact_repository.py").read_text(encoding="utf-8")
+    source = (_SRC / "infrastructure/base/work_artifact_base.py").read_text(encoding="utf-8")
     assert '+ f"""\n            MERGE (new)-[:{SUPERSEDES_EDGE}]->(old)' in source
 
 

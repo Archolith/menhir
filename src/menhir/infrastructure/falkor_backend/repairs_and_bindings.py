@@ -1,0 +1,392 @@
+"""Self-contained FalkorDBLite repositories for typed repairs, view repairs, and project identity binding."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+from uuid import uuid4
+
+from menhir.domain.namespace import TenancyScheme, normalize_namespace, tenant_scope_cypher
+from menhir.infrastructure.falkor_backend.clock import falkor_future, falkor_now
+from menhir.infrastructure.view_projection_repair import REPAIR_SCOPE, ViewProjectionRepairClaim
+
+
+@dataclass(frozen=True)
+class ProjectIdentityClaim:
+    project_id: str
+    root_path: str
+    repository: str | None
+    claim_generation: int
+
+
+class FalkorTypedAssertionRepairRepository:
+    """Self-contained FalkorDBLite implementation of TypedAssertionRepairRepository."""
+
+    def __init__(self, repo: Any) -> None:
+        self._repo = repo
+
+    def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]:
+        rows = self._repo.execute(
+            """
+            MATCH (a:TypedAssertion)
+            WHERE NOT coalesce(a.superseded, false) AND NOT coalesce(a.binding_pending, false)
+            WITH DISTINCT a.subject_uuid AS uuid
+            WHERE uuid IS NOT NULL
+            OPTIONAL MATCH (e:Entity {uuid: uuid})
+            WITH uuid, e
+            WHERE e IS NULL
+            RETURN uuid LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [str(r["uuid"]) for r in rows if r.get("uuid")]
+
+    def orphaned_assertions(
+        self, *, namespaces: list[str] | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        where = ["NOT coalesce(a.superseded, false)", "NOT coalesce(a.binding_pending, false)"]
+        params: dict[str, Any] = {"limit": int(limit)}
+        where.append(tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY))
+        params["tenant_namespaces"] = namespaces
+        rows = self._repo.execute(
+            f"""
+            MATCH (a:TypedAssertion)
+            WHERE {' AND '.join(where)}
+            WITH a.subject_uuid AS subject_uuid, a.namespace AS namespace,
+                 min(a.orphan_repair_attempted_at) AS attempted
+            WHERE subject_uuid IS NOT NULL
+            OPTIONAL MATCH (e:Entity {{uuid: subject_uuid}})
+            WITH subject_uuid, namespace, attempted, e
+            WHERE e IS NULL
+            RETURN subject_uuid, namespace,
+                   CASE WHEN attempted IS NULL THEN 0 ELSE 1 END AS was_attempted, attempted
+            ORDER BY was_attempted ASC, attempted ASC, subject_uuid ASC, namespace ASC
+            LIMIT $limit
+            """,
+            params=params,
+        )
+        return [
+            {"subject_uuid": str(r["subject_uuid"]), "namespace": r.get("namespace")}
+            for r in rows
+            if r.get("subject_uuid")
+        ]
+
+
+class FalkorViewProjectionRepairRepository:
+    """Self-contained FalkorDBLite implementation of ViewProjectionRepairRepository."""
+
+    def __init__(self, repo: Any) -> None:
+        self._repo = repo
+
+    def list_scalar_rebuild_subjects(self, namespaces: list[str]) -> list[dict[str, str]]:
+        silo_a = "CASE WHEN trim(toString(coalesce(a.namespace, a.group_id, ''))) = '' THEN 'default' ELSE trim(toString(coalesce(a.namespace, a.group_id))) END"
+        silo_v = "CASE WHEN trim(toString(coalesce(v.namespace, v.group_id, ''))) = '' THEN 'default' ELSE trim(toString(coalesce(v.namespace, v.group_id))) END"
+        rows = self._repo.execute(
+            f"""
+            CALL {{
+                MATCH (a:TypedAssertion)
+                WHERE trim(coalesce(toString(a.subject_uuid), '')) <> ''
+                  AND ({silo_a}) IN $namespaces
+                RETURN {silo_a} AS namespace, a.subject_uuid AS subject_uuid
+                UNION
+                MATCH (v:Entity)
+                WHERE v.view_kind IN ['scalar_state', 'scalar_history']
+                  AND coalesce(v.view_current, v.qs_current, false)
+                  AND NOT coalesce(v.retired, false)
+                  AND trim(coalesce(toString(v.view_subject_uuid), '')) <> ''
+                  AND ({silo_v}) IN $namespaces
+                RETURN {silo_v} AS namespace, v.view_subject_uuid AS subject_uuid
+            }}
+            RETURN DISTINCT namespace, subject_uuid
+            ORDER BY namespace, subject_uuid
+            """,
+            params={"namespaces": [normalize_namespace(n) for n in namespaces]},
+        )
+        return [
+            {"namespace": str(r["namespace"]), "subject_uuid": str(r["subject_uuid"])}
+            for r in rows
+            if r.get("subject_uuid")
+        ]
+
+    def produce_scalar_rebuild_receipts(
+        self, *, operation_id: str, targets: list[dict[str, Any]]
+    ) -> int:
+        if not targets:
+            return 0
+        now = falkor_now()
+        created = 0
+        for t in targets:
+            ns = normalize_namespace(t.get("namespace"))
+            subj = str(t.get("subject_uuid") or "")
+            kind = str(t.get("kind") or "scalar_state")
+            rkey = f"{operation_id}:{kind}:{ns}:{subj}"
+            rows = self._repo.execute(
+                """
+                MERGE (r:ViewProjectionRepair {repair_key: $rkey})
+                ON CREATE SET
+                    r.operation_id = $op_id,
+                    r.operation_kind = 'SCALAR_REBUILD',
+                    r.view_kind = $kind,
+                    r.namespace = $ns,
+                    r.namespace_key = $ns,
+                    r.subject_uuid = $subj,
+                    r.source_family = 'typed_scalar_assertions',
+                    r.reconstructible = true,
+                    r.status = 'pending',
+                    r.started_at = $now,
+                    r._created = true
+                ON MATCH SET r._created = false
+                RETURN coalesce(r._created, false) AS created
+                """,
+                {
+                    "rkey": rkey,
+                    "op_id": operation_id,
+                    "kind": kind,
+                    "ns": ns,
+                    "subj": subj,
+                    "now": now,
+                },
+            )
+            if rows and rows[0].get("created"):
+                created += 1
+        return created
+
+    def claim_pending(
+        self,
+        *,
+        owner_id: str,
+        lease_seconds: int = 120,
+        limit: int = 25,
+        operation_id: str | None = None,
+        namespaces: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        now = falkor_now()
+        lease_expires_at = falkor_future(seconds=lease_seconds)
+        extra: list[str] = []
+        params: dict[str, Any] = {
+            "owner_id": owner_id,
+            "limit": int(limit),
+            "now": now,
+            "lease_expires_at": lease_expires_at,
+            "claim_token_prefix": uuid4().hex,
+        }
+        if operation_id is not None:
+            extra.append("AND r.operation_id = $operation_id")
+            params["operation_id"] = operation_id
+        if namespaces is not None:
+            extra.append(f"AND {REPAIR_SCOPE} IN $namespaces")
+            params["namespaces"] = [normalize_namespace(n) for n in namespaces]
+        rows = self._repo.execute(
+            f"""
+            MATCH (r:ViewProjectionRepair)
+            WHERE (r.status IN ['pending', 'failed', 'blocked']
+                   OR (r.status = 'claimed'
+                       AND (r.lease_expires_at IS NULL OR r.lease_expires_at <= $now)))
+            {" ".join(extra)}
+            WITH r
+            ORDER BY coalesce(r.last_attempt_at, r.started_at, '0000-01-01T00:00:00.000000+00:00'),
+                     r.repair_key
+            LIMIT $limit
+            SET r.claim_lock_version = coalesce(r.claim_lock_version, 0) + 1
+            WITH r
+            OPTIONAL MATCH (source:Entity {{uuid: r.view_uuid}})
+            WITH r, source,
+                 CASE
+                     WHEN trim(toString(coalesce(r.namespace, source.namespace,
+                                                 source.group_id, ''))) = ''
+                     THEN 'default'
+                     ELSE trim(toString(coalesce(r.namespace, source.namespace,
+                                                 source.group_id)))
+                 END AS namespace_key
+            MERGE (f:EvidenceNamespaceFence {{namespace_key: namespace_key}})
+            ON CREATE SET f.generation = 0, f.created_at = $now
+            SET r.subject_uuid = coalesce(r.subject_uuid, source.view_subject_uuid),
+                r.predicate = coalesce(r.predicate, source.view_predicate),
+                r.domain = coalesce(r.domain, source.view_domain),
+                r.view_subtype = coalesce(r.view_subtype, source.view_subtype)
+            WITH r, f, namespace_key
+            SET r.status = 'claimed',
+                r.claim_owner = $owner_id,
+                r.claim_token = $claim_token_prefix + ':' + r.repair_key,
+                r.lease_expires_at = $lease_expires_at,
+                r.last_attempt_at = $now,
+                r.attempt_count = coalesce(r.attempt_count, 0) + 1,
+                r.namespace_key = namespace_key,
+                r.claimed_fence_generation = coalesce(f.generation, 0),
+                r.claimed_view_key = coalesce(toString(r.view_key), ''),
+                r.claimed_view_kind = coalesce(toString(r.view_kind), ''),
+                r.claimed_view_subtype = coalesce(toString(r.view_subtype), ''),
+                r.claimed_source_family = coalesce(toString(r.source_family), ''),
+                r.claimed_namespace = coalesce(toString(r.namespace), 'default'),
+                r.claimed_subject_uuid = coalesce(toString(r.subject_uuid), ''),
+                r.claimed_predicate = coalesce(toString(r.predicate), ''),
+                r.claimed_domain = coalesce(toString(r.domain), '')
+            RETURN r.repair_key AS repair_key,
+                   r.claim_owner AS owner_id,
+                   r.claim_token AS claim_token,
+                   r.view_uuid AS view_uuid,
+                   r.view_key AS view_key,
+                   r.view_kind AS view_kind,
+                   r.view_subtype AS view_subtype,
+                   r.source_family AS source_family,
+                   coalesce(r.namespace, 'default') AS namespace,
+                   namespace_key,
+                   r.claimed_fence_generation AS fence_generation,
+                   r.subject_uuid AS subject_uuid,
+                   r.predicate AS predicate,
+                   r.domain AS domain,
+                   r.attempt_count AS attempt_count
+            ORDER BY repair_key
+            """,
+            params=params,
+        )
+        return [ViewProjectionRepairClaim.from_row(dict(r)) for r in rows]
+
+    @staticmethod
+    def _claim_fields(claim: Any) -> tuple[str, str, str]:
+        if isinstance(claim, dict):
+            return str(claim["repair_key"]), str(claim["owner_id"]), str(claim["claim_token"])
+        return str(claim.repair_key), str(claim.owner_id), str(claim.claim_token)
+
+    def receipt_status_counts(self, operation_id: str) -> dict[str, int]:
+        rows = self._repo.execute(
+            """
+            MATCH (r:ViewProjectionRepair {operation_id: $operation_id})
+            RETURN coalesce(r.status, '') AS status, count(r) AS n
+            """,
+            params={"operation_id": operation_id},
+        )
+        return {str(r["status"]): int(r["n"]) for r in rows}
+
+    def complete(self, claim: Any) -> bool:
+        repair_key, owner_id, claim_token = self._claim_fields(claim)
+        rows = self._repo.execute(
+            """
+            MATCH (r:ViewProjectionRepair {repair_key: $repair_key})
+            WHERE r.status = 'claimed'
+              AND r.claim_owner = $owner_id
+              AND r.claim_token = $claim_token
+              AND r.lease_expires_at > $now
+              AND coalesce(toString(r.view_key), '') = r.claimed_view_key
+              AND coalesce(toString(r.view_kind), '') = r.claimed_view_kind
+              AND coalesce(toString(r.view_subtype), '') = r.claimed_view_subtype
+              AND coalesce(toString(r.source_family), '') = r.claimed_source_family
+              AND coalesce(toString(r.namespace), 'default') = r.claimed_namespace
+              AND coalesce(toString(r.subject_uuid), '') = r.claimed_subject_uuid
+              AND coalesce(toString(r.predicate), '') = r.claimed_predicate
+              AND coalesce(toString(r.domain), '') = r.claimed_domain
+            MATCH (f:EvidenceNamespaceFence {namespace_key: r.namespace_key})
+            WHERE coalesce(f.generation, 0) = r.claimed_fence_generation
+            SET r.status = 'complete',
+                r.completed_at = $now,
+                r.last_error = null,
+                r.claim_owner = null,
+                r.claim_token = null,
+                r.lease_expires_at = null
+            RETURN count(r) AS completed
+            """,
+            params={
+                "repair_key": repair_key,
+                "owner_id": owner_id,
+                "claim_token": claim_token,
+                "now": falkor_now(),
+            },
+        )
+        return bool(rows and int(rows[0].get("completed", 0) or 0) == 1)
+
+    def fail(self, claim: Any, error: str, *, terminal: bool = False) -> bool:
+        return self._finish_with_error(
+            claim,
+            status="terminal_failed" if terminal else "failed",
+            error=error,
+            terminal=bool(terminal),
+        )
+
+    def terminal_not_rebuildable(self, claim: Any, reason: str) -> bool:
+        return self._finish_with_error(
+            claim,
+            status="terminal_not_rebuildable",
+            error=reason,
+            terminal=True,
+        )
+
+    def _finish_with_error(
+        self, claim: Any, *, status: str, error: str, terminal: bool
+    ) -> bool:
+        repair_key, owner_id, claim_token = self._claim_fields(claim)
+        rows = self._repo.execute(
+            """
+            MATCH (r:ViewProjectionRepair {repair_key: $repair_key})
+            WHERE r.status = 'claimed'
+              AND r.claim_owner = $owner_id
+              AND r.claim_token = $claim_token
+              AND r.lease_expires_at > $now
+            SET r.status = $status,
+                r.last_error = $error,
+                r.last_failed_at = $now,
+                r.failure_count = coalesce(r.failure_count, 0) + 1,
+                r.terminal_at = CASE WHEN $terminal THEN $now ELSE r.terminal_at END,
+                r.claim_owner = null,
+                r.claim_token = null,
+                r.lease_expires_at = null
+            RETURN count(r) AS updated
+            """,
+            params={
+                "repair_key": repair_key,
+                "owner_id": owner_id,
+                "claim_token": claim_token,
+                "status": status,
+                "error": str(error or "unspecified repair failure").strip()[:4000],
+                "terminal": bool(terminal),
+                "now": falkor_now(),
+            },
+        )
+        return bool(rows and int(rows[0].get("updated", 0) or 0) == 1)
+
+
+class FalkorProjectIdentityBindingRepository:
+    """Self-contained FalkorDBLite implementation of project identity binding."""
+
+    def __init__(self, repo: Any) -> None:
+        self._repo = repo
+
+    def bind_project_identity(
+        self,
+        *,
+        project_id: str,
+        root_path: str,
+        rebind: bool = False,
+        resolve_conflict: bool = False,
+        repository: str | None = None,
+    ) -> ProjectIdentityClaim:
+        _ = (rebind, resolve_conflict)
+        now = falkor_now()
+        with self._repo.fence_locks.hold(f"project_identity:{project_id}"):
+            rows = self._repo.execute(
+                """
+                MERGE (p:ProjectIdentity {project_id: $pid})
+                ON CREATE SET
+                    p.root_path = $root_path,
+                    p.repository = $repository,
+                    p.claim_generation = 0,
+                    p.created_at = $now
+                SET p.root_path = $root_path,
+                    p.repository = coalesce($repository, p.repository),
+                    p.claim_generation = coalesce(p.claim_generation, 0) + 1,
+                    p.updated_at = $now
+                RETURN p.claim_generation AS gen
+                """,
+                {
+                    "pid": project_id,
+                    "root_path": root_path,
+                    "repository": repository,
+                    "now": now,
+                },
+            )
+        gen = int(rows[0]["gen"]) if rows else 1
+        return ProjectIdentityClaim(
+            project_id=project_id,
+            root_path=root_path,
+            repository=repository,
+            claim_generation=gen,
+        )

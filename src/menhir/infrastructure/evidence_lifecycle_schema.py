@@ -120,6 +120,12 @@ _SHOW_CONSTRAINTS_CYPHER = (
 
 def evidence_lifecycle_schema_ready(neo4j: Any) -> bool:
     """True when every required constraint exists with the expected shape."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(neo4j, FalkorLiteRepository):
+        from menhir.infrastructure.falkor_schema import evidence_lifecycle_schema_ready as _falkor_ready
+
+        return _falkor_ready(neo4j)
     expected = {name: rest for name, *rest in EVIDENCE_LIFECYCLE_REQUIRED_CONSTRAINTS}
     rows = neo4j.execute(_SHOW_CONSTRAINTS_CYPHER, params={"names": list(expected)})
     actual = {
@@ -195,6 +201,15 @@ def ensure_evidence_lifecycle_schema(neo4j: Any) -> dict[str, Any]:
     Idempotent and cheap once online. Retried because a first writer can create a new duplicate
     fence between the merge and ``CREATE CONSTRAINT``, which then fails.
     """
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(neo4j, FalkorLiteRepository):
+        from menhir.infrastructure.falkor_schema import ensure_evidence_lifecycle_schema as _falkor_ensure
+
+        try:
+            return _falkor_ensure(neo4j)
+        except Exception as exc:  # noqa: BLE001
+            raise EvidenceLifecycleSchemaError(str(exc)) from exc
     if evidence_lifecycle_schema_ready(neo4j):
         return {"status": "ok", "skipped": True, "merged_fences": [], "failures": []}
     merged_all: list[dict[str, Any]] = []

@@ -711,6 +711,13 @@ def build_graph_backend(store: Any) -> GraphBackend:
     if isinstance(store, GraphBackend):
         return store
 
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(store, FalkorLiteRepository):
+        from menhir.infrastructure.falkor_backend import FalkorBackend
+
+        return FalkorBackend(store)
+
     from menhir.infrastructure.neo4j_backend import Neo4jBackend
 
     return Neo4jBackend(store)

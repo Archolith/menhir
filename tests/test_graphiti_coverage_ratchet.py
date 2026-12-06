@@ -21,8 +21,9 @@ _ASSIGN = re.compile(
     r"\b\w+\.processing_state\s*=\s*(?:'(?:READY|FAILED)'|\"(?:READY|FAILED)\""
     r"|CASE\b[^,]*?'(?:READY|FAILED)')"
 )
+_CLOCK = r"(?:datetime\(\)|\$now\b|\$episode_now\b|now\b|\{[^}]*(?:clock_expression|now_expression)\})"
 _STAMP = re.compile(
-    r"processing_completed_at\s*=\s*(?:datetime\(\)|\$now\b|now\b|CASE\b[^,]*?THEN datetime\(\))"
+    rf"processing_completed_at\s*=\s*(?:{_CLOCK}|CASE\b[^,]*?THEN\s+{_CLOCK})"
 )
 
 # Writers the scan must find, so the ratchet cannot silently match nothing.
@@ -80,6 +81,8 @@ def _writers() -> Iterator[tuple[str, int, str]]:
                 line = node.lineno + text.count("\n", 0, m.start())
                 if set_call is not None and text.strip().startswith(m.group(0)[:20]):
                     region = ast.get_source_segment(source, set_call) or ""
+                elif isinstance(parents.get(node), ast.JoinedStr):
+                    region = ast.get_source_segment(source, parents[node]) or text
                 else:
                     region = text
                 yield rel, line, region

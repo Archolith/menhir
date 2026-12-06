@@ -34,6 +34,7 @@ from menhir.infrastructure.episode_repository import (
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.infrastructure.schema import PhaseOneSchemaResult
 from menhir.infrastructure.vector_indexes import VectorIndexCatalog
 
 logger = logging.getLogger(__name__)
@@ -52,20 +53,6 @@ __all__ = [
     "is_context_window_error_text",
     "is_recoverable_context_window_error",
 ]
-
-
-@dataclass
-class PhaseOneSchemaResult:
-    """Result shape for phase-1 schema bootstrap."""
-
-    success: bool
-    queries_executed: int
-    failures: list[str]
-
-    @property
-    def query_failures(self) -> list[str]:
-        """Compatibility alias for callers that expect a descriptive failure list."""
-        return self.failures
 
 
 @dataclass
@@ -1915,7 +1902,7 @@ class MemoryGraphAdapter:
         return self._turn_evidence.counting_flag_sweep_targets(
             enabled=enabled, namespaces=namespaces, limit=limit, match=match)
 
-    # ---- unit 4R count decisions -> CountDecisionRepository ----
+    # ---- unit 4R count decisions -> GraphBackend.count_decisions() ----
 
     def count_occurrences_by_ids(
         self, namespace: str, assertion_ids: list[str], *, perceiver_version: str,

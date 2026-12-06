@@ -34,6 +34,18 @@
   (`tests/e2e/test_e2e_22_repeated_user_statement_count.py`: three identical statements, one
   pass, a counted View of 3).
 
+## 2026-12-03 - Keep backend refactor checks on the active query and artifact paths (#1159)
+
+- Reuse the shared derived-view exclusion in Falkor erasure preview.
+- Install the embedded FalkorDBLite dependency in the online CI job.
+- Verify artifact domain rules at the shared repository, and retain coverage of injected Graphiti drivers and the structure pruning queries.
+
+## 2026-12-03 - Embedded FalkorDBLite on GraphBackend (#1159)
+
+- Wire the embedded store to the named graph operations and keep the standard runtime on Neo4j.
+- Implement Falkor projection upgrade reporting, retained-work inspection, and version-checked operator resolution.
+- Exercise both engines through named operations, erasure and retained projection work against disposable graphs.
+
 ## 2026-12-03 - Route application graph access through GraphBackend (#1158)
 
 - Move graph operations, connection settings, and probes behind named backend methods. Keep Neo4j as the graph store.
