@@ -15,10 +15,12 @@ from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_fut
 
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-_VECTOR_RECEIPT_CURRENT_FALKOR = (
+VECTOR_RECEIPT_CURRENT_FALKOR = (
     "n.ingest_embedding_input_version = $embedding_version"
     " AND n.ingest_embedding_input_sha256 IS NOT NULL"
     " AND size(string.matchRegEx(toString(n.ingest_embedding_input_sha256), '^[0-9a-f]{64}$')) > 0"
+    " AND n.ingest_embedding_input_at IS NOT NULL"
+    " AND n.ingest_embedding_input_at = n.content_embedding_at"
 )
 
 
@@ -278,7 +280,7 @@ def list_episodes_needing_reembed_falkor(
               AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
               AND NOT (coalesce(size(n.content_embedding), 0) > 0
                        AND coalesce(n.content_embedding_model, '') = $model
-                       AND {_VECTOR_RECEIPT_CURRENT_FALKOR})
+                       AND {VECTOR_RECEIPT_CURRENT_FALKOR})
             OPTIONAL MATCH (em:ErasureMarker {{subject_uuid: n.uuid}})
             WITH n, count(em) AS em_cnt
             WHERE em_cnt = 0

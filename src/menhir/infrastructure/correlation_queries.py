@@ -1094,6 +1094,7 @@ class CorrelationRepository:
                    n.scope AS scope,
                    n.created_at AS created_at,
                    n.structure_role AS structure_role
+            ORDER BY n.uuid
             """,
             params={"uuids": uuids},
         )

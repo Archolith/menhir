@@ -34,6 +34,49 @@
   (`tests/e2e/test_e2e_22_repeated_user_statement_count.py`: three identical statements, one
   pass, a counted View of 3).
 
+## 2026-12-04 - Tighten replay and projection recovery on both graph engines
+
+- Require a matching run journal before replay can apply to a populated target.
+- Prepare replay targets without startup maintenance and release the run lease when startup fails.
+- Require matching existing projection receipts before Falkor certifies completed work.
+- Compare duplicate constraint groups and receipt conflicts on disposable Neo4j and FalkorDBLite.
+
+## 2026-12-03 - Match Falkor projection and embedding health checks
+
+- Refuse stale, quarantined, or inconsistent projection work before invoking a materializer.
+- Count native Falkor vectors and legacy empty lists in embedding health checks.
+- Apply the same legacy default-namespace rules to Falkor subject exports as to Neo4j.
+- Compare projection fences, embedding health, symbol results, and subject exports on both graph engines.
+
+## 2026-12-03 - Verify interrupted worker replay across graph engines
+
+- Replay captured episodes from Neo4j to FalkorDBLite and back with provider calls disabled.
+- Preserve capture authorization, order correlation veto inputs consistently, and compare replay graph output at the engines' common precision.
+- Clean up reserved FalkorDBLite twins from interrupted publication and verify published twins during resume.
+
+## 2026-12-03 - Preserve replay seed timestamps on both graph engines
+
+- Normalize the queue timestamp, embedding receipt and admitted turns before retrying an interrupted worker replay seed.
+- Check that both replay directions preserve native timestamp types and rebuild one pending queue row and admission link.
+
+## 2026-12-03 - Share and verify replay evidence writes
+
+- Route both graph engines through the same registered writers for loose turns and verbatim episodes.
+- Verify that replay retries preserve one copy of the episode, evidence, and admission link.
+- Carry verbatim replay across Neo4j and FalkorDBLite with native timestamps and projection readiness checks.
+
+## 2026-12-03 - Persist Falkor snapshot store identity
+
+- Bind snapshot approvals and replay identity checks to the embedded graph's persisted identity.
+- Verify that reopening or copying a store preserves its identity and separate graphs get distinct identities.
+- Normalize FalkorDBLite ISO-8601 instant strings in `ingest_replay.semantic_rows()` so `semantic_digest()` matches Neo4j `DateTime` values across engines.
+- Implement the remaining 14 `GraphBackend` operations on `FalkorBackend` (replay carry-over/writes, structure & facet reads, symbol queries, embedding dimension health, constraint duplicate checks, secret scan paging, extraction candidate names, typed-assertion hydration, node namespaces, and artifact source owner lookup).
+
+## 2026-12-03 - Match Falkor snapshot and repair receipt freshness
+
+- Falkor snapshot coverage and embedding repair require the receipt timestamp to match the current vector, as Neo4j does.
+- The dual-backend test checks current, replaced, undated, and malformed receipts through the snapshot and repair operations.
+
 ## 2026-12-03 - Keep backend refactor checks on the active query and artifact paths (#1159)
 
 - Reuse the shared derived-view exclusion in Falkor erasure preview.

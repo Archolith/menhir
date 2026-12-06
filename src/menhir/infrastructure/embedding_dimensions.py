@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -117,6 +118,7 @@ def embedding_dimension_health(
     *,
     expected_dim: int | None = None,
     use_cache: bool = False,
+    dimension_rows: Callable[[str, str, str], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Report embedding-dimension health for the graph's semantic vectors.
 
@@ -135,42 +137,22 @@ def embedding_dimension_health(
     if use_cache and cache_key in _HEALTH_CACHE:
         return dict(_HEALTH_CACHE[cache_key])
 
-    entity_rows = neo4j.execute(
-        """
-        MATCH (n:Entity)
-        WHERE n.name_embedding IS NOT NULL
-        RETURN size(n.name_embedding) AS dim, count(n) AS count
-        ORDER BY count DESC
-        """
-    )
-    community_rows = neo4j.execute(
-        """
-        MATCH (n:Community)
-        WHERE n.name_embedding IS NOT NULL
-        RETURN size(n.name_embedding) AS dim, count(n) AS count
-        ORDER BY count DESC
-        """
-    )
-    edge_rows = neo4j.execute(
-        f"""
-        MATCH ()-[r:{semantic_fact_edge_pattern()}]->()
-        WHERE r.fact_embedding IS NOT NULL
-        RETURN size(r.fact_embedding) AS dim, count(r) AS count
-        ORDER BY count DESC
-        """
-    )
+    def scan(match: str, alias: str, prop: str) -> list[dict[str, Any]]:
+        if dimension_rows is not None:
+            return dimension_rows(match, alias, prop)
+        return neo4j.execute(
+            f"MATCH {match} WHERE {alias}.{prop} IS NOT NULL "
+            f"RETURN size({alias}.{prop}) AS dim, count({alias}) AS count ORDER BY count DESC"
+        )
+
+    entity_rows = scan("(n:Entity)", "n", "name_embedding")
+    community_rows = scan("(n:Community)", "n", "name_embedding")
+    edge_rows = scan(f"()-[r:{semantic_fact_edge_pattern()}]->()", "r", "fact_embedding")
 
     # REPORTING ONLY (#1006): TypedAssertion.name_embedding is backfilled in bounded batches, so a
     # partly-filled graph is normal. These keys stay out of `ok`, `mixed` and every wrong/zero
     # count that feeds `blocking`. Alias is `t`, not `n`, so it is a distinct query text.
-    assertion_rows = neo4j.execute(
-        """
-        MATCH (t:TypedAssertion)
-        WHERE t.name_embedding IS NOT NULL
-        RETURN size(t.name_embedding) AS dim, count(t) AS count
-        ORDER BY count DESC
-        """
-    )
+    assertion_rows = scan("(t:TypedAssertion)", "t", "name_embedding")
     assertion_dims = {int(row.get("dim") or 0): int(row.get("count") or 0) for row in assertion_rows}
     wrong_assertion_count = (
         sum(c for d, c in assertion_dims.items() if d != expected_dim)
