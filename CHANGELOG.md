@@ -1,3 +1,16 @@
+## 2026-12-04 - One write plan with Neo4j and Falkor adapters (#109)
+
+- Add a backend-neutral write plan: stage blind writes, declare reads with `snapshot`, and commit once. Nothing is dispatched until commit, so there is nothing to undo.
+- Neo4j runs the plan in a real transaction; Falkor re-asks each snapshot read inside the composed command and refuses the commit when the rows changed.
+- Report a Falkor plan that committed nothing instead of returning success, and stop mistaking a write keyword inside a string literal for a write clause.
+
+## 2026-12-04 - Falkor commits a source edit together with its queued projection fold (#109)
+
+- Queue projection work inside the host's own write on FalkorDBLite by composing both into one native command, so an edit or erasure can never commit without its queued fold.
+- Re-check the published definition version and refuse retained work inside that command, where a failed postcondition rolls back every write.
+- Add the backend-neutral `execute_atomic_writes` entry point and use it for the decision timeline's put and erase. `execute_write` still refuses without running its callback.
+- Verify the composition offline and the rollback on a live embedded store.
+
 ## 2026-12-04 - Paid ingest-migrate accepts embedded FalkorDBLite endpoints (#109)
 
 - Extend the paid `ingest-migrate` to `falkor:<absolute .rdb path>` sources and targets, alongside Bolt.

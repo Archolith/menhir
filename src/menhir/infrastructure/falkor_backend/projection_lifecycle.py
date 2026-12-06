@@ -79,6 +79,23 @@ class FalkorTxAdapter:
         return self._repo.execute(query, params=params)
 
 
+class _DeferredWorkToken:
+    """Work queued inside a composed atomic write, whose generation is assigned server-side.
+
+    Reading it would mean inventing a generation the client never observed, so every
+    attribute access fails closed instead.
+    """
+
+    __slots__ = ()
+
+    def __getattr__(self, name: str) -> Any:
+        raise NotImplementedError(
+            f"projection work token attribute {name!r} is unavailable: work queued inside a "
+            "composed Falkor atomic write has no client-side generation. Queue through "
+            "dirty_targets when the token is needed."
+        )
+
+
 _RETAINED_PREDICATE = """w.definition_id = $definition_id
               AND w.definition_version < $below_version
               AND w.generation > coalesce(w.applied_generation,0)
@@ -95,6 +112,62 @@ def _require_retained_version(below_version: object) -> None:
 _REPORT_FIELDS = (
     "installed_version", "published", "state", "migrated", "retired", "held", "concurrent", "failed", "note",
 )
+
+# One statement, shared by the standalone queue write and the composed host write, so both
+# bump the generation and clear certification identically. `retained` marks work an older
+# pending generation holds for version review; that work must not be requeued.
+_DIRTY_TARGETS_BODY = """
+            UNWIND $targets AS row
+            MERGE (w:ProjectionWorkState {work_key: row.work_key})
+              ON CREATE SET w.definition_id = $definition_id,
+                            w.target_json = row.target_json,
+                            w.generation = 0,
+                            w.applied_generation = 0,
+                            w.created_at = $now
+            WITH w, row, coalesce(w.review_generation = w.generation
+                             AND w.review_definition_version = w.definition_version
+                             AND w.generation > coalesce(w.applied_generation, 0), false) AS retained
+            FOREACH (item IN CASE WHEN retained THEN [] ELSE [w] END |
+              SET item.target_json = CASE
+                    WHEN w.definition_id = $definition_id AND w.quarantine_generation = w.generation
+                    THEN row.target_json
+                    ELSE w.target_json
+                END,
+                item.definition_version = $definition_version,
+                item.generation = coalesce(item.generation, 0) + 1,
+                item.target_present = $target_present,
+                item.reason = $reason,
+                item.dirty_at = $now,
+                item.certified_definition_version = null,
+                item.certified_generation = null,
+                item.certified_projection_hash = null,
+                item.certified_derivation_id = null,
+                item.certified_receipt_key = null,
+                item.certified_at = null
+            )
+"""
+
+_DIRTY_TARGETS_RETURN = """
+            RETURN w.work_key AS work_key,
+                   w.definition_id AS definition_id,
+                   w.definition_version AS definition_version,
+                   w.target_json AS target_json,
+                   w.generation AS generation,
+                   w.target_present AS target_present,
+                   w.reason AS reason,
+                   retained AS retained_for_review
+"""
+
+# The composed host write cannot read rows back, so the same refusal is encoded in the step's
+# row count: a retained target contributes 0 and the command's postcondition rolls it back.
+_DIRTY_TARGETS_COUNT = "CASE WHEN retained THEN 0 ELSE 1 END"
+
+# Re-check the published version inside the command rather than trusting a prior client read.
+_DEFINITION_GUARD = """
+            MATCH (d:ProjectionDefinitionState {definition_id: $definition_id})
+            WHERE d.current_version = $definition_version
+            SET d.coordination_epoch = coalesce(d.coordination_epoch, 0) + 1
+"""
 
 
 
@@ -161,44 +234,7 @@ class FalkorProjectionLifecycleRepository:
         if not payloads:
             return ()
         rows = tx_or_repo.execute(
-            """
-            UNWIND $targets AS row
-            MERGE (w:ProjectionWorkState {work_key: row.work_key})
-              ON CREATE SET w.definition_id = $definition_id,
-                            w.target_json = row.target_json,
-                            w.generation = 0,
-                            w.applied_generation = 0,
-                            w.created_at = $now
-            WITH w, row, coalesce(w.review_generation = w.generation
-                             AND w.review_definition_version = w.definition_version
-                             AND w.generation > coalesce(w.applied_generation, 0), false) AS retained
-            FOREACH (item IN CASE WHEN retained THEN [] ELSE [w] END |
-              SET item.target_json = CASE
-                    WHEN w.definition_id = $definition_id AND w.quarantine_generation = w.generation
-                    THEN row.target_json
-                    ELSE w.target_json
-                END,
-                item.definition_version = $definition_version,
-                item.generation = coalesce(item.generation, 0) + 1,
-                item.target_present = $target_present,
-                item.reason = $reason,
-                item.dirty_at = $now,
-                item.certified_definition_version = null,
-                item.certified_generation = null,
-                item.certified_projection_hash = null,
-                item.certified_derivation_id = null,
-                item.certified_receipt_key = null,
-                item.certified_at = null
-            )
-            RETURN w.work_key AS work_key,
-                   w.definition_id AS definition_id,
-                   w.definition_version AS definition_version,
-                   w.target_json AS target_json,
-                   w.generation AS generation,
-                   w.target_present AS target_present,
-                   w.reason AS reason,
-                   retained AS retained_for_review
-            """,
+            _DIRTY_TARGETS_BODY + _DIRTY_TARGETS_RETURN,
             {
                 "definition_id": definition_id,
                 "definition_version": definition_version,
@@ -688,11 +724,51 @@ class FalkorProjectionLifecycleRepository:
         *,
         reason: str,
     ) -> ProjectionWorkToken:
-        _ = (tx, definition, target, reason)
-        raise NotImplementedError(
-            "FalkorProjectionLifecycleRepository.dirty_target_in_transaction requires "
-            "multi-statement transactions unsupported by FalkorDBLite"
+        """Queue a target in the same atomic command as the host's input change.
+
+        ``tx`` must be the capture ``FalkorLiteRepository.execute_write`` hands its callback.
+        The queue write and the host's edits are composed into one native command, so an
+        erased or edited source row can never be committed without its queued fold, or the
+        reverse. Like the Neo4j path, call this before changing input rows so producers and
+        materializers take the definition lock in the same order.
+
+        The generation is only assigned server-side, so the returned token is deferred: it
+        raises if read. Hosts that need the token must queue through ``dirty_targets``.
+        """
+        from menhir.infrastructure.falkor_atomic import FalkorWritePlan
+
+        if not isinstance(tx, FalkorWritePlan):
+            raise NotImplementedError(
+                "FalkorProjectionLifecycleRepository.dirty_target_in_transaction requires "
+                "the write plan from FalkorLiteRepository.execute_atomic_writes"
+            )
+        if not isinstance(definition, ProjectionDefinition):
+            raise TypeError("definition must be a ProjectionDefinition")
+        reason = _require_nonblank("reason", reason)
+        (unique,) = _unique_targets((target,))
+        definition_id = definition.definition_id
+        tx.hold(self._lock_key(definition_id))
+        tx.add_step(
+            _DEFINITION_GUARD,
+            {"definition_id": definition_id, "definition_version": definition.version},
+            required=1,
         )
+        tx.add_step(
+            _DIRTY_TARGETS_BODY,
+            {
+                "definition_id": definition_id,
+                "definition_version": definition.version,
+                "targets": [
+                    {"work_key": _work_key(definition_id, unique), "target_json": _target_json(unique)}
+                ],
+                "target_present": True,
+                "reason": reason,
+                "now": falkor_now(),
+            },
+            count_expression=_DIRTY_TARGETS_COUNT,
+            required=1,
+        )
+        return _DeferredWorkToken()
 
     def quarantined_pending_count(self, *, definition_id: str | None = None) -> int:
         if definition_id is not None:

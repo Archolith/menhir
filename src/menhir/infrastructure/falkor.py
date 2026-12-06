@@ -544,7 +544,43 @@ class FalkorLiteRepository:
         return _rows_from_falkor_result(result)
 
     def execute_write(self, work: Any, *, timeout_s: float | None = None) -> Any:
+        _ = (work, timeout_s)
         raise NotImplementedError("Falkor callbacks require an operation-specific atomic native command")
+
+    def execute_atomic_writes(self, work: Any, *, timeout_s: float | None = None) -> Any:
+        """Run a callback of blind writes as one atomic native command.
+
+        Opt-in, and deliberately separate from ``execute_write``: the callback IS run, in
+        capture mode, so it must do nothing outside the graph. A host that needs reads,
+        write results, or non-graph side effects must keep using an operation-specific
+        native command instead.
+
+        The captured statements are composed into ONE command, so a failed postcondition
+        rolls back every write. Anything that cannot be folded in is refused before any
+        write is dispatched. See ``falkor_atomic`` for the composition contract.
+        """
+        from menhir.infrastructure.falkor_atomic import (
+            FalkorAtomicWriteRolledBack,
+            FalkorWritePlan,
+            compose_atomic_write,
+        )
+
+        plan = FalkorWritePlan(reader=lambda query, params: self.execute(query, params))
+        outcome = work(plan)
+        if not plan.steps:
+            return outcome
+        query, params = compose_atomic_write(plan.steps, plan.reads)
+        if plan.lock_keys:
+            with self.fence_locks.hold(plan.lock_keys):
+                rows = self.execute(query, params, timeout_s=timeout_s)
+        else:
+            rows = self.execute(query, params, timeout_s=timeout_s)
+        if rows != [{"committed": 1}]:
+            # A stale snapshot leaves no rows flowing, so no write step ran.
+            raise FalkorAtomicWriteRolledBack(
+                "the atomic write committed nothing: a snapshot or guard no longer held"
+            )
+        return outcome
 
     def publish_project(self, claim: Any, scan: Any, session_id: str, user_id: str) -> dict[str, int]:
         """Publish this specific structure operation in one guarded native command."""

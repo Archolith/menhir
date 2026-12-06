@@ -204,7 +204,7 @@ class DecisionTimeline:
                  "when": decision.when.isoformat(), "decision": decision.decision, "source": decision.source},
             )
 
-        self._graph.execute_write(work)
+        self._graph.execute_atomic_writes(work)
 
     def erase(self, *, namespace: str, project: str, decision_id: str) -> None:
         target = _target(namespace, project)
@@ -219,7 +219,7 @@ class DecisionTimeline:
             # the slot now, then let the queued fold restore surviving entries.
             _remove_views(tx, target)
 
-        self._graph.execute_write(work)
+        self._graph.execute_atomic_writes(work)
 
     def current(self, *, namespace: str, project: str) -> dict[str, Any] | None:
         _target(namespace, project)

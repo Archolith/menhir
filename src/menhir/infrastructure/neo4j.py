@@ -406,6 +406,23 @@ class Neo4jRepository:
                 _record_and_backoff(exc, attempt, label="transient error")
         raise last_exc  # type: ignore[misc]
 
+    def execute_atomic_writes(
+        self, work: Callable[[Any], _T], *, timeout_s: float | None = None
+    ) -> _T:
+        """Run a write plan that must commit together, on either backend.
+
+        The callback receives a ``Neo4jWritePlan`` over one real transaction; FalkorDBLite
+        hands its own plan adapter and composes the same callback's work into one native
+        command. Hosts that queue projection work alongside a source edit call this so the
+        edit and its queued fold can never be committed apart.
+
+        Declare reads with ``plan.snapshot(query, order_by=...)`` so Falkor can re-check them
+        at commit time, and keep writes blind: their rows are not available before commit.
+        """
+        from menhir.infrastructure.graph_write_plan import Neo4jWritePlan
+
+        return self.execute_write(lambda tx: work(Neo4jWritePlan(tx)), timeout_s=timeout_s)
+
     def execute_write(self, work: Callable[[Neo4jTransaction], _T], *, timeout_s: float | None = None) -> _T:
         """Run replay-safe graph work in one explicit write transaction.
 
