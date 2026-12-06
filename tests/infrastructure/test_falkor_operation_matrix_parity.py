@@ -645,6 +645,49 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
         assert loser["state"] == "superseded"
         assert loser["rk"] is None
 
+    # Deterministic cross-root concurrency: Identity B owns root X; Transfer A discovers B as a
+    # rival for root X, then B transfers itself to root Y before A's atomic statement executes.
+    # Transfer A must NOT supersede B (which now owns root Y).
+    if backend.name == "falkor":
+        x_root = tmp_path / f"cross-x-{uuid4().hex[:6]}"
+        y_root = tmp_path / f"cross-y-{uuid4().hex[:6]}"
+        x_root.mkdir()
+        y_root.mkdir()
+        pid_a, pid_b = f"cross-a-{uuid4().hex}", f"cross-b-{uuid4().hex}"
+        bindings.bind_project_identity(project_id=pid_b, root_path=str(x_root))
+        orig_exec_cross = matrix_store.execute
+        moved_b = False
+
+        def _interleave_b_move(query: str, params: dict[str, Any] | None = None, **kw: Any) -> Any:
+            nonlocal moved_b
+            if not moved_b and "o.state = 'superseded'" in query and params and params.get("project_id") == pid_a:
+                moved_b = True
+                # Simulate B moving itself from root X to root Y after A discovered B as a rival.
+                orig_exec_cross(
+                    "MATCH (b:ProjectIdentity {project_id: $pid_b}) "
+                    "SET b.canonical_root_path = $y_root, b.root_path = $y_root, "
+                    "b.root_key = $y_key, b.claim_generation = coalesce(b.claim_generation, 0) + 1",
+                    {"pid_b": pid_b, "y_root": str(y_root), "y_key": root_key_for(str(y_root))},
+                )
+            return orig_exec_cross(query, params, **kw)
+
+        matrix_store.execute = _interleave_b_move  # type: ignore[method-assign]
+        try:
+            bindings.bind_project_identity(project_id=pid_a, root_path=str(x_root), rebind=True)
+        finally:
+            matrix_store.execute = orig_exec_cross  # type: ignore[method-assign]
+
+        assert moved_b is True
+        assert backend.active_project_id_for_root(str(x_root)) == pid_a
+        assert backend.active_project_id_for_root(str(y_root)) == pid_b
+        b_rows = matrix_store.execute(
+            "MATCH (b:ProjectIdentity {project_id: $pid_b}) "
+            "RETURN b.state AS state, b.root_key AS rk",
+            {"pid_b": pid_b},
+        )
+        assert b_rows[0]["state"] == "bound"
+        assert b_rows[0]["rk"] == root_key_for(str(y_root))
+
     # Legacy Falkor-format ProjectIdentity records (root_path only, no canonical_root_path)
     # must reject a mismatched directory and preserve claim_generation when stamped on match.
     if backend.name == "falkor":

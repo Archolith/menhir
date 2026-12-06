@@ -400,18 +400,29 @@ class FalkorProjectIdentityBindingRepository:
             if rebind:
                 rival_ids = _active_rivals()
                 lock_ids = sorted({*rival_ids, project_id})
-                # Execute rival retirement, active-writer gate, conflict guard, and target claim
-                # in ONE atomic native statement so a failure or refusal commits nothing.
+                # Execute rival discovery/revalidation, active-writer gate, conflict guard, and
+                # target claim in ONE atomic native statement so a rival that moved to another root
+                # concurrently is never superseded and a newly-arrived rival is never missed.
                 rows = self._repo.execute(
                     """
                     OPTIONAL MATCH (n:ProjectIdentity)
                     WHERE n.project_id IN $lock_ids
-                    WITH collect(n) AS locked
+                       OR (coalesce(n.state, 'bound') = 'bound'
+                           AND n.bound_host = $host
+                           AND n.root_key = $root_key)
+                    WITH collect(DISTINCT n) AS locked
                     WITH locked,
-                         reduce(c = 0, x IN locked | c + size(coalesce(x.active_writers, []))) AS held,
-                         [x IN locked WHERE x.project_id IN $rival_ids] AS rivals,
+                         [x IN locked WHERE x.project_id <> $project_id
+                             AND coalesce(x.state, 'bound') = 'bound'
+                             AND (x.bound_host IS NULL OR x.bound_host = $host)
+                             AND (x.root_key = $root_key
+                                  OR (x.root_key IS NULL AND x.project_id IN $rival_ids))] AS rivals,
                          any(x IN locked WHERE x.project_id = $project_id
                              AND coalesce(x.state, 'bound') = 'conflicted') AS target_conflicted
+                    WITH rivals, target_conflicted,
+                         [x IN locked WHERE x.project_id = $project_id OR x IN rivals] AS affected
+                    WITH rivals, target_conflicted,
+                         reduce(c = 0, x IN affected | c + size(coalesce(x.active_writers, []))) AS held
                     WHERE held = 0 AND ($resolve_conflict OR NOT target_conflicted)
                     CALL {
                         WITH rivals

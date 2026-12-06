@@ -977,6 +977,8 @@ class MemoryQueryRepository:
                 [tenant_scope_prefilter_cypher("g")]
                 if namespace_spellings(namespace) is not None else []
             )
+            # Resolved Graphiti :Episodic twins are never materialized Views; enforce that
+            # invariant explicitly on both backends alongside the shared visibility policy.
             g_visibility = default_recall_visibility_cypher(
                 "g",
                 include_retired=include_retired,
@@ -988,6 +990,7 @@ class MemoryQueryRepository:
             resolved_predicates = " AND ".join([
                 *prefilter,
                 "g.valid_at IS NOT NULL",
+                "NOT coalesce(g.is_view, false)",
                 "coalesce(g.processing_state, '') <> 'FAILED'",
                 non_structural_memory_cypher("g"),
                 g_visibility,
@@ -1103,41 +1106,64 @@ class MemoryQueryRepository:
         query_vector: Sequence[float],
         limit: int,
     ) -> list[dict[str, object]]:
-        """Score native episode embeddings in Python when legacy mixed-dimension vectors exist."""
-        rows = self.neo4j.execute(
-            f"""
-            MATCH (n:Episodic)
-            WHERE {" AND ".join(where)}
-            {evidence_lookup}
-            RETURN n.uuid AS uuid, n.content AS content, n.source AS source,
-                   n.session_id AS session_id,
-                   toString(coalesce(n.reference_time, n.created_at)) AS reference_time,
-                   {retired_label} AS memory_retired,
-                   n.content_embedding AS _embedding
-            """,
-            params=params,
-        )
-        scored: list[dict[str, object]] = []
-        for row in rows:
-            sim = self._cosine_similarity_py(row.pop("_embedding", None), query_vector)
-            if sim is None:
-                continue
-            row["cosine"] = sim
-            scored.append(row)
-        scored.sort(
-            key=lambda r: (
-                -float(r.get("cosine") or 0.0),
-                "" if r.get("reference_time") is None else str(r["reference_time"]),
+        """Score native episode embeddings in bounded pages when mixed-dimension vectors exist."""
+        _ = include_retired
+        page_size = 256
+        after_id = -1
+        top: list[dict[str, object]] = []
+
+        def _sort_top(items: list[dict[str, object]]) -> list[dict[str, object]]:
+            # Exact match for Cypher:
+            # ORDER BY cosine DESC, reference_time DESC, content ASC, session_id ASC, source ASC, uuid ASC
+            items.sort(
+                key=lambda r: (
+                    "" if r.get("content") is None else str(r["content"]),
+                    "" if r.get("session_id") is None else str(r["session_id"]),
+                    "" if r.get("source") is None else str(r["source"]),
+                    "" if r.get("uuid") is None else str(r["uuid"]),
+                )
             )
-        )
-        scored.sort(
-            key=lambda r: (
-                float(r.get("cosine") or 0.0),
-                str(r.get("reference_time") or ""),
-            ),
-            reverse=True,
-        )
-        return scored[:limit]
+            items.sort(
+                key=lambda r: (
+                    float(r.get("cosine") or 0.0),
+                    "" if r.get("reference_time") is None else str(r["reference_time"]),
+                ),
+                reverse=True,
+            )
+            return items[:limit]
+
+        while True:
+            page_params = {**params, "_after_id": after_id, "_page_size": page_size}
+            rows = self.neo4j.execute(
+                f"""
+                MATCH (n:Episodic)
+                WHERE id(n) > $_after_id AND {" AND ".join(where)}
+                {evidence_lookup}
+                RETURN id(n) AS _row_id, n.uuid AS uuid, n.content AS content, n.source AS source,
+                       n.session_id AS session_id,
+                       toString(coalesce(n.reference_time, n.created_at)) AS reference_time,
+                       {retired_label} AS memory_retired,
+                       n.content_embedding AS _embedding
+                ORDER BY _row_id ASC
+                LIMIT $_page_size
+                """,
+                params=page_params,
+            )
+            if not rows:
+                break
+            after_id = int(rows[-1]["_row_id"])
+            for row in rows:
+                row.pop("_row_id", None)
+                sim = self._cosine_similarity_py(row.pop("_embedding", None), query_vector)
+                if sim is None:
+                    continue
+                row["cosine"] = sim
+                top.append(row)
+            if len(top) > limit:
+                top = _sort_top(top)
+            if len(rows) < page_size:
+                break
+        return _sort_top(top)
 
     def get_session_episode_neighbors(
         self,
@@ -1592,29 +1618,48 @@ class MemoryQueryRepository:
         except Exception as exc:
             if not (native and "Vector dimension mismatch" in str(exc)):
                 raise
-            rows = self.neo4j.execute(
-                f"MATCH (a:TypedAssertion) WHERE {' AND '.join(where)} "
-                "RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span, "
-                "a.name_embedding AS _embedding, "
-                "a.subject_uuid AS subject_uuid, a.subject_display AS subject_display, "
-                "a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind, "
-                "a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier, "
-                "a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at, "
-                "coalesce(a.count_object, '') AS count_object, "
-                "coalesce(a.count_family, '') AS count_family",
-                params=params,
-            )
-            scored: list[dict[str, object]] = []
-            for row in rows:
-                sim = self._cosine_similarity_py(row.pop("_embedding", None), query_vector)
-                if sim is None:
-                    continue
-                row["cosine"] = sim
-                scored.append(row)
-            scored.sort(
+            page_size = 256
+            after_id = -1
+            top: list[dict[str, object]] = []
+            while True:
+                page_params = {**params, "_after_id": after_id, "_page_size": page_size}
+                rows = self.neo4j.execute(
+                    f"MATCH (a:TypedAssertion) WHERE id(a) > $_after_id AND {' AND '.join(where)} "
+                    "RETURN id(a) AS _row_id, a.assertion_id AS assertion_id, "
+                    "a.stated_span AS stated_span, a.name_embedding AS _embedding, "
+                    "a.subject_uuid AS subject_uuid, a.subject_display AS subject_display, "
+                    "a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind, "
+                    "a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier, "
+                    "a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at, "
+                    "coalesce(a.count_object, '') AS count_object, "
+                    "coalesce(a.count_family, '') AS count_family "
+                    "ORDER BY _row_id ASC LIMIT $_page_size",
+                    params=page_params,
+                )
+                if not rows:
+                    break
+                after_id = int(rows[-1]["_row_id"])
+                for row in rows:
+                    row.pop("_row_id", None)
+                    sim = self._cosine_similarity_py(row.pop("_embedding", None), query_vector)
+                    if sim is None:
+                        continue
+                    row["cosine"] = sim
+                    top.append(row)
+                if len(top) > safe_limit:
+                    top.sort(
+                        key=lambda r: (
+                            -float(r.get("cosine") or 0.0),
+                            str(r.get("assertion_id") or ""),
+                        )
+                    )
+                    top = top[:safe_limit]
+                if len(rows) < page_size:
+                    break
+            top.sort(
                 key=lambda r: (-float(r.get("cosine") or 0.0), str(r.get("assertion_id") or ""))
             )
-            return scored[:safe_limit]
+            return top[:safe_limit]
 
     def fetch_assertion_candidate_metadata(
         self, assertion_ids: list[str]
