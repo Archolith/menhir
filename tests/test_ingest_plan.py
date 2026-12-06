@@ -500,6 +500,7 @@ def _fake_export(monkeypatch, coverage):
     )
     monkeypatch.setattr(neo4j_module, "Neo4jRepository", _Graph)
     monkeypatch.setattr(inventory_module, "read_snapshot_receipts", read)
+    monkeypatch.setattr(inventory_module, "read_graphiti_coverage", lambda *_a, **_k: None)
     return seen
 
 
@@ -645,14 +646,21 @@ def test_export_round_trips_recorded_runtime_receipts(
     assert graph.execute(graph_state) == before
     assert text not in result.stdout and digest not in result.stdout
     snapshot = json.loads(result.stdout)
-    # Only the observed vector stage is kept, and an erasing namespace withholds its coverage.
+    # Only the observed stages (vectors, #469 graphiti receipt) are kept, and an erasing
+    # namespace withholds their coverage.
     assert snapshot["stages"] == {
         "embeddings": {
             "version": "1",
             "inputs_sha256": "b" * 64,
             "enabled": True,
             "coverage": None,
-        }
+        },
+        "graphiti": {
+            "version": "1",
+            "inputs_sha256": "b" * 64,
+            "enabled": True,
+            "coverage": None,
+        },
     }
     inventory = snapshot["receipt_inventory"]["by_namespace"]
     assert inventory["pilot-a"] == {

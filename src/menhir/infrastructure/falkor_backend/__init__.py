@@ -1095,6 +1095,15 @@ class FalkorBackend(GraphBackend):
             tuple(map_replay_instants(turn, REPLAY_TURN_INSTANTS, _encode_replay_seed_instant) for turn in turns),
         )
 
+    def replay_queue_link_state(self, queue_uuid: str) -> str | None:
+        """The queue node's state when its publish already linked a twin, else None (read-only)."""
+        rows = self._store.execute(
+            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NOT NULL "
+            "RETURN coalesce(n.processing_state, 'UNKNOWN') AS state",
+            params={"u": queue_uuid},
+        )
+        return str(rows[0]["state"]) if rows else None
+
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         from menhir.infrastructure.erasure_fence import fence_key_cypher
         from menhir.infrastructure.falkor import cleanup_unlinked_twin

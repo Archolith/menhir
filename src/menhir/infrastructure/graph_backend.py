@@ -198,6 +198,9 @@ class GraphBackend(ABC):
         """Validate and encode worker replay input for this backend before resetting the queue."""
         raise GraphOperationNotImplemented(self.name, "replay.prepare_seed")
 
+    def replay_queue_link_state(self, queue_uuid: str) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "replay_queue_link_state")
+
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         raise GraphOperationNotImplemented(self.name, "reset_incomplete_replay_episode")
 
