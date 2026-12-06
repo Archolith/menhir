@@ -98,24 +98,31 @@ def coverage_set_clauses(
     return tuple(clauses)
 
 
-def coverage_current_cypher(node: str) -> str:
+def coverage_current_cypher(node: str, *, native_instant: bool = False) -> str:
     """Return the predicate that is true only while the receipt is bound to the node's state."""
     _validate_node(node)
     p = f"{node}.{COVERAGE_PREFIX}"
+    instant_eq = (
+        f"{p}bound_at = {node}.processing_completed_at"
+        if native_instant
+        else (
+            f"{p}bound_at.epochSeconds = {node}.processing_completed_at.epochSeconds "
+            f"AND {p}bound_at.nanosecond = {node}.processing_completed_at.nanosecond"
+        )
+    )
     return (
         f"({p}schema_version = {GRAPHITI_COVERAGE_RECEIPT_SCHEMA_VERSION} "
         f"AND {p}bound_state = {node}.processing_state "
         f"AND {p}bound_at IS NOT NULL "
         f"AND {node}.processing_completed_at IS NOT NULL "
-        f"AND {p}bound_at.epochSeconds = {node}.processing_completed_at.epochSeconds "
-        f"AND {p}bound_at.nanosecond = {node}.processing_completed_at.nanosecond)"
+        f"AND {instant_eq})"
     )
 
 
-def coverage_outcome_cypher(node: str) -> str:
+def coverage_outcome_cypher(node: str, *, native_instant: bool = False) -> str:
     """Return the CASE expression that reads the receipt's outcome, or why it cannot be trusted."""
     _validate_node(node)
-    cur = coverage_current_cypher(node)
+    cur = coverage_current_cypher(node, native_instant=native_instant)
     p = f"{node}.{COVERAGE_PREFIX}"
     return (
         f"CASE WHEN {cur} AND {node}.processing_state = 'READY' "

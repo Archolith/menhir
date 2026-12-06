@@ -272,6 +272,20 @@ class Neo4jBackend(GraphBackend):
             embedding_model=embedding_model,
         )
 
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        from menhir.infrastructure.ingest_receipt_inventory import read_graphiti_coverage
+
+        return read_graphiti_coverage(
+            self._store,
+            namespaces,
+            declared_version=declared_version,
+        )
+
     def resolve_structural_entities(
         self,
         project: str | list[str] | None,

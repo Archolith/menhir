@@ -255,6 +255,14 @@ class GraphBackend(ABC):
     ) -> tuple[Any, Any]:
         raise GraphOperationNotImplemented(self.name, "read_snapshot_receipts")
 
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        raise GraphOperationNotImplemented(self.name, "read_graphiti_coverage")
+
     def resolve_structural_entities(
         self,
         project: str | list[str] | None,

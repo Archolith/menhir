@@ -113,7 +113,6 @@ def ingest_export(
             build_graph_backend,
             graph_driver_errors,
         )
-        from menhir.infrastructure.ingest_receipt_inventory import read_graphiti_coverage
         from menhir.infrastructure.providers import ProviderConfig
         from menhir.services.embedding_identity import comparable_model
         from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
@@ -147,8 +146,7 @@ def ingest_export(
                 max_embedding_failures=MAX_EPISODE_FAILURES,
                 embedding_model=embedding_model,
             )
-            graphiti_coverage = read_graphiti_coverage(
-                graph,
+            graphiti_coverage = backend.read_graphiti_coverage(
                 declared.namespaces,
                 declared_version=DECLARED_STAGE_VERSIONS["graphiti"],
             )
