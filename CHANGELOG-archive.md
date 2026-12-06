@@ -1,3 +1,13 @@
+## 2026-12-01 - The replay digest compares the Graphiti stage only (#469)
+
+- `src/menhir/cli/ingest_replay.py`: `semantic_rows` keeps entities and twins (nodes with `group_id`)
+  and the edges between them. Queue nodes, `TurnEvidence` and skipped queue items are the replay's
+  inputs or other stages' state. `_PRESENCE_ONLY_KEYS` compare as null-ness, as in the candidate
+  digest; `scope` (lifecycle promotion) is left out by name. D8: 43 nodes and 110 edges equal.
+- `tests/test_replay_scoped_digest.py`: other stages' differences do not count; ten kinds of
+  Graphiti-output change still do.
+- `.agent/tasks-ingest.md`, `docs/runbooks/release.md`: what the digest covers.
+
 ## 2026-12-01 - Self-bound episodes are seeded and replayable (#469)
 
 - Under replay capture, an episode whose receipt carries a self-subject or inferred endpoint is now

@@ -15,7 +15,7 @@ from typing import Annotated
 
 import typer
 
-from menhir.cli.hook import _entry_has_menhir_hook, install_hooks
+from menhir.cli.hook import _entry_has_menhir_hook, install_hooks, installed_capture_state
 from menhir.config.settings_model import MemorySettings
 
 
@@ -330,6 +330,7 @@ def apply_setup(
     configure_git_hooks: bool = True,
     force_git_hooks: bool = False,
     install_claude: bool = False,
+    capture_turns: bool | None = None,
     hook_location: str = "project",
     workspace: str = "",
     provider: str | None = None,
@@ -409,12 +410,15 @@ def apply_setup(
                 changes.append(f"made {pre_push} executable")
 
     if install_claude:
-        settings_path, _ = install_hooks(
+        settings_path, commands = install_hooks(
             location=hook_location,
             workspace=workspace,
             project_dir=repo,
+            capture_turns=capture_turns,
         )
         changes.append(f"installed Claude-compatible hooks in {settings_path}")
+        if "capture" in commands:
+            changes.append("enabled turn capture (UserPromptSubmit) for counts and current values")
 
     return changes
 
@@ -468,6 +472,14 @@ def setup(
         bool,
         typer.Option("--install-claude-hooks", help="Install opt-in Claude-compatible recall hooks."),
     ] = False,
+    capture_turns: Annotated[
+        bool | None,
+        typer.Option(
+            "--capture-turns/--no-capture-turns",
+            help="With --install-claude-hooks: also record what you type (prompts that pass a keyword filter) "
+            "as user statements in your own Menhir, so counts and current values work. Asked when omitted.",
+        ),
+    ] = None,
     hook_location: Annotated[str, typer.Option(help="Claude hook location: project or user.")] = "project",
     workspace: Annotated[str, typer.Option(help="Workspace key required for project Claude hooks.")] = "",
     install_watchdog: Annotated[
@@ -504,12 +516,29 @@ def setup(
                 raise typer.Exit(1)
             typer.echo("Next: run 'menhir setup' to apply, then 'menhir up' to start the server.")
         else:
+            # None keeps whatever is installed: a non-interactive rerun never switches capture off.
+            capture_enabled: bool | None = None
+            if capture_turns is not None and not install_claude:
+                typer.echo("--capture-turns/--no-capture-turns needs --install-claude-hooks; ignored.")
+            if install_claude:
+                if capture_turns is not None:
+                    capture_enabled = capture_turns
+                elif sys.stdin.isatty():
+                    # An earlier "no" stays the default; only a first install defaults to yes.
+                    previous = installed_capture_state(hook_location, checkout)
+                    capture_enabled = typer.confirm(
+                        "Also record what you type to Menhir so counts and current values work?\n"
+                        "  Only prompts matching a keyword filter (about 1 in 5 in testing) are kept, scrubbed of\n"
+                        "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
+                        default=previous is not False,
+                    )
             changes = apply_setup(
                 checkout,
                 create_env=create_env,
                 configure_git_hooks=git_hooks,
                 force_git_hooks=force_git_hooks,
                 install_claude=install_claude,
+                capture_turns=capture_enabled,
                 hook_location=hook_location,
                 workspace=workspace,
                 provider=provider,
@@ -524,6 +553,10 @@ def setup(
                     typer.echo(f"[CHANGED] {change}")
             else:
                 typer.echo("[OK] already configured")
+            if install_claude and not any("turn capture" in change for change in changes):
+                typer.echo(
+                    "Turn capture is off; rerun with --capture-turns to record user statements for counts."
+                )
             # End where `menhir up --check` would: the same tier report, one next command.
             # Three cold-start evaluators read "Next: configure .env, check, serve" here and
             # never tried `up`; showing the report removes the choice.

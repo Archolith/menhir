@@ -20,6 +20,7 @@ from menhir.domain.turn_role import STORE_ONLY_TURN_ROLES, resolve_turn_role
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.git_log import current_head
 from menhir.infrastructure.paths import repo_root_for_project
+from menhir.infrastructure.graphiti_receipt_fields import build_coverage_receipt
 
 if TYPE_CHECKING:
     from menhir.core.bootstrap import (
@@ -439,6 +440,7 @@ class IngestWorkerMixin:
             episode_uuid,
             worker_id=self._worker_id,
             claim_started_at=claimed.get("processing_started_at"),
+            coverage=self._no_extraction_coverage("store_only"),
             **role_kwargs,
         )
         details: dict[str, Any] = {} if finished else {"reason": "claim_fence_lost"}
@@ -451,6 +453,17 @@ class IngestWorkerMixin:
             episode_uuid=episode_uuid,
             details=details,
         )
+
+    def _no_extraction_coverage(self, reason: str) -> Any:
+        """#469 coverage receipt for a READY finished without extraction (no_output)."""
+        try:
+            return build_coverage_receipt(
+                capture_on=False, outcome="no_output", reason=reason,
+                settings_sha256=getattr(self, "_result_settings_sha256", "") or None,
+                chat_model=None,
+            )
+        except ValueError:
+            return None
 
     async def _try_verbatim_skip(self, episode_uuid: str, claimed: dict[str, Any]) -> bool:
         """Two-tier self Phase 3 (enforce only): finish a client whose text is its hook turn's
@@ -467,6 +480,7 @@ class IngestWorkerMixin:
                 episode_uuid,
                 worker_id=self._worker_id,
                 claim_started_at=claimed.get("processing_started_at"),
+                coverage=self._no_extraction_coverage("verbatim_skipped"),
             )
         except Exception:
             logger.exception("Verbatim skip check failed episode_id=%s; extracting", episode_uuid)

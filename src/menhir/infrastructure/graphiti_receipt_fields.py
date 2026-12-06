@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from menhir import __version__ as MENHIR_VERSION
+from menhir.domain.graphiti_coverage_receipt import GraphitiCoverageReceipt
 from menhir.domain.graphiti_observation import OBSERVATION_SCHEMA_ID
 from menhir.infrastructure.graphiti_candidate_capture import (
     CANDIDATE_COMPLETE,
@@ -165,6 +166,54 @@ def build_receipt_fields(
         "candidate_scope": CANDIDATE_SCOPE,
         "output_sha256": output_sha,
     }
+
+
+def chat_model_name(graphiti_client: Any) -> str | None:
+    """Best-effort chat model of the Graphiti LLM client; None when it cannot be resolved."""
+    llm = getattr(graphiti_client, "llm_client_ref", None)
+    if llm is None:
+        return None
+    for attr in ("model", "model_name"):
+        value = getattr(llm, attr, None)
+        if isinstance(value, str) and value.strip():
+            return identifier(value.strip())
+    try:
+        value = getattr(getattr(llm, "config", None), "model", None)
+        if isinstance(value, str) and value.strip():
+            return identifier(value.strip())
+    except Exception:
+        pass
+    return None
+
+
+def build_coverage_receipt(
+    *,
+    capture_on: bool,
+    outcome: str,
+    reason: str | None,
+    settings_sha256: str | None,
+    chat_model: str | None,
+) -> GraphitiCoverageReceipt:
+    """The production queue-node coverage receipt (#469, ADR 0011 section 4).
+
+    ``capture_on`` selects the contract that ran."""
+    from menhir.services.ingest_stage_contracts import (
+        GRAPHITI_EXTRACTION_CONTRACT_VERSION,
+        GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION,
+    )
+
+    stage = identifier(
+        GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION if capture_on else GRAPHITI_EXTRACTION_CONTRACT_VERSION
+    )
+    return GraphitiCoverageReceipt(
+        stage_version=stage,
+        outcome=outcome,
+        reason=reason,
+        menhir_build=identifier(MENHIR_VERSION),
+        graphiti_build=identifier(_version("archolith-graphiti-core")),
+        settings_sha256=settings_sha256 or None,
+        chat_model=chat_model or None,
+    )
 
 
 def _stage_contract_version() -> str:

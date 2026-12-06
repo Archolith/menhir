@@ -513,12 +513,16 @@ class MemoryGraphAdapter:
         edges_touched: int,
         claim_started_at: Any = None,
         policy_empty_reason: str | None = None,
+        coverage: Any = None,
     ) -> bool:
+        """``coverage``: the #469 Graphiti coverage receipt written with the state change."""
         extra: dict[str, Any] = {}
         if claim_started_at is not None:
             extra["claim_started_at"] = claim_started_at
         if policy_empty_reason is not None:
             extra["policy_empty_reason"] = policy_empty_reason
+        if coverage is not None:
+            extra["coverage"] = coverage
         return self._episodes.mark_episode_ready(
             episode_uuid,
             worker_id=worker_id,
@@ -544,8 +548,13 @@ class MemoryGraphAdapter:
         nodes_touched: int,
         edges_touched: int,
         policy_empty_reason: str | None = None,
+        coverage: Any = None,
     ) -> str:
-        """``"ready"`` or ``"not_owner"``; raises ``FenceLost`` when an erase intervened."""
+        """``"ready"`` or ``"not_owner"``; raises ``FenceLost`` when an erase intervened.
+
+        ``coverage``: the #469 Graphiti coverage receipt written with the state change.
+        """
+        extra: dict[str, Any] = {"coverage": coverage} if coverage is not None else {}
         return self._episodes.mark_episode_ready_with_receipt(
             episode_uuid,
             worker_id=worker_id,
@@ -559,6 +568,7 @@ class MemoryGraphAdapter:
             nodes_touched=nodes_touched,
             edges_touched=edges_touched,
             policy_empty_reason=policy_empty_reason,
+            **extra,
         )
 
     def mark_episode_failed(
@@ -569,13 +579,17 @@ class MemoryGraphAdapter:
         worker_id: str | None = None,
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
+        coverage: Any = None,
     ) -> bool:
+        """``coverage``: the #469 Graphiti coverage receipt written with the state change."""
+        extra: dict[str, Any] = {"coverage": coverage} if coverage is not None else {}
         return self._episodes.mark_episode_failed(
             episode_uuid,
             error,
             worker_id=worker_id,
             transient_requeue=transient_requeue,
             claim_started_at=claim_started_at,
+            **extra,
         )
 
     def mark_episode_pending(
@@ -715,12 +729,16 @@ class MemoryGraphAdapter:
 
     def mark_episode_store_only(
         self, episode_uuid: str, *, worker_id: str, claim_started_at: object | None,
-        by_turn_role: bool = False,
+        by_turn_role: bool = False, coverage: Any = None,
     ) -> bool:
-        """See `EpisodeLifecycleRepository.mark_episode_store_only`."""
+        """See `EpisodeLifecycleRepository.mark_episode_store_only`.
+
+        ``coverage``: the #469 Graphiti coverage receipt written with the state change.
+        """
+        extra: dict[str, Any] = {"coverage": coverage} if coverage is not None else {}
         return self._episodes.mark_episode_store_only(
             episode_uuid, worker_id=worker_id, claim_started_at=claim_started_at,
-            by_turn_role=by_turn_role,
+            by_turn_role=by_turn_role, **extra,
         )
 
     def episode_is_store_only(self, episode_uuid: str) -> bool:
@@ -728,10 +746,15 @@ class MemoryGraphAdapter:
 
     def mark_episode_verbatim_skipped(
         self, episode_uuid: str, *, worker_id: str, claim_started_at: object | None,
+        coverage: Any = None,
     ) -> str | None:
-        """See `EpisodeLifecycleRepository.mark_episode_verbatim_skipped`."""
+        """See `EpisodeLifecycleRepository.mark_episode_verbatim_skipped`.
+
+        ``coverage``: the #469 Graphiti coverage receipt written with the state change.
+        """
+        extra: dict[str, Any] = {"coverage": coverage} if coverage is not None else {}
         return self._episodes.mark_episode_verbatim_skipped(
-            episode_uuid, worker_id=worker_id, claim_started_at=claim_started_at)
+            episode_uuid, worker_id=worker_id, claim_started_at=claim_started_at, **extra)
 
     def reenable_verbatim_skips(
         self, *, projection_uuid: str | None = None, limit: int = 100,

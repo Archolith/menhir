@@ -245,7 +245,7 @@ def _source() -> svc.SourceEpisode:
 
 def _migrate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: Any, *, state: str = "READY",
-    cap: float = 1.0,
+    cap: float = 1.0, published: bool = False,
 ) -> tuple[svc.ReplayResult, svc.MigrationRun, _Worker]:
     store = PaidAnswerStore(tmp_path / "run.db")
     store.sink("r", "n", "q")("x", 0, {"kept": True}, 0.0)
@@ -263,6 +263,7 @@ def _migrate(
 
     monkeypatch.setattr(svc, "prepare", prepare)
     monkeypatch.setattr(svc, "_target_output_sha", lambda *_a: (D, state))
+    monkeypatch.setattr(svc, "_published_without_ready", lambda *_a: published)
     worker = _Worker(job)
     result = asyncio.run(svc.migrate_episode(
         _source(), worker=worker, target_graph=None, source_sidecar="s.db", run=run,

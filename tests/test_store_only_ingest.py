@@ -206,6 +206,8 @@ async def test_store_only_claim_embeds_and_finishes_without_extraction(steps) ->
     assert not svc.budget_checked
     (name, args, kwargs), = [c for c in svc.graph_adapter.calls if c[0] == "mark_episode_store_only"]
     assert args == ("ep-1",)
+    coverage = kwargs.pop("coverage")
+    assert (coverage.outcome, coverage.reason) == ("no_output", "store_only")
     assert kwargs == {"worker_id": "worker-A", "claim_started_at": "STARTED-TOKEN"}
     assert "mark_episode_verbatim_skipped" not in svc.graph_adapter.names()
 

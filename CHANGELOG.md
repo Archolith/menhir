@@ -1,3 +1,39 @@
+## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
+
+- `src/menhir/services/ingest_intake.py`: `add_memory(user_statement=...)` keys its evidence on the
+  request (the idempotency key, else the new episode id), so a repeated identical statement is a
+  separate observation instead of merging onto the first. Two racing first submits of one request
+  still merge.
+- `src/menhir/mcp/tools/ingest/add_memory.py`: the `user_statement` help tells agents to set it
+  whenever the memory records something the user said, since counts and current values are built
+  only from user statements.
+- `src/menhir/cli/turn_capture.py` (new), `src/menhir/cli/hook.py`: a packaged turn-capture hook,
+  `menhir hook run --event capture`, records prompts that pass the producer triage as role='user'
+  evidence in the default namespace, straight to the graph. It prints nothing and never fails the
+  turn. `install_hooks(capture_turns=True)` and `menhir hook install --capture-turns` register it
+  beside the recall hook on `UserPromptSubmit`; uninstall removes it with the other Menhir hooks.
+- `src/menhir/cli/setup.py`: `menhir setup --install-claude-hooks` asks before enabling capture;
+  `--capture-turns/--no-capture-turns` skips the question, and non-interactive runs leave it off.
+- `scripts/hooks/menhir_turn_evidence_common.py`, `turn_capture.py`: a new `occurrence` triage
+  rule ("again", "failed", "broke", "crashed", "went down", "outage", "happened"). On 4,442 local
+  prompts it adds 0.7% to the 17.8% the filter already keeps.
+- `src/menhir/domain/count_anchor_hint.py`, `src/menhir/services/recall_pipeline.py`: a count
+  question that recall answers without a counted total gets a `query_hint` saying so, joined with
+  the anchored-count hint when both apply.
+- `README.md`, `docs/post-install.md`: where counting evidence comes from, the capture opt-in and
+  the five-minute delay.
+- Review fixes: the agent-quoted evidence is written only after the episode exists, so a failed
+  request leaves none and a retry is not counted twice. The count note appears only where a total
+  could come back (counting and authority on, a namespace given) and no current value, stated or
+  counted, came back, including on the empty and pending-only returns. The capture hook writes to
+  its `--workspace`, gives up after 5 seconds, and a reinstall without a capture flag keeps the
+  current choice. `MENHIR_TURN_NAMESPACE` is registered. The A0 recall golden gains the note on its
+  five count questions, none of which gets a verdict from recall.
+- Tests: `tests/test_agent_quoted_repeat_evidence.py`, `tests/test_turn_capture.py`,
+  `tests/test_hook_capture_install.py`, `tests/test_count_unavailable_hint.py`, and E2E-22
+  (`tests/e2e/test_e2e_22_repeated_user_statement_count.py`: three identical statements, one
+  pass, a counted View of 3).
+
 ## 2026-12-04 - Replay captured snapshots through Bolt or FalkorDBLite
 
 - Support explicit FalkorDBLite RDB endpoints in snapshot export and provider-free replay.
@@ -122,13 +158,3 @@
 ## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
 
 - `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.
-
-## 2026-12-01 - The replay digest compares the Graphiti stage only (#469)
-
-- `src/menhir/cli/ingest_replay.py`: `semantic_rows` keeps entities and twins (nodes with `group_id`)
-  and the edges between them. Queue nodes, `TurnEvidence` and skipped queue items are the replay's
-  inputs or other stages' state. `_PRESENCE_ONLY_KEYS` compare as null-ness, as in the candidate
-  digest; `scope` (lifecycle promotion) is left out by name. D8: 43 nodes and 110 edges equal.
-- `tests/test_replay_scoped_digest.py`: other stages' differences do not count; ten kinds of
-  Graphiti-output change still do.
-- `.agent/tasks-ingest.md`, `docs/runbooks/release.md`: what the digest covers.

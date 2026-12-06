@@ -113,6 +113,7 @@ def ingest_export(
             build_graph_backend,
             graph_driver_errors,
         )
+        from menhir.infrastructure.ingest_receipt_inventory import read_graphiti_coverage
         from menhir.infrastructure.providers import ProviderConfig
         from menhir.services.embedding_identity import comparable_model
         from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
@@ -146,6 +147,11 @@ def ingest_export(
                 max_embedding_failures=MAX_EPISODE_FAILURES,
                 embedding_model=embedding_model,
             )
+            graphiti_coverage = read_graphiti_coverage(
+                graph,
+                declared.namespaces,
+                declared_version=DECLARED_STAGE_VERSIONS["graphiti"],
+            )
             identity = backend.snapshot_store_identity()
             store_id = identity[0] if identity is not None else None
     except read_errors as error:
@@ -157,9 +163,9 @@ def ingest_export(
 
     inventory = _with_observation_counts(inventory, sidecar)
 
-    # The contract carries operator declarations. Only the source-memory vector stage has an
-    # observed per-unit receipt; every other declared stage is dropped, because matching
-    # identifiers or artifact counts do not prove its coverage.
+    # The contract carries operator declarations. Only stages with an observed per-unit receipt keep
+    # coverage: source-memory vectors and the #469 Graphiti queue receipt. Every other declared stage
+    # is dropped, because matching identifiers or artifact counts do not prove its coverage.
     stages = {}
     record = declared.stages.get("embeddings")
     if record is not None:
@@ -175,6 +181,18 @@ def ingest_export(
                 }
             )
         stages["embeddings"] = record.model_copy(update={"coverage": coverage})
+    record = declared.stages.get("graphiti")
+    if record is not None:
+        coverage = None if not record.enabled else graphiti_coverage
+        if (
+            coverage is not None
+            and record.version != DECLARED_STAGE_VERSIONS["graphiti"]
+        ):
+            # The receipts speak to this build's version, not the one the contract declares.
+            coverage = coverage.model_copy(
+                update={"outcomes": {"stale": coverage.expected} if coverage.expected else {}}
+            )
+        stages["graphiti"] = record.model_copy(update={"coverage": coverage})
     exported = declared.model_copy(
         update={"stages": stages, "receipt_inventory": inventory, "store_id": store_id}
     )
