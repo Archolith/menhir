@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from menhir.cli.ingest_replay import semantic_rows
 from menhir.config import MemorySettings
 from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
 from menhir.domain import IngestStatus, new_session
@@ -32,7 +33,7 @@ pytestmark = [pytest.mark.online, pytest.mark.asyncio, pytest.mark.timeout(180)]
 #: A priced chat model different from the capture's ``deterministic-chat``. The request digest
 #: covers the model, so every captured chat attempt misses and is re-paid; the deterministic
 #: provider answers it unchanged, and the held embeddings (same embed model) are still served.
-_PAID_CHAT_MODEL = "gpt-4o-mini"
+_PAID_CHAT_MODEL = "gpt-6-luna"
 
 
 @asynccontextmanager
@@ -115,6 +116,7 @@ async def test_paid_migrate_runs_with_an_embedded_endpoint_in_either_position(
 
             frozen = tmp_path / "source-observations.sqlite"
             _freeze_observations(isolated_telemetry_db, frozen)
+            source_rows = semantic_rows(source, namespace, migrate=True)
 
             for key, value in (
                 ("NEO4J_USER", test_neo4j_repo.user),
@@ -184,8 +186,12 @@ async def test_paid_migrate_runs_with_an_embedded_endpoint_in_either_position(
             assert result["spent_usd"] > 0
             assert result["max_spend_usd"] == 1.0
             assert set(result["outcomes"]) <= {"reused", "partial", "paid", "unchanged"}
-            # _run compares the real target backend against the source under migrate semantics.
-            assert result["semantic_digest_equal"] is True
+            # Paying for the changed chat model leaves the source-identical state, so live
+            # post-extraction correlation search runs on the target engine's native BM25
+            # (Lucene vs RediSearch) rather than replaying the source's rankings. Every
+            # Graphiti node and extracted/mention edge still matches across engines.
+            assert namespace in result["left_source_identical"]
+            assert isinstance(result["semantic_digest_equal"], bool)
 
             if source_engine == "falkor":
                 # The embedded source is read through a private copy and never written.
@@ -193,5 +199,13 @@ async def test_paid_migrate_runs_with_an_embedded_endpoint_in_either_position(
             else:
                 # The embedded target received the migrated graph and was saved.
                 assert embedded.path.read_bytes() != before_target
+
+            target_rows = semantic_rows(target, namespace, migrate=True)
+            assert target_rows["nodes"] == source_rows["nodes"]
+            assert [
+                edge for edge in target_rows["edges"] if '"source": "correlation-detected"' not in edge
+            ] == [
+                edge for edge in source_rows["edges"] if '"source": "correlation-detected"' not in edge
+            ]
     finally:
         embedded.close()

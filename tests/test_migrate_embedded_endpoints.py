@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from menhir.cli import app
@@ -50,7 +51,7 @@ def test_migrate_requires_offline_attestation_for_falkor(
         sidecar=str(tmp_path / "sidecar.sqlite"), run_db=str(tmp_path / "run.sqlite"),
     ))
     assert result.exit_code == 2
-    assert "--offline-snapshot" in result.output
+    assert "--offline-snapshot" in unstyle(result.output)
 
 
 @pytest.mark.parametrize("role", ["manifest", "sidecar", "journal", "run_db"])
