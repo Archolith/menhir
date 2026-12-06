@@ -168,23 +168,33 @@ def test_hook_services_route_online_for_embedded_falkor_when_backend_url_set(
 def test_prompt_and_postcompact_hooks_execute_online_embedded_falkor_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Exercise both prompt and post-compaction hooks against the REAL FastAPI
+    `/api/internal/backend/{operation}` ASGI router + RuntimeMemoryBackend (no mocked HTTP
+    responses), proving `exclude_todo_uuids` on `build_context` and `limit` on
+    `list_temporal_in_window` dispatch cleanly without server-side TypeError."""
     import io
     import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api.routes import router as api_router
     from menhir.cli import hook as cli_hook
 
     monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
     monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "owned-by-server.rdb"))
-    monkeypatch.setenv("MENHIR_BACKEND_URL", "http://127.0.0.1:8765")
+    monkeypatch.setenv("MENHIR_BACKEND_URL", "http://testserver")
     monkeypatch.setattr(cli_hook, "_load_env", lambda: None)
 
-    recorded_calls: list[tuple[str, dict[str, Any]]] = []
-
-    def _fake_post_sync(self: BackendContextBuilder, operation: str, payload: dict[str, Any]) -> Any:
-        recorded_calls.append((operation, dict(payload)))
-        if operation == "fetch_flagged_memories":
-            return [{"uuid": "pin-1", "name": "Pinned Rule", "summary": "Always verify parity."}]
-        if operation == "list_todos":
-            return [
+    graph_adapter = SimpleNamespace(
+        fetch_flagged_memories=MagicMock(
+            return_value=[{"uuid": "pin-1", "name": "Pinned Rule", "summary": "Always verify parity."}]
+        ),
+        list_todos=MagicMock(
+            return_value=[
                 {
                     "uuid": "todo-1",
                     "name": "Finish #109",
@@ -193,31 +203,69 @@ def test_prompt_and_postcompact_hooks_execute_online_embedded_falkor_path(
                     "priority": "high",
                 }
             ]
-        if operation == "list_temporal_in_window":
-            return []
-        raise AssertionError(f"Unexpected sync op: {operation}")
+        ),
+        list_temporal_in_window=MagicMock(return_value=[]),
+    )
+    context_builder = SimpleNamespace(
+        build_context=AsyncMock(
+            return_value={
+                "query": "Explain the FalkorDBLite startup architecture",
+                "context": "Recalled remote embedded context.",
+                "token_estimate": 12,
+                "memory_count": 1,
+                "truncated": False,
+                "preset": "knowledge",
+            }
+        )
+    )
+    fake_ctx = SimpleNamespace(
+        built=SimpleNamespace(
+            graph_adapter=graph_adapter,
+            context_builder=context_builder,
+            settings=SimpleNamespace(graph_backend="falkor"),
+        ),
+        session=SimpleNamespace(session_id="server-sess", user_id="server-user"),
+        capabilities=SimpleNamespace(startup_mode="full", reads_ready=True, enrichment_ready=True),
+    )
 
-    async def _fake_async_post(self: Any, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> Any:
-        op = url.rsplit("/", 1)[-1]
-        recorded_calls.append((op, dict(json)))
+    app = FastAPI()
+    app.include_router(api_router)
+    app.state.runtime_ctx = fake_ctx
 
-        class _Resp:
-            def raise_for_status(self) -> None:
-                return None
+    real_async_client = httpx.AsyncClient
+    test_client = TestClient(app, raise_server_exceptions=False)
 
-            def json(self) -> dict[str, Any]:
-                return {"context": "Recalled remote embedded context."}
+    class _SyncASGITestClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
 
-        return _Resp()
+        def __enter__(self) -> TestClient:
+            return test_client
 
-    import httpx
+        def __exit__(self, *_exc: object) -> None:
+            return None
 
-    monkeypatch.setattr(BackendContextBuilder, "_post_sync", _fake_post_sync)
-    monkeypatch.setattr(httpx.AsyncClient, "post", _fake_async_post)
+    def _async_asgi_client(*_args: Any, **_kwargs: Any) -> httpx.AsyncClient:
+        return real_async_client(
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://testserver",
+        )
 
-    # 1. Prompt hook executes fast-path reads AND build_context with exclude_todo_uuids.
+    monkeypatch.setattr(httpx, "Client", _SyncASGITestClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _async_asgi_client)
+
+    # 1. Prompt hook executes fast-path reads AND build_context with exclude_todo_uuids over ASGI.
     monkeypatch.setattr(
-        sys, "stdin", io.StringIO(json.dumps({"session_id": "s-prompt", "prompt": "Explain the FalkorDBLite startup architecture"}))
+        sys,
+        "stdin",
+        io.StringIO(
+            json.dumps(
+                {
+                    "session_id": "s-prompt",
+                    "prompt": "Explain the FalkorDBLite startup architecture",
+                }
+            )
+        ),
     )
     cli_hook._run_prompt_impl(query=None, max_tokens=1500, frequency=1, workspace="archolith")
     prompt_out = capsys.readouterr().out
@@ -225,22 +273,106 @@ def test_prompt_and_postcompact_hooks_execute_online_embedded_falkor_path(
     assert "Ship embedded startup" in prompt_out
     assert "Recalled remote embedded context." in prompt_out
 
-    # 2. Post-compaction hook executes the exact same shared interface without crashing.
-    recorded_calls.clear()
+    assert graph_adapter.list_temporal_in_window.call_args.kwargs.get("limit") == 10
+    assert context_builder.build_context.call_args.kwargs.get("exclude_todo_uuids") == {"todo-1"}
+
+    # 2. Post-compaction hook executes the exact same real ASGI dispatch path without crashing.
+    graph_adapter.fetch_flagged_memories.reset_mock()
+    graph_adapter.list_todos.reset_mock()
+    graph_adapter.list_temporal_in_window.reset_mock()
+    context_builder.build_context.reset_mock()
+
     monkeypatch.setattr(
         sys,
         "stdin",
-        io.StringIO(json.dumps({"session_id": "s-compact", "source": "compact", "compact_summary": "Continue FalkorDBLite startup work"})),
+        io.StringIO(
+            json.dumps(
+                {
+                    "session_id": "s-compact",
+                    "source": "compact",
+                    "compact_summary": "Continue FalkorDBLite startup work",
+                }
+            )
+        ),
     )
     cli_hook._run_postcompact_impl(max_tokens=1500, workspace="archolith")
     compact_out = capsys.readouterr().out
     assert "Pinned Rule" in compact_out
     assert "Ship embedded startup" in compact_out
     assert "Recalled remote embedded context." in compact_out
-    ops = [op for op, _ in recorded_calls]
-    assert ops == ["fetch_flagged_memories", "list_todos", "list_temporal_in_window", "build_context"]
-    build_payload = dict(recorded_calls[-1][1])
-    assert build_payload.get("exclude_todo_uuids") == ["todo-1"]
+    assert graph_adapter.fetch_flagged_memories.call_count == 1
+    assert graph_adapter.list_todos.call_count == 1
+    assert graph_adapter.list_temporal_in_window.call_count == 1
+    assert graph_adapter.list_temporal_in_window.call_args.kwargs.get("limit") == 10
+    assert context_builder.build_context.call_count == 1
+    assert context_builder.build_context.call_args.kwargs.get("exclude_todo_uuids") == {"todo-1"}
+
+
+async def test_initialize_services_awaits_async_graphiti_cleanup_on_build_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """When build_memory_services fails after constructing GraphitiClient inside an async event
+    loop, _initialize_services must await GraphitiClient.close() via _cleanup_built_artifacts
+    rather than closing/discarding the coroutine."""
+    from types import SimpleNamespace
+
+    from menhir.core import bootstrap as core_bootstrap
+
+    closed = {"store": False, "graphiti": False}
+
+    class _FakeStore:
+        def close(self) -> None:
+            closed["store"] = True
+
+    class _FakeBackend:
+        name = "falkor"
+
+        def build_graphiti_driver(self) -> object:
+            return object()
+
+        def close(self) -> None:
+            closed["store"] = True
+
+    class _FakeGraphitiClient:
+        async def close(self) -> None:
+            closed["graphiti"] = True
+
+    fake_caps = SimpleNamespace(
+        startup_mode="full",
+        venv_ready=True,
+        neo4j_ready=True,
+        reads_ready=True,
+        llm_ready=False,
+        reranker_ready=False,
+        enrichment_ready=False,
+        failures=[],
+    )
+    settings = MemorySettings(
+        graph_backend="falkor",
+        falkor_db_path=str(tmp_path / "cleanup-test.rdb"),
+        recall_rerank_enabled=False,
+        benchmark_mode=True,
+    )
+
+    monkeypatch.setattr(core_runtime, "collect_runtime_capabilities", lambda *_a, **_kw: fake_caps)
+    monkeypatch.setattr(core_bootstrap, "open_graph_store", lambda _s: _FakeStore())
+    monkeypatch.setattr(core_bootstrap, "build_graph_backend", lambda _store: _FakeBackend())
+    monkeypatch.setattr(
+        core_bootstrap.GraphitiClient,
+        "from_settings_with_capabilities",
+        staticmethod(lambda *_a, **_kw: _FakeGraphitiClient()),
+    )
+    monkeypatch.setattr(
+        core_bootstrap,
+        "RecallService",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("injected RecallService failure")),
+    )
+
+    with pytest.raises(RuntimeError, match="injected RecallService failure"):
+        await core_runtime._initialize_services(settings)
+
+    assert closed["graphiti"] is True
+    assert closed["store"] is True
 
 
 def test_menhir_up_rejects_compose_neo4j_in_falkor_mode(
@@ -387,12 +519,23 @@ async def test_embedded_falkor_enrichment_ready_startup_scheduler_and_semantic_r
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Qualify an enrichment-ready embedded FalkorDBLite runtime (benchmark_mode=False) with
-    controlled providers: maintenance scheduler startup, non-store-only admission, semantic
-    recall via RecallService/ContextBuilderService, and clean shutdown + restart."""
+    deterministic local provider stubs:
+    1. Maintenance scheduler starts under benchmark_mode=False.
+    2. Public non-store-only admission runs through the background enrichment worker to READY.
+    3. Resolved Graphiti twin :Episodic node and extracted :Entity exist in FalkorDBLite.
+    4. Public ContextBuilderService.build_context() retrieves the enriched memory text.
+    5. Clean stop_runtime() + restart start_runtime() preserves READY state, twin node, and
+       semantic recall of the enriched memory."""
+    import asyncio
+    from types import SimpleNamespace
+
     pytest.importorskip("redislite.falkordb_client")
 
     db_file = tmp_path / "menhir-enrichment-ready.rdb"
     ns = f"ns-enrich-{uuid4().hex[:8]}"
+    entity_name = "FalkorDBLite Embedded Engine"
+    enriched_summary = "FalkorDBLite enrichment-ready startup qualified with scheduler active."
+    deterministic_vec = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
     settings = MemorySettings(
         graph_backend="falkor",
@@ -410,6 +553,8 @@ async def test_embedded_falkor_enrichment_ready_startup_scheduler_and_semantic_r
     monkeypatch.setattr(runtime_preflight, "expected_graphiti_embedding_dimension", lambda _s: None)
 
     ctx = await start_runtime(settings)
+    resolved_twin_uuid = ""
+    extracted_entity_uuid = f"ent-{uuid4().hex}"
     try:
         assert build_graph_backend(ctx.built.neo4j).name == "falkor"
         assert ctx.capabilities is not None
@@ -418,9 +563,59 @@ async def test_embedded_falkor_enrichment_ready_startup_scheduler_and_semantic_r
         # Real maintenance scheduler started under benchmark_mode=False.
         assert ctx.scheduler is not None
 
+        async def _deterministic_embed_query(_text: str) -> list[float]:
+            return list(deterministic_vec)
+
+        async def _deterministic_add_episode(
+            *,
+            name: str,
+            episode_body: str,
+            source_description: str,
+            reference_time: Any,
+            episode_uuid: str | None = None,
+            attempt: int = 0,
+            group_id: str | None = None,
+            new_episode_uuid: str | None = None,
+            publish_fence: Any = None,
+            **_extra: Any,
+        ) -> Any:
+            _ = (source_description, reference_time, episode_uuid, attempt, publish_fence)
+            twin_uuid = new_episode_uuid or f"twin-{uuid4().hex}"
+            gid = group_id or ns
+            ctx.built.neo4j.execute(
+                "CREATE (ep:Episodic {uuid: $twin, name: $name, content: $body, "
+                "group_id: $gid, namespace: $ns, source: 'agent', scope: 'PERSISTENT', "
+                "freshness: 'ACTIVE', created_at: '2026-12-06T12:00:00Z'}) "
+                "CREATE (e:Entity {uuid: $euuid, name: $ename, summary: $esum, "
+                "group_id: $gid, namespace: $ns, scope: 'PERSISTENT', freshness: 'ACTIVE', "
+                "name_embedding: vecf32($vec), created_at: '2026-12-06T12:00:00Z'}) "
+                "CREATE (ep)-[:MENTIONS {uuid: $muuid, group_id: $gid}]->(e)",
+                {
+                    "twin": twin_uuid,
+                    "name": name,
+                    "body": episode_body,
+                    "gid": gid,
+                    "ns": ns,
+                    "euuid": extracted_entity_uuid,
+                    "ename": entity_name,
+                    "esum": enriched_summary,
+                    "vec": deterministic_vec,
+                    "muuid": f"m-{uuid4().hex}",
+                },
+            )
+            return SimpleNamespace(
+                episode=SimpleNamespace(uuid=twin_uuid, name=name, content=episode_body),
+                nodes=[SimpleNamespace(uuid=extracted_entity_uuid, name=entity_name, summary=enriched_summary)],
+                edges=[],
+                episodic_edges=[],
+            )
+
+        monkeypatch.setattr(ctx.built.graphiti_client, "embed_query", _deterministic_embed_query)
+        monkeypatch.setattr(ctx.built.graphiti_client, "add_episode", _deterministic_add_episode)
+
         # Admit an episode through the public non-store-only intake path.
         admitted = await ctx.built.ingest_service.queue_episode_for_enrichment(
-            episode="FalkorDBLite enrichment-ready startup qualified with scheduler active.",
+            episode=enriched_summary,
             session=ctx.session,
             source="agent",
             namespace=ns,
@@ -428,19 +623,50 @@ async def test_embedded_falkor_enrichment_ready_startup_scheduler_and_semantic_r
         )
         assert admitted.episode_id
 
+        # Wait for the real background enrichment worker to transition the episode to READY.
+        status: dict[str, Any] | None = None
+        for _ in range(150):
+            status = ctx.built.graph_adapter.fetch_episode_processing(admitted.episode_id)
+            if status and status.get("processing_state") in {"READY", "FAILED"}:
+                break
+            await asyncio.sleep(0.1)
+
+        assert status is not None
+        assert status.get("processing_state") == "READY", f"Enrichment did not reach READY: {status}"
+        resolved_twin_uuid = str(status.get("resolved_episode_uuid") or "")
+        assert resolved_twin_uuid, f"Expected resolved Graphiti twin UUID in status: {status}"
+        assert ctx.built.graph_adapter.fetch_memory_by_uuid(resolved_twin_uuid, namespace=ns) is not None
+        assert ctx.built.graph_adapter.fetch_memory_by_uuid(extracted_entity_uuid, namespace=ns) is not None
+
         # Exercise public semantic recall / context builder against embedded FalkorDBLite.
         ctx_result = await ctx.built.context_builder.build_context(
-            "FalkorDBLite enrichment-ready startup",
+            entity_name,
             max_tokens=800,
             namespace=ns,
         )
-        assert hasattr(ctx_result, "context")
+        assert entity_name in ctx_result.context or enriched_summary in ctx_result.context
     finally:
         await stop_runtime()
 
-    # Verify clean shutdown released the exclusive .rdb lock so a fresh runtime can reopen.
+    # Verify clean shutdown released the exclusive .rdb lock and persisted enriched state + recall.
     ctx_reopen = await start_runtime(settings)
     try:
-        assert ctx_reopen.built.graph_adapter.fetch_memory_by_uuid(admitted.episode_id, namespace=ns) is not None
+        async def _deterministic_embed_query_reopen(_text: str) -> list[float]:
+            return list(deterministic_vec)
+
+        monkeypatch.setattr(ctx_reopen.built.graphiti_client, "embed_query", _deterministic_embed_query_reopen)
+
+        reopen_status = ctx_reopen.built.graph_adapter.fetch_episode_processing(admitted.episode_id)
+        assert reopen_status is not None
+        assert reopen_status.get("processing_state") == "READY"
+        assert ctx_reopen.built.graph_adapter.fetch_memory_by_uuid(resolved_twin_uuid, namespace=ns) is not None
+        assert ctx_reopen.built.graph_adapter.fetch_memory_by_uuid(extracted_entity_uuid, namespace=ns) is not None
+
+        reopen_ctx = await ctx_reopen.built.context_builder.build_context(
+            entity_name,
+            max_tokens=800,
+            namespace=ns,
+        )
+        assert entity_name in reopen_ctx.context or enriched_summary in reopen_ctx.context
     finally:
         await stop_runtime()

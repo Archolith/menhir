@@ -180,6 +180,7 @@ def build_memory_services(
     projection_registrations: tuple[ProjectionWorkerRegistration, ...] = (),
     extensions: RuntimeExtensions | None = None,
     graph_repository: Any = None,
+    _partial_resources: dict[str, Any] | None = None,
 ) -> BuildArtifacts:
     """Build collaborators for the v1 memory pipeline.
 
@@ -202,9 +203,13 @@ def build_memory_services(
         raise ValueError("projection workers require a writable runtime")
     owns_store = graph_repository is None
     graph_store = graph_repository if graph_repository is not None else open_graph_store(settings)
+    if _partial_resources is not None and owns_store:
+        _partial_resources["neo4j"] = graph_store
     graphiti_client: GraphitiClient | UnavailableGraphitiClient | None = None
     try:
         backend = build_graph_backend(graph_store)
+        if _partial_resources is not None and owns_store:
+            _partial_resources["graph_adapter"] = type("_PartialAdapter", (), {"backend": backend})()
         graphiti_reason = "Graphiti-backed features are unavailable in the current startup mode."
         llm_reason = "LLM-backed features are unavailable in the current startup mode."
         llm: LLMAdapter | UnavailableLLMAdapter
@@ -228,6 +233,8 @@ def build_memory_services(
                 graphiti_client = UnavailableGraphitiClient(f"{graphiti_reason} ({exc})")
         else:
             graphiti_client = UnavailableGraphitiClient(graphiti_reason)
+        if _partial_resources is not None and owns_store:
+            _partial_resources["graphiti_client"] = graphiti_client
         if capabilities is None or capabilities.llm_ready:
             try:
                 llm = LLMAdapter.from_settings(settings)
@@ -325,9 +332,9 @@ def build_memory_services(
             projection_registrations=tuple(projection_registrations),
         )
     except BaseException:
-        if owns_store:
-            # Close Graphiti client before releasing the graph store (FalkorLiteRepository
-            # requires clients sharing its embedded socket to close first).
+        # When an async caller passes `_partial_resources`, it owns awaiting `_cleanup_built_artifacts`
+        # on the running event loop so async Graphiti cleanup is never discarded.
+        if owns_store and _partial_resources is None:
             close_graphiti = getattr(graphiti_client, "close", None)
             if callable(close_graphiti):
                 try:
@@ -335,12 +342,7 @@ def build_memory_services(
 
                     res = close_graphiti()
                     if asyncio.iscoroutine(res):
-                        try:
-                            asyncio.get_running_loop()
-                        except RuntimeError:
-                            asyncio.run(res)
-                        else:
-                            res.close()
+                        asyncio.run(res)
                 except Exception:
                     pass
             close_store = getattr(graph_store, "close", None)

@@ -803,19 +803,28 @@ async def _initialize_services(
             raise ValueError("extensions require a writable maintenance runtime")
         if not capabilities.enrichment_ready:
             raise RuntimeError("extensions require maintenance scheduler startup")
-    built = build_memory_services(
-        settings,
-        capabilities=capabilities,
-        read_only=candidate_readonly,
-        # Single-process rule: strict only where this same runtime starts the maintenance
-        # scheduler (see the scheduler start condition at the end of this function).
-        require_scheduler_lease=(
-            not candidate_readonly
-            and not settings.benchmark_mode
-            and capabilities.enrichment_ready
-        ),
-        **({"extensions": registry} if registry else {}),
-    )
+    partial_resources: dict[str, Any] = {}
+    try:
+        built = build_memory_services(
+            settings,
+            capabilities=capabilities,
+            read_only=candidate_readonly,
+            # Single-process rule: strict only where this same runtime starts the maintenance
+            # scheduler (see the scheduler start condition at the end of this function).
+            require_scheduler_lease=(
+                not candidate_readonly
+                and not settings.benchmark_mode
+                and capabilities.enrichment_ready
+            ),
+            _partial_resources=partial_resources,
+            **({"extensions": registry} if registry else {}),
+        )
+    except BaseException:
+        if partial_resources:
+            from types import SimpleNamespace
+
+            await _cleanup_built_artifacts(SimpleNamespace(**partial_resources))
+        raise
     try:
         record_lifecycle_event(component="runtime_init", event="build_memory_services", state="completed")
         # No model dir set: fetch the pinned rerank model in the background; recall keeps the RRF
