@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 
 import pytest
 from pydantic import TypeAdapter
@@ -438,7 +438,7 @@ async def test_capture_off_still_calls_mark_episode_ready() -> None:
     assert ok is True
     adapter.mark_episode_ready.assert_called_once_with(
         "q1", worker_id="w", resolved_episode_uuid="t1", nodes_touched=2, edges_touched=3,
-        claim_started_at="t0", policy_empty_reason="why",
+        claim_started_at="t0", policy_empty_reason="why", coverage=ANY,
     )
     adapter.mark_episode_ready_with_receipt.assert_not_called()
 

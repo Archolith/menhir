@@ -1029,6 +1029,15 @@ class FalkorBackend(GraphBackend):
         )
         return [dict(row) for row in rows]
 
+    def replay_queue_link_state(self, queue_uuid: str) -> str | None:
+        """The queue node's state when its publish already linked a twin, else None (read-only)."""
+        rows = self._store.execute(
+            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NOT NULL "
+            "RETURN coalesce(n.processing_state, 'UNKNOWN') AS state",
+            params={"u": queue_uuid},
+        )
+        return str(rows[0]["state"]) if rows else None
+
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
         self._store.execute(
             "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
