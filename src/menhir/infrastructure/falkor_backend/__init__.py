@@ -230,6 +230,60 @@ class FalkorBackend(GraphBackend):
             embedding_model=embedding_model,
         )
 
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+        from menhir.domain.graphiti_coverage_receipt import coverage_outcome_cypher
+        from menhir.domain.ingest_manifest import Coverage, Outcome
+        from menhir.infrastructure.cypher import EPISODE_NOT_ERASED
+        from menhir.infrastructure.erasure_fence import fence_key_cypher
+
+        fence_query = """
+            UNWIND $namespaces AS namespace
+            OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: namespace})
+            RETURN namespace, coalesce(size(f.erasing_ops), 0) > 0 AS erasure_active
+            """
+        before = self._store.execute(fence_query, params={"namespaces": namespaces})
+        if any(row.get("erasure_active") for row in before):
+            return None
+        scan_rows = self._store.execute(
+            f"""
+            MATCH (n:Episodic)
+            WHERE {menhir_queue_episode_cypher()}
+              AND n.uuid IS NOT NULL
+              AND n.processing_state IS NOT NULL
+              AND {EPISODE_NOT_ERASED}
+            OPTIONAL MATCH (_em:ErasureMarker {{subject_uuid: n.uuid}})
+            WITH n, _em, {fence_key_cypher("n")} AS namespace
+            WHERE _em IS NULL AND namespace IN $namespaces
+            WITH {coverage_outcome_cypher("n", native_instant=True)} AS outcome
+            RETURN outcome, count(*) AS units
+            """,
+            params={
+                "namespaces": namespaces,
+                "graphiti_declared_version": declared_version,
+            },
+            timeout_s=60.0,
+        )
+        after = self._store.execute(fence_query, params={"namespaces": namespaces})
+        if any(row.get("erasure_active") for row in after):
+            return None
+        outcomes: dict[Outcome, int] = {}
+        for row in scan_rows:
+            outcome = row.get("outcome")
+            if outcome is not None:
+                outcomes[outcome] = outcomes.get(outcome, 0) + int(row.get("units") or 0)
+        return Coverage(
+            unit="episode",
+            expected=sum(outcomes.values()),
+            outcomes=outcomes,
+            basis="observed_snapshot",
+        )
+
     def resolve_structural_entities(
         self,
         project: str | list[str] | None,
@@ -439,20 +493,20 @@ class FalkorBackend(GraphBackend):
             item_kind, item_uuid, native=True
         )
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         from menhir.infrastructure.falkor_schema import phase_one_schema_ready
 
-        return phase_one_schema_ready(self._store, require_graphiti=require_graphiti)
+        return phase_one_schema_ready(self._store, require_graphiti=require_graphiti, schema_only=schema_only)
 
     def scalar_state_schema_ready(self) -> bool:
         from menhir.infrastructure.falkor_schema import scalar_state_schema_ready
 
         return scalar_state_schema_ready(self._store)
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
         from menhir.infrastructure.falkor_schema import bootstrap_phase_one
 
-        return bootstrap_phase_one(self._store, require_graphiti=require_graphiti)
+        return bootstrap_phase_one(self._store, require_graphiti=require_graphiti, schema_only=schema_only)
 
     def retire_obsolete_indexes(self) -> list[str]:
         return []

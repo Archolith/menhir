@@ -380,8 +380,9 @@ async def prepare_memory_runtime(
     # #574: also every start. Not part of schema readiness: a populating index must not block
     # writers, and searches scan until it is ONLINE.
     vector_indexes = await asyncio.to_thread(artifacts.graph_adapter.ensure_vector_indexes)
+    schema_options = {"schema_only": True} if schema_only else {}
     schema_ready = await asyncio.to_thread(
-        artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play
+        artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play, **schema_options
     )
 
     if schema_ready:
@@ -394,14 +395,14 @@ async def prepare_memory_runtime(
     else:
         # These adapter calls are synchronous and can block the event loop on startup.
         bootstrap_result = await asyncio.to_thread(
-            artifacts.graph_adapter.bootstrap_phase_one, require_graphiti=graphiti_in_play
+            artifacts.graph_adapter.bootstrap_phase_one, require_graphiti=graphiti_in_play, **schema_options
         )
         # Bootstrap success means only that every DDL statement returned without raising. It is
         # not proof that the required schema exists: Neo4j's IF NOT EXISTS can no-op when a
         # same-named ordinary index or wrong-shaped constraint occupies the name. Re-read the
         # exact semantic contract after the repair attempt and fail before any writer starts.
         schema_ready = await asyncio.to_thread(
-            artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play
+            artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play, **schema_options
         )
         if not schema_ready:
             failure_detail = "; ".join(str(item) for item in bootstrap_result.failures)

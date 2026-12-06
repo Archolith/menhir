@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -252,6 +254,14 @@ class GraphBackend(ABC):
         embedding_model: str | None = None,
     ) -> tuple[Any, Any]:
         raise GraphOperationNotImplemented(self.name, "read_snapshot_receipts")
+
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        raise GraphOperationNotImplemented(self.name, "read_graphiti_coverage")
 
     def resolve_structural_entities(
         self,
@@ -524,7 +534,7 @@ class GraphBackend(ABC):
     def typed_assertions(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "typed_assertions")
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         raise GraphOperationNotImplemented(self.name, "schema.phase_one_schema_ready")
 
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
@@ -533,7 +543,7 @@ class GraphBackend(ABC):
     def scalar_state_schema_ready(self) -> bool:
         raise GraphOperationNotImplemented(self.name, "schema.scalar_state_schema_ready")
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
         raise GraphOperationNotImplemented(self.name, "schema.bootstrap_phase_one")
 
     def retire_obsolete_indexes(self) -> list[str]:
@@ -643,6 +653,39 @@ def open_graph_store(
         **neo4j_connection_options(settings, uri=uri, database=database, user=user, password=password),
         **kwargs,
     )
+
+
+@contextmanager
+def open_graph_snapshot(
+    settings: Any, *, uri: str, embedded_path: Path | None, read_only: bool,
+) -> Iterator[Any]:
+    """Open an explicitly selected offline snapshot repository."""
+    if embedded_path is None:
+        with open_graph_store(settings, uri=uri) as graph:
+            yield graph
+        return
+
+    from menhir.infrastructure.falkor import open_embedded_snapshot
+
+    with open_embedded_snapshot(embedded_path, read_only=read_only) as graph:
+        yield graph
+
+
+def initialize_embedded_graph_snapshot(path: Path, *, source: Path | None = None) -> tuple[str, str]:
+    from menhir.infrastructure.falkor import initialize_embedded_snapshot
+
+    return initialize_embedded_snapshot(path, source=source)
+
+
+def embedded_snapshot_sha256(graph: Any) -> str:
+    import hashlib
+
+    with graph.path.open("rb") as snapshot_file:
+        return hashlib.file_digest(snapshot_file, "sha256").hexdigest()
+
+
+def persist_embedded_snapshot(graph: Any) -> None:
+    graph.persist_snapshot()
 
 
 def neo4j_connection_options(

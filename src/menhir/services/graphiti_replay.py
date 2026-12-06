@@ -498,6 +498,14 @@ _CARRIED = (
 )
 
 
+def prepare_seed(backend: Any, source: SourceEpisode) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+    """Convert replay inputs to the target's supported representation before any writes."""
+    q = source.queue
+    carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
+    carried["reference_time"] = q.get("reference_time")
+    return backend.prepare_replay_seed(carried, source.turn_evidence)
+
+
 def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     """Copy the queue node into the (empty) target as PENDING."""
     q = source.queue
@@ -507,9 +515,7 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     linked = backend.replay_queue_link_state(source.queue_uuid)
     if linked is not None:
         raise ReplayInterrupted(linked)
-    carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
-    carried["reference_time"] = q.get("reference_time")
-    carried, turns = backend.prepare_replay_seed(carried, source.turn_evidence)
+    carried, turns = prepare_seed(backend, source)
     reference_time = carried.pop("reference_time")
     # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
     backend.reset_incomplete_replay_episode(source.queue_uuid)

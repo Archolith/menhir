@@ -34,6 +34,12 @@
   (`tests/e2e/test_e2e_22_repeated_user_statement_count.py`: three identical statements, one
   pass, a counted View of 3).
 
+## 2026-12-04 - Replay captured snapshots through Bolt or FalkorDBLite
+
+- Support explicit FalkorDBLite RDB endpoints in snapshot export and provider-free replay.
+- Initialize a new embedded target with a stable approval identity or create a stamped source copy.
+- Read embedded snapshots from private copies and preflight replay timestamps before applying.
+
 ## 2026-12-04 - Tighten replay and projection recovery on both graph engines
 
 - Require a matching run journal before replay can apply to a populated target.
