@@ -1,3 +1,14 @@
+## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
+
+- `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
+  recall names no namespace, reading the default silo where namespace-less writes land (every lane
+  query already stamped no namespace as "default"). The count note follows the same rule. Fact
+  suppression and self-tier labeling still need a namespace.
+- `tests/test_counting_recall_authority_only.py`: a namespace-less recall returns the default
+  silo's counted verdict and reads no other silo; `tests/test_count_unavailable_hint.py` expects
+  the count note there.
+- `README.md`: totals without a namespace come from the default namespace.
+
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 
 - `src/menhir/services/ingest_intake.py`: `add_memory(user_statement=...)` keys its evidence on the
@@ -93,7 +104,3 @@
 - `src/menhir/extensions.py`: `EXTENSION_API_VERSION = 1` and a required keyword field `ProjectionExtension.extension_api`. `RuntimeExtensions` refuses a missing, non-int or different value, so an incompatible extension fails at registration, before any graph or runtime resource exists. The number is separate from the package version and goes up only when the extension contract changes.
 - `examples/decision_timeline.py`: declares `extension_api=EXTENSION_API_VERSION`. Extensions written for v0.3.22 must add the field.
 - `tests/test_runtime_extension_registry.py`: a different version, `0`, `True`, a float and a string are refused; the field is required; `create_app` fails before the runtime connects or binds the process registry.
-
-## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
-
-- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.

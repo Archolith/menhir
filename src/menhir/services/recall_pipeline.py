@@ -653,12 +653,11 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
 def _count_unavailable_note(service: Any, query: str, namespace: str | None, authority_layer: Any) -> str | None:
     """The #1110 note for a count question that recall answers with mentions and no total.
 
-    Only where a total could have come back: counting and the authority layer on, and a namespace
-    (the layer is built only for one). A current or as-of verdict, stated or counted, is an answer."""
+    Only where a total could have come back: counting and the authority layer on. A current or
+    as-of verdict, stated or counted, is an answer."""
     applies = (
         getattr(service, "counting_enabled", False)
         and getattr(service, "scalar_view_authority_enabled", False)
-        and namespace is not None
         and not any(getattr(v, "kind", None) in ("current", "as_of") for v in (authority_layer or ()))
     )
     return count_unavailable_hint(query, has_counted_total=not applies)
@@ -1028,7 +1027,8 @@ async def _run_recall(
     # when NO :Entity candidate matched -- the exact "the fact lives only on the assertion log" case.
     # Only MATERIALIZABLE observations surface (the lane query filters superseded/binding_pending).
     # Flag-OFF -> no search, byte-identical recall. Failures never break recall.
-    if (service.scalar_view_authority_enabled or service.scalar_history_enabled) and namespace is not None:
+    # No namespace reads the default silo here: every lane query stamps None as the default (#1183).
+    if service.scalar_view_authority_enabled or service.scalar_history_enabled:
         _t = perf_counter()
         # Phase 4b instrumentation: the additive authority path emits its own recall_audit events
         # (the legacy suppression path's events cover only suppression). One `authority_annotation`
@@ -1734,7 +1734,7 @@ async def _run_recall(
     # Failures never break recall. Flag-OFF -> the generic exclusion above already prevents
     # scalar_history Views from leaking through vector/entity retrieval.
     #
-    if service.scalar_history_enabled and namespace is not None and _obs_slots_for_history:
+    if service.scalar_history_enabled and _obs_slots_for_history:
         _t = perf_counter()
         # #923: atomic like the observation lane; a failure on any slot drops every addition.
         _history_snapshot = _LaneSnapshot.take(candidate_inputs, metadata_by_uuid, authority_layer)

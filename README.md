@@ -292,9 +292,8 @@ comes from the turn-capture hook, which `menhir setup --install-claude-hooks` of
 `--capture-turns`), or from `add_memory` calls that pass the user's exact words as
 `user_statement`. Without either, counts and current values stay empty. The lanes run every
 5 minutes, so a count shows up a few minutes after the statements it counts; until then a count
-question returns the individual mentions with a note that no total came back. Totals are returned
-only by recall that names a namespace (the hook's `--workspace`, or `namespace=` on
-`recall_memories`); recall without one returns mentions only.
+question returns the individual mentions with a note that no total came back. Recall without a
+namespace reads totals from the default namespace, where writes without one land.
 
 ### Why ingestion comes first
 
