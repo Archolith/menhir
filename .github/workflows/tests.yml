@@ -502,7 +502,12 @@ jobs:
           # checkout, and the first green run uploaded an empty artifact without saying so.
           MENHIR_E2E_WORK_ROOT: ${{ github.workspace }}/menhir/.e2e-work
         run: |
-          pytest tests/e2e -v -rs --junitxml=.e2e-work/junit.xml
+          # Root ignores file modes, so test_e2e_08_os_denied_directory_preserves_structure cannot
+          # deny itself a directory. GitHub runs jobs as a normal user; a Forgejo job container runs
+          # as root, so drop root's permission-bypass capabilities for the campaign there.
+          run_as=()
+          if [ "$(id -u)" = 0 ]; then run_as=(setpriv --bounding-set=-dac_override,-dac_read_search --); fi
+          "${run_as[@]}" pytest tests/e2e -v -rs --junitxml=.e2e-work/junit.xml
 
       # A green pytest exit can still mean every runnable lane skipped. Compare the
       # collected cases with their verdicts; only E2E-6's no-image PENDING is expected.
