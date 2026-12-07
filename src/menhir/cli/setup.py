@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -42,7 +43,8 @@ SETUP_PROVIDERS = ("local", "openai")
 SETUP_BACKENDS = ("falkor", "neo4j")
 
 #: Optional extra providing the embedded FalkorDBLite runtime (`redislite.falkordb_client`).
-FALKOR_EXTRA_SPEC = "falkordblite==0.11.0"
+FALKOR_REQUIRED_VERSION = "0.11.0"
+FALKOR_EXTRA_SPEC = f"falkordblite=={FALKOR_REQUIRED_VERSION}"
 
 #: Keys written for each provider. A value of ``None`` means "ensure the key exists,
 #: never overwrite a non-empty value" -- used for secrets the operator fills in.
@@ -103,19 +105,60 @@ def _split_env_line(line: str) -> tuple[str, str, str] | None:
     return prefix, key, value
 
 
-def _env_has_active_key(env_path: Path, key: str) -> bool:
-    """True when *env_path* has an active ``key=`` line with a non-empty value."""
+def _read_env_value(env_path: Path, key: str) -> str | None:
+    """Return the active (uncommented) stripped value for *key* in *env_path*, or None."""
 
     if not env_path.exists():
-        return False
+        return None
     for line in env_path.read_text(encoding="utf-8").split("\n"):
         parsed = _split_env_line(line)
         if parsed is None:
             continue
         prefix, parsed_key, value = parsed
-        if prefix == "" and parsed_key == key and value.strip():
-            return True
-    return False
+        if prefix == "" and parsed_key == key:
+            cleaned = value.strip()
+            return cleaned or None
+    return None
+
+
+def _env_has_active_key(env_path: Path, key: str) -> bool:
+    """True when *env_path* has an active ``key=`` line with a non-empty value."""
+
+    return _read_env_value(env_path, key) is not None
+
+
+def _detect_prior_backend(env_path: Path) -> str | None:
+    """Return the existing configured backend for *env_path*, or None for a fresh install.
+
+    An existing `.env` predating #109 carries `NEO4J_URI` without `MENHIR_GRAPH_BACKEND`;
+    treat that as an existing `neo4j` install so rerunning `menhir setup` never silently
+    encourages switching away from populated Neo4j data.
+    """
+
+    explicit = _read_env_value(env_path, "MENHIR_GRAPH_BACKEND")
+    if explicit:
+        return explicit.lower()
+    if env_path.exists() and _read_env_value(env_path, "NEO4J_URI"):
+        return "neo4j"
+    return None
+
+
+def _resolve_falkor_db_path(raw: str | None) -> Path:
+    """Resolve and validate the embedded FalkorDBLite `.rdb` path.
+
+    Explicit relative paths are normalized to absolute paths before writing to `.env` so
+    startup does not depend on cwd. When omitted, uses Menhir's `state_dir()` so private
+    memories never land inside a Git checkout.
+    """
+
+    from menhir.infrastructure.paths import default_falkor_db_path
+
+    if raw is not None and raw.strip():
+        resolved = Path(raw.strip()).expanduser().resolve()
+        if resolved.exists() and resolved.is_dir():
+            raise SetupError(f"--falkor-path must be a file path, not a directory: {resolved}")
+        return resolved
+    return default_falkor_db_path()
 
 
 def _is_interactive_stdin() -> bool:
@@ -124,14 +167,25 @@ def _is_interactive_stdin() -> bool:
     return sys.stdin.isatty()
 
 
-def _falkor_runtime_installed() -> bool:
-    """True when the optional embedded FalkorDBLite runtime is importable."""
+def _falkor_runtime_status() -> tuple[bool, str | None]:
+    """Return ``(ok, installed_version)`` for the qualified FalkorDBLite runtime."""
 
     try:
-        return importlib.util.find_spec("redislite.falkordb_client") is not None
+        installed_version = importlib.metadata.version("falkordblite")
+    except importlib.metadata.PackageNotFoundError:
+        installed_version = None
+    try:
+        module_ok = importlib.util.find_spec("redislite.falkordb_client") is not None
     except ModuleNotFoundError:
-        # find_spec imports the parent package first, which is absent when uninstalled.
-        return False
+        module_ok = False
+    ok = module_ok and installed_version == FALKOR_REQUIRED_VERSION
+    return ok, installed_version
+
+
+def _falkor_runtime_installed() -> bool:
+    """True when the qualified embedded FalkorDBLite runtime version is installed."""
+
+    return _falkor_runtime_status()[0]
 
 
 def _falkor_platform_note() -> str | None:
@@ -426,6 +480,17 @@ def apply_setup(
         raise SetupError(
             "--compose-neo4j cannot be combined with --backend falkor; embedded FalkorDBLite needs no Neo4j container."
         )
+    explicit_falkor_path = bool(falkor_path and falkor_path.strip())
+    effective_backend_for_path = backend or (_read_env_value(repo / ".env", "MENHIR_GRAPH_BACKEND") or "").lower()
+    if explicit_falkor_path and effective_backend_for_path != "falkor":
+        raise SetupError(
+            "--falkor-path requires --backend falkor (or MENHIR_GRAPH_BACKEND=falkor already set in .env)."
+        )
+    resolved_falkor_path = (
+        _resolve_falkor_db_path(falkor_path)
+        if (backend == "falkor" or explicit_falkor_path)
+        else None
+    )
 
     hook_location = hook_location.strip().lower()
     if hook_location not in ("project", "user"):
@@ -462,17 +527,12 @@ def apply_setup(
             env_updates["MENHIR_GRAPH_BACKEND"] = backend
         if env_updates:
             changes.extend(upsert_env_keys(env_path, env_updates))
-        if backend == "falkor":
-            explicit_path = bool(falkor_path and falkor_path.strip())
+        if resolved_falkor_path is not None:
             changes.extend(
                 upsert_env_keys(
                     env_path,
-                    {
-                        "MENHIR_FALKOR_PATH": (
-                            falkor_path.strip() if explicit_path else str((repo / "menhir.rdb").resolve())
-                        )
-                    },
-                    preserve_nonempty=not explicit_path,
+                    {"MENHIR_FALKOR_PATH": str(resolved_falkor_path)},
+                    preserve_nonempty=not explicit_falkor_path,
                 )
             )
         if provider is not None:
@@ -641,13 +701,15 @@ def setup(
                         "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
                         default=previous is not False,
                     )
+            env_path = checkout / ".env"
+            prior_backend = _detect_prior_backend(env_path) if create_env else None
             selected_backend = backend.strip().lower() if backend else None
             if (
                 create_env
                 and selected_backend is None
                 and not compose_neo4j
                 and _is_interactive_stdin()
-                and not _env_has_active_key(checkout / ".env", "MENHIR_GRAPH_BACKEND")
+                and prior_backend is None
             ):
                 note = _falkor_platform_note()
                 if note:
@@ -659,6 +721,23 @@ def setup(
                 if choice not in SETUP_BACKENDS:
                     raise SetupError(f"Backend must be one of {', '.join(SETUP_BACKENDS)}.")
                 selected_backend = choice
+
+            if (
+                create_env
+                and selected_backend is not None
+                and prior_backend is not None
+                and selected_backend != prior_backend
+            ):
+                typer.echo(
+                    f"Warning: switching graph backend from '{prior_backend}' to '{selected_backend}' "
+                    "does NOT migrate existing memories."
+                )
+                if _is_interactive_stdin() and not typer.confirm(
+                    f"Switch configured backend from '{prior_backend}' to '{selected_backend}'?",
+                    default=False,
+                ):
+                    raise SetupError("Backend switch cancelled; existing configuration preserved.")
+
             changes = apply_setup(
                 checkout,
                 create_env=create_env,
@@ -673,14 +752,28 @@ def setup(
                 backend=selected_backend,
                 falkor_path=falkor_path,
             )
-            if selected_backend == "falkor" and not _falkor_runtime_installed():
-                if _is_interactive_stdin() and typer.confirm(
-                    f"Install optional embedded FalkorDBLite runtime ({FALKOR_EXTRA_SPEC}) now?", default=True
-                ):
-                    _install_falkor_runtime()
-                    changes.append(f"installed {FALKOR_EXTRA_SPEC}")
-                else:
-                    typer.echo('Install embedded FalkorDBLite runtime with: pip install "archolith-menhir[falkor]"')
+            effective_backend = (
+                selected_backend
+                or (_read_env_value(env_path, "MENHIR_GRAPH_BACKEND") if create_env else None)
+                or ("neo4j" if compose_neo4j else prior_backend)
+            )
+            if effective_backend == "falkor":
+                runtime_ok, installed_ver = _falkor_runtime_status()
+                if not runtime_ok:
+                    if installed_ver and installed_ver != FALKOR_REQUIRED_VERSION:
+                        typer.echo(
+                            f"Found falkordblite=={installed_ver}; Menhir requires {FALKOR_EXTRA_SPEC}."
+                        )
+                    if _is_interactive_stdin() and typer.confirm(
+                        f"Install optional embedded FalkorDBLite runtime ({FALKOR_EXTRA_SPEC}) now?",
+                        default=True,
+                    ):
+                        _install_falkor_runtime()
+                        changes.append(f"installed {FALKOR_EXTRA_SPEC}")
+                    else:
+                        typer.echo(
+                            'Install embedded FalkorDBLite runtime with: pip install "archolith-menhir[falkor]"'
+                        )
             if install_watchdog:
                 _install_windows_watchdog(checkout)
                 changes.append("installed the menhir-watchdog scheduled task")
@@ -702,7 +795,7 @@ def setup(
 
                 typer.echo("")
                 _capabilities, blocking = report_readiness(checkout)
-                typer.echo(next_step_hint(blocking))
+                typer.echo(next_step_hint(blocking, backend=effective_backend or "neo4j"))
             else:
                 typer.echo("Next: run 'menhir up' to start the server.")
         typer.echo("Optional capture integrations: docs/post-install.md and scripts/hooks/README.md")

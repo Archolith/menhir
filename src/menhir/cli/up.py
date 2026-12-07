@@ -101,6 +101,14 @@ class TierLine:
         return f"[{mark}] {self.capability}" + (f"  <- {self.hint}" if self.hint and not self.ready else "")
 
 
+def _effective_graph_backend(settings: object) -> str:
+    """Return the configured graph backend name ('falkor' or 'neo4j')."""
+    import os
+
+    raw = str(getattr(settings, "graph_backend", "") or os.getenv("MENHIR_GRAPH_BACKEND", "") or "neo4j")
+    return raw.strip().lower() or "neo4j"
+
+
 def tier_report(capabilities: object, settings: object) -> list[TierLine]:
     """Map a RuntimeCapabilities snapshot to lines that say what to set."""
 
@@ -137,18 +145,29 @@ def tier_report(capabilities: object, settings: object) -> list[TierLine]:
     else:
         embed_hint = "GRAPHITI_EMBED_PROVIDER must be local or openai"
 
-    lines = [
-        TierLine("python: graphiti_core importable", bool(getattr(capabilities, "graphiti_dependency_ready", False)),
-                 "pip install . (or -e .) into the interpreter running menhir"),
-        TierLine("python: interpreter guard", bool(getattr(capabilities, "venv_ready", True)),
-                 "run from the checkout .venv, or set MENHIR_ALLOW_SYSTEM_PYTHON=1"),
+    backend = _effective_graph_backend(settings)
+    graph_line = (
         TierLine(
+            "falkor: embedded store ready",
+            bool(getattr(capabilities, "neo4j_ready", False)),
+            'pip install "archolith-menhir[falkor]" and verify MENHIR_FALKOR_PATH is writable',
+        )
+        if backend == "falkor"
+        else TierLine(
             "neo4j: reachable",
             bool(getattr(capabilities, "neo4j_ready", False)),
             "NEO4J_USER / NEO4J_PASSWORD were rejected by the server -- fix the credentials"
             if getattr(capabilities, "neo4j_status", "") == "unauthorized"
             else "NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD (or `menhir up --compose-neo4j`)",
-        ),
+        )
+    )
+
+    lines = [
+        TierLine("python: graphiti_core importable", bool(getattr(capabilities, "graphiti_dependency_ready", False)),
+                 "pip install . (or -e .) into the interpreter running menhir"),
+        TierLine("python: interpreter guard", bool(getattr(capabilities, "venv_ready", True)),
+                 "run from the checkout .venv, or set MENHIR_ALLOW_SYSTEM_PYTHON=1"),
+        graph_line,
         TierLine(
             "llm: graphiti extraction" + (cloud_note if llm.kind is ProviderKind.OPENAI else ""),
             bool(getattr(capabilities, "graphiti_llm_ready", False)),
@@ -179,13 +198,18 @@ def _unlisted_note(capabilities: object, embed_model: str) -> str:
     return ""
 
 
-def render_report(lines: list[TierLine], startup_mode: str) -> str:
+def render_report(lines: list[TierLine], startup_mode: str, *, backend: str = "neo4j") -> str:
     body = "\n".join(line.render() for line in lines)
+    unavailable_msg = (
+        "startup mode: unavailable -- embedded FalkorDBLite store is required to start."
+        if backend == "falkor"
+        else "startup mode: unavailable -- Neo4j is required to start."
+    )
     tail = {
         "full": "startup mode: full -- reads, writes, and enrichment.",
         "degraded_reads_only": "startup mode: degraded_reads_only -- recall works; new memories queue until the LLM is reachable.",
         "degraded_queue_only": "startup mode: degraded_queue_only -- writes queue; recall needs the embedder.",
-        "unavailable": "startup mode: unavailable -- Neo4j is required to start.",
+        "unavailable": unavailable_msg,
     }.get(startup_mode, f"startup mode: {startup_mode}")
     return f"{body}\n{tail}"
 
@@ -227,15 +251,21 @@ def report_readiness(checkout: Path) -> tuple[object, bool]:
     from menhir.core import collect_runtime_capabilities
 
     settings = MemorySettings.from_env()
+    backend = _effective_graph_backend(settings)
     capabilities = collect_runtime_capabilities(settings)
-    typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode))
+    typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode, backend=backend))
     blocking = cannot_start(capabilities) or cannot_enrich(capabilities)
     return capabilities, blocking
 
 
-def next_step_hint(blocking: bool) -> str:
+def next_step_hint(blocking: bool, *, backend: str = "neo4j") -> str:
     if blocking:
         return "Next: fix the MISS lines above, then run 'menhir up' to start the server."
+    if backend == "falkor":
+        return (
+            "Next: run 'menhir up' to start the server "
+            "(point CLI hooks and MCP clients at MENHIR_BACKEND_URL so they share the embedded runtime)."
+        )
     return "Next: run 'menhir up' to start the server (add --compose-neo4j for the bundled Neo4j)."
 
 
