@@ -104,10 +104,11 @@ class FileEntry:
     file_mtime: float = 0.0     # mtime at scan time — used for incremental write diff
     stack_root: str = ""        # nearest stack root of the file's language ("." = repo root) (#681)
     test_runner: str = ""       # the test runner at that root (#681)
-    # True only when this scan read the file's imports for IMPORTS edges (Python via ast, or a
-    # tree-sitter language with the parser available). False = no edges FROM this file exist
-    # by construction, so an empty reverse-import radius says nothing about it (#911).
-    imports_read: bool = False
+    # How completely this scan read the file's OWN imports for IMPORTS edges (#911): one of
+    # IMPORT_STATUSES. Anything but `read` means edges FROM this file may be missing, so files it
+    # imports can have an importer the graph does not know about. Defaults to `unsupported` so a
+    # payload from an older client fails closed.
+    import_status: str = "unsupported"
 
 
 @dataclass
@@ -259,7 +260,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-SCANNER_SCHEMA_VERSION = 13  # v13: per-file imports_read stamp (#911); v12: ast imports, per-directory stack, ranked test links (#681)
+SCANNER_SCHEMA_VERSION = 13  # v13: per-file import status + project import coverage (#911); v12: ast imports, per-directory stack, ranked test links (#681)
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 
@@ -493,8 +494,9 @@ class ProjectScanner:
         )
 
         # Parse imports, test edges, endpoints, cross-project refs
+        py_partial: list[str] = []
         result.imports, import_name_map = _analyze_python_imports(
-            root, file_entries, stack_roots, result.import_sources_unread
+            root, file_entries, stack_roots, result.import_sources_unread, partial=py_partial
         )
         from menhir.infrastructure.polyglot_treesitter import (
             build_symbol_index,
@@ -504,11 +506,13 @@ class ProjectScanner:
             lang_for_path,
         )
 
-        poly_parsed: set[str] = set()
+        poly_states: dict[str, str] = {}
         poly_imports, poly_import_names = extract_polyglot_imports(
-            root, file_entries, _read_text_for_scan, parsed=poly_parsed
+            root, file_entries, _read_text_for_scan, states=poly_states
         )
-        _stamp_imports_read(file_entries, result.import_sources_unread, poly_parsed)
+        _stamp_import_status(
+            file_entries, result.import_sources_unread, py_partial, poly_states
+        )
         if poly_imports:
             seen_imp = {(e.source_path, e.target_path) for e in result.imports}
             for e in poly_imports:
@@ -1101,15 +1105,21 @@ _IMPORT_RE = re.compile(r"^import\s+(.+)$")
 
 
 def _python_imports(text: str) -> list[_PyImport]:
-    """Every import statement in *text*, read with `ast` (#681).
+    """Every import statement in *text*, read with `ast` (#681)."""
+    return _python_imports_checked(text)[0]
+
+
+def _python_imports_checked(text: str) -> tuple[list[_PyImport], bool]:
+    """`(imports, parsed_cleanly)`. Same imports as before (#911 only adds the flag).
 
     A file `ast` cannot parse (a syntax error, Python 2) falls back to the old line match, so a
-    broken file still contributes what it can rather than nothing.
+    broken file still contributes what it can rather than nothing -- but it is reported, since
+    the line match can miss imports and the file's import coverage is then only partial.
     """
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return _python_imports_by_line(text)
+        return _python_imports_by_line(text), False
     found: list[_PyImport] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -1118,7 +1128,7 @@ def _python_imports(text: str) -> list[_PyImport]:
         elif isinstance(node, ast.ImportFrom):
             names = [(a.name, a.asname or a.name) for a in node.names]
             found.append((node.module or "", names, node.level or 0))
-    return found
+    return found, True
 
 
 def _python_imports_by_line(text: str) -> list[_PyImport]:
@@ -1304,6 +1314,7 @@ def _analyze_python_imports(
     files: list[FileEntry],
     roots: dict[str, list[StackRoot]] | None = None,
     unread: list[str] | None = None,
+    partial: list[str] | None = None,
 ) -> tuple[list[ImportEdge], dict[str, dict[str, tuple[str, str]]]]:
     """IMPORTS edges and the CALLS name map from one `ast` read of every `.py` file.
 
@@ -1331,7 +1342,10 @@ def _analyze_python_imports(
                 unread.append(f.rel_path)
             continue
         name_map: dict[str, tuple[str, str]] = {}
-        for imp in _python_imports(text):
+        imports, clean = _python_imports_checked(text)
+        if not clean and partial is not None:
+            partial.append(f.rel_path)
+        for imp in imports:
             targets, bound = _resolve_python_import(imp, f.rel_path, index)
             for target in sorted(targets):
                 if (f.rel_path, target) not in seen:
@@ -1343,23 +1357,58 @@ def _analyze_python_imports(
     return edges, name_maps
 
 
-def _stamp_imports_read(
-    files: list[FileEntry], unread: list[str], poly_parsed: set[str]
-) -> None:
-    """Mark each file whose imports this scan actually read (#911).
+#: Per-file import-extraction states (#911). Only `read` counts as complete.
+IMPORT_STATUSES = ("read", "partial", "failed", "unsupported")
 
-    Mirrors `_analyze_python_imports` (every `.py` except config-role, minus the ones it could
-    not read) and `extract_polyglot_imports` (the files it parsed). Document-role files and
-    unsupported extensions stay False: nothing reads their imports.
+
+def _stamp_import_status(
+    files: list[FileEntry],
+    py_unread: list[str],
+    py_partial: list[str],
+    poly_states: dict[str, str],
+) -> None:
+    """Stamp each file with how completely this scan read its own imports (#911).
+
+    Mirrors `_analyze_python_imports` (every `.py` except config-role; unreadable -> failed,
+    syntax error -> partial) and `extract_polyglot_imports` (its per-file states). Documents,
+    config `.py` and every extension without an extractor (or with tree-sitter missing) are
+    `unsupported`.
     """
-    unread_set = set(unread)
+    unread, partial = set(py_unread), set(py_partial)
     for f in files:
         if f.role == "document":
-            f.imports_read = False
+            f.import_status = "unsupported"
         elif f.rel_path.endswith(".py"):
-            f.imports_read = f.role != "config" and f.rel_path not in unread_set
+            if f.role == "config":
+                f.import_status = "unsupported"
+            elif f.rel_path in unread:
+                f.import_status = "failed"
+            elif f.rel_path in partial:
+                f.import_status = "partial"
+            else:
+                f.import_status = "read"
         else:
-            f.imports_read = f.rel_path in poly_parsed
+            f.import_status = poly_states.get(f.rel_path, "unsupported")
+
+
+def import_coverage(files: list[FileEntry]) -> dict[str, dict[str, int]]:
+    """Per language group: `{"files": N, "incomplete": M}` (#911), documents excluded.
+
+    `incomplete` counts files whose own imports were not fully read. A blast radius walks
+    INCOMING imports, so a target is only covered when every file of its group that could
+    import it was read -- this is that test, recorded once per scan.
+    """
+    from menhir.infrastructure.polyglot_treesitter import import_group_for_path
+
+    out: dict[str, dict[str, int]] = {}
+    for f in files:
+        if f.role == "document":
+            continue
+        group = out.setdefault(import_group_for_path(f.rel_path), {"files": 0, "incomplete": 0})
+        group["files"] += 1
+        if getattr(f, "import_status", "unsupported") != "read":
+            group["incomplete"] += 1
+    return dict(sorted(out.items()))
 
 
 def _parse_imports(root: Path, files: list[FileEntry], stack: str = "") -> list[ImportEdge]:

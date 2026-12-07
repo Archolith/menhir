@@ -98,7 +98,7 @@ class _RecordingNeo4j:
             return [{"root_path": ROOT}]
         if "RETURN DISTINCT n.structure_path AS path" in query:
             return [
-                {"path": p, "role": self.roles.get(p, "file"), "imports_read": True}
+                {"path": p, "role": self.roles.get(p, "file"), "import_status": "read"}
                 for p in params.get("paths", []) if p in self.indexed
             ]
         if "UNWIND $layer" in query:

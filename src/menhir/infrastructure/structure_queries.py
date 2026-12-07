@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING as _TYPE_CHECKING
 if _TYPE_CHECKING:
     from menhir.infrastructure.graph_backend import GraphBackend
 
+import json
 import logging
 import re
 import shlex
@@ -38,6 +39,7 @@ from menhir.infrastructure.project_scanner import (
     SCANNER_SCHEMA_VERSION,
     ProjectScanResult,
     SymbolEntry,
+    import_coverage,
 )
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
@@ -391,8 +393,9 @@ class StructureGraphWriter:
                 "file_mtime": f.file_mtime,
                 "structure_stack_root": getattr(f, "stack_root", "") or "",
                 "structure_test_runner": getattr(f, "test_runner", "") or "",
-                # #911: True only when this scan read the file's imports for IMPORTS edges.
-                "structure_imports_read": bool(getattr(f, "imports_read", False)),
+                # #911: read | partial | failed | unsupported -- how fully this scan read the
+                # file's own imports. Diagnostic; blast radius gates on project coverage.
+                "structure_import_status": getattr(f, "import_status", "") or "unsupported",
                 "session_id": session_id,
                 "user_id": user_id,
                 "now": now,
@@ -647,6 +650,7 @@ class StructureGraphWriter:
                 p.files_eligible = $eligible,
                 p.files_indexed = $indexed,
                 p.partial_index = $partial,
+                p.structure_import_coverage = $import_coverage,
                 p.indexed_commit = $commit,
                 p.indexed_repository = $repository,
                 p.indexed_dirty = $dirty
@@ -657,6 +661,8 @@ class StructureGraphWriter:
              "scanner_schema": SCANNER_SCHEMA_VERSION,
              "discovered": scan.files_discovered, "eligible": scan.files_eligible,
              "indexed": scan.files_indexed, "partial": scan.partial_index,
+             # #911: a JSON string -- Neo4j properties cannot hold maps.
+             "import_coverage": json.dumps(import_coverage(scan.files), sort_keys=True),
              "commit": getattr(scan, "indexed_commit", "") or "",
              "repository": getattr(scan, "indexed_repository", "") or "",
              "dirty": bool(getattr(scan, "indexed_dirty", False))},
@@ -750,7 +756,7 @@ class StructureGraphWriter:
         return (self._backend or build_graph_backend(self.neo4j)).structure_reads().which_paths_indexed(project, file_paths)
 
     def path_index_states(self, project: str, file_paths: list[str]) -> dict[str, dict[str, Any]]:
-        """`{path: {"role", "imports_read"}}` for every path with a node, matched EXACTLY (#911).
+        """`{path: {"role", "import_status"}}` for every path with a node, matched EXACTLY (#911).
 
         `which_paths_indexed` is the file-role subset of this; use this when the caller must tell
         "no node" from "a node that is not a file" (directory, project, symbol, endpoint).
@@ -1506,6 +1512,10 @@ class StructureGraphWriter:
             # Carried through from the blast-radius traversal: an empty test set is only
             # meaningful when the inputs were indexed and the project index is complete.
             "unindexed_paths": radius.get("unindexed_paths", []),
+            "non_file_paths": [],
+            # #911: importers of these files may be missing, so the selection may miss tests.
+            "imports_incomplete_paths": radius.get("imports_incomplete_paths", []),
+            "imports_incomplete_reasons": radius.get("imports_incomplete_reasons", {}),
             "coverage": radius.get("coverage", {}),
             "max_depth": max_depth,
             "depth_truncated": radius.get("depth_truncated", False),
@@ -1877,7 +1887,7 @@ class StructureGraphWriter:
                 n.file_mtime = coalesce(row.file_mtime, 0.0),
                 n.structure_stack_root = row.structure_stack_root,
                 n.structure_test_runner = row.structure_test_runner,
-                n.structure_imports_read = row.structure_imports_read,
+                n.structure_import_status = row.structure_import_status,
                 n.hot_count = 0,
                 n.session_id = row.session_id,
                 n.user_id = row.user_id,
@@ -1893,7 +1903,7 @@ class StructureGraphWriter:
                 n.file_mtime = coalesce(row.file_mtime, n.file_mtime),
                 n.structure_stack_root = row.structure_stack_root,
                 n.structure_test_runner = row.structure_test_runner,
-                n.structure_imports_read = row.structure_imports_read
+                n.structure_import_status = row.structure_import_status
             """,
             {"rows": rows, "sc": STRUCTURE_SOURCE_CONFIDENCE},
         )

@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.unit]
 
 
 class _StampedNeo4j(_RecordingNeo4j):
-    """The recording fake, with a per-path `structure_imports_read` stamp."""
+    """The recording fake, with a per-path `structure_import_status` stamp."""
 
     def __init__(self, *, stamps: dict[str, Any] | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -32,7 +32,7 @@ class _StampedNeo4j(_RecordingNeo4j):
     def execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         rows = super().execute(query, params)
         if "RETURN DISTINCT n.structure_path AS path" in query:
-            return [{**r, "imports_read": self.stamps.get(r["path"], True)} for r in rows]
+            return [{**r, "import_status": self.stamps.get(r["path"], "read")} for r in rows]
         return rows
 
 
@@ -103,9 +103,10 @@ def test_mixed_request_reports_both_files_and_non_files() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stamp", "listed"), [(False, True), (None, True), (True, False)]
+    ("stamp", "listed"),
+    [("failed", True), ("partial", True), ("unsupported", True), (None, True), ("read", False)],
 )
-def test_imports_unread_lists_false_and_legacy_missing_stamp(stamp: Any, listed: bool) -> None:
+def test_imports_unread_is_a_diagnostic_of_the_files_own_status(stamp: Any, listed: bool) -> None:
     writer, _ = _writer(stamps={"src/a.py": stamp})
     result = writer.query_blast_radius("proj", ["src/a.py"])
     assert (result["imports_unread_paths"] == ["src/a.py"]) is listed
@@ -172,27 +173,25 @@ def test_affected_tests_formatter_refuses_a_non_file_path() -> None:
     assert "directory" in out and "pytest" not in out and "full test suite" not in out
 
 
-def test_markdown_document_with_unread_imports_is_a_qualifier_not_a_refusal() -> None:
-    out = text_of(_blast_text(_blast(changed=["README.md"], imports_unread_paths=["README.md"]), "README.md"))
+def test_markdown_document_is_a_qualifier_not_a_refusal() -> None:
+    data = _blast(changed=["README.md"], imports_incomplete_paths=["README.md"],
+                  imports_incomplete_reasons={"README.md": "document: imports are not extracted for documents"})
+    out = text_of(_blast_text(data, "README.md"))
     assert "Blast radius for p1" in out
-    assert "import edges were not extracted for README.md" in out
+    assert "README.md: document" in out
     assert "fully indexed" not in out
 
 
-def test_typescript_file_without_import_edges_is_not_fully_indexed() -> None:
-    out = text_of(_blast_text(_blast(changed=["web/a.ts"], imports_unread_paths=["web/a.ts"]), "web/a.ts"))
-    assert "not evidence that nothing depends on it" in out
+def test_typescript_file_with_incomplete_group_is_not_fully_indexed() -> None:
+    data = _blast(changed=["web/a.ts"], imports_incomplete_paths=["web/a.ts"],
+                  imports_incomplete_reasons={"web/a.ts": "js/ts: 4 of 4 files not fully read"})
+    out = text_of(_blast_text(data, "web/a.ts"))
+    assert "not evidence of absence" in out
     assert "fully indexed" not in out
-
-
-def test_unread_imports_do_not_hide_found_dependents() -> None:
-    data = _blast(directly_affected=["b.py"], imports_unread_paths=["a.py"])
-    out = text_of(_blast_text(data))
-    assert "Directly affected (1)" in out and "not extracted" not in out
 
 
 def test_normal_indexed_python_file_still_asserts_full_index() -> None:
-    out = text_of(_blast_text(_blast(imports_unread_paths=[])))
+    out = text_of(_blast_text(_blast(imports_incomplete_paths=[], imports_unread_paths=[])))
     assert "(project fully indexed)" in out
 
 
@@ -207,7 +206,7 @@ def _scan(root: Any) -> dict[str, FileEntry]:
     return {f.rel_path: f for f in ProjectScanner().scan(root).files}
 
 
-def test_scanner_stamps_imports_read(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_scanner_stamps_import_status(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "pyproject.toml").write_text("[project]\nname='x'\n")
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "a.py").write_text("import os\n")
@@ -220,13 +219,13 @@ def test_scanner_stamps_imports_read(tmp_path: Any, monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(pt, "_TS_AVAILABLE", False)
     files = _scan(tmp_path)
-    assert files["pkg/a.py"].imports_read is True
-    assert files["pkg/b.ts"].imports_read is False  # no tree-sitter: never parsed
+    assert files["pkg/a.py"].import_status == "read"
+    assert files["pkg/b.ts"].import_status == "unsupported"  # no tree-sitter: never parsed
     for name in ("pkg/q.sql", "pkg/notes.md"):  # eligible or not, never read when present
         if name in files:
-            assert files[name].imports_read is False
+            assert files[name].import_status == "unsupported"
 
     monkeypatch.setattr(pt, "_TS_AVAILABLE", None)
     if pt.is_treesitter_available():
         files = _scan(tmp_path)
-        assert files["pkg/b.ts"].imports_read is True
+        assert files["pkg/b.ts"].import_status == "read"

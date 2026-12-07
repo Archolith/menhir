@@ -599,14 +599,25 @@ def _non_file_refusal(data: dict, project: str, what: str) -> str | None:
     )
 
 
-def _imports_unread_note(paths: list[str]) -> str:
-    """Replaces "(project fully indexed)" when a requested file's imports were never read."""
+def _imports_incomplete_caveat(data: dict, *, what: str) -> str | None:
+    """NOTE naming every requested file whose importers may be missing, with why (#911).
+
+    The server judges coverage by the files that could IMPORT each target (its language group),
+    because the radius walks incoming imports. A missing key (older server) adds nothing.
+    """
+    paths = list(data.get("imports_incomplete_paths") or [])
+    if not paths:
+        return None
+    reasons = data.get("imports_incomplete_reasons") or {}
     return (
-        " -- NOTE: import edges were not extracted for "
-        + ", ".join(paths)
-        + " (unsupported language, tree-sitter unavailable, document, or indexed before this was "
-        "recorded), so an empty result is not evidence that nothing depends on it."
+        f"NOTE: {what} may be incomplete for these files -- import edges were not fully "
+        "extracted for the files that could import them, so importers (and their tests) may "
+        "be missing:\n"
+        + "\n".join(f"  ? {p}: {reasons.get(p, 'import coverage unknown')}" for p in paths)
     )
+
+
+_NOT_EVIDENCE = " -- not evidence of absence (see the NOTE above on import coverage)"
 
 
 def _format_blast_radius(data: dict, project: str) -> str:
@@ -626,14 +637,11 @@ def _format_blast_radius(data: dict, project: str) -> str:
     for f in data["changed"]:
         lines.append(f"  * {f}")
 
-    # #911: an empty radius for a file whose imports were never read is not "no dependents".
-    # A missing key (older server) asserts nothing extra; the server lists legacy nodes (no
-    # stamp) in this list too, so unknown is never reported as read.
-    unread = list(data.get("imports_unread_paths") or [])
-    radius_empty = not data["directly_affected"] and not data["transitively_affected"]
-    unread_note = _imports_unread_note(unread) if unread and radius_empty else ""
-    if unread_note:
-        lines.append(f"\nDependents:{unread_note}")
+    # #911: shown whether or not dependents were found -- in a mixed request, one file's
+    # dependents say nothing about another file whose importers were never read.
+    incomplete = _imports_incomplete_caveat(data, what="results")
+    if incomplete:
+        lines.append(f"\n{incomplete}")
 
     if data["directly_affected"]:
         lines.append(f"\nDirectly affected ({len(data['directly_affected'])}):")
@@ -664,8 +672,8 @@ def _format_blast_radius(data: dict, project: str) -> str:
         )
     else:
         qualifier = _negative_qualifier(data.get("coverage"))
-        if unread_note and qualifier == _FULLY_INDEXED:
-            qualifier = ""  # the Dependents line above already says why this proves nothing
+        if incomplete and qualifier == _FULLY_INDEXED:
+            qualifier = _NOT_EVIDENCE
         lines.append("\nAffected tests: none found" + qualifier)
 
     if data["cross_project_refs"]:
@@ -753,7 +761,12 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
                 "test mappings may be missing."
             )
         else:
+            incomplete = _imports_incomplete_caveat(data, what="the test selection")
+            if incomplete and neg == _FULLY_INDEXED:
+                neg = _NOT_EVIDENCE  # #911: importing tests may be missing, not absent
             lines.append(f"No specific tests found for the changed files.{neg}")
+            if incomplete:
+                lines.append(incomplete)
         lines.append("Recommendation: run full test suite.")
         lines.append("")
         lines.extend(f"  {c}" for c in str(data["test_command"]).splitlines())
@@ -793,6 +806,12 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     commands = data.get("test_commands") or [data["test_command"]]
     lines.append("\nCommand:" if len(commands) == 1 else "\nCommands (one per stack root):")
     lines.extend(f"  {c}" for c in commands)
+
+    # #911: a targeted list built from incomplete import edges can miss importing tests.
+    incomplete = _imports_incomplete_caveat(data, what="this test list")
+    if incomplete:
+        lines.append(f"\nWARNING: this list may miss tests. {incomplete}")
+        lines.append("Recommendation: also run the full test suite for these changes.")
     return "\n".join(lines)
 
 

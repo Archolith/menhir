@@ -13,6 +13,7 @@ path normalization of its own.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
@@ -45,7 +46,8 @@ class GraphStructureReads:
             RETURN n.files_discovered AS discovered,
                    n.files_eligible   AS eligible,
                    n.files_indexed    AS indexed,
-                   n.partial_index    AS partial
+                   n.partial_index    AS partial,
+                   n.structure_import_coverage AS import_coverage
             """,
             {"p": project_name},
         )
@@ -59,6 +61,8 @@ class GraphStructureReads:
             "files_eligible": r.get("eligible"),
             "files_indexed": r.get("indexed"),
             "partial_index": bool(r.get("partial")),
+            # #911: {group: {"files", "incomplete"}}, or None when not recorded (unknown).
+            "import_coverage": _parse_import_coverage(r.get("import_coverage")),
         }
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
@@ -74,13 +78,13 @@ class GraphStructureReads:
         }
 
     def path_index_states(self, project: str, file_paths: list[str]) -> dict[str, dict[str, Any]]:
-        """For each of *file_paths* that has ANY node, `{"role": ..., "imports_read": ...}` (#911).
+        """For each of *file_paths* that has ANY node, `{"role": ..., "import_status": ...}` (#911).
 
         A node at the path is not proof of an indexed FILE: directories, the project (`.`),
         endpoints, dependencies and symbols all live at `structure_path` too. The caller
-        classifies with `domain.structure_paths.is_file_role`. `imports_read` is the scan's
-        per-file "its imports were read for IMPORTS edges" stamp; None means a legacy node
-        that never recorded it (unknown, not False).
+        classifies with `domain.structure_paths.is_file_role`. `import_status` is the scan's
+        per-file stamp of how fully the file's OWN imports were read (read / partial / failed /
+        unsupported); None means a legacy node that never recorded it (unknown).
         """
         if not file_paths:
             return {}
@@ -89,7 +93,7 @@ class GraphStructureReads:
             UNWIND $paths AS p
             MATCH (n:Entity {structure_project: $proj, structure_path: p})
             RETURN DISTINCT n.structure_path AS path, n.structure_role AS role,
-                   n.structure_imports_read AS imports_read
+                   n.structure_import_status AS import_status
             """,
             {"proj": project, "paths": list(dict.fromkeys(file_paths))},
         )
@@ -99,7 +103,7 @@ class GraphStructureReads:
             path = str(r.get("path") or "")
             if path not in wanted:
                 continue
-            state = {"role": r.get("role"), "imports_read": r.get("imports_read")}
+            state = {"role": r.get("role"), "import_status": r.get("import_status")}
             # Two nodes at one path: a file reading wins over a non-file one.
             if path not in states or (
                 not is_file_role(states[path]["role"]) and is_file_role(state["role"])
@@ -709,12 +713,22 @@ class GraphStructureReads:
         # no node at all stays in `unindexed_paths`.
         states = self.path_index_states(project, list(file_paths))
         non_file = {p: s["role"] for p, s in states.items() if not is_file_role(s["role"])}
-        # A file whose imports the scan did not read has no IMPORTS edges by construction, so
-        # its empty radius proves nothing. A legacy node (None) is unknown, which is not read.
+        # Diagnostic only: the requested file's OWN imports were not fully read (legacy None is
+        # unknown, so listed). It does not gate anything -- the radius walks INCOMING imports.
         imports_unread = sorted(
-            p for p, s in states.items() if is_file_role(s["role"]) and s["imports_read"] is not True
+            p for p, s in states.items()
+            if is_file_role(s["role"]) and s["import_status"] != "read"
+        )
+        # #911: what gates the "fully indexed" claim is whether every file that COULD import
+        # the target (its language group) had its imports read. Unknown counts as incomplete.
+        coverage = self.get_project_coverage(project)
+        incomplete_reasons = _imports_incomplete_reasons(
+            {p: s["role"] for p, s in states.items() if is_file_role(s["role"])},
+            coverage.get("import_coverage"),
         )
         return {
+            "imports_incomplete_paths": sorted(incomplete_reasons),
+            "imports_incomplete_reasons": dict(sorted(incomplete_reasons.items())),
             "non_file_paths": sorted(non_file),
             "non_file_kinds": {p: non_file_kind(non_file[p]) for p in sorted(non_file)},
             "imports_unread_paths": imports_unread,
@@ -731,5 +745,71 @@ class GraphStructureReads:
             "max_depth": max_depth,
             "depth_truncated": depth_truncated,
             "unindexed_paths": sorted(p for p in file_paths if p not in states),
-            "coverage": self.get_project_coverage(project),
+            "coverage": coverage,
         }
+
+
+def _parse_import_coverage(raw: Any) -> dict[str, dict[str, int]] | None:
+    """The project's stored import-coverage JSON, or None when missing or unreadable (#911)."""
+    if raw is None or raw == "":
+        return None
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    out: dict[str, dict[str, int]] = {}
+    for group, counts in data.items():
+        try:
+            out[str(group)] = {
+                "files": int(counts["files"]),
+                "incomplete": int(counts["incomplete"]),
+            }
+        except (KeyError, TypeError, ValueError):
+            return None
+    return out
+
+
+def _imports_incomplete_reasons(
+    file_roles: dict[str, Any], coverage: dict[str, dict[str, int]] | None
+) -> dict[str, str]:
+    """Per requested file, why its importers may be missing; absent = covered (#911).
+
+    Fails closed: no recorded coverage, a group absent from it, a document, or an extension
+    with no extractor is incomplete.
+    """
+    from menhir.infrastructure.polyglot_treesitter import (
+        CROSS_GROUP_IMPORTERS,
+        import_group_for_path,
+    )
+
+    reasons: dict[str, str] = {}
+    for path, role in file_roles.items():
+        group = import_group_for_path(path)
+        if role == "document":
+            reasons[path] = "document: imports are not extracted for documents"
+            continue
+        if group.startswith("unsupported:"):
+            reasons[path] = f"no import extractor for {group.split(':', 1)[1]}"
+            continue
+        if coverage is None:
+            reasons[path] = "no import coverage recorded (indexed before this was tracked)"
+            continue
+        found: list[str] = []
+        if group not in coverage:
+            found.append(f"{group}: no import coverage recorded for this language")
+        elif coverage[group]["incomplete"] > 0:
+            c = coverage[group]
+            found.append(f"{group}: {c['incomplete']} of {c['files']} files not fully read")
+        # Files of another group can import this one without their imports ever being read
+        # (a `.vue` component importing a `.ts` module): the own group being complete is not
+        # enough while any of them exist.
+        for importer in CROSS_GROUP_IMPORTERS.get(group, ()):
+            ic = coverage.get(importer)
+            if ic and ic["files"] > 0 and ic["incomplete"] > 0:
+                ext = importer.split(":", 1)[1]
+                found.append(f"{group}: {ic['incomplete']} {ext} files that may import it are not read")
+        if found:
+            reasons[path] = "; ".join(found)
+    return reasons

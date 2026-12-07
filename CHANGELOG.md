@@ -3,20 +3,40 @@
 - `src/menhir/domain/structure_paths.py`: `STRUCTURE_FILE_ROLES` (file, entrypoint, config, test,
   document) is the one allow-list of file roles; a null or unknown role is not a file.
 - `src/menhir/infrastructure/graph_structure_reads.py`, `structure_queries.py`:
-  `path_index_states` returns each path's role and `structure_imports_read`; `which_paths_indexed`
-  is now its file-role subset. `query_blast_radius` adds `non_file_paths` (sorted; a directory,
-  `.`, symbol, endpoint or dependency path, or an unknown-role node), `non_file_kinds` and
-  `imports_unread_paths`. `unindexed_paths` still means "no node at all". `query_affected_tests`
-  returns early on a non-file path instead of reaching the bare `pytest` fallback.
+  `path_index_states` returns each path's role and `structure_import_status`;
+  `which_paths_indexed` is now its file-role subset. `query_blast_radius` adds `non_file_paths`
+  (sorted; a directory, `.`, symbol, endpoint or dependency path, or an unknown-role node) and
+  `non_file_kinds`. `unindexed_paths` still means "no node at all". `query_affected_tests` returns
+  early on a non-file path instead of reaching the bare `pytest` fallback.
+- Import coverage. A blast radius walks INCOMING imports, so whether the target's own imports were
+  read says nothing about its importers. The scan now stamps each file's
+  `structure_import_status` (`read`, `partial` for a Python syntax error or a tree-sitter tree
+  with errors, `failed` for an unreadable file or no tree, `unsupported` for documents and
+  extensions with no extractor or no tree-sitter). It also writes `structure_import_coverage` on
+  the project node: a JSON string `{group: {"files", "incomplete"}}` per language group (python,
+  js/ts, jvm, c/cpp, each other tree-sitter language, `unsupported:<ext>`), documents excluded.
+  `import_group_for_path` in `polyglot_treesitter.py` is the one extension-to-group function.
+  `get_project_coverage` returns it parsed (missing or unreadable is None, unknown).
+  `query_blast_radius` adds `imports_incomplete_paths` and `imports_incomplete_reasons`, one entry
+  per requested file whose group has incomplete files, is absent, is unknown, is unsupported, or
+  is a document, or when the project has files that can import that group but whose imports are
+  never read (`CROSS_GROUP_IMPORTERS`: `.vue`, `.svelte`, `.astro`, `.mdx` for js/ts; `.ipynb`
+  for python). Unknown counts as incomplete. `imports_unread_paths` (the target's own status)
+  is kept as a diagnostic only. `query_affected_tests` passes both new fields through.
 - `src/menhir/mcp/tools/recall/query_structure.py`: a non-empty `non_file_paths` refuses the whole
-  request (`invalid_argument`) naming each path and its kind. An empty radius for a file whose
-  imports were not read says import edges were not extracted instead of "(project fully indexed)".
-- `src/menhir/infrastructure/project_scanner.py`, `polyglot_treesitter.py`: the scan stamps
-  `structure_imports_read` on file nodes (True only when Python's `ast` or tree-sitter read that
-  file's imports; documents and unsupported extensions are False). `SCANNER_SCHEMA_VERSION` is 13,
-  so every project re-scans once to gain the stamp; until then a node with no stamp counts as unread.
-- `tests/test_structure_query_paths.py`: the `_RecordingNeo4j` fake returns a `file` role for an
-  indexed path. New: `tests/test_structure_non_file_paths_911.py`.
+  request (`invalid_argument`) naming each path and its kind. When `imports_incomplete_paths` is
+  non-empty, blast_radius always shows a NOTE naming those paths and reasons, even when it lists
+  dependents, and no empty answer says "(project fully indexed)". A targeted affected_tests list
+  gets a warning that it may miss tests and advice to also run the full suite. An empty list never
+  says "fully indexed".
+- `src/menhir/infrastructure/project_scanner.py`, `polyglot_treesitter.py`: `_python_imports_checked`
+  reports a syntax error and returns the same imports as before. `extract_polyglot_imports(states=)`
+  fills a per-file state map. `SCANNER_SCHEMA_VERSION` is 13, so every project re-scans once. Until
+  then a project with no stored coverage reads as unknown, and its blast radius answers carry the
+  NOTE.
+- `tests/test_structure_query_paths.py`: the `_RecordingNeo4j` fake returns a `file` role and a
+  `read` status for an indexed path. New: `tests/test_structure_non_file_paths_911.py`,
+  `tests/test_structure_import_coverage_911.py`.
 
 ## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
 
