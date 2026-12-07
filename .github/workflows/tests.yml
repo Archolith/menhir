@@ -1,5 +1,9 @@
 name: tests
 
+# Identical copy at .forgejo/workflows/tests.yml: Forgejo reads only .forgejo/workflows/ when it
+# exists, which keeps the GitHub-only release workflows off Forgejo. Edit both
+# (tests/test_forgejo_workflows.py fails while they differ).
+
 on:
   push:
     branches: [main, master]
@@ -184,9 +188,9 @@ jobs:
           BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
           # Beacon is private: clone it from the forge this run is on, with a read token when set.
-          beacon_git_url() { local u="${{ github.server_url }}/Archolith/beacon.git"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
-          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(beacon_git_url)@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
                   echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       # Runs on every PR, docs-only ones included: this is the job that holds the tests reading
@@ -212,12 +216,9 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Forgejo has no Windows runner, so the Windows leg runs on GitHub only.
       matrix:
-        include:
-          - os: windows-latest
-            python: "3.12"
-          - os: ubuntu-latest
-            python: "3.13"
+        include: ${{ fromJSON(github.server_url == 'https://github.com' && '[{"os":"windows-latest","python":"3.12"},{"os":"ubuntu-latest","python":"3.13"}]' || '[{"os":"ubuntu-latest","python":"3.13"}]') }}
     defaults:
       run:
         shell: bash
@@ -264,14 +265,14 @@ jobs:
           BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
           # Beacon is private: clone it from the forge this run is on, with a read token when set.
-          beacon_git_url() { local u="${{ github.server_url }}/Archolith/beacon.git"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
           if [ "$RUNNER_OS" = "Windows" ]; then
             beacon_python="$RUNNER_TEMP/beacon-env/Scripts/python.exe"
           else
             beacon_python="$RUNNER_TEMP/beacon-env/bin/python"
           fi
-          "$beacon_python" -m pip install "git+$(beacon_git_url)@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          "$beacon_python" -m pip install "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
           echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
 
       - name: Run offline tests
@@ -353,9 +354,9 @@ jobs:
           BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
           # Beacon is private: clone it from the forge this run is on, with a read token when set.
-          beacon_git_url() { local u="${{ github.server_url }}/Archolith/beacon.git"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
-          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(beacon_git_url)@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
                   echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       # A missing test Neo4j makes `test_neo4j_repo` SKIP, not fail -- so a broken service
