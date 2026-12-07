@@ -299,13 +299,22 @@ class OpenAIStyleChatBackend:
         # no handler and falls into `_process_episode`'s generic `except Exception`, which marks
         # the episode FAILED. Flip this to enforcing only together with that handler and a cap
         # calibrated on what this measurement reports.
-        handle = start_llm_usage_call(
-            kind="chat",
-            model=self.provider.chat_model,
-            endpoint="chat.completions.create",
-            operation=operation,
-            report_only=True,
-        )
+        #
+        # The announcement is deferred to `on_send`, which `acreate_chat_completion` runs only
+        # when a provider call is really about to be made: an answer served from replay costs
+        # nothing and must leave no usage row and no budget charge (#469).
+        handle: Any = None
+
+        def _announce() -> None:
+            nonlocal handle
+            handle = start_llm_usage_call(
+                kind="chat",
+                model=self.provider.chat_model,
+                endpoint="chat.completions.create",
+                operation=operation,
+                report_only=True,
+            )
+
         request = {
             "model": self.provider.chat_model,
             "messages": [
@@ -326,16 +335,19 @@ class OpenAIStyleChatBackend:
                     base_url=base_url,
                     label=operation,
                     sleep=self.dependencies.retry_sleep,
+                    on_send=_announce,
                 )
         except BaseException as exc:
             if isinstance(exc, Exception) and active_request_log() is not None:
                 # No response came back: incomplete unless an identical resend follows (#469).
                 record_failed_attempt(prompt_name=operation, slot=sent, got_response=False)
-            fail_llm_usage_call(handle, exc)
+            if handle is not None:
+                fail_llm_usage_call(handle, exc)
             raise
         if active_request_log() is not None:
             record_sent_request(prompt_name=operation, slot=sent)
-        complete_llm_usage_call(handle, result=response)
+        if handle is not None:  # None: served from replay, no provider call, no usage
+            complete_llm_usage_call(handle, result=response)
         choices = response.choices or []
         if not choices:
             return ""

@@ -154,6 +154,10 @@ class ReplayContext:
     receipt: Any = None
     #: ``{store_id, observation_sha256, replayed_from}`` written into the target's reference receipt.
     reference: dict[str, Any] | None = None
+    #: The uuid the new twin takes; None reuses the source twin's (``replayed_from``, D5). In-place
+    #: re-extraction sets a fresh one: the fork seeds extracted uuids from it, and a reused seed
+    #: can collide with an entity or edge that survived the detach (#469).
+    twin_uuid: str | None = None
     # -- migrate mode --------------------------------------------------------------------------
     #: The run's spend cap; a migrate context without one refuses to pay.
     budget: MigrationBudget | None = None

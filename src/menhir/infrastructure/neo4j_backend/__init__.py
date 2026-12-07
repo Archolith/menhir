@@ -1257,6 +1257,37 @@ class Neo4jBackend(GraphBackend):
         )
         return (rows[0].get("out"), rows[0].get("state")) if rows else (None, None)
 
+    def reextract_queue_state(self, queue_uuid: str) -> dict[str, Any] | None:
+        """In-place re-extraction (#469): where one queue node stands. None when it is gone."""
+        rows = self._store.execute(
+            "MATCH (q:Episodic {uuid: $u}) RETURN q.processing_state AS state, "
+            "q.resolved_episode_uuid AS resolved, q.reextract_run_id AS run_id, "
+            "coalesce(q.reextracted_from, []) AS reextracted_from",
+            params={"u": queue_uuid},
+        )
+        return dict(rows[0]) if rows else None
+
+    def reextract_run_queues(self, namespace: str, run_id: str) -> list[dict[str, Any]]:
+        """Queue nodes run ``run_id`` detached in ``namespace`` (their old twin is gone)."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        rows = self._store.execute(
+            f"MATCH (q:Episodic) WHERE {tenant_scope_cypher('q')} "
+            "AND q.reextract_run_id = $run_id RETURN properties(q) AS queue",
+            params={**tenant_scope_params(namespace), "run_id": run_id},
+        )
+        return [dict(row["queue"]) for row in rows]
+
+    def namespace_entity_scopes(self, namespace: str) -> dict[str, int]:
+        """``{scope: count}`` of the entities ``promote_namespace_scope`` would touch."""
+        from menhir.domain.namespace import namespace_to_group_id
+        from menhir.infrastructure.build_report_queries import ENTITY_SCOPE_COUNT_QUERY
+
+        rows = self._store.execute(
+            ENTITY_SCOPE_COUNT_QUERY, params={"ns": namespace_to_group_id(namespace)}
+        )
+        return {str(row["scope"]): int(row["c"]) for row in rows}
+
     def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:

@@ -646,7 +646,7 @@ class MigrationRun:
             embedding_dimensions=self.embedding_dimensions,
             model_identities=self.model_identities,
             source_identical=namespace not in self.left,
-            on_leave=lambda reason: self._left(namespace, reason),
+            on_leave=lambda reason: self.mark_left(namespace, reason),
             paid_sink=lambda ns, q: store.sink(run, ns, q),
             paid_answers=lambda ns, q: store.answers(run, ns, q),
             spend_sink=lambda ns, q: store.spend_sink(run, ns, q),
@@ -655,9 +655,10 @@ class MigrationRun:
     def note(self, namespace: str, context: ReplayContext) -> None:
         """Journal a namespace leaving the source-identical state (first reason kept)."""
         if not context.source_identical:
-            self._left(namespace, context.left_source_identical or "left")
+            self.mark_left(namespace, context.left_source_identical or "left")
 
-    def _left(self, namespace: str, reason: str) -> None:
+    def mark_left(self, namespace: str, reason: str) -> None:
+        """Journal that ``namespace`` left the source-identical state (first reason kept)."""
         if namespace not in self.left:
             self.left[namespace] = reason
             self.store.note_left_source_identical(self.run_id, namespace, reason)
@@ -683,16 +684,23 @@ async def migrate_episode(
     source_sidecar: Path | str,
     run: MigrationRun,
     seed: Callable[[Any, SourceEpisode], None] = seed_target,
+    twin_uuid: str | None = None,
 ) -> ReplayResult:
-    """Migrate one episode: run the current code with the source's answers, pay the rest."""
+    """Migrate one episode: run the current code with the source's answers, pay the rest.
+
+    ``twin_uuid``: the new twin's uuid (default: the source twin's); see ``ReplayContext``.
+    """
     from menhir.infrastructure.graphiti_replay_serving import ReplayBudgetExhausted
 
     try:
-        prepared = prepare(source, source_sidecar, mode=MODE_MIGRATE, migration=run.setup(source.namespace))
+        prepared = prepare(
+            source, source_sidecar, mode=MODE_MIGRATE, migration=run.setup(source.namespace)
+        )
     except ReplayBlocked as exc:
         outcome, reason = classify_blocked(str(exc))
         return ReplayResult(outcome, reason)
     ctx = prepared.context
+    ctx.twin_uuid = twin_uuid
     try:
         seed(target_graph, source)
     except ReplayInterrupted as exc:

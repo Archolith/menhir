@@ -93,6 +93,37 @@ jobs:
         working-directory: menhir
         run: ruff check --select F821,ASYNC --output-format concise src
 
+  # Ratchet, not a gate: these counts may only go down. scripts/quality_ratchet.py counts per
+  # file, so a new violation fails even where an old one was fixed, and a fix fails until the
+  # baseline is regenerated with --update (the gain is locked in by the same commit).
+  #   SLF001 private member access, PLC2701 private-name import, ANN401 Any in a signature,
+  #   C901 complexity, PLR0915 statements per function, and modules in an import cycle that
+  #   exists only through function-local imports (a lazy import used to hide a cycle).
+  # BASELINE AT INTRODUCTION (src/, ruff 0.15.14): SLF001 119, PLC2701 1, ANN401 1112,
+  # C901 254, PLR0915 93, import-cycle modules 161 in 13 cycles. Ruff is pinned: an upgrade can
+  # move counts, so bump it together with --update.
+  quality-ratchet:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff (pinned)
+        run: python -m pip install --upgrade pip ruff==0.15.14
+
+      - name: Quality counts may only go down
+        working-directory: menhir
+        run: python scripts/quality_ratchet.py
+
   offline-tests:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
