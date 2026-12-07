@@ -536,12 +536,67 @@ def _extract_rust_uses(tree: Any, data: bytes) -> list[str]:
     return uses
 
 
+def _tree_has_error(tree: Any) -> bool:
+    """True when tree-sitter recovered from syntax errors: imports after them may be lost."""
+    try:
+        return bool(tree.root_node.has_error)
+    except Exception:  # noqa: BLE001 -- an unknown tree is not a clean one
+        return True
+
+
+#: Target group -> groups whose files can import it but whose imports are never extracted
+#: (#911). A later extractor for one of these must remove it from this table.
+CROSS_GROUP_IMPORTERS: dict[str, tuple[str, ...]] = {
+    "js/ts": (
+        "unsupported:.vue",
+        "unsupported:.svelte",
+        "unsupported:.astro",
+        "unsupported:.mdx",
+    ),
+    "python": ("unsupported:.ipynb",),
+}
+
+
+def import_group_for_path(rel_path: str) -> str:
+    """The import-coverage group of *rel_path* (#911): files that can import each other.
+
+    `python`; `js/ts` (.js .jsx .mjs .cjs .ts .tsx ...); `jvm` (Java + Kotlin); `c/cpp` (headers
+    are shared between them); every other Tier-1 language by itself; and `unsupported:<ext>` for
+    an extension no extractor handles, whose importers are never known. A file whose extension
+    maps to a language stays in that language's group even when `lang_for_path` rejects it
+    (minified bundles such as `x.min.js`): its import status is `unsupported`, so it counts as
+    incomplete in its group and caveats that group's targets (fail closed). The scan's coverage
+    write and the blast-radius read both use this one function.
+    """
+    ext = os.path.splitext(rel_path)[1].lower()
+    if ext == ".py":
+        return "python"
+    lang = lang_for_path(rel_path) or EXT_TO_LANG.get(ext)
+    if lang is None:
+        return f"unsupported:{ext or '(no extension)'}"
+    if lang in _TS_JS_LANGS:
+        return "js/ts"
+    if lang in _JVM_LANGS:
+        return "jvm"
+    if lang in _C_CPP_LANGS:
+        return "c/cpp"
+    return lang
+
+
 def extract_polyglot_imports(
     root: Path,
     files: list[FileEntry],
     read_text_fn: Callable[[Path], str],
+    states: dict[str, str] | None = None,
 ) -> tuple[list[ImportEdge], dict[str, dict[str, str]]]:
-    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files."""
+    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files.
+
+    *states*, when given, receives an import-extraction state for every Tier-1 file this call
+    looked at (#911): `read` (clean tree), `partial` (tree with syntax errors, so some imports
+    may be missing), `failed` (unreadable, or no tree came back) or `unsupported` (no parser
+    for the language). With tree-sitter missing it stays empty: the scanner stamps those files
+    `unsupported`.
+    """
     if not is_treesitter_available():
         return [], {}
 
@@ -567,11 +622,17 @@ def extract_polyglot_imports(
         try:
             text = read_text_fn(root / fe.rel_path)
         except OSError:
+            if states is not None:
+                states[fe.rel_path] = "failed"
             continue
         tree, data = _parse_tree(text, lang)
         if tree is None:
+            if states is not None:
+                states[fe.rel_path] = "unsupported" if _get_parser(lang) is None else "failed"
             continue
         parsed_cache[fe.rel_path] = (lang, tree, data)
+        if states is not None:
+            states[fe.rel_path] = "partial" if _tree_has_error(tree) else "read"
         if lang in _JVM_LANGS:
             pkg, _ = _extract_jvm_package_and_imports(tree, data, lang)
             stem = os.path.splitext(os.path.basename(fe.rel_path))[0]

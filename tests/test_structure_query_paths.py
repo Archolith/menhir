@@ -81,7 +81,9 @@ class _RecordingNeo4j:
         beyond: list[dict[str, Any]] | None = None,
         callers: int = 0,
         memories: int = 0,
+        roles: dict[str, Any] | None = None,
     ) -> None:
+        self.roles = roles or {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.indexed = indexed
         self.traversal = traversal or []
@@ -95,7 +97,10 @@ class _RecordingNeo4j:
         if "RETURN n.root_path AS root_path" in query:
             return [{"root_path": ROOT}]
         if "RETURN DISTINCT n.structure_path AS path" in query:
-            return [{"path": p} for p in params.get("paths", []) if p in self.indexed]
+            return [
+                {"path": p, "role": self.roles.get(p, "file"), "import_status": "read"}
+                for p in params.get("paths", []) if p in self.indexed
+            ]
         if "UNWIND $layer" in query:
             # One reverse-import hop per call: serve the rows at this hop, plus a pass-through
             # node while deeper rows remain, so `traversal` still reads as hop -> importers.

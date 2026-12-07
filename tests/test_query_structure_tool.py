@@ -174,7 +174,7 @@ def test_partial_project_negative_is_qualified() -> None:
 def test_fully_indexed_project_may_assert_absence() -> None:
     out = _run(_backend(_projects(), _blast()),
                query_type="blast_radius", project="p1", path="a.py")
-    assert "fully indexed" in out
+    assert "no dependents found within supported static import analysis" in out
 
 
 def test_unindexed_path_refuses_instead_of_reporting_zero() -> None:
@@ -224,7 +224,8 @@ def test_additional_empty_structure_answers_explain_coverage(
 @pytest.mark.parametrize(
     ("project_meta", "expected"),
     [
-        ({"files_eligible": 100, "files_indexed": 100}, "fully indexed"),
+        ({"files_eligible": 100, "files_indexed": 100},
+         "no dependents found within supported static import analysis"),
         ({"files_eligible": 100, "files_indexed": 40, "partial_index": True},
          "partially indexed"),
         ({"files_eligible": None, "files_indexed": None}, "unverified"),

@@ -500,7 +500,7 @@ def _not_indexed(project: str, path: str, what: str) -> str:
 def _empty_prefix(head: str, neg: str) -> str:
     """An empty prefix filter: the prefix is not in the index. Never "(project fully indexed)",
     which would read as proof that the directory does not exist (#683)."""
-    qualifier = "" if neg == " (project fully indexed)" else neg
+    qualifier = "" if neg == _FULLY_INDEXED else neg
     return (
         f"{head}{qualifier}. The prefix is not in the index: it may not exist, may be excluded "
         "from scanning, or may be spelled differently (paths are repo-relative)."
@@ -532,6 +532,9 @@ def _coverage_caveat(data: dict) -> str | None:
     )
 
 
+_FULLY_INDEXED = " (project fully indexed)"
+
+
 def _negative_qualifier(coverage: dict | None) -> str:
     """Suffix appended to any 'nothing found' message so it never reads as proven absence.
 
@@ -553,7 +556,7 @@ def _negative_qualifier(coverage: dict | None) -> str:
             f"({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so this is not "
             "evidence of absence."
         )
-    return " (project fully indexed)"
+    return _FULLY_INDEXED
 
 
 def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
@@ -574,10 +577,60 @@ def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
     )
 
 
+def _non_file_refusal(data: dict, project: str, what: str) -> str | None:
+    """Refusal text when a requested path is a node but not a file (#911), else None.
+
+    Directories, the project (`.`), endpoints, dependencies and symbols have no IMPORTS edges
+    into them, so an empty radius for one is meaningless. Kept apart from `_unindexed_refusal`:
+    "never scanned" would be false for a directory that is in the index.
+    """
+    bad = data.get("non_file_paths") or []
+    if not bad:
+        return None
+    kinds = data.get("non_file_kinds") or {}
+    return (
+        f"Cannot answer {what} for {project}: blast_radius and affected_tests take file paths, "
+        "and these are not files.\n\n"
+        + "\n".join(f"  ? {p} ({kinds.get(p, 'not a file')})" for p in bad)
+        + "\n\nNo import, test or impact conclusion can be drawn for a directory, project, "
+        "symbol, endpoint or dependency path -- an empty result would be misleading rather "
+        "than reassuring. The whole request is refused so the other paths are not answered "
+        "in isolation. Pass indexed file paths (e.g. src/pkg/mod.py), one per file, and retry."
+    )
+
+
+def _imports_incomplete_caveat(data: dict, *, what: str) -> str | None:
+    """NOTE naming every requested file whose importers may be missing, with why (#911).
+
+    The server judges coverage by the files that could IMPORT each target (its language group),
+    because the radius walks incoming imports. A missing key (older server) adds nothing.
+    """
+    paths = list(data.get("imports_incomplete_paths") or [])
+    if not paths:
+        return None
+    reasons = data.get("imports_incomplete_reasons") or {}
+    return (
+        f"NOTE: {what} may be incomplete for these files -- import edges were not fully "
+        "extracted for the files that could import them, so importers (and their tests) may "
+        "be missing:\n"
+        + "\n".join(f"  ? {p}: {reasons.get(p, 'import coverage unknown')}" for p in paths)
+    )
+
+
+_NOT_EVIDENCE = " -- not evidence of absence (see the NOTE above on import coverage)"
+# #911: the empty negative for the two dependency-sensitive queries (blast_radius tests,
+# affected_tests). "Fully indexed" overstates it: dynamic imports, plugin loading and
+# reflection are invisible to static import extraction.
+_STATIC_ANALYSIS_COMPLETE = " (no dependents found within supported static import analysis)"
+
+
 def _format_blast_radius(data: dict, project: str) -> str:
     refusal = _unindexed_refusal(data, project, "blast radius")
     if refusal:
         raise McpToolRefusal(refusal, code="not_indexed")
+    non_file = _non_file_refusal(data, project, "blast radius")
+    if non_file:
+        raise McpToolRefusal(non_file, code="invalid_argument")
 
     lines = [f"Blast radius for {project}:"]
     caveat = _coverage_caveat(data)
@@ -587,6 +640,12 @@ def _format_blast_radius(data: dict, project: str) -> str:
     lines.append(f"\nChanged files ({len(data['changed'])}):")
     for f in data["changed"]:
         lines.append(f"  * {f}")
+
+    # #911: shown whether or not dependents were found -- in a mixed request, one file's
+    # dependents say nothing about another file whose importers were never read.
+    incomplete = _imports_incomplete_caveat(data, what="results")
+    if incomplete:
+        lines.append(f"\n{incomplete}")
 
     if data["directly_affected"]:
         lines.append(f"\nDirectly affected ({len(data['directly_affected'])}):")
@@ -616,9 +675,12 @@ def _format_blast_radius(data: dict, project: str) -> str:
             "\nAffected tests: none found within the depth limit -- not evidence of absence."
         )
     else:
-        lines.append(
-            "\nAffected tests: none found" + _negative_qualifier(data.get("coverage"))
-        )
+        qualifier = _negative_qualifier(data.get("coverage"))
+        if incomplete and qualifier == _FULLY_INDEXED:
+            qualifier = _NOT_EVIDENCE
+        elif qualifier == _FULLY_INDEXED:
+            qualifier = _STATIC_ANALYSIS_COMPLETE
+        lines.append("\nAffected tests: none found" + qualifier)
 
     if data["cross_project_refs"]:
         lines.append("\nCross-project impact:")
@@ -667,6 +729,9 @@ def _format_blast_radius(data: dict, project: str) -> str:
 
 
 def _format_affected_tests(data: dict, *, neg: str = "") -> str:
+    non_file = _non_file_refusal(data, "this project", "affected tests")
+    if non_file:
+        raise McpToolRefusal(non_file, code="invalid_argument")
     lines = []
     cannot_determine = False
 
@@ -702,7 +767,14 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
                 "test mappings may be missing."
             )
         else:
+            incomplete = _imports_incomplete_caveat(data, what="the test selection")
+            if incomplete and neg == _FULLY_INDEXED:
+                neg = _NOT_EVIDENCE  # #911: importing tests may be missing, not absent
+            elif neg == _FULLY_INDEXED:
+                neg = _STATIC_ANALYSIS_COMPLETE
             lines.append(f"No specific tests found for the changed files.{neg}")
+            if incomplete:
+                lines.append(incomplete)
         lines.append("Recommendation: run full test suite.")
         lines.append("")
         lines.extend(f"  {c}" for c in str(data["test_command"]).splitlines())
@@ -742,6 +814,25 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     commands = data.get("test_commands") or [data["test_command"]]
     lines.append("\nCommand:" if len(commands) == 1 else "\nCommands (one per stack root):")
     lines.extend(f"  {c}" for c in commands)
+
+    # #911: a targeted list built from incomplete import edges, or from a partial index (files
+    # beyond the scan cap were never read, so their tests are unknown), can miss tests.
+    incomplete = _imports_incomplete_caveat(data, what="this test list")
+    cov = data.get("coverage") or {}
+    partial_note = (
+        f"NOTE: this project is only partially indexed ({cov.get('files_indexed')}/"
+        f"{cov.get('files_eligible')} files), so tests among the unindexed files are not in "
+        "this list."
+        if cov.get("partial_index")
+        else None
+    )
+    if incomplete or partial_note:
+        lines.append("\nWARNING: this list may miss tests.")
+        if partial_note:
+            lines.append(partial_note)
+        if incomplete:
+            lines.append(incomplete)
+        lines.append("Recommendation: also run the full test suite for these changes.")
     return "\n".join(lines)
 
 
