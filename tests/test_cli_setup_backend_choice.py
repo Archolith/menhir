@@ -278,11 +278,19 @@ def test_setup_uses_dotenv_parsing_process_env_precedence_and_conservative_exist
         apply_setup(repo, configure_git_hooks=False, compose_neo4j=True)
     assert custom_env.read_text(encoding="utf-8") == before
 
-    # P2 #2: default MENHIR_FALKOR_PATH respects MENHIR_STATE_DIR declared inside ENV_FILE.
+    # P1 #1 + P2 #2: setup reads AND writes the active ENV_FILE (never creating a separate repo/.env),
+    # and respects MENHIR_STATE_DIR declared inside that active ENV_FILE.
     apply_setup(repo, configure_git_hooks=False, backend="falkor")
-    assert f"MENHIR_FALKOR_PATH={(state_from_env / 'menhir.rdb').resolve()}" in (repo / ".env").read_text(
+    assert not (repo / ".env").exists()
+    assert f"MENHIR_FALKOR_PATH={(state_from_env / 'menhir.rdb').resolve()}" in custom_env.read_text(
         encoding="utf-8"
     )
+
+    # P1 #1: conflicting process env override is detected and rejected before mutating config.
+    monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "neo4j")
+    with pytest.raises(SetupError, match="Process environment sets MENHIR_GRAPH_BACKEND='neo4j'"):
+        apply_setup(repo, configure_git_hooks=False, backend="falkor")
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
 
     # P1 #1: an existing .env without NEO4J_URI (default URI Neo4j install) is conservatively preserved.
     repo_default_neo4j = _make_checkout(tmp_path / "menhir-default-neo4j")

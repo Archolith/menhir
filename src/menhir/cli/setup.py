@@ -407,7 +407,7 @@ def apply_setup(
     provider = provider.strip().lower() if provider else None
     if provider is not None and provider not in SETUP_PROVIDERS:
         raise SetupError(f"--provider must be one of {', '.join(SETUP_PROVIDERS)}.")
-    env_path = repo / ".env"
+    env_path = resolve_env_file(repo)
     backend = backend.strip().lower() if backend else None
     effective_backend = resolve_effective_backend(explicit_backend=backend, env_path=env_path)
     try:
@@ -641,7 +641,7 @@ def setup(
                         "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
                         default=previous is not False,
                     )
-            env_path = checkout / ".env"
+            env_path = resolve_env_file(checkout)
             prior_backend = detect_prior_backend(env_path) if create_env else None
             selected_backend = backend.strip().lower() if backend else None
             if (

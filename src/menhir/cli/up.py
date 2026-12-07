@@ -239,12 +239,12 @@ def report_readiness(checkout: Path) -> tuple[object, bool]:
     either entry point.
     """
 
-    import os
-
     from dotenv import load_dotenv
 
-    os.environ.setdefault("ENV_FILE", str(checkout / ".env"))
-    load_dotenv(os.environ["ENV_FILE"], override=False)
+    from menhir.config.graph_backend_config import resolve_env_file
+
+    env_file = resolve_env_file(checkout)
+    load_dotenv(env_file, override=False)
 
     from menhir.config import MemorySettings
     from menhir.core import collect_runtime_capabilities
@@ -307,12 +307,13 @@ def up(
         )
         for change in changes:
             typer.echo(f"[env] {change}")
-        # Load the checkout's .env BEFORE importing menhir.config / menhir.core: those reach
+        from menhir.config.graph_backend_config import resolve_env_file
+
+        # Load the active .env BEFORE importing menhir.config / menhir.core: those reach
         # graphiti_core, whose import calls load_dotenv() on the current directory. Loading
         # first (override=False) keeps the conventional precedence -- shell environment, then
-        # this checkout's .env -- and a bystander .env in cwd cannot win.
-        os.environ.setdefault("ENV_FILE", str(checkout / ".env"))
-        load_dotenv(os.environ["ENV_FILE"], override=False)
+        # the active .env -- and a bystander .env in cwd cannot win.
+        load_dotenv(resolve_env_file(checkout), override=False)
 
         from menhir.config import MemorySettings
         from menhir.core import collect_runtime_capabilities

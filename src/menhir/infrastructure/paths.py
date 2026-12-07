@@ -84,15 +84,6 @@ def telemetry_db_path() -> Path:
     return state_dir() / "mcp_telemetry.db"
 
 
-def default_falkor_db_path() -> Path:
-    """Return the default embedded FalkorDBLite database path under ``state_dir()``.
-
-    Kept outside Git checkouts so private memories are never staged accidentally.
-    """
-
-    return (state_dir() / "menhir.rdb").resolve()
-
-
 def oauth_as_db_path(configured: str = "") -> Path:
     """Return the directory for embedded OAuth AS / client-token state.
 

@@ -47,27 +47,14 @@ def resolve_env_setting(
     *,
     env_values: dict[str, str] | None = None,
 ) -> str | None:
-    """Resolve *key* with runtime precedence: process env > explicit `ENV_FILE` > *env_path*."""
+    """Resolve *key* with runtime precedence: process env > active *env_path* > None."""
 
     from_proc = os.getenv(key, "").strip()
     if from_proc:
         return from_proc
-    if env_values is not None:
-        val = env_values.get(key, "").strip()
-        if val:
-            return val
-    explicit_env_file = os.getenv("ENV_FILE", "").strip()
-    if explicit_env_file:
-        explicit_path = Path(explicit_env_file).expanduser()
-        if explicit_path != env_path and explicit_path.is_file():
-            val = load_env_mapping(explicit_path).get(key, "").strip()
-            if val:
-                return val
-    if env_path is not None and env_values is None:
-        val = load_env_mapping(env_path).get(key, "").strip()
-        if val:
-            return val
-    return None
+    mapping = env_values if env_values is not None else (load_env_mapping(env_path) if env_path else {})
+    val = mapping.get(key, "").strip()
+    return val or None
 
 
 def detect_prior_backend(env_path: Path) -> str | None:
@@ -94,17 +81,25 @@ def resolve_effective_backend(
     env_path: Path | None = None,
     settings: object | None = None,
 ) -> str:
-    """Return the effective graph backend name ('falkor' or 'neo4j') using one precedence chain."""
+    """Return the effective runtime graph backend ('falkor' or 'neo4j').
 
+    Runtime precedence always holds: process env `MENHIR_GRAPH_BACKEND` > requested CLI/settings
+    value > active `.env` file > default `'neo4j'`.
+    """
+
+    from_proc = os.getenv("MENHIR_GRAPH_BACKEND", "").strip().lower()
+    if from_proc:
+        return from_proc
     if explicit_backend and explicit_backend.strip():
         return explicit_backend.strip().lower()
     if settings is not None:
         from_settings = str(getattr(settings, "graph_backend", "") or "").strip().lower()
         if from_settings:
             return from_settings
-    from_env = resolve_env_setting("MENHIR_GRAPH_BACKEND", env_path)
-    if from_env:
-        return from_env.lower()
+    if env_path is not None:
+        from_file = load_env_mapping(env_path).get("MENHIR_GRAPH_BACKEND", "").strip().lower()
+        if from_file:
+            return from_file
     return "neo4j"
 
 
@@ -150,6 +145,13 @@ def validate_backend_options(
 
     if explicit_backend is not None and explicit_backend not in SETUP_BACKENDS:
         raise ValueError(f"--backend must be one of {', '.join(SETUP_BACKENDS)}.")
+    process_backend = os.getenv("MENHIR_GRAPH_BACKEND", "").strip().lower() or None
+    if explicit_backend is not None and process_backend is not None and process_backend != explicit_backend:
+        raise ValueError(
+            f"Process environment sets MENHIR_GRAPH_BACKEND={process_backend!r}, which overrides "
+            f"--backend {explicit_backend!r}. Unset MENHIR_GRAPH_BACKEND in your shell or pass "
+            f"--backend {process_backend}."
+        )
     if (
         provider is not None
         or compose_neo4j
