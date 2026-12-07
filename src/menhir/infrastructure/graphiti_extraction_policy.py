@@ -194,6 +194,13 @@ class CombinedExtractionReceipt:
     #: for the missing relationship, reported nothing extractable. Read before the raw counts are
     #: merged back to the first pass's. Only a claimless question may treat this as policy-empty.
     repair_payload_empty: bool = False
+    #: Bare-name shape of the FIRST pass: exactly one raw entity, zero raw edges, the entity
+    #: survived sanitization, is not a self label, and its name equals the whole (non-first-person)
+    #: episode text after normalization (a turn that is only a name, e.g. "Paul Frankl").
+    initial_bare_name_only: bool = False
+    #: Same bare-name shape for the REPAIR pass. Only meaningful once
+    #: ``relationless_repair_attempted`` is set.
+    repair_bare_name_only: bool = False
     #: Anchored-time resolver telemetry (``AnchoredTimeReport``). ``None`` when the resolver is
     #: off, which is the default.
     anchored_time: Any | None = None
@@ -337,6 +344,10 @@ def is_policy_empty_extraction(receipt: "CombinedExtractionReceipt | None") -> b
     A claimless question ("What would you like to know about LG's 4K smart TVs?") names a topic
     but asserts nothing. When its repair pass returns an EMPTY payload, the two passes agree there
     is no fact, as a first-pass empty would. A declarative or first-person turn never qualifies.
+
+    A bare entity mention (the whole turn is just a name, e.g. "Paul Frankl") states no
+    relationship; when both passes return only that one entity (or the repair returns nothing),
+    the empty result is the correct extraction.
     """
     return policy_empty_reason(receipt) is not None
 
@@ -345,6 +356,7 @@ def is_policy_empty_extraction(receipt: "CombinedExtractionReceipt | None") -> b
 POLICY_EMPTY_REASONS = frozenset({
     "assistant_self_only",
     "claimless_question",
+    "bare_entity_mention",
     "both_passes_self_only",
     "context_unsupported_repair_edges",
     "unresolved_author_suppressed",
@@ -363,6 +375,11 @@ def policy_empty_reason(receipt: "CombinedExtractionReceipt | None") -> str | No
             and receipt.repair_payload_empty
             and _is_claimless_question(receipt.episode_text)):
         return "claimless_question"
+    if (receipt.relationless_repair_attempted
+            and not receipt.relationless_repair_succeeded
+            and receipt.initial_bare_name_only
+            and (receipt.repair_bare_name_only or receipt.repair_payload_empty)):
+        return "bare_entity_mention"
     if (receipt.relationless_repair_attempted
             and not receipt.relationless_repair_succeeded
             and receipt.initial_self_only_entities
@@ -1072,6 +1089,17 @@ def _sanitize_combined_payload(
             receipt.repair_self_only_entities = _all_self_labels
         else:
             receipt.initial_self_only_entities = _all_self_labels
+        bare_name_only = bool(
+            not _all_self_labels
+            and len(raw_entities) == 1
+            and not raw_edges
+            and len(entities) == 1
+            and _is_bare_name_mention(entities[0]["name"], episode_text)
+        )
+        if receipt.relationless_repair_attempted:
+            receipt.repair_bare_name_only = bare_name_only
+        else:
+            receipt.initial_bare_name_only = bare_name_only
 
     if (
         entities_dropped
@@ -1230,6 +1258,21 @@ def _is_first_person(text: str) -> bool:
 
 # Sentence or line boundaries: an unterminated line counts as its own (non-question) sentence.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+_BARE_NAME_STRIP = ".,;:!?'\"`‘’‚‛“”„‟"
+
+
+def _normalize_bare_name(text: str) -> str:
+    return " ".join((text or "").casefold().split()).strip(_BARE_NAME_STRIP + " ")
+
+
+def _is_bare_name_mention(entity_name: str, episode_text: str) -> bool:
+    """True when the whole non-first-person turn is just `entity_name` (normalized)."""
+    if _is_first_person(episode_text):
+        return False
+    norm = _normalize_bare_name(episode_text)
+    return bool(norm) and norm == _normalize_bare_name(entity_name)
 
 
 def _is_claimless_question(text: str) -> bool:

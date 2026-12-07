@@ -1,3 +1,7 @@
+## 2026-12-07 - Bare entity mention completes READY as policy-empty
+
+- `src/menhir/infrastructure/graphiti_extraction_policy.py`: a turn that is only a name (e.g. `Paul Frankl`) with one entity and no edge in both passes (or an empty repair) now completes READY labelled `bare_entity_mention` instead of a non-retryable relationless failure.
+
 ## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
 
 - `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
