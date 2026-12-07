@@ -1,0 +1,532 @@
+name: tests
+
+# Copy at .forgejo/workflows/tests.yml: Forgejo reads only .forgejo/workflows/ when it exists,
+# which keeps the GitHub-only release workflows off Forgejo. Edit both; the only allowed difference
+# is Forgejo's upload-artifact fork (tests/test_forgejo_workflows.py).
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  # Manual runs; also the way to run stdio-e2e outside a release (see that job).
+  workflow_dispatch:
+  # Nightly stdio-e2e on main. The other jobs already ran on the push that landed each commit.
+  schedule:
+    - cron: "23 7 * * *"
+
+# Git's detached auto-maintenance after a test's commit writes .git/objects/maintenance.lock
+# mid-test, which raced test_sync_cli::test_check_writes_no_archive under parallel runs.
+env:
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: maintenance.auto
+  GIT_CONFIG_VALUE_0: "false"
+  GIT_CONFIG_KEY_1: gc.auto
+  GIT_CONFIG_VALUE_1: "0"
+
+jobs:
+  # F811 (redefinition of unused name) catches a class defining the same method twice.
+  # Python accepts that silently, keeps the LAST definition, and discards the earlier body
+  # with no error or warning -- so the only signal is a linter.
+  #
+  # It is not hypothetical here. MemoryGraphAdapter defined `supersede_artifact` twice with
+  # REVERSED argument order and different target repositories (:1362 -> _work_artifacts vs
+  # :1664 -> _artifacts), and `fail_exhausted_pending_episodes` twice, silently disabling a
+  # raw-capture preservation body. Thirteen supersession tests passed throughout, because they
+  # exercise the repositories and fake adapters rather than the adapter seam where the
+  # shadowing lived. Tests could not see it; ruff finds it in under a second.
+  #
+  # Scope is deliberately ONE rule. A broad ruleset on a codebase this size produces a wall of
+  # style findings, gets muted, and then catches nothing. Widen it later on purpose, not by
+  # accident. The narrow selection is passed on the command line rather than written into
+  # pyproject.toml, so an ad-hoc local `ruff check` keeps ruff's full defaults.
+  #
+  # BASELINE AT INTRODUCTION: 14 violations, not 2 -- 9 under src/, 5 under tests/. Three kinds:
+  #   2  duplicate METHOD definitions      memory_graph_adapter.py:876, :1664   <- the real defects
+  #   4  a `ProgressCallback` type alias defined at :14 then shadowed by an import of the same
+  #      name at :46 in each of lifecycle_{conflicts,consolidation,decay,service}.py, so the
+  #      local definition is dead -- same defect class, smaller blast radius
+  #   6  redundant function-local re-imports of a module already imported at file top
+  #      (`import asyncio`, `from dataclasses import replace`); harmless, and ruff --fix handles
+  #      all six
+  # This job therefore FAILS until those are addressed. That is the intended state: the two
+  # method duplicates are confirmed defects (CF-65 Critical, CF-66 High) and CI going red is the
+  # signal that was missing. Do not silence it by dropping F811; fix the code.
+  lint:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff
+        run: python -m pip install --upgrade pip ruff
+
+      - name: Check for duplicate definitions (F811)
+        working-directory: menhir
+        run: ruff check --select F811 --output-format concise .
+
+      # F821 (undefined name) and ASYNC (blocking calls in async functions) are scoped to src/
+      # deliberately -- see the baselines below. Both catch real defects that the test suite
+      # cannot: F821 fires on names that only blow up when a branch executes, ASYNC on calls
+      # that are correct in isolation and wrong on an event loop.
+      #
+      # BASELINE AT INTRODUCTION, src/ only: 13 F821 + 10 ASYNC = 23.
+      #   F821  9  telemetry/{event,lifecycle,recall}_store.py call logger.warning() with no
+      #            logging import and no logger binding, every use inside `except sqlite3.Error`.
+      #            A recoverable DB error raises NameError instead of degrading. That is CF-67
+      #            (High) -- six audit lanes read these files and none found it; ruff took a second.
+      #         4  type names used in annotations (MergeEligibility, ConsolidationResult,
+      #            DecayResult, logging) -- confirm each is a real import gap before "fixing".
+      #   ASYNC 1  ASYNC230 blocking open() in an async function, context_builder.py:534
+      #         6  ASYNC240 os.path methods in async functions (stat calls -- lower severity)
+      #         3  ASYNC109 async def taking a `timeout` parameter
+      #
+      # NOT repo-wide, on purpose. F821 over the whole tree is 79 hits: the extra 66 are almost
+      # all forward-referenced stub classes in test annotations, which do not fail at runtime
+      # (the suite passes) and would bury the 9 that matter. Widen to tests/ only after those
+      # are triaged -- a signal nobody can read is a signal nobody acts on.
+      - name: Check for undefined names and blocking async calls (src only)
+        working-directory: menhir
+        run: ruff check --select F821,ASYNC --output-format concise src
+
+  # Ratchet, not a gate: these counts may only go down. scripts/quality_ratchet.py counts per
+  # file, so a new violation fails even where an old one was fixed, and a fix fails until the
+  # baseline is regenerated with --update (the gain is locked in by the same commit).
+  #   SLF001 private member access, PLC2701 private-name import, ANN401 Any in a signature,
+  #   C901 complexity, PLR0915 statements per function, and modules in an import cycle that
+  #   exists only through function-local imports (a lazy import used to hide a cycle).
+  # BASELINE AT INTRODUCTION (src/, ruff 0.15.14): SLF001 119, PLC2701 1, ANN401 1112,
+  # C901 254, PLR0915 93, import-cycle modules 161 in 13 cycles. Ruff is pinned: an upgrade can
+  # move counts, so bump it together with --update.
+  quality-ratchet:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff (pinned)
+        run: python -m pip install --upgrade pip ruff==0.15.14
+
+      - name: Quality counts may only go down
+        working-directory: menhir
+        run: python scripts/quality_ratchet.py
+
+  offline-tests:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    # Hard ceiling independent of pytest-timeout's per-test guard: if the known
+    # suite-hang issue (2026-07-11 SSOT review) isn't actually being caught by
+    # pytest-timeout under this runner/xdist combination, the job fails instead
+    # of running indefinitely and burning Actions minutes.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+
+      # No -m filter, deliberately. This previously ran `-m unit`, which selected only
+      # 3,127 of 5,921 collected tests; the online job selects 174 more. The remaining
+      # 2,623 carry neither marker and so ran in NO job -- including all 55 auth
+      # middleware tests covering bearer auth, OAuth identity gating, and loopback
+      # guards. A rename in b436d67 broke three of those tests and CI stayed green,
+      # which is how the gap was found.
+      #
+      # A filter is unnecessary here: conftest.pytest_collection_modifyitems already
+      # skips `online` tests unless --run-online is passed, so a plain run covers
+      # everything offline and skips the live-stack tests on its own. Measured at
+      # 5,741 passed / 180 skipped in 3m41s, well inside the 15 minute ceiling.
+      #
+      # Do not reintroduce `-m unit` to speed this up. Any test added without an
+      # explicit marker silently stops running, and the failure mode is invisible:
+      # the job still reports green.
+      #
+      # Parallel (-n auto, one worker per file with --dist loadfile). It was serial after a
+      # 2026-07-12 report of a crashed worker hanging the run; the job's timeout-minutes and
+      # pytest-timeout (pytest.ini, 60s per test, thread method) now bound any hang, and
+      # conftest keeps the production-URI guard correct in workers. If a hang returns, drop
+      # -n here rather than raising the ceiling.
+      #
+      # Known remaining issue (2026-07-12): tests/test_llm_compression.py::
+      # TestCompressContentUnit::test_returns_llm_summary (and likely the related
+      # TestDecayLLMWiring failures in the same file) has a separate, unfixed hang
+      # in the LLM chat-completion retry/backoff path -- tracked as a follow-up, not
+      # yet root-caused. This run may still fail/timeout on that file.
+      # Existing Beacon tests still use an isolated, pinned dependency. Beacon release
+      # acceptance is deferred with #120; the active E2E-6 now covers the Graphiti fork.
+      - name: Install isolated Beacon integration dependency
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
+        run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
+          python -m venv "$RUNNER_TEMP/beacon-env"
+          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
+                  echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
+
+      # Runs on every PR, docs-only ones included: this is the job that holds the tests reading
+      # real docs (test_docs_tool_references, test_canonical_self_contract_docs, ...). Do not gate it
+      # on .github/scripts/pr_scope.sh.
+      - name: Run offline tests
+        working-directory: menhir
+        run: pytest -v -m "not timing" -n auto --dist loadfile
+
+      # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
+      - name: Run timing tests serially
+        working-directory: menhir
+        run: pytest -v -m timing
+
+  # The same offline suite on the other supported platform and the newest Python that
+  # `requires-python = ">=3.12"` admits. Windows 11 is a primary supported platform and was
+  # otherwise only covered by manual runs. A separate job, so `offline-tests` keeps its name.
+  offline-tests-platforms:
+    name: offline-tests (${{ matrix.os }}, py${{ matrix.python }})
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    # Windows runners are slower than Linux ones; the Linux job takes about 6 minutes.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # Forgejo has no Windows runner, so the Windows leg runs on GitHub only.
+      matrix:
+        include: ${{ fromJSON(github.server_url == 'https://github.com' && '[{"os":"windows-latest","python":"3.12"},{"os":"ubuntu-latest","python":"3.13"}]' || '[{"os":"ubuntu-latest","python":"3.13"}]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Not for speed (measured no change): with scanning on, parallel Windows runs failed 5 of 6
+      # on file locks (WinError 32 in temp cleanup, `git add` exit 128); with it off, 0 of 3.
+      # Throwaway hosted runner, so nothing persists.
+      - name: Disable Defender real-time scanning
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+          fetch-depth: 2
+
+      # Docs-only PRs skip this job's work: steps are gated rather than the whole job, because a
+      # matrix job skipped by a job-level `if` may not report its expanded check names, and those
+      # are required checks. The Ubuntu offline-tests job always runs the docs-reading tests.
+      - name: Decide test scope
+        id: scope
+        working-directory: menhir
+        run: bash .github/scripts/pr_scope.sh
+
+      - name: Set up Python
+        if: steps.scope.outputs.code == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: "pip"
+          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install dependencies
+        if: steps.scope.outputs.code == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+
+      - name: Install isolated Beacon integration dependency
+        if: steps.scope.outputs.code == 'true'
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
+        run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
+          python -m venv "$RUNNER_TEMP/beacon-env"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            beacon_python="$RUNNER_TEMP/beacon-env/Scripts/python.exe"
+          else
+            beacon_python="$RUNNER_TEMP/beacon-env/bin/python"
+          fi
+          "$beacon_python" -m pip install "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
+          echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
+
+      - name: Run offline tests
+        if: steps.scope.outputs.code == 'true'
+        working-directory: menhir
+        run: pytest -v -m "not timing" -n auto --dist loadfile
+
+      # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
+      - name: Run timing tests serially
+        if: steps.scope.outputs.code == 'true'
+        working-directory: menhir
+        run: pytest -v -m timing
+
+  # The unit job cannot see the behaviour this project actually depends on: supersession under
+  # the real uniqueness constraint, provenance edges, TurnEvidence grounding and deletion repair
+  # are all `online` and were therefore never run by CI. The offline scalar-View suite drives
+  # supersession through a FakeNeo4j with no `scalar_state_view_current_key_unique` constraint,
+  # so it reported supersession as working while production silently failed -- a green unit run
+  # is not evidence for these paths. This job runs them against a real, throwaway Neo4j.
+  online-tests:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      # GitHub publishes the service port on the runner host; a Forgejo runner reaches the
+      # service container by name on its own port.
+      TEST_NEO4J_URI: ${{ github.server_url == 'https://github.com' && 'bolt://localhost:7688' || 'bolt://neo4j:7687' }}
+    timeout-minutes: 20
+    services:
+      neo4j:
+        image: neo4j:5-community
+        env:
+          NEO4J_AUTH: neo4j/testpassword
+          NEO4J_PLUGINS: '["apoc"]'
+          NEO4J_server_memory_heap_max__size: 512m
+        ports:
+          # 7688 mirrors docker-compose.test.yml, so the URI matches local runs exactly.
+          - 7688:7687
+        options: >-
+          --health-cmd "wget -qO- http://localhost:7474 || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+          fetch-depth: 2
+
+      # Docs-only PRs skip this job's work (see offline-tests-platforms); no online test reads
+      # real docs.
+      - name: Decide test scope
+        id: scope
+        working-directory: menhir
+        run: bash .github/scripts/pr_scope.sh
+
+      - name: Set up Python
+        if: steps.scope.outputs.code == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: menhir/pyproject.toml
+
+      # ./menhir/examples installs the decision timeline as its own non-editable package, so the
+      # [installed] variant of test_decision_timeline_scope_conformance runs here instead of skipping.
+      - name: Install dependencies
+        if: steps.scope.outputs.code == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==0.11.0"
+
+      # Existing graph-backed Beacon tests use the same isolated revision as the
+      # offline job. Beacon-specific release acceptance is deferred with #120;
+      # the active Graphiti E2E-6 runs in the separate stdio job below.
+      - name: Install isolated Beacon integration dependency
+        if: steps.scope.outputs.code == 'true'
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
+        run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
+          python -m venv "$RUNNER_TEMP/beacon-env"
+          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
+                  echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
+
+      # A missing test Neo4j makes `test_neo4j_repo` SKIP, not fail -- so a broken service
+      # container would leave this job GREEN while running nothing at all. Prove connectivity
+      # before pytest, so a skip can never be caused by an unreachable database.
+      - name: Verify test Neo4j is reachable
+        if: steps.scope.outputs.code == 'true'
+        working-directory: menhir
+        run: |
+          python - <<'PY'
+          import os
+          from neo4j import GraphDatabase
+          drv = GraphDatabase.driver(os.environ["TEST_NEO4J_URI"], auth=("neo4j", "testpassword"))
+          drv.verify_connectivity()
+          with drv.session() as s:
+              print("neo4j ok:", s.run("RETURN 1 AS ok").single()["ok"])
+          drv.close()
+          PY
+
+      # SCOPE: every graph-backed online test, selected by marker rather than by filename.
+      #
+      # This job supplies disposable Neo4j and FalkorDBLite. `needs_llm` marks the
+      # online tests that cannot cope with that, so a new *_live.py file is picked up here
+      # AUTOMATICALLY instead of being silently missed by a hand-maintained list.
+      #
+      # Three things carry `needs_llm`, and only because they cannot skip themselves:
+      # TestCompressContentLive (HANGS in chat-completion retry/backoff until pytest-timeout
+      # kills the run), test_m0_retrieval_baseline (drives real graphiti search lanes), and the
+      # consumer-session E2E acceptance gate (requires real enrichment). Every other
+      # LLM-dependent online test has a working skip-guard and skips cleanly here.
+      #
+      # Verified locally against a stock neo4j:5-community: 127 passed, 20 skipped, 0 failed.
+      - name: Run online tests (graph-backed)
+        if: steps.scope.outputs.code == 'true'
+        working-directory: menhir
+        env:
+          MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
+          MENHIR_TEST_NEO4J_USER: neo4j
+          MENHIR_TEST_NEO4J_PASSWORD: testpassword
+          MENHIR_TEST_NEO4J_DATABASE: neo4j
+        run: pytest -m "online and not needs_llm" --run-online -v -rs
+
+  # The black-box stdio E2E campaign (tests/e2e). This is the gate that exercises the
+  # SHIPPED shape: a wheel built from the candidate, installed non-editable into a clean
+  # venv, `menhir serve` as a separate process, and a stock MCP client driving
+  # `python -m menhir.mcp.server` over stdio. The offline job cannot see any of that --
+  # it imports the source tree in-process.
+  #
+  # It exists because two defects shipped past a green offline suite in one commit: a
+  # service call site updated without its callee (TypeError on every artifact
+  # registration), and the same shape one layer over in build_context. Both were invisible
+  # to unit tests that use fakes accepting **kwargs, and both are caught here.
+  #
+  # NO SECRET IS REQUIRED. Lanes that need a model declare @pytest.mark.provider and get a
+  # local deterministic OpenAI-compatible fake; a lane that declares none gets no
+  # credentials at all, so an unintended live call fails loudly rather than spending money.
+  #
+  # Runs on a release/* pull request (the version bump, which gates the tag), nightly on main
+  # (schedule), or by hand (workflow_dispatch). Everywhere else it is skipped, and a job skipped
+  # by `if` still satisfies the required `stdio-e2e` check. About 13 minutes, the slowest job, so
+  # it does not run per PR; run it by hand for a change aimed at the shipped shape.
+  stdio-e2e:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    env:
+      # GitHub publishes the service port on the runner host; a Forgejo runner reaches the
+      # service container by name on its own port.
+      TEST_NEO4J_URI: ${{ github.server_url == 'https://github.com' && 'bolt://127.0.0.1:7690' || 'bolt://neo4j:7687' }}
+    # Generous: E2E-7 kills a backend mid-enrichment and waits up to 10 minutes for the
+    # restarted one to settle the interrupted episode, and the runner is slower than a
+    # workstation. A tight cap here would fail the job for being slow rather than wrong.
+    timeout-minutes: 45
+    services:
+      neo4j:
+        image: neo4j:5-community
+        env:
+          NEO4J_AUTH: neo4j/testpassword
+          NEO4J_server_memory_heap_max__size: 512m
+        ports:
+          - 7690:7687
+        options: >-
+          --health-cmd "wget -qO- http://localhost:7474 || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: menhir/pyproject.toml
+
+      # `build` is the wheel frontend the campaign uses. A missing frontend now
+      # fails the enabled campaign at fixture setup.
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./menhir build pytest pytest-asyncio pytest-timeout
+
+      # Port 7690, not 7688. The graph-backed job above owns 7688, and every lane here
+      # DETACH DELETEs the graph between lanes -- sharing the port would let this job
+      # destroy that job's data mid-run and surface as failures that look like defects.
+      - name: Verify the disposable Neo4j is reachable
+        working-directory: menhir
+        run: |
+          python - <<'PY'
+          import os
+          from neo4j import GraphDatabase
+          drv = GraphDatabase.driver(os.environ["TEST_NEO4J_URI"], auth=("neo4j", "testpassword"))
+          drv.verify_connectivity()
+          with drv.session() as s:
+              print("neo4j ok:", s.run("RETURN 1 AS ok").single()["ok"])
+          drv.close()
+          PY
+
+      # Every lane runs. Two were deselected while they reproduced OPEN product defects
+      # (a lane that fails on a recorded finding pins the job red and destroys its
+      # signal); each was re-selected with its fix and now asserts the fixed behaviour:
+      #
+      #   test_e2e_08_isolation         -> #132, the cap refusal arrived as a 500; its
+      #                                    capped_scan criterion requires the documented
+      #                                    JSON error.
+      #   test_e2e_02_memory_lifecycle  -> #92, provenance was unreachable from the
+      #                                    tracked-write receipt; provenance_reachable_
+      #                                    from_receipt requires get_provenance to carry
+      #                                    the receipt as episode_id.
+      #
+      # If a lane must be deselected again, name the issue here and in the lane.
+      - name: Run the stdio E2E campaign
+        working-directory: menhir
+        env:
+          MENHIR_E2E: "1"
+          MENHIR_E2E_STRICT: "1"
+          MENHIR_E2E_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
+          # Pinned so the evidence upload below can find it. Left unset, the campaign
+          # writes under pytest's basetemp (/tmp/menhir-pytest/pytest-of-runner/...), outside the
+          # checkout, and the first green run uploaded an empty artifact without saying so.
+          MENHIR_E2E_WORK_ROOT: ${{ github.workspace }}/menhir/.e2e-work
+        run: |
+          # Root ignores file modes, so test_e2e_08_os_denied_directory_preserves_structure cannot
+          # deny itself a directory. GitHub runs jobs as a normal user; a Forgejo job container runs
+          # as root, so drop root's permission-bypass capabilities for the campaign there.
+          run_as=()
+          if [ "$(id -u)" = 0 ]; then run_as=(setpriv --bounding-set=-dac_override,-dac_read_search --); fi
+          "${run_as[@]}" pytest tests/e2e -v -rs --junitxml=.e2e-work/junit.xml
+
+      # A green pytest exit can still mean every runnable lane skipped. Compare the
+      # collected cases with their verdicts; only E2E-6's no-image PENDING is expected.
+      - name: Verify campaign evidence
+        if: always()
+        working-directory: menhir
+        run: |
+          python -m tests.e2e._harness.ci_evidence_gate \
+            --junit .e2e-work/junit.xml --evidence .e2e-work/evidence
+
+      # result.json is what Gate C actually asks for: which acceptance criteria were
+      # proven, not merely whether pytest was green. Kept on failure too -- that is when
+      # the transcript matters most.
+      - name: Upload campaign evidence
+        if: always()
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: stdio-e2e-evidence
+          path: menhir/.e2e-work/evidence/**
+          # error, not ignore: no evidence means the campaign did not run.
+          if-no-files-found: error
+          retention-days: 14

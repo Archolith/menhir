@@ -190,7 +190,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
 
     pin = client_namespace_pin(settings)
 
-    def record(**kwargs: Any) -> Any:
+    def record(**kwargs: object) -> object:
         if pin:
             kwargs["namespace"] = pin
         return adapter.record_turn_evidence(**kwargs)

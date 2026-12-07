@@ -201,6 +201,44 @@ def store_id(backend: GraphBackend) -> str:
     return f"{identity[0]}@{identity[1]}"
 
 
+def _check_embedded_endpoints(
+    source_bolt: str, target_bolt: str, offline_snapshot: bool,
+    others: tuple[Path | None, ...], offline_message: str, collision_message: str,
+) -> None:
+    """Require the offline attestation and distinct files for any embedded endpoint."""
+    embedded_paths = [
+        endpoint.embedded_path
+        for endpoint in (parse_replay_endpoint(source_bolt), parse_replay_endpoint(target_bolt))
+        if endpoint.embedded_path is not None
+    ]
+    if not embedded_paths:
+        return
+    if not offline_snapshot:
+        raise typer.BadParameter(offline_message)
+    from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
+
+    for path in embedded_paths:
+        for other in (*others, default_telemetry_db_path()):
+            if other is not None and same_path(path, other):
+                raise typer.BadParameter(collision_message)
+
+
+def _load_scoped_snapshot(source: Path, namespace: list[str]) -> tuple[Any, list[str]]:
+    """Load the exported snapshot and validate the requested namespaces against its scope."""
+    from menhir.domain.ingest_manifest import Snapshot, load_snapshot
+
+    try:
+        exported = load_snapshot(source)
+    except (OSError, ValueError, RecursionError) as error:
+        _invalid_manifest("source", error)
+    if not isinstance(exported, Snapshot):
+        raise typer.BadParameter("a legacy inventory has no snapshot identity", param_hint="source")
+    scope = sorted(set(namespace))
+    if not scope or not set(scope) <= set(exported.namespaces):
+        raise typer.BadParameter("every --namespace must be in the snapshot's scope")
+    return exported, scope
+
+
 def ingest_replay(
     source: Annotated[Path, typer.Argument(help="Exported source snapshot manifest.")],
     source_bolt: Annotated[str, typer.Argument(help="Source Bolt URI or falkor:<absolute .rdb path>.")],
@@ -224,32 +262,12 @@ def ingest_replay(
     ] = None,
 ) -> None:
     """Replay each captured episode in publish order; APPLIED only if every one is unchanged."""
-    from menhir.domain.ingest_manifest import Snapshot, load_snapshot
-
-    source_endpoint = parse_replay_endpoint(source_bolt)
-    target_endpoint = parse_replay_endpoint(target_bolt)
-    embedded_paths = [
-        path for path in (source_endpoint.embedded_path, target_endpoint.embedded_path)
-        if path is not None
-    ]
-    if embedded_paths:
-        if not offline_snapshot:
-            raise typer.BadParameter("embedded replay requires --offline-snapshot for planning and apply")
-        from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
-
-        for path in embedded_paths:
-            for other in (source, sidecar, journal_db, default_telemetry_db_path()):
-                if other is not None and same_path(path, other):
-                    raise typer.BadParameter("an RDB cannot also be the manifest, sidecar, or journal")
-    try:
-        exported = load_snapshot(source)
-    except (OSError, ValueError, RecursionError) as error:
-        _invalid_manifest("source", error)
-    if not isinstance(exported, Snapshot):
-        raise typer.BadParameter("a legacy inventory has no snapshot identity", param_hint="source")
-    scope = sorted(set(namespace))
-    if not scope or not set(scope) <= set(exported.namespaces):
-        raise typer.BadParameter("every --namespace must be in the snapshot's scope")
+    _check_embedded_endpoints(
+        source_bolt, target_bolt, offline_snapshot, (source, sidecar, journal_db),
+        "embedded replay requires --offline-snapshot for planning and apply",
+        "an RDB cannot also be the manifest, sidecar, or journal",
+    )
+    exported, scope = _load_scoped_snapshot(source, namespace)
     if apply_:
         missing = [
             flag for flag, value in (
@@ -569,40 +587,16 @@ def ingest_migrate(
     changed. The dry run prints the approval SHA and a cost estimate. Rerunning the same apply
     resumes a stopped run. Either graph may be an offline falkor:<absolute .rdb path>; an
     embedded target preflights every captured timestamp before it is opened for writes."""
-    from menhir.domain.ingest_manifest import Snapshot, load_snapshot
-
-    source_endpoint = parse_replay_endpoint(source_bolt)
-    target_endpoint = parse_replay_endpoint(target_bolt)
-    embedded_paths = [
-        path for path in (source_endpoint.embedded_path, target_endpoint.embedded_path)
-        if path is not None
-    ]
-    if embedded_paths:
-        if not offline_snapshot:
-            raise typer.BadParameter(
-                "embedded migration requires --offline-snapshot for planning and apply"
-            )
-        from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
-
-        for path in embedded_paths:
-            for other in (source, sidecar, journal_db, run_db, default_telemetry_db_path()):
-                if other is not None and same_path(path, other):
-                    raise typer.BadParameter(
-                        "an RDB cannot also be the manifest, sidecar, journal, or run store"
-                    )
+    _check_embedded_endpoints(
+        source_bolt, target_bolt, offline_snapshot, (source, sidecar, journal_db, run_db),
+        "embedded migration requires --offline-snapshot for planning and apply",
+        "an RDB cannot also be the manifest, sidecar, journal, or run store",
+    )
     import math
 
     if not math.isfinite(max_spend) or max_spend < 0:
         raise typer.BadParameter("--max-spend must be a finite, non-negative amount")
-    try:
-        exported = load_snapshot(source)
-    except (OSError, ValueError, RecursionError) as error:
-        _invalid_manifest("source", error)
-    if not isinstance(exported, Snapshot):
-        raise typer.BadParameter("a legacy inventory has no snapshot identity", param_hint="source")
-    scope = sorted(set(namespace))
-    if not scope or not set(scope) <= set(exported.namespaces):
-        raise typer.BadParameter("every --namespace must be in the snapshot's scope")
+    exported, scope = _load_scoped_snapshot(source, namespace)
     if apply_:
         missing = [
             flag for flag, value in (

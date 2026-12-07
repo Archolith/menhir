@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
+    from menhir.infrastructure.falkor import FalkorLiteRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
+    from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 
@@ -86,7 +88,7 @@ class GraphBackend(ABC):
         """Run backend-specific recovery before starting graph writers."""
         raise GraphOperationNotImplemented(self.name, "prepare_runtime")
 
-    def scheduler_projection_lifecycle(self) -> Any:
+    def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         raise GraphOperationNotImplemented(self.name, "scheduler_projection_lifecycle")
 
     def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
@@ -252,7 +254,7 @@ class GraphBackend(ABC):
     def consolidation(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "consolidation")
 
-    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> Any:
+    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> ProjectionLifecycle:
         raise GraphOperationNotImplemented(self.name, "projection_lifecycle")
 
     def read_snapshot_receipts(
@@ -686,14 +688,14 @@ def initialize_embedded_graph_snapshot(path: Path, *, source: Path | None = None
     return initialize_embedded_snapshot(path, source=source)
 
 
-def embedded_snapshot_sha256(graph: Any) -> str:
+def embedded_snapshot_sha256(graph: FalkorLiteRepository) -> str:
     import hashlib
 
     with graph.path.open("rb") as snapshot_file:
         return hashlib.file_digest(snapshot_file, "sha256").hexdigest()
 
 
-def persist_embedded_snapshot(graph: Any) -> None:
+def persist_embedded_snapshot(graph: FalkorLiteRepository) -> None:
     graph.persist_snapshot()
 
 
