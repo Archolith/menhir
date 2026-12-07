@@ -113,7 +113,7 @@ class MemoryGraphAdapter:
     # Schema bootstrap (stays here — uses SHOW INDEXES admin query)
     # -------------------------------------------------------------------------
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         """Return True when the core phase-one indexes already exist and are online.
 
         ``require_graphiti=False`` drops the three indexes Graphiti creates
@@ -131,7 +131,8 @@ class MemoryGraphAdapter:
         Graphiti index there still refuses the writer, because there it means the build failed
         rather than never ran.
         """
-        return self._backend.phase_one_schema_ready(require_graphiti=require_graphiti)
+        options = {"schema_only": True} if schema_only else {}
+        return self._backend.phase_one_schema_ready(require_graphiti=require_graphiti, **options)
 
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
         """Per required uniqueness constraint, how many values are held by more than one node.
@@ -246,9 +247,10 @@ class MemoryGraphAdapter:
         )
         return service.run_pending(owner_id=owner_id, limit=limit, namespaces=namespaces)
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> PhaseOneSchemaResult:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> PhaseOneSchemaResult:
         """Apply phase-1 schema fields and indexes in an idempotent manner."""
-        return self._backend.bootstrap_phase_one(require_graphiti=require_graphiti)
+        options = {"schema_only": True} if schema_only else {}
+        return self._backend.bootstrap_phase_one(require_graphiti=require_graphiti, **options)
 
     def retire_obsolete_indexes(self) -> list[str]:
         """Drop RETIRED_INDEXES; return failure messages. Separate from bootstrap_phase_one

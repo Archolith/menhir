@@ -12,11 +12,13 @@ import logging
 import math
 import os
 import re
+import shutil
 from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock, RLock
 from typing import Any
 from uuid import uuid4
@@ -345,6 +347,10 @@ def sweep_unlinked_reserved_twins(repo: FalkorLiteRepository) -> dict[str, int]:
     return {"twins_deleted": twins_deleted, "pruned_edges": pruned_edges}
 
 
+class FalkorStoreBusy(RuntimeError):
+    """Another local owner holds the embedded graph's file lock."""
+
+
 @dataclass
 class FalkorLiteRepository:
     """Own one Lite server; direct queries and Graphiti share its socket and graph.
@@ -389,7 +395,7 @@ class FalkorLiteRepository:
                 _msvcrt.locking(fd, _msvcrt.LK_NBLCK, 1)
         except OSError as exc:
             os.close(fd)
-            raise RuntimeError(f"Falkor database lock is already held: {lock_file}") from exc
+            raise FalkorStoreBusy(f"Falkor database lock is already held: {lock_file}") from exc
         self._lock_fd = fd
 
     def _release_file_lock(self) -> None:
@@ -425,13 +431,35 @@ class FalkorLiteRepository:
                     raise
             return self._db
 
-    def snapshot_store_identity(self) -> tuple[str, str]:
+    @contextmanager
+    def frozen_snapshot_copy(self, destination: Path) -> Iterator[None]:
+        """Hold the offline source lock for the lifetime of the private copy."""
+        with self._lock:
+            if self._db is not None:
+                raise RuntimeError("close the embedded graph before copying its snapshot")
+            self._acquire_file_lock()
+            try:
+                if not self.path.is_file():
+                    raise ValueError("the embedded snapshot must be an existing RDB file")
+                shutil.copyfile(self.path, destination)
+                yield
+            finally:
+                self._release_file_lock()
+
+    def snapshot_store_identity(self, *, create: bool = True) -> tuple[str, str]:
         """Return the persisted identity of this named graph, including after an RDB copy."""
         key = f"menhir:internal:snapshot-identity:v1:{self.database}"
         with self._lock:
+            if not create and self._db is None:
+                self._acquire_file_lock()
+                if not self.path.is_file():
+                    self._release_file_lock()
+                    raise ValueError("the embedded snapshot must be an existing RDB file")
             client = self._get_db().client
             stored = client.get(key)
             if stored is None:
+                if not create:
+                    raise ValueError("the embedded snapshot has no persisted store identity")
                 # Keep the identity in the RDB outside the graph so an empty replay target
                 # remains empty. Save before an approval or a file copy can rely on it.
                 self._snapshot_identity_needs_save = True
@@ -451,6 +479,12 @@ class FalkorLiteRepository:
                     raise OSError("Falkor snapshot store identity could not be saved")
                 self._snapshot_identity_needs_save = False
             return f"falkor:{token}", created_at
+
+    def persist_snapshot(self) -> None:
+        """Save an offline replay target while its repository owns the file lock."""
+        with self._lock:
+            if not self._get_db().client.save():
+                raise OSError("the embedded replay target could not be saved")
 
     def graphiti_driver(self) -> Any:
         """Create the existing async provider on this server, not a second embedded runtime."""
@@ -510,7 +544,43 @@ class FalkorLiteRepository:
         return _rows_from_falkor_result(result)
 
     def execute_write(self, work: Any, *, timeout_s: float | None = None) -> Any:
+        _ = (work, timeout_s)
         raise NotImplementedError("Falkor callbacks require an operation-specific atomic native command")
+
+    def execute_atomic_writes(self, work: Any, *, timeout_s: float | None = None) -> Any:
+        """Run a callback of blind writes as one atomic native command.
+
+        Opt-in, and deliberately separate from ``execute_write``: the callback IS run, in
+        capture mode, so it must do nothing outside the graph. A host that needs reads,
+        write results, or non-graph side effects must keep using an operation-specific
+        native command instead.
+
+        The captured statements are composed into ONE command, so a failed postcondition
+        rolls back every write. Anything that cannot be folded in is refused before any
+        write is dispatched. See ``falkor_atomic`` for the composition contract.
+        """
+        from menhir.infrastructure.falkor_atomic import (
+            FalkorAtomicWriteRolledBack,
+            FalkorWritePlan,
+            compose_atomic_write,
+        )
+
+        plan = FalkorWritePlan(reader=lambda query, params: self.execute(query, params))
+        outcome = work(plan)
+        if not plan.steps:
+            return outcome
+        query, params = compose_atomic_write(plan.steps, plan.reads)
+        if plan.lock_keys:
+            with self.fence_locks.hold(plan.lock_keys):
+                rows = self.execute(query, params, timeout_s=timeout_s)
+        else:
+            rows = self.execute(query, params, timeout_s=timeout_s)
+        if rows != [{"committed": 1}]:
+            # A stale snapshot leaves no rows flowing, so no write step ran.
+            raise FalkorAtomicWriteRolledBack(
+                "the atomic write committed nothing: a snapshot or guard no longer held"
+            )
+        return outcome
 
     def publish_project(self, claim: Any, scan: Any, session_id: str, user_id: str) -> dict[str, int]:
         """Publish this specific structure operation in one guarded native command."""
@@ -541,6 +611,58 @@ class FalkorLiteRepository:
                 self._db.close()
             self._release_file_lock()
             self._closed = True
+
+
+@contextmanager
+def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLiteRepository]:
+    try:
+        if not path.is_file():
+            raise ValueError("the embedded snapshot must be an existing RDB file")
+        if not read_only:
+            store = FalkorLiteRepository(path)
+            try:
+                store.snapshot_store_identity(create=False)
+                yield store
+            finally:
+                store.close(force=True)
+            return
+
+        with TemporaryDirectory(prefix="menhir-rdb-") as directory:
+            copy = Path(directory) / "snapshot.rdb"
+            with FalkorLiteRepository(path).frozen_snapshot_copy(copy):
+                store = FalkorLiteRepository(copy)
+                try:
+                    store.snapshot_store_identity(create=False)
+                    yield store
+                finally:
+                    store.close(force=True)
+    except FalkorStoreBusy as error:
+        raise ValueError("the embedded graph is in use; stop its runtime before retrying") from error
+
+
+def initialize_embedded_snapshot(path: Path, *, source: Path | None = None) -> tuple[str, str]:
+    """Publish a complete RDB without replacing an existing file."""
+    if path.exists():
+        raise ValueError("the destination RDB already exists")
+    if not path.parent.is_dir():
+        raise ValueError("create the destination directory before initializing the RDB")
+    with TemporaryDirectory(prefix="menhir-rdb-", dir=path.parent) as directory:
+        staged = Path(directory) / "snapshot.rdb"
+        if source is not None:
+            if not source.is_file():
+                raise ValueError("the embedded source must be an existing RDB file")
+            with FalkorLiteRepository(source).frozen_snapshot_copy(staged):
+                pass
+        store = FalkorLiteRepository(staged)
+        try:
+            identity = store.snapshot_store_identity()
+        finally:
+            store.close(force=True)
+        try:
+            path.hardlink_to(staged)
+        except FileExistsError:
+            raise ValueError("the destination RDB already exists") from None
+    return identity
 
 
 _PROJECT_PARAMETER_TOKENS = re.compile(

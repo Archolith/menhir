@@ -5,6 +5,11 @@ Benchmark and offline use only. The source graph and its sidecar are read, never
 target must be empty. ``ingest-replay`` serves every model and embedding answer from the retained
 observations under the capturing build. ``ingest-migrate`` runs the current build over them,
 pays (under ``--max-spend``) for each request that no longer matches, and leaves a full snapshot.
+
+Both commands accept a direct Bolt URI or an offline ``falkor:<absolute .rdb path>`` in either
+graph position. An embedded target represents instants through microsecond precision: every
+captured queue input and admitted turn is checked before the target is opened for writes, for a
+paid migration exactly as for a provider-free replay.
 """
 
 from __future__ import annotations
@@ -15,13 +20,20 @@ import json
 import logging
 import re
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
-from menhir.cli.ingest_plan import _invalid_manifest, require_direct_bolt_uri
-from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
+from menhir.cli.ingest_plan import _invalid_manifest
+from menhir.cli.replay_endpoint import parse_replay_endpoint, same_path
+from menhir.infrastructure.graph_backend import (
+    GraphBackend,
+    build_graph_backend,
+    embedded_snapshot_sha256,
+    persist_embedded_snapshot,
+)
 
 _ISO8601_INSTANT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
 
@@ -143,13 +155,13 @@ def refuse_sidecar_writes(
     source sidecar, which must stay byte-identical."""
     from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
 
-    source_side = Path(sidecar).resolve()
+    source_side = Path(sidecar)
     for label, path in (
         ("the process telemetry DB", default_telemetry_db_path()),
         ("--journal-db", journal_db or default_telemetry_db_path()),
         *((("--run-db", run_db),) if run_db is not None else ()),
     ):
-        if Path(path).resolve() == source_side:
+        if same_path(Path(path), source_side):
             raise typer.BadParameter(
                 f"{label} is the source sidecar; point MENHIR_MCP_TELEMETRY_DB or --journal-db "
                 "elsewhere"
@@ -191,8 +203,8 @@ def store_id(backend: GraphBackend) -> str:
 
 def ingest_replay(
     source: Annotated[Path, typer.Argument(help="Exported source snapshot manifest.")],
-    source_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the SOURCE graph.")],
-    target_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the EMPTY target graph.")],
+    source_bolt: Annotated[str, typer.Argument(help="Source Bolt URI or falkor:<absolute .rdb path>.")],
+    target_bolt: Annotated[str, typer.Argument(help="Target Bolt URI or falkor:<absolute .rdb path>.")],
     namespace: Annotated[
         list[str], typer.Option("--namespace", help="Namespace in scope; repeat for more.")
     ],
@@ -214,8 +226,21 @@ def ingest_replay(
     """Replay each captured episode in publish order; APPLIED only if every one is unchanged."""
     from menhir.domain.ingest_manifest import Snapshot, load_snapshot
 
-    require_direct_bolt_uri(source_bolt)
-    require_direct_bolt_uri(target_bolt)
+    source_endpoint = parse_replay_endpoint(source_bolt)
+    target_endpoint = parse_replay_endpoint(target_bolt)
+    embedded_paths = [
+        path for path in (source_endpoint.embedded_path, target_endpoint.embedded_path)
+        if path is not None
+    ]
+    if embedded_paths:
+        if not offline_snapshot:
+            raise typer.BadParameter("embedded replay requires --offline-snapshot for planning and apply")
+        from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
+
+        for path in embedded_paths:
+            for other in (source, sidecar, journal_db, default_telemetry_db_path()):
+                if other is not None and same_path(path, other):
+                    raise typer.BadParameter("an RDB cannot also be the manifest, sidecar, or journal")
     try:
         exported = load_snapshot(source)
     except (OSError, ValueError, RecursionError) as error:
@@ -248,24 +273,29 @@ def _run(
     from menhir.cli.ingest_apply import _check_store, _graph_error_message
     from menhir.config import MemorySettings
     from menhir.infrastructure import graphiti_replay_outcomes as outcomes
-    from menhir.infrastructure.graph_backend import graph_driver_errors, open_graph_store
+    from menhir.infrastructure.graph_backend import graph_driver_errors
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
     from menhir.services import graphiti_replay as svc
     from menhir.services import ingest_apply as ia
 
     settings = MemorySettings.from_env()
 
-    def open_graph(uri: str) -> Any:
-        return open_graph_store(settings, uri=uri)
-
+    source_endpoint = parse_replay_endpoint(source_bolt)
+    target_endpoint = parse_replay_endpoint(target_bolt)
     try:
-        with open_graph(source_bolt) as source_store, open_graph(target_bolt) as target_store:
+        source_endpoint.reject_same_file(target_endpoint)
+        with ExitStack() as stores:
+            source_store = stores.enter_context(source_endpoint.open_store(settings, read_only=True))
+            target_preview = stores.enter_context(ExitStack())
+            target_store = target_preview.enter_context(target_endpoint.open_store(settings, read_only=True))
             src = build_graph_backend(source_store)
             tgt = build_graph_backend(target_store)
             snapshot = ia.snapshot_identity(
                 src, generation=exported.generation, dataset_sha256=exported.dataset_sha256,
                 database=settings.neo4j_database,
             )
+            if source_endpoint.embedded_path is not None and not exported.store_id:
+                raise svc.ReplayRefused("the embedded source manifest must declare its Falkor store identity")
             _check_store(exported, snapshot, ia.ApplyRefused)
             configured_models = svc.configured_model_identities(settings)
             sources: dict[str, svc.SourceEpisode] = {}
@@ -310,6 +340,18 @@ def _run(
             if target_id == store_id(src):
                 raise svc.ReplayRefused("the target is the source graph")
             build = svc.current_build()
+            if source_endpoint.embedded_path is not None:
+                build["source_rdb_sha256"] = embedded_snapshot_sha256(source_store)
+            if target_endpoint.embedded_path is not None:
+                # A paid migration seeds the same captured inputs as a replay: preflight every
+                # episode against the target's instant contract before any write or paid call.
+                for episode in sources.values():
+                    try:
+                        svc.prepare_seed(tgt, episode)
+                    except ValueError as error:
+                        raise svc.ReplayRefused(
+                            f"episode {episode.queue_uuid} cannot be represented in the embedded target: {error}"
+                        ) from error
             if migrate is not None:
                 from menhir.config.result_settings import result_settings_sha256
                 from menhir.infrastructure.embedding_dimensions import (
@@ -375,6 +417,12 @@ def _run(
                     "the approval SHA does not match the plan (the source, scope, build or "
                     "target changed since the dry run)"
                 )
+            if target_endpoint.embedded_path is not None:
+                target_preview.close()
+                target_store = stores.enter_context(target_endpoint.open_store(settings, read_only=False))
+                tgt = build_graph_backend(target_store)
+                if store_id(tgt) != target_id or tgt.replay_target_is_empty() != target_empty:
+                    raise svc.ReplayRefused("the embedded target changed while opening it for apply")
             owner = f"ingest-replay:{uuid.uuid4().hex}"
             claimed = journal.begin(
                 manifest_sha256=run_id, snapshot_sha256=run_id, model="none",
@@ -386,7 +434,9 @@ def _run(
                 raise svc.ReplayRefused("this run is already applied")
             try:
                 replay_settings = dataclasses.replace(
-                    settings, neo4j_uri=target_bolt, graphiti_replay_capture=True
+                    settings,
+                    neo4j_uri=target_bolt if target_endpoint.embedded_path is None else settings.neo4j_uri,
+                    graphiti_replay_capture=True,
                 )
                 from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
 
@@ -465,6 +515,8 @@ def _run(
                     }
                     if result["state"] == "APPLIED":
                         run.store.drop_run_answers(run.run_id)
+                if target_endpoint.embedded_path is not None:
+                    persist_embedded_snapshot(target_store)
                 journal.finish(run_id, owner, complete=result["state"] == "APPLIED")
             except BaseException:
                 ia.release_on_error(journal, run_id, owner)
@@ -474,6 +526,12 @@ def _run(
     except (svc.ReplayRefused, ia.ApplyRefused, IngestApplyRunError) as refused:
         typer.echo(f"Refused: {refused}", err=True)
         return 2
+    except (ImportError, ValueError) as error:
+        if source_endpoint.embedded_path is None and target_endpoint.embedded_path is None:
+            raise
+        detail = "install FalkorDBLite to use embedded endpoints" if isinstance(error, ImportError) else str(error)
+        typer.echo(f"Refused: {detail}", err=True)
+        return 2
     except graph_driver_errors() as error:
         typer.echo(_graph_error_message(error), err=True)
         return 1
@@ -481,8 +539,8 @@ def _run(
 
 def ingest_migrate(
     source: Annotated[Path, typer.Argument(help="Exported source snapshot manifest.")],
-    source_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the SOURCE graph.")],
-    target_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the EMPTY target graph.")],
+    source_bolt: Annotated[str, typer.Argument(help="Source Bolt URI or falkor:<absolute .rdb path>.")],
+    target_bolt: Annotated[str, typer.Argument(help="Target Bolt URI or falkor:<absolute .rdb path> (empty).")],
     namespace: Annotated[
         list[str], typer.Option("--namespace", help="Namespace in scope; repeat for more.")
     ],
@@ -509,11 +567,29 @@ def ingest_migrate(
 ) -> None:
     """Migrate captured episodes to the current build in publish order, paying only for what
     changed. The dry run prints the approval SHA and a cost estimate. Rerunning the same apply
-    resumes a stopped run."""
+    resumes a stopped run. Either graph may be an offline falkor:<absolute .rdb path>; an
+    embedded target preflights every captured timestamp before it is opened for writes."""
     from menhir.domain.ingest_manifest import Snapshot, load_snapshot
 
-    require_direct_bolt_uri(source_bolt)
-    require_direct_bolt_uri(target_bolt)
+    source_endpoint = parse_replay_endpoint(source_bolt)
+    target_endpoint = parse_replay_endpoint(target_bolt)
+    embedded_paths = [
+        path for path in (source_endpoint.embedded_path, target_endpoint.embedded_path)
+        if path is not None
+    ]
+    if embedded_paths:
+        if not offline_snapshot:
+            raise typer.BadParameter(
+                "embedded migration requires --offline-snapshot for planning and apply"
+            )
+        from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
+
+        for path in embedded_paths:
+            for other in (source, sidecar, journal_db, run_db, default_telemetry_db_path()):
+                if other is not None and same_path(path, other):
+                    raise typer.BadParameter(
+                        "an RDB cannot also be the manifest, sidecar, journal, or run store"
+                    )
     import math
 
     if not math.isfinite(max_spend) or max_spend < 0:

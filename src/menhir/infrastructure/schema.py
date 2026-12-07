@@ -680,9 +680,9 @@ def _project_identity_index_queries() -> list[str]:
     ]
 
 
-def get_phase1_bootstrap_queries() -> list[str]:
-    """Return idempotent DDL and backfill queries for phase-1 memory shape."""
-    return (
+def get_phase1_bootstrap_queries(*, schema_only: bool = False) -> list[str]:
+    """Return idempotent phase-one DDL and optional data backfill queries."""
+    ddl = (
         [query.strip() for query in _node_index_queries()]
         + [query.strip() for query in _project_identity_index_queries()]
         + [query.strip() for query in _artifact_index_queries()]
@@ -694,6 +694,10 @@ def get_phase1_bootstrap_queries() -> list[str]:
         # MemoryGraphAdapter.activate_scalar_state) so the source_key-anchored identity space is
         # never silently established over a legacy store. See that function's docstring.
         + [query.strip() for query in _edge_index_queries()]
-        + [query.strip() for query in _node_defaults_queries()]
+    )
+    if schema_only:
+        return ddl
+    return (
+        ddl + [query.strip() for query in _node_defaults_queries()]
         + [query.strip() for query in _edge_defaults_queries()]
     )

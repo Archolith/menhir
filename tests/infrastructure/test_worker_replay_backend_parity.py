@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from dataclasses import replace
@@ -46,8 +48,10 @@ def _freeze_observations(source: Path, target: Path) -> None:
 
 
 @pytest.mark.parametrize("source_engine", ["neo4j", "falkor"])
+@pytest.mark.parametrize("surface", ["worker", "cli"])
 async def test_captured_worker_replay_resumes_across_backends_without_provider_calls(
     source_engine: str,
+    surface: str,
     test_neo4j_repo: Neo4jRepository,
     isolated_telemetry_db: Path,
     tmp_path: Path,
@@ -147,6 +151,100 @@ async def test_captured_worker_replay_resumes_across_backends_without_provider_c
 
         # Stop the capture provider. The target worker must serve the captured calls offline.
         replaying = True
+        if surface == "cli":
+            from typer.testing import CliRunner
+
+            from menhir.cli import app
+            from menhir.domain.ingest_manifest import Snapshot
+
+            runner = CliRunner()
+            falkor_endpoint = f"falkor:{embedded.path.as_posix()}"
+            for key, value in (
+                ("NEO4J_USER", test_neo4j_repo.user),
+                ("NEO4J_PASSWORD", test_neo4j_repo.password),
+                ("NEO4J_DATABASE", test_neo4j_repo.database),
+                ("MENHIR_CANONICAL_SELF_BINDING_MODE", "off"),
+                ("MENHIR_INFERRED_SELF_MODE", "off"),
+            ):
+                monkeypatch.setenv(key, value)
+            if source_engine == "falkor":
+                embedded.snapshot_store_identity()
+                embedded.close()
+                source_locator, target_locator = falkor_endpoint, test_neo4j_repo.uri
+            else:
+                initialized = await asyncio.to_thread(
+                    runner.invoke, app, ["ingest-replay-init", str(embedded.path)]
+                )
+                assert initialized.exit_code == 0, (initialized.output, initialized.exception)
+                source_locator, target_locator = test_neo4j_repo.uri, falkor_endpoint
+
+            before_rdb = embedded.path.read_bytes()
+            before_sidecar = frozen.read_bytes()
+            contract = tmp_path / "contract.json"
+            contract.write_text(Snapshot(
+                manifest_schema_version=1,
+                generation="replay-cli-parity",
+                dataset_sha256="a" * 64,
+                namespaces=[namespace],
+                menhir_version="test",
+                graphiti_version="test",
+                graph_schema_version="test",
+                stages={},
+            ).model_dump_json(), encoding="utf-8")
+            exported = await asyncio.to_thread(runner.invoke, app, [
+                "ingest-export", str(contract), source_locator, "--offline-snapshot",
+            ])
+            assert exported.exit_code == 0, (exported.output, exported.exception)
+            manifest = tmp_path / "snapshot.json"
+            manifest.write_text(exported.stdout, encoding="utf-8")
+            command = [
+                "ingest-replay", str(manifest), source_locator, target_locator,
+                "--namespace", namespace, "--offline-snapshot",
+                "--journal-db", str(tmp_path / "runs.db"),
+            ]
+            planned = await asyncio.to_thread(runner.invoke, app, command)
+            assert planned.exit_code == 0, (planned.output, planned.exception)
+            assert embedded.path.read_bytes() == before_rdb
+            approval = json.loads(planned.stdout)["approval_sha"]
+            if source_engine == "neo4j":
+                other = tmp_path / "other-target.rdb"
+                initialized = await asyncio.to_thread(
+                    runner.invoke, app, ["ingest-replay-init", str(other)]
+                )
+                assert initialized.exit_code == 0, (initialized.output, initialized.exception)
+                before_other = other.read_bytes()
+                switched = await asyncio.to_thread(runner.invoke, app, [
+                    *command[:3], f"falkor:{other.as_posix()}", *command[4:],
+                    "--apply", "--approval-sha", approval, "--sidecar", str(frozen),
+                ])
+                assert switched.exit_code == 2 and "approval SHA" in switched.stderr
+                assert other.read_bytes() == before_other
+                assert not (tmp_path / "runs.db").exists()
+            apply_args = [
+                *command, "--apply", "--approval-sha", approval, "--sidecar", str(frozen),
+            ]
+            if source_engine == "neo4j":
+                from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore
+
+                def fail_checkpoint(_repository: FalkorLiteRepository) -> None:
+                    raise OSError("injected checkpoint failure")
+
+                with monkeypatch.context() as failure:
+                    failure.setattr(FalkorLiteRepository, "persist_snapshot", fail_checkpoint)
+                    interrupted = await asyncio.to_thread(runner.invoke, app, apply_args)
+                assert interrupted.exit_code == 1 and "APPLIED" not in interrupted.stdout
+                row = IngestApplyRunStore(db_path=tmp_path / "runs.db").get(approval)
+                assert row is not None and row["state"] == "INCOMPLETE" and row["owner_token"] is None
+
+            applied = await asyncio.to_thread(runner.invoke, app, apply_args)
+            assert applied.exit_code == 0, (applied.output, applied.exception)
+            assert json.loads(applied.stdout)["state"] == "APPLIED"
+            assert not denied_calls and frozen.read_bytes() == before_sidecar
+            if source_engine == "falkor":
+                assert embedded.path.read_bytes() == before_rdb
+            assert semantic_digest(target, namespace) == source_digest
+            return
+
         async with _runtime(settings, target) as target_worker:
             target_graph = target_worker.graph_adapter
             target_backend = target_graph.backend

@@ -328,6 +328,10 @@ The runtime is now split into one persistent owner plus multiple optional client
 - REST (`api/server.py`, `api/routes.py`)
   - canonical external health/readiness/stats and memory API surface
 
+The offline replay and export commands assemble graph repositories through
+`cli/replay_endpoint.py`. It provides explicit Bolt and FalkorDBLite file
+selectors. [Replay with FalkorDBLite](../docs/runbooks/release.md#replay-with-falkordblite)
+
 Application code uses named `GraphBackend` operations or `MemoryGraphAdapter` delegates for graph
 reads and writes. Backend repositories own Cypher, driver access, and graph credentials. A missing
 operation raises `GraphOperationNotImplemented` so the caller can report the failure explicitly.
