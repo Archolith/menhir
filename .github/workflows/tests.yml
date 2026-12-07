@@ -180,9 +180,13 @@ jobs:
       # Existing Beacon tests still use an isolated, pinned dependency. Beacon release
       # acceptance is deferred with #120; the active E2E-6 now covers the Graphiti fork.
       - name: Install isolated Beacon integration dependency
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          beacon_git_url() { local u="${{ github.server_url }}/Archolith/beacon.git"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
-          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(beacon_git_url)@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
                   echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       # Runs on every PR, docs-only ones included: this is the job that holds the tests reading
@@ -256,14 +260,18 @@ jobs:
 
       - name: Install isolated Beacon integration dependency
         if: steps.scope.outputs.code == 'true'
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          beacon_git_url() { local u="${{ github.server_url }}/Archolith/beacon.git"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
           if [ "$RUNNER_OS" = "Windows" ]; then
             beacon_python="$RUNNER_TEMP/beacon-env/Scripts/python.exe"
           else
             beacon_python="$RUNNER_TEMP/beacon-env/bin/python"
           fi
-          "$beacon_python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          "$beacon_python" -m pip install "git+$(beacon_git_url)@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
           echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
 
       - name: Run offline tests
@@ -286,6 +294,10 @@ jobs:
   online-tests:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    env:
+      # GitHub publishes the service port on the runner host; a Forgejo runner reaches the
+      # service container by name on its own port.
+      TEST_NEO4J_URI: ${{ github.server_url == 'https://github.com' && 'bolt://localhost:7688' || 'bolt://neo4j:7687' }}
     timeout-minutes: 20
     services:
       neo4j:
@@ -337,9 +349,13 @@ jobs:
       # the active Graphiti E2E-6 runs in the separate stdio job below.
       - name: Install isolated Beacon integration dependency
         if: steps.scope.outputs.code == 'true'
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          beacon_git_url() { local u="${{ github.server_url }}/Archolith/beacon.git"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
-          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+$(beacon_git_url)@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
                   echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       # A missing test Neo4j makes `test_neo4j_repo` SKIP, not fail -- so a broken service
@@ -350,8 +366,9 @@ jobs:
         working-directory: menhir
         run: |
           python - <<'PY'
+          import os
           from neo4j import GraphDatabase
-          drv = GraphDatabase.driver("bolt://localhost:7688", auth=("neo4j", "testpassword"))
+          drv = GraphDatabase.driver(os.environ["TEST_NEO4J_URI"], auth=("neo4j", "testpassword"))
           drv.verify_connectivity()
           with drv.session() as s:
               print("neo4j ok:", s.run("RETURN 1 AS ok").single()["ok"])
@@ -375,7 +392,7 @@ jobs:
         if: steps.scope.outputs.code == 'true'
         working-directory: menhir
         env:
-          MENHIR_TEST_NEO4J_URI: bolt://localhost:7688
+          MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           MENHIR_TEST_NEO4J_USER: neo4j
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
@@ -403,6 +420,10 @@ jobs:
   stdio-e2e:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
+    env:
+      # GitHub publishes the service port on the runner host; a Forgejo runner reaches the
+      # service container by name on its own port.
+      TEST_NEO4J_URI: ${{ github.server_url == 'https://github.com' && 'bolt://127.0.0.1:7690' || 'bolt://neo4j:7687' }}
     # Generous: E2E-7 kills a backend mid-enrichment and waits up to 10 minutes for the
     # restarted one to settle the interrupted episode, and the runner is slower than a
     # workstation. A tight cap here would fail the job for being slow rather than wrong.
@@ -447,8 +468,9 @@ jobs:
         working-directory: menhir
         run: |
           python - <<'PY'
+          import os
           from neo4j import GraphDatabase
-          drv = GraphDatabase.driver("bolt://127.0.0.1:7690", auth=("neo4j", "testpassword"))
+          drv = GraphDatabase.driver(os.environ["TEST_NEO4J_URI"], auth=("neo4j", "testpassword"))
           drv.verify_connectivity()
           with drv.session() as s:
               print("neo4j ok:", s.run("RETURN 1 AS ok").single()["ok"])
@@ -473,7 +495,7 @@ jobs:
         env:
           MENHIR_E2E: "1"
           MENHIR_E2E_STRICT: "1"
-          MENHIR_E2E_NEO4J_URI: bolt://127.0.0.1:7690
+          MENHIR_E2E_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           # Pinned so the evidence upload below can find it. Left unset, the campaign
           # writes under pytest's basetemp (/tmp/menhir-pytest/pytest-of-runner/...), outside the
           # checkout, and the first green run uploaded an empty artifact without saying so.
