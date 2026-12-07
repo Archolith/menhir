@@ -24,14 +24,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Protocol, runtime_checkable
 
+from menhir.infrastructure.graph_tx_types import GraphExecutor
+
 
 @runtime_checkable
 class GraphWritePlan(Protocol):
     """One unit of graph work that commits atomically on either backend."""
 
     def execute(
-        self, query: str, params: dict[str, Any] | None = None, **kwargs: Any
-    ) -> Any:
+        self, query: str, params: dict[str, Any] | None = None, **kwargs: object
+    ) -> object:
         """Stage a blind write. Its rows must not be inspected."""
         ...
 
@@ -56,12 +58,12 @@ class Neo4jWritePlan:
 
     __slots__ = ("transaction",)
 
-    def __init__(self, transaction: Any) -> None:
+    def __init__(self, transaction: GraphExecutor) -> None:
         self.transaction = transaction
 
     def execute(
-        self, query: str, params: dict[str, Any] | None = None, **kwargs: Any
-    ) -> Any:
+        self, query: str, params: dict[str, Any] | None = None, **kwargs: object
+    ) -> object:
         return self.transaction.execute(query, params, **kwargs)
 
     def snapshot(

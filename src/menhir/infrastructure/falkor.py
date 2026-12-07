@@ -13,20 +13,22 @@ import math
 import os
 import re
 import shutil
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock, RLock
-from typing import Any
+from typing import Any, TypeVar
 from uuid import uuid4
 
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 try:  # POSIX exclusive file locking
     import fcntl as _fcntl
@@ -547,7 +549,7 @@ class FalkorLiteRepository:
         _ = (work, timeout_s)
         raise NotImplementedError("Falkor callbacks require an operation-specific atomic native command")
 
-    def execute_atomic_writes(self, work: Any, *, timeout_s: float | None = None) -> Any:
+    def execute_atomic_writes(self, work: Callable[[Any], _T], *, timeout_s: float | None = None) -> _T:
         """Run a callback of blind writes as one atomic native command.
 
         Opt-in, and deliberately separate from ``execute_write``: the callback IS run, in

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, NoReturn
 
 from menhir.domain.projection import ProjectionDefinition, ProjectionTarget
 from menhir.domain.projection_lifecycle import (
@@ -25,6 +25,7 @@ from menhir.infrastructure.falkor_atomic import (
     compose_atomic_write,
 )
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
+from menhir.infrastructure.graph_tx_types import GraphExecutor
 from menhir.infrastructure.projection_lifecycle_repository_encoding import (
     MaterializationCallback,
     _receipt_key,
@@ -75,7 +76,7 @@ class FalkorTxAdapter:
 
     _is_falkor_write_plan = True
 
-    def __init__(self, repo: Any) -> None:
+    def __init__(self, repo: GraphExecutor) -> None:
         self._repo = repo
         self.plan = FalkorWritePlan(reader=self._read)
         self._unguarded_read = False
@@ -111,8 +112,8 @@ class FalkorTxAdapter:
         self.plan.add_step(query, params, count_expression=count_expression, required=required)
 
     def execute(
-        self, query: str, params: dict[str, Any] | None = None, **_: Any
-    ) -> Any:
+        self, query: str, params: dict[str, Any] | None = None, **_: object
+    ) -> object:
         if _CYPHER_WRITE_RE.search(_strip_cypher_literals_and_comments(query or "")):
             if self._unguarded_read:
                 raise FalkorAtomicWriteUnsupported(
@@ -137,7 +138,7 @@ class _DeferredWorkToken:
 
     __slots__ = ()
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> NoReturn:
         raise NotImplementedError(
             f"projection work token attribute {name!r} is unavailable: work queued inside a "
             "composed Falkor atomic write has no client-side generation. Queue through "
@@ -223,7 +224,7 @@ _DEFINITION_GUARD = """
 class FalkorProjectionLifecycleRepository:
     """Self-contained FalkorDBLite implementation of ProjectionLifecycleRepository."""
 
-    def __init__(self, repo: Any, *, commit_timeout_s: float | None = None) -> None:
+    def __init__(self, repo: GraphExecutor, *, commit_timeout_s: float | None = None) -> None:
         self._repo = repo
         self._commit_timeout_s = commit_timeout_s
 
@@ -268,7 +269,7 @@ class FalkorProjectionLifecycleRepository:
 
     def _dirty_targets_locked(
         self,
-        tx_or_repo: Any,
+        tx_or_repo: GraphExecutor,
         *,
         definition_id: str,
         definition_version: int,
@@ -802,7 +803,7 @@ class FalkorProjectionLifecycleRepository:
 
     def dirty_target_in_transaction(
         self,
-        tx: Any,
+        tx: GraphExecutor,
         definition: ProjectionDefinition,
         target: ProjectionTarget,
         *,
