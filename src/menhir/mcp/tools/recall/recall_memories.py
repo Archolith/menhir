@@ -11,6 +11,7 @@ from menhir.mcp.service_access import get_request_session
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.memory_state_hint import memory_state_hint
 from menhir.mcp.namespace_note import namespace_note
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 
@@ -281,6 +282,13 @@ class RecallMemoriesTool(BaseJsonTool):
             payload["trace"] = result.get("trace")
         if elapsed_since_last_access is not None:
             payload["elapsed_since_last_access"] = elapsed_since_last_access
+        if not payload["items"]:
+            # #1109: say why the ranked list is empty (enriching / pending / unconsolidated).
+            state_hint = await memory_state_hint(
+                backend, namespace, has_source_memories=bool(payload.get("source_memories"))
+            )
+            if state_hint:
+                payload["memory_state_hint"] = state_hint
         if not payload["items"] and not payload.get("source_memories"):
             # #671: an empty result under a namespace that holds nothing is not "no history".
             ns_note = await namespace_note(backend, namespace)
