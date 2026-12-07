@@ -4,8 +4,8 @@
   ranked list is empty, `recall_memories` adds `memory_state_hint` with the recalled namespace's
   enriching, pending and session-scope counts (one bounded `fetch_memory_overview` call, skipped on
   any failure or timeout, absent unless something is enriching or pending; the session-scope count
-  is only an extra clause then). It states that session-scope memories are already included in
-  recall. An empty `namespace` reads the default silo. REST recall does not carry
+  is only an extra clause then). It does not claim session-scope memories are in recall: they are
+  visible only to the session that wrote them. An empty `namespace` reads the default silo. REST recall does not carry
   `namespace_note` or this hint.
 - `tests/mcp/test_recall_memory_state_hint.py`: hint present with counts, absent for non-empty
   results and zero counts, recall survives a failing or slow count query.

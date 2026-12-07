@@ -40,8 +40,8 @@ async def test_empty_recall_reports_enriching_pending_and_session_counts() -> No
     hint = payload["memory_state_hint"]
     assert "3 memories are still enriching" in hint
     assert "1 pending" in hint
-    assert "5 session-scope memories are included in recall but not yet consolidated" in hint
-    assert "excluded" not in hint
+    assert "5 session-scope memories are not yet consolidated" in hint
+    assert "included in recall" not in hint  # false across sessions (session-scope is caller-relative)
     assert "Source memories" not in hint
     backend.fetch_memory_overview.assert_awaited_once_with(namespace="pfcc")
 

@@ -1,8 +1,9 @@
 """The hint an empty recall adds about the namespace's memory state (#1109).
 
 An empty ranked list with ``candidates_evaluated: 0`` does not say whether the namespace is empty or
-its memories are still being enriched. The hint reports the counts that explain it. Recall already
-includes session-scope memories, so the hint never says unconsolidated memories are excluded.
+its memories are still being enriched. The hint reports the counts that explain it. Session scope is
+caller-relative (a recall from another session does not see it), so the hint makes no claim about
+whether session-scope memories are included.
 """
 
 from __future__ import annotations
@@ -60,7 +61,7 @@ async def memory_state_hint(
     if session:
         text += (
             f"; {session} session-scope {'memory is' if session == 1 else 'memories are'} "
-            "included in recall but not yet consolidated"
+            "not yet consolidated"
         )
     text += "."
     if has_source_memories:
