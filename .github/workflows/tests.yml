@@ -1,8 +1,8 @@
 name: tests
 
-# Identical copy at .forgejo/workflows/tests.yml: Forgejo reads only .forgejo/workflows/ when it
-# exists, which keeps the GitHub-only release workflows off Forgejo. Edit both
-# (tests/test_forgejo_workflows.py fails while they differ).
+# Copy at .forgejo/workflows/tests.yml: Forgejo reads only .forgejo/workflows/ when it exists,
+# which keeps the GitHub-only release workflows off Forgejo. Edit both; the only allowed difference
+# is Forgejo's upload-artifact fork (tests/test_forgejo_workflows.py).
 
 on:
   push:

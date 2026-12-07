@@ -1,8 +1,8 @@
 name: tests
 
-# Identical copy at .forgejo/workflows/tests.yml: Forgejo reads only .forgejo/workflows/ when it
-# exists, which keeps the GitHub-only release workflows off Forgejo. Edit both
-# (tests/test_forgejo_workflows.py fails while they differ).
+# Copy at .forgejo/workflows/tests.yml: Forgejo reads only .forgejo/workflows/ when it exists,
+# which keeps the GitHub-only release workflows off Forgejo. Edit both; the only allowed difference
+# is Forgejo's upload-artifact fork (tests/test_forgejo_workflows.py).
 
 on:
   push:
@@ -523,7 +523,7 @@ jobs:
       # the transcript matters most.
       - name: Upload campaign evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
         with:
           name: stdio-e2e-evidence
           path: menhir/.e2e-work/evidence/**
