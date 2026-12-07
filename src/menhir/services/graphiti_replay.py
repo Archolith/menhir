@@ -30,7 +30,7 @@ from menhir.domain.graphiti_replay_receipt import (
     receipt_from_twin,
 )
 from menhir.infrastructure import graphiti_observation_store as observation_store
-from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.graphiti_receipt_fields import (
     MENHIR_VERSION,
     _prompt_bundle_sha256,
@@ -498,7 +498,7 @@ _CARRIED = (
 )
 
 
-def prepare_seed(backend: Any, source: SourceEpisode) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+def prepare_seed(backend: GraphBackend, source: SourceEpisode) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
     """Convert replay inputs to the target's supported representation before any writes."""
     q = source.queue
     carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}

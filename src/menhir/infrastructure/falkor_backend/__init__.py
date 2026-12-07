@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
+    from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 from menhir.infrastructure.base.graph_writes import (
@@ -203,7 +204,7 @@ class FalkorBackend(GraphBackend):
 
         return FalkorConsolidationRepository(self._store)
 
-    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> Any:
+    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> ProjectionLifecycle:
         from menhir.infrastructure.falkor_backend.projection_lifecycle import (
             FalkorProjectionLifecycleRepository,
         )
@@ -844,7 +845,7 @@ class FalkorBackend(GraphBackend):
     def close(self) -> None:
         self._store.close()
 
-    def scheduler_projection_lifecycle(self) -> Any:
+    def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         return self.projection_lifecycle()
 
     def client_read_timeout_seconds(self) -> float | None:

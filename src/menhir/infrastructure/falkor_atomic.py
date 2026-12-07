@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn
 
 # Preserve literals, quoted identifiers, and comments while rewriting parameter tokens.
 _PARAMETER_TOKENS = re.compile(
@@ -81,12 +81,30 @@ def _bind_parameters(query: str, parameters: dict[str, Any], name: str) -> str:
     return _PARAMETER_TOKENS.sub(replace, query)
 
 
+def _validated_snapshot_query(query: str, order_by: Sequence[str]) -> tuple[str, ...]:
+    """Reject a snapshot read that writes or cannot be re-asked; return its checked order."""
+    plain = _strip_literals_and_comments(query or "")
+    if _READ_ONLY_FORBIDDEN.search(plain):
+        raise FalkorAtomicWriteUnsupported("a snapshot read must not write")
+    if not re.search(r"\bRETURN\b", plain, re.IGNORECASE):
+        raise FalkorAtomicWriteUnsupported("a snapshot read must RETURN rows to compare")
+    if re.search(r"\b(?:CALL|UNION)\b|;", plain, re.IGNORECASE):
+        raise FalkorAtomicWriteUnsupported(
+            "a snapshot read cannot contain CALL, UNION, or a second statement"
+        )
+    order = tuple(order_by)
+    for column in order:
+        if not isinstance(column, str) or not _IDENTIFIER.match(column):
+            raise ValueError(f"order_by entries must be plain column names, got {column!r}")
+    return order
+
+
 class _DeferredRows:
     """Rows a captured write cannot know yet. Inspecting them is a hard error."""
 
     __slots__ = ()
 
-    def _refuse(self, *_args: Any, **_kwargs: Any) -> Any:
+    def _refuse(self, *_args: object, **_kwargs: object) -> NoReturn:
         raise FalkorAtomicWriteUnsupported(
             "a composed Falkor atomic write cannot return rows to its callback; only blind "
             "writes whose results are never inspected can run in one atomic command"
@@ -163,19 +181,7 @@ class FalkorWritePlan:
             raise FalkorAtomicWriteUnsupported(
                 f"atomic write plan exceeded maximum snapshot reads ({self.max_reads})"
             )
-        plain = _strip_literals_and_comments(query or "")
-        if _READ_ONLY_FORBIDDEN.search(plain):
-            raise FalkorAtomicWriteUnsupported("a snapshot read must not write")
-        if not re.search(r"\bRETURN\b", plain, re.IGNORECASE):
-            raise FalkorAtomicWriteUnsupported("a snapshot read must RETURN rows to compare")
-        if re.search(r"\b(?:CALL|UNION)\b|;", plain, re.IGNORECASE):
-            raise FalkorAtomicWriteUnsupported(
-                "a snapshot read cannot contain CALL, UNION, or a second statement"
-            )
-        order = tuple(order_by)
-        for column in order:
-            if not isinstance(column, str) or not _IDENTIFIER.match(column):
-                raise ValueError(f"order_by entries must be plain column names, got {column!r}")
+        order = _validated_snapshot_query(query, order_by)
         rows = [dict(row) for row in self.reader(query, dict(params or {}))]
         total_rows = sum(len(existing.rows) for existing in self.reads) + len(rows)
         if total_rows > self.max_snapshot_rows:
@@ -232,8 +238,8 @@ class FalkorWritePlan:
                 self.lock_keys.append(key)
 
     def execute(
-        self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any
-    ) -> Any:
+        self, query: str, params: dict[str, Any] | None = None, **_kwargs: object
+    ) -> _DeferredRows:
         plain = _strip_literals_and_comments(query or "")
         if not _WRITE_CLAUSE.search(plain):
             raise FalkorAtomicWriteUnsupported(
@@ -250,7 +256,7 @@ class FalkorWritePlan:
         return _DeferredRows()
 
 
-def _sort_key(value: Any) -> tuple[int, str]:
+def _sort_key(value: object) -> tuple[int, str]:
     """Order snapshot rows without assuming the columns' types are mutually comparable."""
     return (0, f"{value}") if isinstance(value, (int, float)) else (1, f"{value}")
 

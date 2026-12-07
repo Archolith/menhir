@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
+    from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 
@@ -247,7 +248,7 @@ class Neo4jBackend(GraphBackend):
 
         return ConsolidationRepository(self._store)
 
-    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> Any:
+    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> ProjectionLifecycle:
         from menhir.infrastructure.projection_lifecycle_repository import (
             ProjectionLifecycleRepository,
         )
@@ -958,7 +959,7 @@ class Neo4jBackend(GraphBackend):
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
 
-    def scheduler_projection_lifecycle(self) -> Any:
+    def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 
         return self.projection_lifecycle(commit_timeout_s=SAGA_MUTATION_TIMEOUT_S)
