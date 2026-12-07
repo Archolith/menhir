@@ -239,22 +239,32 @@ def report_readiness(checkout: Path) -> tuple[object, bool]:
     either entry point.
     """
 
+    import os
+
     from dotenv import load_dotenv
 
     from menhir.config.graph_backend_config import resolve_env_file
 
-    env_file = resolve_env_file(checkout)
-    load_dotenv(env_file, override=False)
+    resolved_env = resolve_env_file(checkout).resolve()
+    prior_env_file = os.environ.get("ENV_FILE")
+    os.environ["ENV_FILE"] = str(resolved_env)
+    try:
+        load_dotenv(resolved_env, override=False)
 
-    from menhir.config import MemorySettings
-    from menhir.core import collect_runtime_capabilities
+        from menhir.config import MemorySettings
+        from menhir.core import collect_runtime_capabilities
 
-    settings = MemorySettings.from_env()
-    backend = _effective_graph_backend(settings)
-    capabilities = collect_runtime_capabilities(settings)
-    typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode, backend=backend))
-    blocking = cannot_start(capabilities) or cannot_enrich(capabilities)
-    return capabilities, blocking
+        settings = MemorySettings.from_env()
+        backend = _effective_graph_backend(settings)
+        capabilities = collect_runtime_capabilities(settings)
+        typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode, backend=backend))
+        blocking = cannot_start(capabilities) or cannot_enrich(capabilities)
+        return capabilities, blocking
+    finally:
+        if prior_env_file is None:
+            os.environ.pop("ENV_FILE", None)
+        else:
+            os.environ["ENV_FILE"] = prior_env_file
 
 
 def next_step_hint(blocking: bool, *, backend: str = "neo4j") -> str:
@@ -309,77 +319,84 @@ def up(
             typer.echo(f"[env] {change}")
         from menhir.config.graph_backend_config import resolve_env_file
 
-        # Load the active .env BEFORE importing menhir.config / menhir.core: those reach
-        # graphiti_core, whose import calls load_dotenv() on the current directory. Loading
-        # first (override=False) keeps the conventional precedence -- shell environment, then
-        # the active .env -- and a bystander .env in cwd cannot win.
-        load_dotenv(resolve_env_file(checkout), override=False)
+        # Pin resolved absolute ENV_FILE before loading configuration so no subsequent loader
+        # (MemorySettings, graphiti_core, etc.) can read an unrelated bystander .env in cwd.
+        resolved_env = resolve_env_file(checkout).resolve()
+        prior_env_file = os.environ.get("ENV_FILE")
+        os.environ["ENV_FILE"] = str(resolved_env)
+        try:
+            load_dotenv(resolved_env, override=False)
 
-        from menhir.config import MemorySettings
-        from menhir.core import collect_runtime_capabilities
-        from menhir.core.runtime_preflight import probe_neo4j
-        from menhir.infrastructure import graph_backend
+            from menhir.config import MemorySettings
+            from menhir.core import collect_runtime_capabilities
+            from menhir.core.runtime_preflight import probe_neo4j
+            from menhir.infrastructure import graph_backend
 
-        settings = MemorySettings.from_env()
+            settings = MemorySettings.from_env()
 
-        # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
-        if compose_neo4j:
-            if not neo4j_is_loopback(settings.neo4j_uri):
-                raise UpError(
-                    f"--compose-neo4j only applies to a loopback NEO4J_URI; .env has {settings.neo4j_uri}."
+            # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
+            if compose_neo4j:
+                if not neo4j_is_loopback(settings.neo4j_uri):
+                    raise UpError(
+                        f"--compose-neo4j only applies to a loopback NEO4J_URI; .env has {settings.neo4j_uri}."
+                    )
+                if check:
+                    typer.echo("[neo4j] would run: docker compose up -d neo4j (skipped by --check)")
+                else:
+                    typer.echo(f"[neo4j] {compose_neo4j_up(checkout)}")
+
+            # 3. wait for Bolt (skipped under --check when we did not start anything)
+            if not check or not compose_neo4j:
+                if check:
+                    typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
+                else:
+                    typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
+                connection = graph_backend.neo4j_connection_options(settings)
+                status = wait_for_neo4j(
+                    uri=connection["uri"],
+                    user=connection["user"],
+                    password=connection["password"],
+                    timeout_s=wait_timeout if not check else 0.0,
+                    probe=probe_neo4j,
                 )
-            if check:
-                typer.echo("[neo4j] would run: docker compose up -d neo4j (skipped by --check)")
-            else:
-                typer.echo(f"[neo4j] {compose_neo4j_up(checkout)}")
+                if status == "unauthorized":
+                    typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
+                elif status != "ok":
+                    typer.echo("[neo4j] not answering yet", err=True)
 
-        # 3. wait for Bolt (skipped under --check when we did not start anything)
-        if not check or not compose_neo4j:
+            # 4. preflight + tier report
+            backend = _effective_graph_backend(settings)
+            capabilities = collect_runtime_capabilities(settings)
+            typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode, backend=backend))
+            degraded = cannot_enrich(capabilities) and not allow_degraded
+            blocking = cannot_start(capabilities) or degraded
             if check:
-                typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
-            else:
-                typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
-            connection = graph_backend.neo4j_connection_options(settings)
-            status = wait_for_neo4j(
-                uri=connection["uri"],
-                user=connection["user"],
-                password=connection["password"],
-                timeout_s=wait_timeout if not check else 0.0,
-                probe=probe_neo4j,
+                typer.echo(next_step_hint(blocking, backend=backend))
+                raise typer.Exit(1 if blocking else 0)
+            if blocking:
+                message = "menhir up: fix the MISS lines above and re-run."
+                if degraded and not cannot_start(capabilities):
+                    message += (
+                        " The server would start without a working extraction or embedding model;"
+                        " pass --allow-degraded to serve anyway."
+                    )
+                typer.echo(message, err=True)
+                raise typer.Exit(1)
+
+            # 5. serve (foreground)
+            from menhir.cli import serve as serve_command
+
+            typer.echo(
+                "[serve] starting. To verify end to end: write one SMOKE TEST memory into "
+                "namespace 'smoke' with POST /api/memory?wait=true, recall it, then "
+                "DELETE /api/namespace/smoke (README: 'Smoke test, then clean up')."
             )
-            if status == "unauthorized":
-                typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
-            elif status != "ok":
-                typer.echo("[neo4j] not answering yet", err=True)
-
-        # 4. preflight + tier report
-        backend = _effective_graph_backend(settings)
-        capabilities = collect_runtime_capabilities(settings)
-        typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode, backend=backend))
-        degraded = cannot_enrich(capabilities) and not allow_degraded
-        blocking = cannot_start(capabilities) or degraded
-        if check:
-            typer.echo(next_step_hint(blocking, backend=backend))
-            raise typer.Exit(1 if blocking else 0)
-        if blocking:
-            message = "menhir up: fix the MISS lines above and re-run."
-            if degraded and not cannot_start(capabilities):
-                message += (
-                    " The server would start without a working extraction or embedding model;"
-                    " pass --allow-degraded to serve anyway."
-                )
-            typer.echo(message, err=True)
-            raise typer.Exit(1)
-
-        # 5. serve (foreground)
-        from menhir.cli import serve as serve_command
-
-        typer.echo(
-            "[serve] starting. To verify end to end: write one SMOKE TEST memory into "
-            "namespace 'smoke' with POST /api/memory?wait=true, recall it, then "
-            "DELETE /api/namespace/smoke (README: 'Smoke test, then clean up')."
-        )
-        serve_command(host=host, port=port)
+            serve_command(host=host, port=port)
+        finally:
+            if prior_env_file is None:
+                os.environ.pop("ENV_FILE", None)
+            else:
+                os.environ["ENV_FILE"] = prior_env_file
     except typer.Exit:
         raise
     except (SetupError, UpError, OSError, ValueError) as exc:

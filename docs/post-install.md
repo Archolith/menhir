@@ -46,17 +46,21 @@ The command is idempotent. It:
   embedding model still requires operator configuration. Explicit feature opt-outs are preserved.
   With `--compose-neo4j`, points `NEO4J_*` at the root `docker-compose.yml`
   instance (`neo4j/password`).
-- with `--backend falkor|neo4j` (and `--falkor-path`), selects the graph backend. On a fresh
-  interactive install (no existing `.env` with `MENHIR_GRAPH_BACKEND` or `NEO4J_URI`, and without
-  `--compose-neo4j`), `menhir setup` asks which backend to use: `falkor` for embedded FalkorDBLite
-  with no Docker or Neo4j container, or `neo4j` for Bolt/Docker. Existing Neo4j installations are
-  preserved automatically; switching backends requires explicit confirmation on an interactive
-  terminal and warns that existing memories are not migrated. Choosing `falkor` writes
-  `MENHIR_GRAPH_BACKEND=falkor` and an absolute `MENHIR_FALKOR_PATH` (defaulting under
-  `MENHIR_STATE_DIR`, outside the Git checkout), and offers to install `falkordblite==0.11.0` when
-  missing or mismatched (non-interactive mode instead prints `pip install "archolith-menhir[falkor]"`).
-  Embedded FalkorDBLite supports Linux (`glibc >= 2.39`), macOS, and Windows via WSL2; native Windows
-  and older Linux hosts should use Neo4j.
+- with `--backend falkor|neo4j` (and `--falkor-path`), selects the graph backend. Configuration
+  follows runtime precedence (`process env > ENV_FILE > <home>/.env`), and `menhir setup` reads,
+  writes, and inspects the same active configuration file. On a fresh interactive install (no
+  existing active `.env` file and without `--compose-neo4j`), `menhir setup` asks which backend to
+  use: `falkor` for embedded FalkorDBLite with no Docker or Neo4j container, or `neo4j` for
+  Bolt/Docker. Any pre-existing `.env` file is conservatively preserved as Neo4j unless
+  `MENHIR_GRAPH_BACKEND` is already set; switching an existing backend warns that existing memories
+  are not migrated and requires interactive confirmation. Conflicting shell overrides
+  (`MENHIR_GRAPH_BACKEND` or `MENHIR_FALKOR_PATH` disagreeing with CLI flags) and `--compose-neo4j`
+  against an effective Falkor backend are rejected before any file mutation. Choosing `falkor`
+  writes `MENHIR_GRAPH_BACKEND=falkor` and an absolute `MENHIR_FALKOR_PATH` (defaulting under
+  `MENHIR_STATE_DIR` / `WORKSPACE_ROOT/.agent` / `~/.menhir`, outside the Git checkout), validates
+  platform support (`Linux glibc >= 2.39`, macOS, WSL2; native Windows and older Linux must use
+  Neo4j), and offers to install and verify `falkordblite==0.11.0` when missing or mismatched
+  (non-interactive mode instead prints `pip install "archolith-menhir[falkor]"`).
 - configures `core.hooksPath=.githooks` so the repository's pre-push protection is active;
 - preserves an existing `.env` and refuses to replace a different Git hooks path without
   `--force-git-hooks`;

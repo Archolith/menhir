@@ -168,6 +168,16 @@ def validate_backend_options(
         raise ValueError(
             "--falkor-path requires --backend falkor (or MENHIR_GRAPH_BACKEND=falkor already configured)."
         )
+    if falkor_path and falkor_path.strip():
+        process_falkor_path = os.getenv("MENHIR_FALKOR_PATH", "").strip()
+        if process_falkor_path:
+            requested_resolved = Path(falkor_path.strip()).expanduser().resolve()
+            process_resolved = Path(process_falkor_path).expanduser().resolve()
+            if requested_resolved != process_resolved:
+                raise ValueError(
+                    f"Process environment sets MENHIR_FALKOR_PATH={process_falkor_path!r}, which overrides "
+                    f"--falkor-path {falkor_path!r}. Unset MENHIR_FALKOR_PATH in your shell or pass the matching path."
+                )
 
 
 def falkor_runtime_status() -> tuple[bool, str | None]:

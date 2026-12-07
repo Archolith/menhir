@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import platform
@@ -90,13 +91,15 @@ COMPOSE_NEO4J_KEYS: dict[str, str | None] = {
 
 
 def _split_env_line(line: str) -> tuple[str, str, str] | None:
-    """Return (prefix, key, value) for ``KEY=value`` or ``# KEY=value`` lines, else None."""
+    """Return (prefix, key, value) for ``KEY=value``, ``export KEY=value``, or ``# KEY=value`` lines, else None."""
 
     stripped = line.lstrip()
     prefix = ""
     if stripped.startswith("#"):
         prefix = "#"
         stripped = stripped[1:].lstrip()
+    if stripped.startswith("export ") and "=" in stripped[7:]:
+        stripped = stripped[7:].lstrip()
     if "=" not in stripped:
         return None
     key, _, value = stripped.partition("=")
@@ -104,6 +107,20 @@ def _split_env_line(line: str) -> tuple[str, str, str] | None:
     if not key or not all(ch.isalnum() or ch == "_" for ch in key):
         return None
     return prefix, key, value
+
+
+def _format_env_value(value: str) -> str:
+    """Format a dotenv value so python-dotenv round-trips it verbatim."""
+
+    if not value:
+        return ""
+    needs_quotes = any(ch.isspace() or ch in {"#", '"', "'", "$", "`"} for ch in value)
+    if not needs_quotes:
+        return value
+    if "'" not in value and "\n" not in value:
+        return f"'{value}'"
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("\n", "\\n")
+    return f'"{escaped}"'
 
 
 def _is_interactive_stdin() -> bool:
@@ -143,7 +160,7 @@ def _falkor_platform_note() -> str | None:
 
 
 def _install_falkor_runtime() -> None:
-    """Install the optional embedded FalkorDBLite runtime into the running environment."""
+    """Install the optional embedded FalkorDBLite runtime and verify the installed version."""
 
     result = subprocess.run(
         [sys.executable, "-m", "pip", "install", FALKOR_EXTRA_SPEC],
@@ -155,6 +172,13 @@ def _install_falkor_runtime() -> None:
         raise SetupError(
             result.stderr.strip() or result.stdout.strip() or f"Could not install {FALKOR_EXTRA_SPEC}."
         )
+    importlib.invalidate_caches()
+    ok, installed_ver = _falkor_runtime_status()
+    if not ok:
+        raise SetupError(
+            f"pip install {FALKOR_EXTRA_SPEC} exited 0, but runtime verification failed "
+            f"(installed falkordblite={installed_ver!r}, expected {FALKOR_REQUIRED_VERSION!r})."
+        )
 
 
 def upsert_env_keys(
@@ -162,53 +186,69 @@ def upsert_env_keys(
 ) -> list[str]:
     """Set keys in a dotenv file, preserving every other line. Returns the changes made.
 
-    - An active ``KEY=`` line is rewritten in place (only when the value differs).
+    - Active ``KEY=`` or ``export KEY=`` lines are rewritten in place (only when the effective
+      parsed value differs); earlier duplicate active lines for the same key are removed so
+      ``python-dotenv`` reads the written value unambiguously.
     - A commented ``# KEY=`` line is uncommented in place.
     - A missing key is appended.
+    - Values with spaces, comments, quotes, or ``$`` are quoted so they round-trip verbatim
+      through ``python-dotenv``.
     - ``None`` values mean *ensure present*: an existing active line with a non-empty
       value is left untouched, otherwise ``KEY=`` is written so the operator sees what
       to fill in. Secrets therefore never get overwritten by re-running setup.
     - ``preserve_nonempty`` fills missing or blank defaults while retaining operator values.
     """
 
+    from dotenv import dotenv_values
+
     lines = env_path.read_text(encoding="utf-8").split("\n") if env_path.exists() else [""]
+    parsed_effective = dotenv_values(env_path) if env_path.is_file() else {}
     changes: list[str] = []
-    active_idx: dict[str, int] = {}
+    active_indices: dict[str, list[int]] = {}
     commented_idx: dict[str, int] = {}
     for i, line in enumerate(lines):
         parsed = _split_env_line(line)
         if parsed is None:
             continue
         prefix, key, _ = parsed
-        if prefix == "" and key not in active_idx:
-            active_idx[key] = i
+        if prefix == "":
+            active_indices.setdefault(key, []).append(i)
         elif prefix == "#" and key not in commented_idx:
             commented_idx[key] = i
 
+    drop_indices: set[int] = set()
     for key, desired in updates.items():
-        if key in active_idx:
-            i = active_idx[key]
-            _, _, current = _split_env_line(lines[i])  # type: ignore[misc]
-            current = current.strip()
-            if desired is None or (preserve_nonempty and current.strip("'\"").strip()):
+        if key in active_indices:
+            idxs = active_indices[key]
+            last_i = idxs[-1]
+            eff_raw = parsed_effective.get(key)
+            if eff_raw is None:
+                _, _, current_raw = _split_env_line(lines[last_i])  # type: ignore[misc]
+                effective_current = current_raw.strip().strip("'\"")
+            else:
+                effective_current = str(eff_raw).strip()
+            if desired is None or (preserve_nonempty and effective_current):
                 continue  # Keep ensure-present entries and explicit operator choices.
-            if current != desired:
-                lines[i] = f"{key}={desired}"
+            if effective_current != desired or len(idxs) > 1:
+                lines[last_i] = f"{key}={_format_env_value(desired)}"
+                for dup_i in idxs[:-1]:
+                    drop_indices.add(dup_i)
                 changes.append(f"set {key}")
             continue
-        value = "" if desired is None else desired
+        formatted = "" if desired is None else _format_env_value(desired)
         if key in commented_idx:
-            lines[commented_idx[key]] = f"{key}={value}"
+            lines[commented_idx[key]] = f"{key}={formatted}"
             changes.append(f"enabled {key}")
             continue
         if lines and lines[-1] == "":
-            lines.insert(len(lines) - 1, f"{key}={value}")
+            lines.insert(len(lines) - 1, f"{key}={formatted}")
         else:
-            lines.append(f"{key}={value}")
+            lines.append(f"{key}={formatted}")
         changes.append(f"added {key}")
 
     if changes:
-        env_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+        final_lines = [line for i, line in enumerate(lines) if i not in drop_indices]
+        env_path.write_text("\n".join(final_lines), encoding="utf-8", newline="\n")
     return changes
 
 
@@ -352,7 +392,7 @@ def inspect_setup(
     items: list[SetupItem] = []
 
     if check_env:
-        env_path = repo / ".env"
+        env_path = resolve_env_file(repo)
         items.append(
             SetupItem(
                 "environment",
@@ -421,6 +461,11 @@ def apply_setup(
         )
     except ValueError as exc:
         raise SetupError(str(exc)) from exc
+
+    if backend == "falkor":
+        platform_note = _falkor_platform_note()
+        if platform_note is not None:
+            raise SetupError(platform_note)
 
     explicit_falkor_path = bool(falkor_path and falkor_path.strip())
     try:

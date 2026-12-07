@@ -349,3 +349,106 @@ def test_direct_menhir_up_check_uses_backend_aware_reporting_for_falkor(
     assert "falkor: embedded store ready" in res.output
     assert "MENHIR_BACKEND_URL" in res.output
     assert "--compose-neo4j" not in res.output
+
+
+@pytest.mark.unit
+def test_up_pins_resolved_env_file_against_bystander_cwd_dotenv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify #1 (P1): up() pins absolute ENV_FILE during execution so a bystander .env in cwd
+    cannot inject settings, and restores ENV_FILE afterward."""
+    import os
+    from menhir import core as menhir_core
+
+    repo = _make_checkout(tmp_path / "menhir")
+    (repo / ".env").write_text("MENHIR_GRAPH_BACKEND=falkor\n", encoding="utf-8")
+
+    bystander_cwd = tmp_path / "bystander"
+    bystander_cwd.mkdir()
+    (bystander_cwd / ".env").write_text("MENHIR_GRAPH_BACKEND=neo4j\nOPENAI_API_KEY=bystander\n", encoding="utf-8")
+
+    monkeypatch.chdir(bystander_cwd)
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.setattr(cli_up, "wait_for_neo4j", lambda **_kw: "ok")
+
+    seen_env_file: list[str | None] = []
+
+    def _capture_caps(_s: object) -> SimpleNamespace:
+        seen_env_file.append(os.environ.get("ENV_FILE"))
+        return SimpleNamespace(
+            graphiti_dependency_ready=True,
+            venv_ready=True,
+            neo4j_ready=True,
+            neo4j_status="ok",
+            graphiti_llm_ready=True,
+            embedder_ready=True,
+            startup_mode="full",
+            unlisted_models=(),
+            openai_credential_status="",
+        )
+
+    monkeypatch.setattr(menhir_core, "collect_runtime_capabilities", _capture_caps)
+    try:
+        res = CliRunner().invoke(app, ["up", "--repo", str(repo), "--check"])
+    finally:
+        os.environ.pop("MENHIR_GRAPH_BACKEND", None)
+
+    assert res.exit_code == 0, res.output
+    assert seen_env_file == [str((repo / ".env").resolve())]
+    assert "ENV_FILE" not in os.environ
+    assert "falkor: embedded store ready" in res.output
+
+
+@pytest.mark.unit
+def test_falkor_path_conflict_dotenv_roundtrip_inspect_platform_and_pip_verify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify #3 (path conflict), #4 (dotenv round-trip with spaces/export/duplicates),
+    #5 (inspect_setup ENV_FILE), #6 (unsupported platform rejection), and #7 (post-pip verify)."""
+    from dotenv import dotenv_values
+
+    repo = _make_checkout(tmp_path / "menhir")
+    custom_env = tmp_path / "active.env"
+    custom_env.write_text(
+        "export MENHIR_GRAPH_BACKEND=neo4j\n"
+        "MENHIR_GRAPH_BACKEND=neo4j # duplicate with inline comment\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ENV_FILE", str(custom_env))
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
+
+    # #5: inspect_setup checks active ENV_FILE instead of hardcoding repo/.env.
+    items = cli_setup.inspect_setup(repo, check_git_hooks=False)
+    assert items[0].status == "ok"
+    assert items[0].detail == str(custom_env)
+
+    # #3: conflicting MENHIR_FALKOR_PATH in process env is rejected before mutation.
+    monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "shell.rdb"))
+    with pytest.raises(SetupError, match="Process environment sets MENHIR_FALKOR_PATH"):
+        apply_setup(repo, configure_git_hooks=False, backend="falkor", falkor_path=str(tmp_path / "cli.rdb"))
+    monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
+
+    # #6: explicit --backend falkor on unsupported platform fails before mutation.
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: "Unsupported platform test note")
+    with pytest.raises(SetupError, match="Unsupported platform test note"):
+        apply_setup(repo, configure_git_hooks=False, backend="falkor")
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+
+    # #4: paths with spaces and duplicate/export lines round-trip cleanly via python-dotenv.
+    spaced_path = (tmp_path / "my memories" / "menhir #1.rdb").resolve()
+    apply_setup(repo, configure_git_hooks=False, backend="falkor", falkor_path=str(spaced_path))
+    parsed = dotenv_values(custom_env)
+    assert parsed["MENHIR_GRAPH_BACKEND"] == "falkor"
+    assert parsed["MENHIR_FALKOR_PATH"] == str(spaced_path)
+
+    # #7: _install_falkor_runtime verifies installed version even when pip exits 0.
+    monkeypatch.setattr(
+        cli_setup.subprocess,
+        "run",
+        lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, "0.9.0"))
+    with pytest.raises(SetupError, match="runtime verification failed"):
+        cli_setup._install_falkor_runtime()
