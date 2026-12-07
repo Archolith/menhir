@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import platform
 import shutil
 import stat
 import subprocess
@@ -34,6 +36,13 @@ class SetupItem:
 #: Providers `menhir setup --provider` can make fully consistent: the two that back
 #: chat, Graphiti extraction, and embeddings end to end.
 SETUP_PROVIDERS = ("local", "openai")
+
+#: Graph backends `menhir setup --backend` can write into .env: embedded FalkorDBLite or
+#: the Bolt/Docker Neo4j service.
+SETUP_BACKENDS = ("falkor", "neo4j")
+
+#: Optional extra providing the embedded FalkorDBLite runtime (`redislite.falkordb_client`).
+FALKOR_EXTRA_SPEC = "falkordblite==0.11.0"
 
 #: Keys written for each provider. A value of ``None`` means "ensure the key exists,
 #: never overwrite a non-empty value" -- used for secrets the operator fills in.
@@ -92,6 +101,70 @@ def _split_env_line(line: str) -> tuple[str, str, str] | None:
     if not key or not all(ch.isalnum() or ch == "_" for ch in key):
         return None
     return prefix, key, value
+
+
+def _env_has_active_key(env_path: Path, key: str) -> bool:
+    """True when *env_path* has an active ``key=`` line with a non-empty value."""
+
+    if not env_path.exists():
+        return False
+    for line in env_path.read_text(encoding="utf-8").split("\n"):
+        parsed = _split_env_line(line)
+        if parsed is None:
+            continue
+        prefix, parsed_key, value = parsed
+        if prefix == "" and parsed_key == key and value.strip():
+            return True
+    return False
+
+
+def _is_interactive_stdin() -> bool:
+    """True when stdin is attached to an interactive terminal."""
+
+    return sys.stdin.isatty()
+
+
+def _falkor_runtime_installed() -> bool:
+    """True when the optional embedded FalkorDBLite runtime is importable."""
+
+    try:
+        return importlib.util.find_spec("redislite.falkordb_client") is not None
+    except ModuleNotFoundError:
+        # find_spec imports the parent package first, which is absent when uninstalled.
+        return False
+
+
+def _falkor_platform_note() -> str | None:
+    """Return a warning when embedded FalkorDBLite cannot run on this platform, else None."""
+
+    if sys.platform == "win32":
+        return "Embedded FalkorDBLite requires Linux (glibc >= 2.39), macOS, or WSL2; use Neo4j on native Windows."
+    if sys.platform.startswith("linux"):
+        libc, version = platform.libc_ver()
+        if libc == "glibc":
+            numbers = [int(part) for part in version.split(".")[:2] if part.isdigit()]
+            parsed = (numbers[0] if numbers else 0, numbers[1] if len(numbers) > 1 else 0)
+            if parsed < (2, 39):
+                return (
+                    f"falkordblite==0.11.0 requires glibc >= 2.39; this system reports glibc {version}. "
+                    "Use Neo4j instead."
+                )
+    return None
+
+
+def _install_falkor_runtime() -> None:
+    """Install the optional embedded FalkorDBLite runtime into the running environment."""
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pip", "install", FALKOR_EXTRA_SPEC],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise SetupError(
+            result.stderr.strip() or result.stdout.strip() or f"Could not install {FALKOR_EXTRA_SPEC}."
+        )
 
 
 def upsert_env_keys(
@@ -335,6 +408,8 @@ def apply_setup(
     workspace: str = "",
     provider: str | None = None,
     compose_neo4j: bool = False,
+    backend: str | None = None,
+    falkor_path: str | None = None,
 ) -> list[str]:
     """Apply safe checkout setup and return a list of changes made."""
     changes: list[str] = []
@@ -342,8 +417,15 @@ def apply_setup(
     provider = provider.strip().lower() if provider else None
     if provider is not None and provider not in SETUP_PROVIDERS:
         raise SetupError(f"--provider must be one of {', '.join(SETUP_PROVIDERS)}.")
-    if (provider is not None or compose_neo4j) and not create_env:
-        raise SetupError("--provider and --compose-neo4j need the .env step; drop --no-env.")
+    backend = backend.strip().lower() if backend else None
+    if backend is not None and backend not in SETUP_BACKENDS:
+        raise SetupError(f"--backend must be one of {', '.join(SETUP_BACKENDS)}.")
+    if (provider is not None or compose_neo4j or backend is not None or falkor_path is not None) and not create_env:
+        raise SetupError("--provider, --compose-neo4j, and --backend need the .env step; drop --no-env.")
+    if backend == "falkor" and compose_neo4j:
+        raise SetupError(
+            "--compose-neo4j cannot be combined with --backend falkor; embedded FalkorDBLite needs no Neo4j container."
+        )
 
     hook_location = hook_location.strip().lower()
     if hook_location not in ("project", "user"):
@@ -376,8 +458,23 @@ def apply_setup(
             env_updates.update(COMPOSE_NEO4J_KEYS)
         if provider is not None:
             env_updates.update(_PROVIDER_KEYS[provider])
+        if backend is not None:
+            env_updates["MENHIR_GRAPH_BACKEND"] = backend
         if env_updates:
             changes.extend(upsert_env_keys(env_path, env_updates))
+        if backend == "falkor":
+            explicit_path = bool(falkor_path and falkor_path.strip())
+            changes.extend(
+                upsert_env_keys(
+                    env_path,
+                    {
+                        "MENHIR_FALKOR_PATH": (
+                            falkor_path.strip() if explicit_path else str((repo / "menhir.rdb").resolve())
+                        )
+                    },
+                    preserve_nonempty=not explicit_path,
+                )
+            )
         if provider is not None:
             changes.extend(upsert_env_keys(env_path, _PROVIDER_DEFAULTS[provider], preserve_nonempty=True))
 
@@ -494,6 +591,18 @@ def setup(
         bool,
         typer.Option("--compose-neo4j", help="Point .env at the root docker-compose.yml Neo4j (neo4j/password)."),
     ] = False,
+    backend: Annotated[
+        str | None,
+        typer.Option(
+            "--backend",
+            help="Graph backend to configure in .env: falkor (embedded, Linux/macOS/WSL2) or neo4j (Bolt/Docker). "
+            "Asked interactively when unset.",
+        ),
+    ] = None,
+    falkor_path: Annotated[
+        str | None,
+        typer.Option("--falkor-path", help="Embedded FalkorDBLite .rdb path when --backend falkor is selected."),
+    ] = None,
 ) -> None:
     """Finish safe post-install setup and report conditional next steps."""
     try:
@@ -532,6 +641,24 @@ def setup(
                         "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
                         default=previous is not False,
                     )
+            selected_backend = backend.strip().lower() if backend else None
+            if (
+                create_env
+                and selected_backend is None
+                and not compose_neo4j
+                and _is_interactive_stdin()
+                and not _env_has_active_key(checkout / ".env", "MENHIR_GRAPH_BACKEND")
+            ):
+                note = _falkor_platform_note()
+                if note:
+                    typer.echo(note)
+                default_backend = "neo4j" if note else "falkor"
+                choice = typer.prompt(
+                    "Which graph backend do you want to use? [falkor/neo4j]", default=default_backend
+                ).strip().lower()
+                if choice not in SETUP_BACKENDS:
+                    raise SetupError(f"Backend must be one of {', '.join(SETUP_BACKENDS)}.")
+                selected_backend = choice
             changes = apply_setup(
                 checkout,
                 create_env=create_env,
@@ -543,7 +670,17 @@ def setup(
                 workspace=workspace,
                 provider=provider,
                 compose_neo4j=compose_neo4j,
+                backend=selected_backend,
+                falkor_path=falkor_path,
             )
+            if selected_backend == "falkor" and not _falkor_runtime_installed():
+                if _is_interactive_stdin() and typer.confirm(
+                    f"Install optional embedded FalkorDBLite runtime ({FALKOR_EXTRA_SPEC}) now?", default=True
+                ):
+                    _install_falkor_runtime()
+                    changes.append(f"installed {FALKOR_EXTRA_SPEC}")
+                else:
+                    typer.echo('Install embedded FalkorDBLite runtime with: pip install "archolith-menhir[falkor]"')
             if install_watchdog:
                 _install_windows_watchdog(checkout)
                 changes.append("installed the menhir-watchdog scheduled task")
@@ -580,6 +717,8 @@ def setup(
 
 __all__ = [
     "COMPOSE_NEO4J_KEYS",
+    "FALKOR_EXTRA_SPEC",
+    "SETUP_BACKENDS",
     "SETUP_PROVIDERS",
     "SetupError",
     "SetupItem",
