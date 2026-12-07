@@ -1,3 +1,15 @@
+## 2026-12-06 - An empty recall says what state the namespace's memories are in (#1109)
+
+- `src/menhir/mcp/memory_state_hint.py`, `src/menhir/mcp/tools/recall/recall_memories.py`: when the
+  ranked list is empty, `recall_memories` adds `memory_state_hint` with the recalled namespace's
+  enriching, pending and session-scope counts (one bounded `fetch_memory_overview` call, skipped on
+  any failure or timeout, absent unless something is enriching or pending; the session-scope count
+  is only an extra clause then). It states that session-scope memories are already included in
+  recall. An empty `namespace` reads the default silo. REST recall does not carry
+  `namespace_note` or this hint.
+- `tests/mcp/test_recall_memory_state_hint.py`: hint present with counts, absent for non-empty
+  results and zero counts, recall survives a failing or slow count query.
+
 ## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
 
 - `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
