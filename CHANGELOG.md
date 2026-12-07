@@ -1,3 +1,15 @@
+## 2026-12-06 - A replay-served chat answer leaves no usage row or spend (#469)
+
+- `src/menhir/infrastructure/openai_calls.py`: `acreate_chat_completion` / `create_chat_completion` take an
+  optional `on_send` hook, run once only when a provider call is about to be made (never for a served answer).
+- `src/menhir/infrastructure/providers.py`: `OpenAIStyleChatBackend` announces its `llm_usage_events` call
+  (and the report-only budget charge) from `on_send`, so an answer served by replay no longer shows up as
+  paid spend. Paid and non-replay calls are unchanged. A verify-mode miss now leaves no started row.
+- `src/menhir/infrastructure/sync_llm.py`: `make_sync_chat` announces usage from `on_send` the same way.
+- `tests/test_replay_served_usage.py` (new): served, migrate-miss, no-context, failure and verify-miss cases,
+  plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
+  `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
+
 ## 2026-12-06 - Counts and current values work from user statements on a default install (#1110)
 
 - `src/menhir/services/ingest_intake.py`: `add_memory(user_statement=...)` keys its evidence on the
