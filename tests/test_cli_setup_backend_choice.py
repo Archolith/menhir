@@ -250,3 +250,94 @@ def test_gitignore_excludes_embedded_falkor_database_artifacts() -> None:
     gitignore = (Path(__file__).resolve().parents[1] / ".gitignore").read_text(encoding="utf-8")
     for pattern in ("*.rdb", "*.rdb.lock", "*.rdb.settings"):
         assert pattern in gitignore
+
+
+@pytest.mark.unit
+def test_setup_uses_dotenv_parsing_process_env_precedence_and_conservative_existing_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify P1 #1, P2 #2, and P2 #3:
+    - Quoted `MENHIR_GRAPH_BACKEND="falkor"` is normalized via python-dotenv.
+    - Existing `.env` without `NEO4J_URI` (relying on default Neo4j URI) is still preserved.
+    - Custom `ENV_FILE` and `.env`-defined `MENHIR_STATE_DIR` are respected.
+    - `--compose-neo4j` against an existing Falkor `.env` fails BEFORE mutating `.env`."""
+    repo = _make_checkout(tmp_path / "menhir")
+    custom_env = tmp_path / "custom.env"
+    state_from_env = tmp_path / "state-from-dotenv"
+    custom_env.write_text(
+        f'MENHIR_GRAPH_BACKEND="falkor"\nMENHIR_STATE_DIR="{state_from_env}"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ENV_FILE", str(custom_env))
+    monkeypatch.delenv("MENHIR_STATE_DIR", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+
+    # P2 #3: --compose-neo4j must reject an existing quoted Falkor config WITHOUT mutating it.
+    before = custom_env.read_text(encoding="utf-8")
+    with pytest.raises(SetupError, match="cannot be combined with embedded FalkorDBLite"):
+        apply_setup(repo, configure_git_hooks=False, compose_neo4j=True)
+    assert custom_env.read_text(encoding="utf-8") == before
+
+    # P2 #2: default MENHIR_FALKOR_PATH respects MENHIR_STATE_DIR declared inside ENV_FILE.
+    apply_setup(repo, configure_git_hooks=False, backend="falkor")
+    assert f"MENHIR_FALKOR_PATH={(state_from_env / 'menhir.rdb').resolve()}" in (repo / ".env").read_text(
+        encoding="utf-8"
+    )
+
+    # P1 #1: an existing .env without NEO4J_URI (default URI Neo4j install) is conservatively preserved.
+    repo_default_neo4j = _make_checkout(tmp_path / "menhir-default-neo4j")
+    (repo_default_neo4j / ".env").write_text("OPENAI_API_KEY=sk-test\n", encoding="utf-8")
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
+    monkeypatch.setattr(
+        typer,
+        "prompt",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("prompt must not run on existing .env")),
+    )
+    monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
+    monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
+
+    res = CliRunner().invoke(app, ["setup", "--repo", str(repo_default_neo4j), "--no-git-hooks"])
+    assert res.exit_code == 0, res.output
+    assert "MENHIR_GRAPH_BACKEND=falkor" not in (repo_default_neo4j / ".env").read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_direct_menhir_up_check_uses_backend_aware_reporting_for_falkor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify P3 #4: direct `menhir up --check` passes backend into render_report and next_step_hint."""
+    import os
+    from menhir import core as menhir_core
+
+    repo = _make_checkout(tmp_path / "menhir")
+    (repo / ".env").write_text(
+        f"MENHIR_GRAPH_BACKEND=falkor\nMENHIR_FALKOR_PATH={tmp_path / 'menhir.rdb'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.setattr(cli_up, "wait_for_neo4j", lambda **_kw: "ok")
+    fake_caps = SimpleNamespace(
+        graphiti_dependency_ready=True,
+        venv_ready=True,
+        neo4j_ready=True,
+        neo4j_status="ok",
+        graphiti_llm_ready=True,
+        embedder_ready=True,
+        startup_mode="full",
+        unlisted_models=(),
+        openai_credential_status="",
+    )
+    monkeypatch.setattr(menhir_core, "collect_runtime_capabilities", lambda _s: fake_caps)
+
+    try:
+        res = CliRunner().invoke(app, ["up", "--repo", str(repo), "--check"])
+    finally:
+        for leaked in ("ENV_FILE", "MENHIR_GRAPH_BACKEND", "MENHIR_FALKOR_PATH"):
+            os.environ.pop(leaked, None)
+
+    assert res.exit_code == 0, res.output
+    assert "falkor: embedded store ready" in res.output
+    assert "MENHIR_BACKEND_URL" in res.output
+    assert "--compose-neo4j" not in res.output

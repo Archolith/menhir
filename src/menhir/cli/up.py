@@ -103,10 +103,9 @@ class TierLine:
 
 def _effective_graph_backend(settings: object) -> str:
     """Return the configured graph backend name ('falkor' or 'neo4j')."""
-    import os
+    from menhir.config.graph_backend_config import resolve_effective_backend
 
-    raw = str(getattr(settings, "graph_backend", "") or os.getenv("MENHIR_GRAPH_BACKEND", "") or "neo4j")
-    return raw.strip().lower() or "neo4j"
+    return resolve_effective_backend(settings=settings)
 
 
 def tier_report(capabilities: object, settings: object) -> list[TierLine]:
@@ -353,12 +352,13 @@ def up(
                 typer.echo("[neo4j] not answering yet", err=True)
 
         # 4. preflight + tier report
+        backend = _effective_graph_backend(settings)
         capabilities = collect_runtime_capabilities(settings)
-        typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode))
+        typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode, backend=backend))
         degraded = cannot_enrich(capabilities) and not allow_degraded
         blocking = cannot_start(capabilities) or degraded
         if check:
-            typer.echo(next_step_hint(blocking))
+            typer.echo(next_step_hint(blocking, backend=backend))
             raise typer.Exit(1 if blocking else 0)
         if blocking:
             message = "menhir up: fix the MISS lines above and re-run."
