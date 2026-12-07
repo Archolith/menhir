@@ -1280,11 +1280,24 @@ _PAUL = _one("Paul Frankl")
     ("text", "payloads", "expected"),
     [
         ("Paul Frankl", [_PAUL, _PAUL], "bare_entity_mention"),
-        ("weller pottery.", [_one("Weller Pottery")] * 2, "bare_entity_mention"),
+        ("  weller   POTTERY ", [_one("Weller Pottery")] * 2, "bare_entity_mention"),
         ("Paul Frankl", [_PAUL, _EMPTY], "bare_entity_mention"),
         ("Tell me about Paul Frankl", [_PAUL, _PAUL], None),
         ("I'm actually using a new app I recently downloaded.", [_one("new app")] * 2, None),
         ("Paul Frankl", [_PAUL, _one("Frankl")], None),
+        ("Paul Frankl. Weller Pottery.", [_one("Paul Frankl. Weller Pottery")] * 2, None),
+        ("Paul Frankl\nWeller Pottery",[_one("Paul Frankl Weller Pottery")] * 2, None),
+        (
+            "The Very Long Name Of A Small Museum Downtown",
+            [_one("The Very Long Name Of A Small Museum Downtown")] * 2,
+            None,
+        ),
+        ("Star Wars: A New Hope", [_one("Star Wars: A New Hope")] * 2, "bare_entity_mention"),
+        ('"Weller Pottery"', [_one("Weller Pottery")] * 2, "bare_entity_mention"),
+        ('"Weller Pottery"?', [_one("Weller Pottery")] * 2, None),
+        ("Paul Frankl is a designer", [_one("Paul Frankl is a designer")] * 2, None),
+        ("Paul Frankl is a designer.", [_one("Paul Frankl is a designer")] * 2, None),
+        ("Paul Frankl.", [_one("Paul Frankl")] * 2, None),
         (
             "Paul Frankl",
             [{"extracted_entities": [

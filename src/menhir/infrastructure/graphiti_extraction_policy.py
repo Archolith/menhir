@@ -196,7 +196,8 @@ class CombinedExtractionReceipt:
     repair_payload_empty: bool = False
     #: Bare-name shape of the FIRST pass: exactly one raw entity, zero raw edges, the entity
     #: survived sanitization, is not a self label, and its name equals the whole (non-first-person)
-    #: episode text after normalization (a turn that is only a name, e.g. "Paul Frankl").
+    #: episode text after normalization (a turn that is only a name, e.g. "Paul Frankl"). The text
+    #: has no sentence punctuation (`. ! ? ;`, newline), no auxiliary verb, and at most 8 words.
     initial_bare_name_only: bool = False
     #: Same bare-name shape for the REPAIR pass. Only meaningful once
     #: ``relationless_repair_attempted`` is set.
@@ -1263,16 +1264,36 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _BARE_NAME_STRIP = ".,;:!?'\"`‘’‚‛“”„‟"
 
 
+_BARE_NAME_MAX_WORDS = 8
+# Auxiliary/linking verbs mean a clause, not a name; a false reject keeps the visible relationless failure.
+_BARE_NAME_VERB_TOKENS = frozenset({
+    "is", "are", "was", "were", "am", "be", "been", "being", "has", "have", "had", "do", "does",
+    "did", "will", "would", "can", "could", "should", "shall", "may", "might", "must",
+})
+_BARE_NAME_QUOTES = "\'\"`‘’‚‛“”„‟"
+
+
 def _normalize_bare_name(text: str) -> str:
     return " ".join((text or "").casefold().split()).strip(_BARE_NAME_STRIP + " ")
 
 
 def _is_bare_name_mention(entity_name: str, episode_text: str) -> bool:
-    """True when the whole non-first-person turn is just `entity_name` (normalized)."""
+    """True when the whole non-first-person turn is just `entity_name` (normalized).
+
+    A name has no sentence punctuation (`. ! ? ;` or a newline; comma and colon are allowed), no
+    auxiliary/linking verb, and at most `_BARE_NAME_MAX_WORDS` words, so a sentence echoed as one
+    entity is not a bare name.
+    """
     if _is_first_person(episode_text):
         return False
     norm = _normalize_bare_name(episode_text)
-    return bool(norm) and norm == _normalize_bare_name(entity_name)
+    if not norm or norm != _normalize_bare_name(entity_name):
+        return False
+    tokens = norm.split()
+    if len(tokens) > _BARE_NAME_MAX_WORDS or any(t in _BARE_NAME_VERB_TOKENS for t in tokens):
+        return False
+    inner = (episode_text or "").strip().strip(_BARE_NAME_QUOTES + " \t\r\n")
+    return not any(ch in inner for ch in ".!?;\n")
 
 
 def _is_claimless_question(text: str) -> bool:
