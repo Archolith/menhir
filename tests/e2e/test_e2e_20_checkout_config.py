@@ -60,10 +60,11 @@ CRITERIA = [
     "upgrade_keeps_file_and_takes_new_defaults",
 ]
 
-# Upgrade source (owner decision D3): the v0.2.3 GitHub release wheel. The digest is the one
-# published in that release's SHA256SUMS; a different download fails the criterion.
+# Upgrade source (owner decision D3): the v0.2.3 release wheel. The digest is the one published in
+# that GitHub release's SHA256SUMS; a different download fails the criterion. Fetched from PyPI (same
+# file, same digest) because the GitHub release is unreachable anonymously while the org is flagged.
 UPGRADE_FROM_URL = (
-    "https://github.com/Archolith/menhir/releases/download/v0.2.3/archolith_menhir-0.2.3-py3-none-any.whl"
+    "https://files.pythonhosted.org/packages/93/fe/a5a27cf9ab82d968aab136ba056c337cee927860bf174cbac90c26b5b9c5/archolith_menhir-0.2.3-py3-none-any.whl"
 )
 UPGRADE_FROM_SHA256 = "9fec32619329a7f4dd2c65a8c1ea028319632d4e9953df27af3d9cc8a1a44461"
 UPGRADE_PINNED = {
