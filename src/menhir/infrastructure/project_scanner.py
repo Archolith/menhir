@@ -104,6 +104,10 @@ class FileEntry:
     file_mtime: float = 0.0     # mtime at scan time — used for incremental write diff
     stack_root: str = ""        # nearest stack root of the file's language ("." = repo root) (#681)
     test_runner: str = ""       # the test runner at that root (#681)
+    # True only when this scan read the file's imports for IMPORTS edges (Python via ast, or a
+    # tree-sitter language with the parser available). False = no edges FROM this file exist
+    # by construction, so an empty reverse-import radius says nothing about it (#911).
+    imports_read: bool = False
 
 
 @dataclass
@@ -255,7 +259,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-SCANNER_SCHEMA_VERSION = 12  # v12: ast imports, per-directory stack, ranked test links (#681)
+SCANNER_SCHEMA_VERSION = 13  # v13: per-file imports_read stamp (#911); v12: ast imports, per-directory stack, ranked test links (#681)
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 
@@ -500,9 +504,11 @@ class ProjectScanner:
             lang_for_path,
         )
 
+        poly_parsed: set[str] = set()
         poly_imports, poly_import_names = extract_polyglot_imports(
-            root, file_entries, _read_text_for_scan
+            root, file_entries, _read_text_for_scan, parsed=poly_parsed
         )
+        _stamp_imports_read(file_entries, result.import_sources_unread, poly_parsed)
         if poly_imports:
             seen_imp = {(e.source_path, e.target_path) for e in result.imports}
             for e in poly_imports:
@@ -1335,6 +1341,25 @@ def _analyze_python_imports(
         if name_map:
             name_maps[f.rel_path] = name_map
     return edges, name_maps
+
+
+def _stamp_imports_read(
+    files: list[FileEntry], unread: list[str], poly_parsed: set[str]
+) -> None:
+    """Mark each file whose imports this scan actually read (#911).
+
+    Mirrors `_analyze_python_imports` (every `.py` except config-role, minus the ones it could
+    not read) and `extract_polyglot_imports` (the files it parsed). Document-role files and
+    unsupported extensions stay False: nothing reads their imports.
+    """
+    unread_set = set(unread)
+    for f in files:
+        if f.role == "document":
+            f.imports_read = False
+        elif f.rel_path.endswith(".py"):
+            f.imports_read = f.role != "config" and f.rel_path not in unread_set
+        else:
+            f.imports_read = f.rel_path in poly_parsed
 
 
 def _parse_imports(root: Path, files: list[FileEntry], stack: str = "") -> list[ImportEdge]:

@@ -540,8 +540,13 @@ def extract_polyglot_imports(
     root: Path,
     files: list[FileEntry],
     read_text_fn: Callable[[Path], str],
+    parsed: set[str] | None = None,
 ) -> tuple[list[ImportEdge], dict[str, dict[str, str]]]:
-    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files."""
+    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files.
+
+    *parsed*, when given, is filled with the rel_path of every file whose imports were actually
+    read (parser available, file readable and parsed) -- the scanner stamps `imports_read` from it.
+    """
     if not is_treesitter_available():
         return [], {}
 
@@ -572,6 +577,8 @@ def extract_polyglot_imports(
         if tree is None:
             continue
         parsed_cache[fe.rel_path] = (lang, tree, data)
+        if parsed is not None:
+            parsed.add(fe.rel_path)
         if lang in _JVM_LANGS:
             pkg, _ = _extract_jvm_package_and_imports(tree, data, lang)
             stem = os.path.splitext(os.path.basename(fe.rel_path))[0]

@@ -500,7 +500,7 @@ def _not_indexed(project: str, path: str, what: str) -> str:
 def _empty_prefix(head: str, neg: str) -> str:
     """An empty prefix filter: the prefix is not in the index. Never "(project fully indexed)",
     which would read as proof that the directory does not exist (#683)."""
-    qualifier = "" if neg == " (project fully indexed)" else neg
+    qualifier = "" if neg == _FULLY_INDEXED else neg
     return (
         f"{head}{qualifier}. The prefix is not in the index: it may not exist, may be excluded "
         "from scanning, or may be spelled differently (paths are repo-relative)."
@@ -532,6 +532,9 @@ def _coverage_caveat(data: dict) -> str | None:
     )
 
 
+_FULLY_INDEXED = " (project fully indexed)"
+
+
 def _negative_qualifier(coverage: dict | None) -> str:
     """Suffix appended to any 'nothing found' message so it never reads as proven absence.
 
@@ -553,7 +556,7 @@ def _negative_qualifier(coverage: dict | None) -> str:
             f"({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so this is not "
             "evidence of absence."
         )
-    return " (project fully indexed)"
+    return _FULLY_INDEXED
 
 
 def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
@@ -574,10 +577,45 @@ def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
     )
 
 
+def _non_file_refusal(data: dict, project: str, what: str) -> str | None:
+    """Refusal text when a requested path is a node but not a file (#911), else None.
+
+    Directories, the project (`.`), endpoints, dependencies and symbols have no IMPORTS edges
+    into them, so an empty radius for one is meaningless. Kept apart from `_unindexed_refusal`:
+    "never scanned" would be false for a directory that is in the index.
+    """
+    bad = data.get("non_file_paths") or []
+    if not bad:
+        return None
+    kinds = data.get("non_file_kinds") or {}
+    return (
+        f"Cannot answer {what} for {project}: blast_radius and affected_tests take file paths, "
+        "and these are not files.\n\n"
+        + "\n".join(f"  ? {p} ({kinds.get(p, 'not a file')})" for p in bad)
+        + "\n\nNo import, test or impact conclusion can be drawn for a directory, project, "
+        "symbol, endpoint or dependency path -- an empty result would be misleading rather "
+        "than reassuring. The whole request is refused so the other paths are not answered "
+        "in isolation. Pass indexed file paths (e.g. src/pkg/mod.py), one per file, and retry."
+    )
+
+
+def _imports_unread_note(paths: list[str]) -> str:
+    """Replaces "(project fully indexed)" when a requested file's imports were never read."""
+    return (
+        " -- NOTE: import edges were not extracted for "
+        + ", ".join(paths)
+        + " (unsupported language, tree-sitter unavailable, document, or indexed before this was "
+        "recorded), so an empty result is not evidence that nothing depends on it."
+    )
+
+
 def _format_blast_radius(data: dict, project: str) -> str:
     refusal = _unindexed_refusal(data, project, "blast radius")
     if refusal:
         raise McpToolRefusal(refusal, code="not_indexed")
+    non_file = _non_file_refusal(data, project, "blast radius")
+    if non_file:
+        raise McpToolRefusal(non_file, code="invalid_argument")
 
     lines = [f"Blast radius for {project}:"]
     caveat = _coverage_caveat(data)
@@ -587,6 +625,15 @@ def _format_blast_radius(data: dict, project: str) -> str:
     lines.append(f"\nChanged files ({len(data['changed'])}):")
     for f in data["changed"]:
         lines.append(f"  * {f}")
+
+    # #911: an empty radius for a file whose imports were never read is not "no dependents".
+    # A missing key (older server) asserts nothing extra; the server lists legacy nodes (no
+    # stamp) in this list too, so unknown is never reported as read.
+    unread = list(data.get("imports_unread_paths") or [])
+    radius_empty = not data["directly_affected"] and not data["transitively_affected"]
+    unread_note = _imports_unread_note(unread) if unread and radius_empty else ""
+    if unread_note:
+        lines.append(f"\nDependents:{unread_note}")
 
     if data["directly_affected"]:
         lines.append(f"\nDirectly affected ({len(data['directly_affected'])}):")
@@ -616,9 +663,10 @@ def _format_blast_radius(data: dict, project: str) -> str:
             "\nAffected tests: none found within the depth limit -- not evidence of absence."
         )
     else:
-        lines.append(
-            "\nAffected tests: none found" + _negative_qualifier(data.get("coverage"))
-        )
+        qualifier = _negative_qualifier(data.get("coverage"))
+        if unread_note and qualifier == _FULLY_INDEXED:
+            qualifier = ""  # the Dependents line above already says why this proves nothing
+        lines.append("\nAffected tests: none found" + qualifier)
 
     if data["cross_project_refs"]:
         lines.append("\nCross-project impact:")
@@ -667,6 +715,9 @@ def _format_blast_radius(data: dict, project: str) -> str:
 
 
 def _format_affected_tests(data: dict, *, neg: str = "") -> str:
+    non_file = _non_file_refusal(data, "this project", "affected tests")
+    if non_file:
+        raise McpToolRefusal(non_file, code="invalid_argument")
     lines = []
     cannot_determine = False
 

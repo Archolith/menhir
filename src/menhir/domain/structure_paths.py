@@ -105,7 +105,39 @@ def normalize_query_paths(paths: list[str], root_path: str = "") -> tuple[list[s
     return out, rewrites
 
 
+#: `structure_role` values a FILE node can carry: exactly what the scanner's
+#: `_classify_file_role` returns. An allow-list (#911): `directory`, `project`, `endpoint`,
+#: `dependency`, `symbol` and a null/legacy role are all not files, so a query that takes file
+#: paths must never read a node at one of those paths as "an indexed file".
+STRUCTURE_FILE_ROLES: frozenset[str] = frozenset(
+    {"file", "entrypoint", "config", "test", "document"}
+)
+
+_NON_FILE_KINDS = {
+    "directory": "directory",
+    "project": "project",
+    "symbol": "symbol",
+    "endpoint": "endpoint",
+    "dependency": "dependency",
+}
+
+
+def is_file_role(role: object) -> bool:
+    """True only for a role in `STRUCTURE_FILE_ROLES`; None / unknown fails closed."""
+    return isinstance(role, str) and role in STRUCTURE_FILE_ROLES
+
+
+def non_file_kind(role: object) -> str:
+    """Human label for a node that exists at a path but is not a file."""
+    if isinstance(role, str) and role in _NON_FILE_KINDS:
+        return _NON_FILE_KINDS[role]
+    return "unrecognized node (role unknown)"
+
+
 __all__ = [
+    "STRUCTURE_FILE_ROLES",
+    "is_file_role",
+    "non_file_kind",
     "is_absolute_spelling",
     "normalize_query_path",
     "normalize_query_paths",

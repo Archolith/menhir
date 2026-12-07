@@ -391,6 +391,8 @@ class StructureGraphWriter:
                 "file_mtime": f.file_mtime,
                 "structure_stack_root": getattr(f, "stack_root", "") or "",
                 "structure_test_runner": getattr(f, "test_runner", "") or "",
+                # #911: True only when this scan read the file's imports for IMPORTS edges.
+                "structure_imports_read": bool(getattr(f, "imports_read", False)),
                 "session_id": session_id,
                 "user_id": user_id,
                 "now": now,
@@ -746,6 +748,16 @@ class StructureGraphWriter:
         from menhir.infrastructure.graph_backend import build_graph_backend
 
         return (self._backend or build_graph_backend(self.neo4j)).structure_reads().which_paths_indexed(project, file_paths)
+
+    def path_index_states(self, project: str, file_paths: list[str]) -> dict[str, dict[str, Any]]:
+        """`{path: {"role", "imports_read"}}` for every path with a node, matched EXACTLY (#911).
+
+        `which_paths_indexed` is the file-role subset of this; use this when the caller must tell
+        "no node" from "a node that is not a file" (directory, project, symbol, endpoint).
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().path_index_states(project, file_paths)
 
     def get_scan_fingerprint(
         self, project_name: str, *, project_id: str | None = None
@@ -1449,6 +1461,22 @@ class StructureGraphWriter:
 
         # Get the full blast radius first
         radius = self.query_blast_radius(project, file_paths, max_depth=max_depth)
+        if radius.get("non_file_paths"):
+            # #911: a directory/project/symbol/endpoint input has no import edges, so the empty
+            # test set below would fall through to the bare full-suite command. Refuse instead.
+            return {
+                "changed_files": radius["changed"],
+                "affected_source_files": [],
+                "test_files": [],
+                "test_command": "",
+                "test_commands": [],
+                "unindexed_paths": radius.get("unindexed_paths", []),
+                "non_file_paths": radius["non_file_paths"],
+                "non_file_kinds": radius.get("non_file_kinds", {}),
+                "coverage": radius.get("coverage", {}),
+                "max_depth": max_depth,
+                "depth_truncated": False,
+            }
         file_paths = radius["changed"]  # the stored spellings it actually matched (#679)
 
         # Collect unique test files
@@ -1849,6 +1877,7 @@ class StructureGraphWriter:
                 n.file_mtime = coalesce(row.file_mtime, 0.0),
                 n.structure_stack_root = row.structure_stack_root,
                 n.structure_test_runner = row.structure_test_runner,
+                n.structure_imports_read = row.structure_imports_read,
                 n.hot_count = 0,
                 n.session_id = row.session_id,
                 n.user_id = row.user_id,
@@ -1863,7 +1892,8 @@ class StructureGraphWriter:
                 n.name = row.name,
                 n.file_mtime = coalesce(row.file_mtime, n.file_mtime),
                 n.structure_stack_root = row.structure_stack_root,
-                n.structure_test_runner = row.structure_test_runner
+                n.structure_test_runner = row.structure_test_runner,
+                n.structure_imports_read = row.structure_imports_read
             """,
             {"rows": rows, "sc": STRUCTURE_SOURCE_CONFIDENCE},
         )

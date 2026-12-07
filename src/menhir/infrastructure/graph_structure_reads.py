@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
+from menhir.domain.structure_paths import is_file_role, non_file_kind
 
 
 class GraphStructureReads:
@@ -67,18 +68,44 @@ class GraphStructureReads:
         `domain.structure_paths`). Normalizing again here, differently, is what let
         `/src/a.py` count as indexed while the traversal matched nothing (#679).
         """
+        return {
+            p for p, state in self.path_index_states(project, file_paths).items()
+            if is_file_role(state["role"])
+        }
+
+    def path_index_states(self, project: str, file_paths: list[str]) -> dict[str, dict[str, Any]]:
+        """For each of *file_paths* that has ANY node, `{"role": ..., "imports_read": ...}` (#911).
+
+        A node at the path is not proof of an indexed FILE: directories, the project (`.`),
+        endpoints, dependencies and symbols all live at `structure_path` too. The caller
+        classifies with `domain.structure_paths.is_file_role`. `imports_read` is the scan's
+        per-file "its imports were read for IMPORTS edges" stamp; None means a legacy node
+        that never recorded it (unknown, not False).
+        """
         if not file_paths:
-            return set()
+            return {}
         rows = self._store.execute(
             """
             UNWIND $paths AS p
             MATCH (n:Entity {structure_project: $proj, structure_path: p})
-            RETURN DISTINCT n.structure_path AS path
+            RETURN DISTINCT n.structure_path AS path, n.structure_role AS role,
+                   n.structure_imports_read AS imports_read
             """,
             {"proj": project, "paths": list(dict.fromkeys(file_paths))},
         )
         wanted = set(file_paths)
-        return {str(r["path"]) for r in rows if str(r.get("path") or "") in wanted}
+        states: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            path = str(r.get("path") or "")
+            if path not in wanted:
+                continue
+            state = {"role": r.get("role"), "imports_read": r.get("imports_read")}
+            # Two nodes at one path: a file reading wins over a non-file one.
+            if path not in states or (
+                not is_file_role(states[path]["role"]) and is_file_role(state["role"])
+            ):
+                states[path] = state
+        return states
 
     # ------------------------------------------------------------------
     # Read queries -- used by query_structure MCP tool
@@ -676,8 +703,21 @@ class GraphStructureReads:
         # Coverage qualification: which requested paths are actually in the index, and is the
         # project's index complete? Without this the caller cannot distinguish "nothing
         # depends on this file" from "this file was never scanned".
-        indexed = self.which_paths_indexed(project, list(file_paths))
+        # #911: a node at the path is not enough -- a directory, `.`, an endpoint or a symbol
+        # has one too. Only a file-role node counts as indexed; the rest are `non_file_paths`
+        # (their own refusal: "never scanned" would be false for a directory), and a path with
+        # no node at all stays in `unindexed_paths`.
+        states = self.path_index_states(project, list(file_paths))
+        non_file = {p: s["role"] for p, s in states.items() if not is_file_role(s["role"])}
+        # A file whose imports the scan did not read has no IMPORTS edges by construction, so
+        # its empty radius proves nothing. A legacy node (None) is unknown, which is not read.
+        imports_unread = sorted(
+            p for p, s in states.items() if is_file_role(s["role"]) and s["imports_read"] is not True
+        )
         return {
+            "non_file_paths": sorted(non_file),
+            "non_file_kinds": {p: non_file_kind(non_file[p]) for p in sorted(non_file)},
+            "imports_unread_paths": imports_unread,
             "changed": sorted(changed_set),
             "directly_affected": sorted(direct),
             "transitively_affected": sorted(transitive),
@@ -690,6 +730,6 @@ class GraphStructureReads:
             "function_callers_truncated": function_callers_truncated,
             "max_depth": max_depth,
             "depth_truncated": depth_truncated,
-            "unindexed_paths": sorted(p for p in file_paths if p not in indexed),
+            "unindexed_paths": sorted(p for p in file_paths if p not in states),
             "coverage": self.get_project_coverage(project),
         }

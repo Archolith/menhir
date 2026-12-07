@@ -1,3 +1,23 @@
+## 2026-12-06 - blast_radius and affected_tests no longer give a false all-clear for non-file paths or files with unread imports (#911)
+
+- `src/menhir/domain/structure_paths.py`: `STRUCTURE_FILE_ROLES` (file, entrypoint, config, test,
+  document) is the one allow-list of file roles; a null or unknown role is not a file.
+- `src/menhir/infrastructure/graph_structure_reads.py`, `structure_queries.py`:
+  `path_index_states` returns each path's role and `structure_imports_read`; `which_paths_indexed`
+  is now its file-role subset. `query_blast_radius` adds `non_file_paths` (sorted; a directory,
+  `.`, symbol, endpoint or dependency path, or an unknown-role node), `non_file_kinds` and
+  `imports_unread_paths`. `unindexed_paths` still means "no node at all". `query_affected_tests`
+  returns early on a non-file path instead of reaching the bare `pytest` fallback.
+- `src/menhir/mcp/tools/recall/query_structure.py`: a non-empty `non_file_paths` refuses the whole
+  request (`invalid_argument`) naming each path and its kind. An empty radius for a file whose
+  imports were not read says import edges were not extracted instead of "(project fully indexed)".
+- `src/menhir/infrastructure/project_scanner.py`, `polyglot_treesitter.py`: the scan stamps
+  `structure_imports_read` on file nodes (True only when Python's `ast` or tree-sitter read that
+  file's imports; documents and unsupported extensions are False). `SCANNER_SCHEMA_VERSION` is 13,
+  so every project re-scans once to gain the stamp; until then a node with no stamp counts as unread.
+- `tests/test_structure_query_paths.py`: the `_RecordingNeo4j` fake returns a `file` role for an
+  indexed path. New: `tests/test_structure_non_file_paths_911.py`.
+
 ## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
 
 - `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
