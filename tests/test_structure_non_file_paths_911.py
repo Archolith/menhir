@@ -192,11 +192,11 @@ def test_typescript_file_with_incomplete_group_is_not_fully_indexed() -> None:
 
 def test_normal_indexed_python_file_still_asserts_full_index() -> None:
     out = text_of(_blast_text(_blast(imports_incomplete_paths=[], imports_unread_paths=[])))
-    assert "(project fully indexed)" in out
+    assert "(no dependents found within supported static import analysis)" in out
 
 
 def test_older_server_without_the_new_fields_keeps_old_output() -> None:
-    assert "(project fully indexed)" in text_of(_blast_text(_blast()))
+    assert "(no dependents found within supported static import analysis)" in text_of(_blast_text(_blast()))
 
 
 # --- scanner stamp ----------------------------------------------------------

@@ -562,16 +562,17 @@ def import_group_for_path(rel_path: str) -> str:
 
     `python`; `js/ts` (.js .jsx .mjs .cjs .ts .tsx ...); `jvm` (Java + Kotlin); `c/cpp` (headers
     are shared between them); every other Tier-1 language by itself; and `unsupported:<ext>` for
-    an extension no extractor handles (minified bundles included), whose importers are never
-    known. The scan's coverage write and the blast-radius read both use this one function.
+    an extension no extractor handles, whose importers are never known. A file whose extension
+    maps to a language stays in that language's group even when `lang_for_path` rejects it
+    (minified bundles such as `x.min.js`): its import status is `unsupported`, so it counts as
+    incomplete in its group and caveats that group's targets (fail closed). The scan's coverage
+    write and the blast-radius read both use this one function.
     """
     ext = os.path.splitext(rel_path)[1].lower()
     if ext == ".py":
         return "python"
-    lang = lang_for_path(rel_path)
+    lang = lang_for_path(rel_path) or EXT_TO_LANG.get(ext)
     if lang is None:
-        if ext in EXT_TO_LANG:
-            return f"unsupported:minified{ext}"
         return f"unsupported:{ext or '(no extension)'}"
     if lang in _TS_JS_LANGS:
         return "js/ts"

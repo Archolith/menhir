@@ -618,6 +618,10 @@ def _imports_incomplete_caveat(data: dict, *, what: str) -> str | None:
 
 
 _NOT_EVIDENCE = " -- not evidence of absence (see the NOTE above on import coverage)"
+# #911: the empty negative for the two dependency-sensitive queries (blast_radius tests,
+# affected_tests). "Fully indexed" overstates it: dynamic imports, plugin loading and
+# reflection are invisible to static import extraction.
+_STATIC_ANALYSIS_COMPLETE = " (no dependents found within supported static import analysis)"
 
 
 def _format_blast_radius(data: dict, project: str) -> str:
@@ -674,6 +678,8 @@ def _format_blast_radius(data: dict, project: str) -> str:
         qualifier = _negative_qualifier(data.get("coverage"))
         if incomplete and qualifier == _FULLY_INDEXED:
             qualifier = _NOT_EVIDENCE
+        elif qualifier == _FULLY_INDEXED:
+            qualifier = _STATIC_ANALYSIS_COMPLETE
         lines.append("\nAffected tests: none found" + qualifier)
 
     if data["cross_project_refs"]:
@@ -764,6 +770,8 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
             incomplete = _imports_incomplete_caveat(data, what="the test selection")
             if incomplete and neg == _FULLY_INDEXED:
                 neg = _NOT_EVIDENCE  # #911: importing tests may be missing, not absent
+            elif neg == _FULLY_INDEXED:
+                neg = _STATIC_ANALYSIS_COMPLETE
             lines.append(f"No specific tests found for the changed files.{neg}")
             if incomplete:
                 lines.append(incomplete)
@@ -807,10 +815,23 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     lines.append("\nCommand:" if len(commands) == 1 else "\nCommands (one per stack root):")
     lines.extend(f"  {c}" for c in commands)
 
-    # #911: a targeted list built from incomplete import edges can miss importing tests.
+    # #911: a targeted list built from incomplete import edges, or from a partial index (files
+    # beyond the scan cap were never read, so their tests are unknown), can miss tests.
     incomplete = _imports_incomplete_caveat(data, what="this test list")
-    if incomplete:
-        lines.append(f"\nWARNING: this list may miss tests. {incomplete}")
+    cov = data.get("coverage") or {}
+    partial_note = (
+        f"NOTE: this project is only partially indexed ({cov.get('files_indexed')}/"
+        f"{cov.get('files_eligible')} files), so tests among the unindexed files are not in "
+        "this list."
+        if cov.get("partial_index")
+        else None
+    )
+    if incomplete or partial_note:
+        lines.append("\nWARNING: this list may miss tests.")
+        if partial_note:
+            lines.append(partial_note)
+        if incomplete:
+            lines.append(incomplete)
         lines.append("Recommendation: also run the full test suite for these changes.")
     return "\n".join(lines)
 

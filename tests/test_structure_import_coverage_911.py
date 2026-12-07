@@ -31,6 +31,7 @@ from tests.test_structure_queries import RecordingNeo4j, _make_scan
 pytestmark = [pytest.mark.unit]
 
 _UNSET = object()
+_STATIC_OK = "(no dependents found within supported static import analysis)"
 
 
 class _CoverageNeo4j(_RecordingNeo4j):
@@ -80,7 +81,7 @@ def test_readable_target_with_an_unreadable_importer_is_caveated() -> None:
 def test_complete_python_group_keeps_the_full_index_claim() -> None:
     radius = _radius(["src/a.py"], import_cov={"python": {"files": 3, "incomplete": 0}})
     assert radius["imports_incomplete_paths"] == []
-    assert "(project fully indexed)" in _format(radius, "src/a.py")
+    assert _STATIC_OK in _format(radius, "src/a.py")
 
 
 # (b) mixed-language project, only js/ts incomplete --------------------------
@@ -91,7 +92,7 @@ _MIXED = {"python": {"files": 5, "incomplete": 0}, "js/ts": {"files": 4, "incomp
 def test_python_request_stays_clean_when_only_typescript_is_incomplete() -> None:
     radius = _radius(["src/a.py"], import_cov=_MIXED)
     assert radius["imports_incomplete_paths"] == []
-    assert "(project fully indexed)" in _format(radius, "src/a.py")
+    assert _STATIC_OK in _format(radius, "src/a.py")
 
 
 def test_typescript_request_is_caveated_when_its_group_is_incomplete() -> None:
@@ -251,7 +252,7 @@ def test_unsupported_extension_is_its_own_always_incomplete_group() -> None:
     assert import_group_for_path("src/App.cs") == "unsupported:.cs"
     assert import_group_for_path("web/a.tsx") == "js/ts"
     assert import_group_for_path("A.java") == import_group_for_path("B.kt") == "jvm"
-    assert import_group_for_path("vendor/x.min.js") == "unsupported:minified.js"
+    assert import_group_for_path("vendor/x.min.js") == "js/ts"  # minified stays in its group
     assert import_coverage([FileEntry("src/App.cs")]) == {"unsupported:.cs": {"files": 1, "incomplete": 1}}
 
     radius = _radius(
@@ -284,7 +285,7 @@ def test_typescript_target_without_component_files_stays_clean() -> None:
     cov = {"js/ts": {"files": 4, "incomplete": 0}, "python": {"files": 2, "incomplete": 0}}
     radius = _radius(["web/a.ts"], indexed=frozenset({"web/a.ts"}), import_cov=cov)
     assert radius["imports_incomplete_paths"] == []
-    assert "(project fully indexed)" in _format(radius, "web/a.ts")
+    assert _STATIC_OK in _format(radius, "web/a.ts")
 
 
 def test_notebooks_caveat_a_python_target() -> None:
@@ -307,3 +308,65 @@ def test_go_target_is_unaffected_by_vue_files() -> None:
     cov = {"go": {"files": 5, "incomplete": 0}, "unsupported:.vue": {"files": 12, "incomplete": 12}}
     radius = _radius(["cmd/main.go"], indexed=frozenset({"cmd/main.go"}), import_cov=cov)
     assert radius["imports_incomplete_paths"] == []
+
+
+# minified bundles stay in their language group (fail closed) ----------------
+
+
+def test_minified_bundle_counts_as_incomplete_in_its_language_group() -> None:
+    files = [
+        FileEntry("web/a.js", import_status="read"),
+        FileEntry("web/b.ts", import_status="read"),
+        FileEntry("vendor/x.min.js"),  # lang_for_path rejects it; status stays unsupported
+    ]
+    cov = import_coverage(files)
+    assert cov == {"js/ts": {"files": 3, "incomplete": 1}}
+    assert not any(g.startswith("unsupported:") for g in cov)
+
+    radius = _radius(["web/a.js"], indexed=frozenset({"web/a.js"}), import_cov=cov)
+    assert radius["imports_incomplete_reasons"] == {"web/a.js": "js/ts: 1 of 3 files not fully read"}
+    out = _format(radius, "web/a.js")
+    assert "web/a.js: js/ts: 1 of 3 files not fully read" in out
+    assert _STATIC_OK not in out and "fully indexed" not in out
+
+
+# a non-empty selection from a partial index warns ----------------------------
+
+
+def test_non_empty_selection_from_partial_index_warns() -> None:
+    data = _tests_data(
+        ["tests/test_a.py"], imports_incomplete_paths=[], imports_incomplete_reasons={},
+        coverage={"known": True, "partial_index": True, "files_indexed": 40, "files_eligible": 100},
+    )
+    out = _format(data, "a.py", "affected_tests")
+    assert "tests/test_a.py" in out
+    assert "WARNING: this list may miss tests." in out
+    assert "only partially indexed (40/100 files)" in out
+    assert "also run the full test suite" in out
+
+
+def test_partial_index_and_incomplete_imports_share_one_warning() -> None:
+    data = _tests_data(
+        ["tests/test_a.py"],
+        coverage={"known": True, "partial_index": True, "files_indexed": 40, "files_eligible": 100},
+    )
+    out = _format(data, "a.py", "affected_tests")
+    assert out.count("WARNING") == 1
+    assert "only partially indexed (40/100 files)" in out
+    assert "a.py: python: 2 of 9 files not fully read" in out
+
+
+def test_full_index_with_complete_imports_has_no_warning() -> None:
+    data = _tests_data(
+        ["tests/test_a.py"], imports_incomplete_paths=[], imports_incomplete_reasons={},
+        coverage={"known": True, "partial_index": False, "files_indexed": 10, "files_eligible": 10},
+    )
+    out = _format(data, "a.py", "affected_tests")
+    assert "WARNING" not in out and "partially indexed" not in out
+
+
+def test_empty_selection_names_static_analysis_not_full_index() -> None:
+    data = _tests_data([], imports_incomplete_paths=[], imports_incomplete_reasons={},
+                       coverage={"known": True, "partial_index": False})
+    out = _format(data, "a.py", "affected_tests")
+    assert _STATIC_OK in out and "fully indexed" not in out

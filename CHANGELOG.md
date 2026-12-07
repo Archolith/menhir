@@ -15,7 +15,9 @@
   extensions with no extractor or no tree-sitter). It also writes `structure_import_coverage` on
   the project node: a JSON string `{group: {"files", "incomplete"}}` per language group (python,
   js/ts, jvm, c/cpp, each other tree-sitter language, `unsupported:<ext>`), documents excluded.
-  `import_group_for_path` in `polyglot_treesitter.py` is the one extension-to-group function.
+  `import_group_for_path` in `polyglot_treesitter.py` is the one extension-to-group function; a
+  minified file (`x.min.js`) stays in its language's group as an `unsupported` file, so vendored
+  bundles caveat every js/ts target (fail closed).
   `get_project_coverage` returns it parsed (missing or unreadable is None, unknown).
   `query_blast_radius` adds `imports_incomplete_paths` and `imports_incomplete_reasons`, one entry
   per requested file whose group has incomplete files, is absent, is unknown, is unsupported, or
@@ -27,8 +29,10 @@
   request (`invalid_argument`) naming each path and its kind. When `imports_incomplete_paths` is
   non-empty, blast_radius always shows a NOTE naming those paths and reasons, even when it lists
   dependents, and no empty answer says "(project fully indexed)". A targeted affected_tests list
-  gets a warning that it may miss tests and advice to also run the full suite. An empty list never
-  says "fully indexed".
+  gets one warning that it may miss tests, naming the incomplete imports and/or a partial index,
+  and advice to also run the full suite. On a complete index, the empty blast_radius tests line
+  and the empty affected_tests answer now read "(no dependents found within supported static
+  import analysis)" instead of "(project fully indexed)"; other query types are unchanged.
 - `src/menhir/infrastructure/project_scanner.py`, `polyglot_treesitter.py`: `_python_imports_checked`
   reports a syntax error and returns the same imports as before. `extract_polyglot_imports(states=)`
   fills a per-file state map. `SCANNER_SCHEMA_VERSION` is 13, so every project re-scans once. Until
