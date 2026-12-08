@@ -295,10 +295,6 @@ jobs:
   online-tests:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    env:
-      # GitHub publishes the service port on the runner host; a Forgejo runner reaches the
-      # service container by name on its own port.
-      TEST_NEO4J_URI: ${{ github.server_url == 'https://github.com' && 'bolt://localhost:7688' || 'bolt://neo4j:7687' }}
     timeout-minutes: 20
     services:
       neo4j:
@@ -308,14 +304,20 @@ jobs:
           NEO4J_PLUGINS: '["apoc"]'
           NEO4J_server_memory_heap_max__size: 512m
         ports:
-          # 7688 mirrors docker-compose.test.yml, so the URI matches local runs exactly.
-          - 7688:7687
+          - 7687
         options: >-
           --health-cmd "wget -qO- http://localhost:7474 || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 20
     steps:
+      # GitHub runs this job on the VM, so it reaches the service through the host port Docker
+      # picked (`ports: - 7687` publishes 7687 on a random free host port). A Forgejo runner runs
+      # the job in a container on the service's network and reaches it by name. No fixed host
+      # port: two runs on one runner host would otherwise collide on it.
+      - name: Resolve the Neo4j URI
+        run: echo "TEST_NEO4J_URI=${{ github.server_url == 'https://github.com' && format('bolt://127.0.0.1:{0}', job.services.neo4j.ports['7687']) || 'bolt://neo4j:7687' }}" >> "$GITHUB_ENV"
+
       - name: Checkout menhir
         uses: actions/checkout@v4
         with:
@@ -421,10 +423,6 @@ jobs:
   stdio-e2e:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
-    env:
-      # GitHub publishes the service port on the runner host; a Forgejo runner reaches the
-      # service container by name on its own port.
-      TEST_NEO4J_URI: ${{ github.server_url == 'https://github.com' && 'bolt://127.0.0.1:7690' || 'bolt://neo4j:7687' }}
     # Generous: E2E-7 kills a backend mid-enrichment and waits up to 10 minutes for the
     # restarted one to settle the interrupted episode, and the runner is slower than a
     # workstation. A tight cap here would fail the job for being slow rather than wrong.
@@ -436,13 +434,20 @@ jobs:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_server_memory_heap_max__size: 512m
         ports:
-          - 7690:7687
+          - 7687
         options: >-
           --health-cmd "wget -qO- http://localhost:7474 || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 20
     steps:
+      # GitHub runs this job on the VM, so it reaches the service through the host port Docker
+      # picked (`ports: - 7687` publishes 7687 on a random free host port). A Forgejo runner runs
+      # the job in a container on the service's network and reaches it by name. No fixed host
+      # port: two runs on one runner host would otherwise collide on it.
+      - name: Resolve the Neo4j URI
+        run: echo "TEST_NEO4J_URI=${{ github.server_url == 'https://github.com' && format('bolt://127.0.0.1:{0}', job.services.neo4j.ports['7687']) || 'bolt://neo4j:7687' }}" >> "$GITHUB_ENV"
+
       - name: Checkout menhir
         uses: actions/checkout@v4
         with:
@@ -462,9 +467,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ./menhir build pytest pytest-asyncio pytest-timeout
 
-      # Port 7690, not 7688. The graph-backed job above owns 7688, and every lane here
-      # DETACH DELETEs the graph between lanes -- sharing the port would let this job
-      # destroy that job's data mid-run and surface as failures that look like defects.
+      # Its own service container, never online-tests' Neo4j: every lane here DETACH DELETEs
+      # the graph between lanes, which would destroy that job's data mid-run.
       - name: Verify the disposable Neo4j is reachable
         working-directory: menhir
         run: |
