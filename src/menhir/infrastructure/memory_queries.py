@@ -3927,3 +3927,13 @@ class MemoryQueryRepository:
             "watermarks_reset": int(row.get("watermarks_reset", 0) or 0),
             "repairs": [dict(r) for r in (row.get("repairs") or [])],
         }
+
+
+#: Erasure's derived-data classification, public for the in-place re-extraction detach (#469,
+#: ``namespace_rebuild_erase``): it must classify a removed episode's edges and entities exactly as
+#: erasure does, so it uses these rather than copies.
+DERIVED_ENTITY_MATCH_SCOPED = MemoryQueryRepository._DERIVED_ENTITY_MATCH.replace(
+    "__ENTITY_NS_FILTER__", MemoryQueryRepository._DERIVED_ENTITY_NS_FILTER
+)
+DERIVED_EDGE_NS_FILTER = MemoryQueryRepository._DERIVED_EDGE_NS_FILTER
+DERIVED_CONFLICT_NS_FILTER = MemoryQueryRepository._DERIVED_CONFLICT_NS_FILTER

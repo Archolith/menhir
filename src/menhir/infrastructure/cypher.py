@@ -612,3 +612,22 @@ def build_reset_or_fail_query(
         ))
         .return_raw(f"count(n) AS {return_alias}")
         .build())
+
+
+#: ``force_reenrich``'s PENDING reset, as SET clauses over ``n``. Shared by
+#: ``EpisodeMaintenanceRepository.force_reset_failed_episode`` and the in-place re-extraction
+#: rebuild erase (#469, ``namespace_rebuild_erase``), so the two resets cannot drift apart.
+FORCE_RESET_SET: tuple[str, ...] = (
+    "n.processing_state = 'PENDING'",
+    "n.processing_stage = 'queued'",
+    "n.processing_progress = 0.0",
+    "n.processing_steps_completed = 0",
+    "n.processing_llm_tasks_attempt = 0",
+    "n.processing_attempts = 0",
+    "n.processing_owner = null",
+    "n.processing_lease_expires_at = null",
+    "n.processing_heartbeat_at = datetime()",
+    "n.processing_started_at = null",
+    "n.processing_completed_at = null",
+    "n.processing_error = null",
+)

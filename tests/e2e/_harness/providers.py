@@ -192,6 +192,10 @@ class FailingProviderHandler(BaseHTTPRequestHandler):
 class DeterministicProviderHandler(BaseHTTPRequestHandler):
     """Small OpenAI-compatible provider for the required CI acceptance lane."""
 
+    #: weight of the shared embedding slot; each token adds 0.05 to its own slot. At 1.0 any two
+    #: short texts score about 0.99, so similarity floors pass everything.
+    EMBEDDING_ANCHOR = 1.0
+
     def do_GET(self) -> None:
         if self.path.rstrip("/") == "/v1/models":
             self._json(
@@ -245,12 +249,12 @@ class DeterministicProviderHandler(BaseHTTPRequestHandler):
         structured = self._structured_response(schema_name, prompt, schema.get("schema") or {})
         self._json(200, self._chat_response(json.dumps(structured)))
 
-    @staticmethod
-    def _embedding(value: str) -> list[float]:
+    @classmethod
+    def _embedding(cls, value: str) -> list[float]:
         # Non-zero and deterministic. A shared anchor keeps this tiny acceptance corpus
         # mutually searchable; hashed token slots retain stable query-specific variation.
         vector = [0.0] * 1536
-        vector[0] = 1.0
+        vector[0] = cls.EMBEDDING_ANCHOR
         for token in re.findall(r"[a-z0-9]+", value.lower()):
             digest = hashlib.sha256(token.encode("utf-8")).digest()
             vector[1 + int.from_bytes(digest[:2], "big") % 1535] += 0.05

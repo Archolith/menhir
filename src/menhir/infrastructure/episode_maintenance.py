@@ -22,6 +22,10 @@ from menhir.infrastructure.cypher import (
     LLM_RESET_SET,
     build_reset_or_fail_query,
 )
+from menhir.infrastructure.namespace_rebuild_erase import (
+    NamespaceEraseResult,
+    erase_namespace_for_rebuild,
+)
 
 #: Rows per terminal-failure sweep. Each row becomes a full-content read plus one MERGE on
 #: ``:Entity`` by ``raw_capture_for``, so this bounds both the fetch and the write loop above it.
@@ -147,6 +151,18 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         )
         rows = self._execute(query, {"uuid": episode_uuid})
         return bool(rows and int(rows[0].get("reset", 0)) > 0)
+
+    def erase_namespace_for_rebuild(
+        self, namespace_key: str, planned: list[tuple[str, str]], *, run_id: str,
+        max_unknown: int = 0,
+    ) -> NamespaceEraseResult:
+        """In-place rebuild (#469): erase a namespace's Graphiti layer and requeue its episodes.
+
+        Raises ``EraseRefused`` with nothing written.
+        """
+        return erase_namespace_for_rebuild(
+            self.neo4j, namespace_key, planned, run_id=run_id, max_unknown=max_unknown
+        )
 
     def force_release_episode_lease(self, episode_uuid: str, *, max_attempts: int) -> bool:
         query = build_reset_or_fail_query(

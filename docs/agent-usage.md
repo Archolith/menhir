@@ -68,6 +68,13 @@ default budget of 2000 tokens the ranked memories usually leave little room, so 
   If the receipt says enrichment is pending queue recovery, the memory is already saved.
   Keep the returned episode ID. Never call `add_memory_and_track` afterward to wait on that write:
   it takes new text, not an existing episode ID, and would queue another write.
+- To make a write safe to retry, give it an `idempotency_key` unique to that memory (keys are
+  shared by every client of the namespace, so include something random or specific). If the call
+  errors or times out before a receipt comes back, repeat it exactly: same tool, same arguments,
+  same key. The retry returns the first write's episode instead of storing the memory twice. The
+  same key with any other text or option is refused, and so is a retry through the other tool,
+  since `add_memory_and_track` lacks some of `add_memory`'s options. If the receipt says the first
+  write failed, repair that episode rather than writing again. `TEMPORAL` writes take no key.
 - Use `TEMPORAL` with `valid_at` for time-bound reminders. Use workspace/namespace fields explicitly; a
   workspace bootstrap key, a semantic namespace, and a structural project key are different identifiers.
 - Destructive and administrative tools require stronger authority than recall. Use the least-privileged

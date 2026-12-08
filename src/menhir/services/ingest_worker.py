@@ -178,7 +178,7 @@ class IngestWorkerMixin:
         self._claim_gate_logged = False
         replay = active_replay_context()  # a replay reuses the source twin uuid (D5 seeding)
         replay_claim = (
-            {"reserved_twin_uuid": replay.reference["replayed_from"]}
+            {"reserved_twin_uuid": replay.twin_uuid or replay.reference["replayed_from"]}
             if replay is not None and replay.reference
             else {}
         )

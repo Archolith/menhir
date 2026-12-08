@@ -235,7 +235,7 @@ async def test_shared_bootstrap_temporal_graphiti_and_restart(tmp_path: Path, mo
 @pytest.mark.online
 def test_snapshot_identity_survives_reopen_and_copy(tmp_path: Path) -> None:
     pytest.importorskip("redislite.falkordb_client")
-    from menhir.cli.ingest_replay import _store_id
+    from menhir.cli.ingest_replay import store_id as _store_id
     from menhir.infrastructure.graph_backend import build_graph_backend
     from menhir.services.ingest_apply import run_identity, snapshot_identity
 
@@ -270,7 +270,7 @@ def test_snapshot_identity_survives_reopen_and_copy(tmp_path: Path) -> None:
 @pytest.mark.online
 def test_snapshot_identity_distinguishes_graph_and_store(tmp_path: Path) -> None:
     pytest.importorskip("redislite.falkordb_client")
-    from menhir.cli.ingest_replay import _store_id
+    from menhir.cli.ingest_replay import store_id as _store_id
     from menhir.infrastructure.graph_backend import build_graph_backend
     from menhir.services.ingest_apply import run_identity, snapshot_identity
 

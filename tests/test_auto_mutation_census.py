@@ -205,6 +205,12 @@ CLASSIFIED = {
         ("operator", "explicit todo delete"),
     _I + "neo4j_backend/__init__.py::Neo4jBackend.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
+    _I + "namespace_rebuild_erase.py::EDGE_CYPHER":
+        ("replay-only", "#469 ingest-reextract drops edges only the erased twins supported"),
+    _I + "namespace_rebuild_erase.py::ENTITY_CYPHER":
+        ("replay-only", "#469 ingest-reextract drops entities only the erased twins supported"),
+    _I + "namespace_rebuild_erase.py::RESET_CYPHER":
+        ("replay-only", "#469 ingest-reextract deletes the namespace twins before the ordered rebuild"),
 }
 
 _DELETE_RE = re.compile(r"DETACH\s+DELETE|(?<![A-Za-z_])DELETE\s+(?!FROM\b)[a-z_(]")

@@ -108,6 +108,10 @@ _PROMOTE_EDGES_QUERY = (
     "MATCH ()-[r:RELATES_TO {group_id:$ns}]->() "
     "WHERE coalesce(r.scope,'SESSION')='SESSION' SET r.scope='PERSISTENT' RETURN count(*) AS c"
 )
+#: The entities ``promote_namespace_scope`` would touch, counted by scope (same match and default).
+ENTITY_SCOPE_COUNT_QUERY = (
+    "MATCH (n:Entity {group_id:$ns}) RETURN coalesce(n.scope,'SESSION') AS scope, count(*) AS c"
+)
 
 
 class BuildReportQueries:

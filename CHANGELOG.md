@@ -1,3 +1,97 @@
+## 2026-12-07 - CI Neo4j services publish no fixed host port
+
+- `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: `online-tests` and `stdio-e2e` publish the
+  service's 7687 on a Docker-chosen host port (`ports: - 7687`) instead of `7688:7687` / `7690:7687`. A first step
+  writes `TEST_NEO4J_URI` to `$GITHUB_ENV`: on GitHub `bolt://127.0.0.1:<job.services.neo4j.ports['7687']>`, on
+  Forgejo `bolt://neo4j:7687` (service name on the job network, as before). Two runs on one Forgejo runner host
+  collided on 7688 (PR #1212's online-tests failed to start while main's run held it).
+
+## 2026-12-07 - The project index writer refuses the real path under pytest
+
+- `src/menhir/services/scheduler_tasks.py`: `_write_project_index` logs a warning and returns when
+  `PYTEST_CURRENT_TEST` is set and the target is the real `~/.claude/hooks/project-index.json`
+  (`_REAL_PROJECT_INDEX_PATH`). A backstop for the conftest fixture: the hook index was found
+  clobbered with a pytest-tmp "shop" entry again on 2026-12-07, from a checkout predating the fixture.
+- `tests/test_project_index_isolation.py`: refusal under pytest, normal write outside pytest, other
+  paths unaffected.
+
+## 2026-12-07 - Bare entity mention completes READY as policy-empty
+
+- `src/menhir/infrastructure/graphiti_extraction_policy.py`: a turn that is only a name (e.g. `Paul Frankl`) with one entity and no edge in both passes (or an empty repair) now completes READY labelled `bare_entity_mention` instead of a non-retryable relationless failure.
+
+## 2026-12-06 - A replay-served chat answer leaves no usage row or spend (#469)
+
+- `src/menhir/infrastructure/openai_calls.py`: `acreate_chat_completion` / `create_chat_completion` take an
+  optional `on_send` hook, run once only when a provider call is about to be made (never for a served answer).
+- `src/menhir/infrastructure/providers.py`: `OpenAIStyleChatBackend` announces its `llm_usage_events` call
+  (and the report-only budget charge) from `on_send`, so an answer served by replay no longer shows up as
+  paid spend. Paid and non-replay calls are unchanged. A verify-mode miss now leaves no started row.
+- `src/menhir/infrastructure/sync_llm.py`: `make_sync_chat` announces usage from `on_send` the same way.
+- `tests/test_replay_served_usage.py` (new): served, migrate-miss, no-context, failure and verify-miss cases,
+  plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
+  `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
+
+## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
+
+- `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
+  recall names no namespace, reading the default silo where namespace-less writes land (lane reads
+  pass `stamped_namespace(None)`). Other silos' scalar Views stay out of that ranked list, so it
+  never holds a second, conflicting total, and stale-fact suppression runs against the default
+  silo. The count note follows the same rule. Self-tier labeling still needs a namespace. These
+  lanes now also run on unpinned recall that omits the namespace, which adds their reads there.
+- `tests/test_counting_recall_authority_only.py`: a namespace-less recall searches assertions and
+  reads the slot's View in the default silo only, ranks no other silo's scalar View, and plans
+  suppression against the default silo; `tests/test_count_unavailable_hint.py` expects the count
+  note there.
+- `README.md`: totals without a namespace come from the default namespace; pass the hook's
+  workspace as `namespace=` for its totals.
+
+## 2026-12-06 - The A0 recall baseline answers its museum count question with a counted total (#1185)
+
+- `tests/view_baselines/corpus.py`: the corpus subject "me" is the namespace's canonical self, so
+  first-person questions resolve to it and the subject gate admits its slots.
+- `tests/view_baselines/test_stored_view_baselines_live.py`, `test_recall_baselines_live.py`:
+  `populate()` takes a `mode` override. The recall harness rebuilds its namespace with count
+  matching on, as live recall reads it, and embeds the planted assertions before the graph is
+  exported. The frozen-graph test fails if the fixture holds no embedded assertions.
+- `tests/view_baselines/test_recall_baselines_live.py`, `tests/e2e/_harness/providers.py`: the
+  recall harness passes the configured retrieval tuning, as the backend and `build_context` do (the
+  default config has no similarity floor), and embeds through a provider whose shared slot weighs as
+  much as one token (`EMBEDDING_ANCHOR = 0.05`; other users keep 1.0). Unrelated texts now fall below
+  the 0.675 floor instead of scoring about 0.99.
+- `tests/fixtures/view_baselines/`: regenerated. The stored and fold goldens differ only by the
+  new "me" uuid (`stored_raw_properties.json` also reorders its hash-derived ids). The token
+  embedder also serves ingest, so the fixed graph resolves entities differently (38 -> 40). Its
+  assertion embed stamps carry a pinned provider port. The recall golden answers "How many museum
+  visits have I made?" in a0-base-a with an advisory counted verdict, `museum_count` at least 7,
+  and gives no other query a verdict; the frozen test now asserts both.
+- `CHANGELOG-archive.md`: the oldest entry moved there to keep ten.
+
+## 2026-12-06 - MCP writes accept an idempotency key for safe retries (#1186)
+
+- `src/menhir/mcp/tools/ingest/add_memory.py`, `add_memory_and_track.py`: an optional
+  `idempotency_key` (up to 256 characters, stripped) is forwarded to the write. A retry with the same
+  key returns the first episode with "Already stored (same idempotency_key); nothing new was
+  queued." and its processing state, plus repair guidance when that write failed; the tracking tool
+  keeps the note on terminal states. The same key with any other text or option, or through the
+  other tool, is refused with code `idempotency_conflict`, in process and over HTTP. Blank `diff` and
+  `turn_evidence_uuid` count as absent. TEMPORAL writes ignore (and do not validate) the key.
+- `src/menhir/domain/ingest.py`, `src/menhir/services/ingest_intake.py`: the conflict message is a
+  shared constant, so the tools recognize the HTTP 400 form by its text.
+- `docs/agent-usage.md`: when to pass the key.
+
+## 2026-12-06 - Claude Code hooks honor the client's namespace pin (#1187)
+
+- `src/menhir/core/tenancy.py`: `pinned_namespace_for(client_name, settings)` resolves a pin
+  without a request session; `pinned_namespace` uses it.
+- `src/menhir/cli/hook.py`: the recall and post-compact hooks read todos, reminders, context and
+  flagged pins from the pinned namespace of `MENHIR_CLIENT_NAME` when `MENHIR_CLIENT_NAMESPACES`
+  pins it, else from `--workspace`, which still selects the flagged pins' bootstrap scope.
+- `src/menhir/cli/turn_capture.py`: captured turns are written to the pin, overriding
+  `--workspace` and `MENHIR_TURN_NAMESPACE`.
+- `docs/post-install.md`: the pin rule. `tests/test_hook_namespace_pin.py` covers both hooks and
+  capture, pinned and unpinned.
+
 ## 2026-12-06 - Falkor commits Views atomically with certification receipts and bounds write plans (#1174)
 
 - Upgrade `FalkorTxAdapter` and `FalkorProjectionLifecycleRepository.commit()` to compose staged View writes, snapshot re-checks, and the certification receipt into one atomic FalkorDBLite command, with fail-closed refusals for unsupported `ViewRepository._write_version` paths.
@@ -180,7 +274,3 @@
 - `src/menhir/extensions.py`: `EXTENSION_API_VERSION = 1` and a required keyword field `ProjectionExtension.extension_api`. `RuntimeExtensions` refuses a missing, non-int or different value, so an incompatible extension fails at registration, before any graph or runtime resource exists. The number is separate from the package version and goes up only when the extension contract changes.
 - `examples/decision_timeline.py`: declares `extension_api=EXTENSION_API_VERSION`. Extensions written for v0.3.22 must add the field.
 - `tests/test_runtime_extension_registry.py`: a different version, `0`, `True`, a float and a string are refused; the field is required; `create_app` fails before the runtime connects or binds the process registry.
-
-## 2026-12-02 - Graphiti fork 0.32.1.post5: fulltext ranking seam for replay (#469)
-
-- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post5`, fork commit `a46a2edd`. Pins, docs and release checks updated.
