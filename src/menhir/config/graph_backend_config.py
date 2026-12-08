@@ -41,6 +41,20 @@ def load_env_mapping(env_path: Path) -> dict[str, str]:
     }
 
 
+def _read_proc_env_key(key: str) -> str:
+    """Read a known configuration key from process env using literal env-var names."""
+
+    if key == "MENHIR_GRAPH_BACKEND":
+        return os.getenv("MENHIR_GRAPH_BACKEND", "").strip()
+    if key == "MENHIR_FALKOR_PATH":
+        return os.getenv("MENHIR_FALKOR_PATH", "").strip()
+    if key == "MENHIR_STATE_DIR":
+        return os.getenv("MENHIR_STATE_DIR", "").strip()
+    if key == "WORKSPACE_ROOT":
+        return os.getenv("WORKSPACE_ROOT", "").strip()
+    raise ValueError(f"Unsupported env setting key: {key!r}")
+
+
 def resolve_env_setting(
     key: str,
     env_path: Path | None = None,
@@ -49,7 +63,7 @@ def resolve_env_setting(
 ) -> str | None:
     """Resolve *key* with runtime precedence: process env > active *env_path* > None."""
 
-    from_proc = os.getenv(key, "").strip()
+    from_proc = _read_proc_env_key(key)
     if from_proc:
         return from_proc
     mapping = env_values if env_values is not None else (load_env_mapping(env_path) if env_path else {})
