@@ -34,39 +34,44 @@ def _make_checkout(path: Path) -> Path:
 def test_apply_setup_backend_falkor_uses_state_dir_and_is_idempotent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from dotenv import dotenv_values
+
     repo = _make_checkout(tmp_path / "menhir")
     state = tmp_path / "menhir-state"
     monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
 
     first = apply_setup(repo, configure_git_hooks=False, backend="falkor")
-    env_text = (repo / ".env").read_text(encoding="utf-8")
+    parsed = dotenv_values(repo / ".env", interpolate=False)
     expected_default = (state / "menhir.rdb").resolve()
-    assert "MENHIR_GRAPH_BACKEND=falkor" in env_text
-    assert f"MENHIR_FALKOR_PATH={expected_default}" in env_text
+    assert parsed["MENHIR_GRAPH_BACKEND"] == "falkor"
+    assert parsed["MENHIR_FALKOR_PATH"] == str(expected_default)
     # Default database must live under MENHIR_STATE_DIR, never inside the Git checkout.
     assert not expected_default.is_relative_to(repo.resolve())
     assert any("MENHIR_GRAPH_BACKEND" in c for c in first)
 
     # Operator customizes MENHIR_FALKOR_PATH; rerunning setup without --falkor-path preserves it.
     custom_path = str((tmp_path / "custom.rdb").resolve())
-    updated = env_text.replace(str(expected_default), custom_path)
-    (repo / ".env").write_text(updated, encoding="utf-8")
+    cli_setup.upsert_env_keys(repo / ".env", {"MENHIR_FALKOR_PATH": custom_path})
 
     second = apply_setup(repo, configure_git_hooks=False, backend="falkor")
     assert second == []
-    assert f"MENHIR_FALKOR_PATH={custom_path}" in (repo / ".env").read_text(encoding="utf-8")
+    assert dotenv_values(repo / ".env", interpolate=False)["MENHIR_FALKOR_PATH"] == custom_path
 
 
 @pytest.mark.unit
 def test_apply_setup_normalizes_relative_falkor_path_and_rejects_invalid_combinations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from dotenv import dotenv_values
+
     repo = _make_checkout(tmp_path / "menhir")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
 
     apply_setup(repo, configure_git_hooks=False, backend="falkor", falkor_path="data/local.rdb")
     expected_abs = (tmp_path / "data" / "local.rdb").resolve()
-    assert f"MENHIR_FALKOR_PATH={expected_abs}" in (repo / ".env").read_text(encoding="utf-8")
+    assert dotenv_values(repo / ".env", interpolate=False)["MENHIR_FALKOR_PATH"] == str(expected_abs)
 
     with pytest.raises(SetupError, match="not a directory"):
         apply_setup(repo, configure_git_hooks=False, backend="falkor", falkor_path=str(tmp_path))
@@ -89,15 +94,18 @@ def test_apply_setup_normalizes_relative_falkor_path_and_rejects_invalid_combina
 def test_apply_setup_clean_wheel_install_in_state_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from dotenv import dotenv_values
+
     state = tmp_path / "wheel-state"
     state.mkdir()
     monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
 
     changes = apply_setup(state, configure_git_hooks=False, backend="falkor")
     assert any("created" in c for c in changes)
-    env_text = (state / ".env").read_text(encoding="utf-8")
-    assert "MENHIR_GRAPH_BACKEND=falkor" in env_text
-    assert f"MENHIR_FALKOR_PATH={(state / 'menhir.rdb').resolve()}" in env_text
+    parsed = dotenv_values(state / ".env", interpolate=False)
+    assert parsed["MENHIR_GRAPH_BACKEND"] == "falkor"
+    assert parsed["MENHIR_FALKOR_PATH"] == str((state / "menhir.rdb").resolve())
 
 
 @pytest.mark.unit
@@ -135,6 +143,7 @@ def test_cli_setup_preserves_existing_neo4j_install_and_requires_confirmation_to
     (repo / ".env").write_text("NEO4J_URI=bolt://localhost:7687\nNEO4J_USER=neo4j\n", encoding="utf-8")
 
     monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
     monkeypatch.setattr(
         typer,
         "prompt",
@@ -214,6 +223,7 @@ def test_cli_setup_to_readiness_report_is_backend_aware_for_falkor(
     monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
 
     monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: False)
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
     monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, None))
 
     fake_caps = SimpleNamespace(
@@ -261,16 +271,19 @@ def test_setup_uses_dotenv_parsing_process_env_precedence_and_conservative_exist
     - Existing `.env` without `NEO4J_URI` (relying on default Neo4j URI) is still preserved.
     - Custom `ENV_FILE` and `.env`-defined `MENHIR_STATE_DIR` are respected.
     - `--compose-neo4j` against an existing Falkor `.env` fails BEFORE mutating `.env`."""
+    from dotenv import dotenv_values
+
     repo = _make_checkout(tmp_path / "menhir")
     custom_env = tmp_path / "custom.env"
     state_from_env = tmp_path / "state-from-dotenv"
-    custom_env.write_text(
-        f'MENHIR_GRAPH_BACKEND="falkor"\nMENHIR_STATE_DIR="{state_from_env}"\n',
-        encoding="utf-8",
+    cli_setup.upsert_env_keys(
+        custom_env,
+        {"MENHIR_GRAPH_BACKEND": "falkor", "MENHIR_STATE_DIR": str(state_from_env)},
     )
     monkeypatch.setenv("ENV_FILE", str(custom_env))
     monkeypatch.delenv("MENHIR_STATE_DIR", raising=False)
     monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
 
     # P2 #3: --compose-neo4j must reject an existing quoted Falkor config WITHOUT mutating it.
     before = custom_env.read_text(encoding="utf-8")
@@ -282,8 +295,8 @@ def test_setup_uses_dotenv_parsing_process_env_precedence_and_conservative_exist
     # and respects MENHIR_STATE_DIR declared inside that active ENV_FILE.
     apply_setup(repo, configure_git_hooks=False, backend="falkor")
     assert not (repo / ".env").exists()
-    assert f"MENHIR_FALKOR_PATH={(state_from_env / 'menhir.rdb').resolve()}" in custom_env.read_text(
-        encoding="utf-8"
+    assert dotenv_values(custom_env, interpolate=False)["MENHIR_FALKOR_PATH"] == str(
+        (state_from_env / "menhir.rdb").resolve()
     )
 
     # P1 #1: conflicting process env override is detected and rejected before mutating config.
@@ -439,7 +452,7 @@ def test_falkor_path_conflict_dotenv_roundtrip_inspect_platform_and_pip_verify(
     # #4: paths with spaces and duplicate/export lines round-trip cleanly via python-dotenv.
     spaced_path = (tmp_path / "my memories" / "menhir #1.rdb").resolve()
     apply_setup(repo, configure_git_hooks=False, backend="falkor", falkor_path=str(spaced_path))
-    parsed = dotenv_values(custom_env)
+    parsed = dotenv_values(custom_env, interpolate=False)
     assert parsed["MENHIR_GRAPH_BACKEND"] == "falkor"
     assert parsed["MENHIR_FALKOR_PATH"] == str(spaced_path)
 
@@ -452,3 +465,112 @@ def test_falkor_path_conflict_dotenv_roundtrip_inspect_platform_and_pip_verify(
     monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, "0.9.0"))
     with pytest.raises(SetupError, match="runtime verification failed"):
         cli_setup._install_falkor_runtime()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("platform_name", "libc_ver", "expect_supported"),
+    [
+        ("linux", ("glibc", "2.39"), True),
+        ("linux", ("glibc", "2.38"), False),
+        ("linux", ("", ""), False),
+        ("linux", ("glibc", "2.39-0ubuntu8"), True),
+        ("win32", ("", ""), False),
+    ],
+)
+def test_falkor_platform_note_glibc_and_os_parsing(
+    monkeypatch: pytest.MonkeyPatch,
+    platform_name: str,
+    libc_ver: tuple[str, str],
+    expect_supported: bool,
+) -> None:
+    monkeypatch.setattr(cli_setup.sys, "platform", platform_name)
+    monkeypatch.setattr(cli_setup.platform, "libc_ver", lambda: libc_ver)
+    note = cli_setup._falkor_platform_note()
+    if expect_supported:
+        assert note is None
+    else:
+        assert note is not None
+
+
+@pytest.mark.unit
+def test_noninteractive_backend_switch_requires_explicit_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _make_checkout(tmp_path / "menhir")
+    env_file = repo / ".env"
+    original = "NEO4J_URI=bolt://localhost:7687\nNEO4J_USER=neo4j\n"
+    env_file.write_text(original, encoding="utf-8")
+
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: False)
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
+    monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
+
+    # Without --yes-switch-backend: refused with exit 1 and .env unchanged.
+    refused = CliRunner().invoke(
+        app, ["setup", "--repo", str(repo), "--no-git-hooks", "--backend", "falkor"]
+    )
+    assert refused.exit_code == 1
+    assert "--yes-switch-backend" in refused.output
+    assert env_file.read_text(encoding="utf-8") == original
+
+    # With --yes-switch-backend: proceeds cleanly.
+    allowed = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo), "--no-git-hooks", "--backend", "falkor", "--yes-switch-backend"],
+    )
+    assert allowed.exit_code == 0, allowed.output
+    assert "MENHIR_GRAPH_BACKEND=falkor" in env_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value",
+    [
+        "path with spaces",
+        "value#with=hash=and=equals",
+        "single'quote",
+        'double"quote',
+        "both 'single' and \"double\"",
+        r"C:\Users\x\menhir.rdb",
+        "literal $HOME and ${VAR}",
+        "line1\rline2",
+    ],
+)
+def test_upsert_env_keys_round_trips_special_values_verbatim(
+    tmp_path: Path, value: str
+) -> None:
+    from dotenv import dotenv_values
+
+    env_file = tmp_path / ".env"
+    cli_setup.upsert_env_keys(env_file, {"TEST_VAL": value})
+    parsed = dotenv_values(env_file, interpolate=False)
+    assert parsed["TEST_VAL"] == value
+
+
+@pytest.mark.unit
+def test_pip_install_failure_leaves_env_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _make_checkout(tmp_path / "menhir")
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
+    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, None))
+    monkeypatch.setattr(
+        cli_setup,
+        "_install_falkor_runtime",
+        lambda: (_ for _ in ()).throw(SetupError("pip failed: network unreachable")),
+    )
+
+    res = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo), "--no-git-hooks", "--backend", "falkor"],
+        input="y\n",
+    )
+    assert res.exit_code != 0
+    assert "pip failed" in res.output
+    assert not (repo / ".env").exists()

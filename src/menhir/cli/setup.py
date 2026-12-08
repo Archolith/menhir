@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -110,16 +111,21 @@ def _split_env_line(line: str) -> tuple[str, str, str] | None:
 
 
 def _format_env_value(value: str) -> str:
-    """Format a dotenv value so python-dotenv round-trips it verbatim."""
+    """Format a dotenv value so python-dotenv (interpolate=False) round-trips it verbatim."""
 
     if not value:
         return ""
-    needs_quotes = any(ch.isspace() or ch in {"#", '"', "'", "$", "`"} for ch in value)
+    needs_quotes = any(
+        ch.isspace() or ch in {"#", '"', "'", "$", "`", "\\", "=", "\r", "\n"} for ch in value
+    )
     if not needs_quotes:
         return value
-    if "'" not in value and "\n" not in value:
-        return f"'{value}'"
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("\n", "\\n")
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
     return f'"{escaped}"'
 
 
@@ -135,12 +141,6 @@ def _falkor_runtime_status() -> tuple[bool, str | None]:
     return falkor_runtime_status()
 
 
-def _falkor_runtime_installed() -> bool:
-    """True when the qualified embedded FalkorDBLite runtime version is installed."""
-
-    return _falkor_runtime_status()[0]
-
-
 def _falkor_platform_note() -> str | None:
     """Return a warning when embedded FalkorDBLite cannot run on this platform, else None."""
 
@@ -148,14 +148,19 @@ def _falkor_platform_note() -> str | None:
         return "Embedded FalkorDBLite requires Linux (glibc >= 2.39), macOS, or WSL2; use Neo4j on native Windows."
     if sys.platform.startswith("linux"):
         libc, version = platform.libc_ver()
-        if libc == "glibc":
-            numbers = [int(part) for part in version.split(".")[:2] if part.isdigit()]
-            parsed = (numbers[0] if numbers else 0, numbers[1] if len(numbers) > 1 else 0)
-            if parsed < (2, 39):
-                return (
-                    f"falkordblite==0.11.0 requires glibc >= 2.39; this system reports glibc {version}. "
-                    "Use Neo4j instead."
-                )
+        if libc != "glibc":
+            detected = libc or "unknown/musl"
+            return (
+                f"falkordblite=={FALKOR_REQUIRED_VERSION} requires glibc >= 2.39; "
+                f"this Linux system reports {detected!r}. Use Neo4j instead."
+            )
+        match = re.search(r"(\d+)\.(\d+)", version)
+        parsed = (int(match.group(1)), int(match.group(2))) if match else (0, 0)
+        if parsed < (2, 39):
+            return (
+                f"falkordblite=={FALKOR_REQUIRED_VERSION} requires glibc >= 2.39; "
+                f"this system reports glibc {version or 'unknown'}. Use Neo4j instead."
+            )
     return None
 
 
@@ -181,6 +186,25 @@ def _install_falkor_runtime() -> None:
         )
 
 
+def _atomic_write_text(path: Path, payload: str) -> None:
+    """Write *payload* to *path* atomically via a same-directory temp file + os.replace."""
+    import tempfile
+
+    existing_mode = path.stat().st_mode if path.exists() else None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+        if existing_mode is not None:
+            tmp_path.chmod(stat.S_IMODE(existing_mode))
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def upsert_env_keys(
     env_path: Path, updates: dict[str, str | None], *, preserve_nonempty: bool = False,
 ) -> list[str]:
@@ -202,7 +226,7 @@ def upsert_env_keys(
     from dotenv import dotenv_values
 
     lines = env_path.read_text(encoding="utf-8").split("\n") if env_path.exists() else [""]
-    parsed_effective = dotenv_values(env_path) if env_path.is_file() else {}
+    parsed_effective = dotenv_values(env_path, interpolate=False) if env_path.is_file() else {}
     changes: list[str] = []
     active_indices: dict[str, list[int]] = {}
     commented_idx: dict[str, int] = {}
@@ -248,7 +272,7 @@ def upsert_env_keys(
 
     if changes:
         final_lines = [line for i, line in enumerate(lines) if i not in drop_indices]
-        env_path.write_text("\n".join(final_lines), encoding="utf-8", newline="\n")
+        _atomic_write_text(env_path, "\n".join(final_lines))
     return changes
 
 
@@ -589,6 +613,135 @@ def _print_items(items: list[SetupItem]) -> None:
         typer.echo(f"[{labels.get(item.status, item.status.upper())}] {item.name}: {item.detail}")
 
 
+def _prompt_fresh_backend() -> str:
+    note = _falkor_platform_note()
+    if note:
+        typer.echo(note)
+    default_backend = "neo4j" if note else "falkor"
+    while True:
+        choice = typer.prompt(
+            "Which graph backend do you want to use? [falkor/neo4j]", default=default_backend
+        ).strip().lower()
+        if choice in SETUP_BACKENDS:
+            return choice
+        typer.echo(f"Invalid choice {choice!r}; enter one of: {', '.join(SETUP_BACKENDS)}.")
+
+
+def _confirm_backend_switch(
+    prior_backend: str, selected_backend: str, *, yes_switch_backend: bool
+) -> None:
+    typer.echo(
+        f"Warning: switching graph backend from '{prior_backend}' to '{selected_backend}' "
+        "does NOT migrate existing memories."
+    )
+    if yes_switch_backend:
+        return
+    if not _is_interactive_stdin():
+        raise SetupError(
+            f"Refusing to switch graph backend from '{prior_backend}' to '{selected_backend}' "
+            "without a TTY. Re-run with --yes-switch-backend to confirm."
+        )
+    if not typer.confirm(
+        f"Switch configured backend from '{prior_backend}' to '{selected_backend}'?",
+        default=False,
+    ):
+        raise SetupError("Backend switch cancelled; existing configuration preserved.")
+
+
+def _ensure_falkor_runtime(target_backend: str) -> tuple[bool, bool]:
+    if target_backend != "falkor":
+        return False, False
+    runtime_ok, installed_ver = _falkor_runtime_status()
+    if runtime_ok:
+        return False, False
+    if installed_ver and installed_ver != FALKOR_REQUIRED_VERSION:
+        typer.echo(f"Found falkordblite=={installed_ver}; Menhir requires {FALKOR_EXTRA_SPEC}.")
+    if _is_interactive_stdin() and typer.confirm(
+        f"Install optional embedded FalkorDBLite runtime ({FALKOR_EXTRA_SPEC}) now?",
+        default=True,
+    ):
+        _install_falkor_runtime()
+        return True, False
+    return False, True
+
+
+def _prepare_backend_selection(
+    *,
+    env_path: Path,
+    create_env: bool,
+    backend: str | None,
+    compose_neo4j: bool,
+    falkor_path: str | None,
+    provider: str | None,
+    yes_switch_backend: bool,
+) -> tuple[str | None, str, bool, bool]:
+    """Prompt (if needed), validate, confirm switches, and optionally install FalkorDBLite
+    before `.env` is mutated. Returns `(selected_backend, target_backend, installed_runtime, needs_hint)`."""
+    prior_backend = detect_prior_backend(env_path) if create_env else None
+    selected_backend = backend.strip().lower() if backend else None
+    if (
+        create_env
+        and selected_backend is None
+        and not compose_neo4j
+        and _is_interactive_stdin()
+        and prior_backend is None
+    ):
+        selected_backend = _prompt_fresh_backend()
+
+    target_backend = resolve_effective_backend(
+        explicit_backend=selected_backend,
+        env_path=env_path if env_path.is_file() else None,
+    )
+    try:
+        validate_backend_options(
+            effective_backend=target_backend,
+            explicit_backend=selected_backend,
+            compose_neo4j=compose_neo4j,
+            falkor_path=falkor_path,
+            create_env=create_env,
+            provider=provider,
+        )
+    except ValueError as exc:
+        raise SetupError(str(exc)) from exc
+    if selected_backend == "falkor":
+        platform_note = _falkor_platform_note()
+        if platform_note is not None:
+            raise SetupError(platform_note)
+
+    if (
+        create_env
+        and selected_backend is not None
+        and prior_backend is not None
+        and selected_backend != prior_backend
+    ):
+        _confirm_backend_switch(
+            prior_backend, selected_backend, yes_switch_backend=yes_switch_backend
+        )
+
+    installed_runtime, needs_runtime_hint = _ensure_falkor_runtime(target_backend)
+    return selected_backend, target_backend, installed_runtime, needs_runtime_hint
+
+
+def _resolve_capture_turns(
+    capture_turns: bool | None, *, install_claude: bool, hook_location: str, checkout: Path
+) -> bool | None:
+    if capture_turns is not None and not install_claude:
+        typer.echo("--capture-turns/--no-capture-turns needs --install-claude-hooks; ignored.")
+    if not install_claude:
+        return None
+    if capture_turns is not None:
+        return capture_turns
+    if not sys.stdin.isatty():
+        return None
+    previous = installed_capture_state(hook_location, checkout)
+    return typer.confirm(
+        "Also record what you type to Menhir so counts and current values work?\n"
+        "  Only prompts matching a keyword filter (about 1 in 5 in testing) are kept, scrubbed of\n"
+        "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
+        default=previous is not False,
+    )
+
+
 def setup(
     repo: Annotated[
         Path | None,
@@ -648,6 +801,13 @@ def setup(
         str | None,
         typer.Option("--falkor-path", help="Embedded FalkorDBLite .rdb path when --backend falkor is selected."),
     ] = None,
+    yes_switch_backend: Annotated[
+        bool,
+        typer.Option(
+            "--yes-switch-backend",
+            help="Confirm switching an existing installation from one graph backend to another in non-interactive mode.",
+        ),
+    ] = False,
 ) -> None:
     """Finish safe post-install setup and report conditional next steps."""
     try:
@@ -670,58 +830,27 @@ def setup(
                 raise typer.Exit(1)
             typer.echo("Next: run 'menhir setup' to apply, then 'menhir up' to start the server.")
         else:
-            # None keeps whatever is installed: a non-interactive rerun never switches capture off.
-            capture_enabled: bool | None = None
-            if capture_turns is not None and not install_claude:
-                typer.echo("--capture-turns/--no-capture-turns needs --install-claude-hooks; ignored.")
-            if install_claude:
-                if capture_turns is not None:
-                    capture_enabled = capture_turns
-                elif sys.stdin.isatty():
-                    # An earlier "no" stays the default; only a first install defaults to yes.
-                    previous = installed_capture_state(hook_location, checkout)
-                    capture_enabled = typer.confirm(
-                        "Also record what you type to Menhir so counts and current values work?\n"
-                        "  Only prompts matching a keyword filter (about 1 in 5 in testing) are kept, scrubbed of\n"
-                        "  secrets, in your own Menhir. You can remove it any time with `menhir hook uninstall`.",
-                        default=previous is not False,
-                    )
+            capture_enabled = _resolve_capture_turns(
+                capture_turns,
+                install_claude=install_claude,
+                hook_location=hook_location,
+                checkout=checkout,
+            )
             env_path = resolve_env_file(checkout)
-            prior_backend = detect_prior_backend(env_path) if create_env else None
-            selected_backend = backend.strip().lower() if backend else None
-            if (
-                create_env
-                and selected_backend is None
-                and not compose_neo4j
-                and _is_interactive_stdin()
-                and prior_backend is None
-            ):
-                note = _falkor_platform_note()
-                if note:
-                    typer.echo(note)
-                default_backend = "neo4j" if note else "falkor"
-                choice = typer.prompt(
-                    "Which graph backend do you want to use? [falkor/neo4j]", default=default_backend
-                ).strip().lower()
-                if choice not in SETUP_BACKENDS:
-                    raise SetupError(f"Backend must be one of {', '.join(SETUP_BACKENDS)}.")
-                selected_backend = choice
-
-            if (
-                create_env
-                and selected_backend is not None
-                and prior_backend is not None
-                and selected_backend != prior_backend
-            ):
-                typer.echo(
-                    f"Warning: switching graph backend from '{prior_backend}' to '{selected_backend}' "
-                    "does NOT migrate existing memories."
-                )
-                if _is_interactive_stdin() and not typer.confirm(
-                    f"Switch configured backend from '{prior_backend}' to '{selected_backend}'?",
-                    default=False,
-                ):
-                    raise SetupError("Backend switch cancelled; existing configuration preserved.")
+            (
+                selected_backend,
+                target_backend,
+                installed_runtime,
+                needs_runtime_hint,
+            ) = _prepare_backend_selection(
+                env_path=env_path,
+                create_env=create_env,
+                backend=backend,
+                compose_neo4j=compose_neo4j,
+                falkor_path=falkor_path,
+                provider=provider,
+                yes_switch_backend=yes_switch_backend,
+            )
 
             changes = apply_setup(
                 checkout,
@@ -737,27 +866,12 @@ def setup(
                 backend=selected_backend,
                 falkor_path=falkor_path,
             )
-            effective_backend = resolve_effective_backend(
-                explicit_backend=selected_backend,
-                env_path=env_path if create_env else None,
-            )
-            if effective_backend == "falkor":
-                runtime_ok, installed_ver = _falkor_runtime_status()
-                if not runtime_ok:
-                    if installed_ver and installed_ver != FALKOR_REQUIRED_VERSION:
-                        typer.echo(
-                            f"Found falkordblite=={installed_ver}; Menhir requires {FALKOR_EXTRA_SPEC}."
-                        )
-                    if _is_interactive_stdin() and typer.confirm(
-                        f"Install optional embedded FalkorDBLite runtime ({FALKOR_EXTRA_SPEC}) now?",
-                        default=True,
-                    ):
-                        _install_falkor_runtime()
-                        changes.append(f"installed {FALKOR_EXTRA_SPEC}")
-                    else:
-                        typer.echo(
-                            'Install embedded FalkorDBLite runtime with: pip install "archolith-menhir[falkor]"'
-                        )
+            if installed_runtime:
+                changes.append(f"installed {FALKOR_EXTRA_SPEC}")
+            elif needs_runtime_hint:
+                typer.echo(
+                    'Install embedded FalkorDBLite runtime with: pip install "archolith-menhir[falkor]"'
+                )
             if install_watchdog:
                 _install_windows_watchdog(checkout)
                 changes.append("installed the menhir-watchdog scheduled task")
@@ -779,7 +893,7 @@ def setup(
 
                 typer.echo("")
                 _capabilities, blocking = report_readiness(checkout)
-                typer.echo(next_step_hint(blocking, backend=effective_backend or "neo4j"))
+                typer.echo(next_step_hint(blocking, backend=target_backend or "neo4j"))
             else:
                 typer.echo("Next: run 'menhir up' to start the server.")
         typer.echo("Optional capture integrations: docs/post-install.md and scripts/hooks/README.md")

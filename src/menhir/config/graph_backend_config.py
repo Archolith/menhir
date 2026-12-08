@@ -33,7 +33,7 @@ def load_env_mapping(env_path: Path) -> dict[str, str]:
 
     if not env_path.is_file():
         return {}
-    raw = dotenv_values(env_path)
+    raw = dotenv_values(env_path, interpolate=False)
     return {
         str(k): str(v).strip()
         for k, v in raw.items()
