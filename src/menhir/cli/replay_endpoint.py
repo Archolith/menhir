@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Annotated, Any, ContextManager
 
 import typer
 
+from menhir.cli.bolt_uri import require_direct_bolt_uri
+
 if TYPE_CHECKING:
     from menhir.config import MemorySettings
 
@@ -48,8 +50,6 @@ class ReplayEndpoint:
 def parse_replay_endpoint(value: str) -> ReplayEndpoint:
     if value.startswith("falkor:"):
         return ReplayEndpoint(value, _rdb_path(Path(value.removeprefix("falkor:"))))
-    from menhir.cli.ingest_plan import require_direct_bolt_uri
-
     require_direct_bolt_uri(value)
     return ReplayEndpoint(value)
 
