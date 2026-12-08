@@ -26,20 +26,22 @@ def test_falkor_retry_candidates_and_linked_twin_artifact(tmp_path: Path) -> Non
     db_file = tmp_path / "scheduler-retry.rdb"
     ns = f"ns-sched-{uuid4().hex[:8]}"
     now = datetime.now(UTC)
-    old_parked = encode_instant(now - timedelta(hours=48))
-    recent_parked = encode_instant(now - timedelta(minutes=5))
+    # Straddle the 24h (86400s) park-recheck cutoff tightly (+/- 1 minute) so unit errors fail.
+    old_parked = encode_instant(now - timedelta(hours=24, minutes=1))
+    recent_parked = encode_instant(now - timedelta(hours=23, minutes=59))
     prior_failed = encode_instant(now - timedelta(hours=2))
 
-    # Distinct failure timestamps so ordering within each tier is deterministic.
-    failed_t0_fresh = encode_instant(now - timedelta(minutes=60))
-    failed_t0_refailed = encode_instant(now - timedelta(minutes=55))
+    # Failure timestamps intentionally run OPPOSITE to retry tier (older tier-2, newer tier-0)
+    # so the test proves tier-first ordering rather than timestamp-only ordering.
+    failed_t2_recheck = encode_instant(now - timedelta(minutes=60))
     failed_t1_multi_ent = encode_instant(now - timedelta(minutes=50))
     failed_t1_outcome_only = encode_instant(now - timedelta(minutes=45))
-    failed_t2_recheck = encode_instant(now - timedelta(minutes=40))
-    failed_t3_empty_twin = encode_instant(now - timedelta(minutes=35))
-    failed_t3_exhausted = encode_instant(now - timedelta(minutes=30))
-    failed_t3_missing_twin = encode_instant(now - timedelta(minutes=25))
-    failed_erasure_marked = encode_instant(now - timedelta(minutes=20))
+    failed_t0_fresh = encode_instant(now - timedelta(minutes=40))
+    failed_t0_refailed = encode_instant(now - timedelta(minutes=35))
+    failed_t3_empty_twin = encode_instant(now - timedelta(minutes=30))
+    failed_t3_exhausted = encode_instant(now - timedelta(minutes=25))
+    failed_t3_missing_twin = encode_instant(now - timedelta(minutes=20))
+    failed_erasure_marked = encode_instant(now - timedelta(minutes=15))
 
     ep_t0_fresh = f"ep-t0-fresh-{uuid4().hex}"
     ep_t0_refailed = f"ep-t0-refailed-{uuid4().hex}"
@@ -161,6 +163,14 @@ def test_falkor_retry_candidates_and_linked_twin_artifact(tmp_path: Path) -> Non
             "CREATE (:ErasureMarker {subject_uuid: $u})",
             {"u": ep_marked, "ns": ns, "ts": failed_erasure_marked},
         )
+
+        # Bounded limit smaller than candidate count must preserve tier-first ordering and truncate.
+        limited = adapter.fetch_failed_episode_retry_candidates(limit=3)
+        assert [row["uuid"] for row in limited] == [
+            ep_t0_fresh,
+            ep_t0_refailed,
+            ep_t1_multi,
+        ]
 
         candidates = adapter.fetch_failed_episode_retry_candidates(limit=20)
         returned_uuids = [row["uuid"] for row in candidates]
