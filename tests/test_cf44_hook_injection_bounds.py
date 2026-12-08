@@ -128,8 +128,14 @@ def test_the_hook_asks_for_a_bounded_number_of_reminders() -> None:
     from menhir.cli import hook
 
     source = inspect.getsource(hook)
-    assert source.count("limit=REMINDER_LIMIT") == 2, (
-        "both the prompt and postcompact hook paths must bound the reminder query"
+    assert source.count("list_temporal_in_window(") == 1, (
+        "all hook paths should query temporal reminders through the shared bounded helper"
+    )
+    assert source.count("limit=REMINDER_LIMIT") == 1, (
+        "the shared hook fast-path helper must bound the reminder query"
+    )
+    assert source.count("_fetch_hook_fast_path(") >= 3, (
+        "both the prompt and postcompact hook paths must call _fetch_hook_fast_path"
     )
     assert REMINDER_LIMIT > 0
 
