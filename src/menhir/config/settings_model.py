@@ -118,7 +118,8 @@ def _parse_auto_mutation_mode(env_name: str, raw: str) -> str:
 class MemorySettings:
     """Runtime settings used by menhir."""
 
-    # Graph backend selection (#109): neo4j (default server) | falkor (embedded FalkorDBLite)
+    # Graph backend selection (#109): neo4j (default server) | falkor (embedded FalkorDBLite).
+    # MENHIR_FALKOR_PATH must be an absolute path (after ~ expansion) when set.
     graph_backend: str = "neo4j"
     falkor_db_path: str = ""
     falkor_database: str = "menhir"

@@ -601,22 +601,20 @@ class FalkorLiteRepository:
         return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
 
     def close(self, *, force: bool = False) -> None:
+        _ = force
         with self._lock:
             if self._closed:
                 return
             if self._db is not None:
-                if force:
+                try:
+                    self._db.client.save()
+                finally:
                     try:
-                        self._db.client.save()
+                        self._db.close()
                     finally:
-                        try:
-                            self._db.close()
-                        finally:
-                            self._release_file_lock()
-                            self._closed = True
-                    return
-                self._db.client.save()
-                self._db.close()
+                        self._release_file_lock()
+                        self._closed = True
+                return
             self._release_file_lock()
             self._closed = True
 

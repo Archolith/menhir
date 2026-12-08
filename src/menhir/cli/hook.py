@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 if TYPE_CHECKING:
+    from menhir.cli.bootstrap import HookServices
     from menhir.config import MemorySettings
 
 from menhir.cli.output import (
@@ -128,10 +129,12 @@ def run(
     except Exception as exc:
         # Never crash in hook mode -- let Claude Code proceed. But a failure must not be
         # indistinguishable from an empty graph (CF-40), so it is reported in the payload too.
-        print(f"menhir hook: unexpected {type(exc).__name__}, emitting empty response", file=sys.stderr)
+        detail = " ".join(str(exc).split())[:240]
+        reason = f"unexpected {type(exc).__name__}: {detail}" if detail else f"unexpected {type(exc).__name__}"
+        print(f"menhir hook: {reason}, emitting empty response", file=sys.stderr)
         print(
             wrap_hook_response(
-                degraded=f"unexpected {type(exc).__name__}",
+                degraded=reason,
                 event=HOOK_EVENT_NAMES.get(event, "UserPromptSubmit"),
             ),
             flush=True,
@@ -247,7 +250,7 @@ def _load_env() -> None:
 # ---------------------------------------------------------------------------
 
 def _fetch_hook_fast_path(
-    svc: Any,
+    svc: HookServices,
     *,
     workspace: str | None,
     pin: str | None,
@@ -273,7 +276,7 @@ def _fetch_hook_fast_path(
     return flagged, todos, temporal_memories
 
 
-def _close_hook_services(svc: Any) -> None:
+def _close_hook_services(svc: HookServices) -> None:
     close = getattr(svc, "close", None)
     if callable(close):
         close()

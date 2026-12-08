@@ -183,6 +183,13 @@ def test_prompt_and_postcompact_hooks_execute_online_embedded_falkor_path(
 
     from menhir.api.routes import router as api_router
     from menhir.cli import hook as cli_hook
+    from menhir.infrastructure.telemetry.store import telemetry_store
+
+    # Hermetic isolation: never touch the developer's real HOME/.claude or telemetry DB.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(telemetry_store, "db_path", tmp_path / "telemetry.db")
 
     monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
     monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "owned-by-server.rdb"))
@@ -267,7 +274,7 @@ def test_prompt_and_postcompact_hooks_execute_online_embedded_falkor_path(
             )
         ),
     )
-    cli_hook._run_prompt_impl(query=None, max_tokens=1500, frequency=1, workspace="archolith")
+    cli_hook._run_prompt_impl(query=None, max_tokens=1500, frequency=0, workspace="archolith")
     prompt_out = capsys.readouterr().out
     assert "Pinned Rule" in prompt_out
     assert "Ship embedded startup" in prompt_out
@@ -670,3 +677,225 @@ async def test_embedded_falkor_enrichment_ready_startup_scheduler_and_semantic_r
         assert entity_name in reopen_ctx.context or enriched_summary in reopen_ctx.context
     finally:
         await stop_runtime()
+
+
+def test_resolve_falkor_db_path_rejects_relative_path() -> None:
+    bad = MemorySettings(graph_backend="falkor", falkor_db_path="relative/menhir.rdb")
+    with pytest.raises(ValueError, match="absolute path"):
+        resolve_falkor_db_path(bad)
+
+
+def test_falkor_close_releases_lock_when_save_fails(tmp_path: Path) -> None:
+    """Non-force close() must still close _db, release the OS file lock, and mark _closed
+    when save() raises, while propagating the save error."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = FalkorLiteRepository(tmp_path / "save-fail.rdb")
+    repo._acquire_file_lock()
+    assert repo._lock_fd is not None
+
+    closed_db = False
+
+    class _FailingClient:
+        def save(self) -> None:
+            raise RuntimeError("disk full")
+
+    class _FakeDb:
+        client = _FailingClient()
+
+        def close(self) -> None:
+            nonlocal closed_db
+            closed_db = True
+
+    repo._db = _FakeDb()
+
+    with pytest.raises(RuntimeError, match="disk full"):
+        repo.close(force=False)
+
+    assert closed_db is True
+    assert repo._lock_fd is None
+    assert repo._closed is True
+
+
+def test_hook_cli_run_surfaces_falkor_busy_backend_url_hint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Driving `menhir hook run` via CliRunner must surface the MENHIR_BACKEND_URL hint
+    in stderr and in the degraded payload when the embedded Falkor store is busy."""
+    from typer.testing import CliRunner
+
+    from menhir.cli import bootstrap as cli_bootstrap
+    from menhir.cli import hook as cli_hook
+    from menhir.infrastructure.falkor import FalkorStoreBusy
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
+    monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "busy.rdb"))
+    monkeypatch.delenv("MENHIR_BACKEND_URL", raising=False)
+    monkeypatch.setattr(cli_hook, "_load_env", lambda: None)
+
+    def _busy_open(*_args: Any, **_kwargs: Any) -> Any:
+        raise FalkorStoreBusy("owned by server pid 999")
+
+    monkeypatch.setattr(cli_bootstrap, "open_graph_store", _busy_open)
+
+    runner = CliRunner()
+    result = runner.invoke(
+        cli_hook.hook_app,
+        ["run", "--frequency", "0", "--event", "prompt"],
+        input='{"session_id": "s-busy", "prompt": "check busy hint"}',
+    )
+    assert result.exit_code == 0
+    combined = (result.stdout or "") + (result.stderr or "")
+    assert "MENHIR_BACKEND_URL" in combined
+
+
+def test_turn_capture_routes_over_http_for_falkor_with_pinned_namespace(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Offline test: falkor + MENHIR_BACKEND_URL routes turn capture over HTTP with the
+    pinned namespace, never opens the local store, and writes nothing to stdout."""
+    import io
+    import json
+
+    import httpx
+
+    from menhir.cli import hook as cli_hook
+    from menhir.cli.turn_capture import run_capture
+    from menhir.infrastructure import graph_backend
+
+    monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
+    monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "owned.rdb"))
+    monkeypatch.setenv("MENHIR_BACKEND_URL", "http://testserver")
+    monkeypatch.setattr(cli_hook, "_load_env", lambda: None)
+    monkeypatch.setattr(cli_hook, "client_namespace_pin", lambda _s: "pinned-ns")
+
+    def _forbid_open(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("open_graph_store must not be called when MENHIR_BACKEND_URL is set")
+
+    monkeypatch.setattr(graph_backend, "open_graph_store", _forbid_open)
+
+    posted: list[tuple[str, dict[str, Any]]] = []
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return {"turn_id": "t-1", "recorded": True}
+
+    class _FakeSyncClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> _FakeSyncClient:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def post(self, url: str, json: dict[str, Any], headers: dict[str, str]) -> _FakeResp:  # noqa: A002
+            _ = headers
+            posted.append((url, json))
+            return _FakeResp()
+
+    monkeypatch.setattr(httpx, "Client", _FakeSyncClient)
+
+    payload = {
+        "session_id": "sess-cap-1",
+        "prompt": "Remember that our production FalkorDB store lives in /srv/menhir/menhir.rdb.",
+    }
+    ok = run_capture(stdin=io.StringIO(json.dumps(payload)), namespace="ignored-ns")
+    captured = capsys.readouterr()
+
+    assert ok is True
+    assert captured.out == ""
+    assert len(posted) == 1
+    url, body = posted[0]
+    assert url.endswith("/api/internal/backend/record_turn_evidence")
+    assert body["namespace"] == "pinned-ns"
+    assert "production FalkorDB store" in body["text"]
+
+
+@pytest.mark.online
+@pytest.mark.timeout(120)
+def test_turn_capture_records_evidence_while_server_owns_falkor_store(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Online test: while a server holds the embedded FalkorDBLite store open, turn capture
+    with MENHIR_BACKEND_URL posts through the real FastAPI internal router and persists a
+    TurnEvidence node in the owned store."""
+    import io
+    import json
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api.routes import router as api_router
+    from menhir.cli import hook as cli_hook
+    from menhir.cli.turn_capture import run_capture
+    from menhir.core.bootstrap import build_graph_adapter
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    pytest.importorskip("redislite.falkordb_client")
+
+    db_file = tmp_path / "server-owned-capture.rdb"
+    ns = "capture-online-ns"
+    repo = FalkorLiteRepository(db_file, database="menhir")
+    try:
+        # Force exclusive ownership of the .rdb file just like a running server.
+        repo.execute("RETURN 1 AS ok")
+        adapter = build_graph_adapter(repo, MemorySettings(graph_backend="falkor"))
+
+        app = FastAPI()
+        app.include_router(api_router)
+        app.state.runtime_ctx = SimpleNamespace(
+            built=SimpleNamespace(
+                graph_adapter=adapter,
+                settings=MemorySettings(graph_backend="falkor", falkor_db_path=str(db_file)),
+            ),
+            session=SimpleNamespace(session_id="srv", user_id="srv"),
+            capabilities=SimpleNamespace(startup_mode="full", reads_ready=True, enrichment_ready=True),
+        )
+        test_client = TestClient(app, raise_server_exceptions=False)
+
+        class _SyncASGITestClient:
+            def __init__(self, **_kwargs: Any) -> None:
+                pass
+
+            def __enter__(self) -> TestClient:
+                return test_client
+
+            def __exit__(self, *_exc: object) -> None:
+                return None
+
+        monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
+        monkeypatch.setenv("MENHIR_FALKOR_PATH", str(db_file))
+        monkeypatch.setenv("MENHIR_BACKEND_URL", "http://testserver")
+        monkeypatch.setattr(cli_hook, "_load_env", lambda: None)
+        monkeypatch.setattr(httpx, "Client", _SyncASGITestClient)
+
+        payload = {
+            "session_id": "sess-cap-online",
+            "prompt": "We decided to deploy Menhir with embedded FalkorDBLite on Linux hosts.",
+        }
+        ok = run_capture(stdin=io.StringIO(json.dumps(payload)), namespace=ns)
+        captured = capsys.readouterr()
+
+        assert ok is True
+        assert captured.out == ""
+        rows = repo.execute(
+            "MATCH (t:TurnEvidence {namespace: $ns}) RETURN t.content AS content",
+            {"ns": ns},
+        )
+        assert len(rows) == 1
+        assert "embedded FalkorDBLite" in str(rows[0]["content"])
+    finally:
+        repo.close()

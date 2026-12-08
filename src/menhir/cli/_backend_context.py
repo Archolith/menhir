@@ -22,7 +22,7 @@ class BackendContextBuilder:
             return {}
         return {"Authorization": f"Bearer {self.api_key}"}
 
-    def _post_sync(self, operation: str, payload: dict[str, Any]) -> Any:
+    def _post_sync(self, operation: str, payload: dict[str, Any]) -> object:
         with httpx.Client(timeout=10.0) as client:
             resp = client.post(
                 f"{self.backend_url}/api/internal/backend/{operation}",
@@ -70,6 +70,10 @@ class BackendContextBuilder:
         }
         data = self._post_sync("list_temporal_in_window", payload)
         return list(data) if isinstance(data, list) else list(data.get("memories", []))
+
+    def record_turn_evidence(self, **kwargs: object) -> dict[str, Any]:
+        data = self._post_sync("record_turn_evidence", dict(kwargs))
+        return dict(data) if isinstance(data, dict) else {}
 
     async def build_context(
         self,

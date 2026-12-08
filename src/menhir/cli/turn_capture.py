@@ -171,6 +171,21 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     )
 
 
+def _open_remote_recorder(
+    backend_url: str, api_key: str, pin: str | None
+) -> tuple[Callable[..., Any], Callable[[], None]]:
+    from menhir.cli._backend_context import BackendContextBuilder
+
+    client = BackendContextBuilder(backend_url, api_key=api_key)
+
+    def record_remote(**kwargs: object) -> object:
+        if pin:
+            kwargs["namespace"] = pin
+        return client.record_turn_evidence(**kwargs)
+
+    return record_remote, lambda: None
+
+
 def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     """Open only the graph fast path; return ``(record, close)``.
 
@@ -181,14 +196,36 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     from menhir.cli.hook import _load_env, client_namespace_pin
     from menhir.config import MemorySettings
     from menhir.core.bootstrap import build_graph_adapter, resolve_graph_extensions
-    from menhir.infrastructure.graph_backend import open_graph_store
+    from menhir.infrastructure.graph_backend import (
+        acquire_graph_store_ownership,
+        is_store_busy_error,
+        open_graph_store,
+        selected_graph_backend,
+    )
 
     _load_env()
     settings = MemorySettings.from_env()
-    store = open_graph_store(settings)
-    adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
-
     pin = client_namespace_pin(settings)
+    backend_kind = selected_graph_backend(settings)
+    backend_url = (settings.backend_url or "").strip().rstrip("/")
+
+    if backend_kind == "falkor" and backend_url:
+        return _open_remote_recorder(backend_url, settings.api_key, pin)
+
+    try:
+        store = open_graph_store(settings)
+        if backend_kind == "falkor":
+            acquire_graph_store_ownership(store)
+    except Exception as exc:
+        if backend_kind == "falkor" and is_store_busy_error(exc):
+            raise RuntimeError(
+                "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
+                "Set MENHIR_BACKEND_URL (e.g. http://127.0.0.1:8765) so CLI hooks route through "
+                "the owning runtime, or stop the server for offline direct access."
+            ) from exc
+        raise
+
+    adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
 
     def record(**kwargs: object) -> object:
         if pin:
@@ -237,7 +274,10 @@ def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: fl
         print(f"menhir capture: not recorded (no answer within {deadline_s:g}s)", file=sys.stderr)
         return False
     if outcome["error"] is not None:
-        print(f"menhir capture: not recorded ({type(outcome['error']).__name__})", file=sys.stderr)
+        err = outcome["error"]
+        detail = " ".join(str(err).split())[:240]
+        suffix = f"{type(err).__name__}: {detail}" if detail else type(err).__name__
+        print(f"menhir capture: not recorded ({suffix})", file=sys.stderr)
         return False
     return True
 

@@ -623,7 +623,7 @@ def _clear_runtime_state() -> None:
     _state.clear_all()
 
 
-async def _cleanup_built_artifacts(built: Any) -> None:
+async def _cleanup_built_artifacts(built: object) -> None:
     """Stop workers and release Graphiti + graph backend in canonical shutdown order."""
     if built is None:
         return

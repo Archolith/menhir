@@ -101,6 +101,24 @@ class TierLine:
         return f"[{mark}] {self.capability}" + (f"  <- {self.hint}" if self.hint and not self.ready else "")
 
 
+def _graph_tier_line(capabilities: object, settings: object) -> TierLine:
+    is_falkor = (
+        str(getattr(settings, "graph_backend", "neo4j") or "neo4j").strip().lower() == "falkor"
+    )
+    if is_falkor:
+        return TierLine(
+            "falkor: embedded store reachable",
+            bool(getattr(capabilities, "neo4j_ready", False)),
+            "install 'archolith-menhir[falkor]' on Linux/macOS/WSL and check MENHIR_FALKOR_PATH",
+        )
+    hint = (
+        "NEO4J_USER / NEO4J_PASSWORD were rejected by the server -- fix the credentials"
+        if getattr(capabilities, "neo4j_status", "") == "unauthorized"
+        else "NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD (or `menhir up --compose-neo4j`)"
+    )
+    return TierLine("neo4j: reachable", bool(getattr(capabilities, "neo4j_ready", False)), hint)
+
+
 def tier_report(capabilities: object, settings: object) -> list[TierLine]:
     """Map a RuntimeCapabilities snapshot to lines that say what to set."""
 
@@ -142,13 +160,7 @@ def tier_report(capabilities: object, settings: object) -> list[TierLine]:
                  "pip install . (or -e .) into the interpreter running menhir"),
         TierLine("python: interpreter guard", bool(getattr(capabilities, "venv_ready", True)),
                  "run from the checkout .venv, or set MENHIR_ALLOW_SYSTEM_PYTHON=1"),
-        TierLine(
-            "neo4j: reachable",
-            bool(getattr(capabilities, "neo4j_ready", False)),
-            "NEO4J_USER / NEO4J_PASSWORD were rejected by the server -- fix the credentials"
-            if getattr(capabilities, "neo4j_status", "") == "unauthorized"
-            else "NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD (or `menhir up --compose-neo4j`)",
-        ),
+        _graph_tier_line(capabilities, settings),
         TierLine(
             "llm: graphiti extraction" + (cloud_note if llm.kind is ProviderKind.OPENAI else ""),
             bool(getattr(capabilities, "graphiti_llm_ready", False)),
@@ -267,6 +279,22 @@ def up(
 
     try:
         checkout = find_home(repo or Path.cwd(), explicit=repo is not None)
+
+        if compose_neo4j:
+            from dotenv import dotenv_values
+
+            env_candidate = Path(os.environ.get("ENV_FILE") or (checkout / ".env"))
+            env_vals = dotenv_values(env_candidate) if env_candidate.is_file() else {}
+            pre_backend = (
+                os.environ.get("MENHIR_GRAPH_BACKEND")
+                or env_vals.get("MENHIR_GRAPH_BACKEND")
+                or "neo4j"
+            ).strip().lower()
+            if pre_backend == "falkor":
+                raise UpError(
+                    "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j; "
+                    "embedded FalkorDBLite needs no Neo4j container."
+                )
 
         # 1. env (idempotent; never overwrites a filled-in secret)
         changes = apply_setup(

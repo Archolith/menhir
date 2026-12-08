@@ -648,10 +648,17 @@ def is_server_rolled_back_error(exc: BaseException) -> bool:
     return isinstance(exc, (ClientError, TransientError))
 
 
+def is_store_busy_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` indicates an exclusive embedded store lock conflict."""
+    from menhir.infrastructure.falkor import FalkorStoreBusy
+
+    return isinstance(exc, FalkorStoreBusy)
+
+
 VALID_GRAPH_BACKENDS = frozenset({"neo4j", "falkor"})
 
 
-def selected_graph_backend(settings: Any) -> str:
+def selected_graph_backend(settings: object) -> str:
     """Return the validated graph backend name from *settings* ('neo4j' or 'falkor')."""
     raw = str(getattr(settings, "graph_backend", "neo4j") or "neo4j").strip().lower()
     if raw not in VALID_GRAPH_BACKENDS:
@@ -662,16 +669,29 @@ def selected_graph_backend(settings: Any) -> str:
     return raw
 
 
-def resolve_falkor_db_path(settings: Any) -> Path:
-    """Resolve the embedded FalkorDBLite .rdb path from *settings*."""
+def resolve_falkor_db_path(settings: object) -> Path:
+    """Resolve the embedded FalkorDBLite .rdb path from *settings*.
+
+    Explicit ``MENHIR_FALKOR_PATH`` values must be absolute (after ``~`` expansion) so server
+    and hook processes with different working directories always open the same store.
+    """
     raw = str(getattr(settings, "falkor_db_path", "") or "").strip()
-    path = Path(raw).expanduser().resolve() if raw else (Path.home() / ".menhir" / "menhir.rdb")
+    if raw:
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            raise ValueError(
+                f"MENHIR_FALKOR_PATH must be an absolute path (got relative path {raw!r}); "
+                "relative paths resolve differently across server and hook working directories."
+            )
+        path = candidate.resolve()
+    else:
+        path = Path.home() / ".menhir" / "menhir.rdb"
     if path.exists() and path.is_dir():
         raise ValueError(f"MENHIR_FALKOR_PATH must point to a file, not a directory: {path}")
     return path
 
 
-def resolve_falkor_database(settings: Any, database: str | None = None) -> str:
+def resolve_falkor_database(settings: object, database: str | None = None) -> str:
     """Resolve the canonical FalkorDBLite graph name (default 'menhir', independent of Neo4j)."""
     if database is not None and database.strip():
         return database.strip()
@@ -762,7 +782,7 @@ def neo4j_connection_options(
     }
 
 
-def acquire_graph_store_ownership(store: Any) -> None:
+def acquire_graph_store_ownership(store: object) -> None:
     """Eagerly acquire exclusive ownership for an embedded store (no-op for Neo4j)."""
     from menhir.infrastructure.falkor import FalkorLiteRepository
 
@@ -811,6 +831,11 @@ def probe_falkor_connection(
             except GraphOperationNotImplemented:
                 raise
             except Exception:
+                import logging
+
+                logging.getLogger(__name__).debug(
+                    "Falkor embedding dimension health probe failed", exc_info=True
+                )
                 health_out["health"] = None
         return ok
 

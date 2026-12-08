@@ -74,6 +74,8 @@ def build_hook_services(
             context_builder=client,
         )
 
+    from menhir.infrastructure.graph_backend import is_store_busy_error
+
     try:
         neo4j = open_graph_store(settings)
         if selected_graph_backend(settings) == "falkor":
@@ -81,7 +83,7 @@ def build_hook_services(
             # FalkorStoreBusy here with an actionable MENHIR_BACKEND_URL diagnostic.
             acquire_graph_store_ownership(neo4j)
     except Exception as exc:
-        if selected_graph_backend(settings) == "falkor" and type(exc).__name__ == "FalkorStoreBusy":
+        if selected_graph_backend(settings) == "falkor" and is_store_busy_error(exc):
             raise RuntimeError(
                 "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
                 "Set MENHIR_BACKEND_URL (e.g. http://127.0.0.1:8765) so CLI hooks route through "
