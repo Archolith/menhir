@@ -283,13 +283,18 @@ def up(
         if compose_neo4j:
             from dotenv import dotenv_values
 
+            from menhir.config import MemorySettings as _PreSettings
+            from menhir.infrastructure import graph_backend as _pre_gb
+
             env_candidate = Path(os.environ.get("ENV_FILE") or (checkout / ".env"))
-            env_vals = dotenv_values(env_candidate) if env_candidate.is_file() else {}
-            pre_backend = (
-                os.environ.get("MENHIR_GRAPH_BACKEND")
-                or env_vals.get("MENHIR_GRAPH_BACKEND")
-                or "neo4j"
-            ).strip().lower()
+            env_vals = (
+                dotenv_values(env_candidate, interpolate=False)
+                if env_candidate.is_file()
+                else {}
+            )
+            proc_backend = _pre_gb.selected_graph_backend(_PreSettings.from_env())
+            file_backend = str(env_vals.get("MENHIR_GRAPH_BACKEND") or "").strip().lower()
+            pre_backend = proc_backend if proc_backend != "neo4j" else (file_backend or "neo4j")
             if pre_backend == "falkor":
                 raise UpError(
                     "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j; "
