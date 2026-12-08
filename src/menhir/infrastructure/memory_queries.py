@@ -932,7 +932,7 @@ class MemoryQueryRepository:
         resolved_predicates = " AND ".join([
             *prefilter,
             "g.valid_at IS NOT NULL",
-            "NOT coalesce(g.is_view, false)",
+            f"({non_derived_view_cypher('g')})",
             "coalesce(g.processing_state, '') <> 'FAILED'",
             non_structural_memory_cypher("g"),
             g_visibility,
