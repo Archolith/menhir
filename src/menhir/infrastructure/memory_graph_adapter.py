@@ -23,6 +23,7 @@ from menhir.infrastructure.view_models import ViewKind
 
 if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
+    from menhir.infrastructure.namespace_rebuild_erase import NamespaceEraseResult
     from menhir.infrastructure.graph_backend import GraphBackend
     from menhir.infrastructure.view_repository import ViewRepository
 
@@ -1382,6 +1383,14 @@ class MemoryGraphAdapter:
 
     def force_reset_failed_episode(self, episode_uuid: str) -> bool:
         return self._episodes.force_reset_failed_episode(episode_uuid)
+
+    def erase_namespace_for_rebuild(
+        self, namespace_key: str, planned: list[tuple[str, str]], *, run_id: str,
+        max_unknown: int = 0,
+    ) -> NamespaceEraseResult:
+        return self._episodes.erase_namespace_for_rebuild(
+            namespace_key, planned, run_id=run_id, max_unknown=max_unknown
+        )
 
     def force_release_episode_lease(
         self, episode_uuid: str, *, max_attempts: int

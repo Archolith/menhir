@@ -122,12 +122,18 @@ def make_sync_chat(
                     f"Circuit breaker open for {breaker.name}; sync chat not sent",
                     snapshot=refusal,
                 )
-        handle = start_llm_usage_call(
-            kind="chat",
-            model=model,
-            endpoint="chat.completions.create",
-            operation="sync_chat",
-        )
+        handle: Any = None
+
+        def _announce() -> None:
+            # Only for a call that is really sent: a replay-served answer costs nothing (#469).
+            nonlocal handle
+            handle = start_llm_usage_call(
+                kind="chat",
+                model=model,
+                endpoint="chat.completions.create",
+                operation="sync_chat",
+            )
+
         try:
             client = _resolve_client()
             # 429 only; the CF-190 fail-fast bounds above still govern hangs and 5xx.
@@ -145,13 +151,16 @@ def make_sync_chat(
                 },
                 base_url=cfg.base_url,
                 label="sync_chat",
+                on_send=_announce,
             )
         except Exception as exc:
-            fail_llm_usage_call(handle, exc)
+            if handle is not None:
+                fail_llm_usage_call(handle, exc)
             if breaker is not None:
                 breaker.report_quota_refusal_threadsafe(exc)
             raise
-        complete_llm_usage_call(handle, result=resp)
+        if handle is not None:
+            complete_llm_usage_call(handle, result=resp)
         choices = getattr(resp, "choices", None)
         if not choices:
             return ""

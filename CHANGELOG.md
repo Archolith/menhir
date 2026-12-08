@@ -1,3 +1,36 @@
+## 2026-12-07 - CI Neo4j services publish no fixed host port
+
+- `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: `online-tests` and `stdio-e2e` publish the
+  service's 7687 on a Docker-chosen host port (`ports: - 7687`) instead of `7688:7687` / `7690:7687`. A first step
+  writes `TEST_NEO4J_URI` to `$GITHUB_ENV`: on GitHub `bolt://127.0.0.1:<job.services.neo4j.ports['7687']>`, on
+  Forgejo `bolt://neo4j:7687` (service name on the job network, as before). Two runs on one Forgejo runner host
+  collided on 7688 (PR #1212's online-tests failed to start while main's run held it).
+
+## 2026-12-07 - The project index writer refuses the real path under pytest
+
+- `src/menhir/services/scheduler_tasks.py`: `_write_project_index` logs a warning and returns when
+  `PYTEST_CURRENT_TEST` is set and the target is the real `~/.claude/hooks/project-index.json`
+  (`_REAL_PROJECT_INDEX_PATH`). A backstop for the conftest fixture: the hook index was found
+  clobbered with a pytest-tmp "shop" entry again on 2026-12-07, from a checkout predating the fixture.
+- `tests/test_project_index_isolation.py`: refusal under pytest, normal write outside pytest, other
+  paths unaffected.
+
+## 2026-12-07 - Bare entity mention completes READY as policy-empty
+
+- `src/menhir/infrastructure/graphiti_extraction_policy.py`: a turn that is only a name (e.g. `Paul Frankl`) with one entity and no edge in both passes (or an empty repair) now completes READY labelled `bare_entity_mention` instead of a non-retryable relationless failure.
+
+## 2026-12-06 - A replay-served chat answer leaves no usage row or spend (#469)
+
+- `src/menhir/infrastructure/openai_calls.py`: `acreate_chat_completion` / `create_chat_completion` take an
+  optional `on_send` hook, run once only when a provider call is about to be made (never for a served answer).
+- `src/menhir/infrastructure/providers.py`: `OpenAIStyleChatBackend` announces its `llm_usage_events` call
+  (and the report-only budget charge) from `on_send`, so an answer served by replay no longer shows up as
+  paid spend. Paid and non-replay calls are unchanged. A verify-mode miss now leaves no started row.
+- `src/menhir/infrastructure/sync_llm.py`: `make_sync_chat` announces usage from `on_send` the same way.
+- `tests/test_replay_served_usage.py` (new): served, migrate-miss, no-context, failure and verify-miss cases,
+  plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
+  `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
+
 ## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
 
 - `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when

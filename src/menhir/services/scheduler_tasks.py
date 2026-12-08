@@ -906,7 +906,23 @@ async def refresh_structure_graphs(
 # Hook integration: project index file
 # ---------------------------------------------------------------------------
 
-_PROJECT_INDEX_PATH = Path.home() / ".claude" / "hooks" / "project-index.json"
+_REAL_PROJECT_INDEX_PATH = Path.home() / ".claude" / "hooks" / "project-index.json"
+_PROJECT_INDEX_PATH = _REAL_PROJECT_INDEX_PATH
+
+
+def _is_real_index_under_pytest(target: Path) -> bool:
+    """True when a pytest run is about to write the operator's real hook index.
+
+    Code-level backstop for the conftest ``isolated_project_index`` fixture: a branch that loses the
+    fixture, or a test that bypasses it, must still not replace ~/.claude/hooks/project-index.json
+    with its temp projects (a watcher test once left a single pytest-tmp "shop" entry there).
+    """
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        return False
+    try:
+        return target.resolve() == _REAL_PROJECT_INDEX_PATH.resolve()
+    except OSError:
+        return target == _REAL_PROJECT_INDEX_PATH
 
 
 def _write_project_index(
@@ -916,9 +932,13 @@ def _write_project_index(
 ) -> None:
     """Write a JSON index of ingested projects for hook scripts to read.
 
-    Best-effort — failure is logged but never propagated.
+    Best-effort — failure is logged but never propagated. Never writes the real hook index from
+    inside a pytest run.
     """
     target = index_path or _PROJECT_INDEX_PATH
+    if _is_real_index_under_pytest(target):
+        logger.warning("Refusing to write the real project index %s from a pytest run", target)
+        return
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         index = [

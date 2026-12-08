@@ -26,7 +26,11 @@ from menhir.infrastructure.erasure_fence import (
 )
 from menhir.infrastructure.neo4j import Neo4jTransaction
 
-pytestmark = [pytest.mark.unit]
+# The module-scoped census corpus parses all of src/menhir and scripts and derives writers to a
+# fixed point; building it takes ~60 s on a busy CI runner (the first test to use it pays), right
+# at pytest.ini's 60 s per-test timeout. A timeout there kills the xdist worker and can hang the
+# whole run, so this file gets its own budget. The census itself is unchanged.
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(300)]
 
 ROOT = Path(__file__).resolve().parents[1]
 SCAN_DIRS = (ROOT / "src" / "menhir", ROOT / "scripts")
