@@ -11,10 +11,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+import math
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from neo4j.exceptions import TransientError
 import pytest
 
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
@@ -45,7 +47,10 @@ def matrix_store(
     if request.param == "neo4j":
         yield request.getfixturevalue("test_neo4j_repo")
         return
-    pytest.importorskip("redislite.falkordb_client")
+    try:
+        import redislite.falkordb_client  # noqa: F401
+    except ImportError as exc:
+        pytest.skip(f"falkordblite not installed on this host: {exc}")
     repo = FalkorLiteRepository(tmp_path / "operation-matrix.rdb")
     try:
         yield repo
@@ -546,11 +551,13 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
 
         def _failing_transfer_execute(query: str, params: dict[str, Any] | None = None, **kw: Any) -> Any:
             if "o.state = 'superseded'" in query:
-                # Inject a server-side failure after the rival-supersede CALL block so FalkorDB
-                # must roll back the entire single atomic statement.
+                # Inject a data-dependent runtime failure after the rival-supersede CALL block
+                # (not constant-foldable at plan time) so FalkorDB must roll back the statement.
                 bad_query = query.replace(
                     "RETURN retired, p.claim_generation AS claim_generation",
-                    "WITH retired, p, 1 / 0 AS boom RETURN retired, p.claim_generation AS claim_generation",
+                    "WITH retired, p, "
+                    "1 / CASE WHEN p.project_id = $project_id THEN 0 ELSE 1 END AS boom "
+                    "RETURN retired, p.claim_generation AS claim_generation",
                 )
                 return orig_execute(bad_query, params, **kw)
             return orig_execute(query, params, **kw)
@@ -625,7 +632,7 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
                 project_id=pid, root_path=str(race_root), rebind=True
             )
             return "ok"
-        except IdentityRootContested:
+        except (IdentityRootContested, TransientError):
             return "contested"
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -711,6 +718,29 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
         )
         assert leg_stamped.claim_generation == 5
         assert backend.active_project_id_for_root(str(leg_dir_2)) == leg_ok_pid
+
+    # A legacy ProjectIdentity with bound_host IS NULL is ignored by root lookups and must not
+    # block a new project_id from binding that root (Neo4j bound_host = $host rule).
+    null_host_dir = tmp_path / f"legacy-null-host-{uuid4().hex[:6]}"
+    null_host_dir.mkdir()
+    null_host_old_pid = f"nh-old-{uuid4().hex}"
+    null_host_new_pid = f"nh-new-{uuid4().hex}"
+    matrix_store.execute(
+        "CREATE (:ProjectIdentity {project_id: $pid, root_path: $rp, "
+        "canonical_root_path: $rp, root_key: $rk, state: 'bound', claim_generation: 1})",
+        {
+            "pid": null_host_old_pid,
+            "rp": str(null_host_dir),
+            "rk": root_key_for(str(null_host_dir)),
+        },
+    )
+    assert backend.active_project_id_for_root(str(null_host_dir)) is None
+    assert backend.lookup_project_root_binding(str(null_host_dir)) is None
+    nh_bound = bindings.bind_project_identity(
+        project_id=null_host_new_pid, root_path=str(null_host_dir)
+    )
+    assert nh_bound.project_id == null_host_new_pid
+    assert backend.active_project_id_for_root(str(null_host_dir)) == null_host_new_pid
 
     claim = IdentityClaim(
         project_id=project_id,
@@ -852,13 +882,14 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
         f"vep-{i}-{uuid4().hex}" for i in range(8)
     )
     ent_a, ent_b, struct_f = (f"ent-{i}-{uuid4().hex}" for i in range(3))
-    a_live, a_sup, a_pend = (f"asrt-{i}-{uuid4().hex}" for i in range(3))
+    a_live, a_sup, a_pend, a_mixed = (f"asrt-{i}-{uuid4().hex}" for i in range(4))
     ev_uuid = f"ev-{uuid4().hex}"
     wa_uuid = f"wa-{uuid4().hex}"
     now = datetime(2026, 6, 5, 14, 0, 0, tzinfo=UTC)
     ts = _ts_expr(backend.name, "now")
+    # TypedAssertion.name_embedding is stored as Vectorf32 on Falkor; Episodic.content_embedding
+    # is stored as a plain List on both Neo4j and Falkor (see episode_lifecycle.py).
     v1 = _vec_expr(backend.name, "v_near")
-    v2 = _vec_expr(backend.name, "v_far")
     v3 = _vec_expr(backend.name, "v_mixed")
 
     matrix_store.execute(
@@ -866,7 +897,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
         CREATE (q:Episodic {{uuid: $epq, content: 'queued near', source: 'chat',
                              namespace: $ns, group_id: $ns, scope: 'SESSION',
                              processing_state: 'READY', resolved_episode_uuid: $ep1,
-                             content_embedding: {v1}, content_embedding_model: 'test-emb',
+                             content_embedding: $v_near, content_embedding_model: 'test-emb',
                              created_at: {ts}}})
         CREATE (e1:Episodic {{uuid: $ep1, content: 'graphiti twin', source: 'chat',
                               namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
@@ -875,18 +906,18 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
         CREATE (e2:Episodic {{uuid: $ep2, content: 'far match', source: 'chat',
                               namespace: $ns, group_id: $ns, scope: 'SESSION',
                               processing_state: 'READY',
-                              content_embedding: {v2}, content_embedding_model: 'test-emb',
+                              content_embedding: $v_far, content_embedding_model: 'test-emb',
                               created_at: {ts}}})
         CREATE (:Episodic {{uuid: $epr, content: 'retired match', source: 'chat',
                             namespace: $ns, group_id: $ns, scope: 'SESSION',
                             processing_state: 'READY', memory_retired: true,
-                            content_embedding: {v1}, content_embedding_model: 'test-emb',
+                            content_embedding: $v_near, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (:Episodic {{uuid: $epq_rt, content: 'retired twin queue', source: 'chat',
                             namespace: $ns, group_id: $ns, scope: 'SESSION',
                             processing_state: 'READY', memory_retired: false,
                             resolved_episode_uuid: $ep_rt,
-                            content_embedding: {v1}, content_embedding_model: 'test-emb',
+                            content_embedding: $v_near, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (:Episodic {{uuid: $ep_rt, content: 'retired graphiti twin', source: 'chat',
                             namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
@@ -895,12 +926,12 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
         CREATE (:Episodic {{uuid: $epmix, content: 'mixed dim', source: 'chat',
                             namespace: $ns, group_id: $ns, scope: 'SESSION',
                             processing_state: 'READY',
-                            content_embedding: {v3}, content_embedding_model: 'test-emb',
+                            content_embedding: $v_mixed, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (:Episodic {{uuid: $epo, content: 'foreign match', source: 'chat',
                             namespace: $other_ns, group_id: $other_ns, scope: 'SESSION',
                             processing_state: 'READY',
-                            content_embedding: {v1}, content_embedding_model: 'test-emb',
+                            content_embedding: $v_near, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (a:Entity {{uuid: $ea, name: 'Router', summary: 'edge router',
                            namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
@@ -938,6 +969,12 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                                   unit: '', namespace: $ns, evidence_tier: 'direct',
                                   operation: 'set', value: 'v3', valid_at: {ts},
                                   binding_pending: true, name_embedding: {v1}}})
+        CREATE (:TypedAssertion {{assertion_id: $amix, stated_span: 'Router stale dim',
+                                  subject_uuid: $ea, subject_display: 'Router',
+                                  attribute: 'version', scope: 'current', value_kind: 'string',
+                                  unit: '', namespace: $ns, evidence_tier: 'direct',
+                                  operation: 'set', value: 'v0', valid_at: {ts},
+                                  name_embedding: {v3}}})
         """,
         {
             "ns": ns,
@@ -959,6 +996,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
             "al": a_live,
             "asup": a_sup,
             "apend": a_pend,
+            "amix": a_mixed,
             "now": _iso_param(backend.name, now),
             "v_near": [1.0, 0.0],
             "v_far": [0.0, 1.0],
@@ -1038,6 +1076,55 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
     assert len(receipts["episodes"]) == 1
     assert receipts["episodes"][0]["uuid"] == ep_near
     assert receipts["episodes"][0]["episode_id"] == ep_queue
+
+    # Mixed-dimension assertion fallback paging (>256 candidates so fallback pages at least twice).
+    # Place the highest-scoring rows at the end of the 265-row set so page 2 wins top-k.
+    ns_page = f"ns-page-{uuid4().hex[:8]}"
+    total_rows = 265
+    paged_rows = []
+    for idx in range(total_rows):
+        # Angle monotonically decreases toward 0 so later rows have strictly higher cosine to [1, 0].
+        theta = (math.pi / 2.0) * (1.0 - (idx + 1) / (total_rows + 1))
+        paged_rows.append(
+            {
+                "aid": f"pg-{idx:03d}-{uuid4().hex[:6]}",
+                "span": f"row {idx}",
+                "emb": [math.cos(theta), math.sin(theta)],
+            }
+        )
+    vec_row_expr = "vecf32(r.emb)" if backend.name == "falkor" else "r.emb"
+    matrix_store.execute(
+        f"""
+        UNWIND $rows AS r
+        CREATE (:TypedAssertion {{assertion_id: r.aid, stated_span: r.span,
+                                  subject_uuid: $ea, subject_display: 'Router',
+                                  attribute: 'rank', scope: 'current', value_kind: 'string',
+                                  unit: '', namespace: $ns_page, evidence_tier: 'direct',
+                                  operation: 'set', value: r.span, valid_at: {ts},
+                                  name_embedding: {vec_row_expr}}})
+        """,
+        {"rows": paged_rows, "ea": ent_a, "ns_page": ns_page, "now": _iso_param(backend.name, now)},
+    )
+    matrix_store.execute(
+        f"""
+        CREATE (:TypedAssertion {{assertion_id: $amix, stated_span: 'mixed dim',
+                                  subject_uuid: $ea, subject_display: 'Router',
+                                  attribute: 'rank', scope: 'current', value_kind: 'string',
+                                  unit: '', namespace: $ns_page, evidence_tier: 'direct',
+                                  operation: 'set', value: 'bad', valid_at: {ts},
+                                  name_embedding: {v3}}})
+        """,
+        {
+            "amix": f"pg-mix-{uuid4().hex[:6]}",
+            "ea": ent_a,
+            "ns_page": ns_page,
+            "now": _iso_param(backend.name, now),
+            "v_mixed": [1.0, 0.0, 0.0],
+        },
+    )
+    paged_hits = backend.search_assertion_embeddings([1.0, 0.0], limit=5, namespaces=[ns_page])
+    expected_top5 = [row["aid"] for row in reversed(paged_rows[-5:])]
+    assert [row["assertion_id"] for row in paged_hits] == expected_top5
 
 
 # ---------------------------------------------------------------------------

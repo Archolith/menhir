@@ -895,6 +895,107 @@ class MemoryQueryRepository:
             vector_catalog=self._vector_catalog,
         )
 
+    @staticmethod
+    def _append_resolved_episode_filter(
+        *,
+        where: list[str],
+        params: dict[str, Any],
+        evidence_lookup: str,
+        namespace: str | None,
+        subject_uuid: str | None,
+        include_retired: bool,
+        native: bool,
+    ) -> str:
+        # The resolved episode must itself be one `timeline_anchor` could return (same
+        # shared predicates), so hidden/FAILED/foreign episodes do not use up LIMIT slots.
+        # A FAILED receipt never anchors either, even with a resolved episode (#662).
+        where.append("n.processing_state <> 'FAILED'")
+        episode_pattern = "(g:Episodic)"
+        if subject_uuid is not None:
+            episode_pattern = "(:Entity {uuid:$subject_uuid})<-[:MENTIONS]-(g:Episodic)"
+            params["subject_uuid"] = subject_uuid
+        # Same prefilter as `_timeline_episode_where`, so a hit here is one it can anchor.
+        prefilter = (
+            [tenant_scope_prefilter_cypher("g")]
+            if namespace_spellings(namespace) is not None else []
+        )
+        # Resolved Graphiti :Episodic twins are never materialized Views; enforce that
+        # invariant explicitly on both backends alongside the shared visibility policy.
+        g_visibility = default_recall_visibility_cypher(
+            "g",
+            include_retired=include_retired,
+            incoming_evidence="[]" if native else None,
+            mentioning_episodes="[]" if native else None,
+            protection_checked_by_caller=native,
+            native=native,
+        )
+        resolved_predicates = " AND ".join([
+            *prefilter,
+            "g.valid_at IS NOT NULL",
+            "NOT coalesce(g.is_view, false)",
+            "coalesce(g.processing_state, '') <> 'FAILED'",
+            non_structural_memory_cypher("g"),
+            g_visibility,
+            tenant_scope_cypher("g"),
+        ])
+        if native:
+            return (
+                evidence_lookup
+                + f" CALL {{ WITH n OPTIONAL MATCH {episode_pattern} "
+                f"WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} "
+                "RETURN count(g) > 0 AS _has_resolved }"
+            )
+        where.append(
+            f"EXISTS {{ MATCH {episode_pattern}"
+            f" WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} }}"
+        )
+        return evidence_lookup
+
+    @staticmethod
+    def _finalize_native_episode_lookup(
+        *,
+        where: list[str],
+        evidence_lookup: str,
+        include_retired: bool,
+        require_resolved: bool,
+    ) -> str:
+        vis = default_recall_visibility_cypher(
+            "n", include_retired=include_retired, incoming_evidence="view_evidence"
+        )
+        if vis in where:
+            where.remove(vis)
+        extra_vars: list[str] = []
+        extra_checks = ["_em IS NULL", "_vis"]
+        if include_retired:
+            extra_vars.append("_rt_retired")
+        if require_resolved:
+            extra_vars.append("_has_resolved")
+            extra_checks.append("_has_resolved")
+        extra_with = (", " + ", ".join(extra_vars)) if extra_vars else ""
+        return (
+            evidence_lookup
+            + f" WITH n, _em{extra_with}, ({vis}) AS _vis WHERE {' AND '.join(extra_checks)}"
+        )
+
+    @staticmethod
+    def _episode_retired_lookup(
+        *, evidence_lookup: str, include_retired: bool, native: bool
+    ) -> tuple[str, str]:
+        if include_retired and native:
+            evidence_lookup += (
+                " CALL { WITH n OPTIONAL MATCH (_rt:Episodic) "
+                "WHERE _rt.uuid = n.resolved_episode_uuid AND coalesce(_rt.memory_retired, false) "
+                "RETURN count(_rt) > 0 AS _rt_retired }"
+            )
+            return evidence_lookup, "(coalesce(n.memory_retired, false) OR _rt_retired)"
+        if include_retired:
+            return (
+                evidence_lookup,
+                "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rt:Episodic) "
+                "WHERE rt.uuid = n.resolved_episode_uuid AND coalesce(rt.memory_retired, false) })",
+            )
+        return evidence_lookup, "coalesce(n.memory_retired, false)"
+
     def _search_episode_embeddings_impl(
         self,
         query_vector: list[float],
@@ -916,8 +1017,9 @@ class MemoryQueryRepository:
         )
         where = [
             "n.content_embedding IS NOT NULL",
-            # FalkorDBLite stores native Vectorf32 values, which Cypher size() rejects.
-            *([] if native else ["size(n.content_embedding) = size($query_vector)"]),
+            # Episodic.content_embedding is stored as a plain List on both Neo4j and FalkorDBLite,
+            # so size() works natively and prefilters mismatched dimensions before cosine scoring.
+            "size(n.content_embedding) = size($query_vector)",
             menhir_queue_episode_cypher("n"),
             "n.processing_state IS NOT NULL",
             # A FAILED enrichment keeps its text recallable here (#662); an erase tombstone
@@ -934,20 +1036,9 @@ class MemoryQueryRepository:
         ]
         # The twin lookup labels history rows only; the default lane hides retired rows already and
         # must read memory nodes through the vector index alone (#574 index-only plan).
-        if include_retired and native:
-            evidence_lookup += (
-                " CALL { WITH n OPTIONAL MATCH (_rt:Episodic) "
-                "WHERE _rt.uuid = n.resolved_episode_uuid AND coalesce(_rt.memory_retired, false) "
-                "RETURN count(_rt) > 0 AS _rt_retired }"
-            )
-            retired_label = "(coalesce(n.memory_retired, false) OR _rt_retired)"
-        elif include_retired:
-            retired_label = (
-                "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rt:Episodic) "
-                "WHERE rt.uuid = n.resolved_episode_uuid AND coalesce(rt.memory_retired, false) })"
-            )
-        else:
-            retired_label = "coalesce(n.memory_retired, false)"
+        evidence_lookup, retired_label = self._episode_retired_lookup(
+            evidence_lookup=evidence_lookup, include_retired=include_retired, native=native
+        )
         params: dict[str, Any] = {
             "query_vector": query_vector,
             "limit": safe_limit,
@@ -964,49 +1055,15 @@ class MemoryQueryRepository:
             where.append("n.source IN $sources")
             params["sources"] = list(sources)
         if resolved_only or subject_uuid is not None:
-            # The resolved episode must itself be one `timeline_anchor` could return (same
-            # shared predicates), so hidden/FAILED/foreign episodes do not use up LIMIT slots.
-            # A FAILED receipt never anchors either, even with a resolved episode (#662).
-            where.append("n.processing_state <> 'FAILED'")
-            episode_pattern = "(g:Episodic)"
-            if subject_uuid is not None:
-                episode_pattern = "(:Entity {uuid:$subject_uuid})<-[:MENTIONS]-(g:Episodic)"
-                params["subject_uuid"] = subject_uuid
-            # Same prefilter as `_timeline_episode_where`, so a hit here is one it can anchor.
-            prefilter = (
-                [tenant_scope_prefilter_cypher("g")]
-                if namespace_spellings(namespace) is not None else []
-            )
-            # Resolved Graphiti :Episodic twins are never materialized Views; enforce that
-            # invariant explicitly on both backends alongside the shared visibility policy.
-            g_visibility = default_recall_visibility_cypher(
-                "g",
+            evidence_lookup = self._append_resolved_episode_filter(
+                where=where,
+                params=params,
+                evidence_lookup=evidence_lookup,
+                namespace=namespace,
+                subject_uuid=subject_uuid,
                 include_retired=include_retired,
-                incoming_evidence="[]" if native else None,
-                mentioning_episodes="[]" if native else None,
-                protection_checked_by_caller=native,
                 native=native,
             )
-            resolved_predicates = " AND ".join([
-                *prefilter,
-                "g.valid_at IS NOT NULL",
-                "NOT coalesce(g.is_view, false)",
-                "coalesce(g.processing_state, '') <> 'FAILED'",
-                non_structural_memory_cypher("g"),
-                g_visibility,
-                tenant_scope_cypher("g"),
-            ])
-            if native:
-                evidence_lookup += (
-                    f" CALL {{ WITH n OPTIONAL MATCH {episode_pattern} "
-                    f"WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} "
-                    "RETURN count(g) > 0 AS _has_resolved }"
-                )
-            else:
-                where.append(
-                    f"EXISTS {{ MATCH {episode_pattern}"
-                    f" WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} }}"
-                )
         # menhir #171: when scoped, lead with the index-friendly prefilter so the planner can
         # seek the :Episodic(namespace)/:Episodic(group_id) RANGE indexes. It is a superset;
         # tenant_scope_cypher below still decides membership. Unscoped (None) is unchanged.
@@ -1014,26 +1071,16 @@ class MemoryQueryRepository:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
         where.append(tenant_scope_cypher("n"))
         cosine = (
-            "1 - vec.cosineDistance(n.content_embedding, vecf32($query_vector))"
+            "1 - vec.cosineDistance(vecf32(n.content_embedding), vecf32($query_vector))"
             if native
             else "vector.similarity.cosine(n.content_embedding, $query_vector)"
         )
         if native:
-            vis = default_recall_visibility_cypher(
-                "n", include_retired=include_retired, incoming_evidence="view_evidence"
-            )
-            if vis in where:
-                where.remove(vis)
-            extra_vars = []
-            extra_checks = ["_em IS NULL", "_vis"]
-            if include_retired:
-                extra_vars.append("_rt_retired")
-            if resolved_only or subject_uuid is not None:
-                extra_vars.append("_has_resolved")
-                extra_checks.append("_has_resolved")
-            extra_with = (", " + ", ".join(extra_vars)) if extra_vars else ""
-            evidence_lookup += (
-                f" WITH n, _em{extra_with}, ({vis}) AS _vis WHERE {' AND '.join(extra_checks)}"
+            evidence_lookup = self._finalize_native_episode_lookup(
+                where=where,
+                evidence_lookup=evidence_lookup,
+                include_retired=include_retired,
+                require_resolved=resolved_only or subject_uuid is not None,
             )
         tail = f"""
             {evidence_lookup}
@@ -1113,8 +1160,9 @@ class MemoryQueryRepository:
         top: list[dict[str, object]] = []
 
         def _sort_top(items: list[dict[str, object]]) -> list[dict[str, object]]:
-            # Exact match for Cypher:
-            # ORDER BY cosine DESC, reference_time DESC, content ASC, session_id ASC, source ASC, uuid ASC
+            # Mirrors the Cypher ORDER BY (cosine DESC, reference_time DESC, content ASC,
+            # session_id ASC, source ASC, uuid ASC). Guarantees top-k ordering for distinct
+            # scores; float64 cosine / string-timestamp tie-breaks may differ slightly from engine.
             items.sort(
                 key=lambda r: (
                     "" if r.get("content") is None else str(r["content"]),
