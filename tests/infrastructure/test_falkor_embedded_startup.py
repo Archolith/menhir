@@ -686,8 +686,9 @@ def test_resolve_falkor_db_path_rejects_relative_path() -> None:
 
 
 def test_falkor_close_releases_lock_when_save_fails(tmp_path: Path) -> None:
-    """Non-force close() must still close _db, release the OS file lock, and mark _closed
-    when save() raises, while propagating the save error."""
+    """Context-manager teardown (__exit__ -> close(force=True)) must still close _db,
+    release the OS file lock, and mark _closed when save() raises, while propagating
+    the save error (preserving non-force close() recovery semantics tested in test_falkor.py)."""
     from menhir.infrastructure.falkor import FalkorLiteRepository
 
     repo = FalkorLiteRepository(tmp_path / "save-fail.rdb")
@@ -710,7 +711,8 @@ def test_falkor_close_releases_lock_when_save_fails(tmp_path: Path) -> None:
     repo._db = _FakeDb()
 
     with pytest.raises(RuntimeError, match="disk full"):
-        repo.close(force=False)
+        with repo:
+            pass
 
     assert closed_db is True
     assert repo._lock_fd is None

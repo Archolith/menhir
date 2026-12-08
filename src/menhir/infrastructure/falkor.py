@@ -381,7 +381,7 @@ class FalkorLiteRepository:
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        self.close()
+        self.close(force=True)
 
     @property
     def lock_path(self) -> Path:
@@ -601,19 +601,26 @@ class FalkorLiteRepository:
         return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
 
     def close(self, *, force: bool = False) -> None:
-        _ = force
         with self._lock:
             if self._closed:
                 return
             if self._db is not None:
-                try:
-                    self._db.client.save()
-                finally:
+                if force:
                     try:
-                        self._db.close()
+                        self._db.client.save()
                     finally:
-                        self._release_file_lock()
-                        self._closed = True
+                        try:
+                            self._db.close()
+                        finally:
+                            self._release_file_lock()
+                            self._closed = True
+                    return
+                self._db.client.save()
+                try:
+                    self._db.close()
+                finally:
+                    self._release_file_lock()
+                    self._closed = True
                 return
             self._release_file_lock()
             self._closed = True
