@@ -894,10 +894,10 @@ def test_turn_capture_records_evidence_while_server_owns_falkor_store(
         assert ok is True
         assert captured.out == ""
         rows = repo.execute(
-            "MATCH (t:TurnEvidence {namespace: $ns}) RETURN t.content AS content",
+            "MATCH (t:TurnEvidence {namespace: $ns}) RETURN t.text AS text",
             {"ns": ns},
         )
         assert len(rows) == 1
-        assert "embedded FalkorDBLite" in str(rows[0]["content"])
+        assert "embedded FalkorDBLite" in str(rows[0]["text"])
     finally:
         repo.close()
