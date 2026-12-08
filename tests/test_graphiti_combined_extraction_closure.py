@@ -1268,6 +1268,82 @@ async def test_stamp_and_finalize_leaves_a_genuinely_empty_row_unlabelled(
     assert ctx.graph_adapter.mark_episode_ready.call_args.kwargs.get("policy_empty_reason") is None
 
 
+def _one(name: str) -> dict:
+    return {"extracted_entities": [{"name": name, "entity_type_id": 0}], "edges": []}
+
+
+_PAUL = _one("Paul Frankl")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "payloads", "expected"),
+    [
+        ("Paul Frankl", [_PAUL, _PAUL], "bare_entity_mention"),
+        ("  weller   POTTERY ", [_one("Weller Pottery")] * 2, "bare_entity_mention"),
+        ("Paul Frankl", [_PAUL, _EMPTY], "bare_entity_mention"),
+        ("Tell me about Paul Frankl", [_PAUL, _PAUL], None),
+        ("I'm actually using a new app I recently downloaded.", [_one("new app")] * 2, None),
+        ("Paul Frankl", [_PAUL, _one("Frankl")], None),
+        ("Paul Frankl. Weller Pottery.", [_one("Paul Frankl. Weller Pottery")] * 2, None),
+        ("Paul Frankl\nWeller Pottery",[_one("Paul Frankl Weller Pottery")] * 2, None),
+        (
+            "The Very Long Name Of A Small Museum Downtown",
+            [_one("The Very Long Name Of A Small Museum Downtown")] * 2,
+            None,
+        ),
+        ("Star Wars: A New Hope", [_one("Star Wars: A New Hope")] * 2, "bare_entity_mention"),
+        ('"Weller Pottery"', [_one("Weller Pottery")] * 2, "bare_entity_mention"),
+        ('"Weller Pottery"?', [_one("Weller Pottery")] * 2, None),
+        ("Paul Frankl is a designer", [_one("Paul Frankl is a designer")] * 2, None),
+        ("Paul Frankl is a designer.", [_one("Paul Frankl is a designer")] * 2, None),
+        ("Paul Frankl.", [_one("Paul Frankl")] * 2, None),
+        (
+            "Paul Frankl",
+            [{"extracted_entities": [
+                {"name": "Paul Frankl", "entity_type_id": 0},
+                {"name": "Big Bang", "entity_type_id": 0},
+            ], "edges": []}] * 2,
+            None,
+        ),
+    ],
+)
+async def test_bare_entity_mention_label(
+    monkeypatch: pytest.MonkeyPatch, text: str, payloads: list[dict], expected: str | None,
+) -> None:
+    patches.begin_extraction_receipt("ep-bare", text, turn_role="user")
+    calls = await _run_two_pass_extraction(monkeypatch, "ep-bare", payloads)
+
+    assert calls == 2
+    assert patches.policy_empty_reason(patches.get_extraction_receipt()) == expected
+
+
+def test_bare_entity_mention_not_labelled_when_repair_succeeded() -> None:
+    """A repair that produced an edge is a successful repair, never a bare-name empty."""
+    receipt = patches.begin_extraction_receipt("ep-bare-edge", "Paul Frankl", turn_role="user")
+    receipt.relationless_repair_attempted = True
+    receipt.relationless_repair_succeeded = True
+    receipt.initial_bare_name_only = True
+    receipt.repair_payload_empty = True
+    assert patches.policy_empty_reason(receipt) != "bare_entity_mention"
+
+
+@pytest.mark.asyncio
+async def test_stamp_and_finalize_labels_bare_entity_mention_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patches.begin_extraction_receipt("ep-collapse", "Paul Frankl", turn_role="user")
+    await _run_two_pass_extraction(monkeypatch, "ep-collapse", [_PAUL, _PAUL])
+    ctx = _fake_ctx()
+
+    await steps.stamp_and_finalize(ctx, _empty_graphiti_result())
+
+    ctx.graph_adapter.mark_episode_ready.assert_called_once()
+    kwargs = ctx.graph_adapter.mark_episode_ready.call_args.kwargs
+    assert kwargs["policy_empty_reason"] == "bare_entity_mention"
+    assert kwargs["nodes_touched"] == 0 and kwargs["edges_touched"] == 0
+
+
 def test_every_policy_empty_clause_has_a_registered_reason() -> None:
     """Each reason the policy can return is in the published set (no free-text labels)."""
     import inspect

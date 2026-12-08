@@ -17,10 +17,13 @@ The same file is the run's migration journal (Phase 4):
   its ``MigrationBudget`` with, so the cap holds across stops and crashes.
 - ``graphiti_migrate_state``: the namespaces that left the source-identical state, and why. A
   resumed run starts those namespaces outside it.
+- ``graphiti_rebuild_plan`` and ``graphiti_rebuild_state``: the rebuild plan is written before
+  the namespace erase and is the read-only source of the plan after the erase.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -59,6 +62,26 @@ CREATE TABLE IF NOT EXISTS graphiti_migrate_state (
     left_reason TEXT NOT NULL,
     created_at TEXT NOT NULL,
     PRIMARY KEY (run_id, namespace)
+);
+CREATE TABLE IF NOT EXISTS graphiti_rebuild_plan (
+    run_id TEXT NOT NULL,
+    namespace TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    queue_uuid TEXT NOT NULL,
+    twin_uuid TEXT NOT NULL,
+    seq INTEGER,
+    observation_sha256 TEXT,
+    twin_row TEXT NOT NULL,
+    PRIMARY KEY (run_id, namespace, position)
+);
+CREATE TABLE IF NOT EXISTS graphiti_rebuild_state (
+    run_id TEXT NOT NULL,
+    namespace TEXT NOT NULL,
+    plan_sha256 TEXT NOT NULL,
+    planned_at TEXT NOT NULL,
+    erased_at TEXT,
+    entity_scope TEXT,
+    PRIMARY KEY (run_id, namespace)
 )
 """
 
@@ -72,6 +95,10 @@ class PaidAnswerStore:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.executescript(_SCHEMA)
+        # A run store from before entity_scope: its saved plans load with no scope and refuse.
+        columns = {r[1] for r in self._conn.execute("PRAGMA table_info(graphiti_rebuild_state)")}
+        if "entity_scope" not in columns:
+            self._conn.execute("ALTER TABLE graphiti_rebuild_state ADD COLUMN entity_scope TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -168,10 +195,141 @@ class PaidAnswerStore:
             cur = self._conn.execute("DELETE FROM graphiti_migrate_paid WHERE run_id = ?", (run_id,))
         return cur.rowcount
 
-    def drop_namespace(self, namespace: str) -> int:
-        """Erasure: every run's paid answers for ``namespace`` (spend rows hold no content)."""
+    def save_rebuild_plan(
+        self, run_id: str, namespace: str, rows: list[dict[str, Any]], *, entity_scope: str,
+    ) -> str:
+        """Store the rebuild plan, its digest and the entity scope to restore for one namespace."""
+        if not rows:
+            raise ValueError("rebuild plan cannot be empty")
+        if not entity_scope:
+            raise ValueError("rebuild plan needs an entity scope")
+        plan_json = json.dumps(rows, sort_keys=True, separators=(",", ":"))
+        plan_sha256 = hashlib.sha256(plan_json.encode("utf-8")).hexdigest()
         with self._lock:
-            cur = self._conn.execute(
-                "DELETE FROM graphiti_migrate_paid WHERE namespace = ?", (namespace,)
-            )
-        return cur.rowcount
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                state = self._conn.execute(
+                    "SELECT plan_sha256, entity_scope FROM graphiti_rebuild_state "
+                    "WHERE run_id = ? AND namespace = ?",
+                    (run_id, namespace),
+                ).fetchone()
+                if state is not None:
+                    if state[0] != plan_sha256:
+                        raise ValueError(f"rebuild plan changed for {namespace}")
+                    if state[1] != entity_scope:
+                        raise ValueError(f"rebuild entity scope changed for {namespace}")
+                    self._conn.execute("COMMIT")
+                    return plan_sha256
+                self._conn.executemany(
+                    "INSERT INTO graphiti_rebuild_plan (run_id, namespace, position, queue_uuid, "
+                    "twin_uuid, seq, observation_sha256, twin_row) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            run_id,
+                            namespace,
+                            position,
+                            row["queue_uuid"],
+                            row["twin_uuid"],
+                            row["seq"],
+                            row["observation_sha256"],
+                            json.dumps(row["twin_row"], sort_keys=True),
+                        )
+                        for position, row in enumerate(rows)
+                    ],
+                )
+                self._conn.execute(
+                    "INSERT INTO graphiti_rebuild_state (run_id, namespace, plan_sha256, "
+                    "planned_at, erased_at, entity_scope) VALUES (?, ?, ?, ?, NULL, ?)",
+                    (run_id, namespace, plan_sha256, utc_now_iso(), entity_scope),
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        return plan_sha256
+
+    def load_rebuild_plan(
+        self, run_id: str, namespace: str,
+    ) -> list[dict[str, Any]] | None:
+        """Load the stored rebuild plan, or ``None`` when it has not been planned."""
+        with self._lock:
+            state = self._conn.execute(
+                "SELECT 1 FROM graphiti_rebuild_state WHERE run_id = ? AND namespace = ?",
+                (run_id, namespace),
+            ).fetchone()
+            if state is None:
+                return None
+            rows = self._conn.execute(
+                "SELECT queue_uuid, twin_uuid, seq, observation_sha256, twin_row "
+                "FROM graphiti_rebuild_plan WHERE run_id = ? AND namespace = ? "
+                "ORDER BY position",
+                (run_id, namespace),
+            ).fetchall()
+        return [
+            {
+                "queue_uuid": row[0],
+                "twin_uuid": row[1],
+                "seq": row[2],
+                "observation_sha256": row[3],
+                "twin_row": json.loads(row[4]),
+            }
+            for row in rows
+        ]
+
+    def rebuild_entity_scope(self, run_id: str, namespace: str) -> str | None:
+        """The entity scope saved with the plan; ``None`` when unplanned or saved without one."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT entity_scope FROM graphiti_rebuild_state "
+                "WHERE run_id = ? AND namespace = ?",
+                (run_id, namespace),
+            ).fetchone()
+        return None if row is None else row[0]
+
+    def mark_namespace_erased(self, run_id: str, namespace: str) -> None:
+        """Mark a planned namespace as erased."""
+        with self._lock:
+            state = self._conn.execute(
+                "SELECT erased_at FROM graphiti_rebuild_state "
+                "WHERE run_id = ? AND namespace = ?",
+                (run_id, namespace),
+            ).fetchone()
+            if state is None:
+                raise ValueError(f"no rebuild plan for {namespace}")
+            if state[0] is None:
+                self._conn.execute(
+                    "UPDATE graphiti_rebuild_state SET erased_at = ? "
+                    "WHERE run_id = ? AND namespace = ? AND erased_at IS NULL",
+                    (utc_now_iso(), run_id, namespace),
+                )
+
+    def namespace_erased(self, run_id: str, namespace: str) -> bool:
+        """Whether the planned namespace has been marked as erased."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT erased_at FROM graphiti_rebuild_state "
+                "WHERE run_id = ? AND namespace = ?",
+                (run_id, namespace),
+            ).fetchone()
+        return row is not None and row[0] is not None
+
+    def drop_namespace(self, namespace: str) -> int:
+        """Erasure: every run's paid answers and rebuild plan for ``namespace``."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                paid = self._conn.execute(
+                    "DELETE FROM graphiti_migrate_paid WHERE namespace = ?", (namespace,)
+                ).rowcount
+                plan = self._conn.execute(
+                    "DELETE FROM graphiti_rebuild_plan WHERE namespace = ?", (namespace,)
+                ).rowcount
+                state = self._conn.execute(
+                    "DELETE FROM graphiti_rebuild_state WHERE namespace = ?", (namespace,)
+                ).rowcount
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        return paid + plan + state

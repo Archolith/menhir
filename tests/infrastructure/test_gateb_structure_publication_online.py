@@ -8,6 +8,7 @@ import threading
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import pytest
 
@@ -24,7 +25,9 @@ pytestmark = [pytest.mark.online]
 @pytest.fixture
 def graph(request, tmp_path):
     uri = os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688")
-    assert "127.0.0.1" in uri or "localhost" in uri
+    # Disposable instances only: loopback locally and on GitHub, the `neo4j` service container on
+    # the Forgejo runner (job containers reach services by name, not localhost).
+    assert urlparse(uri).hostname in {"127.0.0.1", "localhost", "neo4j"}, uri
     if getattr(request, "param", "neo4j") == "falkor":
         pytest.importorskip("redislite.falkordb_client")
         from menhir.infrastructure.falkor import FalkorLiteRepository

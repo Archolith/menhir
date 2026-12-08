@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
+    from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 from menhir.infrastructure.base.graph_writes import (
@@ -203,7 +204,7 @@ class FalkorBackend(GraphBackend):
 
         return FalkorConsolidationRepository(self._store)
 
-    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> Any:
+    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> ProjectionLifecycle:
         from menhir.infrastructure.falkor_backend.projection_lifecycle import (
             FalkorProjectionLifecycleRepository,
         )
@@ -844,7 +845,7 @@ class FalkorBackend(GraphBackend):
     def close(self) -> None:
         self._store.close()
 
-    def scheduler_projection_lifecycle(self) -> Any:
+    def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         return self.projection_lifecycle()
 
     def client_read_timeout_seconds(self) -> float | None:
@@ -1105,6 +1106,41 @@ class FalkorBackend(GraphBackend):
                 )
             published.append(result)
         return published
+
+    def reextract_queue_state(self, queue_uuid: str) -> dict[str, Any] | None:
+        rows = self._store.execute(
+            "MATCH (q:Episodic {uuid: $u}) RETURN q.processing_state AS state, "
+            "q.resolved_episode_uuid AS resolved, q.reextract_run_id AS run_id, "
+            "coalesce(q.reextracted_from, []) AS reextracted_from",
+            params={"u": queue_uuid},
+        )
+        return dict(rows[0]) if rows else None
+
+    def reextract_run_queues(self, namespace: str, run_id: str) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.falkor import decode_instant
+
+        rows = self._store.execute(
+            f"MATCH (q:Episodic) WHERE {tenant_scope_cypher('q')} "
+            "AND q.reextract_run_id = $run_id RETURN properties(q) AS queue",
+            params={**tenant_scope_params(namespace), "run_id": run_id},
+        )
+        # Same instant decoding as replay_published_sources: these rows feed the source receipt.
+        return [
+            map_replay_instants(
+                dict(row["queue"]), frozenset({"reference_time", "queued_at"}), decode_instant
+            )
+            for row in rows
+        ]
+
+    def namespace_entity_scopes(self, namespace: str) -> dict[str, int]:
+        from menhir.domain.namespace import namespace_to_group_id
+        from menhir.infrastructure.build_report_queries import ENTITY_SCOPE_COUNT_QUERY
+
+        rows = self._store.execute(
+            ENTITY_SCOPE_COUNT_QUERY, params={"ns": namespace_to_group_id(namespace)}
+        )
+        return {str(row["scope"]): int(row["c"]) for row in rows}
 
     def count_replay_erased_twins(self, namespace: str) -> int:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
