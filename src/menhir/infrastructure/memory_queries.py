@@ -2263,6 +2263,20 @@ class MemoryQueryRepository:
         "WITH n, [n] + CASE WHEN pa IS NULL THEN [] ELSE [pa] END + pbs AS nodes "
     )
 
+    @staticmethod
+    def _pair_retention_fold(retention_x: str, *, native: bool) -> tuple[str, str]:
+        """(projection clause, fold expression) for the pair retention guard over ``nodes``."""
+        # FalkorDB does not bind a lambda variable inside the retention pattern comprehensions
+        # (#1229), so a native query projects the guard per node and folds the list instead.
+        if native:
+            return (
+                "UNWIND nodes AS x "
+                f"WITH n, nodes, _em_cnt, x, ({retention_x}) AS _x_ret "
+                "WITH n, nodes, _em_cnt, collect(_x_ret) AS _x_rets",
+                "all(r IN _x_rets WHERE r)",
+            )
+        return "", f"all(x IN nodes WHERE {retention_x})"
+
     def retire_memory(
         self, node_uuid: str, *, reason: str = "", retired_by: str = ""
     ) -> dict[str, Any]:
@@ -2307,18 +2321,7 @@ class MemoryQueryRepository:
             "(x:Episodic AND coalesce(x.processing_state, '') IN ['PENDING', 'ENRICHING'])"
         )
         retention_x = destructive_retention_allowed_cypher("x", native=native)
-        # FalkorDB does not bind a lambda variable inside the retention pattern comprehensions
-        # (#1229), so a native query projects the guard per node and folds the list instead.
-        if native:
-            retention_project = (
-                "UNWIND nodes AS x "
-                f"WITH n, nodes, _em_cnt, x, ({retention_x}) AS _x_ret "
-                "WITH n, nodes, _em_cnt, collect(_x_ret) AS _x_rets"
-            )
-            retention_all = "all(r IN _x_rets WHERE r)"
-        else:
-            retention_project = ""
-            retention_all = f"all(x IN nodes WHERE {retention_x})"
+        retention_project, retention_all = self._pair_retention_fold(retention_x, native=native)
         probe = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}

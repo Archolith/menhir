@@ -725,10 +725,10 @@ class FalkorCountDecisionRepository:
         }
 
 
+# Retire guards for one node. ``v`` must be a MATCH/WITH/UNWIND-bound node, never the iteration
+# variable of a list-predicate lambda: FalkorDB does not bind a lambda variable inside the pattern
+# comprehensions of the retention terms (#1229). Project per node first, then fold.
 def _retire_guards_falkor(v: str) -> str:
-    """Retire guards for one node. ``v`` must be a MATCH/WITH/UNWIND-bound node, never the
-    iteration variable of a list-predicate lambda: FalkorDB does not bind a lambda variable inside
-    the pattern comprehensions of the retention terms (#1229). Project per node first, then fold."""
     return (
         f"({non_derived_view_cypher(v)} "
         f"AND {non_structural_memory_cypher(v)} "
