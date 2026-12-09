@@ -673,7 +673,9 @@ def resolve_falkor_db_path(settings: object) -> Path:
     """Resolve the embedded FalkorDBLite .rdb path from *settings*.
 
     Explicit ``MENHIR_FALKOR_PATH`` values must be absolute (after ``~`` expansion) so server
-    and hook processes with different working directories always open the same store.
+    and hook processes with different working directories always open the same store. Without
+    one, the default is ``<state dir>/menhir.rdb``, matching
+    ``config.graph_backend_config.resolve_default_falkor_db_path`` used by ``menhir setup``.
     """
     raw = str(getattr(settings, "falkor_db_path", "") or "").strip()
     if raw:
@@ -685,7 +687,11 @@ def resolve_falkor_db_path(settings: object) -> Path:
             )
         path = candidate.resolve()
     else:
-        path = Path.home() / ".menhir" / "menhir.rdb"
+        # Same state-dir precedence as setup and every other runtime state file (#1203):
+        # MENHIR_STATE_DIR, then legacy WORKSPACE_ROOT/.agent, then ~/.menhir.
+        from menhir.infrastructure.paths import state_dir
+
+        path = (state_dir() / "menhir.rdb").resolve()
     if path.exists() and path.is_dir():
         raise ValueError(f"MENHIR_FALKOR_PATH must point to a file, not a directory: {path}")
     return path
