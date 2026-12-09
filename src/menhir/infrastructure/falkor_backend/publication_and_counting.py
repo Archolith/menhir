@@ -725,6 +725,9 @@ class FalkorCountDecisionRepository:
         }
 
 
+# Retire guards for one node. ``v`` must be a MATCH/WITH/UNWIND-bound node, never the iteration
+# variable of a list-predicate lambda: FalkorDB does not bind a lambda variable inside the pattern
+# comprehensions of the retention terms (#1229). Project per node first, then fold.
 def _retire_guards_falkor(v: str) -> str:
     return (
         f"({non_derived_view_cypher(v)} "
@@ -758,9 +761,11 @@ def nominate_retire_candidates_falkor(
     {episode_pair_match}
     OPTIONAL MATCH (_em:ErasureMarker)
     WHERE _em.subject_uuid IN [x IN nodes | x.uuid]
-    WITH n, nodes, count(_em) AS _em_cnt,
-         all(x IN nodes WHERE {_retire_guards_falkor("x")}) AS _pair_ok
-    WHERE _em_cnt = 0 AND _pair_ok
+    WITH n, nodes, count(_em) AS _em_cnt
+    UNWIND nodes AS x
+    WITH n, nodes, _em_cnt, x, ({_retire_guards_falkor("x")}) AS _x_ok
+    WITH n, nodes, _em_cnt, collect(_x_ok) AS _x_oks
+    WHERE _em_cnt = 0 AND all(ok IN _x_oks WHERE ok)
     RETURN n.uuid AS uuid, [x IN nodes | x.uuid] AS pair_uuids, labels(n) AS labels, n.type AS type,
            n.content AS content, n.summary AS summary, n.name AS name,
            toString(n.created_at) AS created_at,

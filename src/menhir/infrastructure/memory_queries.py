@@ -2263,6 +2263,20 @@ class MemoryQueryRepository:
         "WITH n, [n] + CASE WHEN pa IS NULL THEN [] ELSE [pa] END + pbs AS nodes "
     )
 
+    @staticmethod
+    def _pair_retention_fold(retention_x: str, *, native: bool) -> tuple[str, str]:
+        """(projection clause, fold expression) for the pair retention guard over ``nodes``."""
+        # FalkorDB does not bind a lambda variable inside the retention pattern comprehensions
+        # (#1229), so a native query projects the guard per node and folds the list instead.
+        if native:
+            return (
+                "UNWIND nodes AS x "
+                f"WITH n, nodes, _em_cnt, x, ({retention_x}) AS _x_ret "
+                "WITH n, nodes, _em_cnt, collect(_x_ret) AS _x_rets",
+                "all(r IN _x_rets WHERE r)",
+            )
+        return "", f"all(x IN nodes WHERE {retention_x})"
+
     def retire_memory(
         self, node_uuid: str, *, reason: str = "", retired_by: str = ""
     ) -> dict[str, Any]:
@@ -2307,11 +2321,13 @@ class MemoryQueryRepository:
             "(x:Episodic AND coalesce(x.processing_state, '') IN ['PENDING', 'ENRICHING'])"
         )
         retention_x = destructive_retention_allowed_cypher("x", native=native)
+        retention_project, retention_all = self._pair_retention_fold(retention_x, native=native)
         probe = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}
             {self._EPISODE_PAIR_MATCH}
             {marker_match}
+            {retention_project}
             RETURN n.uuid AS uuid,
                    any(x IN nodes WHERE NOT ({non_structural_memory_cypher("x")})) AS structural,
                    any(x IN nodes WHERE NOT ({non_derived_view_cypher("x")})) AS is_view,
@@ -2320,7 +2336,7 @@ class MemoryQueryRepository:
                        AS candidate,
                    any(x IN nodes WHERE {in_flight_x}) AS in_flight,
                    any(x IN nodes WHERE coalesce(x.user_flagged, false)) AS user_flagged,
-                   all(x IN nodes WHERE {retention_x})
+                   {retention_all}
                        AS retention_allowed,
                    all(x IN nodes WHERE coalesce(x.memory_retired, false)) AS already_retired,
                    toString(n.memory_retired_at) AS retired_at
@@ -2357,8 +2373,8 @@ class MemoryQueryRepository:
         write_params.update(dialect.now_params("now"))
         if native:
             retention_filter = (
-                f"WITH n, nodes, _em_cnt, all(x IN nodes WHERE {retention_x}) AS _ret_ok\n"
-                "            WHERE _ret_ok\n"
+                f"{retention_project}\n"
+                "            WHERE all(r IN _x_rets WHERE r)\n"
             )
             retention_where = ""
         else:
