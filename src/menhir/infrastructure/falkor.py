@@ -377,6 +377,12 @@ class FalkorLiteRepository:
         if not self.database.strip():
             raise ValueError("Falkor graph name must not be blank")
 
+    def __enter__(self) -> FalkorLiteRepository:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close(force=True)
+
     @property
     def lock_path(self) -> Path:
         return self.path.with_name(self.path.name + ".lock")
@@ -610,7 +616,12 @@ class FalkorLiteRepository:
                             self._closed = True
                     return
                 self._db.client.save()
-                self._db.close()
+                try:
+                    self._db.close()
+                finally:
+                    self._release_file_lock()
+                    self._closed = True
+                return
             self._release_file_lock()
             self._closed = True
 

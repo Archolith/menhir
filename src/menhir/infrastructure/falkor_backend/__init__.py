@@ -944,9 +944,23 @@ class FalkorBackend(GraphBackend):
         return ToolEventRepository(self._store, backend=self)
 
     def typed_assertions(self) -> Any:
+        from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
+            FalkorTypedAssertionRepairRepository,
+        )
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
-        return TypedAssertionRepository(self._store)
+        repairs = FalkorTypedAssertionRepairRepository(self._store)
+
+        class _FalkorTypedAssertionRepository(TypedAssertionRepository):
+            def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]:
+                return repairs.orphaned_subject_uuids(limit=limit)
+
+            def orphaned_assertions(
+                self, *, namespaces: list[str] | None = None, limit: int = 200
+            ) -> list[dict[str, Any]]:
+                return repairs.orphaned_assertions(namespaces=namespaces, limit=limit)
+
+        return _FalkorTypedAssertionRepository(self._store)
 
     def subject_export_nodes(self, namespace: str | None) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
@@ -1378,10 +1392,10 @@ class FalkorBackend(GraphBackend):
                    [ (n)-[supported_by]->(ev:Evidence)
                      WHERE type(supported_by) = $supported_by_type
                      | ev[$evidence_kind_key] ] AS evidence_node_kinds,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
+                   [ (n)-[:ANCHORED_TO]->(st_proj:Entity)
+                     WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
+                   [ (n)-[:ANCHORED_TO]->(st_path:Entity)
+                     WHERE st_path.structure_role IS NOT NULL | st_path.structure_path ] AS anchor_paths,
                    [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
                    [ (wa)-[about_rel]->(n)
                      WHERE type(about_rel) = $about_type

@@ -648,6 +648,57 @@ def is_server_rolled_back_error(exc: BaseException) -> bool:
     return isinstance(exc, (ClientError, TransientError))
 
 
+def is_store_busy_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` indicates an exclusive embedded store lock conflict."""
+    from menhir.infrastructure.falkor import FalkorStoreBusy
+
+    return isinstance(exc, FalkorStoreBusy)
+
+
+VALID_GRAPH_BACKENDS = frozenset({"neo4j", "falkor"})
+
+
+def selected_graph_backend(settings: object) -> str:
+    """Return the validated graph backend name from *settings* ('neo4j' or 'falkor')."""
+    raw = str(getattr(settings, "graph_backend", "neo4j") or "neo4j").strip().lower()
+    if raw not in VALID_GRAPH_BACKENDS:
+        raise ValueError(
+            f"Unsupported MENHIR_GRAPH_BACKEND={raw!r}; expected one of "
+            f"{sorted(VALID_GRAPH_BACKENDS)}"
+        )
+    return raw
+
+
+def resolve_falkor_db_path(settings: object) -> Path:
+    """Resolve the embedded FalkorDBLite .rdb path from *settings*.
+
+    Explicit ``MENHIR_FALKOR_PATH`` values must be absolute (after ``~`` expansion) so server
+    and hook processes with different working directories always open the same store.
+    """
+    raw = str(getattr(settings, "falkor_db_path", "") or "").strip()
+    if raw:
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            raise ValueError(
+                f"MENHIR_FALKOR_PATH must be an absolute path (got relative path {raw!r}); "
+                "relative paths resolve differently across server and hook working directories."
+            )
+        path = candidate.resolve()
+    else:
+        path = Path.home() / ".menhir" / "menhir.rdb"
+    if path.exists() and path.is_dir():
+        raise ValueError(f"MENHIR_FALKOR_PATH must point to a file, not a directory: {path}")
+    return path
+
+
+def resolve_falkor_database(settings: object, database: str | None = None) -> str:
+    """Resolve the canonical FalkorDBLite graph name (default 'menhir', independent of Neo4j)."""
+    if database is not None and database.strip():
+        return database.strip()
+    configured = str(getattr(settings, "falkor_database", "") or "").strip()
+    return configured or "menhir"
+
+
 def open_graph_store(
     settings: Any = None,
     *,
@@ -658,6 +709,21 @@ def open_graph_store(
     **kwargs: Any,
 ) -> Any:
     """Open the configured graph repository behind the backend boundary."""
+    if uri is None and settings is not None and selected_graph_backend(settings) == "falkor":
+        try:
+            import redislite.falkordb_client  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError(
+                "MENHIR_GRAPH_BACKEND=falkor requires the optional 'falkordblite' runtime "
+                "(pip install 'archolith-menhir[falkor]' on Linux/macOS/WSL), or set "
+                "MENHIR_GRAPH_BACKEND=neo4j."
+            ) from exc
+
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+
+        path = resolve_falkor_db_path(settings)
+        return FalkorLiteRepository(path=path, database=resolve_falkor_database(settings, database))
+
     from menhir.infrastructure.neo4j import Neo4jRepository
 
     return Neo4jRepository(
@@ -716,11 +782,62 @@ def neo4j_connection_options(
     }
 
 
+def acquire_graph_store_ownership(store: object) -> None:
+    """Eagerly acquire exclusive ownership for an embedded store (no-op for Neo4j)."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(store, FalkorLiteRepository):
+        store.execute("RETURN 1 AS ok")
+
+
 def probe_neo4j_connection(uri: str, user: str, password: str) -> bool:
     """Check a configured Neo4j connection before the runtime is assembled."""
     from menhir.infrastructure.neo4j_backend import Neo4jBackend
 
     return Neo4jBackend._probe_connection(uri, user, password)
+
+
+def probe_falkor_connection(
+    path: Path,
+    *,
+    database: str = "menhir",
+    expected_embedding_dim: int | None = None,
+    health_out: dict[str, Any] | None = None,
+) -> bool:
+    """Check that an embedded FalkorDBLite store can open, answer a query, and close.
+
+    When ``expected_embedding_dim`` and ``health_out`` are supplied, also collects
+    ``embedding_dimension_health`` on the same embedded instance to avoid paying a second
+    FalkorDBLite startup/shutdown cycle during preflight.
+    """
+    try:
+        import redislite.falkordb_client  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError(
+            "MENHIR_GRAPH_BACKEND=falkor requires the optional 'falkordblite' runtime "
+            "(pip install 'archolith-menhir[falkor]' on Linux/macOS/WSL)."
+        ) from exc
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    with FalkorLiteRepository(path=path, database=database) as repo:
+        rows = repo.execute("RETURN 1 AS ok")
+        ok = bool(rows and rows[0].get("ok") == 1)
+        if ok and expected_embedding_dim is not None and health_out is not None:
+            try:
+                health_out["health"] = build_graph_backend(repo).embedding_dimension_health(
+                    expected_embedding_dim
+                )
+            except GraphOperationNotImplemented:
+                raise
+            except Exception:
+                import logging
+
+                logging.getLogger(__name__).debug(
+                    "Falkor embedding dimension health probe failed", exc_info=True
+                )
+                health_out["health"] = None
+        return ok
 
 
 def runtime_graph_backend(artifacts: Any) -> GraphBackend | None:

@@ -346,6 +346,7 @@ class BackendClientOpsMixin:
         include_scores: bool = False,
         namespace: str | None = None,
         include_warden_status: bool = False,
+        exclude_todo_uuids: list[str] | set[str] | None = None,
     ) -> dict[str, Any]:
         return await self._request(
             "build_context",
@@ -357,6 +358,11 @@ class BackendClientOpsMixin:
                 "include_scores": include_scores,
                 "namespace": namespace,
                 **({"include_warden_status": True} if include_warden_status else {}),
+                **(
+                    {"exclude_todo_uuids": sorted(str(u) for u in exclude_todo_uuids)}
+                    if exclude_todo_uuids
+                    else {}
+                ),
             },
         )
 
@@ -965,12 +971,16 @@ class BackendClientOpsMixin:
         )
 
     async def list_temporal_in_window(
-        self, *, window_days: int = 30, namespace: str | None = None
+        self,
+        *,
+        window_days: int = 30,
+        namespace: str | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        return await self._request(
-            "list_temporal_in_window",
-            {"window_days": window_days, "namespace": namespace},
-        )
+        payload: dict[str, Any] = {"window_days": window_days, "namespace": namespace}
+        if limit is not None:
+            payload["limit"] = limit
+        return await self._request("list_temporal_in_window", payload)
 
     async def complete_temporal(self, uuid: str) -> bool:
         return bool(await self._request("complete_temporal", {"uuid": uuid}))

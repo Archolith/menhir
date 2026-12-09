@@ -107,7 +107,7 @@ def test_hook_cli_wiring_requires_lane(monkeypatch, lane):
 
     class FakeGraphiti:
         @classmethod
-        def from_settings(cls, settings):
+        def from_settings_with_capabilities(cls, settings, **kwargs):
             return SimpleNamespace()
 
     captured = _Captured()

@@ -53,6 +53,8 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     ("services/recall_pipeline.py", "_build_source_memories", SEARCH): "DEFAULT",
     (_MQ, _MQR + "_get_session_episode_neighbors_neo4j", VISIBILITY): "DEFAULT",
     # --- DELEGATE: threads the caller's choice through ------------------------------------------
+    (_MQ, _MQR + "_append_resolved_episode_filter", VISIBILITY): "DELEGATE",
+    (_MQ, _MQR + "_finalize_native_episode_lookup", VISIBILITY): "DELEGATE",
     (_MQ, _MQR + "_search_episode_embeddings_impl", VISIBILITY): "DELEGATE",
     (_I + "memory_graph_adapter.py", "MemoryGraphAdapter.search_episode_embeddings", SEARCH): "DELEGATE",
     (_MQ, _MQR + "search_episode_embeddings", SEARCH): "DELEGATE",

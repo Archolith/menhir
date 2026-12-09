@@ -329,6 +329,13 @@ class _EpisodeGraphTime:
             else "datetime() < n.processing_started_at + duration({seconds: $max_enrichment_seconds})"
         )
 
+    @property
+    def _park_recheck_cutoff_expression(self) -> str:
+        return (
+            "$episode_park_recheck_cutoff" if isinstance(self.neo4j, FalkorLiteRepository)
+            else "datetime() - duration({seconds: $park_recheck_s})"
+        )
+
     def _native_params(self, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
         if not isinstance(self.neo4j, FalkorLiteRepository):
             return params
@@ -340,6 +347,10 @@ class _EpisodeGraphTime:
             out["episode_deadline"] = encode_instant(now + timedelta(seconds=out["lease_seconds"]))
         if "max_enrichment_seconds" in out:
             out["episode_oldest_start"] = encode_instant(now - timedelta(seconds=out["max_enrichment_seconds"]))
+        if "park_recheck_s" in out:
+            out["episode_park_recheck_cutoff"] = encode_instant(
+                now - timedelta(seconds=out["park_recheck_s"])
+            )
         if "native_retry_seconds" in out:
             out["episode_retry_at"] = encode_instant(now + timedelta(seconds=out.pop("native_retry_seconds")))
         for name in ("reference_time", "claim_started_at"):
@@ -1498,20 +1509,45 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
 
     def fetch_failed_episode_retry_candidates(self, limit: int = 100) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 500))
-        query = (
-            Cypher()
-            .match("(n:Episodic)")
-            .where("n.processing_state = 'FAILED'", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
-            # #925: skip a row parked for THIS failure. The marker names the failure it was
-            # parked for, so a later failure (new timestamp) is a candidate again even if no
-            # requeue path cleared the marker. #1007: a parked row with a twin link is re-admitted.
-            .with_clause(f"n, {_RETRY_TIER} AS retry_tier")
-            .where("retry_tier < 3")
-            .return_fields(EPISODE_RETRY_FIELDS)
-            .order_by(f"retry_tier ASC, {_FAILED_AT} ASC")
-            .limit()
-            .build()
-        )
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            retry_tier = (
+                "CASE WHEN (properties(n)['retry_parked_for'] IS NULL"
+                f" OR properties(n)['retry_parked_for'] <> toString({_FAILED_AT})) THEN 0"
+                f" WHEN ({_TWIN_LINK_SET} AND g IS NOT NULL"
+                f" AND ({_TWIN_LINK_OUTCOME_OK} OR twin_has_entity))"
+                " AND coalesce(properties(n)['retry_parked_reason'], '') <> 'exhausted' THEN 1"
+                f" WHEN properties(n)['retry_parked_at'] < {self._park_recheck_cutoff_expression} THEN 2"
+                " ELSE 3 END"
+            )
+            query = (
+                Cypher()
+                .match("(n:Episodic)")
+                .where("n.processing_state = 'FAILED'", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
+                .optional_match(f"{_TWIN_LINK_MATCH}")
+                .optional_match("(g)-[:MENTIONS]->(ge:Entity)")
+                .with_clause("n, g, count(ge) > 0 AS twin_has_entity")
+                .with_clause(f"n, {retry_tier} AS retry_tier")
+                .where("retry_tier < 3")
+                .return_fields(EPISODE_RETRY_FIELDS)
+                .order_by(f"retry_tier ASC, {_FAILED_AT} ASC")
+                .limit()
+                .build()
+            )
+        else:
+            query = (
+                Cypher()
+                .match("(n:Episodic)")
+                .where("n.processing_state = 'FAILED'", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
+                # #925: skip a row parked for THIS failure. The marker names the failure it was
+                # parked for, so a later failure (new timestamp) is a candidate again even if no
+                # requeue path cleared the marker. #1007: a parked row with a twin link is re-admitted.
+                .with_clause(f"n, {_RETRY_TIER} AS retry_tier")
+                .where("retry_tier < 3")
+                .return_fields(EPISODE_RETRY_FIELDS)
+                .order_by(f"retry_tier ASC, {_FAILED_AT} ASC")
+                .limit()
+                .build()
+            )
         return self._execute(
             query, params={"limit": safe_limit, "park_recheck_s": RETRY_PARK_RECHECK_S}
         )
@@ -1583,6 +1619,11 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         tier's predicate), and per-uuid ``entity_details`` / ``edge_details`` (name, content, fact,
         fact_source, endpoints) so the post-publish steps can run on the stored text.
         """
+        completed_expr = (
+            f"({_TWIN_LINK_OUTCOME_OK} OR size(entities) > 0)"
+            if isinstance(self.neo4j, FalkorLiteRepository)
+            else _TWIN_LINK_COMPLETE
+        )
         rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
@@ -1602,7 +1643,7 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                    n.resolved_extraction_outcome AS extraction_outcome,
                    n.resolved_policy_empty_reason AS policy_empty_reason,
                    coalesce(n.resolved_self_bound, false) AS self_bound,
-                   {_TWIN_LINK_COMPLETE} AS completed,
+                   {completed_expr} AS completed,
                    n.namespace AS namespace,
                    {fence_key_cypher("n")} AS fence_namespace_key
             LIMIT 1
