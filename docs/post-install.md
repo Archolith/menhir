@@ -46,6 +46,21 @@ The command is idempotent. It:
   embedding model still requires operator configuration. Explicit feature opt-outs are preserved.
   With `--compose-neo4j`, points `NEO4J_*` at the root `docker-compose.yml`
   instance (`neo4j/password`).
+- with `--backend falkor|neo4j` (and `--falkor-path`), selects the graph backend. Configuration
+  follows runtime precedence (`process env > ENV_FILE > <home>/.env`), and `menhir setup` reads,
+  writes, and inspects the same active configuration file. On a fresh interactive install (no
+  existing active `.env` file and without `--compose-neo4j`), `menhir setup` asks which backend to
+  use: `falkor` for embedded FalkorDBLite with no Docker or Neo4j container, or `neo4j` for
+  Bolt/Docker. Any pre-existing `.env` file is conservatively preserved as Neo4j unless
+  `MENHIR_GRAPH_BACKEND` is already set; switching an existing backend warns that existing memories
+  are not migrated and requires interactive confirmation. Conflicting shell overrides
+  (`MENHIR_GRAPH_BACKEND` or `MENHIR_FALKOR_PATH` disagreeing with CLI flags) and `--compose-neo4j`
+  against an effective Falkor backend are rejected before any file mutation. Choosing `falkor`
+  writes `MENHIR_GRAPH_BACKEND=falkor` and an absolute `MENHIR_FALKOR_PATH` (defaulting under
+  `MENHIR_STATE_DIR` / `WORKSPACE_ROOT/.agent` / `~/.menhir`, outside the Git checkout), validates
+  platform support (`Linux glibc >= 2.39`, macOS, WSL2; native Windows and older Linux must use
+  Neo4j), and offers to install and verify `falkordblite==0.11.0` when missing or mismatched
+  (non-interactive mode instead prints `pip install "archolith-menhir[falkor]"`).
 - configures `core.hooksPath=.githooks` so the repository's pre-push protection is active;
 - preserves an existing `.env` and refuses to replace a different Git hooks path without
   `--force-git-hooks`;
@@ -54,6 +69,13 @@ The command is idempotent. It:
 Use `--repo PATH` to select a source checkout explicitly. A plain wheel install uses
 `MENHIR_STATE_DIR` (default `~/.menhir`) for generated configuration and bundled Neo4j compose.
 Git hooks and repository-managed producer scripts require a checkout.
+
+### Optional FalkorDBLite extra and third-party licenses
+
+`archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Redis native binaries.
+Installing the optional `archolith-menhir[falkor]` extra pulls upstream `falkordblite` (BSD-3-Clause
+wrapper) from PyPI, which includes upstream Redis (`RSALv2` / `SSPL-1.0` / `AGPL-3.0-only`) and
+FalkorDB (`SSPL-1.0` / `AGPL-3.0-only`) binaries under their respective licenses.
 
 ## Configuration across upgrades and opt-outs
 

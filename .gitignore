@@ -99,3 +99,8 @@ first_party_sets.db-journal
 
 # Projection stress harness runs (scripts/projection_stress)
 /results/projection-stress/
+
+# Embedded FalkorDBLite database and lock artifacts (never commit)
+*.rdb
+*.rdb.lock
+*.rdb.settings

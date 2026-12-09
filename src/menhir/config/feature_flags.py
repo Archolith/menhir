@@ -183,6 +183,10 @@ _ENV_ONLY = (
         'Build metadata (not a feature flag): release git SHA reported by /readyz to a caller with a valid token; empty or invalid reports unknown.'),
     ('MENHIR_ENRICHMENT_P95_TARGET_SECONDS', None, 'telemetry',
         'Enrichment p95 target graded by get_memory_stats; absent or invalid uses 120, 0 turns the grade off.'),
+    ('MENHIR_GRAPH_BACKEND', '', 'runtime',
+        'Graph backend selector (neo4j or falkor); empty defaults to neo4j.'),
+    ('MENHIR_FALKOR_PATH', '', 'runtime',
+        'Embedded FalkorDBLite .rdb file path when MENHIR_GRAPH_BACKEND=falkor; empty defaults under MENHIR_STATE_DIR or ~/.menhir.'),
 )
 
 _REQUIRES = {
