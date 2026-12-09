@@ -121,3 +121,59 @@ def test_labels_create_a_node_with_every_label(store: Any, tag: str) -> None:
     )
     assert len(rows) == 1
     assert sorted(rows[0]["labels"]) == ["DialectExtra", "DialectProbe"]
+
+
+def test_to_string_or_null_stringifies_and_nulls(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t, s: 'x', i: 7})",
+        params={"t": tag},
+    )
+    rows = store.execute(
+        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) RETURN "
+        f"{d.to_string_or_null('n.s')} AS s, {d.to_string_or_null('n.i')} AS i, "
+        f"{d.to_string_or_null('n.missing')} AS missing",
+        params={"t": tag},
+    )
+    assert rows[0] == {"s": "x", "i": "7", "missing": None}
+
+
+def test_remove_keys_removes_only_the_named_properties(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t, a: 1, b: 2, c: 3})",
+        params={"t": tag},
+    )
+    store.execute(
+        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) {d.remove_keys('n', ['a', 'b'])}",
+        params={"t": tag},
+    )
+    store.execute(
+        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) {d.remove_keys('n', ['ghost'])}",
+        params={"t": tag},
+    )
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.c AS c, n.a AS a", params={"t": tag}
+    )
+    assert rows[0] == {"c": 3, "a": None}
+
+
+def test_keep_only_keys_keeps_named_and_prefixed_properties(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (:DialectProbe:DialectKeep {dialect_tag: $t, a: 1, b: 2, c: 3, tmp_x: 4})",
+        params={"t": tag},
+    )
+    store.execute(
+        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) "
+        # Neo4j keeps every `tmp_` key; FalkorDB keeps the listed ones, so list every one present.
+        f"{d.keep_only_keys('n', ['a', 'dialect_tag', 'ghost'], prefix='tmp_', prefixed=['tmp_x'])}",
+        params={"t": tag},
+    )
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN labels(n) AS labels, keys(n) AS keys",
+        params={"t": tag},
+    )
+    assert len(rows) == 1
+    assert sorted(rows[0]["keys"]) == ["a", "dialect_tag", "tmp_x"]
+    assert sorted(rows[0]["labels"]) == ["DialectKeep", "DialectProbe"]

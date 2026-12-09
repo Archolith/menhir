@@ -70,3 +70,56 @@ def test_falkor_now_is_encode_instant_spelling() -> None:
     value = _falkor_now()
     assert encode_instant(value) == value
     assert abs((decode_instant(value) - datetime.now(UTC)).total_seconds()) < 5
+
+
+def test_to_string_or_null() -> None:
+    assert NEO4J.to_string_or_null("n.v") == "toStringOrNull(n.v)"
+    assert FALKOR.to_string_or_null("n.v") == "toString(n.v)"
+
+
+def test_remove_keys() -> None:
+    assert (
+        NEO4J.remove_keys("n", ["a", "b"])
+        == 'FOREACH (k IN [k IN keys(n) WHERE k IN ["a", "b"]] | REMOVE n[k])'
+    )
+    assert FALKOR.remove_keys("n", ["a", "b"]) == "REMOVE n.`a`, n.`b`"
+
+
+def test_remove_keys_with_no_keys_is_a_no_op_on_both_engines() -> None:
+    assert NEO4J.remove_keys("n", []) == "SET n += {}"
+    assert FALKOR.remove_keys("n", []) == "SET n += {}"
+
+
+def test_keep_only_keys() -> None:
+    assert (
+        NEO4J.keep_only_keys("n", ["b", "a"], prefix="tmp_", prefixed=["tmp_x"])
+        == "FOREACH (k IN [k IN keys(n) WHERE NOT k IN [\"a\", \"b\"]"
+        " AND NOT k STARTS WITH 'tmp_'] | REMOVE n[k])"
+    )
+    assert (
+        FALKOR.keep_only_keys("n", ["b", "a"], prefix="tmp_", prefixed=["tmp_x"])
+        == "SET n = {`a`: n.`a`, `b`: n.`b`, `tmp_x`: n.`tmp_x`}"
+    )
+
+
+def test_keep_only_keys_with_nothing_to_keep() -> None:
+    assert (
+        NEO4J.keep_only_keys("n", [], prefix="tmp_", prefixed=[])
+        == "FOREACH (k IN [k IN keys(n) WHERE NOT k IN [] AND NOT k STARTS WITH 'tmp_']"
+        " | REMOVE n[k])"
+    )
+    assert FALKOR.keep_only_keys("n", [], prefix="tmp_", prefixed=[]) == "SET n = {}"
+
+
+@pytest.mark.parametrize("bad", ["", "a`b", "a b", "1a"])
+def test_remove_keys_and_keep_only_keys_refuse_unsafe_names(bad: str) -> None:
+    with pytest.raises(ValueError):
+        NEO4J.remove_keys(bad, ["a"])
+    with pytest.raises(ValueError):
+        FALKOR.remove_keys("n", [bad])
+    with pytest.raises(ValueError):
+        NEO4J.keep_only_keys("n", [bad], prefix="p", prefixed=[])
+    with pytest.raises(ValueError):
+        FALKOR.keep_only_keys("n", [], prefix=bad, prefixed=["x"])
+    with pytest.raises(ValueError):
+        FALKOR.keep_only_keys("n", [], prefix="p", prefixed=[bad])

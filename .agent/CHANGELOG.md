@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-09 - #1220 derived erasure renders its Cypher through the dialect
+
+- `infrastructure/cypher_dialect.py`: `CypherDialect` gains `to_string_or_null(expr)`, `remove_keys(var, keys)` (a static key list) and `keep_only_keys(var, keep, prefix=, prefixed=)`, each with a Neo4j and a FalkorDB form, offline tests and live cases.
+- `infrastructure/memory_queries.py`: the derived-erasure statements (`_derived_edge_body`, `_holder_scrub_fragment`, `_derived_entity_write`, the edge/entity CALL blocks and the target-absent statements) are builders cached per dialect. `_native_derived_cypher` (regex rewriting), the `//` comment stripping and the `NOT x IN` parenthesization in `_execute_erasure` are gone; the clock is `dialect.now("erasure_now")`, and every `isinstance(self.neo4j, FalkorLiteRepository)` test is `dialect_for(self.neo4j).native`. Neo4j text is unchanged apart from whitespace in the two key-removal `FOREACH` lines.
+
 ## 2026-12-09 - CI installs with uv; online tests run in parallel
 
 - `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: every job installs with `uv pip install --system` (Beacon venvs with `uv pip install --python`), and an `actions/cache` step on `uv cache dir` replaces `setup-python`'s pip cache.

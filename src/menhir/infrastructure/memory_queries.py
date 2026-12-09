@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_backend import GraphBackend
 
+import functools
 import hashlib
 import json
 import logging
@@ -71,7 +72,8 @@ from menhir.infrastructure.cypher import (
 from menhir.infrastructure.anchored_time_persist import PRESERVED_EDGE_ATTRIBUTES
 from menhir.infrastructure.consolidation_queries import automatic_lifecycle_protection_cypher
 from menhir.infrastructure.erasure_fence import marker_absent_cypher
-from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant, repair_key_expression
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
+from menhir.infrastructure.falkor import encode_instant, repair_key_expression
 from menhir.infrastructure.graph_text_inventory import (
     ABSORBED_BLOCK_SEPARATOR,
     ENTITY_STRUCTURAL_PROPERTIES,
@@ -170,6 +172,14 @@ _ENTITY_SCRUB_KEEP_KEYS = ENTITY_STRUCTURAL_PROPERTIES | {
     "rederive_requeued",
     "rederive_attempts_exhausted",
 }
+
+#: The neo4j-side keep set (``__ENTITY_KEEP_ONLY__``): structural keys and the summary, plus any key
+#: starting with ``rederive_``. FalkorDB lists the ``rederive_*`` keys it knows instead.
+_ENTITY_KEEP_KEYS = ENTITY_STRUCTURAL_PROPERTIES | {"summary"}
+_ENTITY_REDERIVE_PREFIX = "rederive_"
+_ENTITY_REDERIVE_KEYS = frozenset(
+    k for k in _ENTITY_SCRUB_KEEP_KEYS if k.startswith(_ENTITY_REDERIVE_PREFIX)
+)
 
 # list_namespace_records: per kind, the label, the id an erase accepts (erase_target_namespace_keys),
 # its time, a preview, and the filters that keep non-user rows out.
@@ -364,58 +374,25 @@ class MemoryQueryRepository:
         self._vector_catalog = vector_catalog
 
     def _scalar_repair_key_expression(self, kind: str) -> str:
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             return repair_key_expression("$operation_id", f"'{kind}'", "repair.namespace", "repair.subject_uuid")
         return (f"$operation_id + '\u001f{kind}\u001f'"
                 " + coalesce(repair.namespace, '\u0000null') + '\u001f' + repair.subject_uuid")
 
     @property
-    def _erasure_clock_expression(self) -> str:
-        return "$erasure_now" if isinstance(self.neo4j, FalkorLiteRepository) else "datetime()"
+    def _dialect(self) -> CypherDialect:
+        return dialect_for(self.neo4j)
 
-    @staticmethod
-    def _native_derived_cypher(cypher: str) -> str:
-        """Adapt derived-cleanup Cypher fragments to FalkorDB 4.22.1 syntax."""
-        out = re.sub(r"elementId\(([^)]+)\)", r"toString(id(\1))", cypher)
-        out = out.replace("datetime()", "$erasure_now")
-        out = out.replace("toStringOrNull(x)", "toString(x)")
-        # FalkorDB 4.22.1 does not support Neo4j 5 dynamic REMOVE x[k]; use static REMOVE lists.
-        static_edge_removes = ", ".join(f"x.{prop}" for prop in PRESERVED_EDGE_ATTRIBUTES)
-        out = re.sub(
-            r"FOREACH\s*\(\s*k\s+IN\s+\[k\s+IN\s+keys\(x\)\s+WHERE\s+k\s+IN\s+\[[^\]]*\]\]\s*\|\s*REMOVE\s+x\[k\]\s*\)",
-            f"REMOVE {static_edge_removes}" if static_edge_removes else "SET x.rederive_pending = true",
-            out,
-        )
-        # CF-330: keep only the structural keys and rederive state, as the Neo4j form does. FalkorDB
-        # has no dynamic REMOVE, so replace the whole property map with the keys that stay; a fixed
-        # REMOVE list left every Graphiti custom attribute (free text) behind after an erasure.
-        entity_scrub = (
-            "SET e = {"
-            + ", ".join(f"`{p}`: e.`{p}`" for p in sorted(_ENTITY_SCRUB_KEEP_KEYS))
-            + "}"
-        )
-        scrubbed = re.sub(
-            r"FOREACH\s*\(\s*k\s+IN\s+\[k\s+IN\s+keys\(e\)\s+WHERE\s+NOT\s+k\s+IN\s+\[[^\]]*\]\s*AND\s+NOT\s+k\s+STARTS\s+WITH\s+'rederive_'\]\s*\|\s*REMOVE\s+e\[k\]\s*\)",
-            lambda _match: entity_scrub,
-            out,
-        )
-        if "REMOVE e[k]" in scrubbed:
-            raise RuntimeError("derived erasure scrub was not adapted for FalkorDB")
-        return scrubbed
+    @property
+    def _erasure_clock_expression(self) -> str:
+        return self._dialect.now("erasure_now")
 
     def _execute_erasure(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-        if not isinstance(self.neo4j, FalkorLiteRepository):
+        dialect = self._dialect
+        if not dialect.native:
             return self.neo4j.execute(query, *args, **kwargs)
-        # FalkorDB's C lexer rejects semicolons inside // comments as multi-statement queries,
-        # and parses `NOT x IN list` as `(NOT x) IN list` without parentheses.
-        query = "\n".join(line for line in query.splitlines() if not line.lstrip().startswith("//"))
-        query = re.sub(
-            r"\bNOT\s+([A-Za-z_][A-Za-z0-9_.]*)\s+IN\s+(\$[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_.]*|\[[^\]]*\])",
-            r"NOT (\1 IN \2)",
-            query,
-        )
         params = dict((args[0] if args else kwargs.get("params")) or {})
-        params["erasure_now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("erasure_now"))
         ns_key = params.get("namespace_key") or params.get("namespace") or "default"
         with self.neo4j.fence_locks.hold([str(ns_key)]):
             if args:
@@ -424,7 +401,7 @@ class MemoryQueryRepository:
 
     @property
     def _fact_text_present(self) -> str:
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             return "CASE WHEN typeOf(r.fact) = 'String' THEN trim(r.fact) <> '' ELSE false END"
         return FACT_TEXT_PRESENT
 
@@ -767,7 +744,7 @@ class MemoryQueryRepository:
         spec = _LISTABLE_KINDS.get(kind)
         if spec is None:
             raise ValueError(f"unknown kind {kind!r}; expected one of {sorted(_LISTABLE_KINDS)}")
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         spec_where = list(spec["where"])
         twin_clause = ""
         if native and kind == "memory":
@@ -843,7 +820,7 @@ class MemoryQueryRepository:
         """Return memory nodes filtered by scope, optionally restricted to one namespace."""
 
         safe_limit = max(1, min(limit, 50))
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         where = [
             "(n:Entity OR n:Episodic)",
             "n.scope = $scope",
@@ -872,7 +849,7 @@ class MemoryQueryRepository:
         """Return entity memories filtered by type, optionally restricted to one namespace."""
 
         safe_limit = max(1, min(limit, 50))
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         where = ["n.type = $memory_type", *([] if native else [default_recall_visibility_cypher("n")])]
         params: dict[str, Any] = {"memory_type": memory_type, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
@@ -1359,7 +1336,7 @@ class MemoryQueryRepository:
         caller's ``MATCH`` scan (the index covers exactly that label and property).
 
         None means scan: no catalog, no usable index, or the candidates could not be shown complete."""
-        if self._vector_catalog is None or isinstance(self.neo4j, FalkorLiteRepository):
+        if self._vector_catalog is None or self._dialect.native:
             return None
         hydrate_query = f"{ann_call(spec, var)} WITH {var} WHERE {' AND '.join(where)} " + tail
 
@@ -2081,7 +2058,7 @@ class MemoryQueryRepository:
         """Update last_accessed for retrieved nodes, return count touched."""
         if not node_uuids:
             return 0
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         now_expression = "$retrieved_at" if native else "datetime()"
         params = {"uuids": node_uuids}
         if native:
@@ -2276,7 +2253,7 @@ class MemoryQueryRepository:
         ``user_flagged``, ``retention_protected`` (or ``changed`` if the node moved between the
         check and the write). Idempotent: a retired memory keeps its first ``retired_at``.
         """
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         clock = "$now" if native else "datetime()"
         # G-q: refuse any node of the pair with an erase marker, erased_at or deleted_by_user, in
         # the probe and again in the write, so retire never writes its reason onto erased text.
@@ -2404,7 +2381,7 @@ class MemoryQueryRepository:
         Keeps ``memory_retired_at`` as history, stamps ``memory_restored_at`` and removes the
         reason/by. Returns ``{"status": "restored" | "not_retired" | "not_found", "uuid"}``.
         """
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         clock = "$now" if native else "datetime()"
         params: dict[str, Any] = {"node_uuid": node_uuid}
         if native:
@@ -2430,19 +2407,37 @@ class MemoryQueryRepository:
             "uuid": node_uuid,
         }
 
-    # CF-330: the scrub removes these too. Literal lists, so every call site gets them.
-    _EDGE_ANCHORED_TIME_PROPS = "[" + ", ".join(f'"{p}"' for p in PRESERVED_EDGE_ATTRIBUTES) + "]"
-    _ENTITY_KEEP_PROPS = "[" + ", ".join(
-        f'"{p}"' for p in sorted(ENTITY_STRUCTURAL_PROPERTIES | {"summary"})
-    ) + "]"
-
     # CF-332: conflict resolution appended an erased memory's content to a kept entity, as a block
     # headed by the marker below. Cut those blocks out (the holder keeps its own text), blank the
     # summary that may restate them and flag the holder. Legacy holders have no absorbed_from, so
     # the marker text is the fallback selector. A block is a copy of its source entity's text, so
     # it goes whenever that text goes: the erase targets, and in the cascade also every entity it
     # deleted or scrubbed (__CUT_SET__). Shared by the cascade and the target-absent path.
-    _HOLDER_SCRUB_FRAGMENT = (
+    @staticmethod
+    def _render_erasure(template: str, dialect: CypherDialect) -> str:
+        """Fill the engine-specific slots of a derived-erasure template (#1220)."""
+        return (
+            template.replace("__NOW__", dialect.now("erasure_now"))
+            .replace("__EID_X__", dialect.element_id("x"))
+            .replace(
+                "__EDGE_TIME_REMOVE__", dialect.remove_keys("x", PRESERVED_EDGE_ATTRIBUTES)
+            )
+            .replace(
+                "__ENTITY_KEEP_ONLY__",
+                dialect.keep_only_keys(
+                    "e",
+                    _ENTITY_KEEP_KEYS,
+                    prefix=_ENTITY_REDERIVE_PREFIX,
+                    prefixed=_ENTITY_REDERIVE_KEYS,
+                ),
+            )
+        )
+
+    @classmethod
+    @functools.cache
+    def _holder_scrub_fragment(cls, dialect: CypherDialect) -> str:
+        """Holder scrub text for one engine (CF-332)."""
+        return cls._render_erasure((
         """
         WITH __CARRY__ __CUT_SET__ AS cut_uuids
         OPTIONAL MATCH (h:Entity)
@@ -2461,7 +2456,7 @@ class MemoryQueryRepository:
                 h.absorbed_from = [u IN coalesce(h.absorbed_from, []) WHERE NOT u IN cut_uuids],
                 h.rederive_pending = true,
                 h.rederive_reason = 'source_erased',
-                h.rederive_flagged_at = datetime()
+                h.rederive_flagged_at = __NOW__
             REMOVE h.content_embedding
         )
         FOREACH (h IN holders |
@@ -2474,18 +2469,22 @@ class MemoryQueryRepository:
                               ELSE trim(toString(coalesce(h.namespace, h.group_id)))
                           END,
                           rr.status = 'pending',
-                          rr.created_at = datetime()
+                          rr.created_at = __NOW__
         )
         """
     ).replace(
         "__CUT__(h.content)", _absorbed_block_cut("h.content")
     ).replace(
         "__CUT__(h.original_content)", _absorbed_block_cut("h.original_content")
-    ).replace("__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER)
+    ).replace("__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER), dialect)
 
     # Derived-fact cleanup (#423). Fact edges first: strip erased episodes, delete emptied edges,
     # flag survivors. The entity step reads the stripped edges, so this must run before it.
-    _DERIVED_EDGE_BODY = (
+    @classmethod
+    @functools.cache
+    def _derived_edge_body(cls, dialect: CypherDialect) -> str:
+        """The fact-edge cleanup statement body for one engine (#423)."""
+        return cls._render_erasure((
         """
         OPTIONAL MATCH (:Entity)-[fe:RELATES_TO]->(:Entity)
         WHERE fe.fact IS NOT NULL
@@ -2499,8 +2498,8 @@ class MemoryQueryRepository:
               WHERE size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) > 0
              ] AS live_edges
         WITH dead_edges, live_edges,
-             [x IN dead_edges | coalesce(x.uuid, elementId(x))] AS edges_deleted_uuids,
-             [x IN live_edges | coalesce(x.uuid, elementId(x))] AS edges_flagged_uuids
+             [x IN dead_edges | coalesce(x.uuid, __EID_X__)] AS edges_deleted_uuids,
+             [x IN live_edges | coalesce(x.uuid, __EID_X__)] AS edges_flagged_uuids
         // Owner ruling 2026-11-09: scrub at erase. The text may restate the erased episode; the
         // rederive job rebuilds it from the remaining sources ('' keeps Graphiti's str field valid).
         FOREACH (x IN live_edges |
@@ -2509,18 +2508,18 @@ class MemoryQueryRepository:
                 x.fact_embedding = null,
                 x.rederive_pending = true,
                 x.rederive_reason = 'source_erased',
-                x.rederive_flagged_at = datetime()
+                x.rederive_flagged_at = __NOW__
         )
         // CF-330: time_expression quotes the memory; the rest of the anchored-time contract was
         // resolved from the scrubbed fact, so it goes with it.
         FOREACH (x IN live_edges |
-            FOREACH (k IN [k IN keys(x) WHERE k IN __EDGE_TIME_PROPS__] | REMOVE x[k])
+            __EDGE_TIME_REMOVE__
         )
         FOREACH (x IN live_edges |
             MERGE (rr:DerivedRederiveRepair {
-                repair_key: $node_uuid + '\\u001f' + coalesce(x.uuid, elementId(x))
+                repair_key: $node_uuid + '\\u001f' + coalesce(x.uuid, __EID_X__)
             })
-            ON CREATE SET rr.item_uuid = coalesce(x.uuid, elementId(x)),
+            ON CREATE SET rr.item_uuid = coalesce(x.uuid, __EID_X__),
                           rr.item_kind = 'fact',
                           rr.namespace = CASE
                               WHEN trim(toString(coalesce(x.namespace, x.group_id, ''))) = ''
@@ -2528,7 +2527,7 @@ class MemoryQueryRepository:
                               ELSE trim(toString(coalesce(x.namespace, x.group_id)))
                           END,
                           rr.status = 'pending',
-                          rr.created_at = datetime()
+                          rr.created_at = __NOW__
         )
         FOREACH (x IN dead_edges | DELETE x)
         // CF-331: a conflict record copies its kept and cause facts. It goes when either edge
@@ -2545,7 +2544,7 @@ class MemoryQueryRepository:
         FOREACH (x IN conflicts | DETACH DELETE x)
         RETURN edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted
         """
-    ).replace("__EDGE_TIME_PROPS__", _EDGE_ANCHORED_TIME_PROPS)
+    ), dialect)
     _DERIVED_EDGE_NS_FILTER = (
         """AND (CASE
                   WHEN trim(toString(coalesce(fe.namespace, fe.group_id, ''))) = ''
@@ -2556,33 +2555,61 @@ class MemoryQueryRepository:
     _DERIVED_CONFLICT_NS_FILTER = _DERIVED_EDGE_NS_FILTER.replace(
         "coalesce(fe.namespace, fe.group_id", "coalesce(c.group_id"
     )
-    _DERIVED_EDGE_SCOPED_BODY = _DERIVED_EDGE_BODY.replace(
-        "__EDGE_NS_FILTER__", _DERIVED_EDGE_NS_FILTER
-    ).replace("__CONFLICT_NS_FILTER__", _DERIVED_CONFLICT_NS_FILTER)
-    _DERIVED_EDGE_CALL = "\n            CALL {" + _DERIVED_EDGE_SCOPED_BODY + "}\n"
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_scoped_body(cls, dialect: CypherDialect) -> str:
+        return (
+            cls._derived_edge_body(dialect)
+            .replace("__EDGE_NS_FILTER__", cls._DERIVED_EDGE_NS_FILTER)
+            .replace("__CONFLICT_NS_FILTER__", cls._DERIVED_CONFLICT_NS_FILTER)
+        )
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_call(cls, dialect: CypherDialect) -> str:
+        return "\n            CALL {" + cls._derived_edge_scoped_body(dialect) + "}\n"
+
     # Target gone: its fact edges and its absorbed blocks (CF-332) can still carry the text. One
     # statement, so the holder scrub commits with the edge scrub.
     _DERIVED_EDGE_RETURN = (
         "RETURN edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted"
     )
-    _ABSENT_HOLDER_TAIL = (
-        "WITH edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted"
-        + _HOLDER_SCRUB_FRAGMENT.replace("__DELETED__", "[]").replace(
-            "__CARRY__", "edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,"
-        ).replace("__CUT_SET__", "$erased_uuids")
-        + "RETURN edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,\n"
-        "               [h IN holders | h.uuid] AS holders_flagged_uuids\n"
-    )
-    _DERIVED_EDGE_ONLY_STATEMENT = _DERIVED_EDGE_BODY.replace("__EDGE_NS_FILTER__", "").replace(
-        "__CONFLICT_NS_FILTER__", ""
-    ).replace(_DERIVED_EDGE_RETURN, _ABSENT_HOLDER_TAIL.replace("__HOLDER_NS_FILTER__", ""))
-    # Target gone, caller scoped: only edges and holders in the caller's namespace (review F4).
-    _DERIVED_EDGE_ONLY_SCOPED_STATEMENT = _DERIVED_EDGE_SCOPED_BODY.replace(
-        _DERIVED_EDGE_RETURN,
-        _ABSENT_HOLDER_TAIL.replace(
-            "__HOLDER_NS_FILTER__", _DERIVED_EDGE_NS_FILTER.replace("fe.", "h.")
-        ),
-    )
+
+    @classmethod
+    @functools.cache
+    def _absent_holder_tail(cls, dialect: CypherDialect) -> str:
+        return (
+            "WITH edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted"
+            + cls._holder_scrub_fragment(dialect).replace("__DELETED__", "[]").replace(
+                "__CARRY__", "edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,"
+            ).replace("__CUT_SET__", "$erased_uuids")
+            + "RETURN edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,\n"
+            "               [h IN holders | h.uuid] AS holders_flagged_uuids\n"
+        )
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_only_statement(cls, dialect: CypherDialect) -> str:
+        """Target gone: the edge cleanup plus the holder scrub, unscoped."""
+        return cls._derived_edge_body(dialect).replace("__EDGE_NS_FILTER__", "").replace(
+            "__CONFLICT_NS_FILTER__", ""
+        ).replace(
+            cls._DERIVED_EDGE_RETURN,
+            cls._absent_holder_tail(dialect).replace("__HOLDER_NS_FILTER__", ""),
+        )
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_only_scoped_statement(cls, dialect: CypherDialect) -> str:
+        """Target gone, caller scoped: only edges and holders in the caller's namespace (F4)."""
+        return cls._derived_edge_scoped_body(dialect).replace(
+            cls._DERIVED_EDGE_RETURN,
+            cls._absent_holder_tail(dialect).replace(
+                "__HOLDER_NS_FILTER__", cls._DERIVED_EDGE_NS_FILTER.replace("fe.", "h.")
+            ),
+        )
+
     # Entities reached from the target episode; views/artifacts/structure/TEMPORAL are skipped.
     _DERIVED_ENTITY_CANDIDATES = (
         """
@@ -2655,7 +2682,11 @@ class MemoryQueryRepository:
                   ELSE trim(toString(coalesce(e.namespace, e.group_id)))
               END = $namespace_key)"""
     )
-    _DERIVED_ENTITY_WRITE = (
+    @classmethod
+    @functools.cache
+    def _derived_entity_write(cls, dialect: CypherDialect) -> str:
+        """The shared-entity scrub and doomed-entity delete for one engine (#423)."""
+        return cls._render_erasure((
         """
         // Scrub at erase (owner ruling 2026-11-09): summary/content may restate the erased episode.
         FOREACH (e IN shared |
@@ -2663,13 +2694,12 @@ class MemoryQueryRepository:
                 e.content = null,
                 e.rederive_pending = true,
                 e.rederive_reason = 'source_erased',
-                e.rederive_flagged_at = datetime()
+                e.rederive_flagged_at = __NOW__
         )
         // CF-330: every non-structural key is text (graph_text_inventory), e.g. original_content
         // and Graphiti custom attributes. Rederive restores only the summary (v2 S1.3).
         FOREACH (e IN shared |
-            FOREACH (k IN [k IN keys(e) WHERE NOT k IN __ENTITY_KEEP_PROPS__
-                                          AND NOT k STARTS WITH 'rederive_'] | REMOVE e[k])
+            __ENTITY_KEEP_ONLY__
         )
         FOREACH (e IN shared |
             MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + e.uuid})
@@ -2677,7 +2707,7 @@ class MemoryQueryRepository:
                           rr.item_kind = 'entity',
                           rr.namespace = $namespace_key,
                           rr.status = 'pending',
-                          rr.created_at = datetime()
+                          rr.created_at = __NOW__
         )
         FOREACH (e IN doomed | DETACH DELETE e)
         // CF-327: a raw capture is the erased episode's full text; delete it even when its
@@ -2699,33 +2729,37 @@ class MemoryQueryRepository:
                + [h IN holders WHERE NOT h.uuid IN entities_flagged_uuids | h.uuid]
                AS entities_flagged_uuids
         """
-    ).replace("__ENTITY_KEEP_PROPS__", _ENTITY_KEEP_PROPS).replace(
+    ).replace(
         "__HOLDER_SCRUB__",
-        _HOLDER_SCRUB_FRAGMENT.replace("__DELETED__", "entities_deleted_uuids").replace(
+        cls._holder_scrub_fragment(dialect).replace("__DELETED__", "entities_deleted_uuids").replace(
             "__CARRY__", "unknown_n, entities_deleted_uuids, entities_flagged_uuids,"
         ).replace(
             # toStringOrNull types the list as strings; Cypher's checker rejects `'...' + u`
             # over the cascade's computed lists otherwise.
             "__CUT_SET__",
             "[x IN $erased_uuids + entities_deleted_uuids + entities_flagged_uuids"
-            " | toStringOrNull(x)]",
+            " | " + dialect.to_string_or_null("x") + "]",
         ),
-    )
-    _SCOPED_DERIVED_ENTITY_WRITE = _DERIVED_ENTITY_WRITE.replace(
-        "__HOLDER_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
-    ).replace("__RC_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
-    _DERIVED_ENTITY_CALL = (
-        "\n            CALL {"
-        + _DERIVED_ENTITY_MATCH.replace("__ENTITY_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER)
-        + _SCOPED_DERIVED_ENTITY_WRITE
-        + "}\n"
-    )
-    _NATIVE_DERIVED_ENTITY_CALL = (
-        "\n            CALL {"
-        + _NATIVE_DERIVED_ENTITY_MATCH.replace("__ENTITY_NS_FILTER__", _DERIVED_ENTITY_NS_FILTER)
-        + _SCOPED_DERIVED_ENTITY_WRITE
-        + "}\n"
-    )
+    ), dialect)
+
+    @classmethod
+    @functools.cache
+    def _scoped_derived_entity_write(cls, dialect: CypherDialect) -> str:
+        return cls._derived_entity_write(dialect).replace(
+            "__HOLDER_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
+        ).replace("__RC_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
+
+    @classmethod
+    @functools.cache
+    def _derived_entity_call(cls, dialect: CypherDialect) -> str:
+        """The entity cleanup CALL block; FalkorDB matches each candidate in its own row."""
+        match = cls._NATIVE_DERIVED_ENTITY_MATCH if dialect.native else cls._DERIVED_ENTITY_MATCH
+        return (
+            "\n            CALL {"
+            + match.replace("__ENTITY_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER)
+            + cls._scoped_derived_entity_write(dialect)
+            + "}\n"
+        )
 
     # Re-derive repair (#423 follow-up): rewrite or delete items flagged `rederive_pending` by an
     # erasure. Text-bearing values are only ever passed as parameters; nothing here logs them.
@@ -2744,7 +2778,7 @@ class MemoryQueryRepository:
     def _rederive_edge_match(self) -> str:
         return (
             self._REDERIVE_EDGE_MATCH_NATIVE
-            if isinstance(self.neo4j, FalkorLiteRepository)
+            if self._dialect.native
             else self._REDERIVE_EDGE_MATCH
         )
 
@@ -2851,7 +2885,7 @@ class MemoryQueryRepository:
         embedding of an 'embed_pending' repair's fact, and only while the edge is unflagged and its
         fact still equals ``new_text``; the repair then becomes 'done'.
         """
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         clock = "$now" if native else "datetime()"
         edge_match = self._rederive_edge_match()
         params: dict[str, Any] = {
@@ -2919,7 +2953,7 @@ class MemoryQueryRepository:
     def mark_derived_rederive_status(self, repair_key: str, status: str) -> bool:
         """Set a pending (or embed_pending) repair's terminal status (e.g. 'obsolete' when the
         item is gone)."""
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         clock = "$now" if native else "datetime()"
         params: dict[str, Any] = {"repair_key": repair_key, "status": status}
         if native:
@@ -2938,7 +2972,7 @@ class MemoryQueryRepository:
     def defer_derived_rederive(self, repair_key: str) -> bool:
         """Move a pending (or embed_pending) repair behind the rest of its queue without spending
         an attempt (#874)."""
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         clock = "$now" if native else "datetime()"
         params: dict[str, Any] = {"repair_key": repair_key}
         if native:
@@ -2978,7 +3012,7 @@ class MemoryQueryRepository:
 
         Only the repair node changes; the repair key (erasure replay reads it by prefix) is kept.
         """
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         cooldown_s = int(float(cooldown_days) * 86400)
         clock = "$now" if native else "datetime()"
         cutoff_expr = "$cutoff" if native else "datetime() - duration({seconds: $cooldown_s})"
@@ -3014,7 +3048,7 @@ class MemoryQueryRepository:
     ) -> str | None:
         """Count an item-specific re-embed failure of an 'embed_pending' repair (#1005) and move it
         behind that queue; 'embed_failed' at the cap (the fact keeps its text, with no vector)."""
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         clock = "$now" if native else "datetime()"
         params: dict[str, Any] = {
             "repair_key": repair_key,
@@ -3041,7 +3075,7 @@ class MemoryQueryRepository:
         self, repair_key: str, error_class: str, max_attempts: int
     ) -> str | None:
         """Count a failed attempt (error class only, never content); 'failed' at the cap."""
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         clock = "$now" if native else "datetime()"
         params: dict[str, Any] = {
             "repair_key": repair_key,
@@ -3132,20 +3166,16 @@ class MemoryQueryRepository:
             # scoped caller (pinned, or naming a namespace) touches only its own namespace: an
             # absent uuid passes the ownership guard, so it must not reach other silos (F4).
             scope = (scope_namespace or "").strip()
-            native = isinstance(self.neo4j, FalkorLiteRepository)
+            dialect = self._dialect
             if scope:
-                stmt = self._DERIVED_EDGE_ONLY_SCOPED_STATEMENT
-                if native:
-                    stmt = self._native_derived_cypher(stmt)
+                stmt = self._derived_edge_only_scoped_statement(dialect)
                 edge_rows = self._execute_erasure(
                     stmt,
                     params={"node_uuid": node_uuid, "erased_uuids": erased,
                             "namespace_key": scope},
                 )
             else:
-                stmt = self._DERIVED_EDGE_ONLY_STATEMENT
-                if native:
-                    stmt = self._native_derived_cypher(stmt)
+                stmt = self._derived_edge_only_statement(dialect)
                 edge_rows = self._execute_erasure(
                     stmt,
                     params={"node_uuid": node_uuid, "erased_uuids": erased},
@@ -3210,7 +3240,8 @@ class MemoryQueryRepository:
         deletable_entity_uuids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Apply one erasure after locking and revalidating its preflight namespace."""
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        dialect = self._dialect
+        native = dialect.native
         erased = list(erased_uuids) if erased_uuids else [node_uuid]
         deletable = None if deletable_entity_uuids is None else list(deletable_entity_uuids)
         evidence_mentions_view = (
@@ -3291,10 +3322,7 @@ class MemoryQueryRepository:
                       WHERE NOT outside IN doomed_events
                   }"""
         )
-        derived_cleanup = (
-            self._native_derived_cypher(self._DERIVED_EDGE_CALL + self._NATIVE_DERIVED_ENTITY_CALL)
-            if native else self._DERIVED_EDGE_CALL + self._DERIVED_ENTITY_CALL
-        )
+        derived_cleanup = self._derived_edge_call(dialect) + self._derived_entity_call(dialect)
         # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
         rows = self._execute_erasure(
             f"""
@@ -3806,7 +3834,7 @@ class MemoryQueryRepository:
         of resuming them. Folding the label into this MATCH makes its removal atomic with the rest
         of the partition, which is the only way that durability argument holds."""
         namespace_key = normalize_namespace(namespace)
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         doomed_mentions_view = (
             "any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE evidence IN doomed)"
             if native else """EXISTS {
