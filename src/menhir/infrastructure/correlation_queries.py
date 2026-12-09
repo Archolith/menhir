@@ -117,14 +117,16 @@ def _strip_line_comments(query: str) -> str:
     return "\n".join(line for line in query.splitlines() if not line.lstrip().startswith("//"))
 
 
-def _native_restore_rel_blocks(
+def _native_restore_rel_groups(
     out_rels: list[dict[str, Any]], in_rels: list[dict[str, Any]]
-) -> tuple[str, dict[str, Any]]:
-    """FalkorDB form of `_DYNAMIC_RESTORE_REL_BLOCKS`: one block per (direction, literal type).
+) -> tuple[list[tuple[str, str, str]], str, dict[str, Any]]:
+    """Group restored relationships for FalkorDB's form of `_DYNAMIC_RESTORE_REL_BLOCKS`.
 
-    Binds `out_restored` and `in_restored` exactly as the dynamic form does.
+    Returns one ``(pattern, param, count)`` per (direction, literal type), the ``out_restored`` /
+    ``in_restored`` sum expression, and the parameters. The Cypher that writes the properties is
+    built by ``restore_merge_snapshot`` itself, so the erasure copier registry entry covers it.
     """
-    blocks: list[str] = []
+    groups: list[tuple[str, str, str]] = []
     params: dict[str, Any] = {}
     totals: dict[str, list[str]] = {"out": [], "in": []}
     for direction, rels in (("out", out_rels), ("in", in_rels)):
@@ -140,19 +142,9 @@ def _native_restore_rel_blocks(
             pattern = (
                 f"(a)-[r:{literal}]->(peer)" if direction == "out" else f"(peer)-[r:{literal}]->(a)"
             )
-            blocks.append(
-                "            CALL {\n"
-                "                WITH a\n"
-                f"                UNWIND ${param} AS rel\n"
-                "                MATCH (peer {uuid: rel.peer_uuid})\n"
-                f"                CREATE {pattern}\n"
-                "                SET r += rel.properties\n"
-                f"                RETURN count(r) AS {count}\n"
-                "            }\n"
-            )
+            groups.append((pattern, param, count))
     sums = ", ".join(f"{' + '.join(totals[d]) or '0'} AS {d}_restored" for d in ("out", "in"))
-    blocks.append(f"            WITH s, a, {sums}\n")
-    return "".join(blocks), params
+    return groups, sums, params
 
 
 class CorrelationRepository:
@@ -483,7 +475,18 @@ class CorrelationRepository:
             # write each label and type as a literal, validated as a plain identifier so a snapshot
             # value can never inject Cypher, with one restore block per relationship type.
             labels = ":" + ":".join(_literal_identifier(label) for label in absorbed_labels)
-            rel_blocks, params = _native_restore_rel_blocks(out_rels, in_rels)
+            groups, sums, params = _native_restore_rel_groups(out_rels, in_rels)
+            rel_blocks = "".join(
+                "            CALL {\n"
+                "                WITH a\n"
+                f"                UNWIND ${param} AS rel\n"
+                "                MATCH (peer {uuid: rel.peer_uuid})\n"
+                f"                CREATE {pattern}\n"
+                "                SET r += rel.properties\n"
+                f"                RETURN count(r) AS {count}\n"
+                "            }\n"
+                for pattern, param, count in groups
+            ) + f"            WITH s, a, {sums}\n"
             restored_at = "$restored_at"
             params["restored_at"] = falkor_now()
         else:
