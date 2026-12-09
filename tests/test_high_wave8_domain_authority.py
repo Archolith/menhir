@@ -118,7 +118,7 @@ def test_cf47_the_repository_no_longer_hand_writes_the_predicates() -> None:
     source = (_SRC / "infrastructure/correlation_queries.py").read_text(encoding="utf-8")
     assert "coalesce(survivor.freshness, 'ACTIVE') IN ['ACTIVE']" not in source
     assert "coalesce(survivor.scope, '') <> 'PROMOTED'" not in source
-    assert "mutable_eligibility_cypher()" in source
+    assert "mutable_eligibility_cypher(native=native)" in source
     assert "MUTABLE_PREDICATE_PARAMS" in source
 
 
@@ -129,8 +129,9 @@ def test_cf47_the_emitted_predicate_binds_every_parameter_it_names() -> None:
 
     from menhir.domain import merge_eligibility as me
 
-    named = set(re.findall(r"\$([a-z_]+)", me.mutable_eligibility_cypher()))
-    assert named <= set(me.MUTABLE_PREDICATE_PARAMS)
+    for native in (False, True):  # the FalkorDB form is emitted from the same constants (#1215)
+        named = set(re.findall(r"\$([a-z_]+)", me.mutable_eligibility_cypher(native=native)))
+        assert named <= set(me.MUTABLE_PREDICATE_PARAMS), native
 
 
 @pytest.mark.parametrize("scope", ["PROMOTED", "promoted", " Promoted "])
