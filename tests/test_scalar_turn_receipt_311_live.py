@@ -54,7 +54,7 @@ def _rebuild(raw, repo, ns, ent):
 
 def _visible(raw, view_uuid: str) -> bool:
     rows = raw.execute(
-        f"MATCH (n:Entity {{uuid:$u}}) RETURN {default_recall_visibility_cypher('n')} AS ok",
+        f"MATCH (n:Entity {{uuid:$u}}) RETURN {default_recall_visibility_cypher('n', native=False)} AS ok",
         {"u": view_uuid})
     return bool(rows and rows[0]["ok"])
 

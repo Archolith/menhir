@@ -74,7 +74,7 @@ def _mutation_precondition_matches(live_repo, survivor: str, absorbed: str) -> i
     """Row count of the mutation-time WHERE, exactly as ``merge_entity`` emits it."""
     rows = live_repo.execute(
         "MATCH (survivor:Entity {uuid: $s}) MATCH (absorbed:Entity {uuid: $a}) WHERE "
-        + me.mutable_eligibility_cypher()
+        + me.mutable_eligibility_cypher(native=False)
         + " RETURN count(*) AS c",
         params={**me.MUTABLE_PREDICATE_PARAMS, "s": survivor, "a": absorbed},
     )

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from menhir.domain.namespace import namespace_group_id_error
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.infrastructure.cypher_dialect import dialect_for
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -250,6 +251,7 @@ class ViewQueryRepositoryMixin:
         FACT/RECALL/current/live-provenance predicate. Operator tooling may opt in explicitly to list
         stamped OPERATOR Views as well; direct getters remain the authoritative inspection surface.
         """
+        native = dialect_for(self.neo4j).native
         kind_filter = "AND n.view_kind = $kind" if kind is not None else ""
         ns_filter = "AND n.group_id = $ns" if namespace is not None else ""
         visibility = (
@@ -258,10 +260,21 @@ class ViewQueryRepositoryMixin:
             "AND coalesce(n.view_current, n.qs_current, false) "
             "AND NOT coalesce(n.retired, false)"
             if include_operator
-            else default_recall_visibility_cypher("n")
+            else default_recall_visibility_cypher(
+                "n", incoming_evidence="view_evidence" if native else None, native=native
+            )
+        )
+        # FalkorDB cannot compile pattern comprehensions inside WHERE: a native read binds the
+        # incoming evidence per View, projects the predicate, and filters on the result.
+        head = (
+            "MATCH (n:Entity {is_view:true}) "
+            "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence } "
+            f"WITH n, ({visibility}) AS _vis WHERE _vis "
+            if native and not include_operator
+            else f"MATCH (n:Entity {{is_view:true}}) WHERE {visibility} "
         )
         rows = self.neo4j.execute(
-            f"MATCH (n:Entity {{is_view:true}}) WHERE {visibility} "
+            f"{head}"
             f"{kind_filter} {ns_filter} "
             "RETURN n.uuid AS uuid, n.view_kind AS kind, n.view_subject AS subject, "
             "n.view_value AS value, coalesce(n['view_name'], n.name) AS name, "

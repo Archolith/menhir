@@ -33,7 +33,7 @@ def _node(
 
 class TestMergeEligibility:
     def test_mutation_predicate_rechecks_canonical_self_markers(self) -> None:
-        predicate = me.mutable_eligibility_cypher()
+        predicate = me.mutable_eligibility_cypher(native=False)
         for variable in ("survivor", "absorbed"):
             assert f"coalesce({variable}.is_self, false) = false" in predicate
             assert (

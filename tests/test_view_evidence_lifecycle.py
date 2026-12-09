@@ -28,7 +28,7 @@ class _CaptureNeo4j:
 
 @pytest.mark.unit
 def test_default_recall_visibility_requires_current_live_view_provenance() -> None:
-    predicate = default_recall_visibility_cypher("n")
+    predicate = default_recall_visibility_cypher("n", native=False)
 
     assert "scope, 'PERSISTENT') <> 'CANDIDATE'" in predicate
     assert "freshness, 'ACTIVE') <> 'GONE'" in predicate
@@ -36,7 +36,7 @@ def test_default_recall_visibility_requires_current_live_view_provenance() -> No
     assert "n.view_audience = 'RECALL'" in predicate
     assert "coalesce(n.view_current, n.qs_current, false)" in predicate
     assert "NOT coalesce(n.retired, false)" in predicate
-    assert view_live_provenance_cypher("n") in predicate
+    assert view_live_provenance_cypher("n", native=False) in predicate
     assert "MATCH (e)-[:MENTIONS]->(n)" in predicate
     assert "COUNT { MATCH ()-[:MENTIONS]->(n) }" in predicate
     assert "coalesce(e.namespace, e.group_id, '')" in predicate
@@ -82,7 +82,7 @@ def test_slot_keyed_view_injection_uses_the_same_live_evidence_gate() -> None:
     ) is None
 
     query = neo4j.calls[0][0]
-    assert view_live_provenance_cypher("n") in query
+    assert view_live_provenance_cypher("n", native=False) in query
 
 
 @pytest.mark.unit

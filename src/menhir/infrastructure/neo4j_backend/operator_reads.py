@@ -14,7 +14,7 @@ def _retire_guards(v: str) -> str:
     return f"""
     ( {non_derived_view_cypher(v)}
       AND {non_structural_memory_cypher(v)}
-      AND {destructive_retention_allowed_cypher(v)}
+      AND {destructive_retention_allowed_cypher(v, native=False)}
       AND ({v}['erased_at'] IS NULL
            AND coalesce({v}.processing_substage, '') <> 'deleted_by_user'
            AND {marker_absent_cypher(v)})
@@ -30,7 +30,7 @@ def _nomination_query() -> str:
     MATCH (n)
     WHERE (n:Entity OR n:Episodic)
       AND {tenant_scope_cypher("n")}
-      AND NOT {memory_retired_cypher("n")}
+      AND NOT {memory_retired_cypher("n", native=False)}
       AND {_retire_guards("n")}
     {MemoryQueryRepository._EPISODE_PAIR_MATCH}
     WITH n, nodes
@@ -38,11 +38,11 @@ def _nomination_query() -> str:
     RETURN n.uuid AS uuid, [x IN nodes | x.uuid] AS pair_uuids, labels(n) AS labels, n.type AS type,
            n.content AS content, n.summary AS summary, n.name AS name,
            toString(n.created_at) AS created_at,
-           ({memory_recency_cypher("n")} < datetime() - duration({{days: $idle_days}})
+           ({memory_recency_cypher("n", native=False)} < datetime() - duration({{days: $idle_days}})
             AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
            CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date()
                 THEN true ELSE false END AS target_date_passed
-    ORDER BY {memory_recency_cypher("n")} ASC, n.uuid
+    ORDER BY {memory_recency_cypher("n", native=False)} ASC, n.uuid
     LIMIT $scan_cap
     """
 

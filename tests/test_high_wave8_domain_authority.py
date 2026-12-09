@@ -102,7 +102,7 @@ def test_cf47_the_mutation_predicate_is_emitted_from_the_domain_constants() -> N
     the domain's sets now changes the mutation, which is the only version that stays fixed."""
     from menhir.domain import merge_eligibility as me
 
-    fragment = me.mutable_eligibility_cypher()
+    fragment = me.mutable_eligibility_cypher(native=False)
     assert "$mergeable_freshness" in fragment
     assert "$protected_conflict_states" in fragment
     assert set(me.MUTABLE_PREDICATE_PARAMS) == {
@@ -144,7 +144,7 @@ def test_cf47_promoted_scope_is_case_insensitive_on_both_sides(scope: str) -> No
     verdict = evaluate(_signals(uuid="a", scope=scope), _signals(uuid="b"))
     assert verdict.allowed is False
     assert verdict.reason_code == PROMOTED_SCOPE
-    assert "toUpper(trim(coalesce(survivor.scope, ''))) <> 'PROMOTED'" in mutable_eligibility_cypher()
+    assert "toUpper(trim(coalesce(survivor.scope, ''))) <> 'PROMOTED'" in mutable_eligibility_cypher(native=False)
 
 
 def test_cf47_conflict_state_normalizes_on_both_sides() -> None:
@@ -156,7 +156,7 @@ def test_cf47_conflict_state_normalizes_on_both_sides() -> None:
 
     verdict = evaluate(_signals(uuid="a", conflict_status="  Unresolved "), _signals(uuid="b"))
     assert verdict.reason_code == PROTECTED_CONFLICT
-    assert "toLower(trim(coalesce(survivor.conflict_status" in mutable_eligibility_cypher()
+    assert "toLower(trim(coalesce(survivor.conflict_status" in mutable_eligibility_cypher(native=False)
 
 
 def test_cf47_freshness_is_an_allowlist_so_a_new_state_fails_closed() -> None:

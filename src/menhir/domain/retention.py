@@ -32,7 +32,7 @@ def same_tenant_cypher(left: str, right: str) -> str:
     return f"{canonical_tenant_cypher(left)} = {canonical_tenant_cypher(right)}"
 
 
-def source_retention_protected_cypher(variable: str = "n", *, native: bool = False) -> str:
+def source_retention_protected_cypher(variable: str = "n", *, native: bool) -> str:
     """Whether an Entity has a currently flagged, tenant-consistent source episode."""
 
     _validate_variable(variable)
@@ -52,7 +52,7 @@ def source_retention_protected_cypher(variable: str = "n", *, native: bool = Fal
     )
 
 
-def destructive_retention_allowed_cypher(variable: str = "n", *, native: bool = False) -> str:
+def destructive_retention_allowed_cypher(variable: str = "n", *, native: bool) -> str:
     """Guard automatic harmful mutation using direct and live source intent."""
 
     _validate_variable(variable)

@@ -278,7 +278,7 @@ def _norm(value: Any) -> Any:
 
 def _visible(raw: Any, view_uuid: str) -> bool:
     rows = raw.execute(
-        f"MATCH (n:Entity {{uuid:$u}}) RETURN {default_recall_visibility_cypher('n')} AS ok",
+        f"MATCH (n:Entity {{uuid:$u}}) RETURN {default_recall_visibility_cypher('n', native=False)} AS ok",
         {"u": view_uuid})
     return bool(rows and rows[0]["ok"])
 

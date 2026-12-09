@@ -87,7 +87,7 @@ def test_admission_turn_evidence_is_not_a_contributor_receipt() -> None:
 
 @pytest.mark.unit
 def test_live_provenance_requires_exact_incoming_mentions_set() -> None:
-    predicate = view_live_provenance_cypher("v")
+    predicate = view_live_provenance_cypher("v", native=False)
 
     assert "MATCH (e)-[:MENTIONS]->(v)" in predicate
     assert "e:Episodic AND e.uuid = eid" in predicate
@@ -101,7 +101,7 @@ def test_live_provenance_requires_exact_incoming_mentions_set() -> None:
 
 @pytest.mark.unit
 def test_live_provenance_requires_same_canonical_tenant() -> None:
-    predicate = view_live_provenance_cypher("v")
+    predicate = view_live_provenance_cypher("v", native=False)
     evidence_tenant = (
         "CASE WHEN coalesce(e.namespace, e.group_id, '') = '' THEN 'default' "
         "ELSE coalesce(e.namespace, e.group_id, '') END"
@@ -117,14 +117,14 @@ def test_live_provenance_requires_same_canonical_tenant() -> None:
 
 @pytest.mark.unit
 def test_default_recall_requires_explicit_fact_recall_audience() -> None:
-    predicate = default_recall_visibility_cypher("n")
+    predicate = default_recall_visibility_cypher("n", native=False)
 
     assert "NOT coalesce(n.is_view, false) OR" in predicate
     assert "n.view_class = 'FACT'" in predicate
     assert "n.view_audience = 'RECALL'" in predicate
     assert "coalesce(n.view_current, n.qs_current, false)" in predicate
     assert "NOT coalesce(n.retired, false)" in predicate
-    assert view_live_provenance_cypher("n") in predicate
+    assert view_live_provenance_cypher("n", native=False) in predicate
 
 
 @pytest.mark.unit
@@ -135,5 +135,5 @@ def test_entity_metadata_exposes_classification_and_same_provenance_rule() -> No
     assert "n.view_subtype AS view_subtype" in fields
     assert "n.view_audience AS view_audience" in fields
     assert "coalesce(n.retired, false) AS retired" in fields
-    assert view_live_provenance_cypher("n") in fields
+    assert view_live_provenance_cypher("n", native=False) in fields
     assert "CASE WHEN NOT coalesce(n.is_view, false) THEN true" in fields

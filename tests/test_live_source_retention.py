@@ -50,7 +50,7 @@ class CaptureNeo4j:
 
 
 def test_retention_predicate_is_live_and_tenant_consistent() -> None:
-    predicate = source_retention_protected_cypher("entity")
+    predicate = source_retention_protected_cypher("entity", native=False)
     assert (
         "MATCH (retention_source:Episodic)-[:RETENTION_SOURCE]->(entity)" in predicate
     )
@@ -58,7 +58,7 @@ def test_retention_predicate_is_live_and_tenant_consistent() -> None:
     assert same_tenant_cypher("retention_source", "entity") in predicate
     assert (
         "coalesce(entity.user_flagged, false) = false"
-        in destructive_retention_allowed_cypher("entity")
+        in destructive_retention_allowed_cypher("entity", native=False)
     )
 
 
@@ -246,7 +246,7 @@ def test_source_retention_vetoes_merge_preflight_and_final_mutation() -> None:
     )
     assert result.allowed is False
     assert result.reason_code == me.SOURCE_RETENTION_PROTECTED
-    predicate = me.mutable_eligibility_cypher()
+    predicate = me.mutable_eligibility_cypher(native=False)
     assert predicate.count("RETENTION_SOURCE") == 2
 
 

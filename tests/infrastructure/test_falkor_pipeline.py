@@ -416,7 +416,7 @@ def test_native_view_receipts_fail_closed(native_repo):
                           view_audience:'RECALL', view_current:true, episode_uuids:['e']})
         CREATE (:Episodic {uuid:'e', group_id:'tenant-a'})-[:MENTIONS]->(v)
     """)
-    predicate = default_recall_visibility_cypher("n", incoming_evidence="evidence")
+    predicate = default_recall_visibility_cypher("n", incoming_evidence="evidence", native=True)
 
     def visible():
         return native_repo.execute(
