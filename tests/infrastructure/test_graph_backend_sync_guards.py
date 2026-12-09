@@ -81,7 +81,8 @@ _NEO4J_ONLY_MODULES = ("infrastructure/neo4j.py", "infrastructure/neo4j_backend/
 #: whether Falkor can reach it; lower or remove an entry as each use is fixed. Never raise one.
 _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/consolidation_queries.py", "elementId("): 1,
-    ("infrastructure/correlation_queries.py", "elementId("): 5,
+    # 3 left: capture_node_state's Neo4j branch (Falkor returns earlier). merge_entity: #1215.
+    ("infrastructure/correlation_queries.py", "elementId("): 3,
     ("infrastructure/episode_lifecycle.py", "elementId("): 1,
     ("infrastructure/evidence_lifecycle_schema.py", "elementId("): 9,
     ("infrastructure/memory_queries.py", "elementId("): 5,
