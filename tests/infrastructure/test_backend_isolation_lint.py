@@ -179,7 +179,8 @@ def test_concrete_backends_implement_named_graph_backend_contract() -> None:
         ]
 
     for name, contract in vars(GraphBackend).items():
-        if name.startswith("_") or not (isinstance(contract, property) or inspect.isfunction(contract)):
+        # "dialect" is derived from each backend's cypher_engine marker (#1220), never overridden.
+        if name == "dialect" or name.startswith("_") or not (isinstance(contract, property) or inspect.isfunction(contract)):
             continue
         for backend in (Neo4jBackend, FalkorBackend):
             operation = f"{backend.__name__}.{name}"

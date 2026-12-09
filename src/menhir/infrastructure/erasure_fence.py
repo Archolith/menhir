@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
 
@@ -66,12 +68,6 @@ def _is_falkor(neo4j: Any) -> bool:
     from menhir.infrastructure.falkor import FalkorLiteRepository
 
     return isinstance(neo4j, FalkorLiteRepository)
-
-
-def _encode_now() -> str:
-    from menhir.infrastructure.falkor import encode_instant
-
-    return encode_instant(datetime.now(UTC))
 
 
 def _decode_falkor_instant(value: Any) -> datetime:
@@ -298,7 +294,7 @@ _FOREIGN_CYPHER = _fill(
 )
 
 def _marker_cypher(*, native: bool = False) -> str:
-    now_expr = "$fence_now" if native else "datetime()"
+    now_expr = (FALKOR if native else NEO4J).now("fence_now")
     return (
         f"UNWIND $items AS it "
         f"MERGE (m:{ERASURE_MARKER_LABEL} {{namespace_key: it.key, subject_uuid: it.uuid, op_id: $op_id}}) "
@@ -319,8 +315,9 @@ def _lock_and_bump(
 ) -> int:
     """Lock the fences in sorted key order, bump ``erasure_epoch`` and append ``op_id``."""
     epoch = 0
-    now_expr = "$fence_now" if native else "datetime()"
-    params_extra: dict[str, Any] = {"fence_now": _encode_now()} if native else {}
+    dialect = FALKOR if native else NEO4J
+    now_expr = dialect.now("fence_now")
+    params_extra: dict[str, Any] = dialect.now_params("fence_now")
     for key in sorted(keys):
         rows = tx.execute(
             fence_lock_cypher("$key", now_expression=now_expr) + " " + _BUMP_AND_APPEND,
@@ -390,8 +387,7 @@ def _seal_memory_body(
         "items": [{"key": k, "uuid": u} for u, k in items.items()],
         "op_id": op_id,
     }
-    if native:
-        marker_params["fence_now"] = _encode_now()
+    marker_params.update((FALKOR if native else NEO4J).now_params("fence_now"))
     tx.execute(_marker_cypher(native=native), marker_params)
     subjects = sorted(target_key)
     tx.execute(
@@ -480,8 +476,9 @@ def _release_memory_body(
         keys = sorted({str(r["key"]) for r in held if r.get("key") is not None})
     released: list[str] = []
     epoch = 0
-    now_expr = "$fence_now" if native else "datetime()"
-    params_extra: dict[str, Any] = {"fence_now": _encode_now()} if native else {}
+    dialect = FALKOR if native else NEO4J
+    now_expr = dialect.now("fence_now")
+    params_extra: dict[str, Any] = dialect.now_params("fence_now")
     for key in sorted(keys):
         rows = tx.execute(
             "MATCH (f:EvidenceNamespaceFence {namespace_key: $key}) "

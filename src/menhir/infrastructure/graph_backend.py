@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
+
 if TYPE_CHECKING:
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
@@ -47,6 +49,15 @@ class GraphBackend(ABC):
     @abstractmethod
     def store(self) -> Any:
         """Underlying graph driver/repository handle."""
+
+    @property
+    def dialect(self) -> CypherDialect:
+        """The Cypher dialect this backend's engine accepts (``dialect_for(self)``).
+
+        Reads the backend's ``cypher_engine`` marker, so it agrees with ``name`` and with
+        ``dialect_for(self.store)``; shared query code handed a backend uses this, not a second switch.
+        """
+        return dialect_for(self)
 
     def todos(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "todos")

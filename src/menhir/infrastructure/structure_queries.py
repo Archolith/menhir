@@ -32,6 +32,7 @@ from menhir.domain.todo_location import (
 )
 from menhir.domain.truth.kinds import SOURCE_CONFIDENCE_AGENT
 from menhir.domain.utils import source_confidence_for, symbol_structure_path
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_scanner import (
@@ -1943,9 +1944,7 @@ class StructureGraphWriter:
 
     @property
     def _edge_clock_expression(self) -> str:
-        from menhir.infrastructure.falkor import FalkorLiteRepository
-
-        return "$now" if isinstance(self.neo4j, FalkorLiteRepository) else "datetime()"
+        return dialect_for(self.neo4j).now("now")
 
     def _write_edges_batch(
         self,
@@ -1955,9 +1954,6 @@ class StructureGraphWriter:
     ) -> int:
         if not edges:
             return 0
-        from menhir.infrastructure.falkor import FalkorLiteRepository
-        from menhir.infrastructure.falkor_backend.clock import falkor_now
-
         # Neo4j doesn't support parameterized relationship types, so we use
         # separate queries per type (all are known at compile time).
         query = f"""
@@ -1969,8 +1965,7 @@ class StructureGraphWriter:
             RETURN count(r) AS cnt
         """
         params: dict[str, Any] = {"edges": edges, "project": project_name}
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            params["now"] = falkor_now()
+        params.update(dialect_for(self.neo4j).now_params("now"))
         rows = self.neo4j.execute(query, params)
         return int(rows[0].get("cnt", 0)) if rows else 0
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
@@ -61,6 +61,8 @@ def _encode_replay_seed_instant(value: Any) -> str:
 
 class FalkorBackend(GraphBackend):
     """Concrete ``GraphBackend`` producing self-contained FalkorDBLite repositories."""
+
+    cypher_engine: ClassVar[str] = "falkor"
 
     def __init__(self, store: Any) -> None:
         self._store = store

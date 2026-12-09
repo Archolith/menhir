@@ -2058,11 +2058,10 @@ class MemoryQueryRepository:
         """Update last_accessed for retrieved nodes, return count touched."""
         if not node_uuids:
             return 0
-        native = self._dialect.native
-        now_expression = "$retrieved_at" if native else "datetime()"
+        dialect = self._dialect
+        now_expression = dialect.now("retrieved_at")
         params = {"uuids": node_uuids}
-        if native:
-            params["retrieved_at"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("retrieved_at"))
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity)
@@ -2254,7 +2253,8 @@ class MemoryQueryRepository:
         check and the write). Idempotent: a retired memory keeps its first ``retired_at``.
         """
         native = self._dialect.native
-        clock = "$now" if native else "datetime()"
+        dialect = self._dialect
+        clock = dialect.now("now")
         # G-q: refuse any node of the pair with an erase marker, erased_at or deleted_by_user, in
         # the probe and again in the write, so retire never writes its reason onto erased text.
         if native:
@@ -2330,8 +2330,8 @@ class MemoryQueryRepository:
         write_params: dict[str, Any] = {
             "node_uuid": node_uuid, "reason": reason, "retired_by": retired_by,
         }
+        write_params.update(dialect.now_params("now"))
         if native:
-            write_params["now"] = encode_instant(datetime.now(UTC))
             retention_filter = (
                 f"WITH n, nodes, _em_cnt, all(x IN nodes WHERE {retention_x}) AS _ret_ok\n"
                 "            WHERE _ret_ok\n"
@@ -2381,11 +2381,10 @@ class MemoryQueryRepository:
         Keeps ``memory_retired_at`` as history, stamps ``memory_restored_at`` and removes the
         reason/by. Returns ``{"status": "restored" | "not_retired" | "not_found", "uuid"}``.
         """
-        native = self._dialect.native
-        clock = "$now" if native else "datetime()"
+        dialect = self._dialect
+        clock = dialect.now("now")
         params: dict[str, Any] = {"node_uuid": node_uuid}
-        if native:
-            params["now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("now"))
         rows = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}
@@ -2885,8 +2884,8 @@ class MemoryQueryRepository:
         embedding of an 'embed_pending' repair's fact, and only while the edge is unflagged and its
         fact still equals ``new_text``; the repair then becomes 'done'.
         """
-        native = self._dialect.native
-        clock = "$now" if native else "datetime()"
+        dialect = self._dialect
+        clock = dialect.now("now")
         edge_match = self._rederive_edge_match()
         params: dict[str, Any] = {
             "repair_key": repair_key,
@@ -2897,8 +2896,7 @@ class MemoryQueryRepository:
             "embedding": list(embedding) if embedding is not None else None,
             "embedding_missing": bool(embedding_missing),
         }
-        if native:
-            params["now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("now"))
         edge_guard = (
             "coalesce(r['rederive_pending'], false) "
             "AND toString(r['rederive_flagged_at']) = $flagged_at "
@@ -2953,11 +2951,10 @@ class MemoryQueryRepository:
     def mark_derived_rederive_status(self, repair_key: str, status: str) -> bool:
         """Set a pending (or embed_pending) repair's terminal status (e.g. 'obsolete' when the
         item is gone)."""
-        native = self._dialect.native
-        clock = "$now" if native else "datetime()"
+        dialect = self._dialect
+        clock = dialect.now("now")
         params: dict[str, Any] = {"repair_key": repair_key, "status": status}
-        if native:
-            params["now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("now"))
         rows = self.neo4j.execute(
             f"""
             MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
@@ -2972,11 +2969,10 @@ class MemoryQueryRepository:
     def defer_derived_rederive(self, repair_key: str) -> bool:
         """Move a pending (or embed_pending) repair behind the rest of its queue without spending
         an attempt (#874)."""
-        native = self._dialect.native
-        clock = "$now" if native else "datetime()"
+        dialect = self._dialect
+        clock = dialect.now("now")
         params: dict[str, Any] = {"repair_key": repair_key}
-        if native:
-            params["now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("now"))
         rows = self.neo4j.execute(
             f"""
             MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
@@ -3014,7 +3010,7 @@ class MemoryQueryRepository:
         """
         native = self._dialect.native
         cooldown_s = int(float(cooldown_days) * 86400)
-        clock = "$now" if native else "datetime()"
+        clock = self._dialect.now("now")
         cutoff_expr = "$cutoff" if native else "datetime() - duration({seconds: $cooldown_s})"
         params: dict[str, Any] = {
             "cooldown_s": cooldown_s,
@@ -3048,15 +3044,14 @@ class MemoryQueryRepository:
     ) -> str | None:
         """Count an item-specific re-embed failure of an 'embed_pending' repair (#1005) and move it
         behind that queue; 'embed_failed' at the cap (the fact keeps its text, with no vector)."""
-        native = self._dialect.native
-        clock = "$now" if native else "datetime()"
+        dialect = self._dialect
+        clock = dialect.now("now")
         params: dict[str, Any] = {
             "repair_key": repair_key,
             "error_class": str(error_class)[:80],
             "max_attempts": int(max_attempts),
         }
-        if native:
-            params["now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("now"))
         rows = self.neo4j.execute(
             f"""
             MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
@@ -3075,15 +3070,14 @@ class MemoryQueryRepository:
         self, repair_key: str, error_class: str, max_attempts: int
     ) -> str | None:
         """Count a failed attempt (error class only, never content); 'failed' at the cap."""
-        native = self._dialect.native
-        clock = "$now" if native else "datetime()"
+        dialect = self._dialect
+        clock = dialect.now("now")
         params: dict[str, Any] = {
             "repair_key": repair_key,
             "error_class": str(error_class)[:80],
             "max_attempts": int(max_attempts),
         }
-        if native:
-            params["now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("now"))
         rows = self.neo4j.execute(
             f"""
             MATCH (rr:DerivedRederiveRepair {{repair_key: $repair_key}})
