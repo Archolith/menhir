@@ -30,10 +30,9 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
-from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+from menhir.infrastructure.cypher_dialect import dialect_for
 
 logger = logging.getLogger(__name__)
 
@@ -329,11 +328,10 @@ def release_structure_writer(neo4j: Any, handle: FenceHandle | None) -> None:
 
 def raise_fence(neo4j: Any, *, reason: str) -> None:
     """Refuse new structure writers. Does NOT wait -- call :func:`drain` after."""
-    native = isinstance(neo4j, FalkorLiteRepository)
-    clock = "$frozen_at" if native else "datetime()"
+    dialect = dialect_for(neo4j)
+    clock = dialect.now("frozen_at")
     params: dict[str, Any] = {"fence_id": _FENCE_ID, "reason": reason}
-    if native:
-        params["frozen_at"] = encode_instant(datetime.now(UTC))
+    params.update(dialect.now_params("frozen_at"))
     neo4j.execute(
         f"""
         MERGE (f:StructureWriteFence {{id: $fence_id}})

@@ -29,6 +29,7 @@ from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.utils import source_confidence_for
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository, decode_instant, encode_instant
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -304,7 +305,7 @@ class _EpisodeGraphTime:
 
     @property
     def _clock_expression(self) -> str:
-        return "$episode_now" if isinstance(self.neo4j, FalkorLiteRepository) else "datetime()"
+        return dialect_for(self.neo4j).now("episode_now")
 
     @property
     def _lease_deadline_expression(self) -> str:

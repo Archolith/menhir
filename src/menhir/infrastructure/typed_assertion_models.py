@@ -30,6 +30,7 @@ import json
 from typing import Any, Callable
 
 from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.erasure_fence import marker_absent_for_param_cypher
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
 
@@ -55,7 +56,7 @@ class ScalarStateActivationError(RuntimeError):
         )
 
 def _record_cypher(*, native: bool = False) -> str:
-    now = "$assertion_now" if native else "datetime()"
+    now = (FALKOR if native else NEO4J).now("assertion_now")
     valid_at = "$valid_at" if native else "datetime($valid_at)"
     learned_at = "$learned_at" if native else "datetime($learned_at)"
     embedding = (

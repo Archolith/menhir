@@ -14,6 +14,7 @@ checks are that structure:
 
 from __future__ import annotations
 
+import gc
 import io
 import re
 import tokenize
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor_backend import FalkorBackend
 from menhir.infrastructure.graph_backend import GraphBackend
 from menhir.infrastructure.neo4j_backend import Neo4jBackend
@@ -32,11 +34,16 @@ _SRC = Path(__file__).resolve().parents[2] / "src" / "menhir"
 # --- 1. Operation contract ---------------------------------------------------------------------
 
 
+#: Concrete members of the base class that are not engine operations: derived, never overridden.
+_NOT_OPERATIONS = frozenset({"dialect"})
+
+
 def _public_operations() -> list[str]:
     return sorted(
         name
         for name, member in vars(GraphBackend).items()
         if not name.startswith("_")
+        and name not in _NOT_OPERATIONS
         and (callable(member) or isinstance(member, property))
     )
 
@@ -67,6 +74,72 @@ def test_every_graph_backend_operation_is_implemented_by_both_backends(
         "Implement each one natively for this engine (see #109's definition of done); "
         "an operation that exists for one engine only is a silent refusal on the other."
     )
+
+
+# --- 1b. Dialect follows the backend (#1220) ---------------------------------------------------
+
+
+def _concrete_backends() -> list[type[GraphBackend]]:
+    """Every concrete ``GraphBackend`` subclass in menhir, found the way a new one would appear."""
+    found: list[type[GraphBackend]] = []
+    pending = list(GraphBackend.__subclasses__())
+    while pending:
+        klass = pending.pop()
+        pending.extend(klass.__subclasses__())
+        if klass.__module__.startswith("menhir.") and not getattr(klass, "__abstractmethods__", None):
+            found.append(klass)
+    return sorted(set(found), key=lambda k: k.__name__)
+
+
+def _declares_cypher_engine(backend: type) -> bool:
+    return any("cypher_engine" in vars(klass) for klass in backend.__mro__)
+
+
+def _stub_store_for(backend: type[GraphBackend]) -> object:
+    """A store whose type carries the backend's ``cypher_engine``, built without a database.
+
+    The real stores need a live server (Neo4j) or falkordblite (Falkor), so the guard uses a stub
+    type with the marker, which is all ``dialect_for`` reads.
+    """
+    engine = getattr(backend, "cypher_engine", None)
+    return type(f"{backend.__name__}Store", (), {"cypher_engine": engine})()
+
+
+def test_backend_census_finds_both_backends() -> None:
+    assert {Neo4jBackend, FalkorBackend} <= set(_concrete_backends())
+
+
+@pytest.mark.parametrize("backend", _concrete_backends(), ids=lambda b: b.__name__)
+def test_dialect_follows_graph_backend(backend: type[GraphBackend]) -> None:
+    assert _declares_cypher_engine(backend), (
+        f"{backend.__name__} has no cypher_engine ClassVar; dialect_for(backend) would silently "
+        'return NEO4J. Declare cypher_engine = "neo4j" or "falkor" on the class (#1220).'
+    )
+    instance = object.__new__(backend)
+    instance._store = _stub_store_for(backend)  # noqa: SLF001
+    assert dialect_for(instance).engine == instance.name
+    assert dialect_for(instance) == dialect_for(instance.store)
+    assert instance.dialect == dialect_for(instance)
+
+
+def test_real_falkor_store_agrees_with_backend() -> None:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    assert dialect_for(object.__new__(FalkorLiteRepository)).engine == FalkorBackend.cypher_engine == "falkor"
+    assert dialect_for(object.__new__(FalkorLiteRepository)) == dialect_for(object.__new__(FalkorBackend))
+
+
+def test_backend_without_cypher_engine_is_detected() -> None:
+    class Forgetful(Neo4jBackend.__mro__[1]):  # GraphBackend itself: no marker anywhere
+        pass
+
+    try:
+        assert not _declares_cypher_engine(Forgetful)
+        assert _declares_cypher_engine(Neo4jBackend)
+        assert _declares_cypher_engine(FalkorBackend)
+    finally:
+        del Forgetful
+        gc.collect()
 
 
 # --- 2. Dialect census ---------------------------------------------------------------------------
@@ -130,12 +203,12 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/cypher.py", "IS ::"): 1,
     ("infrastructure/cypher.py", "datetime("): 5,
     ("infrastructure/episode_lifecycle.py", "EXISTS {"): 12,
-    ("infrastructure/episode_lifecycle.py", "datetime("): 17,
+    ("infrastructure/episode_lifecycle.py", "datetime("): 16,
     ("infrastructure/episode_lifecycle.py", "elementId("): 1,
     ("infrastructure/episode_maintenance.py", "EXISTS {"): 2,
     ("infrastructure/episode_maintenance.py", "datetime("): 1,
     ("infrastructure/erasure_fence.py", "EXISTS {"): 2,
-    ("infrastructure/erasure_fence.py", "datetime("): 5,
+    ("infrastructure/erasure_fence.py", "datetime("): 2,
     ("infrastructure/evidence_lifecycle_schema.py", "datetime("): 2,
     ("infrastructure/evidence_lifecycle_schema.py", "elementId("): 9,
     ("infrastructure/evidence_publication_intents_cypher.py", "datetime("): 16,
@@ -148,7 +221,7 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/graphiti_edge_invalidation.py", "datetime("): 3,
     ("infrastructure/ingest_receipt_inventory.py", "EXISTS {"): 4,
     ("infrastructure/memory_queries.py", "EXISTS {"): 25,
-    ("infrastructure/memory_queries.py", "datetime("): 32,
+    ("infrastructure/memory_queries.py", "datetime("): 23,
     ("infrastructure/memory_queries.py", "elementId("): 1,
     ("infrastructure/namespace_rebuild_erase.py", "COUNT {"): 3,
     ("infrastructure/namespace_rebuild_erase.py", "datetime("): 2,
@@ -165,8 +238,6 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/schema.py", "datetime("): 2,
     ("infrastructure/schema_ddl.py", "db.awaitIndex("): 1,
     ("infrastructure/structural_anchoring.py", "datetime("): 1,
-    ("infrastructure/structure_queries.py", "datetime("): 1,
-    ("infrastructure/structure_write_fence.py", "datetime("): 1,
     ("infrastructure/telemetry/lifecycle_store_stats.py", "datetime("): 8,
     ("infrastructure/telemetry/recall_store_diagnostics.py", "datetime("): 3,
     ("infrastructure/telemetry/recall_store_folds.py", "datetime("): 2,
@@ -177,7 +248,7 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/tool_event_repository.py", "datetime("): 1,
     ("infrastructure/turn_evidence_repository.py", "EXISTS {"): 10,
     ("infrastructure/turn_evidence_repository.py", "datetime("): 23,
-    ("infrastructure/typed_assertion_models.py", "datetime("): 3,
+    ("infrastructure/typed_assertion_models.py", "datetime("): 2,
     ("infrastructure/typed_assertion_repair_repository.py", "EXISTS {"): 2,
     ("infrastructure/typed_assertion_write_repository.py", "datetime("): 2,
     ("infrastructure/vector_indexes.py", "db.index.vector."): 5,

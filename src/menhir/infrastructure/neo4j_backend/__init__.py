@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.base.graph_writes import (
@@ -65,6 +65,8 @@ class Neo4jBackend(GraphBackend):
                 return bool(row and row.get("ok") == 1)
         finally:
             driver.close()
+
+    cypher_engine: ClassVar[str] = "neo4j"
 
     def __init__(self, store: Any) -> None:
         self._store = store
