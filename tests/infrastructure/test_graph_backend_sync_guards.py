@@ -74,8 +74,13 @@ def test_every_graph_backend_operation_is_implemented_by_both_backends(
 #: deliberately absent: FalkorDB supports both.
 _NEO4J_ONLY_CONSTRUCTS = ("elementId(", "db.index.vector.", "db.awaitIndex(")
 
-#: Modules that only ever run against Neo4j, where the constructs above are allowed.
-_NEO4J_ONLY_MODULES = ("infrastructure/neo4j.py", "infrastructure/neo4j_backend/")
+#: Modules where the constructs above are allowed: Neo4j-only modules, and the dialect module, which
+#: renders the Neo4j form only for a Neo4j repository (#1220).
+_NEO4J_ONLY_MODULES = (
+    "infrastructure/neo4j.py",
+    "infrastructure/neo4j_backend/",
+    "infrastructure/cypher_dialect.py",
+)
 
 #: Uses in shared code on main at the time this guard landed (2026-12-08). #1215 decides, per use,
 #: whether Falkor can reach it; lower or remove an entry as each use is fixed. Never raise one.
@@ -125,9 +130,10 @@ def test_no_new_neo4j_only_cypher_in_shared_code() -> None:
     }
     assert not grown, (
         "Neo4j-only Cypher added to shared code (file, construct) -> (found, allowed): "
-        f"{grown}. FalkorDB cannot run it. Route the query through a GraphBackend operation with a "
-        "native implementation per engine, or use a portable identity such as the stored uuid "
-        "(#1215). Do not raise the baseline."
+        f"{grown}. FalkorDB cannot run it. Render the construct through "
+        "menhir.infrastructure.cypher_dialect (dialect_for(repo).element_id(...) and friends), route "
+        "the query through a GraphBackend operation with a native implementation per engine, or use "
+        "a portable identity such as the stored uuid (#1220). Do not raise the baseline."
     )
 
 
