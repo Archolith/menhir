@@ -73,7 +73,7 @@ def _decay_gate(repo: Any, uuid: str) -> dict[str, Any]:
         RETURN coalesce(n.type, 'SEMANTIC') AS read_type,
                coalesce(toInteger(n.edge_count), 0) AS read_edge_count,
                toFloat(n.sharpness) AS read_sharpness,
-               toString({memory_recency_cypher("n")}) AS read_recency,
+               toString({memory_recency_cypher("n", native=False)}) AS read_recency,
                count(r) AS read_rel_count,
                collect(CASE WHEN r IS NULL THEN NULL ELSE type(r) + '|'
                    + CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END + '|'
@@ -693,7 +693,7 @@ def test_retired_entity_is_ineligible_for_merge_until_restored(env):
     def mutation_predicate_allows() -> bool:
         rows = repo.execute(
             "MATCH (survivor:Entity {uuid:$s}), (absorbed:Entity {uuid:$a}) "
-            f"WHERE {me.mutable_eligibility_cypher()} RETURN count(*) AS c",
+            f"WHERE {me.mutable_eligibility_cypher(native=False)} RETURN count(*) AS c",
             {"s": survivor, "a": absorbed, **me.MUTABLE_PREDICATE_PARAMS})
         return int(rows[0]["c"]) == 1
 
@@ -978,7 +978,7 @@ def test_derived_retired_entity_is_frozen_for_decay_merge_and_flag_until_its_sou
     def predicate_allows() -> bool:
         rows = env.repo.execute(
             "MATCH (survivor:Entity {uuid:$s}), (absorbed:Entity {uuid:$a}) "
-            f"WHERE {me.mutable_eligibility_cypher()} RETURN count(*) AS c",
+            f"WHERE {me.mutable_eligibility_cypher(native=False)} RETURN count(*) AS c",
             {"s": partner, "a": ent, **me.MUTABLE_PREDICATE_PARAMS})
         return int(rows[0]["c"]) == 1
 

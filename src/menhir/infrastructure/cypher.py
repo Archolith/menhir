@@ -67,7 +67,7 @@ def memory_timestamp_cypher(value: str) -> str:
     )
 
 
-def memory_recency_cypher(variable: str = "n", *, native: bool = False) -> str:
+def memory_recency_cypher(variable: str = "n", *, native: bool) -> str:
     """Use a valid access instant, then creation; unknown values remain null."""
     if native:
         return f"coalesce({variable}.last_accessed, {variable}.created_at)"
@@ -390,11 +390,13 @@ def non_derived_view_cypher(variable: str = "n") -> str:
     )
 
 
-def view_provenance_live_field(variable: str = "n", *, incoming_evidence: str | None = None) -> str:
+def view_provenance_live_field(
+    variable: str = "n", *, incoming_evidence: str | None = None, native: bool
+) -> str:
     """One metadata field for both native and Neo4j provenance queries."""
     return (
         f"CASE WHEN NOT coalesce({variable}.is_view, false) THEN true "
-        f"ELSE {view_live_provenance_cypher(variable, incoming_evidence=incoming_evidence)} "
+        f"ELSE {view_live_provenance_cypher(variable, incoming_evidence=incoming_evidence, native=native)} "
         "END AS view_provenance_live"
     )
 
@@ -451,10 +453,12 @@ ENTITY_METADATA_FIELDS = (
     "n['sh_op_counts'] AS sh_op_counts",
     "coalesce(n.retired, false) AS retired",
     # Memory-level RETIRED marker (retire_memory); distinct from the View `retired` flag above.
-    f"{memory_retired_cypher('n')} AS memory_retired",
+    # Neo4j rendering (EXISTS {}). The one FalkorDB reader (memory_queries.fetch_candidate_metadata)
+    # rewrites this field and view_provenance_live to their native forms before running.
+    f"{memory_retired_cypher('n', native=False)} AS memory_retired",
     "coalesce(n.is_view, false) AS is_view",
     "n.episode_uuids AS episode_uuids",
-    view_provenance_live_field(),
+    view_provenance_live_field(native=False),
     # Structural graph role (directory/file/project) on project-scan nodes; unset (null) on
     # every semantic memory. Recall uses it to drop structural nodes that leak in via BM25 token
     # collisions, mirroring fetch_recent_memories' structural exclusion.

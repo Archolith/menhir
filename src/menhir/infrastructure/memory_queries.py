@@ -355,7 +355,7 @@ def _flagged_pin_filter(
              "n.bootstrap_scope IN $allowed_scopes",
              non_structural_memory_cypher("n")]
     if include_visibility:
-        where.append(default_recall_visibility_cypher("n"))
+        where.append(default_recall_visibility_cypher("n", native=False))
     params: dict[str, Any] = {"allowed_scopes": allowed_scopes}
     group_ids = namespace_to_group_ids(namespace)
     if group_ids is not None:
@@ -572,7 +572,7 @@ class MemoryQueryRepository:
         where = [
             "(n:Entity OR n:Episodic)",
             non_structural_memory_cypher("n"),
-            *([] if native else [default_recall_visibility_cypher("n")]),
+            *([] if native else [default_recall_visibility_cypher("n", native=False)]),
             # Legacy raw-capture copies duplicate a source episode's text (#662).
             "NOT coalesce(n['raw_capture'], false)",
         ]
@@ -824,7 +824,7 @@ class MemoryQueryRepository:
         where = [
             "(n:Entity OR n:Episodic)",
             "n.scope = $scope",
-            *([] if native else [default_recall_visibility_cypher("n")]),
+            *([] if native else [default_recall_visibility_cypher("n", native=False)]),
         ]
         params: dict[str, Any] = {"scope": scope, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
@@ -850,7 +850,7 @@ class MemoryQueryRepository:
 
         safe_limit = max(1, min(limit, 50))
         native = self._dialect.native
-        where = ["n.type = $memory_type", *([] if native else [default_recall_visibility_cypher("n")])]
+        where = ["n.type = $memory_type", *([] if native else [default_recall_visibility_cypher("n", native=False)])]
         params: dict[str, Any] = {"memory_type": memory_type, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
             where.append("coalesce(n.namespace, 'default') = $namespace")
@@ -962,7 +962,7 @@ class MemoryQueryRepository:
         require_resolved: bool,
     ) -> str:
         vis = default_recall_visibility_cypher(
-            "n", include_retired=include_retired, incoming_evidence="view_evidence"
+            "n", include_retired=include_retired, incoming_evidence="view_evidence", native=True
         )
         if vis in where:
             where.remove(vis)
@@ -1034,6 +1034,7 @@ class MemoryQueryRepository:
                 "n",
                 include_retired=include_retired,
                 incoming_evidence="view_evidence" if native else None,
+                native=native,
             ),
         ]
         # The twin lookup labels history rows only; the default lane hides retired rows already and
@@ -1260,7 +1261,7 @@ class MemoryQueryRepository:
             "n.processing_state IS NOT NULL",
             "n.processing_state <> 'FAILED'",
             non_structural_memory_cypher("n"),
-            default_recall_visibility_cypher("n"),
+            default_recall_visibility_cypher("n", native=False),
         ]
         params: dict[str, Any] = {
             "session_id": session_id,
@@ -1375,14 +1376,14 @@ class MemoryQueryRepository:
             "coalesce(n.processing_state, '') <> 'FAILED'",
             non_structural_memory_cypher("n"),
             # Timelines are historical: retired memories stay, labelled (memory_retired).
-            default_recall_visibility_cypher("n", include_retired=True),
+            default_recall_visibility_cypher("n", include_retired=True, native=False),
             # The memory still exists: a visible Menhir queue node resolves to this episode. Deleting
             # or erasing a memory by its receipt (queue-node) uuid removes that twin, so the timeline
             # stops showing the raw text even though Graphiti's episode survives (audit Q1 / #119).
             # `episodic_resolved_episode_uuid_idx` backs the lookup. Evidence projections carry their
             # flag on the queue node only, so the twin must also be non-structural (ADR 0001).
             "EXISTS { MATCH (q:Episodic) WHERE q.resolved_episode_uuid = n.uuid AND "
-            + default_recall_visibility_cypher("q", include_retired=True) + " AND " + non_structural_memory_cypher("q") + " }",
+            + default_recall_visibility_cypher("q", include_retired=True, native=False) + " AND " + non_structural_memory_cypher("q") + " }",
         ]
         params.update(tenant_scope_params(namespace))
         if namespace_spellings(namespace) is not None:
@@ -1548,7 +1549,7 @@ class MemoryQueryRepository:
             "a.uuid = $anchor_uuid",
             menhir_queue_episode_cypher("a"),
             "coalesce(a.processing_state, '') <> 'FAILED'",
-            default_recall_visibility_cypher("a", include_retired=True),
+            default_recall_visibility_cypher("a", include_retired=True, native=False),
             tenant_scope_cypher("a"),
         ])
         where.append("n.uuid = target_uuid")
@@ -1747,7 +1748,7 @@ class MemoryQueryRepository:
         params: dict[str, Any] = {"uuids": node_uuids, "belief_commit_key": "belief_commit"}
         if native:
             metadata_fields = tuple(
-                view_provenance_live_field(incoming_evidence="view_evidence")
+                view_provenance_live_field(incoming_evidence="view_evidence", native=True)
                 if field.endswith(" AS view_provenance_live") else
                 f"{memory_retired_cypher('n', native=True)} AS memory_retired"
                 if field.endswith(" AS memory_retired") else
@@ -1801,8 +1802,8 @@ class MemoryQueryRepository:
                 .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
                 .where(
                     f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
-                    f"AND NOT {memory_retired_cypher('n')} "
-                    f"AND NOT {memory_retired_cypher('m')} "
+                    f"AND NOT {memory_retired_cypher('n', native=False)} "
+                    f"AND NOT {memory_retired_cypher('m', native=False)} "
                     f"AND {tenant_scope_cypher('r')}"
                 )
                 .return_fields(FACT_TEMPORAL_FIELDS)
@@ -1853,8 +1854,8 @@ class MemoryQueryRepository:
                 .match("(n:Entity)-[r:RELATES_TO]-(m:Entity)")
                 .where(
                     f"n.uuid IN $uuids AND {self._fact_text_present} AND {FACT_NOT_REDERIVE_PENDING} "
-                    f"AND NOT {memory_retired_cypher('n')} "
-                    f"AND NOT {memory_retired_cypher('m')}"
+                    f"AND NOT {memory_retired_cypher('n', native=False)} "
+                    f"AND NOT {memory_retired_cypher('m', native=False)}"
                 )
                 .return_fields(SHADOW_CANDIDATE_FACT_EDGE_FIELDS)
                 .build())
@@ -2109,15 +2110,28 @@ class MemoryQueryRepository:
         """
 
         normalized_priority = normalize_pin_priority(pin_priority)
+        native = self._dialect.native
         # Guard query: a structural entity, or a retired memory (either half of an episode pair),
         # cannot be flagged. Retire refuses flagged memories, so flag must refuse retired ones or
         # flag-after-retire yields a hidden pin. Rows come back only when a guard fires.
+        # FalkorDB does not evaluate the native retired predicate's pattern comprehension inside a
+        # list-predicate lambda over ``nodes``, so a native probe projects it per node first.
+        if native:
+            retired_prefix = (
+                f"UNWIND nodes AS x WITH n, x, ({memory_retired_cypher('x', native=True)}) AS _r "
+                "WITH n, collect(_r) AS _rs"
+            )
+            retired_expr = "any(r IN _rs WHERE r)"
+        else:
+            retired_prefix = ""
+            retired_expr = f"any(x IN nodes WHERE {memory_retired_cypher('x', native=False)})"
         guard = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}
             {self._EPISODE_PAIR_MATCH}
+            {retired_prefix}
             WITH n, (n:Entity AND NOT ({non_structural_memory_cypher("n")})) AS structural,
-                 any(x IN nodes WHERE {memory_retired_cypher('x')}) AS retired
+                 {retired_expr} AS retired
             WHERE structural OR retired
             RETURN CASE WHEN structural
                         THEN coalesce(n.structure_role, 'legacy_project_scan') END AS role,
@@ -2156,11 +2170,20 @@ class MemoryQueryRepository:
         if normalized_priority is not None:
             priority_set = ",\n                n.pin_priority = $pin_priority"
             params["pin_priority"] = normalized_priority
+        # FalkorDB cannot compile the native retired predicate (pattern comprehensions) inside
+        # WHERE, so it is projected first and filtered on the result.
+        if native:
+            retired_filter = (
+                f"WITH n, ({memory_retired_cypher('n', native=True)}) AS _retired "
+                "WHERE NOT _retired"
+            )
+        else:
+            retired_filter = f"AND NOT {memory_retired_cypher('n', native=False)}"
         rows = self.neo4j.execute(
             f"""
             MATCH (n)
             WHERE (n:Entity OR n:Episodic) AND n.uuid = $node_uuid
-              AND NOT {memory_retired_cypher('n')}
+              {retired_filter}
             SET n.user_flagged = true,
                 {scope_set}{priority_set}
             RETURN count(n) AS nodes_updated
@@ -2207,16 +2230,17 @@ class MemoryQueryRepository:
         Returns True if a PERSISTENT (or already-PROMOTED) node was updated,
         False if no such node exists.
         """
+        dialect = self._dialect
         rows = self.neo4j.execute(
-            """
+            f"""
             MATCH (n:Entity)
             WHERE n.uuid = $node_uuid AND n.scope IN ['PERSISTENT', 'PROMOTED']
             SET n.scope = 'PROMOTED',
                 n.source_confidence = 1.0,
-                n.promoted_at = coalesce(n.promoted_at, datetime())
+                n.promoted_at = coalesce(n.promoted_at, {dialect.now("now")})
             RETURN count(n) AS nodes_updated
             """,
-            params={"node_uuid": node_uuid},
+            params={"node_uuid": node_uuid, **dialect.now_params("now")},
         )
         return bool(rows and int(rows[0].get("nodes_updated", 0)) > 0)
 

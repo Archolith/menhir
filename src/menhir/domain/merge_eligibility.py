@@ -80,7 +80,7 @@ MUTABLE_PREDICATE_PARAMS: dict[str, Any] = {
 
 
 def mutable_eligibility_cypher(
-    survivor: str = "survivor", absorbed: str = "absorbed", *, native: bool = False
+    survivor: str = "survivor", absorbed: str = "absorbed", *, native: bool
 ) -> str:
     """Emit the mutation-time form of the MUTABLE predicates decided above (CF-47).
 

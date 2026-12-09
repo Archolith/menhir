@@ -20,6 +20,7 @@ from menhir.domain.assertion_operations import (
 )
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import FalkorLiteRepository
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
@@ -93,7 +94,7 @@ class ScalarViewRepositoryMixin:
             if native else ""
         )
         visibility = default_recall_visibility_cypher(
-            "n", incoming_evidence="view_evidence" if native else None
+            "n", incoming_evidence="view_evidence" if native else None, native=native
         )
         rows = self._execute(
             f"MATCH (n:{label} {{view_kind:$kind}}) WHERE n.view_key=$k AND coalesce(n.view_current, true) "
@@ -118,7 +119,9 @@ class ScalarViewRepositoryMixin:
     @property
     def _view_visibility(self) -> str:
         return default_recall_visibility_cypher(
-            "n", incoming_evidence="view_evidence" if isinstance(self.neo4j, FalkorLiteRepository) else None
+            "n",
+            incoming_evidence="view_evidence" if dialect_for(self.neo4j).native else None,
+            native=dialect_for(self.neo4j).native,
         )
 
     @property

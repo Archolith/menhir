@@ -576,7 +576,7 @@ def test_episode_lane_uses_index_with_same_predicates_as_scan() -> None:
         [0.1, 0.2], limit=5, namespace="tenant-a"
     )
     scan_query = scan_neo4j.calls[0][0]
-    for predicate in (non_structural_memory_cypher("n"), default_recall_visibility_cypher("n")):
+    for predicate in (non_structural_memory_cypher("n"), default_recall_visibility_cypher("n", native=False)):
         assert predicate in scan_query
         assert predicate in hydrate_query
     assert tenant_scope_cypher("n") in scan_query

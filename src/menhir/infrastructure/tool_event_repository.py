@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import FalkorLiteRepository
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ _STALE_ANCHORS_MATCH = f"""
 MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity {{structure_role: 'file'}})
 WHERE f.structure_dirty = true
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
-  AND NOT {memory_retired_cypher("sem")}
+  AND NOT {memory_retired_cypher("sem", native=False)}
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
 """
@@ -327,9 +328,10 @@ class ToolEventRepository:
                 "memory_uuid does not resolve to a memory in this namespace"
             )
 
+        dialect = dialect_for(self._neo4j)
         rows = self._neo4j.execute(
-            """
-            CREATE (v:StaleAnchorVerification {
+            f"""
+            CREATE (v:StaleAnchorVerification {{
                 namespace: $namespace,
                 uuid: randomUUID(),
                 memory_uuid: $memory_uuid,
@@ -341,8 +343,8 @@ class ToolEventRepository:
                 current_file_hash: $current_file_hash,
                 notes: $notes,
                 verified_at: $verified_at,
-                created_at: datetime()
-            })
+                created_at: {dialect.now("now")}
+            }})
             RETURN v.uuid AS uuid, v.memory_uuid AS memory_uuid,
                    v.project AS project, v.path AS path,
                    v.outcome AS outcome, v.verified_by AS verified_by,
@@ -359,6 +361,7 @@ class ToolEventRepository:
                 "current_file_hash": current_file_hash,
                 "notes": notes,
                 "verified_at": verified_at,
+                **dialect.now_params("now"),
             },
         )
         row = dict(rows[0]) if rows else {}

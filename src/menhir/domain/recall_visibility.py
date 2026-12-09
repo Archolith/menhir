@@ -13,7 +13,7 @@ def view_live_provenance_cypher(
     variable: str = "n",
     *,
     incoming_evidence: str | None = None,
-    native: bool = False,
+    native: bool,
 ) -> str:
     """Return exact incoming-``MENTIONS``/receipt set equality for one View.
 
@@ -64,7 +64,7 @@ def memory_retired_cypher(
     variable: str = "n",
     *,
     protection_checked_by_caller: bool = False,
-    native: bool = False,
+    native: bool,
     mentioning_episodes: str | None = None,
     source_retention_protected: str | None = None,
 ) -> str:
@@ -124,7 +124,7 @@ def default_recall_visibility_cypher(
     incoming_evidence: str | None = None,
     mentioning_episodes: str | None = None,
     protection_checked_by_caller: bool = False,
-    native: bool | None = None,
+    native: bool,
 ) -> str:
     """Return the fail-closed predicate used by generic recall/listing surfaces.
 
@@ -140,7 +140,6 @@ def default_recall_visibility_cypher(
     must remain inspectable by operator/provenance tooling even though they cannot enter context.
     """
 
-    use_native = (incoming_evidence is not None) if native is None else native
     retired_clause = (
         ""
         if include_retired
@@ -149,7 +148,7 @@ def default_recall_visibility_cypher(
             + memory_retired_cypher(
                 variable,
                 protection_checked_by_caller=protection_checked_by_caller,
-                native=use_native,
+                native=native,
                 mentioning_episodes=mentioning_episodes,
             )
             + " "
@@ -164,7 +163,7 @@ def default_recall_visibility_cypher(
         f"AND {variable}.view_audience = 'RECALL' "
         f"AND coalesce({variable}.view_current, {variable}.qs_current, false) "
         f"AND NOT coalesce({variable}.retired, false) "
-        f"AND {view_live_provenance_cypher(variable, incoming_evidence=incoming_evidence, native=use_native)}"
+        f"AND {view_live_provenance_cypher(variable, incoming_evidence=incoming_evidence, native=native)}"
         f"))"
     )
 

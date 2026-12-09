@@ -1656,7 +1656,7 @@ class Neo4jBackend(GraphBackend):
         where = [
             "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
             non_derived_view_cypher("n"),
-            default_recall_visibility_cypher("n", include_retired=True),
+            default_recall_visibility_cypher("n", include_retired=True, native=False),
         ]
         params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
         params.update(tenant_scope_params(namespace))

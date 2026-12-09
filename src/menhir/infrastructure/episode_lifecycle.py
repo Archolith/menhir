@@ -161,7 +161,9 @@ def source_embedding_population_cypher() -> tuple[str, ...]:
         non_structural_memory_cypher("n"),
         # A retired episode still needs its embedding, because recall_history and timeline
         # query anchoring are vector searches over it.
-        default_recall_visibility_cypher("n", include_retired=True),
+        # Neo4j rendering: the FalkorDB callers (turn_evidence, the *_falkor listings) drop the
+        # clauses carrying ``EXISTS {`` and apply their own visibility terms.
+        default_recall_visibility_cypher("n", include_retired=True, native=False),
     )
 
 
@@ -2494,12 +2496,16 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             return []
 
         safe_limit = max(1, min(limit, 10))
-        cypher = (
+        native = dialect_for(self.neo4j).native
+        # FalkorDB cannot compile the native retired predicate (a pattern comprehension) inside
+        # WHERE, so it is projected first and filtered on the result.
+        retired_where = [] if native else [f"NOT {memory_retired_cypher('n', native=False)}"]
+        builder = (
             Cypher()
             .match("(n:Episodic)")
             .where(
                 "n.processing_state IN ['PENDING', 'ENRICHING']",
-                f"NOT {memory_retired_cypher('n')}",
+                *retired_where,
                 "($namespace IS NULL OR n.namespace = $namespace)",
                 "((coalesce(n.scope, '') <> '' AND n.scope <> 'SESSION') OR "
                 "($include_session AND ($session_id IS NULL OR coalesce(n.session_id, '') = $session_id)))",
@@ -2507,6 +2513,13 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
                 " WHERE toLower(coalesce(n.content, '')) CONTAINS token"
                 " OR toLower(coalesce(n.name, '')) CONTAINS token)",
             )
+        )
+        if native:
+            builder.with_clause(f"n, ({memory_retired_cypher('n', native=True)}) AS _retired").where(
+                "NOT _retired"
+            )
+        cypher = (
+            builder
             .return_fields(
                 EPISODE_PROCESSING_FIELDS,
                 "labels(n) AS labels",

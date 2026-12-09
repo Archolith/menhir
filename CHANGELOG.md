@@ -1,3 +1,17 @@
+## 2026-12-09 - Engine argument of the shared Cypher fragment helpers is required (#1220)
+
+- `view_live_provenance_cypher`, `memory_retired_cypher`, `default_recall_visibility_cypher` (its `native=None`
+  inference from `incoming_evidence` is gone), `destructive_retention_allowed_cypher`,
+  `source_retention_protected_cypher`, `mutable_eligibility_cypher`, `memory_recency_cypher` and
+  `view_provenance_live_field` take a keyword-only `native: bool` with no default. Neo4j rendering is unchanged.
+- Fixes five operations that sent Neo4j-only Cypher to FalkorDB: `flag_memory`, `View list_views`,
+  `fetch_relevant_pending_episodes` (retired predicate), `promote_memory` and `record_stale_anchor_verification`
+  (literal `datetime()` replaced by `dialect.now`).
+- `tests/infrastructure/test_engine_argument_guard.py`: AST guard (every helper call passes `native=`; no new
+  defaulted `native` parameters, explicit allowlist that can only shrink). `tests/test_cypher_helper_rendering_stable.py`
+  pins the Neo4j rendering by digest. `tests/infrastructure/test_recall_visibility_engine_parity.py`: both-engine parity.
+- `_SHARED_CODE_BASELINE`: `datetime(` lowered in `memory_queries.py` (23 -> 22) and `tool_event_repository.py` (1 -> 0).
+
 ## 2026-12-07 - CI Neo4j services publish no fixed host port
 
 - `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: `online-tests` and `stdio-e2e` publish the
