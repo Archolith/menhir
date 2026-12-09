@@ -252,24 +252,34 @@ COPIERS: tuple[CopierEntry, ...] = (
         "deleted_by_user (marker_absent_cypher); erasure scrubs the reason as Entity text",
     ),
     CopierEntry(
-        _I + "memory_queries", "<module>",
-        "scrub statement constants (blank fact/summary)", Gate.EXEMPT,
-        "erase path: the entity and edge scrub writes blanks and sets rederive_pending",
+        _I + "memory_queries", "MemoryQueryRepository._derived_edge_body",
+        "scrub statement (blank fact, drop anchored-time keys)", Gate.EXEMPT,
+        "erase path: the edge scrub writes blanks and sets rederive_pending; the key removal is "
+        "rendered by the dialect (remove_keys)",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository._delete_memory_with_scalar_cascade_in_namespace",
+        _I + "memory_queries", "MemoryQueryRepository._derived_entity_write",
+        "the shared entity's own structural keys and blanked summary", Gate.EXEMPT,
+        "erase path itself: the entity scrub blanks the summary, then keeps only the structural "
+        "keys and rederive state (dialect keep_only_keys: a map replace on FalkorDB, which has no "
+        "dynamic REMOVE)",
+    ),
+    CopierEntry(
+        _I + "memory_queries", "MemoryQueryRepository._holder_scrub_fragment",
         "erased memory's holders", Gate.EXEMPT,
         "erase path itself: scrubs and deletes holders under the seal",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository.delete_memory_with_scalar_cascade",
-        "erased memory's holders", Gate.EXEMPT, "erase path itself (cascade entry point)",
+        _I + "cypher_dialect", "CypherDialect.remove_keys",
+        "the property keys a caller names (anchored-time keys on a scrubbed fact edge)", Gate.EXEMPT,
+        "erase path renderer: emits the key removal the derived erasure scrub embeds; the caller "
+        "(memory_queries._derived_edge_body) is registered",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository._native_derived_cypher",
-        "the shared entity's own structural keys and blanked summary", Gate.EXEMPT,
-        "erase path itself: FalkorDB form of the CF-330 entity scrub; replaces the property map "
-        "with the keys the erasure keeps (no dynamic REMOVE on FalkorDB), after the summary is blanked",
+        _I + "cypher_dialect", "CypherDialect.keep_only_keys",
+        "every non-structural entity key (free text, Graphiti custom attributes)", Gate.EXEMPT,
+        "erase path renderer: emits the CF-330 keep-only scrub the derived erasure embeds; the caller "
+        "(memory_queries._derived_entity_write) is registered",
     ),
     CopierEntry(
         _I + "memory_queries", "MemoryQueryRepository.scrub_merge_audit_for_episodes",

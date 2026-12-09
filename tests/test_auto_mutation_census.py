@@ -139,9 +139,9 @@ CLASSIFIED = {
         ("derived", "drops an uncited empty twin before re-extraction (#905)"),
     _I + "evidence_lifecycle_schema.py::_REPOINT_PUBLICATIONS_CYPHER":
         ("derived", "repoints evidence publications"),
-    _I + "memory_queries.py::MemoryQueryRepository._DERIVED_EDGE_BODY":
+    _I + "memory_queries.py::MemoryQueryRepository._derived_edge_body":
         ("derived", "derived-edge rebuild"),
-    _I + "memory_queries.py::MemoryQueryRepository._DERIVED_ENTITY_WRITE":
+    _I + "memory_queries.py::MemoryQueryRepository._derived_entity_write":
         ("derived", "derived-entity rebuild"),
     _I + "memory_queries.py::MemoryQueryRepository.apply_derived_rederive":
         ("derived", "derived data rebuild"),
