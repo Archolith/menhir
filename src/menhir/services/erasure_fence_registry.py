@@ -266,6 +266,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "erased memory's holders", Gate.EXEMPT, "erase path itself (cascade entry point)",
     ),
     CopierEntry(
+        _I + "memory_queries", "MemoryQueryRepository._native_derived_cypher",
+        "the shared entity's own structural keys and blanked summary", Gate.EXEMPT,
+        "erase path itself: FalkorDB form of the CF-330 entity scrub; replaces the property map "
+        "with the keys the erasure keeps (no dynamic REMOVE on FalkorDB), after the summary is blanked",
+    ),
+    CopierEntry(
         _I + "memory_queries", "MemoryQueryRepository.scrub_merge_audit_for_episodes",
         "merge_audit entries naming erased episodes", Gate.EXEMPT,
         "erase path itself: rewrites merge_audit with the erased marker",

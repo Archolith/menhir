@@ -640,3 +640,59 @@ def test_replay_semantic_digest_matches_live_neo4j_and_falkor(
         assert semantic_digest(neo4j_repo, ns) == semantic_digest(falkor_repo, ns)
     finally:
         falkor_repo.close()
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_erasure_strips_every_text_property_of_a_shared_entity_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+    tmp_path: Path,
+) -> None:
+    """CF-330 on both engines: a shared entity keeps only structural keys and ``rederive_*``.
+
+    Graphiti custom attributes are top-level text properties; any of them may restate the erased
+    memory, so the erasure removes every key that is not structural, not only a fixed few (#1220).
+    """
+    from menhir.infrastructure.graph_text_inventory import ENTITY_STRUCTURAL_PROPERTIES
+
+    ids = {name: str(uuid4()) for name in ("queue", "twin", "survivor", "shared", "endpoint", "fact")}
+    namespace = "erasure-text-parity"
+    erasure_repo.execute(
+        """
+        CREATE (:Episodic {uuid: $queue, namespace: $ns, resolved_episode_uuid: $twin,
+                           processing_state: 'READY', content: 'erase me'})
+        CREATE (twin:Episodic {uuid: $twin, group_id: $ns, content: 'erase me'})
+        CREATE (survivor:Episodic {uuid: $survivor, group_id: $ns, content: 'retain me'})
+        CREATE (shared:Entity {uuid: $shared, group_id: $ns, name: 'shared source',
+                               summary: 'restates erase me', original_content: 'erase me',
+                               occupation: 'nurse, from the erased memory',
+                               hometown: 'erase me town'})
+        CREATE (endpoint:Entity {uuid: $endpoint, group_id: $ns, name: 'endpoint'})
+        CREATE (twin)-[:MENTIONS]->(shared), (survivor)-[:MENTIONS]->(shared)
+        CREATE (shared)-[:RELATES_TO {uuid: $fact, fact: 'shared fact',
+                                     group_id: $ns, episodes: [$twin, $survivor]}]->(endpoint)
+        """,
+        {**ids, "ns": namespace},
+    )
+    db = tmp_path / "erasure.sqlite"
+    adapter = MemoryGraphAdapter(erasure_repo)
+    coordinator = ErasureCoordinator(
+        graph_adapter=adapter,
+        journal=GraphOperationsJournal(db_path=db),
+        subjects=ErasureSubjectStore(db_path=db),
+    )
+    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=adapter), process_session=None)
+    runtime._erasure_coordinator = coordinator
+
+    outcome = await runtime.erase_memory(ids["queue"], namespace=namespace)
+    assert outcome["reason"] == ERASED, outcome
+
+    rows = erasure_repo.execute(
+        "MATCH (e:Entity {uuid: $u}) RETURN keys(e) AS keys, e.summary AS summary",
+        {"u": ids["shared"]},
+    )
+    assert len(rows) == 1, "the shared entity survives the erasure (another episode supports it)"
+    allowed = set(ENTITY_STRUCTURAL_PROPERTIES) | {"summary"}
+    leftover = {k for k in rows[0]["keys"] if k not in allowed and not k.startswith("rederive_")}
+    assert leftover == set(), f"text properties survived the erasure: {sorted(leftover)}"
+    assert rows[0]["summary"] == ""

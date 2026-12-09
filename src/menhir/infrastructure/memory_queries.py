@@ -156,6 +156,21 @@ _NAMESPACE_ERASE_PREDICATE_NATIVE = (
 # A node's silo key over `n`: the rule erase_target_namespace_keys applies to an erase target.
 _SILO_KEY_CYPHER = silo_key_cypher("n")
 
+#: Keys a shared entity keeps through a derived erasure on FalkorDB (CF-330): the structural keys,
+#: the summary (blanked, then re-derived) and the rederive state. The Neo4j form keeps any key
+#: starting with ``rederive_``; FalkorDB has no dynamic key access, so these are the ones written.
+_ENTITY_SCRUB_KEEP_KEYS = ENTITY_STRUCTURAL_PROPERTIES | {
+    "summary",
+    "rederive_pending",
+    "rederive_reason",
+    "rederive_flagged_at",
+    "rederive_pending_key",
+    "rederive_from_sources",
+    "rederive_flagged_uuids",
+    "rederive_requeued",
+    "rederive_attempts_exhausted",
+}
+
 # list_namespace_records: per kind, the label, the id an erase accepts (erase_target_namespace_keys),
 # its time, a preview, and the filters that keep non-user rows out.
 _LISTABLE_KINDS: dict[str, dict[str, Any]] = {
@@ -371,12 +386,22 @@ class MemoryQueryRepository:
             f"REMOVE {static_edge_removes}" if static_edge_removes else "SET x.rederive_pending = true",
             out,
         )
-        out = re.sub(
+        # CF-330: keep only the structural keys and rederive state, as the Neo4j form does. FalkorDB
+        # has no dynamic REMOVE, so replace the whole property map with the keys that stay; a fixed
+        # REMOVE list left every Graphiti custom attribute (free text) behind after an erasure.
+        entity_scrub = (
+            "SET e = {"
+            + ", ".join(f"`{p}`: e.`{p}`" for p in sorted(_ENTITY_SCRUB_KEEP_KEYS))
+            + "}"
+        )
+        scrubbed = re.sub(
             r"FOREACH\s*\(\s*k\s+IN\s+\[k\s+IN\s+keys\(e\)\s+WHERE\s+NOT\s+k\s+IN\s+\[[^\]]*\]\s*AND\s+NOT\s+k\s+STARTS\s+WITH\s+'rederive_'\]\s*\|\s*REMOVE\s+e\[k\]\s*\)",
-            "REMOVE e.original_content, e.content_embedding, e.attributes",
+            lambda _match: entity_scrub,
             out,
         )
-        return out
+        if "REMOVE e[k]" in scrubbed:
+            raise RuntimeError("derived erasure scrub was not adapted for FalkorDB")
+        return scrubbed
 
     def _execute_erasure(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
         if not isinstance(self.neo4j, FalkorLiteRepository):
