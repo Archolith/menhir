@@ -4,6 +4,11 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-09 - CI installs with uv; online tests run in parallel
+
+- `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: every job installs with `uv pip install --system` (Beacon venvs with `uv pip install --python`), and an `actions/cache` step on `uv cache dir` replaces `setup-python`'s pip cache.
+- `online-tests` runs three Neo4j services (`neo4j`, `neo4j2`, `neo4j3`, 384m heap, 128m page cache) and `pytest -n 3 --dist loadfile`; `timing` online tests run serially afterwards. `tests/conftest.py` `pytest_configure` points each xdist worker at its own Neo4j from `MENHIR_TEST_NEO4J_URIS` (`tests/_neo4j_worker_uri.py`, tested in `tests/test_neo4j_worker_uri.py`).
+
 ## 2026-12-03 - #726 Phase 1 measurement; #727 A0 boxes ticked
 
 - `.agent/reports/menhir-726-phase1-measurement-2026-12-03.md` and the reproducible script `menhir-726-phase1-measure.py`, pinned to `495c9360`. `src` is 619 files and 184,768 physical lines, and the wheel ships all of it. Research and lab code is 24 files and 7,556 lines; 18 files (5,313 lines) are script- or test-only. The repeated-mechanism count includes 11 lease/claim mechanisms, 5 View write paths, 5 repair passes and 3 erasure inventories. The import graph reaches 561 of 619 modules. The timeline fold (`event_fold`/`windowed_fold`) has no production caller, and nothing creates `EVENT_HISTORY_ENTRY`.

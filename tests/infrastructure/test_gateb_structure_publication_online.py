@@ -26,8 +26,9 @@ pytestmark = [pytest.mark.online]
 def graph(request, tmp_path):
     uri = os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688")
     # Disposable instances only: loopback locally and on GitHub, the `neo4j` service container on
-    # the Forgejo runner (job containers reach services by name, not localhost).
-    assert urlparse(uri).hostname in {"127.0.0.1", "localhost", "neo4j"}, uri
+    # the Forgejo runner (job containers reach services by name, not localhost; one service per
+    # xdist worker, so neo4j, neo4j2 and neo4j3).
+    assert urlparse(uri).hostname in {"127.0.0.1", "localhost", "neo4j", "neo4j2", "neo4j3"}, uri
     if getattr(request, "param", "neo4j") == "falkor":
         pytest.importorskip("redislite.falkordb_client")
         from menhir.infrastructure.falkor import FalkorLiteRepository

@@ -89,6 +89,21 @@ def test_schema_bootstrap_readiness_and_namespace_inventory_parity(
     matrix_store: Neo4jRepository | FalkorLiteRepository,
 ) -> None:
     backend = build_graph_backend(matrix_store)
+    if isinstance(matrix_store, Neo4jRepository):
+        # The Neo4j test database is reused, and DETACH DELETE keeps indexes: an earlier test in
+        # this worker may already have installed the scalar-state schema asserted absent below.
+        from menhir.infrastructure.schema import SCALAR_STATE_REQUIRED_INDEXES
+
+        rows = matrix_store.execute(
+            "SHOW INDEXES YIELD name, owningConstraint WHERE name IN $names "
+            "RETURN name, owningConstraint",
+            params={"names": list(SCALAR_STATE_REQUIRED_INDEXES)},
+        )
+        for row in rows:
+            if row["owningConstraint"]:
+                matrix_store.execute(f"DROP CONSTRAINT `{row['owningConstraint']}` IF EXISTS")
+            else:
+                matrix_store.execute(f"DROP INDEX `{row['name']}` IF EXISTS")
 
     backend.bootstrap_phase_one(require_graphiti=False, schema_only=True)
     assert backend.phase_one_schema_ready(require_graphiti=False, schema_only=True) is True
