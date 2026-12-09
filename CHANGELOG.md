@@ -1,3 +1,10 @@
+## 2026-12-09 - Engine-switch ratchet for shared code (#1220)
+
+- `tests/infrastructure/test_graph_backend_sync_guards.py`: `_ENGINE_SWITCH_BASELINE` freezes today's ad-hoc engine
+  switches per module (AST census: `isinstance(x, FalkorLiteRepository)`, the private `_is_falkor*` probe helpers,
+  and `native` parameters; the engine-owning modules are exempt). New or grown entries fail with a pointer to
+  `dialect_for(repo)` / `GraphBackend.dialect`; removed ones fail until the baseline is lowered. Tests only.
+
 ## 2026-12-09 - Engine argument of the shared Cypher fragment helpers is required (#1220)
 
 - `view_live_provenance_cypher`, `memory_retired_cypher`, `default_recall_visibility_cypher` (its `native=None`

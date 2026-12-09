@@ -14,6 +14,7 @@ checks are that structure:
 
 from __future__ import annotations
 
+import ast
 import gc
 import io
 import re
@@ -340,3 +341,223 @@ def test_census_patterns_find_each_construct(text: str, construct: str) -> None:
 )
 def test_census_patterns_ignore_portable_cypher(text: str) -> None:
     assert not any(pattern.search(text) for pattern in _NEO4J_ONLY_CONSTRUCTS.values())
+
+
+# --- Engine-switch ratchet (#1220) ------------------------------------------------------------
+# Shared code should pick its engine through dialect_for(repo) / GraphBackend.dialect, not by an
+# ad-hoc switch. The census below counts today's switches per module from the AST (comments,
+# docstrings and string literals never count). Same contract as _SHARED_CODE_BASELINE: a new module
+# or construct, or a count above baseline, fails; a count below baseline fails until the baseline is
+# lowered, so it can only shrink. Never raise an entry.
+
+#: Modules that own the engine split: switches there are the implementation, not a leak.
+_ENGINE_SWITCH_EXEMPT_MODULES = (
+    "infrastructure/neo4j.py",
+    "infrastructure/falkor.py",
+    "infrastructure/neo4j_backend/",
+    "infrastructure/falkor_backend/",
+    "infrastructure/cypher_dialect.py",
+    "infrastructure/graph_backend.py",
+)
+
+#: Private engine-probe helpers found in src (each is its own construct, named after the helper). Some
+#: are functions, some are properties; every reference counts (a call, a bare Name, `obj.helper`),
+#: except the helper's own `def`.
+_PROBE_HELPERS = frozenset({"_is_falkor", "_is_falkor_driver", "_is_falkor_tx", "_is_falkor_write_plan"})
+
+
+def _terminal_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _names_falkor_repository(node: ast.expr) -> bool:
+    if isinstance(node, ast.Tuple):
+        return any(_names_falkor_repository(element) for element in node.elts)
+    return _terminal_name(node) == "FalkorLiteRepository"
+
+
+def _engine_switches_in_source(source: str) -> Counter[str]:
+    """Count ad-hoc engine switches in one module's source, by construct."""
+
+    found: Counter[str] = Counter()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            if (
+                _terminal_name(node.func) == "isinstance"
+                and len(node.args) == 2
+                and _names_falkor_repository(node.args[1])
+            ):
+                found["isinstance-falkor"] += 1
+        elif isinstance(node, ast.Name):
+            # A Call's func is itself the Name/Attribute, so references alone cover calls.
+            if isinstance(node.ctx, ast.Load) and node.id in _PROBE_HELPERS:
+                found[node.id] += 1
+        elif isinstance(node, ast.Attribute):
+            if node.attr in _PROBE_HELPERS:
+                found[node.attr] += 1
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs):
+                if arg.arg == "native":
+                    found["native: bool"] += 1
+            for arg in (args.vararg, args.kwarg):
+                if arg is not None and arg.arg == "native":
+                    found["native: bool"] += 1
+    return found
+
+
+def _engine_switches_for(rel: str, source: str) -> Counter[tuple[str, str]]:
+    if rel.startswith(_ENGINE_SWITCH_EXEMPT_MODULES):
+        return Counter()
+    return Counter({(rel, construct): n for construct, n in _engine_switches_in_source(source).items()})
+
+
+def _engine_switch_uses() -> Counter[tuple[str, str]]:
+    uses: Counter[tuple[str, str]] = Counter()
+    for path in sorted(_SRC.rglob("*.py")):
+        rel = path.relative_to(_SRC).as_posix()
+        uses.update(_engine_switches_for(rel, path.read_text(encoding="utf-8")))
+    return uses
+
+
+def _engine_switch_growth(
+    found: Counter[tuple[str, str]], baseline: dict[tuple[str, str], int]
+) -> dict[tuple[str, str], tuple[int, int]]:
+    return {key: (n, baseline.get(key, 0)) for key, n in found.items() if n > baseline.get(key, 0)}
+
+
+def _engine_switch_shrink(
+    found: Counter[tuple[str, str]], baseline: dict[tuple[str, str], int]
+) -> dict[tuple[str, str], tuple[int, int]]:
+    return {key: (found.get(key, 0), n) for key, n in baseline.items() if found.get(key, 0) < n}
+
+
+_ENGINE_SWITCH_BASELINE: dict[tuple[str, str], int] = {
+    ("domain/merge_eligibility.py", "native: bool"): 1,
+    ("domain/recall_visibility.py", "native: bool"): 3,
+    ("domain/retention.py", "native: bool"): 2,
+    ("infrastructure/correlation_queries.py", "isinstance-falkor"): 3,
+    ("infrastructure/cypher.py", "native: bool"): 2,
+    ("infrastructure/episode_lifecycle.py", "isinstance-falkor"): 23,
+    ("infrastructure/erasure_fence.py", "_is_falkor"): 4,
+    ("infrastructure/erasure_fence.py", "isinstance-falkor"): 1,
+    ("infrastructure/erasure_fence.py", "native: bool"): 4,
+    ("infrastructure/evidence_lifecycle_schema.py", "isinstance-falkor"): 2,
+    ("infrastructure/graphiti_edge_invalidation.py", "_is_falkor_driver"): 1,
+    ("infrastructure/graphiti_edge_invalidation.py", "native: bool"): 2,
+    ("infrastructure/memory_queries.py", "native: bool"): 13,
+    ("infrastructure/namespace_rebuild_erase.py", "isinstance-falkor"): 1,
+    ("infrastructure/publish_fence.py", "_is_falkor_tx"): 2,
+    ("infrastructure/publish_fence.py", "isinstance-falkor"): 7,
+    ("infrastructure/publish_fence.py", "native: bool"): 1,
+    ("infrastructure/scalar_view_repository.py", "isinstance-falkor"): 3,
+    ("infrastructure/structure_queries.py", "isinstance-falkor"): 3,
+    ("infrastructure/temporal_repository.py", "isinstance-falkor"): 3,
+    ("infrastructure/tool_event_repository.py", "isinstance-falkor"): 1,
+    ("infrastructure/tool_event_repository.py", "native: bool"): 1,
+    ("infrastructure/typed_assertion_models.py", "native: bool"): 1,
+    ("infrastructure/typed_assertion_reconciliation.py", "isinstance-falkor"): 2,
+    ("infrastructure/typed_assertion_write_repository.py", "isinstance-falkor"): 5,
+    ("infrastructure/vector_indexes.py", "isinstance-falkor"): 2,
+    ("infrastructure/view_write_repository.py", "_is_falkor"): 2,
+    ("infrastructure/view_write_repository.py", "_is_falkor_write_plan"): 4,
+    ("infrastructure/view_write_repository.py", "isinstance-falkor"): 2,
+}
+
+
+def test_no_new_engine_switches_in_shared_code() -> None:
+    grown = _engine_switch_growth(_engine_switch_uses(), _ENGINE_SWITCH_BASELINE)
+    assert not grown, (
+        "Ad-hoc engine switch added to shared code (file, construct) -> (found, allowed): "
+        f"{grown}. Pick the engine through dialect_for(repo) / GraphBackend.dialect (and its "
+        ".native / renderers in menhir.infrastructure.cypher_dialect), or route the work through a "
+        "GraphBackend operation with a native implementation per engine (#1220). Do not raise the "
+        "baseline."
+    )
+
+
+def test_engine_switch_baseline_is_current() -> None:
+    stale = _engine_switch_shrink(_engine_switch_uses(), _ENGINE_SWITCH_BASELINE)
+    assert not stale, (
+        "Engine switches were removed from shared code; lower _ENGINE_SWITCH_BASELINE to match so "
+        f"they cannot creep back. (file, construct) -> (found, baseline): {stale}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "construct", "count"),
+    [
+        ("isinstance(x, FalkorLiteRepository)", "isinstance-falkor", 1),
+        ("isinstance(x, mod.FalkorLiteRepository)", "isinstance-falkor", 1),
+        ("isinstance(x, (Foo, FalkorLiteRepository))", "isinstance-falkor", 1),
+        ("isinstance(x, (Foo, mod.FalkorLiteRepository))", "isinstance-falkor", 1),
+        ("a = isinstance(x, FalkorLiteRepository) or isinstance(y, FalkorLiteRepository)", "isinstance-falkor", 2),
+        ("_is_falkor(x)", "_is_falkor", 1),
+        ("self._is_falkor(x)", "_is_falkor", 1),
+        ("_is_falkor_driver(x)", "_is_falkor_driver", 1),
+        ("_is_falkor_tx(x)", "_is_falkor_tx", 1),
+        ("self._is_falkor_write_plan()", "_is_falkor_write_plan", 1),
+        ("if self._is_falkor:\n    pass", "_is_falkor", 1),
+        ("x = a and self._is_falkor_write_plan", "_is_falkor_write_plan", 1),
+        ("class C:\n    def _is_falkor(self): return self._is_falkor_write_plan", "_is_falkor_write_plan", 1),
+        ("def f(native): ...", "native: bool", 1),
+        ("def f(a, *, native: bool): ...", "native: bool", 1),
+        ("def f(native: bool = False): ...", "native: bool", 1),
+        ("async def f(self, a, native=True, *, b): ...", "native: bool", 1),
+        ("def f(native, /, b): ...", "native: bool", 1),
+        ("g = lambda native: native", "native: bool", 1),
+    ],
+)
+def test_engine_switch_census_finds_each_construct(source: str, construct: str, count: int) -> None:
+    assert _engine_switches_in_source(source)[construct] == count
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "# isinstance(x, FalkorLiteRepository)\n# _is_falkor(x)\n# def f(native): ...",
+        'def f():\n    """isinstance(x, FalkorLiteRepository); _is_falkor(x); native=True"""\n',
+        's = "isinstance(x, FalkorLiteRepository) and _is_falkor(x)"',
+        "isinstance(x, Neo4jRepository)",
+        "isinstance(x, (int, str))",
+        "isinstance(x, FalkorLiteRepositoryFactory)",
+        "def_is_falkor = 1",
+        "f(native=True)",  # a call argument is not a parameter
+        "def f(not_native, nativex): ...",
+        "def _is_falkor(x): ...",  # a definition is not a reference
+        "class C:\n    @property\n    def _is_falkor(self): return 1",
+        'getattr(x, "_is_falkor")',  # a string is not a reference
+    ],
+)
+def test_engine_switch_census_ignores_non_switches(source: str) -> None:
+    assert not _engine_switches_in_source(source)
+
+
+def test_engine_switch_census_skips_exempt_modules() -> None:
+    source = "def f(native): return isinstance(x, FalkorLiteRepository)"
+    for rel in (
+        "infrastructure/neo4j.py",
+        "infrastructure/falkor.py",
+        "infrastructure/neo4j_backend/queries.py",
+        "infrastructure/falkor_backend/__init__.py",
+        "infrastructure/cypher_dialect.py",
+        "infrastructure/graph_backend.py",
+    ):
+        assert not _engine_switches_for(rel, source), rel
+    assert _engine_switches_for("services/anything.py", source) == Counter(
+        {("services/anything.py", "isinstance-falkor"): 1, ("services/anything.py", "native: bool"): 1}
+    )
+
+
+def test_engine_switch_ratchet_fails_on_growth_and_on_shrink() -> None:
+    key = ("services/anything.py", "isinstance-falkor")
+    assert _engine_switch_growth(Counter({key: 3}), {key: 2}) == {key: (3, 2)}
+    assert _engine_switch_growth(Counter({key: 1}), {}) == {key: (1, 0)}
+    assert not _engine_switch_growth(Counter({key: 2}), {key: 2})
+    assert _engine_switch_shrink(Counter({key: 1}), {key: 2}) == {key: (1, 2)}
+    assert _engine_switch_shrink(Counter(), {key: 2}) == {key: (0, 2)}
+    assert not _engine_switch_shrink(Counter({key: 2}), {key: 2})
