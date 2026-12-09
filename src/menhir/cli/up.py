@@ -101,6 +101,24 @@ class TierLine:
         return f"[{mark}] {self.capability}" + (f"  <- {self.hint}" if self.hint and not self.ready else "")
 
 
+def _graph_tier_line(capabilities: object, settings: object) -> TierLine:
+    is_falkor = (
+        str(getattr(settings, "graph_backend", "neo4j") or "neo4j").strip().lower() == "falkor"
+    )
+    if is_falkor:
+        return TierLine(
+            "falkor: embedded store reachable",
+            bool(getattr(capabilities, "neo4j_ready", False)),
+            "install 'archolith-menhir[falkor]' on Linux/macOS/WSL and check MENHIR_FALKOR_PATH",
+        )
+    hint = (
+        "NEO4J_USER / NEO4J_PASSWORD were rejected by the server -- fix the credentials"
+        if getattr(capabilities, "neo4j_status", "") == "unauthorized"
+        else "NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD (or `menhir up --compose-neo4j`)"
+    )
+    return TierLine("neo4j: reachable", bool(getattr(capabilities, "neo4j_ready", False)), hint)
+
+
 def tier_report(capabilities: object, settings: object) -> list[TierLine]:
     """Map a RuntimeCapabilities snapshot to lines that say what to set."""
 
@@ -142,13 +160,7 @@ def tier_report(capabilities: object, settings: object) -> list[TierLine]:
                  "pip install . (or -e .) into the interpreter running menhir"),
         TierLine("python: interpreter guard", bool(getattr(capabilities, "venv_ready", True)),
                  "run from the checkout .venv, or set MENHIR_ALLOW_SYSTEM_PYTHON=1"),
-        TierLine(
-            "neo4j: reachable",
-            bool(getattr(capabilities, "neo4j_ready", False)),
-            "NEO4J_USER / NEO4J_PASSWORD were rejected by the server -- fix the credentials"
-            if getattr(capabilities, "neo4j_status", "") == "unauthorized"
-            else "NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD (or `menhir up --compose-neo4j`)",
-        ),
+        _graph_tier_line(capabilities, settings),
         TierLine(
             "llm: graphiti extraction" + (cloud_note if llm.kind is ProviderKind.OPENAI else ""),
             bool(getattr(capabilities, "graphiti_llm_ready", False)),
@@ -268,6 +280,27 @@ def up(
     try:
         checkout = find_home(repo or Path.cwd(), explicit=repo is not None)
 
+        if compose_neo4j:
+            from dotenv import dotenv_values
+
+            from menhir.config import MemorySettings as _PreSettings
+            from menhir.infrastructure import graph_backend as _pre_gb
+
+            env_candidate = Path(os.environ.get("ENV_FILE") or (checkout / ".env"))
+            env_vals = (
+                dotenv_values(env_candidate, interpolate=False)
+                if env_candidate.is_file()
+                else {}
+            )
+            proc_backend = _pre_gb.selected_graph_backend(_PreSettings.from_env())
+            file_backend = str(env_vals.get("MENHIR_GRAPH_BACKEND") or "").strip().lower()
+            pre_backend = proc_backend if proc_backend != "neo4j" else (file_backend or "neo4j")
+            if pre_backend == "falkor":
+                raise UpError(
+                    "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j; "
+                    "embedded FalkorDBLite needs no Neo4j container."
+                )
+
         # 1. env (idempotent; never overwrites a filled-in secret)
         changes = apply_setup(
             checkout,
@@ -291,36 +324,45 @@ def up(
         from menhir.infrastructure import graph_backend
 
         settings = MemorySettings.from_env()
+        backend_kind = graph_backend.selected_graph_backend(settings)
 
-        # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
-        if compose_neo4j:
-            if not neo4j_is_loopback(settings.neo4j_uri):
+        if backend_kind == "falkor":
+            if compose_neo4j:
                 raise UpError(
-                    f"--compose-neo4j only applies to a loopback NEO4J_URI; .env has {settings.neo4j_uri}."
+                    "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j; "
+                    "embedded FalkorDBLite needs no Neo4j container."
                 )
-            if check:
-                typer.echo("[neo4j] would run: docker compose up -d neo4j (skipped by --check)")
-            else:
-                typer.echo(f"[neo4j] {compose_neo4j_up(checkout)}")
+            typer.echo(f"[falkor] embedded store: {graph_backend.resolve_falkor_db_path(settings)}")
+        else:
+            # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
+            if compose_neo4j:
+                if not neo4j_is_loopback(settings.neo4j_uri):
+                    raise UpError(
+                        f"--compose-neo4j only applies to a loopback NEO4J_URI; .env has {settings.neo4j_uri}."
+                    )
+                if check:
+                    typer.echo("[neo4j] would run: docker compose up -d neo4j (skipped by --check)")
+                else:
+                    typer.echo(f"[neo4j] {compose_neo4j_up(checkout)}")
 
-        # 3. wait for Bolt (skipped under --check when we did not start anything)
-        if not check or not compose_neo4j:
-            if check:
-                typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
-            else:
-                typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
-            connection = graph_backend.neo4j_connection_options(settings)
-            status = wait_for_neo4j(
-                uri=connection["uri"],
-                user=connection["user"],
-                password=connection["password"],
-                timeout_s=wait_timeout if not check else 0.0,
-                probe=probe_neo4j,
-            )
-            if status == "unauthorized":
-                typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
-            elif status != "ok":
-                typer.echo("[neo4j] not answering yet", err=True)
+            # 3. wait for Bolt (skipped under --check when we did not start anything)
+            if not check or not compose_neo4j:
+                if check:
+                    typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
+                else:
+                    typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
+                connection = graph_backend.neo4j_connection_options(settings)
+                status = wait_for_neo4j(
+                    uri=connection["uri"],
+                    user=connection["user"],
+                    password=connection["password"],
+                    timeout_s=wait_timeout if not check else 0.0,
+                    probe=probe_neo4j,
+                )
+                if status == "unauthorized":
+                    typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
+                elif status != "ok":
+                    typer.echo("[neo4j] not answering yet", err=True)
 
         # 4. preflight + tier report
         capabilities = collect_runtime_capabilities(settings)

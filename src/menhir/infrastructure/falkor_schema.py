@@ -48,13 +48,18 @@ INDEXES = {
     "metric_source_idx": ("Metric", ("source",), "RANGE"),
     "metric_receipt_op_idx": ("Metric", ("metric_last_receipt_op_id",), "RANGE"),
 }
-UNIQUE_NODES = tuple((labels[0], props) for _, _, _, labels, props in PHASE_ONE_REQUIRED_CONSTRAINTS) + (
-    ("Metric", ("uuid",)),
-    ("TurnEvidence", ("turn_key",)),
-    ("WorkArtifact", ("artifact_uuid",)),
-    ("ArtifactSource", ("source_uuid",)),
-    ("ArtifactSource", ("current_locator_key",)),
-    ("ArtifactReconciliationCursor", ("repository",)),
+UNIQUE_NODES = tuple(
+    dict.fromkeys(
+        tuple((labels[0], props) for _, _, _, labels, props in PHASE_ONE_REQUIRED_CONSTRAINTS)
+        + (
+            ("Metric", ("uuid",)),
+            ("TurnEvidence", ("turn_key",)),
+            ("WorkArtifact", ("artifact_uuid",)),
+            ("ArtifactSource", ("source_uuid",)),
+            ("ArtifactSource", ("current_locator_key",)),
+            ("ArtifactReconciliationCursor", ("repository",)),
+        )
+    )
 )
 
 

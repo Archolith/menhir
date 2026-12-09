@@ -275,31 +275,59 @@ def collect_runtime_capabilities(
 
     global _last_neo4j_status
     _last_neo4j_status = NEO4J_UNKNOWN
-    connection = graph_backend.neo4j_connection_options(settings)
-    neo4j_ready = check_neo4j_connectivity(
-        connection["uri"],
-        connection["user"],
-        connection["password"],
-    )
-    # One connection only: the probe behind check_neo4j_connectivity recorded why it failed.
-    # A substituted check (tests) leaves this "unknown", which renders as the generic message.
-    neo4j_status = NEO4J_OK if neo4j_ready else _last_neo4j_status
-    if not neo4j_ready and neo4j_status == NEO4J_UNAUTHORIZED:
-        failures.append("Neo4j rejected NEO4J_USER/NEO4J_PASSWORD (authentication failure).")
-    elif not neo4j_ready:
-        failures.append("Neo4j connectivity check failed.")
+    backend_kind = graph_backend.selected_graph_backend(settings)
+    expected_dim = expected_graphiti_embedding_dimension(settings)
+    health: dict[str, object] | None = None
+    if backend_kind == "falkor":
+        falkor_path = graph_backend.resolve_falkor_db_path(settings)
+        falkor_db = graph_backend.resolve_falkor_database(settings)
+        try:
+            neo4j_ready = graph_backend.probe_falkor_connection(
+                falkor_path,
+                database=falkor_db,
+                expected_embedding_dim=expected_dim,
+                health_out=(health_box := {}),
+            )
+        except graph_backend.GraphOperationNotImplemented:
+            raise
+        except Exception as exc:
+            logger.error("Embedded FalkorDBLite probe failed at %s: %s", falkor_path, exc)
+            neo4j_ready = False
+            neo4j_status = NEO4J_UNREACHABLE
+            _last_neo4j_status = NEO4J_UNREACHABLE
+            failures.append(f"Embedded FalkorDBLite store check failed ({exc}).")
+        else:
+            health = health_box.get("health")
+            neo4j_status = NEO4J_OK if neo4j_ready else NEO4J_UNREACHABLE
+            _last_neo4j_status = neo4j_status
+            if not neo4j_ready:
+                failures.append(f"Embedded FalkorDBLite store check failed at {falkor_path}.")
     else:
-        expected_dim = expected_graphiti_embedding_dimension(settings)
+        connection = graph_backend.neo4j_connection_options(settings)
+        neo4j_ready = check_neo4j_connectivity(
+            connection["uri"],
+            connection["user"],
+            connection["password"],
+        )
+        # One connection only: the probe behind check_neo4j_connectivity recorded why it failed.
+        # A substituted check (tests) leaves this "unknown", which renders as the generic message.
+        neo4j_status = NEO4J_OK if neo4j_ready else _last_neo4j_status
+        if not neo4j_ready and neo4j_status == NEO4J_UNAUTHORIZED:
+            failures.append("Neo4j rejected NEO4J_USER/NEO4J_PASSWORD (authentication failure).")
+        elif not neo4j_ready:
+            failures.append("Neo4j connectivity check failed.")
+
+    if neo4j_ready:
         if expected_dim is not None:
-            health: dict[str, object] | None = None
-            try:
-                # CF-173: share the read cached by the identical `serve` guard.
-                with open_graph_store(settings) as store:
-                    health = build_graph_backend(store).embedding_dimension_health(expected_dim)
-            except graph_backend.GraphOperationNotImplemented:
-                raise
-            except Exception as exc:
-                logger.warning("Embedding dimension compatibility check failed: %s", exc)
+            if health is None and backend_kind != "falkor":
+                try:
+                    # CF-173: share the read cached by the identical `serve` guard.
+                    with open_graph_store(settings) as store:
+                        health = build_graph_backend(store).embedding_dimension_health(expected_dim)
+                except graph_backend.GraphOperationNotImplemented:
+                    raise
+                except Exception as exc:
+                    logger.warning("Embedding dimension compatibility check failed: %s", exc)
             if health is not None:
                 if health.get("wrong_assertion_count"):
                     # #1006: reporting only; the assertion backfill is bounded, so never a failure.

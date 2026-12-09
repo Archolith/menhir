@@ -837,13 +837,19 @@ class RuntimeProviderAdminOpsMixin:
         )
 
     async def list_temporal_in_window(
-        self, *, window_days: int = 30, namespace: str | None = None
+        self,
+        *,
+        window_days: int = 30,
+        namespace: str | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
+        kwargs: dict[str, Any] = {"window_days": window_days, "namespace": namespace}
+        if limit is not None:
+            kwargs["limit"] = limit
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.list_temporal_in_window,
-                window_days=window_days,
-                namespace=namespace,
+                **kwargs,
             )
         )
 

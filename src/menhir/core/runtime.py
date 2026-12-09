@@ -623,6 +623,74 @@ def _clear_runtime_state() -> None:
     _state.clear_all()
 
 
+async def _cleanup_built_artifacts(built: object) -> None:
+    """Stop workers and release Graphiti + graph backend in canonical shutdown order."""
+    if built is None:
+        return
+    if hasattr(built, "ingest_service"):
+        try:
+            released = await built.ingest_service.shutdown()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="ingest_service_shutdown",
+                state="completed",
+                details={"released": released},
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="ingest_service_shutdown",
+                state="failed",
+            )
+            logger.exception("ingest_service shutdown failed")
+    if hasattr(built, "recall_service"):
+        try:
+            await built.recall_service.shutdown()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="recall_service_shutdown",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="recall_service_shutdown",
+                state="failed",
+            )
+            logger.exception("recall_service shutdown failed")
+    if hasattr(built, "graphiti_client"):
+        try:
+            await built.graphiti_client.close()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="graphiti_client_close",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="graphiti_client_close",
+                state="failed",
+            )
+            logger.exception("Graphiti client close failed")
+    backend = runtime_graph_backend(built)
+    if backend is not None:
+        try:
+            await asyncio.to_thread(backend.close)
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="neo4j_driver_close",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="neo4j_driver_close",
+                state="failed",
+            )
+            logger.exception("Neo4j driver close failed")
+
+
 async def _shutdown_runtime() -> None:
     built = _state.built
     try:
@@ -633,68 +701,7 @@ async def _shutdown_runtime() -> None:
                 await orphan_task
             _state.orphan_recovery_task = None
         await _stop_scheduler()
-        if built is not None and hasattr(built, "ingest_service"):
-            try:
-                released = await built.ingest_service.shutdown()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="ingest_service_shutdown",
-                    state="completed",
-                    details={"released": released},
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="ingest_service_shutdown",
-                    state="failed",
-                )
-                logger.exception("ingest_service shutdown failed")
-        if built is not None and hasattr(built, "recall_service"):
-            try:
-                await built.recall_service.shutdown()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="recall_service_shutdown",
-                    state="completed",
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="recall_service_shutdown",
-                    state="failed",
-                )
-                logger.exception("recall_service shutdown failed")
-        if built is not None and hasattr(built, "graphiti_client"):
-            try:
-                await built.graphiti_client.close()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="graphiti_client_close",
-                    state="completed",
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="graphiti_client_close",
-                    state="failed",
-                )
-                logger.exception("Graphiti client close failed")
-        backend = runtime_graph_backend(built)
-        if backend is not None:
-            try:
-                backend.close()
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="neo4j_driver_close",
-                    state="completed",
-                )
-            except Exception:
-                record_lifecycle_event(
-                    component="runtime_shutdown",
-                    event="neo4j_driver_close",
-                    state="failed",
-                )
-                logger.exception("Neo4j driver close failed")
+        await _cleanup_built_artifacts(built)
     finally:
         _clear_runtime_state()
 
@@ -796,92 +803,99 @@ async def _initialize_services(
             raise ValueError("extensions require a writable maintenance runtime")
         if not capabilities.enrichment_ready:
             raise RuntimeError("extensions require maintenance scheduler startup")
-    built = build_memory_services(
-        settings,
-        capabilities=capabilities,
-        read_only=candidate_readonly,
-        # Single-process rule: strict only where this same runtime starts the maintenance
-        # scheduler (see the scheduler start condition at the end of this function).
-        require_scheduler_lease=(
-            not candidate_readonly
-            and not settings.benchmark_mode
-            and capabilities.enrichment_ready
-        ),
-        **({"extensions": registry} if registry else {}),
-    )
-    record_lifecycle_event(component="runtime_init", event="build_memory_services", state="completed")
-    # No model dir set: fetch the pinned rerank model in the background; recall keeps the RRF
-    # floor until it has loaded (services/cross_encoder_rerank.py).
-    from menhir.services.cross_encoder_rerank import start_model_fetch
+    partial_resources: dict[str, Any] = {}
+    try:
+        built = build_memory_services(
+            settings,
+            capabilities=capabilities,
+            read_only=candidate_readonly,
+            # Single-process rule: strict only where this same runtime starts the maintenance
+            # scheduler (see the scheduler start condition at the end of this function).
+            require_scheduler_lease=(
+                not candidate_readonly
+                and not settings.benchmark_mode
+                and capabilities.enrichment_ready
+            ),
+            _partial_resources=partial_resources,
+            **({"extensions": registry} if registry else {}),
+        )
+    except BaseException:
+        if partial_resources:
+            from types import SimpleNamespace
 
-    start_model_fetch(settings, getattr(built, "recall_service", None))
+            await _cleanup_built_artifacts(SimpleNamespace(**partial_resources))
+        raise
+    try:
+        record_lifecycle_event(component="runtime_init", event="build_memory_services", state="completed")
+        # No model dir set: fetch the pinned rerank model in the background; recall keeps the RRF
+        # floor until it has loaded (services/cross_encoder_rerank.py).
+        from menhir.services.cross_encoder_rerank import start_model_fetch
 
-    if candidate_readonly:
-        backend = runtime_graph_backend(built)
-        if backend is None:
-            raise RuntimeError("Candidate-readonly mode requires a graph backend")
-        graph_adapter = build_graph_adapter(backend, settings)
-        schema_ready = await asyncio.to_thread(graph_adapter.phase_one_schema_ready)
-        if not schema_ready:
-            from menhir.core.bootstrap import _duplicate_values_suffix
+        start_model_fetch(settings, getattr(built, "recall_service", None))
 
-            raise RuntimeError(
-                "candidate-readonly requires the production graph schema to be present; "
-                "schema creation is fenced." + await _duplicate_values_suffix(graph_adapter)
-            )
-    else:
-        record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="started")
-        logger.info("[init 3/6] Preparing memory runtime (Graphiti indices + schema)...")
-        await prepare_memory_runtime(built)
-        record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="completed")
+        if candidate_readonly:
+            backend = runtime_graph_backend(built)
+            if backend is None:
+                raise RuntimeError("Candidate-readonly mode requires a graph backend")
+            graph_adapter = build_graph_adapter(backend, settings)
+            schema_ready = await asyncio.to_thread(graph_adapter.phase_one_schema_ready)
+            if not schema_ready:
+                from menhir.core.bootstrap import _duplicate_values_suffix
 
-    record_lifecycle_event(component="runtime_init", event="new_session", state="started")
-    logger.info("[init 4/6] Creating session...")
-    session = new_session("claude-code")
-    record_lifecycle_event(
-        component="runtime_init",
-        event="new_session",
-        state="completed",
-        details={"session_id": session.session_id},
-    )
+                raise RuntimeError(
+                    "candidate-readonly requires the production graph schema to be present; "
+                    "schema creation is fenced." + await _duplicate_values_suffix(graph_adapter)
+                )
+        else:
+            record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="started")
+            logger.info("[init 3/6] Preparing memory runtime (Graphiti indices + schema)...")
+            await prepare_memory_runtime(built)
+            record_lifecycle_event(component="runtime_init", event="prepare_memory_runtime", state="completed")
 
-    # Observe the saga backlog BEFORE any local saga writer can start (CF-20b).
-    #
-    # This MUST precede resume_pending_episodes: that call starts the enrichment worker, enrichment
-    # performs correlation, and a sufficiently similar pair reaches MergeCoordinator.merge() through
-    # a worker thread. An earlier version of this ran after the scheduler instead and claimed to
-    # precede "a local writer", which was simply false -- the enrichment path had already been
-    # running for two init steps by then.
-    #
-    # For observation the consequence is only an inaccurate report. For CF-20c it is a hard ordering
-    # requirement: the gate and any recovery must close before workers exist to race them.
-    if not candidate_readonly:
-        await _run_startup_saga_observe(built, settings)
+        record_lifecycle_event(component="runtime_init", event="new_session", state="started")
+        logger.info("[init 4/6] Creating session...")
+        session = new_session("claude-code")
+        record_lifecycle_event(
+            component="runtime_init",
+            event="new_session",
+            state="completed",
+            details={"session_id": session.session_id},
+        )
 
-    if not candidate_readonly:
-        record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="started")
-        logger.info("[init 5/6] Resuming pending episodes...")
-        try:
-            await asyncio.wait_for(built.ingest_service.resume_pending_episodes(), timeout=INIT_TIMEOUT)
-            record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="completed")
-        except asyncio.TimeoutError:
-            logger.warning("resume_pending_episodes timed out after %ds — continuing (scheduler will retry)", INIT_TIMEOUT)
-            record_lifecycle_event(
-                component="runtime_init",
-                event="resume_pending_episodes",
-                state="timeout_skipped",
-                details={"timeout_s": INIT_TIMEOUT},
-            )
-        except Exception:
-            logger.warning("resume_pending_episodes failed during init — continuing", exc_info=True)
-            record_lifecycle_event(
-                component="runtime_init",
-                event="resume_pending_episodes",
-                state="error_skipped",
-            )
+        # Observe the saga backlog BEFORE any local saga writer can start (CF-20b).
+        if not candidate_readonly:
+            await _run_startup_saga_observe(built, settings)
 
-    _state.built = built
-    _state.session = session
+        if not candidate_readonly:
+            record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="started")
+            logger.info("[init 5/6] Resuming pending episodes...")
+            try:
+                await asyncio.wait_for(built.ingest_service.resume_pending_episodes(), timeout=INIT_TIMEOUT)
+                record_lifecycle_event(component="runtime_init", event="resume_pending_episodes", state="completed")
+            except asyncio.TimeoutError:
+                logger.warning("resume_pending_episodes timed out after %ds — continuing (scheduler will retry)", INIT_TIMEOUT)
+                record_lifecycle_event(
+                    component="runtime_init",
+                    event="resume_pending_episodes",
+                    state="timeout_skipped",
+                    details={"timeout_s": INIT_TIMEOUT},
+                )
+            except Exception:
+                logger.warning("resume_pending_episodes failed during init — continuing", exc_info=True)
+                record_lifecycle_event(
+                    component="runtime_init",
+                    event="resume_pending_episodes",
+                    state="error_skipped",
+                )
+
+        _state.built = built
+        _state.session = session
+    except BaseException:
+        # Reuse the canonical shutdown order (ingest/recall workers -> Graphiti -> graph backend)
+        # so an embedded FalkorDBLite lock/server is never stranded when init fails or cancels.
+        if _state.built is not built:
+            await _cleanup_built_artifacts(built)
+        raise
     if candidate_readonly:
         logger.info(
             "[init done] session=%s, candidate-readonly mutation fence active; "
