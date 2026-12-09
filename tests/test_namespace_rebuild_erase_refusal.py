@@ -172,3 +172,24 @@ def test_first_failing_row_in_plan_order() -> None:
     rows = [_ok_row("q1"), _ok_row("q2", state="PENDING"), _ok_row("q3", not_erased=False)]
     plan = [("q1", "t1"), ("q2", "t2"), ("q3", "t3")]
     assert erase_refusal(rows, plan, namespace_key=NS, erasing_ops=0, unplanned_twins=0) == "not_ready:q2"
+
+
+def test_falkor_is_refused_before_any_graph_access(tmp_path, monkeypatch):
+    """#1215: the erase is Neo4j only; on FalkorDB it refuses before reading or writing."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.namespace_rebuild_erase import (
+        EraseRefused,
+        erase_namespace_for_rebuild,
+    )
+
+    repo = FalkorLiteRepository(path=tmp_path / "graph.rdb")
+
+    def no_graph(*_args, **_kwargs):
+        raise AssertionError("the refusal must come before any graph access")
+
+    monkeypatch.setattr(FalkorLiteRepository, "execute", no_graph)
+    monkeypatch.setattr(FalkorLiteRepository, "execute_write", no_graph)
+    with pytest.raises(EraseRefused) as exc:
+        erase_namespace_for_rebuild(repo, NS, [(Q_UUID, "t1")], run_id="run-1")
+    assert exc.value.reason == "requires_neo4j"
+    assert not (tmp_path / "graph.rdb").exists()

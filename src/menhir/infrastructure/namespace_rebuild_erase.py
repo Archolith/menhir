@@ -18,6 +18,10 @@ One write transaction, holding the namespace fence lock for the whole erase:
 
 The fence lock must be held for the whole erase: a publish that slipped in between the
 checks and the deletes would otherwise write into a layer that is being removed.
+
+Neo4j only (#1215): the erase is one read-check-write transaction, which FalkorDB cannot run, and
+its only caller, ``menhir ingest-reextract``, takes a Bolt URI. On FalkorDB it is refused with
+``requires_neo4j`` before anything is read or written.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from menhir.infrastructure.erasure_fence import (
     fence_lock_cypher,
     marker_absent_cypher,
 )
+from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.memory_queries import (
     DERIVED_CONFLICT_NS_FILTER,
     DERIVED_EDGE_NS_FILTER,
@@ -324,6 +329,8 @@ def erase_namespace_for_rebuild(
     max_unknown: int = 0,
 ) -> NamespaceEraseResult:
     """Erase the namespace's Graphiti layer in one transaction. Raises ``EraseRefused``."""
+    if isinstance(neo4j, FalkorLiteRepository):
+        raise EraseRefused("requires_neo4j")
     plan = [(str(q), str(t)) for q, t in planned]
     twins = [t for _, t in plan]
     # Enrichment records RETENTION_SOURCE on the queue node, so the queue nodes are erased

@@ -112,11 +112,6 @@ def _literal_identifier(name: str) -> str:
     return f"`{name}`"
 
 
-def _strip_line_comments(query: str) -> str:
-    """Drop whole-line `//` comments: FalkorDB's lexer reads a `;` inside one as a statement break."""
-    return "\n".join(line for line in query.splitlines() if not line.lstrip().startswith("//"))
-
-
 def _native_restore_rel_groups(
     out_rels: list[dict[str, Any]], in_rels: list[dict[str, Any]]
 ) -> tuple[list[tuple[str, str, str]], str, dict[str, Any]]:
@@ -594,8 +589,6 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             .replace("__RESTORED_AT__", restored_at)
             .replace("__REL_BLOCKS__", rel_blocks)
         )
-        if native:
-            query = _strip_line_comments(query)
         rows = self._neo4j.execute(
             query,
             params={
