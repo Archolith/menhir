@@ -59,3 +59,14 @@ def test_literal_identifier_refuses_anything_but_a_plain_identifier(bad: object)
 
 def test_literal_identifier_backticks_a_plain_identifier() -> None:
     assert literal_identifier("RELATES_TO") == "`RELATES_TO`"
+
+
+def test_falkor_now_is_encode_instant_spelling() -> None:
+    from datetime import UTC, datetime
+
+    from menhir.infrastructure.cypher_dialect import _falkor_now
+    from menhir.infrastructure.falkor import decode_instant, encode_instant
+
+    value = _falkor_now()
+    assert encode_instant(value) == value
+    assert abs((decode_instant(value) - datetime.now(UTC)).total_seconds()) < 5

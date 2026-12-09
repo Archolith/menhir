@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock, RLock
-from typing import Any, TypeVar
+from typing import Any, ClassVar, TypeVar
 from uuid import uuid4
 
 from menhir.domain.temporal import parse_iso8601
@@ -361,6 +361,9 @@ class FalkorLiteRepository:
     Transport failures are never retried, even for callers permitting re-execution. Arbitrary
     multi-statement callbacks are refused before invocation; atomic operations need native owners.
     """
+
+    #: Read by ``cypher_dialect.dialect_for``, which cannot import this module (import cycle).
+    cypher_engine: ClassVar[str] = "falkor"
 
     path: Path
     database: str = "menhir"

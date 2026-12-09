@@ -14,7 +14,7 @@ Constructs with a renderer:
 construct               Neo4j                           FalkorDB 4.22
 ======================  ==============================  ======================================
 element identity        ``elementId(x)``                ``toString(id(x))``
-current instant         ``datetime()``                  ``$<param>`` bound to ``falkor_now()``
+current instant         ``datetime()``                  ``$<param>`` bound to the encoded instant
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
 ======================  ==============================  ======================================
@@ -40,10 +40,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from menhir.infrastructure.falkor import FalkorLiteRepository
-from menhir.infrastructure.falkor_backend.clock import falkor_now
 
 __all__ = [
     "FALKOR",
@@ -66,6 +65,15 @@ def literal_identifier(name: str) -> str:
     if not isinstance(name, str) or not _CYPHER_IDENTIFIER.fullmatch(name):
         raise ValueError(f"refusing an unsafe graph identifier: {name!r}")
     return f"`{name}`"
+
+
+def _falkor_now() -> str:
+    """The current instant in FalkorDB's stored spelling.
+
+    Equal to ``falkor.encode_instant(datetime.now(UTC))`` (an aware UTC datetime's ISO form),
+    written out here because this module cannot import ``falkor``. A test pins the two together.
+    """
+    return datetime.now(UTC).isoformat()
 
 
 def _param(name: str) -> str:
@@ -101,7 +109,7 @@ class CypherDialect:
 
     def now_params(self, param: str = "now") -> dict[str, Any]:
         """The parameters ``now(param)`` needs: empty on Neo4j, the encoded instant on FalkorDB."""
-        return {_param(param): falkor_now()} if self.native else {}
+        return {_param(param): _falkor_now()} if self.native else {}
 
     def is_string_not_null(self, expr: str) -> str:
         """True when ``expr`` is a non-null string. Both forms are false for NULL."""
@@ -127,5 +135,10 @@ FALKOR = CypherDialect("falkor")
 
 
 def dialect_for(repository: object) -> CypherDialect:
-    """The dialect of the repository that will run the query."""
-    return FALKOR if isinstance(repository, FalkorLiteRepository) else NEO4J
+    """The dialect of the repository that will run the query.
+
+    ``FalkorLiteRepository`` declares ``cypher_engine = "falkor"``; this module reads the marker
+    instead of importing the class, because ``falkor`` sits in an import cycle with the shared
+    repositories that use this module.
+    """
+    return FALKOR if getattr(type(repository), "cypher_engine", None) == "falkor" else NEO4J
