@@ -1,0 +1,123 @@
+"""Every rendered construct in ``cypher_dialect`` runs on BOTH engines with the same answer (#1220).
+
+The fixture yields the Neo4j test instance and a FalkorDBLite store; each test renders its query
+through ``dialect_for(store)`` and checks one engine-independent expected value.
+"""
+
+from __future__ import annotations
+
+import uuid as uuidlib
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.falkor import decode_instant
+
+pytestmark = [pytest.mark.online]
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
+    if request.param == "neo4j":
+        yield request.getfixturevalue("test_neo4j_repo")
+        return
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = FalkorLiteRepository(tmp_path / "dialect.rdb")
+    try:
+        yield repo
+    finally:
+        repo.close()
+
+
+@pytest.fixture
+def tag(store: Any) -> Iterator[str]:
+    value = f"test-dialect-{uuidlib.uuid4()}"
+    yield value
+    store.execute("MATCH (n {dialect_tag: $t}) DETACH DELETE n", params={"t": value})
+
+
+def test_element_id_is_a_string_that_identifies_one_relationship(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (a:DialectProbe {dialect_tag: $t})-[:DIALECT_R {k: 1}]->(:DialectProbe {dialect_tag: $t}),"
+        " (a)-[:DIALECT_R {k: 2}]->(:DialectProbe {dialect_tag: $t})",
+        params={"t": tag},
+    )
+    rows = store.execute(
+        f"MATCH (:DialectProbe {{dialect_tag: $t}})-[r:DIALECT_R]->() "
+        f"WITH r.k AS k, {d.element_id('r')} AS rid "
+        f"MATCH (:DialectProbe {{dialect_tag: $t}})-[r2:DIALECT_R]->() WHERE {d.element_id('r2')} = rid "
+        "RETURN k, rid, collect(r2.k) AS matched ORDER BY k",
+        params={"t": tag},
+    )
+    assert [(row["k"], row["matched"]) for row in rows] == [(1, [1]), (2, [2])]
+    ids = [row["rid"] for row in rows]
+    assert all(isinstance(i, str) for i in ids)
+    assert len(set(ids)) == 2
+
+
+def test_element_id_of_nodes_is_distinct(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t}), (:DialectProbe {dialect_tag: $t})",
+        params={"t": tag},
+    )
+    rows = store.execute(
+        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) RETURN {d.element_id('n')} AS nid",
+        params={"t": tag},
+    )
+    ids = [row["nid"] for row in rows]
+    assert len(ids) == 2 and len(set(ids)) == 2 and all(isinstance(i, str) for i in ids)
+
+
+def test_now_is_the_current_instant(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    before = datetime.now(UTC).replace(microsecond=0)
+    store.execute(
+        f"CREATE (:DialectProbe {{dialect_tag: $t, at: {d.now('probe_now')}}})",
+        params={"t": tag, **d.now_params("probe_now")},
+    )
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.at AS at", params={"t": tag}
+    )
+    raw = rows[0]["at"]
+    if hasattr(raw, "to_native"):
+        raw = raw.to_native()
+    at = decode_instant(raw)
+    assert before <= at <= datetime.now(UTC)
+
+
+def test_is_string_not_null_matches_only_non_null_strings(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t, s: 'x', e: '', n: 1, f: 1.5, b: true, l: ['a']})",
+        params={"t": tag},
+    )
+    checks = {key: d.is_string_not_null(f"n.{key}") for key in ("s", "e", "n", "f", "b", "l", "missing")}
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN "
+        + ", ".join(f"{expr} AS {key}" for key, expr in checks.items()),
+        params={"t": tag},
+    )
+    assert rows[0] == {
+        "s": True, "e": True, "n": False, "f": False, "b": False, "l": False, "missing": False,
+    }
+
+
+def test_labels_create_a_node_with_every_label(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    labels, params = d.labels("probe_labels", ["DialectProbe", "DialectExtra"])
+    store.execute(
+        f"CREATE (n{labels}) SET n.dialect_tag = $t", params={"t": tag, **params},
+    )
+    rows = store.execute(
+        "MATCH (n:DialectExtra {dialect_tag: $t}) RETURN labels(n) AS labels", params={"t": tag}
+    )
+    assert len(rows) == 1
+    assert sorted(rows[0]["labels"]) == ["DialectExtra", "DialectProbe"]

@@ -8,7 +8,6 @@ cosine similarity but are not genuine contradictions, they should be linked
 from __future__ import annotations
 
 import logging
-import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -18,8 +17,8 @@ from menhir.domain import merge_delta as md
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher, source_retention_protected_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for, literal_identifier
 from menhir.infrastructure.falkor import FalkorLiteRepository
-from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 
 logger = logging.getLogger(__name__)
@@ -73,14 +72,11 @@ _PROVENANCE_GUARD_CYPHER = "\n".join(
 #: Which `(absorbed)-[f:RELATES_TO]-(peer:Entity)` edges a merge moves onto the survivor. The Cypher
 #: half of ONE predicate; the Python half is `merge_snapshot.is_moved_fact`. Used by the fact-set
 #: guard and by both move blocks, so the guarded set and the moved set are the same edges.
-_MOVED_FACT_WHERE = (
-    "f.fact IS NOT NULL AND f.uuid IS :: STRING NOT NULL AND f.uuid <> '' "
-    "AND peer.uuid IS NOT NULL AND peer.uuid <> survivor.uuid AND peer.uuid <> absorbed.uuid"
-)
-#: FalkorDB 4.22 has no `IS :: STRING` type predicate; `typeOf` gives the same answer (#1215).
-_MOVED_FACT_WHERE_NATIVE = _MOVED_FACT_WHERE.replace(
-    "f.uuid IS :: STRING NOT NULL", "f.uuid IS NOT NULL AND typeOf(f.uuid) = 'String'"
-)
+def _moved_fact_where(dialect: CypherDialect) -> str:
+    return (
+        f"f.fact IS NOT NULL AND {dialect.is_string_not_null('f.uuid')} AND f.uuid <> '' "
+        "AND peer.uuid IS NOT NULL AND peer.uuid <> survivor.uuid AND peer.uuid <> absorbed.uuid"
+    )
 
 
 #: Neo4j restores every incident relationship with dynamic types, fully parameterized.
@@ -102,16 +98,6 @@ _DYNAMIC_RESTORE_REL_BLOCKS = """            CALL {
             }
 """
 
-_CYPHER_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-
-
-def _literal_identifier(name: str) -> str:
-    """A snapshot label or relationship type as a Cypher literal, refusing anything else."""
-    if not isinstance(name, str) or not _CYPHER_IDENTIFIER.fullmatch(name):
-        raise ValueError(f"refusing to restore an unsafe graph identifier: {name!r}")
-    return f"`{name}`"
-
-
 def _native_restore_rel_groups(
     out_rels: list[dict[str, Any]], in_rels: list[dict[str, Any]]
 ) -> tuple[list[tuple[str, str, str]], str, dict[str, Any]]:
@@ -129,7 +115,7 @@ def _native_restore_rel_groups(
         for rel in rels:
             by_type.setdefault(rel["type"], []).append(rel)
         for index, (rel_type, group) in enumerate(sorted(by_type.items())):
-            literal = _literal_identifier(rel_type)
+            literal = literal_identifier(rel_type)
             param = f"{direction}_rels_{index}"
             count = f"{direction}_restored_{index}"
             params[param] = group
@@ -291,7 +277,7 @@ class CorrelationRepository:
         """
         from menhir.domain import merge_eligibility as me
 
-        native = isinstance(self._neo4j, FalkorLiteRepository)
+        native = dialect_for(self._neo4j).native
         rows = self._neo4j.execute(
             f"""
             MATCH (n:Entity) WHERE n.uuid IN [$s, $a]
@@ -463,14 +449,15 @@ class CorrelationRepository:
         Callers must have already verified that every referenced peer exists -- this query does not
         fabricate peers, and a missing one must abstain upstream, not silently drop an edge.
         """
-        native = isinstance(self._neo4j, FalkorLiteRepository)
-        params: dict[str, Any] = {}
-        if native:
-            # FalkorDB 4.22 has no dynamic labels or relationship types and no datetime() (#1215):
-            # write each label and type as a literal, validated as a plain identifier so a snapshot
-            # value can never inject Cypher, with one restore block per relationship type.
-            labels = ":" + ":".join(_literal_identifier(label) for label in absorbed_labels)
-            groups, sums, params = _native_restore_rel_groups(out_rels, in_rels)
+        dialect = dialect_for(self._neo4j)
+        labels, params = dialect.labels("absorbed_labels", list(absorbed_labels))
+        params.update(dialect.now_params("restored_at"))
+        restored_at = dialect.now("restored_at")
+        if dialect.native:
+            # FalkorDB 4.22 has no dynamic relationship types (#1215): one restore block per type,
+            # each type a validated literal so a snapshot value can never inject Cypher.
+            groups, sums, rel_params = _native_restore_rel_groups(out_rels, in_rels)
+            params.update(rel_params)
             rel_blocks = "".join(
                 "            CALL {\n"
                 "                WITH a\n"
@@ -482,12 +469,8 @@ class CorrelationRepository:
                 "            }\n"
                 for pattern, param, count in groups
             ) + f"            WITH s, a, {sums}\n"
-            restored_at = "$restored_at"
-            params["restored_at"] = falkor_now()
         else:
-            labels = ":$($absorbed_labels)"
             rel_blocks = _DYNAMIC_RESTORE_REL_BLOCKS
-            restored_at = "datetime()"
         query = (
             """
             MATCH (s:Entity {uuid: $survivor})
@@ -863,7 +846,8 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
         # which is equivalent on Neo4j. Its plain DELETE also detaches instead of failing on an
         # unread relationship; FalkorDBLite has a single writer, so no relationship can appear
         # between the read and the delete inside this one statement.
-        native = isinstance(self._neo4j, FalkorLiteRepository)
+        dialect = dialect_for(self._neo4j)
+        native = dialect.native
         rows = self._neo4j.execute(
             (
             """
@@ -903,7 +887,7 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                  // and the node by plain DELETE: a relationship committed by another writer after
                  // this read makes that DELETE fail, aborting the whole merge, where DETACH DELETE
                  // would silently destroy it (checked on 5.26 for sparse and dense nodes).
-                 [(absorbed)-[x]-() | __REL_ID__(x)] AS known_rel_ids
+                 [(absorbed)-[x]-() | __REL_ID_X__] AS known_rel_ids
             // Unmerge moves back exactly the facts the PREPARE snapshot recorded, so the merge may
             // move only those: a fact added or removed since the snapshot abstains here (no row).
             WHERE $expected_fact_uuids IS NULL
@@ -1041,7 +1025,7 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             CALL {
                 WITH absorbed, known_rel_ids
                 MATCH (absorbed)-[x]-()
-                WHERE __REL_ID__(x) IN known_rel_ids
+                WHERE __REL_ID_X__ IN known_rel_ids
                 WITH DISTINCT x
                 DELETE x
                 RETURN count(x) AS rels_deleted
@@ -1057,14 +1041,14 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             ).replace(
                 "__BRIDGE_SAME_TENANT__", same_tenant_cypher("survivor", "neighbor"),
             ).replace(
-                "__MOVED_FACT__", _MOVED_FACT_WHERE_NATIVE if native else _MOVED_FACT_WHERE,
+                "__MOVED_FACT__", _moved_fact_where(dialect),
             ).replace(
-                "__REL_ID__", "id" if native else "elementId",
+                "__REL_ID_X__", dialect.element_id("x"),
             ).replace(
-                "__NOW__", "$merge_now" if native else "datetime()",
+                "__NOW__", dialect.now("merge_now"),
             ),
             params={
-                **({"merge_now": falkor_now()} if native else {}),
+                **dialect.now_params("merge_now"),
                 # CF-47: the mutable predicates in the WHERE above are emitted by
                 # `domain.merge_eligibility`, and these are the values they bind. They come from
                 # the same constants the preflight decides on, so the two can no longer disagree
