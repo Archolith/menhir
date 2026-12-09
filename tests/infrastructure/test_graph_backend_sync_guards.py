@@ -7,14 +7,15 @@ checks are that structure:
    backends. The base class refuses a missing operation with ``GraphOperationNotImplemented``, so an
    operation added for one engine only would otherwise ship as a silent runtime refusal on the other.
 2. Dialect census: Neo4j-only Cypher constructs may appear only in Neo4j-only modules. Existing uses
-   in shared code are listed in ``_SHARED_CODE_BASELINE``; #1215 is removing them. The census is
-   exact: a new use fails, and a removed use fails until the baseline is lowered to match, so the
-   list can only shrink.
+   in shared code are listed in ``_SHARED_CODE_BASELINE``; #1220 moves them onto ``cypher_dialect``.
+   The census is exact: a new use fails, and a removed use fails until the baseline is lowered to
+   match, so the list can only shrink.
 """
 
 from __future__ import annotations
 
 import io
+import re
 import tokenize
 from collections import Counter
 from pathlib import Path
@@ -70,9 +71,26 @@ def test_every_graph_backend_operation_is_implemented_by_both_backends(
 
 # --- 2. Dialect census ---------------------------------------------------------------------------
 
-#: Cypher constructs that FalkorDB does not support. `CALL db.indexes()` / `db.constraints()` are
-#: deliberately absent: FalkorDB supports both.
-_NEO4J_ONLY_CONSTRUCTS = ("elementId(", "db.index.vector.", "db.awaitIndex(")
+#: Cypher constructs that FalkorDB 4.22 does not support, each checked live (#1221). The key names
+#: the construct in failure messages and the baseline; the pattern finds it in a string literal.
+#: `CALL db.indexes()` / `db.constraints()` are deliberately absent: FalkorDB supports both.
+#: Not listed because they are NOT differences (checked live): `;` inside a `//` comment and
+#: `NOT x IN list` (#1220).
+_NEO4J_ONLY_CONSTRUCTS: dict[str, re.Pattern[str]] = {
+    "elementId(": re.compile(r"\belementId\("),
+    "db.index.vector.": re.compile(r"\bdb\.index\.vector\."),
+    "db.awaitIndex(": re.compile(r"\bdb\.awaitIndex\("),
+    # FalkorDB has no datetime() in any form. The clock: cypher_dialect now(param) / now_params.
+    # A stored or parsed value: pass the encoded instant as a parameter.
+    "datetime(": re.compile(r"(?<![\w.])datetime\("),
+    # Render through cypher_dialect: is_string_not_null(expr).
+    "IS ::": re.compile(r"\bIS\s+(?:NOT\s+)?::"),
+    # Render through cypher_dialect: labels(param, values); relationship types per type block.
+    ":$(": re.compile(r":\$\("),
+    # No renderer: project a pattern comprehension in WITH, then filter (see cypher_dialect).
+    "EXISTS {": re.compile(r"\bEXISTS\s*\{", re.IGNORECASE),
+    "COUNT {": re.compile(r"\bCOUNT\s*\{", re.IGNORECASE),
+}
 
 #: Modules where the constructs above are allowed: Neo4j-only modules, and the dialect module, which
 #: renders the Neo4j form only for a Neo4j repository (#1220).
@@ -82,18 +100,91 @@ _NEO4J_ONLY_MODULES = (
     "infrastructure/cypher_dialect.py",
 )
 
-#: Uses in shared code on main at the time this guard landed (2026-12-08). #1215 decides, per use,
-#: whether Falkor can reach it; lower or remove an entry as each use is fixed. Never raise one.
+#: Uses in shared code. The first three constructs were counted when this guard landed
+#: (2026-12-08); the rest were added on 2026-12-09 (#1220) at their count on main then. Lower or
+#: remove an entry as each use moves onto cypher_dialect or a native GraphBackend operation. Never
+#: raise one. Counts include mentions in docstrings and in string filters (e.g. the falkor_backend
+#: modules that drop shared `EXISTS {` clauses): the census reads every string literal.
+#: correlation_queries elementId x3: capture_node_state's Neo4j branch (Falkor returns earlier).
+#: namespace_rebuild_erase: Neo4j only by design (#1215), refused on FalkorDB before any query.
 _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
+    ("domain/graphiti_coverage_receipt.py", "datetime("): 1,
+    ("domain/merge_eligibility.py", "EXISTS {"): 1,
+    ("domain/recall_visibility.py", "COUNT {"): 1,
+    ("domain/recall_visibility.py", "EXISTS {"): 3,
+    ("domain/retention.py", "EXISTS {"): 1,
+    ("infrastructure/anchored_time_persist.py", "datetime("): 2,
+    ("infrastructure/artifact_repository.py", "EXISTS {"): 2,
+    ("infrastructure/artifact_repository.py", "datetime("): 6,
+    ("infrastructure/build_report_queries.py", "EXISTS {"): 5,
+    ("infrastructure/build_report_queries.py", "datetime("): 5,
+    ("infrastructure/candidate_repository.py", "datetime("): 5,
+    ("infrastructure/consolidation_queries.py", "EXISTS {"): 2,
+    ("infrastructure/consolidation_queries.py", "datetime("): 27,
     ("infrastructure/consolidation_queries.py", "elementId("): 1,
-    # 3 left: capture_node_state's Neo4j branch (Falkor returns earlier). merge_entity: #1215.
+    ("infrastructure/correlation_queries.py", ":$("): 4,
+    ("infrastructure/correlation_queries.py", "datetime("): 3,
     ("infrastructure/correlation_queries.py", "elementId("): 3,
+    ("infrastructure/count_decision_repository.py", "EXISTS {"): 1,
+    ("infrastructure/count_decision_repository.py", "datetime("): 3,
+    ("infrastructure/cypher.py", "IS ::"): 1,
+    ("infrastructure/cypher.py", "datetime("): 5,
+    ("infrastructure/episode_lifecycle.py", "EXISTS {"): 12,
+    ("infrastructure/episode_lifecycle.py", "datetime("): 17,
     ("infrastructure/episode_lifecycle.py", "elementId("): 1,
+    ("infrastructure/episode_maintenance.py", "EXISTS {"): 2,
+    ("infrastructure/episode_maintenance.py", "datetime("): 1,
+    ("infrastructure/erasure_fence.py", "EXISTS {"): 2,
+    ("infrastructure/erasure_fence.py", "datetime("): 5,
+    ("infrastructure/evidence_lifecycle_schema.py", "datetime("): 2,
     ("infrastructure/evidence_lifecycle_schema.py", "elementId("): 9,
+    ("infrastructure/evidence_publication_intents_cypher.py", "datetime("): 16,
+    ("infrastructure/falkor_backend/_correlation_and_episodes_cypher.py", "EXISTS {"): 2,
+    ("infrastructure/falkor_backend/_turn_evidence_cypher.py", "EXISTS {"): 1,
+    ("infrastructure/falkor_backend/explorer.py", "COUNT {"): 1,
+    ("infrastructure/falkor_backend/publication_and_counting.py", "datetime("): 2,
+    ("infrastructure/falkor_backend/queries.py", "EXISTS {"): 2,
+    ("infrastructure/falkor_backend/queries.py", "datetime("): 2,
+    ("infrastructure/graphiti_edge_invalidation.py", "datetime("): 3,
+    ("infrastructure/ingest_receipt_inventory.py", "EXISTS {"): 4,
+    ("infrastructure/memory_queries.py", "EXISTS {"): 25,
+    ("infrastructure/memory_queries.py", "datetime("): 40,
     ("infrastructure/memory_queries.py", "elementId("): 5,
+    ("infrastructure/namespace_rebuild_erase.py", "COUNT {"): 3,
+    ("infrastructure/namespace_rebuild_erase.py", "datetime("): 2,
     ("infrastructure/namespace_rebuild_erase.py", "elementId("): 1,
+    ("infrastructure/personal_memory_queries.py", "datetime("): 1,
+    ("infrastructure/project_identity_binding.py", "datetime("): 7,
+    ("infrastructure/projection_lifecycle_repository_reads.py", "IS ::"): 2,
+    ("infrastructure/projection_lifecycle_repository_reads.py", "datetime("): 4,
+    ("infrastructure/projection_lifecycle_repository_writes.py", "datetime("): 7,
+    ("infrastructure/publish_fence.py", "EXISTS {"): 1,
+    ("infrastructure/publish_fence.py", "datetime("): 10,
+    ("infrastructure/reversion_repository.py", "EXISTS {"): 1,
+    ("infrastructure/reversion_repository.py", "datetime("): 2,
+    ("infrastructure/schema.py", "datetime("): 2,
     ("infrastructure/schema_ddl.py", "db.awaitIndex("): 1,
+    ("infrastructure/structural_anchoring.py", "datetime("): 1,
+    ("infrastructure/structure_queries.py", "datetime("): 1,
+    ("infrastructure/structure_write_fence.py", "datetime("): 1,
+    ("infrastructure/telemetry/lifecycle_store_stats.py", "datetime("): 8,
+    ("infrastructure/telemetry/recall_store_diagnostics.py", "datetime("): 3,
+    ("infrastructure/telemetry/recall_store_folds.py", "datetime("): 2,
+    ("infrastructure/telemetry/recall_store_receipts.py", "datetime("): 1,
+    ("infrastructure/telemetry/tool_usage_query.py", "datetime("): 1,
+    ("infrastructure/temporal_repository.py", "datetime("): 1,
+    ("infrastructure/todo_repository.py", "datetime("): 8,
+    ("infrastructure/tool_event_repository.py", "datetime("): 1,
+    ("infrastructure/turn_evidence_repository.py", "EXISTS {"): 10,
+    ("infrastructure/turn_evidence_repository.py", "datetime("): 23,
+    ("infrastructure/typed_assertion_models.py", "datetime("): 3,
+    ("infrastructure/typed_assertion_repair_repository.py", "EXISTS {"): 2,
+    ("infrastructure/typed_assertion_write_repository.py", "datetime("): 2,
     ("infrastructure/vector_indexes.py", "db.index.vector."): 5,
+    ("infrastructure/verifier_repository.py", "datetime("): 7,
+    ("infrastructure/view_projection_repair.py", "datetime("): 12,
+    ("infrastructure/view_write_repository.py", "datetime("): 5,
+    ("infrastructure/work_artifact_repository.py", "EXISTS {"): 1,
     ("infrastructure/work_artifact_repository.py", "elementId("): 4,
 }
 
@@ -114,8 +205,8 @@ def _shared_code_uses() -> Counter[tuple[str, str]]:
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
             if token.type not in _STRING_TOKENS:
                 continue
-            for construct in _NEO4J_ONLY_CONSTRUCTS:
-                count = token.string.count(construct)
+            for construct, pattern in _NEO4J_ONLY_CONSTRUCTS.items():
+                count = len(pattern.findall(token.string))
                 if count:
                     uses[(rel, construct)] += count
     return uses
@@ -148,3 +239,34 @@ def test_neo4j_only_cypher_baseline_is_current() -> None:
         "Neo4j-only Cypher was removed from shared code; lower _SHARED_CODE_BASELINE to match so it "
         f"cannot creep back. (file, construct) -> (found, baseline): {stale}"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "construct"),
+    [
+        ("RETURN elementId(n)", "elementId("),
+        ("SET n.at = datetime()", "datetime("),
+        ("SET n.at = datetime($at)", "datetime("),
+        ("WHERE x IS :: STRING NOT NULL", "IS ::"),
+        ("WHERE x IS NOT :: INTEGER", "IS ::"),
+        ("CREATE (n:$($labels))", ":$("),
+        ("WHERE EXISTS { MATCH (n)-->() }", "EXISTS {"),
+        ("WHERE exists{ (n)-->() }", "EXISTS {"),
+        ("RETURN COUNT { (n)-->() } AS c", "COUNT {"),
+    ],
+)
+def test_census_patterns_find_each_construct(text: str, construct: str) -> None:
+    assert _NEO4J_ONLY_CONSTRUCTS[construct].search(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "RETURN localdatetime()",  # a different function
+        "RETURN count(n)",  # aggregate, not a subquery
+        "WHERE x IS NOT NULL",
+        "SET n += $props",
+    ],
+)
+def test_census_patterns_ignore_portable_cypher(text: str) -> None:
+    assert not any(pattern.search(text) for pattern in _NEO4J_ONLY_CONSTRUCTS.values())
