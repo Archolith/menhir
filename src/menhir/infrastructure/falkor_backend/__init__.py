@@ -944,9 +944,23 @@ class FalkorBackend(GraphBackend):
         return ToolEventRepository(self._store, backend=self)
 
     def typed_assertions(self) -> Any:
+        from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
+            FalkorTypedAssertionRepairRepository,
+        )
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
-        return TypedAssertionRepository(self._store)
+        repairs = FalkorTypedAssertionRepairRepository(self._store)
+
+        class _FalkorTypedAssertionRepository(TypedAssertionRepository):
+            def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]:
+                return repairs.orphaned_subject_uuids(limit=limit)
+
+            def orphaned_assertions(
+                self, *, namespaces: list[str] | None = None, limit: int = 200
+            ) -> list[dict[str, Any]]:
+                return repairs.orphaned_assertions(namespaces=namespaces, limit=limit)
+
+        return _FalkorTypedAssertionRepository(self._store)
 
     def subject_export_nodes(self, namespace: str | None) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
