@@ -19,6 +19,8 @@ from uuid import uuid4
 logger = logging.getLogger(__name__)
 
 _ENTITY_TYPES_UNSUPPORTED_WARNED = False
+# entity_role values of the canonical ('self') and inferred ('inferred_self') self tiers.
+_SELF_ENTITY_ROLES = frozenset({"self", "inferred_self"})
 
 try:
     from graphiti_core import Graphiti
@@ -63,7 +65,7 @@ else:
 
 from menhir.config import MemorySettings  # noqa: E402
 from menhir.config.settings_model import parse_extra_body  # noqa: E402
-from menhir.domain.entity_kinds import ENTITY_KINDS  # noqa: E402
+from menhir.domain.entity_kinds import ENTITY_KINDS, kind_for_labels  # noqa: E402
 from menhir.infrastructure.circuit_breaker import (  # noqa: E402
     CircuitBreaker,
     CircuitOpenError,
@@ -854,7 +856,9 @@ class GraphitiClient:
                 ),
                 identity_gate_hook=MenhirIdentityGateHook(),
                 candidate_filter_hook=MenhirCandidateFilterHook(),
-                node_pre_resolution_hook=MenhirNodePreResolutionHook(),
+                node_pre_resolution_hook=MenhirNodePreResolutionHook(
+                    entity_types_enabled=settings.entity_types_mode == "on"
+                ),
                 **edge_expiry_hook_kwargs(anchored_time_expiry, Graphiti),
                 **invalidation_hook_kwargs(Graphiti, graph_driver),
                 **guarded_preserved_edge_attributes_kwargs(
@@ -993,10 +997,13 @@ class GraphitiClient:
         try:
             fenced = publish_fence is not None
             if publish_fence is not None:
-                native_publish_kwargs["publish_fence"] = publish_fence.with_extras(
+                extras: list[Any] = [
                     self._anchored_time_extra(receipt, owner, group_id, reference_time),
                     self._kept_conflicts_extra(state),
-                )
+                ]
+                if str(self.entity_types_mode).strip().lower() == "on":
+                    extras.append(self._entity_kind_extra())
+                native_publish_kwargs["publish_fence"] = publish_fence.with_extras(*extras)
             owned_extra: dict[str, Any] = (
                 {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
                 if native_publish_kwargs or fenced
@@ -1153,6 +1160,39 @@ class GraphitiClient:
             if state.kept:
                 await record_kept_conflicts_in_tx(
                     partial(_tx_run, tx), state.kept, cause_episode_uuid=episode_uuid
+                )
+
+        return extra
+
+    def _entity_kind_extra(self) -> Any:
+        """Fence extra: mirror each mentioned entity's kind label onto ``entity_kind``."""
+
+        async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+            from menhir.infrastructure.publish_fence import _tx_run
+
+            rows = await _tx_run(
+                tx,
+                "MATCH (:Episodic {uuid:$episode_uuid})-[:MENTIONS]->(n:Entity) "
+                "RETURN n.uuid AS uuid, labels(n) AS labels, "
+                "coalesce(n.is_self, false) AS is_self, n.entity_role AS entity_role",
+                {"episode_uuid": episode_uuid},
+            )
+            grouped: dict[str, list[str]] = {}
+            for row in rows:
+                # Both self tiers are people; a resolved self node need not carry a Person label.
+                if row.get("is_self") is True or row.get("entity_role") in _SELF_ENTITY_ROLES:
+                    kind: str | None = "person"
+                else:
+                    kind = kind_for_labels(row.get("labels") or [])
+                uuid = row.get("uuid")
+                if kind is None or not uuid:
+                    continue
+                grouped.setdefault(kind, []).append(str(uuid))
+            for kind, uuids in grouped.items():
+                await _tx_run(
+                    tx,
+                    "UNWIND $uuids AS u MATCH (n:Entity {uuid:u}) SET n.entity_kind = $kind",
+                    {"uuids": uuids, "kind": kind},
                 )
 
         return extra

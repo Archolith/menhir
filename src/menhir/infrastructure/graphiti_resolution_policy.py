@@ -243,7 +243,9 @@ def _is_inferred_self_candidate(node: Any) -> bool:
     )
 
 
-def _stamp_inferred_self(node: Any, namespace: str | None) -> Any:
+def _stamp_inferred_self(
+    node: Any, namespace: str | None, entity_types_enabled: bool = False
+) -> Any:
     """Put the inferred-tier markers on the node. Never writes ``is_self``."""
     from menhir.domain.self_identity import (
         INFERRED_SELF_ENTITY_ROLE,
@@ -256,6 +258,8 @@ def _stamp_inferred_self(node: Any, namespace: str | None) -> Any:
             return node
         attributes["entity_role"] = INFERRED_SELF_ENTITY_ROLE
         attributes["self_tier"] = INFERRED_SELF_TIER
+        if entity_types_enabled:
+            attributes["entity_kind"] = "person"
         if namespace:
             attributes["namespace"] = namespace
     except Exception:  # noqa: BLE001 - never fail resolution on a metadata stamp
@@ -263,7 +267,12 @@ def _stamp_inferred_self(node: Any, namespace: str | None) -> Any:
     return node
 
 
-async def _existing_inferred_node(clients: Any, extracted: Any, namespace: str | None) -> Any:
+async def _existing_inferred_node(
+    clients: Any,
+    extracted: Any,
+    namespace: str | None,
+    entity_types_enabled: bool = False,
+) -> Any:
     """Return the persisted inferred-self node, or a stamped *extracted* when none exists yet.
 
     Same contract as ``_existing_canonical_node``; additionally a stored node holding the
@@ -284,7 +293,7 @@ async def _existing_inferred_node(clients: Any, extracted: Any, namespace: str |
         stored = await EntityNode.get_by_uuid(driver, extracted.uuid)
     except NodeNotFoundError:
         report_read("inferred_self_lookup", str(extracted.uuid), [])
-        return _stamp_inferred_self(extracted, namespace)
+        return _stamp_inferred_self(extracted, namespace, entity_types_enabled)
     report_read("inferred_self_lookup", str(extracted.uuid), [stored])
     if namespace:
         from menhir.domain.namespace import namespace_to_group_id
@@ -499,6 +508,9 @@ class MenhirNodePreResolutionHook:
     bound inferred node resolves to its uuid; any other node carrying inferred identity is refused.
     """
 
+    def __init__(self, entity_types_enabled: bool = False) -> None:
+        self.entity_types_enabled = entity_types_enabled
+
     async def pre_resolve_node(self, context: Any) -> PreResolutionResult:
         _ensure_resolution_telemetry()
         node = context.extracted_node
@@ -520,7 +532,10 @@ class MenhirNodePreResolutionHook:
         inferred_uuid = _pre_resolved_inferred_uuid()
         if inferred_uuid and str(getattr(node, "uuid", "") or "") == inferred_uuid:
             resolved = await _existing_inferred_node(
-                context.clients, node, _active_namespace()
+                context.clients,
+                node,
+                _active_namespace(),
+                entity_types_enabled=self.entity_types_enabled,
             )
             collector = _resolution_telemetry.get()
             if collector is not None:

@@ -715,13 +715,16 @@ class MemoryGraphAdapter:
         EpisodeLifecycleRepository.lookup_entities_by_normalized_names)."""
         return self._backend.lookup_entities_by_normalized_names(namespace, spellings)
 
-    def ensure_self_entity(self, namespace: str) -> str | None:
+    def ensure_self_entity(
+        self, namespace: str, *, entity_kind: str | None = None
+    ) -> str | None:
         """Idempotently MERGE the canonical per-namespace self :Entity and return its (deterministic)
         uuid — the binding target for first-person typed-scalar assertions (C.4.3 canonical self).
 
         NON-DESTRUCTIVE. Creates or updates only the canonical target. Pre-existing forks are
         reported, never absorbed; see `EpisodeLifecycleRepository.ensure_self_entity`."""
-        return self._episodes.ensure_self_entity(namespace)
+        extra: dict[str, Any] = {"entity_kind": entity_kind} if entity_kind is not None else {}
+        return self._episodes.ensure_self_entity(namespace, **extra)
 
     def link_self_tiers(self, namespace: str, *, executor: Any = None) -> bool:
         """Structural INFERRED_VIEW_OF link from anchored self to inferred self, only when both
