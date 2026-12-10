@@ -83,6 +83,11 @@ COPIERS: tuple[CopierEntry, ...] = (
         "outside the tx is reachable only when claim_fence is None (0 production constructors)",
     ),
     CopierEntry(
+        _I + "mention_surfaces", "surfaces_after_write_extra",
+        "surfaces property on MENTIONS edges", Gate.G_PUBLISH,
+        "runs as an after_write extra inside the fenced publish tx",
+    ),
+    CopierEntry(
         _I + "neo4j_backend.timeline_replay", "TimelineReplayMixin.restore_replay_episode_metadata",
         "queue-node metadata and TurnEvidence of a source episode", Gate.EXEMPT,
         "bench-only replay into an isolated target graph after the CLI verifies its identity "

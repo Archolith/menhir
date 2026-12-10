@@ -259,32 +259,40 @@ class ConstructionMixin:
         # CF-272: the graphiti fork sends PostHog telemetry per Graphiti() unless this is falsey; set after every .env loader.
         os.environ.setdefault("GRAPHITI_TELEMETRY_ENABLED", "false")
         require_graphiti_fork_hooks(Graphiti)
-        return cls(
-            client=Graphiti(
-                graph_driver=graph_driver,
-                llm_client=llm_client,
-                embedder=BreakerGuardedEmbedder(embedder, cache=_embed_cache),
-                cross_encoder=(
-                    BreakerGuardedCrossEncoder(cross_encoder) if cross_encoder is not None else None
-                ),
-                single_episode_extraction_hook=MenhirExtractionHook(
-                    anchored_time=anchored_time,
-                    anchored_time_expiry=anchored_time_expiry,
-                    anchored_time_attach=anchored_time_attach,
-                ),
-                identity_gate_hook=MenhirIdentityGateHook(),
-                candidate_filter_hook=MenhirCandidateFilterHook(),
-                node_pre_resolution_hook=MenhirNodePreResolutionHook(
-                    entity_types_enabled=settings.entity_types_mode == "on"
-                ),
-                **edge_expiry_hook_kwargs(anchored_time_expiry, Graphiti),
-                **invalidation_hook_kwargs(Graphiti, graph_driver),
-                **guarded_preserved_edge_attributes_kwargs(
-                    preserved_edge_attributes_kwargs(
-                        anchored_time is not None, anchored_time_expiry, Graphiti
-                    )
-                ),
+        native = Graphiti(
+            graph_driver=graph_driver,
+            llm_client=llm_client,
+            embedder=BreakerGuardedEmbedder(embedder, cache=_embed_cache),
+            cross_encoder=(
+                BreakerGuardedCrossEncoder(cross_encoder) if cross_encoder is not None else None
             ),
+            single_episode_extraction_hook=MenhirExtractionHook(
+                anchored_time=anchored_time,
+                anchored_time_expiry=anchored_time_expiry,
+                anchored_time_attach=anchored_time_attach,
+            ),
+            identity_gate_hook=MenhirIdentityGateHook(),
+            candidate_filter_hook=MenhirCandidateFilterHook(),
+            node_pre_resolution_hook=MenhirNodePreResolutionHook(
+                entity_types_enabled=settings.entity_types_mode == "on"
+            ),
+            **edge_expiry_hook_kwargs(anchored_time_expiry, Graphiti),
+            **invalidation_hook_kwargs(Graphiti, graph_driver),
+            **guarded_preserved_edge_attributes_kwargs(
+                preserved_edge_attributes_kwargs(
+                    anchored_time is not None, anchored_time_expiry, Graphiti
+                )
+            ),
+        )
+        # Fail closed: mention surfaces trace seam is not supported under concurrent ingestion.
+        if str(settings.entity_mention_surfaces_mode).strip().lower() == "on":
+            if getattr(native, "concurrent_ingestion", None) is not None:
+                raise ValueError(
+                    "MENHIR_ENTITY_MENTION_SURFACES=on is incompatible with concurrent_ingestion; "
+                    "the fork rejects trace seams under concurrent ingestion."
+                )
+        return cls(
+            client=native,
             llm_base_url=llama_base_url,
             embed_base_url=embed_base_url,
             reranker_base_url=reranker_base_url,
@@ -292,6 +300,7 @@ class ConstructionMixin:
             embed_provider_kind=embed_provider.kind.value,
             reranker_provider_kind=reranker_provider.kind.value,
             entity_types_mode=settings.entity_types_mode,
+            entity_mention_surfaces_mode=settings.entity_mention_surfaces_mode,
             llm_client_ref=llm_client,
             embedder_ref=embedder,
             reranker_ref=cross_encoder,

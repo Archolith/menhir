@@ -203,6 +203,10 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # passed as entity_types where the installed Graphiti accepts them.
     entity_types_mode: str = "off"
 
+    # Mention surfaces (E2a): off | on. Default off; with it on, record the names
+    # each entity was called by on the episode's MENTIONS edge as a surfaces property.
+    entity_mention_surfaces_mode: str = "off"
+
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
     # records world-end expiry (#168 freeze: folded in, one switch). Default on; set false to opt out.

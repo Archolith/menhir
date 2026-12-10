@@ -113,6 +113,7 @@ class GraphitiClient(ConstructionMixin, AddEpisodeMixin, SearchMixin):
     embed_provider_kind: str = ""
     reranker_provider_kind: str = ""
     entity_types_mode: str = "off"
+    entity_mention_surfaces_mode: str = "off"
     llm_client_ref: Any | None = field(default=None, repr=False)
     embedder_ref: Any | None = field(default=None, repr=False)
     reranker_ref: Any | None = field(default=None, repr=False)

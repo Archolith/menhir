@@ -32,7 +32,7 @@ import hashlib
 import json
 import threading
 import uuid
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -184,6 +184,10 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     #: checks it, so a finalization under another claim never makes a reusable receipt.
     capture_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    #: Callbacks for ``record_node_resolution`` (mention surfaces). Not part of any digest.
+    _resolution_observers: list[Callable[[Any, str], None]] = field(
+        default_factory=list, repr=False, compare=False
+    )
 
     # -- recording -----------------------------------------------------------------------------
 
@@ -275,6 +279,25 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     def record_name_lookup(self, names: list[str], group_ids: list[str], found: list[Any]) -> None:
         super().record_name_lookup(names, group_ids, found)
         self._add("name_lookup", _sha256([sorted(names), sorted(group_ids)]), [list(found)])
+
+    def add_resolution_observer(self, observer: Callable[[Any, str], None]) -> None:
+        """Call ``observer(extracted_node, resolved_uuid)`` on every node resolution."""
+        with self._lock:
+            self._resolution_observers.append(observer)
+
+    def remove_resolution_observer(self, observer: Callable[[Any, str], None]) -> None:
+        with self._lock:
+            if observer in self._resolution_observers:
+                self._resolution_observers.remove(observer)
+
+    def record_node_resolution(self, extracted_node: Any, resolved_uuid: str) -> None:
+        base = getattr(super(), "record_node_resolution", None)
+        if base is not None:
+            base(extracted_node, resolved_uuid)
+        with self._lock:
+            observers = list(self._resolution_observers)
+        for observer in observers:
+            observer(extracted_node, resolved_uuid)
 
     def record_node_candidates(self, node_uuid: str, candidates: list[Any]) -> None:
         super().record_node_candidates(node_uuid, candidates)

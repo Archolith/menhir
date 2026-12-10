@@ -102,3 +102,10 @@ def _parse_entity_types_mode(raw: str) -> str:
     if value not in ("off", "on"):
         raise ValueError("MENHIR_ENTITY_TYPES must be 'off' or 'on'")
     return value
+
+
+def _parse_entity_mention_surfaces_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_ENTITY_MENTION_SURFACES must be 'off' or 'on'")
+    return value

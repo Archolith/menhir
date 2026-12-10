@@ -189,6 +189,10 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     TextHolder(
         "Entity", "node", ("merge_audit",), (HolderSelector.NEEDLE,), EraseAction.SCRUB,
     ),
+    TextHolder(
+        "MENTIONS", "relationship", ("surfaces",),
+        (HolderSelector.PROVENANCE_EDGE,), EraseAction.DELETE,
+    ),
 )
 
 

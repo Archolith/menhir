@@ -17,6 +17,7 @@ from .settings_model_core import (
     _normalize_loopback_profile,
     _normalize_reconcile_mode,
     _parse_auto_mutation_mode,
+    _parse_entity_mention_surfaces_mode,
     _parse_entity_types_mode,
     _parse_scalar_threshold,
     _parse_secret_policy,
@@ -138,6 +139,9 @@ class MemorySettingsEnvMixin:
             ),
             entity_types_mode=_parse_entity_types_mode(
                 _getenv("MENHIR_ENTITY_TYPES", default=cls.entity_types_mode)
+            ),
+            entity_mention_surfaces_mode=_parse_entity_mention_surfaces_mode(
+                _getenv("MENHIR_ENTITY_MENTION_SURFACES", default=cls.entity_mention_surfaces_mode)
             ),
             anchored_time_resolver_enabled=parse_bool_env(_getenv("MENHIR_ANCHORED_TIME_RESOLVER", default=str(cls.anchored_time_resolver_enabled))),
             anchored_time_resolver_model=(_getenv("MENHIR_ANCHORED_TIME_MODEL", default=cls.anchored_time_resolver_model) or "").strip(),

@@ -24,7 +24,15 @@ from menhir.infrastructure.circuit_breaker import (
     CircuitOpenError,
     tag_breaker_origin,
 )
-from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
+from menhir.infrastructure.graphiti_candidate_capture import (
+    CandidateCapture,
+    active_candidate_capture,
+)
+from menhir.infrastructure.mention_surfaces import (
+    MentionSurfaceTrace,
+    SurfaceRecorder,
+    surfaces_after_write_extra,
+)
 from menhir.infrastructure.graphiti_edge_invalidation import (
     InvalidationGuardState,
     invalidation_guard_state,
@@ -47,6 +55,8 @@ from menhir.infrastructure.graphiti_client_core import (
     _quiet_equivalent_index_errors,
 )
 from menhir.infrastructure.graphiti_client_core import _ENTITY_TYPES_UNSUPPORTED_WARNED
+
+_MENTION_SURFACES_UNSUPPORTED_WARNED = False
 
 
 class AddEpisodeMixin:
@@ -157,6 +167,52 @@ class AddEpisodeMixin:
         receipt = get_extraction_receipt()
         native_publish_kwargs.update(self._replay_kwargs(new_episode_uuid, receipt))
         native_publish_kwargs.update(self._entity_types_kwargs())
+
+        # Mention surfaces (E2a): record each extracted name per resolved uuid and write them
+        # on the episode's MENTIONS edges inside the fenced publish. The recorder never replaces
+        # a trace already passed: the fork writes the trace's own fields, so a bench capture is
+        # observed in place. Off without a fence (the extra runs only in the fenced tx).
+        surface_recorder: SurfaceRecorder | None = None
+        observed_capture: CandidateCapture | None = None
+        mention_surfaces_extra = None
+        if (
+            str(getattr(self, "entity_mention_surfaces_mode", "off")).strip().lower() == "on"
+            and publish_fence is not None
+        ):
+            try:
+                params = inspect.signature(self.client.add_episode).parameters
+            except (AttributeError, TypeError, ValueError):
+                params = {}
+            accepts_trace = "resolution_trace" in params or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+            existing_trace = native_publish_kwargs.get("resolution_trace")
+            if accepts_trace and MentionSurfaceTrace is not None:
+                surface_recorder = SurfaceRecorder()
+                if existing_trace is None:
+                    native_publish_kwargs["resolution_trace"] = MentionSurfaceTrace(
+                        recorder=surface_recorder
+                    )
+                elif isinstance(existing_trace, CandidateCapture):
+                    existing_trace.add_resolution_observer(surface_recorder.record)
+                    observed_capture = existing_trace
+                else:
+                    surface_recorder = None
+                    logger.warning(
+                        "Mention surfaces skipped: unknown resolution_trace type %s",
+                        type(existing_trace).__name__,
+                    )
+                if surface_recorder is not None:
+                    mention_surfaces_extra = surfaces_after_write_extra(surface_recorder)
+            else:
+                global _MENTION_SURFACES_UNSUPPORTED_WARNED
+                if not _MENTION_SURFACES_UNSUPPORTED_WARNED:
+                    _MENTION_SURFACES_UNSUPPORTED_WARNED = True
+                    logger.warning(
+                        "MENHIR_ENTITY_MENTION_SURFACES is on but the installed graphiti_core "
+                        "add_episode has no resolution_trace parameter; not recording mention surfaces."
+                    )
+
         # Only a report this invocation produced may be persisted: a reused receipt can hold an
         # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
         # The per-call slot keeps this call's report even after a concurrent call replaces the
@@ -175,6 +231,8 @@ class AddEpisodeMixin:
                 ]
                 if str(self.entity_types_mode).strip().lower() == "on":
                     extras.append(self._entity_kind_extra())
+                if mention_surfaces_extra is not None:
+                    extras.append(mention_surfaces_extra)
                 native_publish_kwargs["publish_fence"] = publish_fence.with_extras(*extras)
             owned_extra: dict[str, Any] = (
                 {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
@@ -196,6 +254,8 @@ class AddEpisodeMixin:
             invalidation_guard_state.reset(guard_binding)
             anchored_time_slot.reset(slot_binding)
             anchored_time_owner.reset(owner_binding)
+            if observed_capture is not None and surface_recorder is not None:
+                observed_capture.remove_resolution_observer(surface_recorder.record)
 
     def _native_publish_kwargs(
         self, new_episode_uuid: str | None, publish_fence: MenhirPublishFence | None
