@@ -126,10 +126,18 @@ EDGE_CYPHER = (
       __CONFLICT_NS_FILTER__
     WITH dead_uuids, live_n, [x IN collect(DISTINCT c) WHERE x IS NOT NULL] AS conflicts
     FOREACH (x IN conflicts | DETACH DELETE x)
+    WITH dead_uuids, live_n, conflicts
+    OPTIONAL MATCH (:Entity)-[en:RELATES_TO]->(:Entity)
+    WHERE (en.ended_by_episode = $node_uuid OR en.ended_by_edge IN dead_uuids)
+      __ENDED_BY_NS_FILTER__
+    WITH dead_uuids, live_n, conflicts, [x IN collect(DISTINCT en) WHERE x IS NOT NULL] AS ended
+    FOREACH (x IN ended |
+        REMOVE x.ended_by_reason, x.ended_by_episode, x.ended_by_edge)
     RETURN dead_uuids, live_n, size(conflicts) AS conflicts_deleted
     """
     .replace("__EDGE_NS_FILTER__", DERIVED_EDGE_NS_FILTER)
     .replace("__CONFLICT_NS_FILTER__", DERIVED_CONFLICT_NS_FILTER)
+    .replace("__ENDED_BY_NS_FILTER__", DERIVED_EDGE_NS_FILTER.replace("fe.", "en."))
 )
 
 #: Step 8. Reads the stripped edges, so it runs after step 7 (same order as erasure).

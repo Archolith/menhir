@@ -33,6 +33,7 @@ from menhir.infrastructure.mention_surfaces import (
     SurfaceRecorder,
     surfaces_after_write_extra,
 )
+from menhir.infrastructure.fact_ended_by import ended_by_after_write_extra
 from menhir.infrastructure.graphiti_edge_invalidation import (
     InvalidationGuardState,
     invalidation_guard_state,
@@ -233,6 +234,8 @@ class AddEpisodeMixin:
                     extras.append(self._entity_kind_extra())
                 if mention_surfaces_extra is not None:
                     extras.append(mention_surfaces_extra)
+                if str(self.fact_ended_by_mode).strip().lower() == "on":
+                    extras.append(ended_by_after_write_extra(state))
                 native_publish_kwargs["publish_fence"] = publish_fence.with_extras(*extras)
             owned_extra: dict[str, Any] = (
                 {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}

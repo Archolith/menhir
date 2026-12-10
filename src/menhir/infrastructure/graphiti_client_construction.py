@@ -19,6 +19,7 @@ from menhir.infrastructure.graphiti_edge_invalidation import (
     guarded_preserved_edge_attributes_kwargs,
     invalidation_hook_kwargs,
 )
+from menhir.infrastructure.fact_ended_by import ended_by_preserved_kwargs
 from menhir.infrastructure.graphiti_extraction_policy import MenhirExtractionHook
 from menhir.infrastructure.graphiti_llm_adapter import (
     MenhirOpenAIGenericClient,
@@ -57,6 +58,12 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from menhir.infrastructure.graphiti_client import GraphitiClient
 
+
+def _ended_by_kwargs(settings: Any, base: dict[str, Any]) -> dict[str, Any]:
+    """``base`` plus the ended-by property names when MENHIR_FACT_ENDED_BY is on, else ``base``."""
+    if str(getattr(settings, "fact_ended_by_mode", "off")).strip().lower() != "on":
+        return base
+    return ended_by_preserved_kwargs(base)
 
 
 class ConstructionMixin:
@@ -278,10 +285,13 @@ class ConstructionMixin:
             ),
             **edge_expiry_hook_kwargs(anchored_time_expiry, Graphiti),
             **invalidation_hook_kwargs(Graphiti, graph_driver),
-            **guarded_preserved_edge_attributes_kwargs(
-                preserved_edge_attributes_kwargs(
-                    anchored_time is not None, anchored_time_expiry, Graphiti
-                )
+            **_ended_by_kwargs(
+                settings,
+                guarded_preserved_edge_attributes_kwargs(
+                    preserved_edge_attributes_kwargs(
+                        anchored_time is not None, anchored_time_expiry, Graphiti
+                    )
+                ),
             ),
         )
         # Fail closed: mention surfaces trace seam is not supported under concurrent ingestion.
@@ -301,6 +311,7 @@ class ConstructionMixin:
             reranker_provider_kind=reranker_provider.kind.value,
             entity_types_mode=settings.entity_types_mode,
             entity_mention_surfaces_mode=settings.entity_mention_surfaces_mode,
+            fact_ended_by_mode=settings.fact_ended_by_mode,
             llm_client_ref=llm_client,
             embedder_ref=embedder,
             reranker_ref=cross_encoder,

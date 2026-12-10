@@ -204,6 +204,16 @@ class DerivedErasureMixin(MemoryQueryBase):
         WITH edges_deleted_uuids, edges_flagged_uuids,
              [x IN collect(DISTINCT c) WHERE x IS NOT NULL] AS conflicts
         FOREACH (x IN conflicts | DETACH DELETE x)
+        // E2c: a surviving ended fact must not keep naming an erased episode or a deleted edge.
+        WITH edges_deleted_uuids, edges_flagged_uuids, conflicts
+        OPTIONAL MATCH (:Entity)-[en:RELATES_TO]->(:Entity)
+        WHERE (en.ended_by_episode IN $erased_uuids OR en.ended_by_edge IN edges_deleted_uuids)
+          __ENDED_BY_NS_FILTER__
+        WITH edges_deleted_uuids, edges_flagged_uuids, conflicts,
+             [x IN collect(DISTINCT en) WHERE x IS NOT NULL] AS ended_by_edges
+        FOREACH (x IN ended_by_edges |
+            REMOVE x.ended_by_reason, x.ended_by_episode, x.ended_by_edge
+        )
         RETURN edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted
         """
     ), dialect)
@@ -217,6 +227,7 @@ class DerivedErasureMixin(MemoryQueryBase):
     _DERIVED_CONFLICT_NS_FILTER = _DERIVED_EDGE_NS_FILTER.replace(
         "coalesce(fe.namespace, fe.group_id", "coalesce(c.group_id"
     )
+    _DERIVED_ENDED_BY_NS_FILTER = _DERIVED_EDGE_NS_FILTER.replace("fe.", "en.")
 
     @classmethod
     @functools.cache
@@ -225,6 +236,7 @@ class DerivedErasureMixin(MemoryQueryBase):
             cls._derived_edge_body(dialect)
             .replace("__EDGE_NS_FILTER__", cls._DERIVED_EDGE_NS_FILTER)
             .replace("__CONFLICT_NS_FILTER__", cls._DERIVED_CONFLICT_NS_FILTER)
+            .replace("__ENDED_BY_NS_FILTER__", cls._DERIVED_ENDED_BY_NS_FILTER)
         )
 
     @classmethod
@@ -257,7 +269,7 @@ class DerivedErasureMixin(MemoryQueryBase):
         """Target gone: the edge cleanup plus the holder scrub, unscoped."""
         return cls._derived_edge_body(dialect).replace("__EDGE_NS_FILTER__", "").replace(
             "__CONFLICT_NS_FILTER__", ""
-        ).replace(
+        ).replace("__ENDED_BY_NS_FILTER__", "").replace(
             cls._DERIVED_EDGE_RETURN,
             cls._absent_holder_tail(dialect).replace("__HOLDER_NS_FILTER__", ""),
         )

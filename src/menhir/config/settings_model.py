@@ -207,6 +207,10 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # each entity was called by on the episode's MENTIONS edge as a surfaces property.
     entity_mention_surfaces_mode: str = "off"
 
+    # Fact ended-by (E2c): off | on. Default off; with it on, record which stored fact ended a
+    # fact (ended_by_reason / ended_by_episode / ended_by_edge) on the ended RELATES_TO edge.
+    fact_ended_by_mode: str = "off"
+
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
     # records world-end expiry (#168 freeze: folded in, one switch). Default on; set false to opt out.

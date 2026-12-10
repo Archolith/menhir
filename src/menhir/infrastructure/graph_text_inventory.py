@@ -170,6 +170,9 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
         "RELATES_TO", "relationship",
         # Of the anchored-time props only time_expression quotes the memory; the rest are enums,
         # timestamps, an edge uuid (time_anchor_ref) and a schema/model tag (time_contract).
+        # ended_by_reason / ended_by_episode / ended_by_edge (E2c) are an enum and two uuids, not
+        # text; erasure removes them from a survivor that names an erased episode or deleted edge
+        # (memory_queries._derived_edge_body, namespace_rebuild_erase.EDGE_CYPHER).
         ("fact", "fact_embedding", "name", "time_expression"),
         (HolderSelector.EPISODES_LIST,), EraseAction.DEAD_DELETE_LIVE_SCRUB,
     ),

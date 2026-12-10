@@ -52,6 +52,8 @@ _SETTINGS = (
         'Typed entity extraction (off | on): pass Menhir entity kinds to Graphiti extraction.', True, ()),
     ('entity_mention_surfaces_mode', 'MENHIR_ENTITY_MENTION_SURFACES', 'off', 'runtime',
         'Mention surfaces (off | on): record the names each entity was called by on the episode\'s MENTIONS edge.', False, ()),
+    ('fact_ended_by_mode', 'MENHIR_FACT_ENDED_BY', 'off', 'runtime',
+        'Fact ended-by (off | on): record which stored fact ended a fact, as ended_by_* properties on the ended edge.', False, ()),
     ('anchored_time_resolver_enabled', 'MENHIR_ANCHORED_TIME_RESOLVER', True, 'runtime',
         'Anchored time: resolve valid_at on edges from user turns with temporal cues, blind-check each time before it is written, and keep world-ended facts live (labelled ended).', True, ()),
     ('personal_memory_consolidation_disable_reasoning', 'MENHIR_PERSONAL_MEMORY_CONSOLIDATION_DISABLE_REASONING',

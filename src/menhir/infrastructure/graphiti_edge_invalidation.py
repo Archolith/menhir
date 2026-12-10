@@ -118,6 +118,19 @@ class KeptEdge:
     kept_by: str = "authority"
 
 
+@dataclass(frozen=True)
+class AllowedEnding:
+    """An ending the hook allowed, copied at the ask before any mutation."""
+
+    reason: str
+    target_edge_uuid: str
+    cause_edge_uuid: str
+    cause_source_uuid: str
+    cause_target_uuid: str
+    target_was_expired: bool
+    target_invalid_at_before: datetime | None
+
+
 @dataclass
 class InvalidationGuardState:
     """Per-call state for one ``GraphitiClient.add_episode`` invocation."""
@@ -127,6 +140,7 @@ class InvalidationGuardState:
     kept: list[KeptEdge] = field(default_factory=list)
     stored_sources: dict[tuple[str, str], tuple[bool, str | None]] = field(default_factory=dict)
     stored_said: dict[tuple[str, str], datetime | None] = field(default_factory=dict)
+    allowed: list[AllowedEnding] = field(default_factory=list)
 
 
 invalidation_guard_state: ContextVar[InvalidationGuardState | None] = ContextVar(
@@ -150,6 +164,11 @@ class MenhirEdgeInvalidationHook:
                 return EdgeInvalidationDecision.KEEP
             if self._statement_order and await self._cause_said_earlier(state, context):
                 return EdgeInvalidationDecision.KEEP
+            if state is not None:
+                try:
+                    state.allowed.append(_allowed_ending(context))
+                except Exception:
+                    logger.debug("Could not record allowed ending", exc_info=True)
             return EdgeInvalidationDecision.INVALIDATE
         except Exception:
             logger.exception("Edge-invalidation hook failed; keeping the edge (fail closed)")
@@ -292,6 +311,20 @@ def _kept_edge(context: Any, reason: str, cause_source: str | None, kept_by: str
         cause_fact=str(getattr(cause, "fact", "") or ""),
         cause_source=str(cause_source or ""),
         kept_by=kept_by,
+    )
+
+
+def _allowed_ending(context: Any) -> AllowedEnding:
+    target = getattr(context, "target_edge", None)
+    cause = getattr(context, "cause_edge", None)
+    return AllowedEnding(
+        reason=_reason(context),
+        target_edge_uuid=str(getattr(target, "uuid", "") or ""),
+        cause_edge_uuid=str(getattr(cause, "uuid", "") or ""),
+        cause_source_uuid=str(getattr(cause, "source_node_uuid", "") or ""),
+        cause_target_uuid=str(getattr(cause, "target_node_uuid", "") or ""),
+        target_was_expired=getattr(target, "expired_at", None) is not None,
+        target_invalid_at_before=_as_utc(getattr(target, "invalid_at", None)),
     )
 
 
