@@ -449,7 +449,7 @@ _ENGINE_SWITCH_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/evidence_lifecycle_schema.py", "isinstance-falkor"): 2,
     ("infrastructure/graphiti_edge_invalidation.py", "_is_falkor_driver"): 1,
     ("infrastructure/graphiti_edge_invalidation.py", "native: bool"): 2,
-    ("infrastructure/memory_queries.py", "native: bool"): 13,
+    ("infrastructure/memory_queries.py", "native: bool"): 14,
     ("infrastructure/namespace_rebuild_erase.py", "isinstance-falkor"): 1,
     ("infrastructure/publish_fence.py", "_is_falkor_tx"): 2,
     ("infrastructure/publish_fence.py", "isinstance-falkor"): 7,

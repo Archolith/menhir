@@ -5,6 +5,19 @@
   and `native` parameters; the engine-owning modules are exempt). New or grown entries fail with a pointer to
   `dialect_for(repo)` / `GraphBackend.dialect`; removed ones fail until the baseline is lowered. Tests only.
 
+## 2026-12-09 - FalkorDB: retention pattern comprehensions no longer sit inside list-predicate lambdas (#1229)
+
+- FalkorDB evaluates a pattern comprehension inside `any/all/none(x IN list WHERE ...)` without binding `x`, so the
+  retention-source pattern matched graph-wide: one flagged source episode anywhere made every candidate look
+  retention-protected. Fixed with the per-node projection shape (`UNWIND nodes AS x WITH n, x, (<guard x>) AS r WITH n,
+  collect(r)`, then fold the list) in `nominate_retire_candidates_falkor` (retire nomination found nothing) and in the
+  native branch of `retire_memory` (probe and write refused every retire as `retention_protected`). Neo4j rendering is
+  unchanged.
+- `tests/infrastructure/test_retire_lambda_pattern_parity.py`: both-engine parity for nomination and `retire_memory`
+  (single memories and episode pairs, with an unrelated flagged source in the graph).
+- `tests/infrastructure/test_pattern_comprehension_lambda_guard.py`: offline guard that renders the FalkorDB builders
+  and fails when a pattern comprehension names a lambda variable inside the lambda body.
+
 ## 2026-12-09 - Engine argument of the shared Cypher fragment helpers is required (#1220)
 
 - `view_live_provenance_cypher`, `memory_retired_cypher`, `default_recall_visibility_cypher` (its `native=None`
