@@ -5,6 +5,8 @@ Composed by menhir.infrastructure.memory_queries.
 
 from __future__ import annotations
 
+from typing import Any
+
 from menhir.domain.namespace import (
     same_memory_scope_cypher,
     same_memory_scope_params,
@@ -12,9 +14,13 @@ from menhir.domain.namespace import (
     tenant_scope_params,
     verified_memory_scope_cypher,
 )
-from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.domain.recall_visibility import (
+    default_recall_visibility_cypher,
+    memory_retired_cypher,
+)
 from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.domain.recall import adjacency_edge_pattern
+from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
@@ -26,9 +32,35 @@ from menhir.infrastructure.cypher import (
     FACT_TEMPORAL_FIELDS,
     FACT_NOT_REDERIVE_PENDING,
     memory_timestamp_cypher,
+    non_derived_view_cypher,
     SHADOW_CANDIDATE_FACT_EDGE_FIELDS,
 )
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+
+#: Profile fact reads: a fact is live when it is neither expired nor invalidated.
+_PROFILE_FACT_LIVE_EXPR = (
+    "CASE WHEN r.expired_at IS NULL AND r.invalid_at IS NULL THEN 0 ELSE 1 END"
+)
+_PROFILE_FACT_ORDER = (
+    f"{_PROFILE_FACT_LIVE_EXPR}, r.created_at IS NULL, r.created_at DESC, r.uuid"
+)
+_PROFILE_FACT_FIELDS = (
+    "r.uuid AS uuid",
+    "r.fact AS fact",
+    "r.name AS name",
+    "a.uuid AS source_uuid",
+    "a.name AS source_name",
+    "b.uuid AS target_uuid",
+    "b.name AS target_name",
+    "toString(r.valid_at) AS valid_at",
+    "toString(r.invalid_at) AS invalid_at",
+    "toString(r.created_at) AS created_at",
+    "toString(r.expired_at) AS expired_at",
+    "toString(r.reference_time) AS reference_time",
+    "r['ended_by_reason'] AS ended_by_reason",
+    "r['ended_by_episode'] AS ended_by_episode",
+    "r['ended_by_edge'] AS ended_by_edge",
+)
 
 
 class MemoryProvenanceMixin(MemoryQueryBase):
@@ -80,6 +112,250 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         return self.neo4j.execute(
             query, params={"uuids": node_uuids, **tenant_scope_params(namespace)},
         )
+
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        """Fetch one ordinary entity for a profile read, or None when it is not visible."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_profile_entity(
+            node_uuid=node_uuid, namespace=namespace
+        )
+
+    def _fetch_profile_entity_impl(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        native = self._dialect.native
+        fields = (
+            "n.uuid AS uuid",
+            "n.name AS name",
+            "n.entity_kind AS entity_kind",
+            "coalesce(n.is_self, false) AS is_self",
+            "n.entity_role AS entity_role",
+            "n.self_tier AS self_tier",
+            "coalesce(n.merged_from, []) AS merged_from",
+        )
+        base_where = (
+            f"n.uuid = $uuid AND {non_derived_view_cypher('n')} "
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+        )
+        if native:
+            query = (Cypher()
+                .match("(n:Entity)")
+                .where(
+                    f"{base_where} "
+                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
+                )
+                .with_clause(f"n, NOT {memory_retired_cypher('n', native=True)} AS _n_active")
+                .where("_n_active")
+                .return_fields(fields)
+                .build())
+        else:
+            query = (Cypher()
+                .match("(n:Entity)")
+                .where(
+                    f"{base_where} AND "
+                    f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
+                )
+                .return_fields(fields)
+                .build())
+        rows = self.neo4j.execute(
+            query, params={"uuid": node_uuid, **tenant_scope_params(namespace)}
+        )
+        if not rows:
+            return None
+        row = dict(rows[0])
+        row["merged_from"] = [str(value) for value in row.get("merged_from") or []]
+        return row
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts touching the given nodes, in stored direction."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_profile_facts(
+            node_uuids=node_uuids, namespace=namespace, limit=limit
+        )
+
+    def _profile_fact_query(
+        self, match_predicate: str, *, order_by: str, limit_param: str | None
+    ) -> str:
+        native = self._dialect.native
+        builder = Cypher().match("(a:Entity)-[r:RELATES_TO]->(b:Entity)")
+        if native:
+            builder = (builder
+                .where(
+                    f"{match_predicate} AND {self._fact_text_present} "
+                    f"AND {FACT_NOT_REDERIVE_PENDING} AND {tenant_scope_cypher('r')}"
+                )
+                .with_clause(
+                    "a, r, b, "
+                    f"NOT {memory_retired_cypher('a', native=True)} AS _a_active, "
+                    f"NOT {memory_retired_cypher('b', native=True)} AS _b_active"
+                )
+                .where("_a_active AND _b_active"))
+        else:
+            builder = builder.where(
+                f"{match_predicate} AND {self._fact_text_present} "
+                f"AND {FACT_NOT_REDERIVE_PENDING} "
+                f"AND NOT {memory_retired_cypher('a', native=False)} "
+                f"AND NOT {memory_retired_cypher('b', native=False)} "
+                f"AND {tenant_scope_cypher('r')}"
+            )
+        builder = builder.return_fields(_PROFILE_FACT_FIELDS).order_by(order_by)
+        if limit_param is not None:
+            builder = builder.limit(limit_param)
+        return builder.build()
+
+    def _fetch_profile_facts_impl(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        if not node_uuids:
+            return []
+        query = self._profile_fact_query(
+            "(a.uuid IN $uuids OR b.uuid IN $uuids)",
+            order_by=_PROFILE_FACT_ORDER, limit_param="$limit",
+        )
+        return self.neo4j.execute(
+            query,
+            params={
+                "uuids": list(node_uuids),
+                "limit": max(1, int(limit)),
+                **tenant_scope_params(namespace),
+            },
+        )
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts by edge uuid, with the same columns and filters."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_profile_facts_by_uuid(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def _fetch_profile_facts_by_uuid_impl(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        if not edge_uuids:
+            return []
+        query = self._profile_fact_query(
+            "r.uuid IN $edge_uuids", order_by="r.uuid", limit_param=None
+        )
+        return self.neo4j.execute(
+            query,
+            params={"edge_uuids": list(edge_uuids), **tenant_scope_params(namespace)},
+        )
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch unresolved edge-invalidation conflicts touching the given edges."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_fact_conflicts(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def _fetch_fact_conflicts_impl(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        if not edge_uuids:
+            return []
+        query = (Cypher()
+            .match("(c:EdgeInvalidationConflict)")
+            .where(
+                "c.status = 'unresolved' AND "
+                "(c.kept_edge_uuid IN $edge_uuids OR c.cause_edge_uuid IN $edge_uuids) "
+                f"AND {tenant_scope_cypher('c')}"
+            )
+            .return_fields((
+                "c.kept_edge_uuid AS kept_edge_uuid",
+                "c.cause_edge_uuid AS cause_edge_uuid",
+                "coalesce(c.kept_by, 'authority') AS kept_by",
+                "toString(c.created_at) AS created_at",
+            ))
+            .order_by("c.created_at, c.kept_edge_uuid, c.cause_edge_uuid")
+            .build())
+        return self.neo4j.execute(
+            query,
+            params={"edge_uuids": list(edge_uuids), **tenant_scope_params(namespace)},
+        )
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        """Fetch mention totals and surface forms for the given nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_profile_mentions(
+            node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
+        )
+
+    def _fetch_profile_mentions_impl(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        native = self._dialect.native
+        if not node_uuids:
+            return {"mention_count": 0, "first_seen": None, "last_seen": None, "surfaces": []}
+        retired_e = memory_retired_cypher(
+            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
+        )
+        base_where = (
+            f"n.uuid IN $uuids AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
+        )
+        params: dict[str, Any] = {"uuids": list(node_uuids), **tenant_scope_params(namespace)}
+        totals_query = (Cypher()
+            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
+            .where(base_where)
+            .return_fields((
+                "count(DISTINCT e) AS mention_count",
+                "toString(min(e.valid_at)) AS first_seen",
+                "toString(max(e.valid_at)) AS last_seen",
+            ))
+            .build())
+        totals_rows = self.neo4j.execute(totals_query, params=params)
+        totals = dict(totals_rows[0]) if totals_rows else {}
+        surfaces_query = (Cypher()
+            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
+            .where(base_where)
+            .unwind("m['surfaces'] AS s")
+            .return_fields((
+                "s AS surface",
+                "count(DISTINCT e) AS episodes",
+                "toString(min(e.valid_at)) AS first_seen",
+                "toString(max(e.valid_at)) AS last_seen",
+            ))
+            .order_by("episodes DESC, s ASC")
+            .limit("$surface_limit")
+            .build())
+        surface_rows = self.neo4j.execute(
+            surfaces_query,
+            params={**params, "surface_limit": max(1, int(surface_limit))},
+        )
+        surfaces: list[dict[str, Any]] = []
+        for surface_row in surface_rows or []:
+            row = dict(surface_row)
+            first_seen = row.get("first_seen")
+            last_seen = row.get("last_seen")
+            surfaces.append({
+                "surface": str(row.get("surface") or ""),
+                "episodes": int(row.get("episodes") or 0),
+                "first_seen": str(first_seen) if first_seen is not None else None,
+                "last_seen": str(last_seen) if last_seen is not None else None,
+            })
+        first_seen_total = totals.get("first_seen")
+        last_seen_total = totals.get("last_seen")
+        return {
+            "mention_count": int(totals.get("mention_count") or 0),
+            "first_seen": str(first_seen_total) if first_seen_total is not None else None,
+            "last_seen": str(last_seen_total) if last_seen_total is not None else None,
+            "surfaces": surfaces,
+        }
 
     def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch fact-EDGE identity (not just node state) for candidate entity nodes.

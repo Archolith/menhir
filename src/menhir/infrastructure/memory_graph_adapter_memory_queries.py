@@ -313,6 +313,54 @@ class MemoryQueryMixin:
         """Fetch bi-temporal fact-edge state for candidate nodes, scoped to ``namespace``."""
         return self._memory_queries.fetch_temporal_facts(node_uuids, namespace=namespace)
 
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        """Fetch one ordinary entity for a profile read, or None when not visible."""
+        return self._memory_queries.fetch_profile_entity(
+            node_uuid=node_uuid, namespace=namespace
+        )
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts touching the given nodes, in stored direction."""
+        return self._memory_queries.fetch_profile_facts(
+            node_uuids=node_uuids, namespace=namespace, limit=limit
+        )
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts by edge uuid, with the same columns and filters."""
+        return self._memory_queries.fetch_profile_facts_by_uuid(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch unresolved edge-invalidation conflicts touching the given edges."""
+        return self._memory_queries.fetch_fact_conflicts(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        """Fetch mention totals and surface forms for the given nodes."""
+        return self._memory_queries.fetch_profile_mentions(
+            node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
+        )
+
+    def count_current_assertions(
+        self, subject_uuids: list[str], *, namespace: str | None = None
+    ) -> int:
+        """Count current typed assertions for the given subjects."""
+        return self._typed_assertions.count_current_assertions(
+            subject_uuids, namespace=namespace
+        )
+
     def fetch_candidate_fact_edges(
         self, node_uuids: list[str]
     ) -> list[dict[str, object]]:

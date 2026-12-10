@@ -1,0 +1,679 @@
+"""Offline tests for the computed entity profile (E2c part 2).
+
+The fake adapter exposes ONLY the read methods the profile may use; any other
+attribute access raises, so a write or an access touch would fail the test.
+Every test names the rule it guards and fails if that rule is removed.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import typing
+from datetime import datetime, timezone
+
+import pytest
+
+from menhir.domain import entity_profile as ep
+from menhir.domain.scalar_changes import EntityValues, ValueChange, slot_changes
+from menhir.domain.scalar_state_fold import fold_assertions
+from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
+from menhir.services import entity_profile_service as svc
+from menhir.services.entity_profile_service import run_entity_profile
+
+NS = "ns"
+NOW = datetime(2026, 6, 1, tzinfo=timezone.utc)
+D1 = "2026-01-01T00:00:00+00:00"
+D2 = "2026-01-02T00:00:00+00:00"
+D2_Z = "2026-01-02T00:00:00Z"
+D3 = "2026-01-03T00:00:00+00:00"
+D4 = "2026-01-04T00:00:00+00:00"
+FUTURE = "2027-01-01T00:00:00+00:00"
+SECRET = "AKIA" + "IOSFODNN7EXAMPLE"
+SELF_A = self_uuid_for_namespace(NS)
+SELF_I = inferred_self_uuid_for_namespace(NS)
+
+READ_METHODS = {
+    "resolve_timeline_subject", "fetch_profile_entity", "fetch_profile_facts",
+    "fetch_profile_facts_by_uuid", "fetch_fact_conflicts", "fetch_profile_mentions",
+    "count_current_assertions", "scalar_state_service",
+}
+
+
+def entity(uuid="ent-1", name="Rachel", **over):
+    row = {
+        "uuid": uuid, "name": name, "entity_kind": "person", "is_self": False,
+        "entity_role": None, "self_tier": None, "merged_from": [],
+    }
+    row.update(over)
+    return row
+
+
+def fact(uuid, text, *, src="ent-1", tgt="ent-2", valid_at=D1, invalid_at=None, expired_at=None,
+         created_at=D1, reference_time=None, reason=None, by_edge=None, relation="KNOWS",
+         src_name="Rachel", tgt_name="Bob"):
+    return {
+        "uuid": uuid, "fact": text, "name": relation, "source_uuid": src, "source_name": src_name,
+        "target_uuid": tgt, "target_name": tgt_name, "valid_at": valid_at, "invalid_at": invalid_at,
+        "created_at": created_at, "expired_at": expired_at, "reference_time": reference_time,
+        "ended_by_reason": reason, "ended_by_episode": None, "ended_by_edge": by_edge,
+    }
+
+
+def replaced(uuid, text, by_edge, *, invalid_at=D2, reason="newer_candidate", created_at=D1, **kw):
+    return fact(uuid, text, invalid_at=invalid_at, expired_at=D3, reason=reason, by_edge=by_edge,
+                created_at=created_at, **kw)
+
+
+def surface(name, episodes, kind="person"):
+    return {"surface": json.dumps({"k": kind, "s": name}), "episodes": episodes,
+            "first_seen": D1, "last_seen": D2}
+
+
+def arow(assertion_id, value, subject="ent-1", *, operation="absolute", valid_at=D1,
+         learned_at=None, attribute="mood", value_kind="status", time_basis="explicit",
+         absolute_semantics="ordinary"):
+    return {
+        "assertion_id": assertion_id, "subject_uuid": subject, "subject_display": "x",
+        "attribute": attribute, "scope": "", "value_kind": value_kind, "unit": "",
+        "operation": operation, "value": value, "valid_at": valid_at,
+        "learned_at": learned_at or valid_at, "evidence_tier": "user", "episode_uuid": "ep-1",
+        "time_basis": time_basis, "absolute_semantics": absolute_semantics,
+    }
+
+
+class _ValueService:
+    def __init__(self, rows_by_uuid):
+        self._rows = rows_by_uuid
+
+    def entity_values(self, subject_uuid, *, namespace=None, as_of=None):
+        rows = list(self._rows.get(subject_uuid, []))
+        return EntityValues(
+            result=fold_assertions(rows, as_of=as_of, include_occurrences=False),
+            changes=slot_changes(rows, as_of=as_of), rows=rows)
+
+
+class FakeAdapter:
+    """Only the profile's read methods exist; everything else raises."""
+
+    def __init__(self, entities=None, facts=(), by_uuid=(), conflicts=(), mentions=None,
+                 assertions=None, pending=0, resolve=None, entity_hook=None):
+        self.entities = dict(entities if entities is not None else {"ent-1": entity()})
+        self.facts = list(facts)
+        self.by_uuid = {row["uuid"]: row for row in by_uuid}
+        self.conflicts = list(conflicts)
+        self.mentions = mentions or {"mention_count": 0, "first_seen": None, "last_seen": None,
+                                     "surfaces": []}
+        self.assertions = assertions or {}
+        self.pending = pending
+        self.resolve = resolve
+        self.entity_hook = entity_hook
+        self.calls: list[tuple[str, dict]] = []
+
+    def __getattr__(self, name):
+        raise AssertionError(f"profile read touched {name}")
+
+    def _log(self, name, **kw):
+        self.calls.append((name, kw))
+
+    def count(self, name):
+        return sum(1 for call, _ in self.calls if call == name)
+
+    def resolve_timeline_subject(self, *, subject, namespace):
+        self._log("resolve_timeline_subject", subject=subject)
+        if self.resolve is not None:
+            return self.resolve
+        return [{"uuid": subject, "name": "x"}] if subject in self.entities else []
+
+    def fetch_profile_entity(self, *, node_uuid, namespace):
+        self._log("fetch_profile_entity", node_uuid=node_uuid)
+        if self.entity_hook is not None:
+            self.entity_hook(self, self.count("fetch_profile_entity"))
+        row = self.entities.get(node_uuid)
+        return None if row is None else json.loads(json.dumps(row))
+
+    def fetch_profile_facts(self, *, node_uuids, namespace, limit):
+        self._log("fetch_profile_facts", node_uuids=list(node_uuids), limit=limit)
+        return self.facts[:limit]
+
+    def fetch_profile_facts_by_uuid(self, *, edge_uuids, namespace):
+        self._log("fetch_profile_facts_by_uuid", edge_uuids=list(edge_uuids))
+        return [self.by_uuid[u] for u in edge_uuids if u in self.by_uuid]
+
+    def fetch_fact_conflicts(self, *, edge_uuids, namespace):
+        self._log("fetch_fact_conflicts", edge_uuids=list(edge_uuids))
+        return [c for c in self.conflicts
+                if c["kept_edge_uuid"] in edge_uuids or c["cause_edge_uuid"] in edge_uuids]
+
+    def fetch_profile_mentions(self, *, node_uuids, namespace, surface_limit):
+        self._log("fetch_profile_mentions", node_uuids=list(node_uuids), surface_limit=surface_limit)
+        return self.mentions
+
+    def count_current_assertions(self, subject_uuids, *, namespace=None):
+        self._log("count_current_assertions", subject_uuids=list(subject_uuids))
+        return self.pending
+
+    def scalar_state_service(self):
+        self._log("scalar_state_service")
+        return _ValueService(self.assertions)
+
+
+async def profile(adapter, subject="ent-1", **kw):
+    kw.setdefault("now", NOW)
+    return await run_entity_profile(adapter, subject=subject, namespace=NS, **kw)
+
+
+def conflict(kept, cause, kept_by="authority"):
+    # The read returns coalesce(kept_by, 'authority'), so the column is always present.
+    return {"kept_edge_uuid": kept, "cause_edge_uuid": cause, "kept_by": kept_by, "created_at": D2}
+
+
+# ---------------------------------------------------------------- classification
+
+async def test_current_facts_are_those_not_expired_and_not_ended_by_now():
+    adapter = FakeAdapter(facts=[
+        fact("f1", "likes tea"), fact("f2", "will move", invalid_at=FUTURE)])
+    result = await profile(adapter)
+    assert [f.uuid for f in result.facts] == ["f1", "f2"]
+    assert result.past_facts == ()
+
+
+async def test_ended_when_invalid_at_has_passed_and_not_expired():
+    adapter = FakeAdapter(facts=[fact("f1", "likes tea", invalid_at=D2)])
+    result = await profile(adapter)
+    assert result.facts == ()
+    (past,) = result.past_facts
+    assert (past.kind, past.changed_at, past.by_uuid, past.by_text) == ("ended", D2, None, None)
+
+
+@pytest.mark.parametrize("reason", ["newer_candidate", "contradiction"])
+async def test_replaced_with_trusted_link_uses_parsed_dates(reason):
+    old = replaced("f1", "lives in Paris", "f2", invalid_at=D2, reason=reason)
+    new = fact("f2", "lives in Rome", valid_at=D2_Z)  # differently formatted, same instant
+    result = await profile(FakeAdapter(facts=[old, new]))
+    assert result.past_facts == ()  # shown under the fact that replaced it
+    (current,) = result.facts
+    (past,) = current.replaces
+    assert (past.uuid, past.kind, past.by_uuid, past.by_text) == ("f1", "replaced", "f2",
+                                                                 "lives in Rome")
+    assert (past.changed_at, past.said_at, past.learned_at) == (D2, None, D3)
+
+
+async def test_link_cause_date_differs_is_not_current_without_by():
+    old = replaced("f1", "lives in Paris", "f2", invalid_at=D2)
+    new = fact("f2", "lives in Rome", valid_at=D4)
+    result = await profile(FakeAdapter(facts=[old, new]))
+    (past,) = result.past_facts
+    assert (past.kind, past.by_uuid, past.by_text) == ("not_current", None, None)
+    assert result.facts[0].replaces == ()
+
+
+async def test_link_edge_missing_is_not_current_and_text_nowhere():
+    old = replaced("f1", "lives in Paris", "gone")
+    adapter = FakeAdapter(facts=[old])  # by-uuid read returns nothing: not visible
+    result = await profile(adapter)
+    (past,) = result.past_facts
+    assert (past.kind, past.by_uuid, past.by_text) == ("not_current", None, None)
+    assert ("fetch_profile_facts_by_uuid", {"edge_uuids": ["gone"]}) in adapter.calls
+
+
+async def test_hidden_replacer_text_never_appears():
+    hidden = fact("f2", "SECRET-REPLACER-TEXT", valid_at=D2, src="ent-9")
+    old = replaced("f1", "lives in Paris", "f2", invalid_at=D2)
+    adapter = FakeAdapter(facts=[old])  # f2 exists in the store but is not returned by any read
+    adapter.by_uuid = {}
+    result = await profile(adapter)
+    assert hidden["fact"] not in repr(result)
+    assert result.past_facts[0].kind == "not_current"
+
+
+async def test_replacer_fetched_by_uuid_when_not_among_rows_read():
+    old = replaced("f1", "lives in Paris", "f2", invalid_at=D2)
+    far = fact("f2", "lives in Rome", valid_at=D2, src="ent-9", tgt="ent-8")
+    adapter = FakeAdapter(facts=[old], by_uuid=[far])
+    result = await profile(adapter)
+    (past,) = result.past_facts
+    assert (past.kind, past.by_uuid, past.by_text) == ("replaced", "f2", "lives in Rome")
+    assert [f.uuid for f in result.facts] == []  # the fetched edge is not added to facts
+
+
+async def test_own_end_is_ended_other_reasons_are_not_current():
+    rows = [
+        replaced("f1", "a", None, reason="own_end", invalid_at=D2),
+        replaced("f2", "b", None, reason="surprise", invalid_at=D2),
+        replaced("f3", "c", None, reason=None, invalid_at=D2),
+        replaced("f4", "d", "f4", reason="newer_candidate", invalid_at=D2),  # points at itself
+    ]
+    result = await profile(FakeAdapter(facts=rows))
+    kinds = {p.uuid: p.kind for p in result.past_facts}
+    assert kinds == {"f1": "ended", "f2": "not_current", "f3": "not_current", "f4": "not_current"}
+
+
+async def test_not_current_without_invalid_at_has_no_changed_at():
+    row = fact("f1", "a", expired_at=D3, reason="surprise")
+    (past,) = (await profile(FakeAdapter(facts=[row]))).past_facts
+    assert (past.kind, past.changed_at, past.learned_at) == ("not_current", None, D3)
+
+
+async def test_said_date_only_when_replacer_valid_at_equals_its_own_reference_time():
+    old = replaced("f1", "a", "f2", invalid_at=D2)
+    said = fact("f2", "b", valid_at=D2, reference_time=D2_Z)
+    (past,) = (await profile(FakeAdapter(facts=[old, said]))).facts[0].replaces
+    assert (past.changed_at, past.said_at) == (None, D2)
+
+
+async def test_past_facts_reference_time_does_not_make_a_said_date():
+    old = replaced("f1", "a", "f2", invalid_at=D2, reference_time=D2)
+    new = fact("f2", "b", valid_at=D2, reference_time=D4)
+    (past,) = (await profile(FakeAdapter(facts=[old, new]))).facts[0].replaces
+    assert (past.changed_at, past.said_at) == (D2, None)
+
+
+@pytest.mark.parametrize("mode", ["latest", "all"])
+async def test_chain_a_b_c_shows_only_the_direct_replacement(mode):
+    a = replaced("fa", "a", "fb", invalid_at=D1)
+    b = replaced("fb", "b", "fc", invalid_at=D2, created_at=D2, valid_at=D1)
+    c = fact("fc", "c", valid_at=D2, created_at=D3)
+    result = await profile(FakeAdapter(facts=[c, b, a]), changes=mode)
+    (current,) = result.facts
+    assert [p.uuid for p in current.replaces] == ["fb"]
+    assert current.replaces[0].by_uuid == "fc"
+    assert [p.uuid for p in result.past_facts] == ["fa"]  # A was replaced by B, itself past
+    assert result.past_facts[0].by_uuid == "fb"
+
+
+# ---------------------------------------------------------------- disputes
+
+async def test_dispute_shown_when_both_edges_live_and_both_stay_current():
+    rows = [fact("f1", "lives in Paris"), fact("f2", "lives in Rome")]
+    adapter = FakeAdapter(facts=rows, conflicts=[conflict("f1", "f2")])
+    result = await profile(adapter)
+    (dispute,) = result.disputed_facts
+    assert (dispute.kept_uuid, dispute.kept_text, dispute.cause_uuid, dispute.cause_text,
+            dispute.kept_by) == ("f1", "lives in Paris", "f2", "lives in Rome", "authority")
+    assert all(f.disputed for f in result.facts) and len(result.facts) == 2
+
+
+async def test_dispute_with_expired_side_is_not_shown():
+    rows = [fact("f1", "a"), fact("f2", "b", invalid_at=D2)]
+    result = await profile(FakeAdapter(facts=rows, conflicts=[conflict("f1", "f2")]))
+    assert result.disputed_facts == ()
+    assert not result.facts[0].disputed
+
+
+async def test_dispute_with_hidden_side_is_not_shown():
+    adapter = FakeAdapter(facts=[fact("f1", "a")], conflicts=[conflict("f1", "hidden")])
+    result = await profile(adapter)
+    assert result.disputed_facts == ()
+    assert "hidden" not in repr(result)
+
+
+async def test_dispute_edge_outside_facts_read_is_fetched_if_live_but_never_a_fact():
+    far = fact("f9", "far away", src="ent-9", tgt="ent-8")
+    adapter = FakeAdapter(facts=[fact("f1", "a")], by_uuid=[far], conflicts=[conflict("f1", "f9")])
+    result = await profile(adapter)
+    assert [d.cause_text for d in result.disputed_facts] == ["far away"]
+    assert [f.uuid for f in result.facts] == ["f1"]
+
+
+async def test_dispute_edge_outside_facts_read_is_dropped_if_expired():
+    far = fact("f9", "far away", src="ent-9", tgt="ent-8", invalid_at=D2)
+    adapter = FakeAdapter(facts=[fact("f1", "a")], by_uuid=[far], conflicts=[conflict("f1", "f9")])
+    assert (await profile(adapter)).disputed_facts == ()
+
+
+# ---------------------------------------------------------------- names and mentions
+
+async def test_names_group_sort_and_keep_own_name_even_unrecorded():
+    mentions = {"mention_count": 3, "first_seen": D1, "last_seen": D3, "surfaces": [
+        surface("Rach", 2, "person"), surface("Rach", 1, "pet"), surface("Ray", 2),
+        {"surface": "not json", "episodes": 9}, {"surface": json.dumps({"k": "x"}), "episodes": 9},
+        {"surface": json.dumps({"k": "x", "s": "  "}), "episodes": 9},
+    ]}
+    result = await profile(FakeAdapter(mentions=mentions))
+    assert [(n.name, n.count) for n in result.names] == [("Rach", 3), ("Ray", 2), ("Rachel", 0)]
+    assert (result.mention_count, result.first_seen, result.last_seen) == (3, D1, D3)
+
+
+async def test_names_over_twenty_and_surfaces_over_fifty_are_reported():
+    many = [surface(f"n{i:02d}", 1) for i in range(30)]
+    result = await profile(FakeAdapter(mentions={"mention_count": 1, "first_seen": None,
+                                                  "last_seen": None, "surfaces": many}))
+    assert len(result.names) == 20 and "names" in result.truncated
+    too_many = [surface(f"n{i:02d}", 1) for i in range(51)]
+    adapter = FakeAdapter(mentions={"mention_count": 1, "first_seen": None, "last_seen": None,
+                                    "surfaces": too_many})
+    result = await profile(adapter)
+    assert "surfaces" in result.truncated
+    assert [c for c in adapter.calls if c[0] == "fetch_profile_mentions"][0][1]["surface_limit"] == 51
+
+
+# ---------------------------------------------------------------- self tiers
+
+def _self_adapter(facts, assertions=None, **kw):
+    entities = {
+        SELF_A: entity(SELF_A, "Me", is_self=True, self_tier="anchored"),
+        SELF_I: entity(SELF_I, "me", is_self=True, self_tier="inferred"),
+    }
+    return FakeAdapter(entities=entities, facts=facts, assertions=assertions, **kw)
+
+
+async def test_self_tiers_are_tagged_and_values_never_merged():
+    facts = [
+        fact("fa", "anchored fact", src=SELF_A),
+        fact("fi", "inferred fact", src=SELF_I),
+        fact("fb", "both tiers", src=SELF_A, tgt=SELF_I),
+    ]
+    assertions = {SELF_A: [arow("a1", "calm", SELF_A)], SELF_I: [arow("i1", "tense", SELF_I)]}
+    adapter = _self_adapter(facts, assertions)
+    result = await profile(adapter, subject=SELF_A)
+    assert {f.uuid: f.tier for f in result.facts} == {"fa": "anchored", "fi": "inferred",
+                                                      "fb": "anchored"}
+    assert [(v.tier, v.value) for v in result.values] == [("anchored", "calm"), ("inferred", "tense")]
+    mention_calls = [c[1] for c in adapter.calls if c[0] == "fetch_profile_mentions"]
+    assert mention_calls == [{"node_uuids": [SELF_A], "surface_limit": 51}]  # subject tier only
+    assert adapter.count("fetch_profile_facts") == 1
+
+
+async def test_replacement_across_tiers_still_lands_in_replaces():
+    old = replaced("f1", "old", "f2", src=SELF_I)
+    new = fact("f2", "new", valid_at=D2, src=SELF_A)
+    result = await profile(_self_adapter([old, new]), subject=SELF_A)
+    (current,) = result.facts
+    assert current.tier == "anchored"
+    assert [(p.uuid, p.tier) for p in current.replaces] == [("f1", "inferred")]
+
+
+async def test_self_dispute_takes_the_kept_facts_tier():
+    rows = [fact("f1", "a", src=SELF_I), fact("f2", "b", src=SELF_A)]
+    result = await profile(_self_adapter(rows, conflicts=[conflict("f1", "f2")]), subject=SELF_A)
+    assert [d.tier for d in result.disputed_facts] == ["inferred"]
+
+
+async def test_non_self_subject_has_no_tier_and_one_entity_read_group():
+    adapter = FakeAdapter(facts=[fact("f1", "a")])
+    result = await profile(adapter)
+    assert result.facts[0].tier is None
+    assert {c[1]["node_uuid"] for c in adapter.calls if c[0] == "fetch_profile_entity"} == {"ent-1"}
+
+
+# ---------------------------------------------------------------- consistency
+
+def _hook_rename_during_first_pass(times):
+    def hook(adapter, call_no):
+        # Reads 1-2 are the first pass (before, after); change the entity between them.
+        if call_no == 2 and times >= 1:
+            adapter.entities["ent-1"] = entity(name="Renamed1")
+        if call_no == 4 and times >= 2:
+            adapter.entities["ent-1"] = entity(name="Renamed2")
+    return hook
+
+
+async def test_entity_change_during_read_causes_exactly_one_reread_then_complete():
+    adapter = FakeAdapter(facts=[fact("f1", "a")], entity_hook=_hook_rename_during_first_pass(1))
+    result = await profile(adapter)
+    assert adapter.count("fetch_profile_facts") == 2
+    assert result.state_incomplete is False and result.name == "Renamed1"
+
+
+async def test_entity_changing_again_returns_state_incomplete_without_third_pass():
+    adapter = FakeAdapter(facts=[fact("f1", "a")], entity_hook=_hook_rename_during_first_pass(2))
+    result = await profile(adapter)
+    assert adapter.count("fetch_profile_facts") == 2
+    assert result.state_incomplete is True
+
+
+async def test_entity_gone_on_reread_is_unknown_subject():
+    def hook(adapter, call_no):
+        if call_no == 2:
+            adapter.entities["ent-1"] = entity(name="Renamed1")
+        if call_no == 3:
+            adapter.entities.pop("ent-1")
+    with pytest.raises(ValueError, match="unknown subject"):
+        await profile(FakeAdapter(facts=[], entity_hook=hook))
+
+
+async def test_pending_rebind_after_merge_is_state_incomplete():
+    entities = {"ent-1": entity(merged_from=["old-1"])}
+    adapter = FakeAdapter(entities=entities, facts=[fact("f1", "a", src="old-1")], pending=2)
+    result = await profile(adapter)
+    assert result.state_incomplete is True
+    assert [c[1] for c in adapter.calls if c[0] == "count_current_assertions"] == [
+        {"subject_uuids": ["old-1"]}]
+    assert [c[1]["node_uuids"] for c in adapter.calls if c[0] == "fetch_profile_facts"] == [
+        ["ent-1", "old-1"]]
+    adapter.pending = 0
+    assert (await profile(adapter)).state_incomplete is False
+
+
+async def test_no_merge_means_no_pending_count_read():
+    adapter = FakeAdapter(facts=[])
+    assert (await profile(adapter)).state_incomplete is False
+    assert adapter.count("count_current_assertions") == 0
+
+
+# ---------------------------------------------------------------- caps and modes
+
+def _many_replaced():
+    rows = [fact("fc", "current", valid_at=D2, created_at=D4)]
+    rows += [replaced(f"fo{i}", f"old{i}", "fc", invalid_at=D2, created_at=f"2026-01-0{i + 1}T00:00:00+00:00")
+             for i in range(2)]
+    return rows
+
+
+async def test_latest_caps_replaces_first_then_cut_fact_still_shows_in_past_facts():
+    result = await profile(FakeAdapter(facts=_many_replaced()), changes="latest")
+    (current,) = result.facts
+    assert [p.uuid for p in current.replaces] == ["fo0"]  # equal dates: uuid order
+    assert [p.uuid for p in result.past_facts] == ["fo1"]
+    assert result.truncated == ("replaces",)
+
+
+async def test_all_mode_shows_every_replaced_fact_once_and_reports_nothing():
+    result = await profile(FakeAdapter(facts=_many_replaced()), changes="all")
+    (current,) = result.facts
+    assert [p.uuid for p in current.replaces] == ["fo0", "fo1"]
+    assert result.past_facts == () and result.truncated == ()
+
+
+async def test_latest_past_facts_cap_is_ten_and_all_shows_every_one():
+    rows = [fact(f"p{i:02d}", f"t{i}", invalid_at=D2, created_at=f"2026-01-{i + 1:02d}T00:00:00+00:00")
+            for i in range(11)]
+    latest = await profile(FakeAdapter(facts=rows), changes="latest")
+    assert len(latest.past_facts) == 10 and latest.truncated == ("past_facts",)
+    allm = await profile(FakeAdapter(facts=rows), changes="all")
+    assert len(allm.past_facts) == 11 and allm.truncated == ()
+
+
+async def test_facts_cap_drops_the_extra_row_before_classifying():
+    rows = [fact(f"f{i:03d}", f"t{i}") for i in range(200)]
+    rows.append(fact("extra", "EXTRA-ROW-TEXT", expired_at=D3))
+    adapter = FakeAdapter(facts=rows)
+    result = await profile(adapter)
+    assert len(result.facts) == 200 and result.truncated == ("facts",)
+    assert "EXTRA-ROW-TEXT" not in repr(result) and result.past_facts == ()
+    assert [c[1]["limit"] for c in adapter.calls if c[0] == "fetch_profile_facts"] == [201]
+
+
+# ---------------------------------------------------------------- values
+
+def _value_history():
+    return [arow("a1", "calm", valid_at=D1), arow("a2", "tense", valid_at=D2),
+            arow("a3", "happy", valid_at=D3)]
+
+
+async def test_values_carry_since_and_latest_vs_all_changes():
+    adapter = FakeAdapter(assertions={"ent-1": _value_history()})
+    latest = await profile(adapter, changes="latest")
+    (value,) = latest.values
+    assert (value.value, value.since, value.tier, value.evidence_tier, value.basis) == (
+        "happy", D3, None, "user", "stated")
+    assert [c.previous_value for c in value.changes] == ["tense"]
+    assert latest.truncated == ("changes",)
+    allm = await profile(adapter, changes="all")
+    assert [c.previous_value for c in allm.values[0].changes] == ["tense", "calm"]
+    assert allm.truncated == ()
+
+
+async def test_all_mode_reports_a_value_history_longer_than_the_change_cap():
+    rows = [arow(f"a{i:02d}", f"mood-{i}", valid_at=f"2026-01-{i + 1:02d}T00:00:00+00:00")
+            for i in range(22)]
+    result = await profile(FakeAdapter(assertions={"ent-1": rows}), changes="all")
+    (value,) = result.values
+    assert value.value == "mood-21" and len(value.changes) == 20
+    assert result.truncated == ("changes",)
+
+
+async def test_ended_value_and_disputed_value():
+    rows = [arow("a1", "calm"), arow("e1", "calm", operation="expire", valid_at=D2),
+            arow("b1", "x", attribute="job", valid_at=D2), arow("b2", "y", attribute="job",
+                                                               valid_at=D2)]
+    result = await profile(FakeAdapter(assertions={"ent-1": rows}))
+    (ended,) = result.ended_values
+    assert (ended.attribute, ended.last_value, ended.ended_at) == ("mood", "calm", D2)
+    (disputed,) = result.disputed_values
+    assert (disputed.attribute, disputed.values) == ("job", ("x", "y"))
+    assert result.values == ()  # a disputed slot has no current value
+
+
+def test_value_without_known_start_has_no_since():
+    rows = [arow("a1", "calm")]
+    entity_values = EntityValues(result=fold_assertions(rows, as_of=NOW, include_occurrences=False),
+                                 changes={}, rows=rows)  # e.g. a counted-only slot
+    values, _, _, cut = ep.build_values(entity_values)
+    assert values[0].since is None and cut is False
+
+
+# ---------------------------------------------------------------- scrub
+
+async def test_secrets_scrubbed_everywhere_text_is_returned():
+    s = SECRET
+    old = replaced("f1", f"old {s}", "f2", invalid_at=D2, relation=f"REL{s}")
+    new = fact("f2", f"new {s}", valid_at=D2, src_name=f"src{s}", tgt_name=f"tgt{s}")
+    other = fact("f3", f"other {s}")
+    rows = [arow("a1", f"v{s}", valid_at=D1), arow("a2", f"w{s}", valid_at=D2),
+            arow("e1", f"w{s}", attribute="gone", operation="expire", valid_at=D2),
+            arow("g0", f"v{s}", attribute="gone", valid_at=D1),
+            arow("b1", f"x{s}", attribute="job", valid_at=D2),
+            arow("b2", f"y{s}", attribute="job", valid_at=D2)]
+    adapter = FakeAdapter(
+        entities={"ent-1": entity(name=f"Name{s}")}, facts=[old, new, other],
+        conflicts=[conflict("f2", "f3")], assertions={"ent-1": rows},
+        mentions={"mention_count": 1, "first_seen": None, "last_seen": None,
+                  "surfaces": [surface(f"alias{s}", 1)]})
+    result = await profile(adapter, changes="all")
+    text = repr(result)
+    assert s not in text and "[REDACTED" in text
+    assert result.facts[0].replaces[0].by_text.startswith("new [REDACTED")
+    assert result.disputed_facts and "[REDACTED" in result.disputed_facts[0].kept_text
+    assert any("[REDACTED" in n.name for n in result.names)
+    assert result.values[0].changes[0].previous_value.startswith("v[REDACTED")
+
+
+async def test_scrub_failure_raises(monkeypatch):
+    def boom(_text):
+        raise RuntimeError("scan failed")
+    monkeypatch.setattr(svc, "redact", boom)
+    with pytest.raises(RuntimeError, match="scan failed"):
+        await profile(FakeAdapter(facts=[fact("f1", "a")]))
+
+
+EXPECTED_UNSCRUBBED = frozenset({
+    "uuid", "source_uuid", "target_uuid", "by_uuid", "kept_uuid", "cause_uuid", "assertion_id",
+    "valid_at", "changed_at", "said_at", "learned_at", "ended_at", "since", "first_seen",
+    "last_seen", "kind", "tier", "evidence_tier", "basis", "value_kind", "kept_by", "truncated",
+})
+
+
+def _build(tp):
+    origin = typing.get_origin(tp)
+    if tp is str or tp is typing.Any or (origin is typing.Union and str in typing.get_args(tp)) \
+            or str(tp) in ("str | None",):
+        return "x " + SECRET
+    if origin is tuple:
+        return (_build(typing.get_args(tp)[0]),)
+    if dataclasses.is_dataclass(tp):
+        return _build_dc(tp)
+    if tp is bool:
+        return False
+    if tp is int:
+        return 1
+    return None
+
+
+def _build_dc(cls):
+    hints = typing.get_type_hints(cls)
+    return cls(**{f.name: _build(hints[f.name]) for f in dataclasses.fields(cls)})
+
+
+def _walk(node, seen):
+    if dataclasses.is_dataclass(node):
+        for f in dataclasses.fields(node):
+            _walk_field(node, f.name, getattr(node, f.name), seen)
+    elif isinstance(node, tuple):
+        for item in node:
+            _walk(item, seen)
+
+
+def _walk_field(owner, name, value, seen):
+    if isinstance(value, str):
+        seen.add((type(owner).__name__, name))
+        if name in EXPECTED_UNSCRUBBED:
+            assert value == "x " + SECRET
+        else:
+            assert SECRET not in value, f"{type(owner).__name__}.{name} left unscrubbed"
+    elif isinstance(value, tuple) and any(isinstance(item, str) for item in value):
+        for item in value:  # e.g. DisputedValue.values
+            _walk_field(owner, name, item, seen)
+    else:
+        _walk(value, seen)
+
+
+def test_every_text_field_of_the_profile_tree_is_scrubbed_unless_listed():
+    assert svc.UNSCRUBBED_FIELDS == EXPECTED_UNSCRUBBED
+    sample = _build_dc(ep.EntityProfile)
+    scrubbed = svc._scrub(sample)
+    seen: set = set()
+    _walk(scrubbed, seen)
+    names = {name for _, name in seen}
+    assert {"text", "name", "by_text", "kept_text", "cause_text", "value", "last_value",
+            "previous_value", "attribute"} <= names
+    # every str-typed field of every profile dataclass is reached by the walk
+    for cls in (ep.PastFact, ep.Fact, ep.Dispute, ep.NameCount, ep.ValueView, ep.EndedValue,
+                ep.DisputedValue, ep.EntityProfile, ValueChange):
+        for f in dataclasses.fields(cls):
+            if "str" in str(typing.get_type_hints(cls)[f.name]) or "Any" in str(
+                    typing.get_type_hints(cls)[f.name]):
+                assert any(c == cls.__name__ and n == f.name for c, n in seen), (cls, f.name)
+
+
+# ---------------------------------------------------------------- arguments and read surface
+
+@pytest.mark.parametrize("kwargs", [{"changes": "some"}, {"subject": "  "}, {"subject": ""}])
+async def test_bad_arguments_raise_value_error(kwargs):
+    with pytest.raises(ValueError):
+        await profile(FakeAdapter(), **({"subject": "ent-1"} | kwargs))
+
+
+async def test_unknown_and_ambiguous_subject_messages():
+    with pytest.raises(ValueError, match="^unknown subject$"):
+        await profile(FakeAdapter(), subject="nobody")
+    two = [{"uuid": "u1", "name": "Rachel"}, {"uuid": "u2", "name": None}]
+    with pytest.raises(ValueError, match=r"^ambiguous subject; candidates: Rachel \(u1\), u2 \(u2\)$"):
+        await profile(FakeAdapter(resolve=two), subject="Rachel")
+
+
+async def test_entity_not_visible_is_unknown_subject():
+    adapter = FakeAdapter(entities={}, resolve=[{"uuid": "ent-1", "name": "Rachel"}])
+    with pytest.raises(ValueError, match="^unknown subject$"):
+        await profile(adapter)
+
+
+async def test_only_read_methods_are_used_and_others_raise():
+    adapter = FakeAdapter(
+        facts=[fact("f1", "a"), replaced("f2", "b", "f3"), fact("f3", "c", valid_at=D2)],
+        conflicts=[conflict("f1", "f3")], assertions={"ent-1": _value_history()})
+    await profile(adapter, now=None)  # default now
+    assert {name for name, _ in adapter.calls} <= READ_METHODS
+    with pytest.raises(AssertionError):
+        adapter.touch_last_accessed()

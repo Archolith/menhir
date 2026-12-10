@@ -99,6 +99,51 @@ class MemoryReadMixin:
             node_uuids, namespace=namespace
         )
 
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_profile_entity_impl(
+            node_uuid=node_uuid, namespace=namespace
+        )
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_profile_facts_impl(
+            node_uuids=node_uuids, namespace=namespace, limit=limit
+        )
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_profile_facts_by_uuid_impl(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_fact_conflicts_impl(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_profile_mentions_impl(
+            node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
+        )
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 

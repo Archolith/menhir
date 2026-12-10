@@ -1,0 +1,512 @@
+"""Entity profile domain: pure classification and assembly for one entity.
+
+Pure and offline: no IO, no asyncio. Plain dict rows in, frozen dataclasses
+out. All date comparisons use ``parse_iso8601`` on parsed datetimes, never
+string comparison. The service layer reads rows and passes them here; this
+module decides current vs past facts, disputes, names, and scalar values,
+and applies every output cap in ``assemble_profile`` (the one place).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from typing import Any
+
+from menhir.domain.assertion_operations import sets_value
+from menhir.domain.scalar_changes import EntityValues, SlotChanges, ValueChange
+from menhir.domain.scalar_state_fold import AMBIGUOUS_ANCHOR
+from menhir.domain.temporal import parse_iso8601
+from menhir.domain.typed_assertion import normalize_scalar, slot_of
+
+MAX_FACTS = 200
+MAX_SURFACES = 50
+MAX_NAMES = 20
+LATEST_PAST_FACTS = 10
+LATEST_CHANGES = 1
+ALL_CHANGES = 20
+LATEST_REPLACES = 1
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True)
+class PastFact:
+    uuid: str
+    text: str
+    relation: str | None
+    source_uuid: str
+    source_name: str | None
+    target_uuid: str
+    target_name: str | None
+    kind: str
+    by_uuid: str | None
+    by_text: str | None
+    changed_at: str | None
+    said_at: str | None
+    learned_at: str | None
+    tier: str | None
+
+
+@dataclass(frozen=True)
+class Fact:
+    uuid: str
+    text: str
+    relation: str | None
+    source_uuid: str
+    source_name: str | None
+    target_uuid: str
+    target_name: str | None
+    valid_at: str | None
+    tier: str | None
+    disputed: bool = False
+    replaces: tuple[PastFact, ...] = ()
+
+
+@dataclass(frozen=True)
+class Dispute:
+    kept_uuid: str
+    kept_text: str
+    cause_uuid: str
+    cause_text: str
+    kept_by: str | None
+    tier: str | None
+
+
+@dataclass(frozen=True)
+class NameCount:
+    name: str
+    count: int
+
+
+@dataclass(frozen=True)
+class ValueView:
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    value: Any
+    since: str | None
+    evidence_tier: str
+    basis: str
+    tier: str | None
+    changes: tuple[ValueChange, ...] = ()
+
+
+@dataclass(frozen=True)
+class EndedValue:
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    last_value: Any
+    ended_at: str | None
+    tier: str | None
+    changes: tuple[ValueChange, ...] = ()
+
+
+@dataclass(frozen=True)
+class DisputedValue:
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    values: tuple[Any, ...]
+    tier: str | None
+
+
+@dataclass(frozen=True)
+class EntityProfile:
+    uuid: str
+    name: str
+    kind: str | None = None
+    is_self: bool = False
+    names: tuple[NameCount, ...] = ()
+    facts: tuple[Fact, ...] = ()
+    past_facts: tuple[PastFact, ...] = ()
+    values: tuple[ValueView, ...] = ()
+    ended_values: tuple[EndedValue, ...] = ()
+    disputed_facts: tuple[Dispute, ...] = ()
+    disputed_values: tuple[DisputedValue, ...] = ()
+    mention_count: int = 0
+    first_seen: str | None = None
+    last_seen: str | None = None
+    state_incomplete: bool = False
+    truncated: tuple[str, ...] = ()
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+def _opt_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    return text if text else None
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def is_live(row: Mapping[str, Any], *, now: datetime) -> bool:
+    """A fact row is live when it is not expired and not ended at or before ``now``."""
+    if _opt_text(row.get("expired_at")) is not None:
+        return False
+    invalid_dt = parse_iso8601(_opt_text(row.get("invalid_at")))
+    return invalid_dt is None or invalid_dt > _aware(now)
+
+
+def fact_from_row(row: Mapping[str, Any], *, tier: str | None = None) -> Fact:
+    return Fact(
+        uuid=_text(row.get("uuid")), text=_text(row.get("fact")),
+        relation=_opt_text(row.get("name")),
+        source_uuid=_text(row.get("source_uuid")),
+        source_name=_opt_text(row.get("source_name")),
+        target_uuid=_text(row.get("target_uuid")),
+        target_name=_opt_text(row.get("target_name")),
+        valid_at=_opt_text(row.get("valid_at")), tier=tier,
+    )
+
+
+def _past_kind_for_expired(
+    row: Mapping[str, Any],
+    *,
+    uuid: str,
+    invalid_raw: str | None,
+    invalid_dt: datetime | None,
+    visible_by_uuid: Mapping[str, Mapping[str, Any]],
+) -> tuple[str, str | None, str | None, str | None, str | None]:
+    """Return (kind, by_uuid, by_text, changed_at, said_at) for an expired fact (R2)."""
+    reason = _opt_text(row.get("ended_by_reason"))
+    if reason == "own_end":
+        return "ended", None, None, invalid_raw, None
+    if reason not in ("newer_candidate", "contradiction"):
+        return "not_current", None, None, invalid_raw, None
+    replacer_uuid = _opt_text(row.get("ended_by_edge"))
+    if replacer_uuid is None or replacer_uuid == uuid:
+        return "not_current", None, None, invalid_raw, None
+    replacer = visible_by_uuid.get(replacer_uuid)
+    if replacer is None:
+        return "not_current", None, None, invalid_raw, None
+    replacer_valid_dt = parse_iso8601(_opt_text(replacer.get("valid_at")))
+    if replacer_valid_dt is None or invalid_dt is None or replacer_valid_dt != invalid_dt:
+        return "not_current", None, None, invalid_raw, None
+    by_text = _text(replacer.get("fact"))
+    replacer_ref_dt = parse_iso8601(_opt_text(replacer.get("reference_time")))
+    if replacer_ref_dt is not None and replacer_valid_dt == replacer_ref_dt:
+        # The replacer's date is only when it was said, not when the change happened.
+        return "replaced", replacer_uuid, by_text, None, invalid_raw
+    return "replaced", replacer_uuid, by_text, invalid_raw, None
+
+
+def classify_facts(
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    now: datetime,
+    visible_by_uuid: Mapping[str, Mapping[str, Any]],
+    tier_of: Callable[[Mapping[str, Any]], str | None] | None = None,
+) -> tuple[list[Fact], list[PastFact]]:
+    """Split fact rows into current facts and past facts (both newest first).
+
+    ``visible_by_uuid`` maps edge uuid to row for every visible edge (the rows
+    read plus replacing edges fetched by uuid). ``tier_of`` decides each row's
+    tier. A row uuid seen twice is classified once. A current fact's
+    ``replaces`` lists, uncapped and newest first, the past facts it directly
+    replaced, whatever their tier. Facts are never ``changed``/``corrected``.
+    """
+    now_dt = _aware(now)
+    current: list[Fact] = []
+    past_records: list[tuple[PastFact, datetime]] = []
+    seen: set[str] = set()
+    for row in rows:
+        uuid = _text(row.get("uuid"))
+        if uuid in seen:
+            continue
+        seen.add(uuid)
+        tier = tier_of(row) if tier_of is not None else None
+        if is_live(row, now=now_dt):
+            current.append(fact_from_row(row, tier=tier))
+            continue
+        invalid_raw = _opt_text(row.get("invalid_at"))
+        invalid_dt = parse_iso8601(invalid_raw)
+        expired_raw = _opt_text(row.get("expired_at"))
+        if expired_raw is None:
+            kind, by_uuid, by_text, changed_at, said_at = "ended", None, None, invalid_raw, None
+        else:
+            kind, by_uuid, by_text, changed_at, said_at = _past_kind_for_expired(
+                row, uuid=uuid, invalid_raw=invalid_raw, invalid_dt=invalid_dt,
+                visible_by_uuid=visible_by_uuid,
+            )
+        base = fact_from_row(row, tier=tier)
+        past = PastFact(
+            uuid=uuid, text=base.text, relation=base.relation,
+            source_uuid=base.source_uuid, source_name=base.source_name,
+            target_uuid=base.target_uuid, target_name=base.target_name,
+            kind=kind, by_uuid=by_uuid, by_text=by_text,
+            changed_at=changed_at, said_at=said_at, learned_at=expired_raw, tier=tier,
+        )
+        effective_dt = invalid_dt or parse_iso8601(_opt_text(row.get("created_at"))) or _EPOCH
+        past_records.append((past, effective_dt))
+    by_uuid_sorted = sorted(past_records, key=lambda item: item[0].uuid)
+    past_list = [p for p, _dt in sorted(by_uuid_sorted, key=lambda item: item[1], reverse=True)]
+    current_uuids = {fact.uuid for fact in current}
+    replaced_by: dict[str, list[PastFact]] = {}
+    for past_fact in past_list:
+        if past_fact.by_uuid is not None and past_fact.by_uuid in current_uuids:
+            replaced_by.setdefault(past_fact.by_uuid, []).append(past_fact)
+    current = [
+        replace(fact, replaces=tuple(replaced_by[fact.uuid])) if fact.uuid in replaced_by else fact
+        for fact in current
+    ]
+    return current, past_list
+
+
+def find_disputes(
+    conflicts: Iterable[Mapping[str, Any]],
+    *,
+    live_by_uuid: Mapping[str, Fact],
+) -> list[Dispute]:
+    """Show a dispute only when both edges are live and visible (``live_by_uuid``).
+
+    Texts come from those facts only; the dispute takes the kept fact's tier.
+    """
+    disputes: list[Dispute] = []
+    for row in conflicts:
+        kept_uuid = _text(row.get("kept_edge_uuid"))
+        cause_uuid = _text(row.get("cause_edge_uuid"))
+        kept = live_by_uuid.get(kept_uuid)
+        cause = live_by_uuid.get(cause_uuid)
+        if kept is None or cause is None:
+            continue
+        disputes.append(Dispute(
+            kept_uuid=kept_uuid, kept_text=kept.text,
+            cause_uuid=cause_uuid, cause_text=cause.text,
+            kept_by=_opt_text(row.get("kept_by")), tier=kept.tier,
+        ))
+    return disputes
+
+
+def mark_disputed_facts(
+    facts: Iterable[Fact], disputes: Iterable[Dispute],
+) -> list[Fact]:
+    """Return facts with ``disputed=True`` for facts in a shown dispute."""
+    disputed_uuids: set[str] = set()
+    for dispute in disputes:
+        disputed_uuids.add(dispute.kept_uuid)
+        disputed_uuids.add(dispute.cause_uuid)
+    return [
+        replace(fact, disputed=True) if fact.uuid in disputed_uuids else fact
+        for fact in facts
+    ]
+
+
+def _surface_name(row: Mapping[str, Any]) -> str | None:
+    raw = row.get("surface")
+    if isinstance(raw, str):
+        try:
+            payload: Any = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+    else:
+        payload = raw
+    if not isinstance(payload, Mapping):
+        return None
+    name = payload.get("s")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    return name
+
+
+def _episodes(row: Mapping[str, Any]) -> int:
+    raw = row.get("episodes")
+    if isinstance(raw, bool):
+        return 0
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    if isinstance(raw, str):
+        try:
+            return int(raw.strip())
+        except ValueError:
+            return 0
+    return 0
+
+
+def parse_names(
+    surface_rows: Iterable[Mapping[str, Any]],
+    *,
+    own_name: str,
+) -> list[NameCount]:
+    """Group surface rows by exact name, summing counts over kinds.
+
+    Malformed rows are skipped. Most used first, then name. The entity's own
+    name is always present (count 0 when never recorded). Uncapped.
+    """
+    counts: dict[str, int] = {}
+    for row in surface_rows:
+        name = _surface_name(row)
+        if name is None:
+            continue
+        counts[name] = counts.get(name, 0) + _episodes(row)
+    if own_name and own_name not in counts:
+        counts[own_name] = 0
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [NameCount(name=name, count=count) for name, count in ordered]
+
+
+def _slot_parts(slot_key: tuple[str, ...]) -> tuple[str, str, str, str]:
+    """(attribute, scope, value_kind, unit) of a ``slot_of`` key."""
+    return slot_key[1], slot_key[2], slot_key[3], slot_key[4]
+
+
+def _tied_values(rows: Iterable[Mapping[str, Any]], slot_key: tuple[str, ...]) -> tuple[Any, ...]:
+    slot_rows = [
+        row for row in rows
+        if slot_of(dict(row)) == slot_key and sets_value(row.get("operation"))
+    ]
+    if not slot_rows:
+        return ()
+    latest_dt = max((parse_iso8601(row.get("valid_at")) or _EPOCH) for row in slot_rows)
+    distinct: dict[Any, Any] = {}
+    for row in slot_rows:
+        if (parse_iso8601(row.get("valid_at")) or _EPOCH) != latest_dt:
+            continue
+        normalized = normalize_scalar(row.get("value"))
+        if normalized not in distinct:
+            distinct[normalized] = row.get("value")
+    return tuple(distinct[normalized] for normalized in sorted(distinct))
+
+
+def build_values(
+    entity_values: EntityValues,
+    *,
+    tier: str | None = None,
+) -> tuple[list[ValueView], list[EndedValue], list[DisputedValue], bool]:
+    """Build current, ended and disputed scalar values from one fold result.
+
+    ``changes`` are uncapped here (as many as scalar_changes kept, newest
+    first). The last item says whether scalar_changes itself dropped changes
+    for a slot shown (an upstream cap); ``assemble_profile`` does the output
+    capping.
+    """
+    changes_map: Mapping[tuple, SlotChanges] = entity_values.changes or {}
+    upstream_cut = False
+    values: list[ValueView] = []
+    for state in entity_values.result.states:
+        slot = changes_map.get(state.slot_key)
+        if slot is not None and slot.truncated:
+            upstream_cut = True
+        values.append(ValueView(
+            attribute=state.attribute, scope=state.scope, value_kind=state.value_kind,
+            unit=state.unit, value=state.value,
+            since=slot.since if slot is not None else None,
+            evidence_tier=state.effective_tier, basis=state.basis, tier=tier,
+            changes=tuple(slot.changes) if slot is not None else (),
+        ))
+    ended: list[EndedValue] = []
+    for expiry in entity_values.result.expiries:
+        slot = changes_map.get(expiry.slot_key)
+        if slot is not None and slot.truncated:
+            upstream_cut = True
+        attribute, scope, value_kind, unit = _slot_parts(expiry.slot_key)
+        ended.append(EndedValue(
+            attribute=attribute, scope=scope, value_kind=value_kind, unit=unit,
+            last_value=expiry.expired_value, ended_at=expiry.valid_at or None, tier=tier,
+            changes=tuple(slot.changes) if slot is not None else (),
+        ))
+    disputed: list[DisputedValue] = []
+    for abstention in entity_values.result.abstentions:
+        if abstention.reason != AMBIGUOUS_ANCHOR:
+            continue
+        attribute, scope, value_kind, unit = _slot_parts(abstention.slot_key)
+        disputed.append(DisputedValue(
+            attribute=attribute, scope=scope, value_kind=value_kind, unit=unit,
+            values=_tied_values(entity_values.rows, abstention.slot_key), tier=tier,
+        ))
+    return values, ended, disputed, upstream_cut
+
+
+def assemble_profile(
+    *,
+    uuid: str,
+    name: str,
+    kind: str | None = None,
+    is_self: bool = False,
+    names: Iterable[NameCount] = (),
+    facts: Iterable[Fact] = (),
+    past_facts: Iterable[PastFact] = (),
+    values: Iterable[ValueView] = (),
+    ended_values: Iterable[EndedValue] = (),
+    disputed_facts: Iterable[Dispute] = (),
+    disputed_values: Iterable[DisputedValue] = (),
+    mention_count: int = 0,
+    first_seen: str | None = None,
+    last_seen: str | None = None,
+    state_incomplete: bool = False,
+    facts_more: bool = False,
+    surfaces_more: bool = False,
+    slot_changes_truncated: bool = False,
+    changes_mode: str = "latest",
+) -> EntityProfile:
+    """Assemble the profile from UNCAPPED pieces; cap once and set ``truncated``.
+
+    ``truncated`` is the sorted tuple of section names ("facts", "surfaces",
+    "names", "past_facts", "replaces", "changes") for any cap that dropped
+    something. The service sets ``facts_more`` when it read MAX_FACTS + 1 rows
+    and ``surfaces_more`` when it read MAX_SURFACES + 1 surface rows;
+    ``slot_changes_truncated`` is scalar_changes' own cap (``build_values``).
+    Order: ``replaces`` is capped first, then the past facts it still shows
+    are removed from ``past_facts``, so a replaced fact cut from ``replaces``
+    still appears in ``past_facts`` (subject to its own cap).
+    """
+    truncated: set[str] = set()
+    if facts_more:
+        truncated.add("facts")
+    if surfaces_more:
+        truncated.add("surfaces")
+    if slot_changes_truncated:
+        truncated.add("changes")
+    latest = changes_mode == "latest"
+
+    names_list = list(names)
+    if len(names_list) > MAX_NAMES:
+        truncated.add("names")
+        names_list = names_list[:MAX_NAMES]
+
+    facts_list: list[Fact] = []
+    for fact in facts:
+        if latest and len(fact.replaces) > LATEST_REPLACES:
+            truncated.add("replaces")
+            fact = replace(fact, replaces=tuple(fact.replaces[:LATEST_REPLACES]))
+        facts_list.append(fact)
+    shown = {past.uuid for fact in facts_list for past in fact.replaces}
+    past_list = [past for past in past_facts if past.uuid not in shown]
+    if latest and len(past_list) > LATEST_PAST_FACTS:
+        truncated.add("past_facts")
+        past_list = past_list[:LATEST_PAST_FACTS]
+
+    cap = LATEST_CHANGES if latest else ALL_CHANGES
+    values_list: list[ValueView] = []
+    for value in values:
+        if len(value.changes) > cap:
+            truncated.add("changes")
+            value = replace(value, changes=tuple(value.changes[:cap]))
+        values_list.append(value)
+    ended_list: list[EndedValue] = []
+    for ended in ended_values:
+        if len(ended.changes) > cap:
+            truncated.add("changes")
+            ended = replace(ended, changes=tuple(ended.changes[:cap]))
+        ended_list.append(ended)
+
+    return EntityProfile(
+        uuid=uuid, name=name, kind=kind, is_self=is_self,
+        names=tuple(names_list), facts=tuple(facts_list), past_facts=tuple(past_list),
+        values=tuple(values_list), ended_values=tuple(ended_list),
+        disputed_facts=tuple(disputed_facts), disputed_values=tuple(disputed_values),
+        mention_count=mention_count, first_seen=first_seen, last_seen=last_seen,
+        state_incomplete=state_incomplete, truncated=tuple(sorted(truncated)),
+    )

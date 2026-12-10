@@ -53,6 +53,11 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_FLAG, _FLAGM + "_fetch_flagged_pin_counts_impl", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "fetch_memories_by_scope", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
+    (
+        _I + "memory_queries_provenance.py",
+        "MemoryProvenanceMixin._fetch_profile_entity_impl",
+        VISIBILITY,
+    ): "DEFAULT",
     # Views never carry memory_retired, so these are unchanged by the marker.
     (_SV, _SVM + "_fetch_current", VISIBILITY): "DEFAULT",
     (_SV, _SVM + "_view_visibility", VISIBILITY): "DEFAULT",

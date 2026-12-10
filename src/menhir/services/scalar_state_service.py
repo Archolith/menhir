@@ -33,6 +33,7 @@ from typing import Any, Protocol
 
 from menhir.domain.assertion_operations import is_counting_occurrence, is_listed_in_history
 from menhir.domain.exact_json import dumps_exact
+from menhir.domain.scalar_changes import EntityValues, slot_changes
 from menhir.domain.scalar_history import MALFORMED_VALID_AT, build_history
 from menhir.domain.scalar_state_fold import Expiry, FoldResult, fold_assertions
 from menhir.infrastructure import consolidation_audit as _audit
@@ -119,6 +120,17 @@ class ScalarStateService(
         rows = self._assertions.materializable_assertions_for_entity(subject_uuid, namespace=namespace)
         return fold_assertions(rows, as_of=as_of, include_occurrences=self._counting_enabled,
                                count_match=self._count_match)
+
+    def entity_values(
+        self, subject_uuid: str, *, namespace: str | None = None, as_of: datetime | None = None,
+    ) -> EntityValues:
+        """Pure read+fold+changes (no writes, no View access): one materializable read, then the
+        same fold as `fold_entity` plus the per-slot change history over the SAME rows."""
+        rows = self._assertions.materializable_assertions_for_entity(subject_uuid, namespace=namespace)
+        result = fold_assertions(rows, as_of=as_of, include_occurrences=self._counting_enabled,
+                                 count_match=self._count_match)
+        changes = slot_changes(rows, as_of=as_of)
+        return EntityValues(result=result, changes=changes, rows=rows)
 
     def current_authority(
         self, subject_uuid: str, *, namespace: str | None = None, as_of: datetime | None = None,

@@ -255,6 +255,27 @@ class TypedAssertionWriteMixin:
             row["namespace"] = normalize_namespace(row.get("namespace"))
         return hydrated
 
+    def count_current_assertions(
+        self, subject_uuids: list[str], *, namespace: str | None = None
+    ) -> int:
+        """Count current (non-superseded) assertions for the given subjects."""
+        if not subject_uuids:
+            return 0
+        preds = ["a.subject_uuid IN $subject_uuids", "NOT coalesce(a.superseded, false)"]
+        params: dict[str, Any] = {"subject_uuids": list(subject_uuids)}
+        if namespace is not None:
+            preds.append(tenant_scope_cypher("a"))
+            params.update(tenant_scope_params(namespace))
+        rows = self._execute(
+            f"""
+            MATCH (a:TypedAssertion)
+            WHERE {' AND '.join(preds)}
+            RETURN count(a) AS current_count
+            """,
+            params=params,
+        )
+        return int(rows[0]["current_count"] or 0) if rows else 0
+
     def materializable_assertions_for_entity(
         self, subject_uuid: str, *, namespace: str | None = None
     ) -> list[dict[str, Any]]:

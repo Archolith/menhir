@@ -478,6 +478,31 @@ class GraphBackend(ABC):
     ) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_temporal_facts")
 
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_entity")
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_facts")
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_facts_by_uuid")
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_fact_conflicts")
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_mentions")
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
 
