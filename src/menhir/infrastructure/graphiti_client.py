@@ -18,6 +18,8 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
+_ENTITY_TYPES_UNSUPPORTED_WARNED = False
+
 try:
     from graphiti_core import Graphiti
     from graphiti_core.cross_encoder.client import CrossEncoderClient
@@ -61,6 +63,7 @@ else:
 
 from menhir.config import MemorySettings  # noqa: E402
 from menhir.config.settings_model import parse_extra_body  # noqa: E402
+from menhir.domain.entity_kinds import ENTITY_KINDS  # noqa: E402
 from menhir.infrastructure.circuit_breaker import (  # noqa: E402
     CircuitBreaker,
     CircuitOpenError,
@@ -553,6 +556,7 @@ class GraphitiClient:
     llm_provider_kind: str = ""
     embed_provider_kind: str = ""
     reranker_provider_kind: str = ""
+    entity_types_mode: str = "off"
     llm_client_ref: Any | None = field(default=None, repr=False)
     embedder_ref: Any | None = field(default=None, repr=False)
     reranker_ref: Any | None = field(default=None, repr=False)
@@ -865,6 +869,7 @@ class GraphitiClient:
             llm_provider_kind=llm_provider.kind.value,
             embed_provider_kind=embed_provider.kind.value,
             reranker_provider_kind=reranker_provider.kind.value,
+            entity_types_mode=settings.entity_types_mode,
             llm_client_ref=llm_client,
             embedder_ref=embedder,
             reranker_ref=cross_encoder,
@@ -975,6 +980,7 @@ class GraphitiClient:
         native_publish_kwargs = self._native_publish_kwargs(new_episode_uuid, publish_fence)
         receipt = get_extraction_receipt()
         native_publish_kwargs.update(self._replay_kwargs(new_episode_uuid, receipt))
+        native_publish_kwargs.update(self._entity_types_kwargs())
         # Only a report this invocation produced may be persisted: a reused receipt can hold an
         # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
         # The per-call slot keeps this call's report even after a concurrent call replaces the
@@ -1083,6 +1089,34 @@ class GraphitiClient:
                 if reserved:
                     kwargs["uuid_seed_preserve"] = reserved
         return kwargs
+
+    def _entity_types_kwargs(self) -> dict[str, Any]:
+        """Typed entity extraction kwargs the installed native ``add_episode`` accepts.
+
+        Nothing unless ``entity_types_mode`` is on: the mode is read once from
+        settings at client construction and carried on the instance, so a
+        mid-process environment change cannot flip extraction. With it on but no
+        ``entity_types`` parameter, warn once per process and pass nothing,
+        leaving the call exactly as before.
+        """
+        global _ENTITY_TYPES_UNSUPPORTED_WARNED
+        enabled = str(self.entity_types_mode).strip().lower() == "on"
+        if not enabled:
+            return {}
+        try:
+            params = inspect.signature(self.client.add_episode).parameters
+        except (AttributeError, TypeError, ValueError):
+            params = {}
+        accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if "entity_types" not in params and not accepts_kwargs:
+            if not _ENTITY_TYPES_UNSUPPORTED_WARNED:
+                _ENTITY_TYPES_UNSUPPORTED_WARNED = True
+                logger.warning(
+                    "MENHIR_ENTITY_TYPES is on but the installed graphiti_core "
+                    "add_episode has no entity_types parameter; not passing entity types."
+                )
+            return {}
+        return {"entity_types": ENTITY_KINDS}
 
     def _anchored_time_extra(
         self, receipt: Any, owner: str, group_id: str, reference_time: datetime
