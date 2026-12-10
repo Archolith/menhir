@@ -308,6 +308,35 @@ class UnmergeCoordinator:
             if r["type"] == "MENTIONS" and r["direction"] == "in" and r.get("peer_uuid")
         }
         rebound = sorted(absorbed_eps - survivor_eps)
+        drops: list[dict[str, Any]] = []
+        for ep in sorted(absorbed_eps & survivor_eps):
+            absorbed_surfaces: list[Any] = []
+            for r in rels:
+                if (
+                    r["type"] == "MENTIONS"
+                    and r["direction"] == "in"
+                    and r.get("peer_uuid") == ep
+                ):
+                    surfaces = (r.get("properties") or {}).get("surfaces")
+                    if surfaces is None:
+                        continue
+                    for surface in surfaces:
+                        if surface not in absorbed_surfaces:
+                            absorbed_surfaces.append(surface)
+            survivor_surfaces: set[Any] = set()
+            for r in survivor["relationships"]:
+                if (
+                    r["type"] == "MENTIONS"
+                    and r["direction"] == "in"
+                    and r.get("peer_uuid") == ep
+                ):
+                    surfaces = (r.get("properties") or {}).get("surfaces")
+                    if surfaces is None:
+                        continue
+                    survivor_surfaces.update(surfaces)
+            surfaces_to_drop = [s for s in absorbed_surfaces if s not in survivor_surfaces]
+            if surfaces_to_drop:
+                drops.append({"episode_uuid": ep, "surfaces": surfaces_to_drop})
         absorbed_retention_sources = {
             r["peer_uuid"] for r in rels
             if r["type"] == "RETENTION_SOURCE"
@@ -331,6 +360,7 @@ class UnmergeCoordinator:
             "in_rels": in_rels,
             "survivor_properties": md.restorable_survivor_properties(survivor["properties"]),
             "rebound_episodes": rebound,
+            "mention_surface_drops": drops,
             "rebound_retention_sources": rebound_retention_sources,
             "fact_out": fact_out,
             "fact_in": fact_in,

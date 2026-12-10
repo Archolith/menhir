@@ -24,6 +24,7 @@ class CorrelationMergeMixin:
         similarity: float,
         operation_id: str | None = None,
         expected_fact_uuids: list[str] | None = None,
+        expected_mention_surfaces: list[str] | None = None,
     ) -> dict[str, int]:
         """Merge *absorbed_uuid* into *survivor_uuid*.
 
@@ -35,6 +36,11 @@ class CorrelationMergeMixin:
         (``merge_snapshot.moved_fact_uuids``). The absorbed node's fact edges are moved onto the
         survivor, and the merge abstains (``ELIGIBILITY_CHANGED_AT_MUTATION``) unless the live set
         equals this one, because unmerge moves back only the snapshot's facts.
+
+        ``expected_mention_surfaces`` is the PREPARE snapshot's MENTIONS surface tokens
+        (``merge_snapshot.mention_surface_tokens``); the merge abstains
+        (``ELIGIBILITY_CHANGED_AT_MUTATION``) unless the live tokens equal it as sets; ``None``
+        disables the guard.
 
         Strategy:
         1. Keep the richer summary/content (>20% longer = substantially more context).
@@ -245,8 +251,20 @@ class CorrelationMergeMixin:
             + _PROVENANCE_GUARD_CYPHER
             + """
             WITH survivor, absorbed,
+                 [(mep:Episodic)-[:MENTIONS]->(absorbed) | mep.uuid] AS absorbed_mention_eps
+            WITH survivor, absorbed, absorbed_mention_eps,
                  [(absorbed)-[f:RELATES_TO]-(peer:Entity) WHERE __MOVED_FACT__ | f.uuid]
                      AS live_fact_uuids,
+                 // MENTIONS surfaces the merge moves or appends to, one token per edge with surfaces
+                 // (side, episode uuid, each surface, joined by $mention_sep); mirrors
+                 // merge_snapshot.mention_surface_tokens.
+                 [(ep:Episodic)-[am:MENTIONS]->(absorbed)
+                  WHERE am.surfaces IS NOT NULL AND ep.uuid IS NOT NULL
+                  | reduce(tok = 'a' + $mention_sep + ep.uuid, sf IN am.surfaces | tok + $mention_sep + sf)]
+                 + [(sp:Episodic)-[sm:MENTIONS]->(survivor)
+                  WHERE sm.surfaces IS NOT NULL AND sp.uuid IN absorbed_mention_eps
+                  | reduce(tok = 's' + $mention_sep + sp.uuid, sf IN sm.surfaces | tok + $mention_sep + sf)]
+                     AS live_mention_tokens,
                  // Every relationship the absorbed node has NOW. Only these are deleted at the end,
                  // and the node by plain DELETE: a relationship committed by another writer after
                  // this read makes that DELETE fail, aborting the whole merge, where DETACH DELETE
@@ -254,10 +272,15 @@ class CorrelationMergeMixin:
                  [(absorbed)-[x]-() | __REL_ID_X__] AS known_rel_ids
             // Unmerge moves back exactly the facts the PREPARE snapshot recorded, so the merge may
             // move only those: a fact added or removed since the snapshot abstains here (no row).
-            WHERE $expected_fact_uuids IS NULL
+            WHERE ($expected_fact_uuids IS NULL
                OR (size(live_fact_uuids) = size($expected_fact_uuids)
                    AND all(u IN live_fact_uuids WHERE u IN $expected_fact_uuids)
-                   AND all(u IN $expected_fact_uuids WHERE u IN live_fact_uuids))
+                   AND all(u IN $expected_fact_uuids WHERE u IN live_fact_uuids)))
+              // Same for MENTIONS surfaces: unmerge subtracts only what the snapshot says moved. Compared
+              // as SETS, since parallel edges can repeat a token.
+              AND ($expected_mention_surfaces IS NULL
+                   OR (all(tk IN live_mention_tokens WHERE tk IN $expected_mention_surfaces)
+                       AND all(tk IN $expected_mention_surfaces WHERE tk IN live_mention_tokens)))
             // Pick richer text — prefer the longer content when >20% difference
             // Retention never drops through a merge: the survivor takes the higher LIVE scope of the
             // pair (SESSION < PERSISTENT; the WHERE above admits only those two), computed here before
@@ -374,6 +397,22 @@ class CorrelationMergeMixin:
             FOREACH (e IN episodes | MERGE (e)-[:MENTIONS]->(survivor))
             WITH survivor, absorbed, known_rel_ids, facts_moved, edges_bridged,
                  size(episodes) AS episodes_rebound
+            // Carry the absorbed edges' surfaces onto the survivor's edge for the same episode: the
+            // MERGE above drops edge properties. Survivor's own surfaces keep their order and come
+            // first; only missing ones are appended. Ends in an aggregate so the merge always reaches
+            // the final DELETE.
+            CALL {
+                WITH survivor, absorbed
+                MATCH (ep:Episodic)-[am:MENTIONS]->(absorbed)
+                WHERE am.surfaces IS NOT NULL
+                UNWIND am.surfaces AS surface
+                WITH survivor, ep, collect(DISTINCT surface) AS moved
+                MATCH (ep)-[sm:MENTIONS]->(survivor)
+                SET sm.surfaces = coalesce(sm.surfaces, [])
+                    + [x IN moved WHERE NOT x IN coalesce(sm.surfaces, [])]
+                RETURN count(sm) AS mention_surfaces_merged
+            }
+            WITH survivor, absorbed, known_rel_ids, facts_moved, edges_bridged, episodes_rebound
             // Preserve source-derived retention provenance independently of MENTIONS.
             OPTIONAL MATCH (retention_source:Episodic)-[:RETENTION_SOURCE]->(absorbed)
             WHERE __ABSORBED_RETENTION_TENANT__
@@ -425,6 +464,11 @@ class CorrelationMergeMixin:
                 # None only for an unjournaled direct call, which has no exact unmerge to protect.
                 "expected_fact_uuids": (
                     None if expected_fact_uuids is None else list(expected_fact_uuids)
+                ),
+                "mention_sep": "\n",
+                # None only for an unjournaled direct call; see expected_fact_uuids.
+                "expected_mention_surfaces": (
+                    None if expected_mention_surfaces is None else list(expected_mention_surfaces)
                 ),
                 "sources": provenance["sources"],
                 "corroboration": provenance["corroboration"],

@@ -80,6 +80,7 @@ class MergeGraphAdapter(Protocol):
     def merge_entity(
         self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float,
         operation_id: str | None = ..., expected_fact_uuids: list[str] | None = ...,
+        expected_mention_surfaces: list[str] | None = ...,
     ) -> dict[str, Any]: ...
 
 
@@ -96,6 +97,22 @@ def _snapshot_fact_uuids(snapshot_json: str | None, survivor_uuid: str) -> list[
     try:
         body = ms.load_snapshot(ms.loads(snapshot_json))
         return ms.moved_fact_uuids(ms.decode_node(body["absorbed"]), survivor_uuid=survivor_uuid)
+    except (TypeError, ValueError, KeyError, ms.SnapshotSchemaError):
+        return None
+
+
+def _snapshot_mention_surface_tokens(snapshot_json: str | None) -> list[str] | None:
+    """MENTIONS surface tokens from a PREPARE snapshot; None when it cannot be loaded.
+
+    Computed at apply time from the journal row, never stored in ``request_json`` (not erasable).
+    """
+    if not snapshot_json:
+        return None
+    try:
+        body = ms.load_snapshot(ms.loads(snapshot_json))
+        return ms.mention_surface_tokens(
+            ms.decode_node(body["survivor"]), ms.decode_node(body["absorbed"])
+        )
     except (TypeError, ValueError, KeyError, ms.SnapshotSchemaError):
         return None
 
@@ -424,10 +441,14 @@ class MergeCoordinator:
             expected_facts = _snapshot_fact_uuids(
                 (self.journal.get(op_id) or {}).get("before_snapshot_json"), survivor_uuid
             )
+        expected_surfaces = _snapshot_mention_surface_tokens(
+            (self.journal.get(op_id) or {}).get("before_snapshot_json")
+        )
         try:
             result = self.graph_adapter.merge_entity(
                 survivor_uuid, absorbed_uuid, similarity=float(request["similarity"]),
                 operation_id=op_id, expected_fact_uuids=expected_facts,
+                expected_mention_surfaces=expected_surfaces,
             )
         except Exception as exc:  # noqa: BLE001
             close_after_failed_mutation(

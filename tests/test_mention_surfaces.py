@@ -272,7 +272,9 @@ async def test_from_settings_carries_mode(monkeypatch: pytest.MonkeyPatch) -> No
                      preserved_edge_attributes: Any = None, **kwargs: Any) -> None:
             self.concurrent_ingestion = None
 
-    monkeypatch.setattr("menhir.infrastructure.graphiti_client.Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr(
+        "menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti
+    )
     wrapper = GraphitiClient.from_settings_with_capabilities(
         MemorySettings(entity_mention_surfaces_mode="on"), graph_driver=object()
     )
@@ -290,7 +292,9 @@ async def test_flag_on_with_concurrent_ingestion_raises(monkeypatch: pytest.Monk
                      preserved_edge_attributes: Any = None, **kwargs: Any) -> None:
             self.concurrent_ingestion = object()  # non-None
 
-    monkeypatch.setattr("menhir.infrastructure.graphiti_client.Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr(
+        "menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti
+    )
     with pytest.raises(ValueError, match="concurrent_ingestion"):
         GraphitiClient.from_settings_with_capabilities(
             MemorySettings(entity_mention_surfaces_mode="on"), graph_driver=object()
