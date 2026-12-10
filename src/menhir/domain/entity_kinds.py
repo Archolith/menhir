@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 
 class Person(BaseModel):
-    """A specific human being, named or described by their relation to someone (for example 'my brother'), including the user."""
+    """A specific human being, named or described by their relation to someone (for example 'my brother'). Use the person's name exactly as it appears in the text, including generated identifiers; never replace it with a generic word such as 'user'."""
 
 
 class Organization(BaseModel):
