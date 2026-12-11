@@ -28,7 +28,11 @@ _ISOLATED_ENV_KEYS = (
     "MENHIR_STATE_DIR",
     "GRAPHITI_LLM_PROVIDER",
     "GRAPHITI_EMBED_PROVIDER",
+    "GRAPHITI_PROVIDER",
+    "MEMORY_GRAPHITI_PROVIDER",
+    "MEMORY_GRAPHITI_EMBED_PROVIDER",
     "LLM_CHAT_PROVIDER",
+    "MEMORY_CHAT_PROVIDER",
     "OPENAI_API_KEY",
     "LOCAL_LLM_BASE_URL",
     "MENHIR_API_HOST",
@@ -173,6 +177,7 @@ def test_up_to_serve_pins_checkout_env_file_against_bystander_cwd_dotenv(
     assert getattr(serve_settings, "graph_backend") == "falkor"
     assert getattr(serve_settings, "falkor_db_path") == str(falkor_db)
     assert getattr(serve_settings, "graphiti_provider") == "local"
+    assert getattr(serve_settings, "graphiti_embed_provider") == ""
     assert getattr(serve_settings, "openai_api_key", "") != "sk-bystander-leak"
 
 
