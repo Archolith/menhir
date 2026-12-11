@@ -15,7 +15,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.falkor import encode_instant
 
 
 class TemporalRepository:
@@ -25,7 +26,7 @@ class TemporalRepository:
         self.neo4j = neo4j
 
     def _instant_parameter(self, name: str) -> str:
-        return f"${name}" if isinstance(self.neo4j, FalkorLiteRepository) else f"datetime(${name})"
+        return f"${name}" if dialect_for(self.neo4j).native else f"datetime(${name})"
 
     # ------------------------------------------------------------------
     # Write
@@ -109,7 +110,7 @@ class TemporalRepository:
 
         node_uuid = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if dialect_for(self.neo4j).native:
             target_date = date.fromisoformat(target_date).isoformat()
             now = encode_instant(now)
         node_name = (name or content)[:60]
@@ -235,7 +236,7 @@ class TemporalRepository:
             "AND date(n.target_date) <= date() + duration({days: $window})"
         )
         params = {"window": safe_window, "namespace": namespace, "limit": safe_limit}
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if dialect_for(self.neo4j).native:
             today = datetime.now(timezone.utc).date()
             params.update(
                 window_start=(today - timedelta(days=safe_window)).isoformat(),
