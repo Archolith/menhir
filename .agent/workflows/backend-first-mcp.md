@@ -22,6 +22,8 @@ cd C:\Users\you\IdeaProjects\projects\menhir
 Invoke-WebRequest http://127.0.0.1:8090/api/ready
 ```
 
+For graph backend selection during startup, see [Start and check](operations_runbook.md#start-and-check).
+
 ## Required env
 
 Minimum stdio MCP requirement:

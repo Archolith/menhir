@@ -142,10 +142,10 @@ def _falkor_runtime_status() -> tuple[bool, str | None]:
 
 
 def _falkor_platform_note() -> str | None:
-    """Return a warning when embedded FalkorDBLite cannot run on this platform, else None."""
+    """Return a blocking error when embedded FalkorDBLite cannot run on this platform, else None."""
 
     if sys.platform == "win32":
-        return "Embedded FalkorDBLite requires Linux (glibc >= 2.39), macOS, or WSL2; use Neo4j on native Windows."
+        return "Embedded FalkorDBLite requires Linux (glibc >= 2.39) or WSL2 (macOS is untested); use Neo4j on native Windows."
     if sys.platform.startswith("linux"):
         libc, version = platform.libc_ver()
         if libc != "glibc":
@@ -161,6 +161,17 @@ def _falkor_platform_note() -> str | None:
                 f"falkordblite=={FALKOR_REQUIRED_VERSION} requires glibc >= 2.39; "
                 f"this system reports glibc {version or 'unknown'}. Use Neo4j instead."
             )
+    return None
+
+
+def _falkor_platform_warning() -> str | None:
+    """Return a non-blocking warning for platforms where FalkorDBLite is offered but untested."""
+
+    if sys.platform == "darwin":
+        return (
+            "Warning: embedded FalkorDBLite is not tested or supported on macOS "
+            "(CI only tests Linux). Proceed at your own risk, or choose Neo4j."
+        )
     return None
 
 
@@ -473,8 +484,8 @@ def apply_setup(
         raise SetupError(f"--provider must be one of {', '.join(SETUP_PROVIDERS)}.")
     env_path = resolve_env_file(repo)
     backend = backend.strip().lower() if backend else None
-    effective_backend = resolve_effective_backend(explicit_backend=backend, env_path=env_path)
     try:
+        effective_backend = resolve_effective_backend(explicit_backend=backend, env_path=env_path)
         validate_backend_options(
             effective_backend=effective_backend,
             explicit_backend=backend,
@@ -615,9 +626,12 @@ def _print_items(items: list[SetupItem]) -> None:
 
 def _prompt_fresh_backend() -> str:
     note = _falkor_platform_note()
+    warning = _falkor_platform_warning() if note is None else None
     if note:
         typer.echo(note)
-    default_backend = "neo4j" if note else "falkor"
+    elif warning:
+        typer.echo(warning)
+    default_backend = "neo4j" if (note or warning) else "falkor"
     while True:
         choice = typer.prompt(
             "Which graph backend do you want to use? [falkor/neo4j]", default=default_backend
@@ -679,6 +693,7 @@ def _prepare_backend_selection(
     before `.env` is mutated. Returns `(selected_backend, target_backend, installed_runtime, needs_hint)`."""
     prior_backend = detect_prior_backend(env_path) if create_env else None
     selected_backend = backend.strip().lower() if backend else None
+    prompted_fresh = False
     if (
         create_env
         and selected_backend is None
@@ -687,12 +702,13 @@ def _prepare_backend_selection(
         and prior_backend is None
     ):
         selected_backend = _prompt_fresh_backend()
+        prompted_fresh = True
 
-    target_backend = resolve_effective_backend(
-        explicit_backend=selected_backend,
-        env_path=env_path if env_path.is_file() else None,
-    )
     try:
+        target_backend = resolve_effective_backend(
+            explicit_backend=selected_backend,
+            env_path=env_path if env_path.is_file() else None,
+        )
         validate_backend_options(
             effective_backend=target_backend,
             explicit_backend=selected_backend,
@@ -707,6 +723,10 @@ def _prepare_backend_selection(
         platform_note = _falkor_platform_note()
         if platform_note is not None:
             raise SetupError(platform_note)
+    if target_backend == "falkor" and not prompted_fresh:
+        platform_warning = _falkor_platform_warning()
+        if platform_warning is not None:
+            typer.echo(platform_warning)
 
     if (
         create_env
@@ -793,7 +813,7 @@ def setup(
         str | None,
         typer.Option(
             "--backend",
-            help="Graph backend to configure in .env: falkor (embedded, Linux/macOS/WSL2) or neo4j (Bolt/Docker). "
+            help="Graph backend to configure in .env: falkor (embedded, Linux/WSL2; macOS untested) or neo4j (Bolt/Docker). "
             "Asked interactively when unset.",
         ),
     ] = None,

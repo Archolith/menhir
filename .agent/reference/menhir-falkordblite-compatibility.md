@@ -21,6 +21,8 @@ complete backend remains unqualified. Internal integration may proceed under the
 
 Native Windows is also unqualified: the published FalkorDBLite 0.11.0 release has macOS and
 Linux wheels, with no Windows wheel. The Linux run below does not qualify the Windows host.
+macOS is likewise not tested or supported (CI runs FalkorDBLite only on Linux; `menhir setup`
+still allows selecting `falkor` on macOS with a clear warning).
 
 ### Architecture recommendation after comparing both routes (2026-11-04)
 

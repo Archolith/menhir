@@ -8,11 +8,13 @@ import os
 from pathlib import Path
 
 from dotenv import dotenv_values
+from dotenv.main import DotEnv
 
 from menhir.infrastructure.paths import DEFAULT_STATE_DIR_NAME, LEGACY_WORKSPACE_STATE_SUBDIR
 
 #: Supported graph backends selectable via `--backend` or `MENHIR_GRAPH_BACKEND`.
 SETUP_BACKENDS = ("falkor", "neo4j")
+VALID_GRAPH_BACKENDS = frozenset(SETUP_BACKENDS)
 
 #: Qualified embedded FalkorDBLite distribution version.
 FALKOR_REQUIRED_VERSION = "0.11.0"
@@ -29,7 +31,7 @@ def resolve_env_file(home: Path) -> Path:
 
 
 def load_env_mapping(env_path: Path) -> dict[str, str]:
-    """Parse *env_path* with `python-dotenv` (matching runtime `load_dotenv` semantics)."""
+    """Read raw values from *env_path* without expanding references."""
 
     if not env_path.is_file():
         return {}
@@ -39,6 +41,14 @@ def load_env_mapping(env_path: Path) -> dict[str, str]:
         for k, v in raw.items()
         if k and v is not None and str(v).strip()
     }
+
+
+def _backend_from_env_file(env_path: Path) -> str:
+    """Expand backend references with the same precedence as startup's dotenv loader."""
+    if not env_path.is_file():
+        return ""
+    values = DotEnv(env_path, override=False).dict()
+    return (values.get("MENHIR_GRAPH_BACKEND") or "").strip()
 
 
 def _read_proc_env_key(key: str) -> str:
@@ -75,13 +85,13 @@ def detect_prior_backend(env_path: Path) -> str | None:
     """Return the existing configured backend, or None only for a genuinely fresh install.
 
     Precedence:
-    1. Explicit `MENHIR_GRAPH_BACKEND` in process env or *env_path* (via `dotenv_values`).
+    1. Explicit `MENHIR_GRAPH_BACKEND` in process env or expanded from *env_path*.
     2. Any pre-existing *env_path* on disk is conservatively treated as an existing `neo4j`
        installation (even if it relies on default `NEO4J_URI` without setting `NEO4J_URI`).
     3. Otherwise `None` (fresh install).
     """
 
-    explicit = resolve_env_setting("MENHIR_GRAPH_BACKEND", env_path)
+    explicit = _read_proc_env_key("MENHIR_GRAPH_BACKEND") or _backend_from_env_file(env_path)
     if explicit:
         return explicit.lower()
     if env_path.is_file():
@@ -89,31 +99,51 @@ def detect_prior_backend(env_path: Path) -> str | None:
     return None
 
 
+def validate_graph_backend(value: str, *, source: str = "MENHIR_GRAPH_BACKEND") -> str:
+    """Normalize and validate a graph backend name ('falkor' or 'neo4j')."""
+
+    normalized = value.strip().lower()
+    if normalized not in VALID_GRAPH_BACKENDS:
+        if source == "--backend":
+            raise ValueError(f"--backend must be one of {', '.join(SETUP_BACKENDS)}.")
+        raise ValueError(
+            f"Unsupported {source}={normalized!r}; expected one of "
+            f"{sorted(VALID_GRAPH_BACKENDS)}"
+        )
+    return normalized
+
+
 def resolve_effective_backend(
     *,
     explicit_backend: str | None = None,
     env_path: Path | None = None,
     settings: object | None = None,
+    include_process_env: bool = True,
 ) -> str:
-    """Return the effective runtime graph backend ('falkor' or 'neo4j').
+    """Return the validated effective runtime graph backend ('falkor' or 'neo4j').
 
-    Runtime precedence always holds: process env `MENHIR_GRAPH_BACKEND` > requested CLI/settings
-    value > active `.env` file > default `'neo4j'`.
+    Precedence when ``include_process_env=True`` (setup/CLI preflight):
+    process env ``MENHIR_GRAPH_BACKEND`` > ``explicit_backend`` > ``settings.graph_backend``
+    > active ``env_path`` > default ``'neo4j'``.
+
+    When ``include_process_env=False`` (runtime callers holding an already-loaded ``settings``
+    object): ``explicit_backend`` > ``settings.graph_backend`` > ``env_path`` > ``'neo4j'``.
     """
 
-    from_proc = os.getenv("MENHIR_GRAPH_BACKEND", "").strip().lower()
-    if from_proc:
-        return from_proc
+    if include_process_env:
+        from_proc = os.getenv("MENHIR_GRAPH_BACKEND", "").strip()
+        if from_proc:
+            return validate_graph_backend(from_proc)
     if explicit_backend and explicit_backend.strip():
-        return explicit_backend.strip().lower()
+        return validate_graph_backend(explicit_backend, source="--backend")
     if settings is not None:
-        from_settings = str(getattr(settings, "graph_backend", "") or "").strip().lower()
+        from_settings = str(getattr(settings, "graph_backend", "") or "").strip()
         if from_settings:
-            return from_settings
+            return validate_graph_backend(from_settings)
     if env_path is not None:
-        from_file = load_env_mapping(env_path).get("MENHIR_GRAPH_BACKEND", "").strip().lower()
+        from_file = _backend_from_env_file(env_path)
         if from_file:
-            return from_file
+            return validate_graph_backend(from_file)
     return "neo4j"
 
 
