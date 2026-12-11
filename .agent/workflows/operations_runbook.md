@@ -18,6 +18,9 @@ menhir diagnostics
 menhir serve
 ```
 
+Backend preflight and startup expand `MENHIR_GRAPH_BACKEND` references from the
+selected `.env` file. Values already set in the shell take precedence.
+
 `menhir diagnostics --json` reports a redacted local security posture without
 printing secrets or connecting to the network or graph. Once the server has
 started, check its process and dependencies:

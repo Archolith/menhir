@@ -683,6 +683,31 @@ def test_up_compose_neo4j_process_env_neo4j_wins_over_dotenv_falkor(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(("shell_backend", "expected"), [(None, "falkor"), ("neo4j", "neo4j")])
+def test_backend_preflight_matches_runtime_dotenv_interpolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shell_backend: str | None, expected: str
+) -> None:
+    from dotenv import load_dotenv
+
+    from menhir.config.graph_backend_config import detect_prior_backend, resolve_effective_backend
+
+    env_path = tmp_path / ".env"
+    env_path.write_text("BACKEND=falkor\nMENHIR_GRAPH_BACKEND=${BACKEND}\n", encoding="utf-8")
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
+    # Register both keys for restoration before load_dotenv can add them.
+    for key in ("BACKEND", "MENHIR_GRAPH_BACKEND"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    if shell_backend is not None:
+        monkeypatch.setenv("BACKEND", shell_backend)
+
+    selected = resolve_effective_backend(env_path=env_path)
+    assert detect_prior_backend(env_path) == expected
+    assert load_dotenv(env_path, override=False)
+    assert selected == resolve_effective_backend() == expected
+
+
+@pytest.mark.unit
 def test_single_validated_backend_resolver_rejects_invalid_values(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

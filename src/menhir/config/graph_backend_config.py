@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from dotenv import dotenv_values
+from dotenv.main import DotEnv
 
 from menhir.infrastructure.paths import DEFAULT_STATE_DIR_NAME, LEGACY_WORKSPACE_STATE_SUBDIR
 
@@ -30,7 +31,7 @@ def resolve_env_file(home: Path) -> Path:
 
 
 def load_env_mapping(env_path: Path) -> dict[str, str]:
-    """Parse *env_path* with `python-dotenv` (matching runtime `load_dotenv` semantics)."""
+    """Read raw values from *env_path* without expanding references."""
 
     if not env_path.is_file():
         return {}
@@ -40,6 +41,14 @@ def load_env_mapping(env_path: Path) -> dict[str, str]:
         for k, v in raw.items()
         if k and v is not None and str(v).strip()
     }
+
+
+def _backend_from_env_file(env_path: Path) -> str:
+    """Expand backend references with the same precedence as startup's dotenv loader."""
+    if not env_path.is_file():
+        return ""
+    values = DotEnv(env_path, override=False).dict()
+    return (values.get("MENHIR_GRAPH_BACKEND") or "").strip()
 
 
 def _read_proc_env_key(key: str) -> str:
@@ -76,13 +85,13 @@ def detect_prior_backend(env_path: Path) -> str | None:
     """Return the existing configured backend, or None only for a genuinely fresh install.
 
     Precedence:
-    1. Explicit `MENHIR_GRAPH_BACKEND` in process env or *env_path* (via `dotenv_values`).
+    1. Explicit `MENHIR_GRAPH_BACKEND` in process env or expanded from *env_path*.
     2. Any pre-existing *env_path* on disk is conservatively treated as an existing `neo4j`
        installation (even if it relies on default `NEO4J_URI` without setting `NEO4J_URI`).
     3. Otherwise `None` (fresh install).
     """
 
-    explicit = resolve_env_setting("MENHIR_GRAPH_BACKEND", env_path)
+    explicit = _read_proc_env_key("MENHIR_GRAPH_BACKEND") or _backend_from_env_file(env_path)
     if explicit:
         return explicit.lower()
     if env_path.is_file():
@@ -132,7 +141,7 @@ def resolve_effective_backend(
         if from_settings:
             return validate_graph_backend(from_settings)
     if env_path is not None:
-        from_file = load_env_mapping(env_path).get("MENHIR_GRAPH_BACKEND", "").strip()
+        from_file = _backend_from_env_file(env_path)
         if from_file:
             return validate_graph_backend(from_file)
     return "neo4j"
