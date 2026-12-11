@@ -574,3 +574,113 @@ def test_pip_install_failure_leaves_env_unchanged(
     assert res.exit_code != 0
     assert "pip failed" in res.output
     assert not (repo / ".env").exists()
+
+
+@pytest.mark.unit
+def test_cli_setup_macos_offers_falkor_with_untested_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1216 item 1: macOS still offers falkor, but prints a clear untested/unsupported warning."""
+    repo = _make_checkout(tmp_path / "menhir")
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.setattr(cli_setup.sys, "platform", "darwin")
+    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: False)
+    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
+    monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
+
+    assert cli_setup._falkor_platform_note() is None
+
+    res_falkor = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo), "--no-git-hooks", "--backend", "falkor"],
+    )
+    assert res_falkor.exit_code == 0, res_falkor.output
+    assert "not tested or supported on macOS" in res_falkor.output
+    assert "MENHIR_GRAPH_BACKEND=falkor" in (repo / ".env").read_text(encoding="utf-8")
+
+    # Selecting neo4j on macOS does not emit the Falkor macOS warning.
+    repo_neo4j = _make_checkout(tmp_path / "menhir-neo4j")
+    res_neo4j = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo_neo4j), "--no-git-hooks", "--backend", "neo4j"],
+    )
+    assert res_neo4j.exit_code == 0, res_neo4j.output
+    assert "not tested or supported on macOS" not in res_neo4j.output
+
+
+@pytest.mark.unit
+def test_up_compose_neo4j_process_env_neo4j_wins_over_dotenv_falkor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1216 item 2: explicit process-env MENHIR_GRAPH_BACKEND=neo4j beats .env falkor for --compose-neo4j."""
+    from menhir import core as menhir_core
+
+    repo = _make_checkout(tmp_path / "menhir")
+    (repo / ".env").write_text(
+        "MENHIR_GRAPH_BACKEND=falkor\nNEO4J_URI=bolt://localhost:7687\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.setattr(cli_up, "wait_for_neo4j", lambda **_kw: "ok")
+    fake_caps = SimpleNamespace(
+        graphiti_dependency_ready=True,
+        venv_ready=True,
+        neo4j_ready=True,
+        neo4j_status="ok",
+        graphiti_llm_ready=True,
+        embedder_ready=True,
+        startup_mode="full",
+        unlisted_models=(),
+        openai_credential_status="",
+    )
+    monkeypatch.setattr(menhir_core, "collect_runtime_capabilities", lambda _s: fake_caps)
+
+    # Without process env override, .env falkor still rejects --compose-neo4j.
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    rejected = CliRunner().invoke(app, ["up", "--repo", str(repo), "--compose-neo4j", "--check"])
+    assert rejected.exit_code == 1
+    assert "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j" in rejected.output
+
+    # With explicit process env neo4j, --compose-neo4j is accepted.
+    monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "neo4j")
+    accepted = CliRunner().invoke(app, ["up", "--repo", str(repo), "--compose-neo4j", "--check"])
+    assert accepted.exit_code == 0, accepted.output
+    assert "docker compose up -d neo4j" in accepted.output
+    assert "neo4j: reachable" in accepted.output
+
+
+@pytest.mark.unit
+def test_single_validated_backend_resolver_rejects_invalid_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1216 item 3: resolve_effective_backend and selected_graph_backend share one validated resolver."""
+    from menhir.config.graph_backend_config import resolve_effective_backend
+    from menhir.infrastructure.graph_backend import selected_graph_backend
+
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+
+    # Invalid value in .env is rejected by resolve_effective_backend and wrapped as SetupError in apply_setup.
+    bad_env = tmp_path / ".env"
+    bad_env.write_text("MENHIR_GRAPH_BACKEND=bogus\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsupported MENHIR_GRAPH_BACKEND='bogus'"):
+        resolve_effective_backend(env_path=bad_env)
+
+    repo = _make_checkout(tmp_path / "menhir")
+    (repo / ".env").write_text("MENHIR_GRAPH_BACKEND=bogus\n", encoding="utf-8")
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    with pytest.raises(SetupError, match="Unsupported MENHIR_GRAPH_BACKEND='bogus'"):
+        apply_setup(repo, configure_git_hooks=False)
+
+    # Invalid value in process env is rejected by resolve_effective_backend.
+    monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "invalid_engine")
+    with pytest.raises(ValueError, match="Unsupported MENHIR_GRAPH_BACKEND='invalid_engine'"):
+        resolve_effective_backend()
+
+    # selected_graph_backend validates settings without being hijacked by unrelated process env.
+    assert selected_graph_backend(SimpleNamespace(graph_backend="falkor")) == "falkor"
+    assert selected_graph_backend(SimpleNamespace(graph_backend="")) == "neo4j"
+    with pytest.raises(ValueError, match="Unsupported MENHIR_GRAPH_BACKEND='sqlite'"):
+        selected_graph_backend(SimpleNamespace(graph_backend="sqlite"))

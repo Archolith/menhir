@@ -58,8 +58,9 @@ The command is idempotent. It:
   against an effective Falkor backend are rejected before any file mutation. Choosing `falkor`
   writes `MENHIR_GRAPH_BACKEND=falkor` and an absolute `MENHIR_FALKOR_PATH` (defaulting under
   `MENHIR_STATE_DIR` / `WORKSPACE_ROOT/.agent` / `~/.menhir`, outside the Git checkout), validates
-  platform support (`Linux glibc >= 2.39`, macOS, WSL2; native Windows and older Linux must use
-  Neo4j), and offers to install and verify `falkordblite==0.11.0` when missing or mismatched
+  platform support (`Linux glibc >= 2.39` and WSL2; macOS is offered with a warning as not tested
+  or supported; native Windows and older Linux must use Neo4j), and offers to install and verify
+  `falkordblite==0.11.0` when missing or mismatched
   (non-interactive mode instead prints `pip install "archolith-menhir[falkor]"`).
 - configures `core.hooksPath=.githooks` so the repository's pre-push protection is active;
 - preserves an existing `.env` and refuses to replace a different Git hooks path without

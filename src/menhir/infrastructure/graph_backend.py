@@ -8,6 +8,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from menhir.config.graph_backend_config import (
+    VALID_GRAPH_BACKENDS as VALID_GRAPH_BACKENDS,
+    resolve_effective_backend,
+)
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 
 if TYPE_CHECKING:
@@ -666,18 +670,9 @@ def is_store_busy_error(exc: BaseException) -> bool:
     return isinstance(exc, FalkorStoreBusy)
 
 
-VALID_GRAPH_BACKENDS = frozenset({"neo4j", "falkor"})
-
-
 def selected_graph_backend(settings: object) -> str:
     """Return the validated graph backend name from *settings* ('neo4j' or 'falkor')."""
-    raw = str(getattr(settings, "graph_backend", "neo4j") or "neo4j").strip().lower()
-    if raw not in VALID_GRAPH_BACKENDS:
-        raise ValueError(
-            f"Unsupported MENHIR_GRAPH_BACKEND={raw!r}; expected one of "
-            f"{sorted(VALID_GRAPH_BACKENDS)}"
-        )
-    return raw
+    return resolve_effective_backend(settings=settings, include_process_env=False)
 
 
 def resolve_falkor_db_path(settings: object) -> Path:
