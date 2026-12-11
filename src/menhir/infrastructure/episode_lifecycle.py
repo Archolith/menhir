@@ -2585,7 +2585,9 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
             if row.get("episode_uuid")
         }
 
-    def ensure_self_entity(self, namespace: str) -> str | None:
+    def ensure_self_entity(
+        self, namespace: str, *, entity_kind: str | None = None
+    ) -> str | None:
         """Idempotently MERGE the ONE canonical self :Entity for `namespace` and return its uuid.
 
         The uuid is DETERMINISTIC per namespace (uuid5), so replay never forks a second self node and
@@ -2605,6 +2607,23 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
         self_uuid = self_uuid_for_namespace(namespace)
         # G-create: lock the namespace fence in the same statement; refuse while an erase holds it.
         # A refusal returns None (callers treat a falsy uuid as "self-binding skipped").
+        entity_kind_set = (
+            ",\n                    n.entity_kind = $entity_kind" if entity_kind is not None else ""
+        )
+        params: dict[str, Any] = {
+            "fence_nonce": uuid.uuid4().hex,
+            "fence_key": str(namespace).strip() or "default",
+            "self_uuid": self_uuid,
+            "name": _SELF_ENTITY_NAME,
+            "namespace": namespace,
+            # Logical `default` maps to physical "". Writing the logical name here is the
+            # activation hazard the RCA recorded: it would target a partition holding none of
+            # the production data.
+            "group_id": namespace_to_group_id(namespace),
+            "summary": "Canonical first-person self identity for this namespace.",
+        }
+        if entity_kind is not None:
+            params["entity_kind"] = entity_kind
         created = self._execute(
             f"""
             {fence_lock_cypher("$fence_key", now_expression=self._clock_expression)}
@@ -2617,21 +2636,10 @@ NON-DESTRUCTIVE. It creates or updates the canonical target and nothing else. If
                     n.namespace = $namespace,
                     n.group_id = $group_id,
                     n.is_self = true,
-                    n.entity_role = 'self')
+                    n.entity_role = 'self'{entity_kind_set})
             RETURN open AS open
             """,
-            params={
-                "fence_nonce": uuid.uuid4().hex,
-                "fence_key": str(namespace).strip() or "default",
-                "self_uuid": self_uuid,
-                "name": _SELF_ENTITY_NAME,
-                "namespace": namespace,
-                # Logical `default` maps to physical "". Writing the logical name here is the
-                # activation hazard the RCA recorded: it would target a partition holding none of
-                # the production data.
-                "group_id": namespace_to_group_id(namespace),
-                "summary": "Canonical first-person self identity for this namespace.",
-            },
+            params=params,
         )
         if created and created[0].get("open") is False:
             logger.info("ensure_self_entity refused namespace=%s: erase in progress", namespace)

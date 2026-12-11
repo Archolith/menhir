@@ -114,6 +114,13 @@ def _parse_auto_mutation_mode(env_name: str, raw: str) -> str:
     return value
 
 
+def _parse_entity_types_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_ENTITY_TYPES must be 'off' or 'on'")
+    return value
+
+
 @dataclass(frozen=True)
 class MemorySettings:
     """Runtime settings used by menhir."""
@@ -286,6 +293,11 @@ class MemorySettings:
     # sequence, capture status and universe digest on the twin. Default off; with it off nothing
     # changes except Graphiti's declared prompt attributes.
     graphiti_replay_capture: bool = False
+
+    # Typed entity extraction (E1): off | on. Default off; with it off Graphiti
+    # extraction is called exactly as before, with it on Menhir entity kinds are
+    # passed as entity_types where the installed Graphiti accepts them.
+    entity_types_mode: str = "off"
 
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
@@ -918,6 +930,9 @@ class MemorySettings:
             inferred_self_mode=_getenv("MENHIR_INFERRED_SELF_MODE", default=cls.inferred_self_mode),
             graphiti_replay_capture=parse_bool_env(
                 _getenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", default=str(cls.graphiti_replay_capture))
+            ),
+            entity_types_mode=_parse_entity_types_mode(
+                _getenv("MENHIR_ENTITY_TYPES", default=cls.entity_types_mode)
             ),
             anchored_time_resolver_enabled=parse_bool_env(_getenv("MENHIR_ANCHORED_TIME_RESOLVER", default=str(cls.anchored_time_resolver_enabled))),
             anchored_time_resolver_model=(_getenv("MENHIR_ANCHORED_TIME_MODEL", default=cls.anchored_time_resolver_model) or "").strip(),

@@ -78,7 +78,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         "scope", "source", "source_confidence", "source_kind", "source_client", "user_flagged",
         "bootstrap_scope", "entity_role", "is_self", "is_structural", "identity_source",
         "category", "type", "status", "medium", "role", "declarant", "directness", "retired",
-        "retired_reason", "superseded", "pending_review", "enabled",
+        "retired_reason", "superseded", "pending_review", "enabled", "entity_kind",
         # Memory retire state (retire_memory): a flag, timestamps and the client name. The
         # operator's free-text ``memory_retired_reason`` is text and is NOT here.
         "memory_retired", "memory_retired_at", "memory_restored_at", "memory_retired_by",
