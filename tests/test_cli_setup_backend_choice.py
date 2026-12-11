@@ -610,12 +610,36 @@ def test_cli_setup_macos_offers_falkor_with_untested_warning(
     assert res_neo4j.exit_code == 0, res_neo4j.output
     assert "not tested or supported on macOS" not in res_neo4j.output
 
+    # Interactive fresh install on macOS warns before prompting, defaults to neo4j, and still accepts falkor.
+    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
+    repo_interactive = _make_checkout(tmp_path / "menhir-interactive")
+    res_interactive = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo_interactive), "--no-git-hooks"],
+        input="falkor\n",
+    )
+    assert res_interactive.exit_code == 0, res_interactive.output
+    assert res_interactive.output.count("not tested or supported on macOS") == 1
+    assert "MENHIR_GRAPH_BACKEND=falkor" in (repo_interactive / ".env").read_text(encoding="utf-8")
+
+    repo_default = _make_checkout(tmp_path / "menhir-default")
+    res_default = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo_default), "--no-git-hooks"],
+        input="\n",
+    )
+    assert res_default.exit_code == 0, res_default.output
+    assert "not tested or supported on macOS" in res_default.output
+    assert "MENHIR_GRAPH_BACKEND=neo4j" in (repo_default / ".env").read_text(encoding="utf-8")
+
 
 @pytest.mark.unit
 def test_up_compose_neo4j_process_env_neo4j_wins_over_dotenv_falkor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#1216 item 2: explicit process-env MENHIR_GRAPH_BACKEND=neo4j beats .env falkor for --compose-neo4j."""
+    import os
+
     from menhir import core as menhir_core
 
     repo = _make_checkout(tmp_path / "menhir")
@@ -623,7 +647,9 @@ def test_up_compose_neo4j_process_env_neo4j_wins_over_dotenv_falkor(
         "MENHIR_GRAPH_BACKEND=falkor\nNEO4J_URI=bolt://localhost:7687\n",
         encoding="utf-8",
     )
-    monkeypatch.delenv("ENV_FILE", raising=False)
+    isolated_keys = ("ENV_FILE", "NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD", "NEO4J_DATABASE")
+    for key in isolated_keys:
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(cli_up, "wait_for_neo4j", lambda **_kw: "ok")
     fake_caps = SimpleNamespace(
         graphiti_dependency_ready=True,
@@ -638,18 +664,22 @@ def test_up_compose_neo4j_process_env_neo4j_wins_over_dotenv_falkor(
     )
     monkeypatch.setattr(menhir_core, "collect_runtime_capabilities", lambda _s: fake_caps)
 
-    # Without process env override, .env falkor still rejects --compose-neo4j.
-    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
-    rejected = CliRunner().invoke(app, ["up", "--repo", str(repo), "--compose-neo4j", "--check"])
-    assert rejected.exit_code == 1
-    assert "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j" in rejected.output
+    try:
+        # Without process env override, .env falkor still rejects --compose-neo4j.
+        monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+        rejected = CliRunner().invoke(app, ["up", "--repo", str(repo), "--compose-neo4j", "--check"])
+        assert rejected.exit_code == 1
+        assert "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j" in rejected.output
 
-    # With explicit process env neo4j, --compose-neo4j is accepted.
-    monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "neo4j")
-    accepted = CliRunner().invoke(app, ["up", "--repo", str(repo), "--compose-neo4j", "--check"])
-    assert accepted.exit_code == 0, accepted.output
-    assert "docker compose up -d neo4j" in accepted.output
-    assert "neo4j: reachable" in accepted.output
+        # With explicit process env neo4j, --compose-neo4j is accepted.
+        monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "neo4j")
+        accepted = CliRunner().invoke(app, ["up", "--repo", str(repo), "--compose-neo4j", "--check"])
+        assert accepted.exit_code == 0, accepted.output
+        assert "docker compose up -d neo4j" in accepted.output
+        assert "neo4j: reachable" in accepted.output
+    finally:
+        for key in isolated_keys:
+            os.environ.pop(key, None)
 
 
 @pytest.mark.unit

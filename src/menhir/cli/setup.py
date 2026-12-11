@@ -626,9 +626,12 @@ def _print_items(items: list[SetupItem]) -> None:
 
 def _prompt_fresh_backend() -> str:
     note = _falkor_platform_note()
+    warning = _falkor_platform_warning() if note is None else None
     if note:
         typer.echo(note)
-    default_backend = "neo4j" if note else "falkor"
+    elif warning:
+        typer.echo(warning)
+    default_backend = "neo4j" if (note or warning) else "falkor"
     while True:
         choice = typer.prompt(
             "Which graph backend do you want to use? [falkor/neo4j]", default=default_backend
@@ -690,6 +693,7 @@ def _prepare_backend_selection(
     before `.env` is mutated. Returns `(selected_backend, target_backend, installed_runtime, needs_hint)`."""
     prior_backend = detect_prior_backend(env_path) if create_env else None
     selected_backend = backend.strip().lower() if backend else None
+    prompted_fresh = False
     if (
         create_env
         and selected_backend is None
@@ -698,6 +702,7 @@ def _prepare_backend_selection(
         and prior_backend is None
     ):
         selected_backend = _prompt_fresh_backend()
+        prompted_fresh = True
 
     try:
         target_backend = resolve_effective_backend(
@@ -718,7 +723,7 @@ def _prepare_backend_selection(
         platform_note = _falkor_platform_note()
         if platform_note is not None:
             raise SetupError(platform_note)
-    if target_backend == "falkor":
+    if target_backend == "falkor" and not prompted_fresh:
         platform_warning = _falkor_platform_warning()
         if platform_warning is not None:
             typer.echo(platform_warning)
