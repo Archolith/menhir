@@ -115,7 +115,7 @@ from menhir.infrastructure.graphiti_llm_adapter import (  # noqa: E402
 )
 from menhir.infrastructure.model_profiles import resolve_model_profile  # noqa: E402
 from menhir.infrastructure.openai_calls import ResilientChatClient  # noqa: E402
-from menhir.infrastructure.publish_fence import MenhirPublishFence  # noqa: E402
+from menhir.infrastructure.publish_fence import AfterWriteExtra, MenhirPublishFence  # noqa: E402
 from menhir.infrastructure.graphiti_resolution_policy import (  # noqa: E402
     MenhirCandidateFilterHook,
     MenhirIdentityGateHook,
@@ -1164,10 +1164,10 @@ class GraphitiClient:
 
         return extra
 
-    def _entity_kind_extra(self) -> Any:
+    def _entity_kind_extra(self) -> AfterWriteExtra:
         """Fence extra: mirror each mentioned entity's kind label onto ``entity_kind``."""
 
-        async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+        async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
             from menhir.infrastructure.publish_fence import _tx_run
 
             rows = await _tx_run(
