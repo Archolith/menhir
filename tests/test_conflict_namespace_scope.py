@@ -234,7 +234,8 @@ def test_pairing_is_namespace_scoped_at_the_only_writer() -> None:
 
     writers = [
         name
-        for name, obj in vars(ConsolidationRepository).items()
+        for klass in ConsolidationRepository.__mro__
+        for name, obj in vars(klass).items()
         if inspect.isfunction(obj) and "conflict_group_id  =" in _body(obj)
     ]
     assert writers == ["set_conflict"], f"a second writer of conflict_group_id appeared: {writers}"
