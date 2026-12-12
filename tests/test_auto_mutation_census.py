@@ -154,19 +154,19 @@ CLASSIFIED = {
         ("derived", "scalar projection rebuild"),
     _I + "schema.py::get_scalar_state_activation_queries":
         ("derived", "scalar state activation"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_file_entities":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_contains_repo_edges":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_derived_edges":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_derived_edges":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_directories":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_role_entities":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_role_entities_multi":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._write_symbols":
+    _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols":
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.retire_prior_version_occurrences":
         ("derived", "evidence version retirement"),
