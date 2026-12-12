@@ -443,7 +443,7 @@
     "query": 15
   },
   "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py": {
-    "query": 23
+    "query": 26
   },
   "src/menhir/infrastructure/falkor_backend/misc.py": {
     "query": 4
@@ -631,7 +631,7 @@
     "query": 1
   },
   "src/menhir/infrastructure/verifier_repository.py": {
-    "query": 8
+    "query": 9
   },
   "src/menhir/infrastructure/view_projection_repair.py": {
     "query": 6
