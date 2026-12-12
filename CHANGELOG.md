@@ -1,3 +1,19 @@
+## 2026-12-11 - Split the typed_scalar_rules god file into topic modules
+
+- `src/menhir/services/typed_scalar_rules.py` (3,145 lines) is now a facade re-exporting
+  the original module surface from ten topic modules: `typed_scalar_rules_source.py`,
+  `_prompt`, `_proposal`, `_grounding`, `_parse`, `_gate`, `_commit`, `_semantics`,
+  `_temporal`, and `_binding`. Function bodies moved verbatim; imports and signatures
+  unchanged, including the private names tests import from the facade.
+- Two import cycles in the naive slicing were broken by ownership, not lazy imports:
+  `_req_episode_index` moved to the proposal module, the gate decision types/constants
+  to the gate module, `_occurrence_count_value` to parse, and binding's
+  `TypedScalarProposal` import is TYPE_CHECKING-only (annotation-only use).
+- `tests/test_high_wave5_explorer_domain.py` — the normalized-frequency source check now
+  reads `typed_scalar_rules_parse.py`. `scripts/quality_ratchet_baseline.json` —
+  redistributed per file with rule totals unchanged and no new import-cycle modules.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
 
 - `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.
@@ -78,17 +94,3 @@
   plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
   `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
 
-## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
-
-- `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
-  recall names no namespace, reading the default silo where namespace-less writes land (lane reads
-  pass `stamped_namespace(None)`). Other silos' scalar Views stay out of that ranked list, so it
-  never holds a second, conflicting total, and stale-fact suppression runs against the default
-  silo. The count note follows the same rule. Self-tier labeling still needs a namespace. These
-  lanes now also run on unpinned recall that omits the namespace, which adds their reads there.
-- `tests/test_counting_recall_authority_only.py`: a namespace-less recall searches assertions and
-  reads the slot's View in the default silo only, ranks no other silo's scalar View, and plans
-  suppression against the default silo; `tests/test_count_unavailable_hint.py` expects the count
-  note there.
-- `README.md`: totals without a namespace come from the default namespace; pass the hook's
-  workspace as `namespace=` for its totals.

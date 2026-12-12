@@ -198,7 +198,7 @@ def test_cf130_genuine_no_count_and_adjacent_count_are_unchanged(phrase: str, ex
 
 def test_cf130_caller_keeps_the_model_value_when_normalization_abstains() -> None:
     """The abstention is only safe because the caller treats None as "leave it alone"."""
-    source = (_SRC / "services/typed_scalar_rules.py").read_text(encoding="utf-8")
+    source = (_SRC / "services/typed_scalar_rules_parse.py").read_text(encoding="utf-8")
     assert "if normalized_frequency is not None:" in source
 
 
