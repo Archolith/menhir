@@ -54,7 +54,7 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
     "mcp/tools/ingest/ingest_document.py": (1, "enqueue only (queue_episode)"),
     "services/project_ingest.py": (1, "enqueue only (queue_episode)"),
     "core/runtime.py": (1, "startup resume of pending episodes (enqueue)"),
-    INFRA + "graphiti_client.py": (1, "Neo4j index build"),
+    INFRA + "graphiti_client_add_episode.py": (1, "Neo4j index build"),
     INFRA + "anchored_time_persist.py": (1, "Neo4j anchored-time contract write"),
     INFRA + "graphiti_edge_invalidation.py": (
         2, "Neo4j stored-edge source lookup and kept-conflict write (no OpenAI)"),

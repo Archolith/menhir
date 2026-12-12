@@ -94,9 +94,9 @@ def test_the_runtime_client_installs_the_candidate_filter_hook():
     """The hook defends nothing if the client stops wiring it at construction."""
     import inspect
 
-    from menhir.infrastructure import graphiti_client
+    from menhir.infrastructure import graphiti_client_construction
 
-    source = inspect.getsource(graphiti_client)
+    source = inspect.getsource(graphiti_client_construction)
     assert "candidate_filter_hook=MenhirCandidateFilterHook()" in source, (
         "the Menhir candidate filter hook is no longer installed at client construction"
     )

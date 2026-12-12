@@ -12,7 +12,6 @@ import asyncio
 import contextlib
 import inspect
 from menhir.infrastructure.providers import DEFAULT_REQUEST_TIMEOUT_S
-from menhir.infrastructure.graphiti_extraction_policy import MenhirEdgeExpiryHook
 
 
 # Kept under the original logger name after the split into topic modules.
@@ -62,6 +61,10 @@ except ImportError as exc:
     ) from exc
 else:
     _GRAPHITI_IMPORT_ERROR = None
+
+# Imported after the fork guard above so a mixed graphiti_core install fails
+# with the guard's diagnostic instead of a raw ImportError from this module.
+from menhir.infrastructure.graphiti_extraction_policy import MenhirEdgeExpiryHook  # noqa: E402
 
 #: How long an embed refused for "probe in flight" waits for that probe's outcome (#640): the
 #: probe is one embed request, which the provider client already bounds by this timeout.
