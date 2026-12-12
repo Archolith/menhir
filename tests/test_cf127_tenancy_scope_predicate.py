@@ -89,7 +89,13 @@ BASELINE: dict[str, int] = {
     # #574, owner-approved 2026-11-09: copies graphiti's own `group_id IN $group_ids` so the
     # index path filters exactly like the stock scan it falls back to.
     "infrastructure/graphiti_vector_search.py": 2,
-    "infrastructure/memory_queries.py": 23,
+    # The pre-split census counted 21 predicates in memory_queries.py against a ceiling of 23.
+    # The split preserves all 21 across the five modules below.
+    "infrastructure/memory_queries_candidate.py": 1,
+    "infrastructure/memory_queries_core.py": 12,
+    "infrastructure/memory_queries_flagged.py": 3,
+    "infrastructure/memory_queries_namespace_erase.py": 2,
+    "infrastructure/memory_queries_overview.py": 3,
     "infrastructure/scalar_view_repository.py": 8,
     "infrastructure/temporal_repository.py": 1,
     "infrastructure/todo_repository.py": 3,
@@ -147,7 +153,7 @@ def test_the_detector_is_not_vacuous() -> None:
         "namespace erase predicate (~92 after CF-158, ~113 counting tenancy writes)"
     )
 
-    known = (SRC / "infrastructure/memory_queries.py").read_text(encoding="utf-8")
+    known = (SRC / "infrastructure/memory_queries_core.py").read_text(encoding="utf-8")
     assert HANDWRITTEN.search(known), "the largest known offender no longer matches"
 
 

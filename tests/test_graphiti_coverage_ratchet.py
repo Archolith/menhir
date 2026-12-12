@@ -30,7 +30,7 @@ _STAMP = re.compile(
 _KNOWN_WRITER_FILES = {
     "infrastructure/episode_lifecycle.py",
     "infrastructure/episode_maintenance.py",
-    "infrastructure/memory_queries.py",
+    "infrastructure/memory_queries_erasure.py",
     "infrastructure/cypher.py",
 }
 

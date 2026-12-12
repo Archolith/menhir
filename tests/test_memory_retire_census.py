@@ -29,8 +29,14 @@ TARGETS = (VISIBILITY, SEARCH)
 
 _I = "infrastructure/"
 _EL = _I + "episode_lifecycle.py"
-_MQ = _I + "memory_queries.py"
-_MQR = "MemoryQueryRepository."
+_ES = _I + "memory_queries_episode_search.py"
+_ESM = "EpisodeEmbeddingSearchMixin."
+_FLAG = _I + "memory_queries_flagged.py"
+_FLAGM = "FlaggedLookupMixin."
+_OV = _I + "memory_queries_overview.py"
+_OVM = "MemoryOverviewMixin."
+_TL = _I + "memory_queries_timeline.py"
+_TLM = "MemoryTimelineMixin."
 _SV = _I + "scalar_view_repository.py"
 _SVM = "ScalarViewRepositoryMixin."
 
@@ -38,32 +44,32 @@ _SVM = "ScalarViewRepositoryMixin."
 CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
     (_EL, "EpisodeLifecycleRepository.fetch_episode_processing", VISIBILITY): "DEFAULT",
-    (_MQ, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
-    (_MQ, _MQR + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
-    (_MQ, _MQR + "_fetch_flagged_memories_impl", VISIBILITY): "DEFAULT",
-    (_MQ, _MQR + "_fetch_flagged_memory_bootstrap_version_impl", VISIBILITY): "DEFAULT",
-    (_MQ, _MQR + "_fetch_flagged_pin_counts_impl", VISIBILITY): "DEFAULT",
-    (_MQ, _MQR + "fetch_memories_by_scope", VISIBILITY): "DEFAULT",
-    (_MQ, _MQR + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
+    (_FLAG, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
+    (_OV, _OVM + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
+    (_FLAG, _FLAGM + "_fetch_flagged_memories_impl", VISIBILITY): "DEFAULT",
+    (_FLAG, _FLAGM + "_fetch_flagged_memory_bootstrap_version_impl", VISIBILITY): "DEFAULT",
+    (_FLAG, _FLAGM + "_fetch_flagged_pin_counts_impl", VISIBILITY): "DEFAULT",
+    (_FLAG, _FLAGM + "fetch_memories_by_scope", VISIBILITY): "DEFAULT",
+    (_FLAG, _FLAGM + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
     # Views never carry memory_retired, so these are unchanged by the marker.
     (_SV, _SVM + "_fetch_current", VISIBILITY): "DEFAULT",
     (_SV, _SVM + "_view_visibility", VISIBILITY): "DEFAULT",
     (_I + "view_query_repository.py", "ViewQueryRepositoryMixin.list_views", VISIBILITY): "DEFAULT",
     # The source-memory lane of ranked recall, and its same-session neighbor window (#1057).
     ("services/recall_pipeline.py", "_build_source_memories", SEARCH): "DEFAULT",
-    (_MQ, _MQR + "_get_session_episode_neighbors_neo4j", VISIBILITY): "DEFAULT",
+    (_ES, _ESM + "_get_session_episode_neighbors_neo4j", VISIBILITY): "DEFAULT",
     # --- DELEGATE: threads the caller's choice through ------------------------------------------
-    (_MQ, _MQR + "_append_resolved_episode_filter", VISIBILITY): "DELEGATE",
-    (_MQ, _MQR + "_finalize_native_episode_lookup", VISIBILITY): "DELEGATE",
-    (_MQ, _MQR + "_search_episode_embeddings_impl", VISIBILITY): "DELEGATE",
+    (_ES, _ESM + "_append_resolved_episode_filter", VISIBILITY): "DELEGATE",
+    (_ES, _ESM + "_finalize_native_episode_lookup", VISIBILITY): "DELEGATE",
+    (_ES, _ESM + "_search_episode_embeddings_impl", VISIBILITY): "DELEGATE",
     (_I + "memory_graph_adapter.py", "MemoryGraphAdapter.search_episode_embeddings", SEARCH): "DELEGATE",
-    (_MQ, _MQR + "search_episode_embeddings", SEARCH): "DELEGATE",
+    (_ES, _ESM + "search_episode_embeddings", SEARCH): "DELEGATE",
     # --- MAINTENANCE: embedding backfill must cover retired episodes so history can find them ----
     # The listing and the ingest-export coverage read share this population predicate.
     (_EL, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
-    (_MQ, _MQR + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
-    (_MQ, _MQR + "_timeline_anchor_neo4j", VISIBILITY): "HISTORICAL",
+    (_TL, _TLM + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
+    (_TL, _TLM + "_timeline_anchor_neo4j", VISIBILITY): "HISTORICAL",
     (_I + "neo4j_backend/__init__.py", "Neo4jBackend.resolve_timeline_subject", VISIBILITY): "HISTORICAL",
     ("services/recall_pipeline.py", "run_recall_history", SEARCH): "HISTORICAL",
     ("services/timeline_service.py", "run_recall_timeline", SEARCH): "HISTORICAL",

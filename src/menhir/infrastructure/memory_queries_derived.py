@@ -1,0 +1,443 @@
+"""Part of MemoryQueryRepository: Derived-erasure Cypher builders for fact edges and shared entities.
+
+Composed by menhir.infrastructure.memory_queries.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+
+from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.infrastructure.anchored_time_persist import PRESERVED_EDGE_ATTRIBUTES
+from menhir.infrastructure.cypher_dialect import CypherDialect
+from menhir.infrastructure.graph_text_inventory import (
+    ABSORBED_BLOCK_SEPARATOR,
+    ENTITY_STRUCTURAL_PROPERTIES,
+)
+from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+
+
+#: CF-332: the absorbed-block header written by conflict resolution, as a Cypher literal.
+ABSORBED_BLOCK_SEPARATOR_CYPHER = json.dumps(ABSORBED_BLOCK_SEPARATOR)
+
+
+def _absorbed_block_cut(expr: str) -> str:
+    """Cypher: ``expr`` with every absorbed block whose source is in ``cut_uuids`` removed (null
+    stays null)."""
+    sep = ABSORBED_BLOCK_SEPARATOR_CYPHER
+    return (
+        f"CASE WHEN {expr} IS NULL THEN null ELSE reduce(acc = head(split({expr}, {sep})), "
+        f"p IN tail(split({expr}, {sep})) | CASE WHEN any(u IN cut_uuids "
+        f"WHERE p STARTS WITH (u + ')')) THEN acc ELSE acc + {sep} + p END) END"
+    )
+
+#: Keys a shared entity keeps through a derived erasure on FalkorDB (CF-330): the structural keys,
+#: the summary (blanked, then re-derived) and the rederive state. The Neo4j form keeps any key
+#: starting with ``rederive_``; FalkorDB has no dynamic key access, so these are the ones written.
+_ENTITY_SCRUB_KEEP_KEYS = ENTITY_STRUCTURAL_PROPERTIES | {
+    "summary",
+    "rederive_pending",
+    "rederive_reason",
+    "rederive_flagged_at",
+    "rederive_pending_key",
+    "rederive_from_sources",
+    "rederive_flagged_uuids",
+    "rederive_requeued",
+    "rederive_attempts_exhausted",
+}
+
+#: The neo4j-side keep set (``__ENTITY_KEEP_ONLY__``): structural keys and the summary, plus any key
+#: starting with ``rederive_``. FalkorDB lists the ``rederive_*`` keys it knows instead.
+_ENTITY_KEEP_KEYS = ENTITY_STRUCTURAL_PROPERTIES | {"summary"}
+_ENTITY_REDERIVE_PREFIX = "rederive_"
+_ENTITY_REDERIVE_KEYS = frozenset(
+    k for k in _ENTITY_SCRUB_KEEP_KEYS if k.startswith(_ENTITY_REDERIVE_PREFIX)
+)
+
+class DerivedErasureMixin(MemoryQueryBase):
+    """Derived-erasure Cypher builders for fact edges and shared entities."""
+
+    # CF-332: conflict resolution appended an erased memory's content to a kept entity, as a block
+    # headed by the marker below. Cut those blocks out (the holder keeps its own text), blank the
+    # summary that may restate them and flag the holder. Legacy holders have no absorbed_from, so
+    # the marker text is the fallback selector. A block is a copy of its source entity's text, so
+    # it goes whenever that text goes: the erase targets, and in the cascade also every entity it
+    # deleted or scrubbed (__CUT_SET__). Shared by the cascade and the target-absent path.
+    @staticmethod
+    def _render_erasure(template: str, dialect: CypherDialect) -> str:
+        """Fill the engine-specific slots of a derived-erasure template (#1220)."""
+        return (
+            template.replace("__NOW__", dialect.now("erasure_now"))
+            .replace("__EID_X__", dialect.element_id("x"))
+            .replace(
+                "__EDGE_TIME_REMOVE__", dialect.remove_keys("x", PRESERVED_EDGE_ATTRIBUTES)
+            )
+            .replace(
+                "__ENTITY_KEEP_ONLY__",
+                dialect.keep_only_keys(
+                    "e",
+                    _ENTITY_KEEP_KEYS,
+                    prefix=_ENTITY_REDERIVE_PREFIX,
+                    prefixed=_ENTITY_REDERIVE_KEYS,
+                ),
+            )
+        )
+
+    @classmethod
+    @functools.cache
+    def _holder_scrub_fragment(cls, dialect: CypherDialect) -> str:
+        """Holder scrub text for one engine (CF-332)."""
+        return cls._render_erasure((
+        """
+        WITH __CARRY__ __CUT_SET__ AS cut_uuids
+        OPTIONAL MATCH (h:Entity)
+        WHERE NOT h.uuid IN $erased_uuids AND NOT h.uuid IN __DELETED__
+          AND (any(u IN coalesce(h.absorbed_from, []) WHERE u IN cut_uuids)
+               OR any(u IN cut_uuids
+                      WHERE coalesce(h.content, '') CONTAINS (__ABSORB_SEP__ + u + ')')
+                         OR coalesce(h.original_content, '') CONTAINS (__ABSORB_SEP__ + u + ')')))
+          __HOLDER_NS_FILTER__
+        WITH __CARRY__ cut_uuids,
+             [x IN collect(DISTINCT h) WHERE x IS NOT NULL] AS holders
+        FOREACH (h IN holders |
+            SET h.content = __CUT__(h.content),
+                h.original_content = __CUT__(h.original_content),
+                h.summary = '',
+                h.absorbed_from = [u IN coalesce(h.absorbed_from, []) WHERE NOT u IN cut_uuids],
+                h.rederive_pending = true,
+                h.rederive_reason = 'source_erased',
+                h.rederive_flagged_at = __NOW__
+            REMOVE h.content_embedding
+        )
+        FOREACH (h IN holders |
+            MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + h.uuid})
+            ON CREATE SET rr.item_uuid = h.uuid,
+                          rr.item_kind = 'entity',
+                          rr.namespace = CASE
+                              WHEN trim(toString(coalesce(h.namespace, h.group_id, ''))) = ''
+                              THEN 'default'
+                              ELSE trim(toString(coalesce(h.namespace, h.group_id)))
+                          END,
+                          rr.status = 'pending',
+                          rr.created_at = __NOW__
+        )
+        """
+    ).replace(
+        "__CUT__(h.content)", _absorbed_block_cut("h.content")
+    ).replace(
+        "__CUT__(h.original_content)", _absorbed_block_cut("h.original_content")
+    ).replace("__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER), dialect)
+
+    # Derived-fact cleanup (#423). Fact edges first: strip erased episodes, delete emptied edges,
+    # flag survivors. The entity step reads the stripped edges, so this must run before it.
+    @classmethod
+    @functools.cache
+    def _derived_edge_body(cls, dialect: CypherDialect) -> str:
+        """The fact-edge cleanup statement body for one engine (#423)."""
+        return cls._render_erasure((
+        """
+        OPTIONAL MATCH (:Entity)-[fe:RELATES_TO]->(:Entity)
+        WHERE fe.fact IS NOT NULL
+          AND any(u IN coalesce(fe.episodes, []) WHERE u IN $erased_uuids)
+          __EDGE_NS_FILTER__
+        WITH [x IN collect(DISTINCT fe) WHERE x IS NOT NULL] AS hit_edges
+        WITH [x IN hit_edges
+              WHERE size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) = 0
+             ] AS dead_edges,
+             [x IN hit_edges
+              WHERE size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) > 0
+             ] AS live_edges
+        WITH dead_edges, live_edges,
+             [x IN dead_edges | coalesce(x.uuid, __EID_X__)] AS edges_deleted_uuids,
+             [x IN live_edges | coalesce(x.uuid, __EID_X__)] AS edges_flagged_uuids
+        // Owner ruling 2026-11-09: scrub at erase. The text may restate the erased episode; the
+        // rederive job rebuilds it from the remaining sources ('' keeps Graphiti's str field valid).
+        FOREACH (x IN live_edges |
+            SET x.episodes = [u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids],
+                x.fact = '',
+                x.fact_embedding = null,
+                x.rederive_pending = true,
+                x.rederive_reason = 'source_erased',
+                x.rederive_flagged_at = __NOW__
+        )
+        // CF-330: time_expression quotes the memory; the rest of the anchored-time contract was
+        // resolved from the scrubbed fact, so it goes with it.
+        FOREACH (x IN live_edges |
+            __EDGE_TIME_REMOVE__
+        )
+        FOREACH (x IN live_edges |
+            MERGE (rr:DerivedRederiveRepair {
+                repair_key: $node_uuid + '\\u001f' + coalesce(x.uuid, __EID_X__)
+            })
+            ON CREATE SET rr.item_uuid = coalesce(x.uuid, __EID_X__),
+                          rr.item_kind = 'fact',
+                          rr.namespace = CASE
+                              WHEN trim(toString(coalesce(x.namespace, x.group_id, ''))) = ''
+                              THEN 'default'
+                              ELSE trim(toString(coalesce(x.namespace, x.group_id)))
+                          END,
+                          rr.status = 'pending',
+                          rr.created_at = __NOW__
+        )
+        FOREACH (x IN dead_edges | DELETE x)
+        // CF-331: a conflict record copies its kept and cause facts. It goes when either edge
+        // was deleted or scrubbed, or when an erased episode caused it (the cause edge may never
+        // have persisted).
+        WITH edges_deleted_uuids, edges_flagged_uuids
+        OPTIONAL MATCH (c:EdgeInvalidationConflict)
+        WHERE (c.kept_edge_uuid IN edges_deleted_uuids + edges_flagged_uuids
+               OR c.cause_edge_uuid IN edges_deleted_uuids + edges_flagged_uuids
+               OR any(u IN coalesce(c.cause_episode_uuids, []) WHERE u IN $erased_uuids))
+          __CONFLICT_NS_FILTER__
+        WITH edges_deleted_uuids, edges_flagged_uuids,
+             [x IN collect(DISTINCT c) WHERE x IS NOT NULL] AS conflicts
+        FOREACH (x IN conflicts | DETACH DELETE x)
+        RETURN edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted
+        """
+    ), dialect)
+    _DERIVED_EDGE_NS_FILTER = (
+        """AND (CASE
+                  WHEN trim(toString(coalesce(fe.namespace, fe.group_id, ''))) = ''
+                  THEN 'default'
+                  ELSE trim(toString(coalesce(fe.namespace, fe.group_id)))
+              END = $namespace_key)"""
+    )
+    _DERIVED_CONFLICT_NS_FILTER = _DERIVED_EDGE_NS_FILTER.replace(
+        "coalesce(fe.namespace, fe.group_id", "coalesce(c.group_id"
+    )
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_scoped_body(cls, dialect: CypherDialect) -> str:
+        return (
+            cls._derived_edge_body(dialect)
+            .replace("__EDGE_NS_FILTER__", cls._DERIVED_EDGE_NS_FILTER)
+            .replace("__CONFLICT_NS_FILTER__", cls._DERIVED_CONFLICT_NS_FILTER)
+        )
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_call(cls, dialect: CypherDialect) -> str:
+        return "\n            CALL {" + cls._derived_edge_scoped_body(dialect) + "}\n"
+
+    # Target gone: its fact edges and its absorbed blocks (CF-332) can still carry the text. One
+    # statement, so the holder scrub commits with the edge scrub.
+    _DERIVED_EDGE_RETURN = (
+        "RETURN edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted"
+    )
+
+    @classmethod
+    @functools.cache
+    def _absent_holder_tail(cls, dialect: CypherDialect) -> str:
+        return (
+            "WITH edges_deleted_uuids, edges_flagged_uuids, size(conflicts) AS conflicts_deleted"
+            + cls._holder_scrub_fragment(dialect).replace("__DELETED__", "[]").replace(
+                "__CARRY__", "edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,"
+            ).replace("__CUT_SET__", "$erased_uuids")
+            + "RETURN edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,\n"
+            "               [h IN holders | h.uuid] AS holders_flagged_uuids\n"
+        )
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_only_statement(cls, dialect: CypherDialect) -> str:
+        """Target gone: the edge cleanup plus the holder scrub, unscoped."""
+        return cls._derived_edge_body(dialect).replace("__EDGE_NS_FILTER__", "").replace(
+            "__CONFLICT_NS_FILTER__", ""
+        ).replace(
+            cls._DERIVED_EDGE_RETURN,
+            cls._absent_holder_tail(dialect).replace("__HOLDER_NS_FILTER__", ""),
+        )
+
+    @classmethod
+    @functools.cache
+    def _derived_edge_only_scoped_statement(cls, dialect: CypherDialect) -> str:
+        """Target gone, caller scoped: only edges and holders in the caller's namespace (F4)."""
+        return cls._derived_edge_scoped_body(dialect).replace(
+            cls._DERIVED_EDGE_RETURN,
+            cls._absent_holder_tail(dialect).replace(
+                "__HOLDER_NS_FILTER__", cls._DERIVED_EDGE_NS_FILTER.replace("fe.", "h.")
+            ),
+        )
+
+    # Entities reached from the target episode; views/artifacts/structure/TEMPORAL are skipped.
+    _DERIVED_ENTITY_CANDIDATES = (
+        """
+        OPTIONAL MATCH (:Episodic {uuid: $node_uuid})-[:MENTIONS|RETENTION_SOURCE]->(e:Entity)
+        WHERE NOT (coalesce(e.is_view, false)
+                   OR coalesce(e.is_quantstate, false)
+                   OR e.view_kind IS NOT NULL)
+          AND NOT coalesce(e.is_artifact, false)
+          AND coalesce(e.type, '') <> 'TEMPORAL'
+          AND ("""
+        + non_structural_memory_cypher("e")
+        + """)
+          AND NOT e.uuid IN $erased_uuids
+          __ENTITY_NS_FILTER__
+        WITH collect(DISTINCT e) AS cands
+        """
+    )
+    _DERIVED_ENTITY_MATCH = _DERIVED_ENTITY_CANDIDATES + """
+        WITH cands,
+             [e IN cands WHERE EXISTS {
+                 MATCH (e)-[r:RELATES_TO]-(:Entity)
+                 WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
+             }] AS unknown
+        WITH [e IN cands WHERE NOT e IN unknown] AS rest, size(unknown) AS unknown_n
+        WITH rest, unknown_n,
+             [e IN rest
+              WHERE NOT EXISTS {
+                      MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
+                      WHERE NOT o.uuid IN $erased_uuids
+                  }
+                AND NOT EXISTS {
+                      MATCH (e)-[r:RELATES_TO]-(:Entity)
+                      WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) > 0
+                  }
+                // Only entities the erasure fenced at PREPARE; the rest are flagged, not deleted.
+                AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)
+             ] AS doomed
+        WITH unknown_n, doomed, [e IN rest WHERE NOT e IN doomed] AS shared
+        WITH unknown_n, doomed, shared,
+             [e IN doomed | e.uuid] AS entities_deleted_uuids,
+             [e IN shared | e.uuid] AS entities_flagged_uuids
+    """
+    # Match each candidate in its own row. Falkor 4.22 can report a candidate as shared
+    # when the relationship pattern is nested inside a list filter over all candidates.
+    _NATIVE_DERIVED_ENTITY_MATCH = _DERIVED_ENTITY_CANDIDATES + """
+        UNWIND CASE WHEN size(cands) = 0 THEN [null] ELSE cands END AS e
+        OPTIONAL MATCH (e)-[r:RELATES_TO]-(:Entity)
+        WHERE r.fact IS NOT NULL
+        WITH e,
+             max(CASE WHEN r IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
+                      THEN 1 ELSE 0 END) AS unknown,
+             max(CASE WHEN size(coalesce(r.episodes, [])) > 0 THEN 1 ELSE 0 END) AS has_fact
+        OPTIONAL MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
+        WHERE NOT (o.uuid IN $erased_uuids)
+        WITH e, unknown, has_fact, count(o) AS source_count
+        WITH e, unknown,
+             (has_fact = 0 AND source_count = 0
+              AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)) AS removable
+        WITH sum(unknown) AS unknown_n,
+             collect(CASE WHEN unknown = 0 AND removable THEN e END) AS doomed,
+             collect(CASE WHEN unknown = 0 AND NOT removable THEN e END) AS shared
+        WITH unknown_n, doomed, shared,
+             [e IN doomed | e.uuid] AS entities_deleted_uuids,
+             [e IN shared | e.uuid] AS entities_flagged_uuids
+    """
+    _DERIVED_ENTITY_NS_FILTER = (
+        """AND (CASE
+                  WHEN trim(toString(coalesce(e.namespace, e.group_id, ''))) = ''
+                  THEN 'default'
+                  ELSE trim(toString(coalesce(e.namespace, e.group_id)))
+              END = $namespace_key)"""
+    )
+    @classmethod
+    @functools.cache
+    def _derived_entity_write(cls, dialect: CypherDialect) -> str:
+        """The shared-entity scrub and doomed-entity delete for one engine (#423)."""
+        return cls._render_erasure((
+        """
+        // Scrub at erase (owner ruling 2026-11-09): summary/content may restate the erased episode.
+        FOREACH (e IN shared |
+            SET e.summary = '',
+                e.content = null,
+                e.rederive_pending = true,
+                e.rederive_reason = 'source_erased',
+                e.rederive_flagged_at = __NOW__
+        )
+        // CF-330: every non-structural key is text (graph_text_inventory), e.g. original_content
+        // and Graphiti custom attributes. Rederive restores only the summary (v2 S1.3).
+        FOREACH (e IN shared |
+            __ENTITY_KEEP_ONLY__
+        )
+        FOREACH (e IN shared |
+            MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + e.uuid})
+            ON CREATE SET rr.item_uuid = e.uuid,
+                          rr.item_kind = 'entity',
+                          rr.namespace = $namespace_key,
+                          rr.status = 'pending',
+                          rr.created_at = __NOW__
+        )
+        FOREACH (e IN doomed | DETACH DELETE e)
+        // CF-327: a raw capture is the erased episode's full text; delete it even when its
+        // MENTIONS link is missing (legacy two-statement writer).
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids
+        OPTIONAL MATCH (rc:Entity)
+        WHERE rc.raw_capture_for IN $erased_uuids AND NOT rc.uuid IN entities_deleted_uuids
+          __RC_NS_FILTER__
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids,
+             [x IN collect(DISTINCT rc) WHERE x IS NOT NULL] AS rcs
+        WITH unknown_n, rcs, entities_deleted_uuids + [x IN rcs | x.uuid] AS entities_deleted_uuids,
+             [u IN entities_flagged_uuids WHERE NOT u IN [x IN rcs | x.uuid]]
+                 AS entities_flagged_uuids
+        FOREACH (x IN rcs | DETACH DELETE x)
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids
+        __HOLDER_SCRUB__
+        RETURN unknown_n AS derived_unknown_provenance, entities_deleted_uuids,
+               entities_flagged_uuids
+               + [h IN holders WHERE NOT h.uuid IN entities_flagged_uuids | h.uuid]
+               AS entities_flagged_uuids
+        """
+    ).replace(
+        "__HOLDER_SCRUB__",
+        cls._holder_scrub_fragment(dialect).replace("__DELETED__", "entities_deleted_uuids").replace(
+            "__CARRY__", "unknown_n, entities_deleted_uuids, entities_flagged_uuids,"
+        ).replace(
+            # toStringOrNull types the list as strings; Cypher's checker rejects `'...' + u`
+            # over the cascade's computed lists otherwise.
+            "__CUT_SET__",
+            "[x IN $erased_uuids + entities_deleted_uuids + entities_flagged_uuids"
+            " | " + dialect.to_string_or_null("x") + "]",
+        ),
+    ), dialect)
+
+    @classmethod
+    @functools.cache
+    def _scoped_derived_entity_write(cls, dialect: CypherDialect) -> str:
+        return cls._derived_entity_write(dialect).replace(
+            "__HOLDER_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
+        ).replace("__RC_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
+
+    @classmethod
+    @functools.cache
+    def _derived_entity_call(cls, dialect: CypherDialect) -> str:
+        """The entity cleanup CALL block; FalkorDB matches each candidate in its own row."""
+        match = cls._NATIVE_DERIVED_ENTITY_MATCH if dialect.native else cls._DERIVED_ENTITY_MATCH
+        return (
+            "\n            CALL {"
+            + match.replace("__ENTITY_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER)
+            + cls._scoped_derived_entity_write(dialect)
+            + "}\n"
+        )
+
+    # Re-derive repair (#423 follow-up): rewrite or delete items flagged `rederive_pending` by an
+    # erasure. Text-bearing values are only ever passed as parameters; nothing here logs them.
+    _REDERIVE_EDGE_MATCH = (
+        "MATCH ()-[r:RELATES_TO]->() "
+        "WHERE (r.uuid = $item_uuid OR (r.uuid IS NULL AND elementId(r) = $item_uuid))"
+    )
+    _REDERIVE_EDGE_MATCH_NATIVE = (
+        "MATCH ()-[r:RELATES_TO]->() "
+        "WHERE (r.uuid = $item_uuid OR (r.uuid IS NULL AND toString(id(r)) = $item_uuid))"
+    )
+    _REDERIVE_CLEAR = (
+        "{v}.rederive_pending = null, {v}.rederive_reason = null, {v}.rederive_flagged_at = null"
+    )
+
+    def _rederive_edge_match(self) -> str:
+        return (
+            self._REDERIVE_EDGE_MATCH_NATIVE
+            if self._dialect.native
+            else self._REDERIVE_EDGE_MATCH
+        )
+
+#: Erasure's derived-data classification, public for the in-place re-extraction detach (#469,
+#: ``namespace_rebuild_erase``): it must classify a removed episode's edges and entities exactly as
+#: erasure does, so it uses these rather than copies.
+DERIVED_ENTITY_MATCH_SCOPED = DerivedErasureMixin._DERIVED_ENTITY_MATCH.replace(
+    "__ENTITY_NS_FILTER__", DerivedErasureMixin._DERIVED_ENTITY_NS_FILTER
+)
+DERIVED_EDGE_NS_FILTER = DerivedErasureMixin._DERIVED_EDGE_NS_FILTER
+DERIVED_CONFLICT_NS_FILTER = DerivedErasureMixin._DERIVED_CONFLICT_NS_FILTER
