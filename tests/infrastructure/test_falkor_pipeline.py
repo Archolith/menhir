@@ -144,6 +144,70 @@ def native_repo(tmp_path):
 
 
 @pytest.mark.online
+@pytest.mark.parametrize("event", ["before", "lost_reply", "cross_silo", "wrong_label", "outgoing"])
+def test_verifier_adoption_is_atomic_and_preserves_links(native_repo, monkeypatch, event) -> None:
+    from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import FalkorVerifierRepository
+
+    execute = native_repo.execute
+    execute(
+        """
+        CREATE (v:Verifier {uuid:'old', namespace:'ns', kind:'shell', params_json:'{}',
+                            register_subject:'proj', register_counter:'tests', last_value:42})
+        CREATE (a:Entity {uuid:'a', namespace:'ns'}), (b:Entity {uuid:'b', namespace:'ns'})
+        CREATE (a)-[:VERIFIED_BY {created_at:1, note:'alpha'}]->(v),
+               (b)-[:VERIFIED_BY {created_at:2, note:'beta'}]->(v)
+        """
+    )
+    binding = dict(kind="shell", params={}, register_subject="proj",
+                   register_counter="tests", namespace="ns")
+
+    def links() -> list:
+        return execute(
+            "MATCH (r)-[e:VERIFIED_BY]->(v {uuid:'old'}) "
+            "RETURN id(v) AS node_id, id(e) AS edge_id, r.uuid AS src, properties(e) AS props "
+            "ORDER BY src"
+        )
+
+    before = links()
+    assert len(before) == 2
+    changes = {
+        "cross_silo": "(:Entity {namespace:'other'})-[:VERIFIED_BY]->(v)",
+        "wrong_label": "(:Episodic {namespace:'ns'})-[:VERIFIED_BY]->(v)",
+        "outgoing": "(v)-[:OTHER]->(:Entity {namespace:'ns'})",
+    }
+
+    def interrupt(query, params=None, **kwargs) -> list:
+        if "$adopt_uuid" in query:
+            if event in changes:
+                execute("MATCH (v:Verifier {uuid:'old'}) CREATE " + changes[event])
+            else:
+                if event == "lost_reply":
+                    execute(query, params, **kwargs)
+                raise ConnectionError("interrupted")
+        return execute(query, params, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(native_repo, "execute", interrupt)
+        with pytest.raises(RuntimeError if event in changes else ConnectionError,
+                           match="refusing to adopt" if event in changes else "interrupted"):
+            FalkorVerifierRepository(native_repo).upsert_verifier(**binding)
+
+    if event in changes:
+        assert execute("MATCH (v:Verifier {uuid:'old'})-[e]-() RETURN count(e) AS n") == [{"n": 3}]
+        assert not execute("MATCH (v:Entity {uuid:'old'}) RETURN v.uuid AS uuid")
+        return
+
+    assert links() == before
+    assert FalkorVerifierRepository(native_repo).upsert_verifier(**binding) == "old"
+    assert execute(
+        "MATCH (v {uuid:'old'}) RETURN labels(v) AS labels, v.last_value AS last_value, "
+        "v.is_verifier AS active, v.kind AS old_kind, v.params_json AS old_params"
+    ) == [{"labels": ["Entity"], "last_value": 42, "active": True,
+           "old_kind": None, "old_params": None}]
+    assert links() == before
+
+
+@pytest.mark.online
 @pytest.mark.parametrize("failure", ["neighbor_read", "neighbor_changed", "bridge_write"])
 def test_conflict_bridge_failure_leaves_graph_unchanged(native_repo, monkeypatch, failure) -> None:
     from redis.exceptions import ResponseError
