@@ -454,7 +454,6 @@ _ENGINE_SWITCH_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/publish_fence.py", "_is_falkor_tx"): 2,
     ("infrastructure/publish_fence.py", "isinstance-falkor"): 7,
     ("infrastructure/publish_fence.py", "native: bool"): 1,
-    ("infrastructure/structure_queries.py", "isinstance-falkor"): 3,
     ("infrastructure/typed_assertion_models.py", "native: bool"): 1,
     ("infrastructure/typed_assertion_reconciliation.py", "isinstance-falkor"): 2,
     ("infrastructure/typed_assertion_write_repository.py", "isinstance-falkor"): 5,

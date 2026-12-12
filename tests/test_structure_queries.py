@@ -20,6 +20,7 @@ from menhir.infrastructure.project_scanner import (
     TestEdge,
 )
 from menhir.infrastructure.structure_queries import StructureGraphWriter
+from menhir.infrastructure.structure_write_fence import IdentityClaim, StaleStructureScan
 
 
 # ---------------------------------------------------------------------------
@@ -45,6 +46,13 @@ class RecordingNeo4j:
         if "scan_fingerprint" in query and "RETURN" in query:
             return [{"fp": None}]
         return []
+
+
+class MarkedFalkorStore:
+    cypher_engine = "falkor"
+
+    def __init__(self) -> None:
+        self.execute = MagicMock(return_value=[])
 
 
 def _compact_cypher(query: str) -> str:
@@ -573,7 +581,58 @@ class TestStructureGraphWriter:
                 assert "MERGE" in query, f"Expected MERGE in: {query[:80]}"
 
 
+def test_falkor_dialect_preserves_indexed_binding_guard() -> None:
+    store = MarkedFalkorStore()
+    writer = StructureGraphWriter(store)
+    claim = IdentityClaim(project_id="project-id", root_key="checkout", generation=3, host="host")
+    binding = ("project", "fingerprint", "commit", "repository", False)
+
+    with pytest.raises(StaleStructureScan, match="scan generation must be positive"):
+        writer.refresh_indexed_binding(*binding, project_id=claim.project_id, claim=claim)
+    store.execute.assert_not_called()
+
+    with pytest.raises(StaleStructureScan, match="identity or scan generation changed"):
+        writer.refresh_indexed_binding(*binding, project_id=claim.project_id, claim=claim, scan_generation=5)
+    query, params = store.execute.call_args.args
+    assert "MATCH (p:ProjectIdentity {project_id: $project_id})" in query
+    assert "n.scan_fingerprint = $fingerprint" in query
+    assert params["identity_generation"] == claim.generation
+    assert params["scan_generation"] == 5
+
+    store.execute.return_value = [{"updated": 1}]
+    assert writer.refresh_indexed_binding(*binding, project_id=claim.project_id, claim=claim, scan_generation=5)
+
+
 class TestWriteDocument:
+    def test_falkor_dialect_preserves_document_claim_guard(self) -> None:
+        store = MarkedFalkorStore()
+        writer = StructureGraphWriter(store)
+        document = {
+            "file_path": "/project/DESIGN.md",
+            "content": "Design notes",
+            "project": "project",
+            "structure_path": "DESIGN.md",
+            "structure_project_id": "project-id",
+            "session_id": "session",
+            "user_id": "user",
+        }
+
+        with pytest.raises(StaleStructureScan, match="requires the target project's identity claim"):
+            writer.write_document(**document)
+        store.execute.assert_not_called()
+
+        claim = IdentityClaim(project_id="project-id", root_key="checkout", generation=3, host="host")
+        with pytest.raises(StaleStructureScan, match="identity changed"):
+            writer.write_document(**document, claim=claim)
+        query, params = store.execute.call_args.args
+        assert "MATCH (p:ProjectIdentity {project_id: $project_id})" in query
+        assert params["root_key"] == claim.root_key
+        assert params["identity_generation"] == claim.generation
+        assert params["scan_generation"] is None
+
+        store.execute.return_value = [{"uuid": "document-uuid"}]
+        writer.write_document(**document, claim=claim)
+
     def test_write_document_refuses_an_absent_project_id(self):
         neo4j = RecordingNeo4j()
         writer = StructureGraphWriter(neo4j=neo4j)
@@ -608,6 +667,7 @@ class TestWriteDocument:
 
         merge_calls = [(q, p) for q, p in neo4j.calls if "MERGE" in q]
         assert len(merge_calls) == 1
+        assert "ProjectIdentity" not in merge_calls[0][0]
         params = merge_calls[0][1]
         assert params["sp"] == "cth.mcp.memory"
         assert params["spath"] == "/abs/path/to/DESIGN.md"
