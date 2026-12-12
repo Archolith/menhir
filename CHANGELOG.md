@@ -1,3 +1,19 @@
+## 2026-12-11 - Split the work_artifact_base god file into core and repository mixins
+
+- `src/menhir/infrastructure/base/work_artifact_base.py` (1,872 lines) is now a
+  facade composing eight mixins over `work_artifact_base_core.py`
+  (`_safe_namespace_filter`): write, snapshots, sources, register,
+  relationships, questions, declarations, and reads (including the abstract
+  backend surface, still registered via ABC mixins). The facade keeps the
+  docstring, `_CONSTRAINT_ERRORS`, field annotation, and `__init__` verbatim;
+  bodies moved verbatim and the write↔register cycle was broken by moving
+  `_write_locations` ownership to the write module.
+- Census relocations: auto-mutation, cf127 baseline (8 redistributed), cf150
+  consumer list (five modules), cf48 source checks (family-wide read).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals and
+  import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the project_scanner god file into core and section modules
 
 - `src/menhir/infrastructure/project_scanner.py` (1,923 lines) is now a facade
@@ -131,10 +147,3 @@
 - `src/menhir/config/graph_backend_config.py`: honor the runtime dotenv expansion and shell precedence when selecting a graph backend.
 - `tests/test_cli_setup_backend_choice.py`: cover interpolated backend values and shell precedence.
 - `.agent/workflows/operations_runbook.md`, `.agent/workflows/backend-first-mcp.md`: document how startup selects the backend.
-
-## 2026-12-09 - Engine-switch ratchet for shared code (#1220)
-
-- `tests/infrastructure/test_graph_backend_sync_guards.py`: `_ENGINE_SWITCH_BASELINE` freezes today's ad-hoc engine
-  switches per module (AST census: `isinstance(x, FalkorLiteRepository)`, the private `_is_falkor*` probe helpers,
-  and `native` parameters; the engine-owning modules are exempt). New or grown entries fail with a pointer to
-  `dialect_for(repo)` / `GraphBackend.dialect`; removed ones fail until the baseline is lowered. Tests only.

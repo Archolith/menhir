@@ -14,6 +14,11 @@ pytestmark = pytest.mark.unit
 
 _SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "menhir"
 
+
+def _work_artifact_source() -> str:
+    base = _SRC / "infrastructure/base"
+    return "\n".join(p.read_text(encoding="utf-8") for p in sorted(base.glob("work_artifact_base*.py")))
+
 #: The format `toString(n.valid_at)` actually emits, which is what recall projects.
 _SUFFIXED = "2026-07-21T19:13:04.572Z[UTC]"
 _PIVOT = "2020-01-01T00:00:00Z"
@@ -224,7 +229,7 @@ def test_cf48_supersession_legality_is_emitted_from_the_domain() -> None:
 
 
 def test_cf48_the_repository_delegates_rather_than_deciding() -> None:
-    source = (_SRC / "infrastructure/base/work_artifact_base.py").read_text(encoding="utf-8")
+    source = _work_artifact_source()
     assert "resolve_registration(" in source
     assert "require_known_medium(" in source
     assert "supersession_cypher()" in source
@@ -235,7 +240,7 @@ def test_cf48_the_composed_supersession_query_still_interpolates_its_edge_type()
     """Splitting an f-string to concatenate the domain fragment silently drops interpolation in
     the trailing segment, and `MERGE (new)-[:{SUPERSEDES_EDGE}]->(old)` is not valid Cypher. The
     existing supersede tests caught it; this pins the property directly."""
-    source = (_SRC / "infrastructure/base/work_artifact_base.py").read_text(encoding="utf-8")
+    source = _work_artifact_source()
     assert '+ f"""\n            MERGE (new)-[:{SUPERSEDES_EDGE}]->(old)' in source
 
 

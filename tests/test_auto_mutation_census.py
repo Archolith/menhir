@@ -132,7 +132,7 @@ CLASSIFIED = {
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.purge_namespace":
         ("operator", "namespace purge"),
     _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
-    _I + "base/work_artifact_base.py::BaseWorkArtifactRepository.delete_artifact":
+    _I + "base/work_artifact_base_declarations.py::DeclarationMixin.delete_artifact":
         ("operator", "explicit artifact delete"),
     _I + "typed_assertion_models.py::_record_cypher":
         ("derived", "replaces superseded typed assertion link"),
