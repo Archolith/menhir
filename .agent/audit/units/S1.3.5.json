@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "id": "S1.3.5",
+  "title": "Derived memory reconstruction",
+  "responsibility": "Repair shared claims after a source is erased: rewrite each flagged derived item from its remaining sources or delete it when unsupported, fail-closed for recall.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/derived_rederive.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/memory_queries.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/erasure_veto.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/scheduler_tasks.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/derived_rederive.py#run_derived_rederive"
+  ],
+  "tests": [
+    "tests/test_derived_rederive_unit.py",
+    "tests/test_erasure_veto.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Removed evidence cannot support reconstructed text."
+    },
+    {
+      "id": "I2",
+      "text": "A stale repair cannot overwrite a newer result."
+    },
+    {
+      "id": "I3",
+      "text": "An item with no remaining supporting source is deleted rather than rewritten from erased text."
+    },
+    {
+      "id": "I4",
+      "text": "A provider or embedder failure does not clear the pending flag and logs no item text, source text or erased content."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A05",
+    "A06",
+    "A07",
+    "A14"
+  ],
+  "related": [],
+  "exclusions": [
+    {
+      "audit": "A02",
+      "reason": "Deferred beyond the pilot assignment; rewrite correctness is revisited when the pilot expands beyond recovery and privacy."
+    },
+    {
+      "audit": "A03",
+      "reason": "Seeded invariants are review prompts here; the invariant audit itself is not in the pilot assignment."
+    },
+    {
+      "audit": "A04",
+      "reason": "Repair-write ordering is examined through recovery (A05) in the pilot and must be revisited for full coverage."
+    },
+    {
+      "audit": "A08",
+      "reason": "Backend adapter agreement sits behind the watched memory_queries surface until a later assignment owns it."
+    },
+    {
+      "audit": "A09",
+      "reason": "Scheduler wiring is watched here, not owned; wiring belongs to a later assignment."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for rederive repairs exists yet."
+    },
+    {
+      "audit": "A11",
+      "reason": "Direct tests are listed for the unit; the test-gap audit is not in the pilot assignment."
+    },
+    {
+      "audit": "A12",
+      "reason": "The godfile split is proceeding independently; maintainability re-mapping follows its merge."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented erasure promises are checked through privacy (A07) in the pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Observability of repair failures is recorded in the invariants and revisited beyond the pilot."
+    }
+  ]
+}

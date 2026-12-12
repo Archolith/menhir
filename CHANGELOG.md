@@ -1,3 +1,16 @@
+## 2026-12-11 - Permanent section audits P0/P1: registry, inventory and three pilot units
+
+- `scripts/section_audit/` (new): offline Git inventory, strict registry validation, `scope` lookup and `baseline-proposal` (`python -m scripts.section_audit ...`), with pinned `--ref` reads, deterministic JSON and 0/1/2 exit codes. No Menhir code is imported.
+- `.agent/audit/taxonomy.json`, `.agent/audit/units/S1.3.5.json`, `.agent/audit/units/S8.1.1.json`, `.agent/audit/units/S3.5.1.json`, `.agent/audit/history.json`: permanent review-unit registry seeded at base `e1c3cfea` (derived reconstruction, verifier sync, current scalar authority).
+- `.agent/audit/baseline.json`: seeded baseline of unassigned tracked source paths (658 of 661 at the audited base; 3 owned, zero overlap).
+- `.agent/audit/README.md`, `.agent/README.md`, `.agent/scripts-index.md`, `.agent/work-sections.md`, `.agent/plans/README.md`: operating contract, routing and script index for the registry. P2 evidence/staleness, pilot reviews and any blocking CI gate are explicitly not included.
+- `tests/section_audit/` (new): synthetic-Git-repository inventory/registry contract tests and real-registry checks (expected 27 parents, denominator, taxonomy, scopes).
+
+## 2026-12-11 - Plan permanent section audits and defect correction
+
+- `.agent/plans/menhir-section-audits-2026-12-11.md` defines review units, evidence, pilots and coordination with file splits.
+- `.agent/plans/README.md` routes the proposed work to its first implementation phase.
+
 ## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
 
 - `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.
@@ -65,30 +78,3 @@
 ## 2026-12-07 - Bare entity mention completes READY as policy-empty
 
 - `src/menhir/infrastructure/graphiti_extraction_policy.py`: a turn that is only a name (e.g. `Paul Frankl`) with one entity and no edge in both passes (or an empty repair) now completes READY labelled `bare_entity_mention` instead of a non-retryable relationless failure.
-
-## 2026-12-06 - A replay-served chat answer leaves no usage row or spend (#469)
-
-- `src/menhir/infrastructure/openai_calls.py`: `acreate_chat_completion` / `create_chat_completion` take an
-  optional `on_send` hook, run once only when a provider call is about to be made (never for a served answer).
-- `src/menhir/infrastructure/providers.py`: `OpenAIStyleChatBackend` announces its `llm_usage_events` call
-  (and the report-only budget charge) from `on_send`, so an answer served by replay no longer shows up as
-  paid spend. Paid and non-replay calls are unchanged. A verify-mode miss now leaves no started row.
-- `src/menhir/infrastructure/sync_llm.py`: `make_sync_chat` announces usage from `on_send` the same way.
-- `tests/test_replay_served_usage.py` (new): served, migrate-miss, no-context, failure and verify-miss cases,
-  plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
-  `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
-
-## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
-
-- `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
-  recall names no namespace, reading the default silo where namespace-less writes land (lane reads
-  pass `stamped_namespace(None)`). Other silos' scalar Views stay out of that ranked list, so it
-  never holds a second, conflicting total, and stale-fact suppression runs against the default
-  silo. The count note follows the same rule. Self-tier labeling still needs a namespace. These
-  lanes now also run on unpinned recall that omits the namespace, which adds their reads there.
-- `tests/test_counting_recall_authority_only.py`: a namespace-less recall searches assertions and
-  reads the slot's View in the default silo only, ranks no other silo's scalar View, and plans
-  suppression against the default silo; `tests/test_count_unavailable_hint.py` expects the count
-  note there.
-- `README.md`: totals without a namespace come from the default namespace; pass the hook's
-  workspace as `namespace=` for its totals.

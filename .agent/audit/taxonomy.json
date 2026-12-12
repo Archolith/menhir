@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "audits": [
+    {
+      "code": "A01",
+      "name": "Reachability",
+      "description": "Supported entry point, registration, configuration and observable consumer."
+    },
+    {
+      "code": "A02",
+      "name": "Correctness",
+      "description": "Contract, normal case, boundary and counterexample."
+    },
+    {
+      "code": "A03",
+      "name": "Invariants",
+      "description": "Forbidden state and the transition that should prevent it."
+    },
+    {
+      "code": "A04",
+      "name": "Concurrency",
+      "description": "Competing operations, ordering, stale writes and idempotency."
+    },
+    {
+      "code": "A05",
+      "name": "Recovery",
+      "description": "Interruption between durable steps, restart, retry and terminal state."
+    },
+    {
+      "code": "A06",
+      "name": "Integrity",
+      "description": "Missing, duplicated, corrupted or misattributed records."
+    },
+    {
+      "code": "A07",
+      "name": "Privacy",
+      "description": "Subject, namespace, erasure and disclosure boundaries."
+    },
+    {
+      "code": "A08",
+      "name": "Contracts",
+      "description": "Adapter, backend and interface agreement on results and failures."
+    },
+    {
+      "code": "A09",
+      "name": "Wiring",
+      "description": "Setting to constructed object to observable change."
+    },
+    {
+      "code": "A10",
+      "name": "Cost",
+      "description": "Bounded work, repeated calls, latency, tokens or storage against a baseline."
+    },
+    {
+      "code": "A11",
+      "name": "Tests",
+      "description": "A plausible defect the existing assertions would catch or miss."
+    },
+    {
+      "code": "A12",
+      "name": "Maintainability",
+      "description": "Duplicated policy, unclear ownership or coupled changes with a concrete cost."
+    },
+    {
+      "code": "A13",
+      "name": "Documentation",
+      "description": "Documented default or promise compared with current behavior."
+    },
+    {
+      "code": "A14",
+      "name": "Memory quality",
+      "description": "Does the evidence support this subject, time, scope, value and confidence?"
+    },
+    {
+      "code": "A15",
+      "name": "Observability",
+      "description": "Can an operator distinguish failure from legitimate absence without sensitive logs?"
+    }
+  ],
+  "reachability": [
+    "LIVE",
+    "OPT_IN",
+    "CONDITIONAL",
+    "SHADOW",
+    "TEST_ONLY",
+    "BENCH_ONLY",
+    "UNWIRED",
+    "INERT",
+    "SUPERSEDED",
+    "ORPHANED",
+    "RETIRED",
+    "UNKNOWN"
+  ],
+  "end_to_end_paths": [
+    {
+      "id": "E01",
+      "trace": "Input -> evidence -> extraction -> persistence",
+      "challenge": "Duplicate delivery",
+      "units": []
+    },
+    {
+      "id": "E02",
+      "trace": "Assertion -> fold -> recall",
+      "challenge": "Out-of-order correction",
+      "units": []
+    },
+    {
+      "id": "E03",
+      "trace": "Erasure -> suppression -> repair -> recall",
+      "challenge": "Interrupted purge with a surviving source",
+      "units": []
+    },
+    {
+      "id": "E04",
+      "trace": "Identity -> merge -> unmerge -> next merge attempt",
+      "challenge": "Same pair proposed again",
+      "units": []
+    },
+    {
+      "id": "E05",
+      "trace": "Setting -> construction -> execution",
+      "challenge": "Toggle a documented option",
+      "units": []
+    },
+    {
+      "id": "E06",
+      "trace": "MCP -> authorization -> namespace -> storage -> response",
+      "challenge": "Same identifier in two silos",
+      "units": []
+    },
+    {
+      "id": "E07",
+      "trace": "Worker -> lease loss -> retry -> commit",
+      "challenge": "Original worker finishes late",
+      "units": []
+    },
+    {
+      "id": "E08",
+      "trace": "Source edit -> index -> impact -> test selection",
+      "challenge": "Deleted or renamed source",
+      "units": []
+    },
+    {
+      "id": "E09",
+      "trace": "Backend selection -> graph operation -> observable result",
+      "challenge": "Same failure on both supported engines",
+      "units": []
+    },
+    {
+      "id": "E10",
+      "trace": "Contradiction -> resolution -> subsequent context",
+      "challenge": "Reappearance of rejected evidence",
+      "units": []
+    }
+  ]
+}
