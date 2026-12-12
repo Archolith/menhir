@@ -168,7 +168,7 @@ def test_a_capped_scan_keeps_edges_into_files_the_cap_dropped(
     assert ("app.py", "tests/helper.py") in _edges(repo, name, "IMPORTS")
 
     # The cap drops tests first: tests/helper.py leaves the scan but not the graph.
-    monkeypatch.setattr("menhir.infrastructure.project_scanner_symbols._MAX_KEY_FILES", 3)
+    monkeypatch.setattr(project_scanner, "_MAX_KEY_FILES", 3)
     _write_file(tmp_path, "app.py", "from tests import helper\n")
     _write(repo, tmp_path, name)
 
