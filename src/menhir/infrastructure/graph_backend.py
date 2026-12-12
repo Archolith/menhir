@@ -13,6 +13,12 @@ from menhir.config.graph_backend_config import (
     resolve_effective_backend,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
+from menhir.infrastructure.graph_repository_contracts import (
+    CandidateRepositoryContract,
+    TodoRepositoryContract,
+    VerifierRepositoryContract,
+    ViewProjectionRepairRepositoryContract,
+)
 
 if TYPE_CHECKING:
     from menhir.domain.facet_candidate_source import FacetGraphReader
@@ -63,7 +69,7 @@ class GraphBackend(ABC):
         """
         return dialect_for(self)
 
-    def todos(self) -> Any:
+    def todos(self) -> TodoRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "todos")
 
     def artifacts(self) -> Any:
@@ -75,10 +81,10 @@ class GraphBackend(ABC):
     def personal_memory(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "personal_memory")
 
-    def candidates(self) -> Any:
+    def candidates(self) -> CandidateRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "candidates")
 
-    def verifiers(self) -> Any:
+    def verifiers(self) -> VerifierRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "verifiers")
 
     def reversion(self) -> Any:
@@ -243,7 +249,7 @@ class GraphBackend(ABC):
     def typed_assertion_repairs(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "typed_assertion_repairs")
 
-    def view_projection_repairs(self) -> Any:
+    def view_projection_repairs(self) -> ViewProjectionRepairRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "view_projection_repairs")
 
     def project_identity_bindings(self) -> Any:

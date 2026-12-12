@@ -17,6 +17,7 @@ lifecycle auto-promote shortcut, which skips the contradiction check we require 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from menhir.domain.secret_scrub import ensure_scrubbed
@@ -51,6 +52,91 @@ def _cap_notes(notes: list[str] | None) -> list[str]:
         if text:
             out.append(text[:_MAX_NOTE_LEN])
     return out
+
+
+#: Node name is the (scrubbed) label, falling back to content, truncated for storage.
+_MAX_NAME_LEN = 120
+
+
+@dataclass(frozen=True)
+class NormalizedCandidate:
+    """Candidate inputs normalized identically by the Neo4j and Falkor writers."""
+
+    content: str
+    source: str
+    cluster_id: str
+    label: str
+    name: str
+    kind: str
+    candidate_type: str
+    type: str
+    evidence_strength: str
+    distinct_sessions: int
+    first_seen: str
+    last_seen: str
+    notes: list[str]
+    source_confidence: float
+    namespace: str
+    stamped_namespace: str
+    group_id: str
+
+
+def normalize_candidate_inputs(
+    *,
+    content: str,
+    source: str,
+    cluster_id: str,
+    label: str,
+    kind: str = "memory",
+    candidate_type: str = "other",
+    type: str = "SEMANTIC",
+    evidence_strength: str = "REPEATED",
+    distinct_sessions: int = 0,
+    first_seen: str | None = None,
+    last_seen: str | None = None,
+    notes: list[str] | str | None = None,
+    source_confidence: float = 0.5,
+    namespace: str | None = None,
+    now: str | None = None,
+) -> NormalizedCandidate:
+    """Normalize candidate inputs identically for Neo4j and FalkorDBLite.
+
+    Scrubs content and label (the label becomes the stored node name), caps and truncates
+    notes, resolves the namespace to its stamped/group_id spellings, and applies the shared
+    review-tier defaults. ``now`` is injected so offline tests stay deterministic.
+    """
+    resolved_now = now or datetime.now(timezone.utc).isoformat()
+    content = ensure_scrubbed(content)
+    label = ensure_scrubbed(label) if label else label
+    name = (label or content)[:_MAX_NAME_LEN]
+
+    if isinstance(notes, str):
+        notes_list = [notes]
+    else:
+        notes_list = list(notes or [])
+    capped_notes = _cap_notes([ensure_scrubbed(str(note)) for note in notes_list])
+
+    raw_namespace = str(namespace).strip() if namespace is not None else ""
+    stamped = stamped_namespace(raw_namespace or None)
+    return NormalizedCandidate(
+        content=content,
+        source=source,
+        cluster_id=cluster_id,
+        label=label,
+        name=name,
+        kind=kind,
+        candidate_type=candidate_type,
+        type=type,
+        evidence_strength=str(evidence_strength),
+        distinct_sessions=int(distinct_sessions),
+        first_seen=first_seen or resolved_now,
+        last_seen=last_seen or resolved_now,
+        notes=capped_notes,
+        source_confidence=float(source_confidence),
+        namespace=raw_namespace,
+        stamped_namespace=stamped,
+        group_id=namespace_to_group_id(raw_namespace or None),
+    )
 
 
 class CandidateRepository:
@@ -115,16 +201,29 @@ class CandidateRepository:
             Dict with uuid, scope, cluster_id, evidence_strength, distinct_sessions,
             created_at, last_seen, and created (True if a new node was written).
         """
-        content = ensure_scrubbed(content)
-        notes = [ensure_scrubbed(str(n)) for n in notes] if notes else notes
-        # The label becomes the node name, which approval embeds and recall returns (#431).
-        label = ensure_scrubbed(label) if label else label
         node_uuid = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
-        node_name = (label or content)[:120]
-        capped_notes = _cap_notes(notes)
-
-        ns = str(namespace).strip() if namespace is not None else ""
+        normalized = normalize_candidate_inputs(
+            content=content,
+            source=source,
+            cluster_id=cluster_id,
+            label=label,
+            kind=kind,
+            candidate_type=candidate_type,
+            type=type,
+            evidence_strength=evidence_strength,
+            distinct_sessions=distinct_sessions,
+            first_seen=first_seen,
+            last_seen=last_seen,
+            notes=notes,
+            source_confidence=source_confidence,
+            namespace=namespace,
+            now=now,
+        )
+        # The label becomes the node name, which approval embeds and recall returns (#431).
+        node_name = normalized.name
+        capped_notes = normalized.notes
+        ns = normalized.namespace
         # Always keyed on the stamped namespace: an absent key would match every silo's node.
         merge_key = (
             "{source: $source, candidate_cluster_id: $cluster_id, namespace: $stamped_namespace}"
@@ -175,24 +274,21 @@ class CandidateRepository:
                 "source": source,
                 "cluster_id": cluster_id,
                 "namespace": ns,
-                # `namespace_to_group_id` maps both unspecified and 'default' onto graphiti's
-                # default partition (''), which is exactly the hardcoded value this replaces --
-                # so an unscoped write lands where it always did.
-                "group_id": namespace_to_group_id(ns or None),
-                "stamped_namespace": stamped_namespace(ns or None),
+                "group_id": normalized.group_id,
+                "stamped_namespace": normalized.stamped_namespace,
                 "uuid": node_uuid,
                 "name": node_name,
-                "content": content,
-                "type": type,
-                "kind": kind,
-                "candidate_type": candidate_type,
-                "label": label,
-                "evidence_strength": evidence_strength,
-                "distinct_sessions": int(distinct_sessions),
-                "first_seen": first_seen or now,
-                "last_seen": last_seen or now,
+                "content": normalized.content,
+                "type": normalized.type,
+                "kind": normalized.kind,
+                "candidate_type": normalized.candidate_type,
+                "label": normalized.label,
+                "evidence_strength": normalized.evidence_strength,
+                "distinct_sessions": normalized.distinct_sessions,
+                "first_seen": normalized.first_seen,
+                "last_seen": normalized.last_seen,
                 "notes": capped_notes,
-                "source_confidence": float(source_confidence),
+                "source_confidence": normalized.source_confidence,
                 "now": now,
             },
         )

@@ -42,7 +42,7 @@ def erasure_repo(
 def test_erasure_fence_requires_write_support() -> None:
     with pytest.raises(GraphOperationNotImplemented) as error:
         build_graph_backend(object()).erasure_fence()
-    assert error.value.operation == "erasure.fence"
+    assert error.value.operation == "erasure_fence"
 
 
 @pytest.mark.online

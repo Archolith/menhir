@@ -2,21 +2,29 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
+import logging
 from typing import Any
 from uuid import uuid4
 
 from menhir.domain.namespace import (
     namespace_to_group_id,
+    normalize_namespace,
     stamped_namespace,
     tenant_scope_cypher,
     tenant_scope_params,
 )
-from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.infrastructure.candidate_repository import normalize_candidate_inputs
 from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.episode_maintenance import _ORPHAN_EPISODE_MIN_AGE_DAYS
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
+from menhir.infrastructure.verifier_repository import (
+    legacy_verifier_key_for,
+    legacy_verifier_match_cypher,
+    verifier_key_for,
+    verifier_namespace_cypher,
+)
 
 
 class FalkorCandidateRepository:
@@ -32,26 +40,35 @@ class FalkorCandidateRepository:
         cluster_id: str,
         content: str,
         label: str,
-        kind: str = "fact",
-        candidate_type: str = "SEMANTIC",
+        kind: str = "memory",
+        candidate_type: str = "other",
         type: str = "SEMANTIC",
-        evidence_strength: float | str = 1.0,
-        distinct_sessions: int = 1,
+        evidence_strength: str = "REPEATED",
+        distinct_sessions: int = 0,
         first_seen: str | None = None,
         last_seen: str | None = None,
         notes: list[str] | str | None = None,
-        source_confidence: float = 0.65,
+        source_confidence: float = 0.5,
         namespace: str | None = None,
     ) -> dict[str, Any]:
         now = falkor_now()
-        ns = stamped_namespace(namespace)
-        gid = namespace_to_group_id(ns)
-        if isinstance(notes, list):
-            scrubbed_notes: Any = [ensure_scrubbed(str(n)) for n in notes]
-        elif notes is None:
-            scrubbed_notes = []
-        else:
-            scrubbed_notes = ensure_scrubbed(str(notes))
+        normalized = normalize_candidate_inputs(
+            content=content,
+            source=source,
+            cluster_id=cluster_id,
+            label=label,
+            kind=kind,
+            candidate_type=candidate_type,
+            type=type,
+            evidence_strength=evidence_strength,
+            distinct_sessions=distinct_sessions,
+            first_seen=first_seen,
+            last_seen=last_seen,
+            notes=notes,
+            source_confidence=source_confidence,
+            namespace=namespace,
+            now=now,
+        )
         rows = self._repo.execute(
             """
             MERGE (n:Entity {
@@ -101,21 +118,21 @@ class FalkorCandidateRepository:
             {
                 "source": source,
                 "cluster_id": cluster_id,
-                "stamped_namespace": ns,
-                "group_id": gid,
+                "stamped_namespace": normalized.stamped_namespace,
+                "group_id": normalized.group_id,
                 "uuid": (node_uuid := str(uuid4())),
-                "name": label[:200],
-                "content": ensure_scrubbed(content),
-                "type": type,
-                "kind": kind,
-                "candidate_type": candidate_type,
-                "label": label,
-                "evidence_strength": evidence_strength,
-                "distinct_sessions": int(distinct_sessions),
-                "first_seen": first_seen or now,
-                "last_seen": last_seen or now,
-                "notes": scrubbed_notes,
-                "source_confidence": float(source_confidence),
+                "name": normalized.name,
+                "content": normalized.content,
+                "type": normalized.type,
+                "kind": normalized.kind,
+                "candidate_type": normalized.candidate_type,
+                "label": normalized.label,
+                "evidence_strength": normalized.evidence_strength,
+                "distinct_sessions": normalized.distinct_sessions,
+                "first_seen": normalized.first_seen,
+                "last_seen": normalized.last_seen,
+                "notes": normalized.notes,
+                "source_confidence": normalized.source_confidence,
                 "now": now,
             },
         )
@@ -247,48 +264,120 @@ class FalkorVerifierRepository:
         params: dict[str, Any],
         register_subject: str,
         register_counter: str,
-        namespace: str | None = None,
+        namespace: str = "agent-status",
     ) -> str:
-        params_json = json.dumps(params, sort_keys=True, separators=(",", ":"))
-        ns = stamped_namespace(namespace)
-        key_raw = f"{ns}|{kind}|{register_subject}|{register_counter}|{params_json}"
-        vkey = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()
+        """Canonical Neo4j-shaped verifier node (#1252), with legacy adoption.
+
+        A pre-canonical ``:Verifier`` node (SHA key, ``kind``/``params_json``) or a
+        replayed unstamped ``:Entity`` node for this binding is upgraded in place --
+        uuid and ``last_*`` observations preserved -- instead of duplicated by the
+        canonical MERGE. The ``:Verifier`` copy-adoption repoints ``VERIFIED_BY``
+        edges (the only edges a verifier node carries) at the surviving node.
+        """
+        key = verifier_key_for(kind, params, register_subject, register_counter)
+        normalized = normalize_namespace(namespace)
         now = falkor_now()
-        rows = self._repo.execute(
-            """
-            MERGE (v:Verifier {verifier_key: $vkey})
-            ON CREATE SET
-                v.uuid = $uuid,
-                v.kind = $kind,
-                v.params_json = $params_json,
+        write_params: dict[str, Any] = {
+            "key": key,
+            "legacy_key": legacy_verifier_key_for(
+                namespace, kind, params, register_subject, register_counter
+            ),
+            "uuid": str(uuid4()),
+            "kind": kind,
+            "params": json.dumps(params, sort_keys=True),
+            "subject": register_subject,
+            "counter": register_counter,
+            "ns": normalized,
+            "ns_stamped": stamped_namespace(normalized),
+            "group_id": namespace_to_group_id(normalized),
+            "name": f"verifier: {register_subject}.{register_counter} <- {kind}",
+            "now": now,
+        }
+        canonical_guard = (
+            "NOT (coalesce(v.is_verifier, false) = true "
+            "AND v.verifier_key = $key AND v.namespace = $ns_stamped)"
+        )
+        # Replayed Neo-shaped legacy node (already :Entity): stamp in place.
+        adopted = self._repo.execute(
+            f"""
+            MATCH (v:Entity)
+            WHERE {legacy_verifier_match_cypher()} AND {canonical_guard}
+            SET v.is_verifier = true,
+                v.verifier_key = $key,
+                v.verifier_kind = $kind,
+                v.verifier_params = $params,
                 v.register_subject = $subject,
                 v.register_counter = $counter,
-                v.namespace = $ns,
-                v.group_id = $gid,
-                v.created_at = $now
-            SET v.updated_at = $now
+                v.group_id = $group_id,
+                v.namespace = $ns_stamped,
+                v.name = coalesce(v.name, $name),
+                v.uuid = coalesce(v.uuid, $uuid),
+                v.created_at = coalesce(v.created_at, $now)
+            REMOVE v.kind, v.params_json
             RETURN v.uuid AS uuid
             """,
-            {
-                "vkey": vkey,
-                "uuid": uuid4().hex,
-                "kind": kind,
-                "params_json": params_json,
-                "subject": register_subject,
-                "counter": register_counter,
-                "ns": ns,
-                "gid": namespace_to_group_id(ns),
-                "now": now,
-            },
+            write_params,
+        )
+        if adopted:
+            return str(adopted[0]["uuid"])
+        # Legacy Falkor-native :Verifier node: copy to a canonical :Entity node,
+        # repoint VERIFIED_BY edges, then delete the legacy node.
+        adopted = self._repo.execute(
+            f"""
+            MATCH (v:Verifier)
+            WHERE {legacy_verifier_match_cypher()}
+            WITH v LIMIT 1
+            CREATE (c:Entity)
+            SET c = v
+            SET c.is_verifier = true,
+                c.verifier_key = $key,
+                c.verifier_kind = $kind,
+                c.verifier_params = $params,
+                c.register_subject = $subject,
+                c.register_counter = $counter,
+                c.group_id = $group_id,
+                c.namespace = $ns_stamped,
+                c.name = coalesce(c.name, $name),
+                c.uuid = coalesce(c.uuid, $uuid),
+                c.created_at = coalesce(c.created_at, $now)
+            REMOVE c.kind, c.params_json
+            WITH v, c
+            OPTIONAL MATCH (reg:Entity)-[rel:VERIFIED_BY]->(v)
+            WITH v, c, [r IN collect(DISTINCT reg) WHERE r IS NOT NULL] AS regs
+            FOREACH (r IN regs | CREATE (r)-[:VERIFIED_BY]->(c))
+            DETACH DELETE v
+            RETURN c.uuid AS uuid
+            """,
+            write_params,
+        )
+        if adopted:
+            return str(adopted[0]["uuid"])
+        rows = self._repo.execute(
+            """
+            MERGE (v:Entity {is_verifier: true, verifier_key: $key, namespace: $ns_stamped})
+            ON CREATE SET
+                v.uuid = $uuid,
+                v.verifier_kind = $kind,
+                v.verifier_params = $params,
+                v.register_subject = $subject,
+                v.register_counter = $counter,
+                v.group_id = $group_id,
+                v.namespace = $ns_stamped,
+                v.name = $name,
+                v.created_at = $now
+            RETURN v.uuid AS uuid
+            """,
+            write_params,
         )
         return str(rows[0]["uuid"]) if rows else ""
 
     def link_reference(self, *, belief_uuid: str, register_uuid: str) -> bool:
         now = falkor_now()
         rows = self._repo.execute(
-            """
-            MATCH (b:Entity {uuid: $b}), (r:Entity {uuid: $r})
-            MERGE (b)-[rel:REFERENCES_REGISTER]->(r)
+            f"""
+            MATCH (b:Entity {{uuid: $b}}), (r:Entity {{uuid: $r}})
+            WHERE ({verifier_namespace_cypher('b')}) = ({verifier_namespace_cypher('r')})
+            MERGE (b)-[rel:REFERENCES]->(r)
             ON CREATE SET rel.created_at = $now
             RETURN count(rel) AS c
             """,
@@ -299,10 +388,10 @@ class FalkorVerifierRepository:
     def list_verifiers(self) -> list[dict[str, Any]]:
         rows = self._repo.execute(
             """
-            MATCH (v:Verifier)
+            MATCH (v:Entity {is_verifier: true})
             RETURN v.uuid AS uuid,
-                   v.kind AS verifier_kind,
-                   v.params_json AS verifier_params,
+                   v.verifier_kind AS verifier_kind,
+                   v.verifier_params AS verifier_params,
                    v.register_subject AS register_subject,
                    v.register_counter AS register_counter,
                    v.namespace AS namespace
@@ -314,8 +403,9 @@ class FalkorVerifierRepository:
     def ensure_verified_edge(self, *, register_uuid: str, verifier_uuid: str) -> bool:
         now = falkor_now()
         rows = self._repo.execute(
-            """
-            MATCH (r:Entity {uuid: $r}), (v:Verifier {uuid: $v})
+            f"""
+            MATCH (r:Entity {{uuid: $r}}), (v:Entity {{uuid: $v}})
+            WHERE ({verifier_namespace_cypher('r')}) = ({verifier_namespace_cypher('v')})
             MERGE (r)-[rel:VERIFIED_BY]->(v)
             ON CREATE SET rel.created_at = $now
             RETURN count(rel) AS c
@@ -329,18 +419,23 @@ class FalkorVerifierRepository:
     ) -> None:
         self._repo.execute(
             """
-            MATCH (v:Verifier {uuid: $v})
-            SET v.last_value = $value,
+            MATCH (v:Entity {uuid: $v})
+            SET v.last_verified_at = $at,
+                v.last_value = $value,
                 v.last_display = $display,
-                v.last_verified_at = $at
+                v.last_probe_at = $at,
+                v.last_probe_status = 'refreshed'
             """,
             {"v": verifier_uuid, "value": float(value), "display": display, "at": at},
         )
 
     def stamp_probe(self, *, verifier_uuid: str, status: str, at: str) -> None:
+        """Record an attempt independently of last successful verification; no values/errors."""
+        if status not in {"pending", "error", "source_unavailable", "skipped_unknown_kind"}:
+            raise ValueError("Probe status cannot assert successful verification")
         self._repo.execute(
             """
-            MATCH (v:Verifier {uuid: $v})
+            MATCH (v:Entity {uuid: $v})
             SET v.last_probe_status = $status,
                 v.last_probe_at = $at
             """,
@@ -351,15 +446,18 @@ class FalkorVerifierRepository:
         self, *, verifier_uuid: str, new_value: float, display: str, at: str
     ) -> int:
         rows = self._repo.execute(
-            """
-            MATCH (b:Entity)-[:REFERENCES_REGISTER]->(r:Entity)-[:VERIFIED_BY]->(v:Verifier {uuid: $v})
-            SET b.verifier_stale = true,
-                b.verifier_observed_value = $val,
-                b.verifier_observed_display = $display,
-                b.verifier_flagged_at = $at
+            f"""
+            MATCH (v:Entity {{uuid: $v}})<-[:VERIFIED_BY]-(reg:Entity)
+                  <-[:REFERENCES|REFERENCES_REGISTER]-(b:Entity)
+            WHERE {non_derived_view_cypher('b')}
+              AND ({verifier_namespace_cypher('b')}) = ({verifier_namespace_cypher('v')})
+              AND ({verifier_namespace_cypher('reg')}) = ({verifier_namespace_cypher('v')})
+            SET b.needs_review = true,
+                b.review_reason = 'verifier value changed to ' + $display,
+                b.review_flagged_at = $at
             RETURN count(DISTINCT b) AS flagged
             """,
-            {"v": verifier_uuid, "val": float(new_value), "display": display, "at": at},
+            {"v": verifier_uuid, "display": display, "at": at},
         )
         return int(rows[0].get("flagged") or 0) if rows else 0
 
@@ -627,28 +725,61 @@ class FalkorEpisodeMaintenanceRepository:
         return int(rows[0].get("reset", 0)) if rows else 0
 
     def fetch_orphan_episode_uuids(
-        self, *, session_id: str | None = None, min_age_days: int = 7
+        self, session_id: str | None = None, *, min_age_days: int = _ORPHAN_EPISODE_MIN_AGE_DAYS
     ) -> list[str]:
+        """Read-only: uuids ``cleanup_orphan_episodes`` would delete now (same predicate)."""
         rows = self._orphan_query(session_id=session_id, min_age_days=min_age_days, delete=False)
         return [str(r["uuid"]) for r in rows if r.get("uuid")]
 
     def cleanup_orphan_episodes(
-        self, *, session_id: str | None = None, min_age_days: int = 7, dry_run: bool = True
+        self, session_id: str | None = None, *, dry_run: bool = False,
+        min_age_days: int = _ORPHAN_EPISODE_MIN_AGE_DAYS,
     ) -> int:
+        """Delete SESSION episodes that are edgeless, empty, and old (#1255).
+
+        Mirrors the Neo4j sweep: the seven-day floor is clamped in this backend (never
+        trusting the caller), an :ErasureMarker-carrying episode is never eligible, and
+        the deleted uuids are captured from the mutation itself and journalled at INFO
+        rather than reported as a bare count. Dry runs delete nothing.
+        """
+        age_days = max(_ORPHAN_EPISODE_MIN_AGE_DAYS, int(min_age_days))
         if dry_run:
-            return len(self.fetch_orphan_episode_uuids(session_id=session_id, min_age_days=min_age_days))
-        rows = self._orphan_query(session_id=session_id, min_age_days=min_age_days, delete=True)
-        return int(rows[0].get("deleted", 0)) if rows else 0
+            return len(
+                self.fetch_orphan_episode_uuids(session_id=session_id, min_age_days=age_days)
+            )
+        rows = self._orphan_query(session_id=session_id, min_age_days=age_days, delete=True)
+        if not rows:
+            return 0
+        deleted_uuids = [str(u) for u in (rows[0].get("deleted_uuids") or []) if u]
+        deleted = int(rows[0].get("deleted", 0) or 0)
+        if deleted:
+            logging.getLogger(__name__).info(
+                "cleanup_orphan_episodes deleted %d empty orphan episode(s) older than %d days: %s",
+                deleted,
+                age_days,
+                deleted_uuids,
+            )
+        return deleted
 
     def _orphan_query(
         self, *, session_id: str | None, min_age_days: int, delete: bool
     ) -> list[dict[str, Any]]:
-        params: dict[str, Any] = {"cutoff": falkor_cutoff(days=min_age_days)}
+        # The eligibility floor lives in the backend, not the caller (#1255): a caller
+        # asking for min_age_days=0 still cannot reach a just-processed episode.
+        age_days = max(_ORPHAN_EPISODE_MIN_AGE_DAYS, int(min_age_days))
+        params: dict[str, Any] = {"cutoff": falkor_cutoff(days=age_days)}
         session_clause = ""
         if session_id is not None:
             params["session_id"] = session_id
             session_clause = "AND n.session_id = $session_id"
-        tail = "DETACH DELETE n RETURN count(n) AS deleted" if delete else "RETURN n.uuid AS uuid"
+        if delete:
+            tail = (
+                "WITH collect(n) AS doomed, collect(n.uuid) AS deleted_uuids\n"
+                "            FOREACH (d IN doomed | DETACH DELETE d)\n"
+                "            RETURN deleted_uuids, size(deleted_uuids) AS deleted"
+            )
+        else:
+            tail = "RETURN n.uuid AS uuid"
         return self._repo.execute(
             f"""
             MATCH (n:Episodic)
@@ -659,8 +790,9 @@ class FalkorEpisodeMaintenanceRepository:
               AND n.created_at IS NOT NULL AND n.created_at < $cutoff
               {session_clause}
             OPTIONAL MATCH (n)-[]-(e:Entity)
-            WITH n, count(e) AS entity_edges
-            WHERE entity_edges = 0
+            OPTIONAL MATCH (_em:ErasureMarker {{subject_uuid: n.uuid}})
+            WITH n, count(e) AS entity_edges, count(_em) AS markers
+            WHERE entity_edges = 0 AND markers = 0
             {tail}
             """,
             params=params,

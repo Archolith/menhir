@@ -14,11 +14,16 @@ can down-rank prose that now restates a stale value instead of asserting it as c
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 from uuid import uuid4
 
-from menhir.domain.namespace import normalize_namespace, stamped_namespace
+from menhir.domain.namespace import (
+    namespace_to_group_id,
+    normalize_namespace,
+    stamped_namespace,
+)
 from menhir.infrastructure.cypher import non_derived_view_cypher
 
 
@@ -33,15 +38,65 @@ def _namespace_of(alias: str) -> str:
     )
 
 
+def verifier_namespace_cypher(alias: str) -> str:
+    """Public spelling of :func:`_namespace_of` for the FalkorDBLite repository."""
+    return _namespace_of(alias)
+
+
+def verifier_key_for(kind: str, params: dict[str, Any], subject: str, counter: str) -> str:
+    """Canonical verifier binding key, identical on Neo4j and FalkorDBLite (#1252)."""
+    canon = json.dumps(params, sort_keys=True, separators=(",", ":"))
+    return f"{kind}::{subject.strip().lower()}::{counter.strip().lower()}::{canon}"
+
+
+def legacy_verifier_key_for(
+    namespace: str, kind: str, params: dict[str, Any], subject: str, counter: str
+) -> str:
+    """Pre-#1252 FalkorDBLite binding key (SHA-256 of ns|kind|subject|counter|params).
+
+    Only used to *find* legacy ``:Verifier`` nodes during adoption; new nodes always
+    carry :func:`verifier_key_for`. The stamped namespace is normalized the way the
+    canonical writer stamps it, which covers the spellings the legacy writer emitted
+    for the default silo (``''`` and ``'default'`` both normalize to ``'default'``).
+    """
+    params_json = json.dumps(params, sort_keys=True, separators=(",", ":"))
+    ns = stamped_namespace(normalize_namespace(namespace))
+    key_raw = f"{ns}|{kind}|{subject}|{counter}|{params_json}"
+    return hashlib.sha256(key_raw.encode("utf-8")).hexdigest()
+
+
+def legacy_verifier_match_cypher() -> str:
+    """Predicate matching a legacy verifier node for the binding in the params.
+
+    Matches either key spelling (canonical or legacy Falkor SHA) or the binding
+    coordinates under either property naming (``verifier_kind``/``kind``), in the
+    same normalized silo. A node already canonical for a *different* binding (same
+    coordinates, different params, hence a different key) is never a match.
+    Params: ``$key``, ``$legacy_key``, ``$kind``, ``$subject``, ``$counter``,
+    ``$ns`` (normalized namespace).
+    """
+    return (
+        "(v.verifier_key IN [$key, $legacy_key] "
+        "OR (coalesce(v.verifier_kind, v.kind) = $kind "
+        "AND v.register_subject = $subject AND v.register_counter = $counter)) "
+        f"AND ({verifier_namespace_cypher('v')}) = $ns "
+        "AND NOT (coalesce(v.is_verifier, false) = true AND v.verifier_key IS NOT NULL "
+        "AND NOT v.verifier_key IN [$key, $legacy_key])"
+    )
+
+
 def candidate_verifier_evidence_cypher() -> str:
     """Same-silo register observations for a ranked Entity, in its metadata query.
 
     Read the binding's last successful observation even through an older referenced register
     version. This is evidence about the register, never a re-verification of the prose.
+
+    ``REFERENCES_REGISTER`` was the pre-#1252 FalkorDBLite edge spelling; accepting it here
+    keeps beliefs linked by the legacy Falkor writer readable until they are re-linked.
     """
     return f"""
     [
-        (n)-[:REFERENCES]->(reg:Entity)-[:VERIFIED_BY]->(v:Entity)
+        (n)-[:REFERENCES|REFERENCES_REGISTER]->(reg:Entity)-[:VERIFIED_BY]->(v:Entity)
         WHERE {non_derived_view_cypher('n')} AND reg.view_kind = 'counter'
           AND v.is_verifier = true
           AND ({_namespace_of('n')}) = ({_namespace_of('reg')})
@@ -61,8 +116,7 @@ class VerifierRepository:
 
     @staticmethod
     def _verifier_key(kind: str, params: dict[str, Any], subject: str, counter: str) -> str:
-        canon = json.dumps(params, sort_keys=True, separators=(",", ":"))
-        return f"{kind}::{subject.strip().lower()}::{counter.strip().lower()}::{canon}"
+        return verifier_key_for(kind, params, subject, counter)
 
     # ------------------------------------------------------------------ seeding / linking
 
@@ -76,8 +130,55 @@ class VerifierRepository:
         namespace: str = "agent-status",
     ) -> str:
         """Create (or return) the verifier node for a (kind, register) binding. Idempotent on a
-        deterministic key so re-seeding never duplicates. Returns the verifier uuid."""
+        deterministic key so re-seeding never duplicates. Returns the verifier uuid.
+
+        Legacy adoption (#1252): a node written before the canonical shape existed -- unstamped
+        or ``''``-namespace Neo4j node, or a replayed legacy Falkor ``:Verifier`` node -- is
+        upgraded in place to the canonical (``:Entity``, ``is_verifier``, ``verifier_key``,
+        ``verifier_kind``/``verifier_params``) shape instead of duplicated by the MERGE below.
+        The upgrade preserves the node's uuid and every ``last_*`` observation.
+        """
         key = self._verifier_key(kind, params, register_subject, register_counter)
+        write_params = {
+            "key": key,
+            "legacy_key": legacy_verifier_key_for(
+                namespace, kind, params, register_subject, register_counter
+            ),
+            "uuid": str(uuid4()),
+            "kind": kind,
+            "params": json.dumps(params, sort_keys=True),
+            "subject": register_subject,
+            "counter": register_counter,
+            "ns": normalize_namespace(namespace),
+            "ns_stamped": stamped_namespace(normalize_namespace(namespace)),
+            "group_id": namespace_to_group_id(normalize_namespace(namespace)),
+            "name": f"verifier: {register_subject}.{register_counter} <- {kind}",
+        }
+        adopted = self._neo4j.execute(
+            f"""
+            MATCH (v)
+            WHERE {legacy_verifier_match_cypher()}
+              AND NOT (coalesce(v.is_verifier, false) = true
+                       AND v.verifier_key = $key AND v.namespace = $ns_stamped)
+            SET v:Entity,
+                v.is_verifier = true,
+                v.verifier_key = $key,
+                v.verifier_kind = $kind,
+                v.verifier_params = $params,
+                v.register_subject = $subject,
+                v.register_counter = $counter,
+                v.group_id = $group_id,
+                v.namespace = $ns_stamped,
+                v.name = coalesce(v.name, $name),
+                v.uuid = coalesce(v.uuid, $uuid),
+                v.created_at = coalesce(v.created_at, datetime())
+            REMOVE v.kind, v.params_json, v:Verifier
+            RETURN v.uuid AS uuid
+            """,
+            params=write_params,
+        )
+        if adopted:
+            return str(adopted[0]["uuid"])
         rows = self._neo4j.execute(
             """
             MERGE (v:Entity {is_verifier: true, verifier_key: $key, namespace: $ns_stamped})
@@ -86,23 +187,13 @@ class VerifierRepository:
                           v.verifier_params = $params,
                           v.register_subject = $subject,
                           v.register_counter = $counter,
-                          v.group_id = $ns,
+                          v.group_id = $group_id,
                           v.namespace = $ns_stamped,
                           v.name = $name,
                           v.created_at = datetime()
             RETURN v.uuid AS uuid
             """,
-            params={
-                "key": key,
-                "uuid": str(uuid4()),
-                "kind": kind,
-                "params": json.dumps(params, sort_keys=True),
-                "subject": register_subject,
-                "counter": register_counter,
-                "ns": normalize_namespace(namespace),
-                "ns_stamped": stamped_namespace(normalize_namespace(namespace)),
-                "name": f"verifier: {register_subject}.{register_counter} <- {kind}",
-            },
+            params=write_params,
         )
         return str(rows[0]["uuid"]) if rows else ""
 

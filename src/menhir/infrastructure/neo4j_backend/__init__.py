@@ -15,6 +15,12 @@ from menhir.infrastructure.base.graph_writes import (
     write_replay_verbatim_episodes,
 )
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
+from menhir.infrastructure.graph_repository_contracts import (
+    CandidateRepositoryContract,
+    TodoRepositoryContract,
+    VerifierRepositoryContract,
+    ViewProjectionRepairRepositoryContract,
+)
 
 if TYPE_CHECKING:
     from menhir.domain.facet_candidate_source import FacetGraphReader
@@ -102,7 +108,7 @@ class Neo4jBackend(GraphBackend):
         created = rows[0].get("created")
         return str(rows[0]["id"]), str(created) if created is not None else None
 
-    def todos(self) -> Any:
+    def todos(self) -> TodoRepositoryContract:
         from menhir.infrastructure.todo_repository import TodoRepository
 
         return TodoRepository(self._store)
@@ -122,12 +128,12 @@ class Neo4jBackend(GraphBackend):
 
         return PersonalMemoryRepository(self._store)
 
-    def candidates(self) -> Any:
+    def candidates(self) -> CandidateRepositoryContract:
         from menhir.infrastructure.candidate_repository import CandidateRepository
 
         return CandidateRepository(self._store)
 
-    def verifiers(self) -> Any:
+    def verifiers(self) -> VerifierRepositoryContract:
         from menhir.infrastructure.verifier_repository import VerifierRepository
 
         return VerifierRepository(self._store)
@@ -183,7 +189,7 @@ class Neo4jBackend(GraphBackend):
 
         return _Neo4jTypedAssertionRepairFacade()
 
-    def view_projection_repairs(self) -> Any:
+    def view_projection_repairs(self) -> ViewProjectionRepairRepositoryContract:
         from menhir.infrastructure.view_projection_repair import ViewProjectionRepairRepository
 
         return ViewProjectionRepairRepository(self._store)
@@ -1057,7 +1063,7 @@ class Neo4jBackend(GraphBackend):
 
         store = self._store
         if not callable(getattr(store, "execute_write", None)):
-            raise GraphOperationNotImplemented(self.name, "erasure.fence")
+            raise GraphOperationNotImplemented(self.name, "erasure_fence")
         return ErasureFenceRepository(store)
 
     def facet_graph_reader(self) -> FacetGraphReader:

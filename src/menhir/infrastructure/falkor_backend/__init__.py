@@ -21,6 +21,12 @@ from menhir.infrastructure.base.graph_writes import (
     write_replay_verbatim_episodes,
 )
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
+from menhir.infrastructure.graph_repository_contracts import (
+    CandidateRepositoryContract,
+    TodoRepositoryContract,
+    VerifierRepositoryContract,
+    ViewProjectionRepairRepositoryContract,
+)
 
 
 _SUBJECT_EXPORT_NAMESPACE = "coalesce({var}.namespace, {var}.group_id, 'default')"
@@ -86,7 +92,7 @@ class FalkorBackend(GraphBackend):
 
         sweep_unlinked_reserved_twins(self._store)
 
-    def todos(self) -> Any:
+    def todos(self) -> TodoRepositoryContract:
         from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorTodoRepository
 
         return FalkorTodoRepository(self._store)
@@ -110,14 +116,14 @@ class FalkorBackend(GraphBackend):
 
         return FalkorPersonalMemoryRepository(self._store)
 
-    def candidates(self) -> Any:
+    def candidates(self) -> CandidateRepositoryContract:
         from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
             FalkorCandidateRepository,
         )
 
         return FalkorCandidateRepository(self._store)
 
-    def verifiers(self) -> Any:
+    def verifiers(self) -> VerifierRepositoryContract:
         from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
             FalkorVerifierRepository,
         )
@@ -150,7 +156,7 @@ class FalkorBackend(GraphBackend):
 
         return FalkorTypedAssertionRepairRepository(self._store)
 
-    def view_projection_repairs(self) -> Any:
+    def view_projection_repairs(self) -> ViewProjectionRepairRepositoryContract:
         from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
             FalkorViewProjectionRepairRepository,
         )
@@ -880,7 +886,7 @@ class FalkorBackend(GraphBackend):
 
         store = self._store
         if not callable(getattr(store, "execute_write", None)):
-            raise GraphOperationNotImplemented(self.name, "erasure.fence")
+            raise GraphOperationNotImplemented(self.name, "erasure_fence")
         return ErasureFenceRepository(store)
 
     def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:

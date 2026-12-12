@@ -13,6 +13,7 @@ from typing import Any, Callable, TypeVar
 
 from menhir.infrastructure.erasure_fence import guard_fence_lock_query
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked as SagaOwnershipRevoked
+from menhir.infrastructure.graph_telemetry import log_graph_execution
 
 
 class _Neo4jDriverUnavailable(Exception):
@@ -182,8 +183,14 @@ class Neo4jTransaction:
             if self._timeout_s is None or self._timeout_s > timeout_s:
                 raise ValueError("statement timeout requires an enclosing transaction with an equal or narrower budget")
         guard_fence_lock_query(query)
-        result = self._tx.run(query, **(params or {}))
-        return [record.data() for record in result]
+        try:
+            result = self._tx.run(query, **(params or {}))
+            rows = [record.data() for record in result]
+        except Exception as exc:
+            log_graph_execution("neo4j", query, "error", error_class=type(exc).__name__)
+            raise
+        log_graph_execution("neo4j", query, "success", rows=len(rows))
+        return rows
 
 
 #: Menhir queries properties and labels that do not exist yet on a fresh graph (e.g.
@@ -297,6 +304,30 @@ class Neo4jRepository:
             return False
 
     def execute(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float | None = None,
+        should_continue: Any = None,
+        safe_to_reexecute: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Execute a Cypher statement, emitting one telemetry record per call (#1257)."""
+        try:
+            rows = self._execute(
+                query,
+                params,
+                timeout_s=timeout_s,
+                should_continue=should_continue,
+                safe_to_reexecute=safe_to_reexecute,
+            )
+        except Exception as exc:
+            log_graph_execution("neo4j", query, "error", error_class=type(exc).__name__)
+            raise
+        log_graph_execution("neo4j", query, "success", rows=len(rows))
+        return rows
+
+    def _execute(
         self,
         query: str,
         params: dict[str, Any] | None = None,
