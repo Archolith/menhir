@@ -22,7 +22,7 @@ from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.episode_maintenance import _ORPHAN_EPISODE_MIN_AGE_DAYS
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.verifier_repository import (
-    legacy_verifier_key_for,
+    legacy_verifier_keys_for,
     select_verifier_candidate,
     verifier_candidate_cypher,
     verifier_key_for,
@@ -281,7 +281,7 @@ class FalkorVerifierRepository:
         ``:Verifier`` is relabelled in place only when its edges are safe.
         """
         key = verifier_key_for(kind, params, register_subject, register_counter)
-        legacy_key = legacy_verifier_key_for(
+        legacy_keys = legacy_verifier_keys_for(
             namespace, kind, params, register_subject, register_counter
         )
         normalized = normalize_namespace(namespace)
@@ -289,7 +289,6 @@ class FalkorVerifierRepository:
         now = falkor_now()
         write_params: dict[str, Any] = {
             "key": key,
-            "legacy_key": legacy_key,
             "uuid": str(uuid4()),
             "kind": kind,
             "params": json.dumps(params, sort_keys=True),
@@ -305,7 +304,7 @@ class FalkorVerifierRepository:
             verifier_candidate_cypher(),
             {
                 "key": key,
-                "legacy_key": legacy_key,
+                "legacy_keys": legacy_keys,
                 "kind": kind,
                 "subject": register_subject,
                 "counter": register_counter,
@@ -319,7 +318,7 @@ class FalkorVerifierRepository:
             register_subject=register_subject,
             register_counter=register_counter,
             key=key,
-            legacy_key=legacy_key,
+            legacy_keys=legacy_keys,
             ns_normalized=normalized,
             ns_stamped=stamped,
         )
@@ -371,6 +370,10 @@ class FalkorVerifierRepository:
                     AND v.register_subject = $subject
                     AND v.register_counter = $counter
                     AND coalesce(v.verifier_params, v.params_json) = $stored_params))
+            OPTIONAL MATCH (peer:Entity {{verifier_key: $key, is_verifier: true}})
+            WHERE peer <> v AND ({verifier_namespace_cypher('peer')}) = $ns
+            WITH v, count(peer) AS competing
+            WHERE competing = 0
             OPTIONAL MATCH (other)-[rel]->(v)
             WITH v, count(rel) AS incoming,
                  sum(CASE WHEN rel IS NULL THEN 0
@@ -407,7 +410,7 @@ class FalkorVerifierRepository:
         )
         if not rows or len(rows) != 1 or rows[0].get("uuid") != uuid:
             raise RuntimeError(
-                f"refusing to adopt legacy verifier {uuid}: changed identity or unsafe edges"
+                f"refusing to adopt legacy verifier {uuid}: changed identity, competing binding or unsafe edges"
             )
         return uuid
 

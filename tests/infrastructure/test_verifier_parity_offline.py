@@ -13,6 +13,7 @@ mutation; Falkor validates the original node and edges in the relabelling write.
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 from typing import Any
 
@@ -24,6 +25,7 @@ from menhir.infrastructure.graph_repository_contracts import VerifierRepositoryC
 from menhir.infrastructure.verifier_repository import (
     VerifierRepository,
     legacy_verifier_key_for,
+    legacy_verifier_keys_for,
     select_verifier_candidate,
     verifier_key_for,
 )
@@ -89,7 +91,7 @@ def _select(candidates: list[dict[str, Any]], **binding: Any) -> tuple[str, dict
     merged["key"] = verifier_key_for(
         merged["kind"], merged["params"], merged["register_subject"], merged["register_counter"]
     )
-    merged["legacy_key"] = legacy_verifier_key_for(
+    merged["legacy_keys"] = legacy_verifier_keys_for(
         merged["ns_normalized"],
         merged["kind"],
         merged["params"],
@@ -110,7 +112,7 @@ def test_upsert_writes_canonical_shape_after_empty_phase1() -> None:
     assert "MATCH (v)" in phase1_query
     assert "labels(v) AS labels" in phase1_query
     assert phase1_params["key"] == verifier_key_for("shell", {"cmd": "echo 1"}, "Proj", "Tests")
-    assert phase1_params["legacy_key"] == legacy_verifier_key_for(
+    assert phase1_params["legacy_keys"] == legacy_verifier_keys_for(
         "ns1", "shell", {"cmd": "echo 1"}, "Proj", "Tests"
     )
 
@@ -122,6 +124,42 @@ def test_upsert_writes_canonical_shape_after_empty_phase1() -> None:
     assert merge_params["group_id"] == "ns1"
     assert merge_params["uuid"].count("-") == 4
     assert merge_params["uuid"] == uuid
+
+
+def test_original_default_hashes_preserve_verifier_identity_on_both_backends() -> None:
+    # Reproduce the pre-migration bytes independently of the production helpers.
+    hashes = {
+        prefix: hashlib.sha256((prefix + '|shell|Proj|Tests|{"cmd":"echo 1"}').encode()).hexdigest()
+        for prefix in ("", "default")
+    }
+    for prefix, digest in hashes.items():
+        for namespace in ("", "default"):
+            for repository in (VerifierRepository, FalkorVerifierRepository):
+                candidate = _candidate(namespace=prefix, verifier_key=digest)
+                stub = _StubRepo([[candidate], [{"uuid": "legacy-uuid"}]])
+                binding = {**_BINDING, "namespace": namespace}
+                assert repository(stub).upsert_verifier(**binding) == "legacy-uuid"
+                read, query_params = stub.calls[0]
+                assert "v.verifier_key IN $legacy_keys" in read
+                assert set(query_params["legacy_keys"]) == set(hashes.values())
+                write, params = stub.calls[1]
+                assert "MERGE" not in write and params["adopt_uuid"] == "legacy-uuid"
+                assert params["ns_stamped"] == "default"
+        assert _select([_candidate(namespace="ns1", verifier_key=digest)]) == ("create", None)
+
+
+def test_competing_canonical_binding_is_checked_before_mutation() -> None:
+    repo, stub = _falkor([[_candidate()], []])
+    with pytest.raises(RuntimeError, match="competing binding"):
+        repo.upsert_verifier(**_BINDING)
+    assert len(stub.calls) == 2
+    query, params = stub.calls[1]
+    guard, write = query.split("SET v:Entity")
+    assert "OPTIONAL MATCH (peer:Entity {verifier_key: $key, is_verifier: true})" in guard
+    assert "peer <> v" in guard and "peer.namespace" in guard and "= $ns" in guard
+    assert "WHERE competing = 0" in guard
+    assert "v.verifier_key = $key" in write
+    assert params["ns"] == "ns1"
 
 
 def test_upsert_default_namespace_matches_contract_default() -> None:

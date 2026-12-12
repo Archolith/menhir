@@ -1,6 +1,7 @@
 """Normal Menhir pipeline on disposable Falkor storage; model outputs are controlled."""
 
 import contextlib
+import hashlib
 
 import pytest
 
@@ -141,6 +142,51 @@ def native_repo(tmp_path):
         yield repo
     finally:
         repo.close()
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("peer_namespace", ["", "default", "other"])
+def test_verifier_competing_creation_during_adoption(native_repo, monkeypatch, peer_namespace) -> None:
+    from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import FalkorVerifierRepository
+
+    # Generate the historical empty-namespace hash without the migration helper.
+    digest = hashlib.sha256(b"|shell|proj|tests|{}").hexdigest()
+    execute = native_repo.execute
+    execute(
+        "CREATE (v:Verifier {uuid:'old', namespace:'', verifier_key:$digest, kind:'shell', "
+        "params_json:'{}', register_subject:'proj', register_counter:'tests', last_value:42}) "
+        "CREATE (:Entity {uuid:'reg', namespace:'default'})-[:VERIFIED_BY {note:'saved'}]->(v)",
+        {"digest": digest},
+    )
+    binding = dict(kind="shell", params={}, register_subject="proj",
+                   register_counter="tests", namespace="default")
+
+    def inject(query, params=None, **kwargs) -> list:
+        if "$adopt_uuid" in query:
+            execute(
+                "CREATE (:Entity {uuid:'peer', is_verifier:true, namespace:$ns, verifier_key:$key})",
+                {"ns": peer_namespace, "key": params["key"]},
+            )
+        return execute(query, params, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(native_repo, "execute", inject)
+        repo = FalkorVerifierRepository(native_repo)
+        if peer_namespace == "other":
+            assert repo.upsert_verifier(**binding) == "old"
+        else:
+            with pytest.raises(RuntimeError, match="competing binding"):
+                repo.upsert_verifier(**binding)
+
+    assert execute(
+        "MATCH (v:Entity {is_verifier:true}) WHERE v.namespace IN ['', 'default'] "
+        "RETURN v.uuid AS uuid"
+    ) == [{"uuid": "old" if peer_namespace == "other" else "peer"}]
+    assert execute(
+        "MATCH (:Entity {uuid:'reg'})-[e:VERIFIED_BY]->(v {uuid:'old'}) "
+        "RETURN labels(v) AS labels, e.note AS note, v.last_value AS val"
+    ) == [{"labels": ["Entity" if peer_namespace == "other" else "Verifier"],
+           "note": "saved", "val": 42}]
 
 
 @pytest.mark.online

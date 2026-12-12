@@ -22,6 +22,7 @@ from uuid import uuid4
 
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
+    DEFAULT_NAMESPACE,
     namespace_to_group_id,
     normalize_namespace,
     stamped_namespace,
@@ -55,17 +56,20 @@ def verifier_key_for(kind: str, params: dict[str, Any], subject: str, counter: s
 def legacy_verifier_key_for(
     namespace: str, kind: str, params: dict[str, Any], subject: str, counter: str
 ) -> str:
-    """Pre-#1252 FalkorDBLite binding key (SHA-256 of ns|kind|subject|counter|params).
-
-    Only used to *find* legacy ``:Verifier`` nodes during adoption; new nodes always
-    carry :func:`verifier_key_for`. The stamped namespace is normalized the way the
-    canonical writer stamps it, which covers the spellings the legacy writer emitted
-    for the default silo (``''`` and ``'default'`` both normalize to ``'default'``).
-    """
+    """Reproduce the historical SHA exactly, including an explicit empty prefix."""
     params_json = json.dumps(params, sort_keys=True, separators=(",", ":"))
-    ns = stamped_namespace(normalize_namespace(namespace))
+    ns = stamped_namespace(namespace)
     key_raw = f"{ns}|{kind}|{subject}|{counter}|{params_json}"
     return hashlib.sha256(key_raw.encode("utf-8")).hexdigest()
+
+
+def legacy_verifier_keys_for(
+    namespace: str, kind: str, params: dict[str, Any], subject: str, counter: str
+) -> list[str]:
+    """Both default-silo spellings were persisted before namespace normalization."""
+    ns = normalize_namespace(namespace)
+    prefixes = (ns, "") if ns == DEFAULT_NAMESPACE else (ns,)
+    return [legacy_verifier_key_for(prefix, kind, params, subject, counter) for prefix in prefixes]
 
 
 def verifier_candidate_cypher() -> str:
@@ -76,12 +80,12 @@ def verifier_candidate_cypher() -> str:
     candidates may be adopted, which are disqualified by a conflicting stored key,
     and when ambiguity must fail) happens in :func:`select_verifier_candidate`,
     where the full stored binding can be compared. Params: ``$key``,
-    ``$legacy_key``, ``$kind``, ``$subject``, ``$counter``, ``$ns`` (normalized).
+    ``$legacy_keys``, ``$kind``, ``$subject``, ``$counter``, ``$ns`` (normalized).
     """
     return f"""
     MATCH (v)
     WHERE ({verifier_namespace_cypher('v')}) = $ns
-      AND (v.verifier_key IN [$key, $legacy_key]
+      AND (v.verifier_key = $key OR v.verifier_key IN $legacy_keys
            OR (coalesce(v.verifier_kind, v.kind) = $kind
                AND v.register_subject = $subject
                AND v.register_counter = $counter))
@@ -120,7 +124,7 @@ def _verifier_candidate_disposition(
     want_subject: str,
     want_counter: str,
     key: str,
-    legacy_key: str,
+    legacy_keys: list[str],
     ns_normalized: str,
     ns_stamped: str,
 ) -> str | None:
@@ -133,13 +137,13 @@ def _verifier_candidate_disposition(
     if normalize_namespace(candidate.get("namespace")) != ns_normalized:
         return None
     stored_key = candidate.get("verifier_key")
-    if stored_key is not None and stored_key not in (key, legacy_key):
+    if stored_key is not None and stored_key != key and stored_key not in legacy_keys:
         return None
     if stored_key == key:
         if candidate.get("is_verifier") and candidate.get("namespace") == ns_stamped:
             return "canonical"
         return "adopt"
-    if stored_key == legacy_key:
+    if stored_key in legacy_keys:
         return "adopt"
     # Keyless fallback: the complete binding, normalized params included, must match.
     if (
@@ -160,7 +164,7 @@ def select_verifier_candidate(
     register_subject: str,
     register_counter: str,
     key: str,
-    legacy_key: str,
+    legacy_keys: list[str],
     ns_normalized: str,
     ns_stamped: str,
 ) -> tuple[str, dict[str, Any] | None]:
@@ -196,7 +200,7 @@ def select_verifier_candidate(
             want_subject=want_subject,
             want_counter=want_counter,
             key=key,
-            legacy_key=legacy_key,
+            legacy_keys=legacy_keys,
             ns_normalized=ns_normalized,
             ns_stamped=ns_stamped,
         )
@@ -280,14 +284,13 @@ class VerifierRepository:
         existing canonical node wins untouched, and ambiguity fails before any mutation.
         """
         key = self._verifier_key(kind, params, register_subject, register_counter)
-        legacy_key = legacy_verifier_key_for(
+        legacy_keys = legacy_verifier_keys_for(
             namespace, kind, params, register_subject, register_counter
         )
         ns_normalized = normalize_namespace(namespace)
         ns_stamped = stamped_namespace(ns_normalized)
         write_params = {
             "key": key,
-            "legacy_key": legacy_key,
             "uuid": str(uuid4()),
             "kind": kind,
             "params": json.dumps(params, sort_keys=True),
@@ -302,7 +305,7 @@ class VerifierRepository:
             verifier_candidate_cypher(),
             params={
                 "key": key,
-                "legacy_key": legacy_key,
+                "legacy_keys": legacy_keys,
                 "kind": kind,
                 "subject": register_subject,
                 "counter": register_counter,
@@ -316,7 +319,7 @@ class VerifierRepository:
             register_subject=register_subject,
             register_counter=register_counter,
             key=key,
-            legacy_key=legacy_key,
+            legacy_keys=legacy_keys,
             ns_normalized=ns_normalized,
             ns_stamped=ns_stamped,
         )
