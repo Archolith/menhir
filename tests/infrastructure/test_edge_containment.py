@@ -179,7 +179,7 @@ async def test_extraction_hook_prunes_only_when_the_profile_enables_it(
         nodes, edges, index_map = _graph(full, restated)
         return nodes, edges, index_map
 
-    monkeypatch.setattr(policy, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
     receipt = policy.begin_extraction_receipt("ep-1", "user: I bought black jeans from Levi's.")
     try:
         context = SimpleNamespace(

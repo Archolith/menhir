@@ -103,7 +103,7 @@ async def test_model_reference_uses_preallocated_node_not_model_identity(monkeyp
         assert endpoint.marker in kwargs["custom_extraction_instructions"]
         return [carrier, target], [relation], {carrier.uuid: [0], target.uuid: [0]}
 
-    monkeypatch.setattr(extraction, "extract_nodes_and_edges", extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", extract)
     nodes, edges, indices = await extraction._run_graphiti_combined_extraction(
         object(), SimpleNamespace(uuid="graphiti-episode"), [], None, None, None
     )
@@ -131,7 +131,7 @@ async def test_mixed_payload_gets_one_correction_then_withholds_unresolved_alias
         return nodes, [edge("marker", "postcards", f"{endpoint.marker} owns postcards."),
                        edge("fallback", "stamps", "user owns stamps.")], {n.uuid: [0] for n in nodes}
 
-    monkeypatch.setattr(extraction, "extract_nodes_and_edges", extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", extract)
     nodes, edges, indices = await extraction._run_graphiti_combined_extraction(
         object(), SimpleNamespace(uuid="graphiti-episode"), [], None, None, None
     )
@@ -220,7 +220,7 @@ async def test_legacy_modes_keep_original_extraction_payload(monkeypatch, mode):
     extraction.begin_extraction_receipt("legacy", "I own a bicycle.", self_bind_mode=mode)
     n = node("legacy-user", "user")
     fake = AsyncMock(return_value=([n], [], {n.uuid: [0]}))
-    monkeypatch.setattr(extraction, "extract_nodes_and_edges", fake)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake)
     result = await extraction._run_graphiti_combined_extraction(
         object(), SimpleNamespace(uuid="legacy"), [], None, None, None
     )
@@ -264,7 +264,7 @@ async def test_semantic_dispositions_preserve_negation_and_ordinary_actors(monke
         nodes = [node("actor", name), node("object", "car" if "car" in text else "access")]
         model_fact = fact.replace("user", endpoint.marker) if actor == "AUTHOR" else fact
         payload = (nodes, [edge("actor", "object", model_fact)], {n.uuid: [0] for n in nodes})
-    monkeypatch.setattr(extraction, "extract_nodes_and_edges", AsyncMock(return_value=payload))
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", AsyncMock(return_value=payload))
     nodes, edges, _ = await extraction._run_graphiti_combined_extraction(
         object(), SimpleNamespace(uuid="graphiti-episode"), [], None, None, None
     )
@@ -282,7 +282,8 @@ def test_failed_copy_cannot_partially_publish_transport(monkeypatch):
     before = ([n.model_dump() for n in nodes], [e.model_dump() for e in edges], deepcopy(indices))
     def fail_copy(value):
         raise RuntimeError("copy failure")
-    monkeypatch.setattr(extraction, "deepcopy", fail_copy)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_self_binding.deepcopy", fail_copy)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_repair_context.deepcopy", fail_copy)
     with pytest.raises(RuntimeError, match="copy failure"):
         extraction._record_self_binding(nodes, edges, indices, receipt)
     assert ([n.model_dump() for n in nodes], [e.model_dump() for e in edges], indices) == before

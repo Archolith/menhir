@@ -135,7 +135,7 @@ async def test_extraction_hook_keeps_negated_and_denied_facts(monkeypatch) -> No
         ], list(extracted), {
             u: [0] for u in uuids}
 
-    monkeypatch.setattr(policy, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
     receipt = policy.begin_extraction_receipt("ep-1", "user: I don't like jazz.")
     try:
         context = SimpleNamespace(

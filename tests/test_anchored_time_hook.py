@@ -114,7 +114,7 @@ async def test_hook_overlays_valid_at_and_records_the_report(monkeypatch) -> Non
     async def fake_extract(clients, episode, previous_episodes, **kwargs):
         return [node], edges, {"n-user": [0]}
 
-    monkeypatch.setattr(policy, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
     resolver, completions = _resolver()
     receipt = policy.begin_extraction_receipt("ep-1", TURN, turn_role="user")
     try:
@@ -295,7 +295,7 @@ async def test_hook_without_resolver_leaves_no_report(monkeypatch) -> None:
     async def fake_extract(clients, episode, previous_episodes, **kwargs):
         return [], edges, {}
 
-    monkeypatch.setattr(policy, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
     receipt = policy.begin_extraction_receipt("ep-1", TURN)
     try:
         await policy.MenhirExtractionHook().extract_single_episode(

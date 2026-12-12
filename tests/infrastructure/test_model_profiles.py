@@ -96,7 +96,7 @@ async def _instructions_for(monkeypatch, clients) -> list[str]:
         receipt.raw_entity_count, receipt.raw_edge_count = 2, 1
         return [SimpleNamespace(name="user"), SimpleNamespace(name="new app")], [object()], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
     try:
         await patches._run_graphiti_combined_extraction(
             clients=clients,
