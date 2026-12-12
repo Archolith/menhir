@@ -142,6 +142,37 @@ class _StubNeo4jStore(_StubGraphStore):
     cypher_engine = "neo4j"
 
 
+@pytest.mark.parametrize("store_type", [_StubFalkorStore, _StubNeo4jStore])
+def test_correlation_repository_uses_store_dialect(store_type: type[_StubGraphStore]) -> None:
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+
+    store = store_type()
+    repository = CorrelationRepository(store)
+
+    assert not repository.create_related_to_edge("b", "a", similarity=0.9)
+    edge_query, edge_params = store.calls[-1]
+    assert (edge_params["low_uuid"], edge_params["high_uuid"]) == ("a", "b")
+
+    repository.evaluate_merge_eligibility("a", "b")
+    eligibility_query, eligibility_params = store.calls[-1]
+    assert "ineligible_path_regex" in eligibility_params
+
+    assert repository.capture_node_state("a") is None
+    snapshot_query, snapshot_params = store.calls[-1]
+    assert snapshot_params["u"] == "a"
+
+    if store_type is _StubFalkorStore:
+        assert "r.created_at = $now" in edge_query
+        assert "now" in edge_params
+        assert "string.matchRegEx(n.name, $ineligible_path_regex)" in eligibility_query
+        assert "id(startNode(r)) = id(n)" in snapshot_query
+        assert "elementId(" not in snapshot_query
+    else:
+        assert "r.created_at = datetime()" in edge_query
+        assert "n.name =~ $ineligible_path_regex" in eligibility_query
+        assert "elementId(startNode(r)) = elementId(n)" in snapshot_query
+
+
 def test_shared_repositories_follow_cypher_engine_marker_not_isinstance() -> None:
     """#1220: scalar_view, temporal, and tool_event repositories dispatch via dialect_for."""
     from menhir.infrastructure.temporal_repository import TemporalRepository

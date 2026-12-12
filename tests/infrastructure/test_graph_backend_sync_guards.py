@@ -440,7 +440,6 @@ _ENGINE_SWITCH_BASELINE: dict[tuple[str, str], int] = {
     ("domain/merge_eligibility.py", "native: bool"): 1,
     ("domain/recall_visibility.py", "native: bool"): 3,
     ("domain/retention.py", "native: bool"): 2,
-    ("infrastructure/correlation_queries.py", "isinstance-falkor"): 3,
     ("infrastructure/cypher.py", "native: bool"): 2,
     ("infrastructure/episode_lifecycle.py", "isinstance-falkor"): 23,
     ("infrastructure/erasure_fence.py", "_is_falkor"): 4,

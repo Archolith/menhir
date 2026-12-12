@@ -18,7 +18,6 @@ from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher, source_retention_protected_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for, literal_identifier
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 
 logger = logging.getLogger(__name__)
@@ -169,7 +168,7 @@ class CorrelationRepository:
             create_related_to_edge_falkor,
         )
 
-        if isinstance(self._neo4j, FalkorLiteRepository):
+        if dialect_for(self._neo4j).native:
             return create_related_to_edge_falkor(
                 self._neo4j, source_uuid, target_uuid, similarity=similarity, source=source
             )
@@ -262,7 +261,7 @@ class CorrelationRepository:
 
     @property
     def _ineligible_role_predicate(self) -> str:
-        if isinstance(self._neo4j, FalkorLiteRepository):
+        if dialect_for(self._neo4j).native:
             return self._INELIGIBLE_ROLE_BASE + (
                 "(size(string.matchRegEx(n.name, $ineligible_path_regex)) > 0)"
             )
@@ -349,7 +348,7 @@ class CorrelationRepository:
             capture_node_state_falkor,
         )
 
-        if isinstance(self._neo4j, FalkorLiteRepository):
+        if dialect_for(self._neo4j).native:
             return capture_node_state_falkor(self._neo4j, uuid)
         rows = self._neo4j.execute(
             """
