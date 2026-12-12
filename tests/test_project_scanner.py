@@ -242,15 +242,16 @@ class TestProjectScanner:
     def test_read_error_refuses_incomplete_scan(self, tmp_path, monkeypatch):
         root = _make_python_project(tmp_path)
         from menhir.infrastructure import project_scanner
+        from menhir.infrastructure import project_scanner_core
 
-        real_read = project_scanner.read_text_utf8
+        real_read = project_scanner_core.read_text_utf8
 
         def unreadable_source(path):
             if str(path).endswith("ingest.py"):
                 raise PermissionError(13, "Access denied", str(path))
             return real_read(path)
 
-        monkeypatch.setattr(project_scanner, "read_text_utf8", unreadable_source)
+        monkeypatch.setattr(project_scanner_core, "read_text_utf8", unreadable_source)
         with pytest.raises(project_scanner.ScanReadError, match="could not read"):
             ProjectScanner().scan(root)
 
