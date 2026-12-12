@@ -84,7 +84,7 @@ def test_no_private_correlation_repo_access_outside_the_adapter() -> None:
     pattern = re.compile(r"\._correlation\b(?!_)")
     offenders = []
     for path in src.rglob("*.py"):
-        if path.name == "memory_graph_adapter.py":
+        if path.name.startswith("memory_graph_adapter"):
             continue
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             code = line.split("#", 1)[0]

@@ -62,7 +62,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_ES, _ESM + "_append_resolved_episode_filter", VISIBILITY): "DELEGATE",
     (_ES, _ESM + "_finalize_native_episode_lookup", VISIBILITY): "DELEGATE",
     (_ES, _ESM + "_search_episode_embeddings_impl", VISIBILITY): "DELEGATE",
-    (_I + "memory_graph_adapter.py", "MemoryGraphAdapter.search_episode_embeddings", SEARCH): "DELEGATE",
+    (_I + "memory_graph_adapter_memory_queries.py", "MemoryQueryMixin.search_episode_embeddings", SEARCH): "DELEGATE",
     (_ES, _ESM + "search_episode_embeddings", SEARCH): "DELEGATE",
     # --- MAINTENANCE: embedding backfill must cover retired episodes so history can find them ----
     # The listing and the ingest-export coverage read share this population predicate.
