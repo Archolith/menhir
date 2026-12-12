@@ -96,9 +96,11 @@ def test_sentence_punctuation_still_refuses() -> None:
 def test_comment_and_implementation_agree_on_the_verb_guard() -> None:
     """The original finding was "the comment describes a control that does not exist". Pin the
     comment text, the applied guard, and the behavior so that cannot silently recur."""
-    from menhir.infrastructure import graphiti_extraction_policy as mod
+    from menhir.infrastructure import graphiti_extraction_policy_core, graphiti_extraction_policy_receipt
 
-    src = inspect.getsource(mod)
+    src = inspect.getsource(graphiti_extraction_policy_core) + inspect.getsource(
+        graphiti_extraction_policy_receipt
+    )
     assert "Verbs and sentence punctuation disqualify the whole" in src
     assert "_LIST_VERB_RE.match(item)" in src
 

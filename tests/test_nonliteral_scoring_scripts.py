@@ -43,6 +43,7 @@ def test_extraction_score_script_internals_still_exist() -> None:
     # measure_extraction_nonliteral_score.py imports these lazily, so a rename would only show up
     # when someone pays for a run.
     from menhir.infrastructure import graphiti_extraction_policy as pol
+    from menhir.infrastructure import graphiti_extraction_policy_instructions
     from menhir.infrastructure.self_binding import SelfBindMode
 
     for name in ("_run_graphiti_combined_extraction", "begin_extraction_receipt", "clear_extraction_receipt"):
@@ -52,7 +53,7 @@ def test_extraction_score_script_internals_still_exist() -> None:
     # `--arm norule` strips this bullet; if the prompt no longer has it, the arm silently equals `fix`.
     import inspect
 
-    assert script.SARCASM_RULE_HEAD in inspect.getsource(pol)
+    assert script.SARCASM_RULE_HEAD in inspect.getsource(graphiti_extraction_policy_instructions)
 
 
 def _shingles(text: str, n: int = 4) -> set[str]:
