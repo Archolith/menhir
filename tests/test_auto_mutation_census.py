@@ -183,7 +183,7 @@ CLASSIFIED = {
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
     _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":
         ("derived", "removes a rejected Graphiti twin during fenced publish compensation"),
-    _I + "falkor_backend/__init__.py::FalkorBackend.reset_incomplete_replay_episode":
+    _I + "falkor_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
         ("replay-only", "clears an unpublished queue node before replay into the target"),
     _I + "falkor_backend/_consolidation_cypher_gates.py::bridge_and_delete_falkor":
         ("automatic", "native decay deletion behind the same _run_decay switch"),

@@ -99,7 +99,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "bench-only migration into a disposable target after its projection is READY (#469 proof 8)",
     ),
     CopierEntry(
-        _I + "falkor_backend", "FalkorBackend.restore_replay_episode_metadata",
+        _I + "falkor_backend.timeline_replay", "TimelineReplayMixin.restore_replay_episode_metadata",
         "queue-node metadata and TurnEvidence of a source episode", Gate.EXEMPT,
         "replay into a disposable target after the CLI verifies the source markers and target",
     ),
