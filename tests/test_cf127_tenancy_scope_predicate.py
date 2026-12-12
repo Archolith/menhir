@@ -89,9 +89,8 @@ BASELINE: dict[str, int] = {
     # #574, owner-approved 2026-11-09: copies graphiti's own `group_id IN $group_ids` so the
     # index path filters exactly like the stock scan it falls back to.
     "infrastructure/graphiti_vector_search.py": 2,
-    # Split from memory_queries.py (2026-12-11): the predicates redistributed over the topic
-    # modules. The total reads 21, not 23, because the scanner's SET-clause state no longer
-    # carries across the old intra-file boundaries.
+    # The pre-split census counted 21 predicates in memory_queries.py against a ceiling of 23.
+    # The split preserves all 21 across the five modules below.
     "infrastructure/memory_queries_candidate.py": 1,
     "infrastructure/memory_queries_core.py": 12,
     "infrastructure/memory_queries_flagged.py": 3,
