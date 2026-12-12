@@ -64,6 +64,6 @@ def test_writer_skips_the_detector_when_no_literal_is_left(monkeypatch) -> None:
     def _boom(text: str):  # pragma: no cover - must not be called
         raise AssertionError("detector called for a signature with no string literal")
 
-    monkeypatch.setattr(structure_queries, "redact", _boom)
+    monkeypatch.setattr("menhir.infrastructure.structure_queries_core.redact", _boom)
     sig = "def f(password: str = ..., limit: int = 20)"
     assert structure_queries._scrub_signature(sig) == sig

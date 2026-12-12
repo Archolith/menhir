@@ -323,24 +323,24 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     # ------------------------------------------------------------------ exempt: not memory text
     CopierEntry(
-        _I + "structure_queries", "StructureGraphWriter._merge_entity",
+        _I + "structure_queries_writes", "StructureWritesMixin._merge_entity",
         "code-structure entities built from files on disk", Gate.EXEMPT,
         "structure graph from repository files, not memory (lane G class 2 #27)",
     ),
     CopierEntry(
-        _I + "structure_queries", "StructureGraphWriter._merge_entities_batch",
+        _I + "structure_queries_writes", "StructureWritesMixin._merge_entities_batch",
         "code-structure entities from disk", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
-        _I + "structure_queries", "StructureGraphWriter._merge_symbols_batch",
+        _I + "structure_queries_writes", "StructureWritesMixin._merge_symbols_batch",
         "code symbols from disk", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
-        _I + "structure_queries", "StructureGraphWriter._write_calls_edge",
+        _I + "structure_queries_writes", "StructureWritesMixin._write_calls_edge",
         "code call-graph from disk", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
-        _I + "structure_queries", "StructureGraphWriter._write_contains_repo_edge",
+        _I + "structure_queries_writes", "StructureWritesMixin._write_contains_repo_edge",
         "code containment from disk", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
