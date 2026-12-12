@@ -32,7 +32,6 @@ from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
-from menhir.infrastructure.falkor import FalkorLiteRepository
 
 logger = logging.getLogger(__name__)
 
@@ -225,8 +224,9 @@ class ToolEventRepository:
 
     def _stale_anchored_memories_impl(
         self, *, project: str | None = None, limit: int = 200, namespace: str | None = None,
-        memory_uuids: list[str] | None = None, native: bool = False,
+        memory_uuids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
+        native = dialect_for(self._neo4j).native
         stale_match = _STALE_ANCHORS_MATCH_NATIVE if native else _STALE_ANCHORS_MATCH
         rows = self._neo4j.execute(
             f"""
@@ -531,7 +531,7 @@ class ToolEventRepository:
         self, *, project: str | None = None, namespace: str | None = None
     ) -> dict[str, Any]:
         """Return complete counts for the dirty-file diagnostic without list-limit truncation."""
-        native = isinstance(self._neo4j, FalkorLiteRepository)
+        native = dialect_for(self._neo4j).native
         call_hdr = "CALL {" if native else "CALL () {"
         stale_match = _STALE_ANCHORS_MATCH_NATIVE if native else _STALE_ANCHORS_MATCH
         rows = self._neo4j.execute(

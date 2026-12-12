@@ -49,7 +49,6 @@ _DEFAULTED_NATIVE_ALLOWLIST = frozenset({
     "infrastructure/memory_queries.py::MemoryQueryRepository._load_derived_rederive_item_impl",
     "infrastructure/memory_queries.py::MemoryQueryRepository._search_assertion_embeddings_impl",
     "infrastructure/memory_queries.py::MemoryQueryRepository._search_episode_embeddings_impl",
-    "infrastructure/tool_event_repository.py::ToolEventRepository._stale_anchored_memories_impl",
     "infrastructure/typed_assertion_models.py::_record_cypher",
 })
 

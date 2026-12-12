@@ -719,7 +719,6 @@ class FalkorBackend(GraphBackend):
             limit=limit,
             namespace=namespace,
             memory_uuids=memory_uuids,
-            native=True,
         )
 
     def get_session_episode_neighbors(

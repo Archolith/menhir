@@ -123,3 +123,57 @@ def test_remove_keys_and_keep_only_keys_refuse_unsafe_names(bad: str) -> None:
         FALKOR.keep_only_keys("n", [], prefix=bad, prefixed=["x"])
     with pytest.raises(ValueError):
         FALKOR.keep_only_keys("n", [], prefix="p", prefixed=[bad])
+
+
+class _StubGraphStore:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def execute(self, query: str, params: dict[str, object] | None = None, **_kw: object) -> list[dict[str, object]]:
+        self.calls.append((query, dict(params or {})))
+        return []
+
+
+class _StubFalkorStore(_StubGraphStore):
+    cypher_engine = "falkor"
+
+
+class _StubNeo4jStore(_StubGraphStore):
+    cypher_engine = "neo4j"
+
+
+def test_shared_repositories_follow_cypher_engine_marker_not_isinstance() -> None:
+    """#1220: scalar_view, temporal, and tool_event repositories dispatch via dialect_for."""
+    from menhir.infrastructure.temporal_repository import TemporalRepository
+    from menhir.infrastructure.tool_event_repository import ToolEventRepository
+    from menhir.infrastructure.view_repository import ViewRepository
+
+    falkor_store = _StubFalkorStore()
+    neo4j_store = _StubNeo4jStore()
+
+    # TemporalRepository
+    assert TemporalRepository(falkor_store)._instant_parameter("now") == "$now"
+    assert TemporalRepository(neo4j_store)._instant_parameter("now") == "datetime($now)"
+    TemporalRepository(falkor_store).list_in_window(window_days=7)
+    TemporalRepository(neo4j_store).list_in_window(window_days=7)
+    assert "window_start" in falkor_store.calls[-1][1]
+    assert "duration(" in neo4j_store.calls[-1][0]
+
+    # ToolEventRepository
+    ToolEventRepository(falkor_store)._stale_anchored_memories_impl()
+    ToolEventRepository(neo4j_store)._stale_anchored_memories_impl()
+    assert "_sem_active" in falkor_store.calls[-1][0]
+    assert "_sem_active" not in neo4j_store.calls[-1][0]
+    ToolEventRepository(falkor_store).dirty_stats()
+    ToolEventRepository(neo4j_store).dirty_stats()
+    assert "CALL () {" not in falkor_store.calls[-1][0]
+    assert "CALL () {" in neo4j_store.calls[-1][0]
+
+    # ScalarViewRepositoryMixin (via ViewRepository)
+    falkor_views = ViewRepository(falkor_store)
+    neo4j_views = ViewRepository(neo4j_store)
+    assert "view_evidence" in falkor_views._view_evidence_lookup
+    assert falkor_views._view_evidence_lookup != ""
+    assert neo4j_views._view_evidence_lookup == ""
+    assert "n, view_evidence" in falkor_views._view_visibility_filter
+    assert "view_evidence" not in neo4j_views._view_visibility_filter
