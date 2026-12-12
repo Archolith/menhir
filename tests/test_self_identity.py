@@ -264,7 +264,7 @@ def test_no_other_runtime_module_derives_the_self_uuid():
 @pytest.mark.unit
 def test_known_readers_and_writer_import_the_ssot():
     """The three verified derivations from the Phase 0 inventory now route through the helper."""
-    for rel in ("menhir/services/recall_pipeline.py", "menhir/infrastructure/episode_lifecycle.py"):
+    for rel in ("menhir/services/recall_pipeline.py", "menhir/infrastructure/episode_lifecycle_self.py"):
         text = (_SRC / rel).read_text(encoding="utf-8")
         assert "from menhir.domain.self_identity import self_uuid_for_namespace" in text, rel
         assert "self_uuid_for_namespace(" in text, rel
