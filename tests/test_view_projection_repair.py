@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.view_projection_repair import (
     ViewProjectionRepairClaim,
     ViewProjectionRepairRepository,
@@ -264,6 +265,41 @@ def test_completion_rejected_after_dispatch_is_reported_as_lost_claim() -> None:
 
     assert result["complete"] == 0
     assert result["lost_claim"] == 1
+
+
+@pytest.mark.unit
+def test_missing_graph_operation_surfaces_without_burning_retry_budget() -> None:
+    # #1254: a permanent capability gap must propagate out of run_pending instead of
+    # being recorded as a dispatch failure against the claim.
+    class _MissingOpScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            raise GraphOperationNotImplemented("falkor", "rebuild_scalar_state")
+
+    store = _Store([_claim()])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_MissingOpScalar())
+
+    with pytest.raises(GraphOperationNotImplemented):
+        service.run_pending(owner_id="worker-f")
+
+    assert store.failed == []
+    assert store.completed == []
+    assert store.terminal == []
+
+
+@pytest.mark.unit
+def test_transient_dispatch_error_still_records_failure() -> None:
+    class _TransientScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            raise RuntimeError("connection reset")
+
+    store = _Store([_claim()])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_TransientScalar())
+
+    result = service.run_pending(owner_id="worker-f")
+
+    assert result["failed"] == 1
+    assert len(store.failed) == 1
+    assert "RuntimeError" in store.failed[0][1]
 
 
 @pytest.mark.unit

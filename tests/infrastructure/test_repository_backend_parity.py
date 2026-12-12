@@ -300,6 +300,153 @@ def test_verifier_lifecycle_evidence_and_legacy_adoption_parity(matrix_store: An
     assert adopted_props["ns"] == legacy_ns
 
 
+@pytest.mark.online
+def test_verifier_adoption_guards_parity(matrix_store: Any) -> None:
+    """#1252 review scenarios, durable-state checked on both engines."""
+    backend = build_graph_backend(matrix_store)
+    verifiers = backend.verifiers()
+    store = matrix_store
+    falkor = isinstance(store, FalkorLiteRepository)
+
+    def seed_legacy(uuid: str, subject: str, params: dict[str, Any], last_value: float,
+                    *, label: str = "legacy", namespace: str = "ns1") -> None:
+        if falkor:
+            label_sql = ":Episodic" if label == "wrong" else ":Verifier"
+            store.execute(
+                f"CREATE ({label_sql} {{uuid: $u, verifier_key: $k, kind: 'shell',"
+                " params_json: $pj, register_subject: $s, register_counter: 'tests',"
+                " namespace: $ns, last_value: $lv})",
+                {
+                    "u": uuid,
+                    "k": legacy_verifier_key_for(namespace, "shell", params, subject, "tests"),
+                    "pj": '{"cmd":"' + params["cmd"] + '"}',
+                    "s": subject,
+                    "ns": namespace,
+                    "lv": last_value,
+                },
+            )
+        elif label == "wrong":
+            store.execute(
+                "CREATE (:Episodic {uuid: $u, verifier_key: $k, verifier_kind: 'shell',"
+                " verifier_params: $pj, register_subject: $s, register_counter: 'tests',"
+                " namespace: $ns, last_value: $lv})",
+                {
+                    "u": uuid,
+                    "k": verifier_key_for("shell", params, subject, "tests"),
+                    "pj": '{"cmd": "' + params["cmd"] + '"}',
+                    "s": subject,
+                    "ns": namespace,
+                    "lv": last_value,
+                },
+            )
+        else:
+            store.execute(
+                "CREATE (:Entity {uuid: $u, verifier_key: $k, verifier_kind: 'shell',"
+                " verifier_params: $pj, register_subject: $s, register_counter: 'tests',"
+                " namespace: $ns, last_value: $lv})",
+                {
+                    "u": uuid,
+                    "k": verifier_key_for("shell", params, subject, "tests"),
+                    "pj": '{"cmd": "' + params["cmd"] + '"}',
+                    "s": subject,
+                    "ns": namespace,
+                    "lv": last_value,
+                },
+            )
+
+    def node(uuid: str) -> dict[str, Any]:
+        return _one(
+            store,
+            "MATCH (v {uuid: $u}) RETURN v.last_value AS lv, v.verifier_key AS k",
+            {"u": uuid},
+        )
+
+    # Two old bindings, identical kind/subject/counter, different params: upserting
+    # B adopts B only; A, its last result, and its register link stay intact.
+    for suffix in ("a", "b"):
+        store.execute(
+            "CREATE (:Entity {uuid: $u, namespace: 'ns1'})",
+            {"u": f"reg-{suffix}"},
+        )
+    seed_legacy("a-uuid", "proj", {"cmd": "echo A"}, 1.0)
+    seed_legacy("b-uuid", "proj", {"cmd": "echo B"}, 2.0)
+    store.execute(
+        "MATCH (r:Entity {uuid: 'reg-a'}), (v {uuid: 'a-uuid'}) CREATE (r)-[:VERIFIED_BY]->(v)"
+    )
+    store.execute(
+        "MATCH (r:Entity {uuid: 'reg-b'}), (v {uuid: 'b-uuid'}) CREATE (r)-[:VERIFIED_BY]->(v)"
+    )
+
+    adopted_b = verifiers.upsert_verifier(
+        kind="shell", params={"cmd": "echo B"}, register_subject="proj",
+        register_counter="tests", namespace="ns1",
+    )
+    assert adopted_b == "b-uuid"
+    assert float(node("a-uuid")["lv"]) == 1.0
+    a_edges = store.execute(
+        "MATCH (r:Entity {uuid: 'reg-a'})-[:VERIFIED_BY]->(v {uuid: 'a-uuid'}) RETURN count(v) AS c"
+    )
+    assert int(a_edges[0]["c"]) == 1
+    b_edges = store.execute(
+        "MATCH (r:Entity {uuid: 'reg-b'})-[:VERIFIED_BY]->(v {uuid: 'b-uuid'}) RETURN count(v) AS c"
+    )
+    assert int(b_edges[0]["c"]) == 1
+
+    # Repeat upsert (fresh accessor, i.e. restart discovery) returns the same node.
+    fresh = build_graph_backend(store).verifiers()
+    assert fresh.upsert_verifier(
+        kind="shell", params={"cmd": "echo B"}, register_subject="proj",
+        register_counter="tests", namespace="ns1",
+    ) == "b-uuid"
+
+    # Ambiguous duplicates refuse before mutation: both legacy nodes survive.
+    seed_legacy("dup-1", "dup", {"cmd": "echo C"}, 3.0)
+    seed_legacy("dup-2", "dup", {"cmd": "echo C"}, 4.0)
+    with pytest.raises(ValueError, match="ambiguous legacy verifier bindings"):
+        verifiers.upsert_verifier(
+            kind="shell", params={"cmd": "echo C"}, register_subject="dup",
+            register_counter="tests", namespace="ns1",
+        )
+    assert float(node("dup-1")["lv"]) == 3.0
+    assert float(node("dup-2")["lv"]) == 4.0
+
+    # Wrong label is never adopted; a fresh canonical node is created instead.
+    seed_legacy("wrong-1", "wrongproj", {"cmd": "echo D"}, 5.0, label="wrong")
+    created = verifiers.upsert_verifier(
+        kind="shell", params={"cmd": "echo D"}, register_subject="wrongproj",
+        register_counter="tests", namespace="ns1",
+    )
+    assert created != "wrong-1"
+    assert float(node("wrong-1")["lv"]) == 5.0
+
+    # Unstamped (default-silo) legacy node: a named-silo upsert must not adopt it;
+    # a default-silo upsert does.
+    if falkor:
+        store.execute(
+            "CREATE (:Entity {uuid: 'e-uuid', is_verifier: true, verifier_key: $k,"
+            " verifier_kind: 'shell', verifier_params: $pj, register_subject: 'eproj',"
+            " register_counter: 'tests', namespace: '', last_value: 6.0})",
+            {
+                "k": verifier_key_for("shell", {"cmd": "echo E"}, "eproj", "tests"),
+                "pj": '{"cmd": "echo E"}',
+            },
+        )
+    else:
+        seed_legacy("e-uuid", "eproj", {"cmd": "echo E"}, 6.0, namespace="")
+    named = verifiers.upsert_verifier(
+        kind="shell", params={"cmd": "echo E"}, register_subject="eproj",
+        register_counter="tests", namespace="ns1",
+    )
+    assert named != "e-uuid"
+    assert float(node("e-uuid")["lv"]) == 6.0
+    defaulted = verifiers.upsert_verifier(
+        kind="shell", params={"cmd": "echo E"}, register_subject="eproj",
+        register_counter="tests", namespace="default",
+    )
+    assert defaulted == "e-uuid"
+    assert float(node("e-uuid")["lv"]) == 6.0
+
+
 # ---------------------------------------------------------------------------
 # #1254 View repair receipts, fencing, changed-identity completion guard
 # ---------------------------------------------------------------------------
@@ -314,34 +461,49 @@ def test_view_projection_repair_receipt_parity(matrix_store: Any) -> None:
     with pytest.raises(ValueError, match="operation_id must be non-blank"):
         repairs.produce_scalar_rebuild_receipts(operation_id="", targets=[target])
 
-    assert repairs.produce_scalar_rebuild_receipts(operation_id="op-1", targets=[target]) == 1
+    # Live current Views matching the receipts' synthetic keys and claimed identity.
+    for subject in ("subj-1", "subj-2"):
+        matrix_store.execute(
+            "CREATE (:Entity {uuid: $u, view_key: $vk, view_current: true,"
+            " view_kind: 'scalar_state', view_subtype: '', namespace: 'ns1',"
+            " view_subject_uuid: $subject, view_predicate: '', view_domain: ''})",
+            {"u": f"view-{subject}", "vk": f"ingest-apply:scalar_state:{subject}", "subject": subject},
+        )
+
+    target2 = {"kind": "scalar_state", "namespace": "ns1", "subject_uuid": "subj-2"}
+    assert repairs.produce_scalar_rebuild_receipts(
+        operation_id="op-1", targets=[target, target2]
+    ) == 2
     assert repairs.produce_scalar_rebuild_receipts(operation_id="op-1", targets=[target]) == 0
-    assert repairs.receipt_status_counts("op-1") == {"pending": 1}
+    assert repairs.receipt_status_counts("op-1") == {"pending": 2}
 
     # Operation-scoped receipts are invisible to unscoped claims.
     assert repairs.claim_pending(owner_id="worker-1") == []
 
-    claims = repairs.claim_pending(owner_id="worker-1", operation_id="op-1")
-    assert len(claims) == 1
-    claim = claims[0]
-    assert claim.repair_key == scalar_rebuild_repair_key("op-1", target)
+    claims = repairs.claim_pending(owner_id="worker-1", operation_id="op-1", limit=10)
+    assert len(claims) == 2
+    claim = next(c for c in claims if c.repair_key == scalar_rebuild_repair_key("op-1", target))
+    claim2 = next(c for c in claims if c.repair_key == scalar_rebuild_repair_key("op-1", target2))
     assert claim.view_key == "ingest-apply:scalar_state:subj-1"
 
-    # A changed View identity after claim is rejected at completion.
+    # Change the LIVE View after claiming (receipt and claim untouched): completion
+    # of that claim must be refused as stale, while the unchanged control completes.
     matrix_store.execute(
-        "MATCH (r:ViewProjectionRepair {repair_key: $k}) SET r.view_key = 'tampered'",
-        {"k": claim.repair_key},
+        "MATCH (v:Entity {uuid: 'view-subj-1'}) SET v.view_subject_uuid = 'someone-else'"
     )
     assert repairs.complete(claim) is False
-    assert repairs.receipt_status_counts("op-1") == {"claimed": 1}
+    receipt = _one(
+        matrix_store,
+        "MATCH (r:ViewProjectionRepair {repair_key: $k})"
+        " RETURN r.view_key AS vk, r.status AS s, r.claim_token AS tok",
+        {"k": claim.repair_key},
+    )
+    assert receipt["vk"] == "ingest-apply:scalar_state:subj-1"
+    assert receipt["s"] == "claimed"
+    assert receipt["tok"] == claim.claim_token
 
-    # Untouched receipt completes under its fence and leaves the pending set.
-    target2 = {"kind": "scalar_state", "namespace": "ns1", "subject_uuid": "subj-2"}
-    assert repairs.produce_scalar_rebuild_receipts(operation_id="op-1", targets=[target2]) == 1
-    claims2 = repairs.claim_pending(owner_id="worker-1", operation_id="op-1", limit=10)
-    claim2 = next(c for c in claims2 if c.repair_key == scalar_rebuild_repair_key("op-1", target2))
     assert repairs.complete(claim2) is True
-    assert repairs.receipt_status_counts("op-1").get("complete") == 1
+    assert repairs.receipt_status_counts("op-1") == {"claimed": 1, "complete": 1}
 
 
 # ---------------------------------------------------------------------------

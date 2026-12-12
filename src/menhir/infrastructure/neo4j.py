@@ -309,7 +309,7 @@ class Neo4jRepository:
         params: dict[str, Any] | None = None,
         *,
         timeout_s: float | None = None,
-        should_continue: Any = None,
+        should_continue: Callable[[], bool] | None = None,
         safe_to_reexecute: bool = False,
     ) -> list[dict[str, Any]]:
         """Execute a Cypher statement, emitting one telemetry record per call (#1257)."""

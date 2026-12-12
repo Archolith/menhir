@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol
 
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
 
 
@@ -74,6 +75,10 @@ class ViewProjectionRepairService:
         finalize after lease loss because every transition is token- and lease-conditional.
         ``namespaces`` limits the pass to those namespaces' receipts, ``operation_id`` to one
         producer's. ``as_of`` pins the scalar evaluation time (default: now, as the live fold).
+
+        A rebuild raising ``GraphOperationNotImplemented`` propagates out of the pass
+        (#1254): the claim is left leased (reclaimable at expiry) with no failure recorded,
+        rather than burning retry budget on a permanent capability gap.
         """
         claim_kwargs: dict[str, Any] = {
             "owner_id": owner_id, "limit": limit, "lease_seconds": lease_seconds,
@@ -157,6 +162,11 @@ class ViewProjectionRepairService:
                 "terminal_not_rebuildable",
                 f"unsupported View projection kind: {kind or '<missing>'}",
             )
+        except GraphOperationNotImplemented:
+            # Permanent capability gap, not a dispatch failure (#1254): surface it before
+            # the broad catch so the claim is neither failed (no retry budget burned) nor
+            # completed. The claim stays leased until expiry, then is reclaimable.
+            raise
         except Exception as exc:  # noqa: BLE001 - durable queue must record dispatch failures
             return "failed", f"dispatch failed: {type(exc).__name__}: {exc}"
 

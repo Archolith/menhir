@@ -1039,6 +1039,42 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
                 online.add(name)
         return online
 
+    def _install_missing_artifact_constraints(
+        self, missing_tuples: list[tuple[str, tuple[str, ...]]]
+    ) -> int:
+        """Create the missing UNIQUE constraints natively; 0 when no client is reachable.
+
+        A store without a reachable Falkor client (e.g. a stub) installs nothing and
+        the caller honestly reports those constraints missing. Install failures on a
+        reachable client propagate.
+        """
+        if not missing_tuples:
+            return 0
+        get_db = getattr(self._repo, "_get_db", None)
+        client = None
+        if callable(get_db):
+            try:
+                client = get_db().client
+            except Exception:  # noqa: BLE001 - reported honestly as not-ready by the caller
+                client = None
+        if client is None:
+            return 0
+        installed = 0
+        for label, properties in missing_tuples:
+            client.execute_command(
+                "GRAPH.CONSTRAINT",
+                "CREATE",
+                self._repo.database,
+                "UNIQUE",
+                "NODE",
+                label,
+                "PROPERTIES",
+                len(properties),
+                *properties,
+            )
+            installed += 1
+        return installed
+
     def activate_artifact_reconciliation_schema(self) -> dict[str, Any]:
         """Install reconciliation constraints and verify them by introspection (#1256).
 
@@ -1069,30 +1105,9 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
             _ARTIFACT_RECONCILIATION_CONSTRAINTS[name]
             for name in sorted(required - online)
         ]
-        installed = False
-        if missing_tuples:
-            get_db = getattr(self._repo, "_get_db", None)
-            client = None
-            if callable(get_db):
-                try:
-                    client = get_db().client
-                except Exception:  # noqa: BLE001 - reported honestly as not-ready below
-                    client = None
-            if client is not None:
-                for label, properties in missing_tuples:
-                    client.execute_command(
-                        "GRAPH.CONSTRAINT",
-                        "CREATE",
-                        self._repo.database,
-                        "UNIQUE",
-                        "NODE",
-                        label,
-                        "PROPERTIES",
-                        len(properties),
-                        *properties,
-                    )
-                    executed += 1
-                installed = True
+        installed_count = self._install_missing_artifact_constraints(missing_tuples)
+        executed += installed_count
+        installed = installed_count > 0
         if installed:
             # Constraints become OPERATIONAL asynchronously; poll briefly like the
             # phase-one bootstrap does, then report whatever introspection shows.

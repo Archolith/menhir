@@ -199,6 +199,9 @@ CLASSIFIED = {
         ("derived", "retires superseded evidence projections"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
         ("operator", "explicit candidate rejection"),
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorVerifierRepository.upsert_verifier":
+        ("derived", "legacy verifier node replaced by its canonical copy during adoption; "
+         "edge-safety check refuses cross-silo/unexpected edges before the delete"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorEpisodeMaintenanceRepository._orphan_query":
         ("automatic", "native implementation behind the same gated orphan cleanup"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":

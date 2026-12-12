@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable, Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -25,6 +26,7 @@ from menhir.domain.namespace import (
     stamped_namespace,
 )
 from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.cypher_dialect import dialect_for
 
 
 def _namespace_of(alias: str) -> str:
@@ -65,24 +67,158 @@ def legacy_verifier_key_for(
     return hashlib.sha256(key_raw.encode("utf-8")).hexdigest()
 
 
-def legacy_verifier_match_cypher() -> str:
-    """Predicate matching a legacy verifier node for the binding in the params.
+def verifier_candidate_cypher() -> str:
+    """Phase-1 read: every node that could be this binding or a legacy form of it (#1252).
 
-    Matches either key spelling (canonical or legacy Falkor SHA) or the binding
-    coordinates under either property naming (``verifier_kind``/``kind``), in the
-    same normalized silo. A node already canonical for a *different* binding (same
-    coordinates, different params, hence a different key) is never a match.
-    Params: ``$key``, ``$legacy_key``, ``$kind``, ``$subject``, ``$counter``,
-    ``$ns`` (normalized namespace).
+    Broad on purpose -- either key spelling, or the binding coordinates under either
+    property naming -- restricted to the normalized silo. Classification (which
+    candidates may be adopted, which are disqualified by a conflicting stored key,
+    and when ambiguity must fail) happens in :func:`select_verifier_candidate`,
+    where the full stored binding can be compared. Params: ``$key``,
+    ``$legacy_key``, ``$kind``, ``$subject``, ``$counter``, ``$ns`` (normalized).
     """
-    return (
-        "(v.verifier_key IN [$key, $legacy_key] "
-        "OR (coalesce(v.verifier_kind, v.kind) = $kind "
-        "AND v.register_subject = $subject AND v.register_counter = $counter)) "
-        f"AND ({verifier_namespace_cypher('v')}) = $ns "
-        "AND NOT (coalesce(v.is_verifier, false) = true AND v.verifier_key IS NOT NULL "
-        "AND NOT v.verifier_key IN [$key, $legacy_key])"
-    )
+    return f"""
+    MATCH (v)
+    WHERE ({verifier_namespace_cypher('v')}) = $ns
+      AND (v.verifier_key IN [$key, $legacy_key]
+           OR (coalesce(v.verifier_kind, v.kind) = $kind
+               AND v.register_subject = $subject
+               AND v.register_counter = $counter))
+    RETURN labels(v) AS labels, v.uuid AS uuid,
+           coalesce(v.is_verifier, false) AS is_verifier,
+           v.verifier_key AS verifier_key,
+           coalesce(v.verifier_kind, v.kind) AS kind,
+           coalesce(v.verifier_params, v.params_json) AS params_json,
+           v.register_subject AS subject, v.register_counter AS counter,
+           v.namespace AS namespace
+    """
+
+
+def _canon_params(params: dict[str, Any]) -> str:
+    return json.dumps(params, sort_keys=True, separators=(",", ":"))
+
+
+def _normalized_stored_params(raw: object) -> str | None:
+    """Canonical re-dump of a stored params JSON string, or None when absent/unparsable."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    return _canon_params(parsed)
+
+
+def _verifier_candidate_disposition(
+    candidate: dict[str, Any],
+    *,
+    kind: str,
+    want_params: str,
+    want_subject: str,
+    want_counter: str,
+    key: str,
+    legacy_key: str,
+    ns_normalized: str,
+    ns_stamped: str,
+) -> str | None:
+    """``canonical`` / ``adopt`` / ``None`` (disqualified) for one phase-1 row."""
+    if not candidate.get("uuid"):
+        return None
+    labels = {str(label) for label in (candidate.get("labels") or [])}
+    if not labels & {"Entity", "Verifier"}:
+        return None
+    if normalize_namespace(candidate.get("namespace")) != ns_normalized:
+        return None
+    stored_key = candidate.get("verifier_key")
+    if stored_key is not None and stored_key not in (key, legacy_key):
+        return None
+    if stored_key == key:
+        if candidate.get("is_verifier") and candidate.get("namespace") == ns_stamped:
+            return "canonical"
+        return "adopt"
+    if stored_key == legacy_key:
+        return "adopt"
+    # Keyless fallback: the complete binding, normalized params included, must match.
+    if (
+        str(candidate.get("kind") or "") == kind
+        and str(candidate.get("subject") or "").strip().lower() == want_subject
+        and str(candidate.get("counter") or "").strip().lower() == want_counter
+        and _normalized_stored_params(candidate.get("params_json")) == want_params
+    ):
+        return "adopt"
+    return None
+
+
+def select_verifier_candidate(
+    candidates: Iterable[Mapping[str, Any]] | None,
+    *,
+    kind: str,
+    params: dict[str, Any],
+    register_subject: str,
+    register_counter: str,
+    key: str,
+    legacy_key: str,
+    ns_normalized: str,
+    ns_stamped: str,
+) -> tuple[str, dict[str, Any] | None]:
+    """Classify phase-1 rows for one binding: canonical / adopt / create (#1252).
+
+    Rules, all evaluated before any mutation:
+    - a node is a candidate only under a verifier-compatible label
+      (``Entity`` or ``Verifier``) in the normalized silo;
+    - a stored key that is neither this binding's canonical key nor its legacy
+      SHA **disqualifies** the node outright -- including an old ``:Verifier``
+      without ``is_verifier`` -- so a different-params binding sharing
+      kind/subject/counter is never adopted over;
+    - a keyless node qualifies only when the complete binding matches: kind,
+      subject and counter under the key's normalization, and the stored params
+      equal under canonical re-dump;
+    - an existing canonical node (``is_verifier``, canonical key, stamped
+      namespace) is preferred and returned untouched, even if adoptable legacy
+      duplicates coexist;
+    - more than one canonical, or more than one adoptable legacy candidate, is
+      ambiguity and raises ``ValueError`` before anything is written.
+    """
+    canonical: list[dict[str, Any]] = []
+    adoptable: list[dict[str, Any]] = []
+    want_params = _canon_params(params)
+    want_subject = register_subject.strip().lower()
+    want_counter = register_counter.strip().lower()
+    for row in candidates or []:
+        candidate = dict(row)
+        disposition = _verifier_candidate_disposition(
+            candidate,
+            kind=kind,
+            want_params=want_params,
+            want_subject=want_subject,
+            want_counter=want_counter,
+            key=key,
+            legacy_key=legacy_key,
+            ns_normalized=ns_normalized,
+            ns_stamped=ns_stamped,
+        )
+        if disposition == "canonical":
+            canonical.append(candidate)
+        elif disposition == "adopt":
+            adoptable.append(candidate)
+    binding = f"kind={kind} subject={register_subject} counter={register_counter}"
+    if len(canonical) > 1:
+        raise ValueError(
+            f"ambiguous canonical verifier bindings for {binding}: "
+            f"{len(canonical)} nodes; refusing to choose arbitrarily"
+        )
+    if canonical:
+        return "canonical", canonical[0]
+    if len(adoptable) > 1:
+        raise ValueError(
+            f"ambiguous legacy verifier bindings for {binding}: "
+            f"{len(adoptable)} adoptable nodes; refusing to adopt arbitrarily"
+        )
+    if adoptable:
+        return "adopt", adoptable[0]
+    return "create", None
 
 
 def candidate_verifier_evidence_cypher() -> str:
@@ -136,49 +272,76 @@ class VerifierRepository:
         or ``''``-namespace Neo4j node, or a replayed legacy Falkor ``:Verifier`` node -- is
         upgraded in place to the canonical (``:Entity``, ``is_verifier``, ``verifier_key``,
         ``verifier_kind``/``verifier_params``) shape instead of duplicated by the MERGE below.
-        The upgrade preserves the node's uuid and every ``last_*`` observation.
+        The upgrade preserves the node's uuid and every ``last_*`` observation. Selection is
+        decided in Python from a phase-1 read (:func:`select_verifier_candidate`): a stored
+        conflicting key disqualifies, keyless nodes need the complete normalized binding, an
+        existing canonical node wins untouched, and ambiguity fails before any mutation.
         """
         key = self._verifier_key(kind, params, register_subject, register_counter)
+        legacy_key = legacy_verifier_key_for(
+            namespace, kind, params, register_subject, register_counter
+        )
+        ns_normalized = normalize_namespace(namespace)
+        ns_stamped = stamped_namespace(ns_normalized)
         write_params = {
             "key": key,
-            "legacy_key": legacy_verifier_key_for(
-                namespace, kind, params, register_subject, register_counter
-            ),
+            "legacy_key": legacy_key,
             "uuid": str(uuid4()),
             "kind": kind,
             "params": json.dumps(params, sort_keys=True),
             "subject": register_subject,
             "counter": register_counter,
-            "ns": normalize_namespace(namespace),
-            "ns_stamped": stamped_namespace(normalize_namespace(namespace)),
-            "group_id": namespace_to_group_id(normalize_namespace(namespace)),
+            "ns": ns_normalized,
+            "ns_stamped": ns_stamped,
+            "group_id": namespace_to_group_id(ns_normalized),
             "name": f"verifier: {register_subject}.{register_counter} <- {kind}",
         }
-        adopted = self._neo4j.execute(
-            f"""
-            MATCH (v)
-            WHERE {legacy_verifier_match_cypher()}
-              AND NOT (coalesce(v.is_verifier, false) = true
-                       AND v.verifier_key = $key AND v.namespace = $ns_stamped)
-            SET v:Entity,
-                v.is_verifier = true,
-                v.verifier_key = $key,
-                v.verifier_kind = $kind,
-                v.verifier_params = $params,
-                v.register_subject = $subject,
-                v.register_counter = $counter,
-                v.group_id = $group_id,
-                v.namespace = $ns_stamped,
-                v.name = coalesce(v.name, $name),
-                v.uuid = coalesce(v.uuid, $uuid),
-                v.created_at = coalesce(v.created_at, datetime())
-            REMOVE v.kind, v.params_json, v:Verifier
-            RETURN v.uuid AS uuid
-            """,
-            params=write_params,
+        candidates = self._neo4j.execute(
+            verifier_candidate_cypher(),
+            params={
+                "key": key,
+                "legacy_key": legacy_key,
+                "kind": kind,
+                "subject": register_subject,
+                "counter": register_counter,
+                "ns": ns_normalized,
+            },
         )
-        if adopted:
-            return str(adopted[0]["uuid"])
+        decision, candidate = select_verifier_candidate(
+            candidates,
+            kind=kind,
+            params=params,
+            register_subject=register_subject,
+            register_counter=register_counter,
+            key=key,
+            legacy_key=legacy_key,
+            ns_normalized=ns_normalized,
+            ns_stamped=ns_stamped,
+        )
+        if decision == "canonical":
+            return str((candidate or {})["uuid"])
+        if decision == "adopt":
+            adopted_uuid = str((candidate or {})["uuid"])
+            rows = self._neo4j.execute(
+                f"""
+                MATCH (v {{uuid: $adopt_uuid}})
+                SET v:Entity,
+                    v.is_verifier = true,
+                    v.verifier_key = $key,
+                    v.verifier_kind = $kind,
+                    v.verifier_params = $params,
+                    v.register_subject = $subject,
+                    v.register_counter = $counter,
+                    v.group_id = $group_id,
+                    v.namespace = $ns_stamped,
+                    v.name = coalesce(v.name, $name),
+                    v.created_at = coalesce(v.created_at, {dialect_for(self._neo4j).now()})
+                REMOVE v.kind, v.params_json, v:Verifier
+                RETURN v.uuid AS uuid
+                """,
+                params={**write_params, "adopt_uuid": adopted_uuid},
+            )
+            return str(rows[0]["uuid"]) if rows else adopted_uuid
         rows = self._neo4j.execute(
             """
             MERGE (v:Entity {is_verifier: true, verifier_key: $key, namespace: $ns_stamped})

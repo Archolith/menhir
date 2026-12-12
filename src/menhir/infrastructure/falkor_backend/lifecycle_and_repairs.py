@@ -21,7 +21,8 @@ from menhir.infrastructure.episode_maintenance import _ORPHAN_EPISODE_MIN_AGE_DA
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.verifier_repository import (
     legacy_verifier_key_for,
-    legacy_verifier_match_cypher,
+    select_verifier_candidate,
+    verifier_candidate_cypher,
     verifier_key_for,
     verifier_namespace_cypher,
 )
@@ -266,92 +267,117 @@ class FalkorVerifierRepository:
         register_counter: str,
         namespace: str = "agent-status",
     ) -> str:
-        """Canonical Neo4j-shaped verifier node (#1252), with legacy adoption.
+        """Canonical Neo4j-shaped verifier node (#1252), with guarded legacy adoption.
 
-        A pre-canonical ``:Verifier`` node (SHA key, ``kind``/``params_json``) or a
-        replayed unstamped ``:Entity`` node for this binding is upgraded in place --
-        uuid and ``last_*`` observations preserved -- instead of duplicated by the
-        canonical MERGE. The ``:Verifier`` copy-adoption repoints ``VERIFIED_BY``
-        edges (the only edges a verifier node carries) at the surviving node.
+        Selection is decided in Python from a phase-1 read
+        (:func:`select_verifier_candidate`, shared with the Neo4j repository): a
+        stored conflicting key disqualifies (even an old ``:Verifier``), keyless
+        nodes need the complete normalized binding, an existing canonical node is
+        returned untouched, and ambiguity fails before any mutation. A legacy
+        ``:Verifier`` node is copy-adopted only after its edges are proven to be
+        same-silo ``VERIFIED_BY`` links; anything else refuses before the delete.
+        Repointed edges keep their ``created_at`` metadata.
         """
         key = verifier_key_for(kind, params, register_subject, register_counter)
+        legacy_key = legacy_verifier_key_for(
+            namespace, kind, params, register_subject, register_counter
+        )
         normalized = normalize_namespace(namespace)
+        stamped = stamped_namespace(normalized)
         now = falkor_now()
         write_params: dict[str, Any] = {
             "key": key,
-            "legacy_key": legacy_verifier_key_for(
-                namespace, kind, params, register_subject, register_counter
-            ),
+            "legacy_key": legacy_key,
             "uuid": str(uuid4()),
             "kind": kind,
             "params": json.dumps(params, sort_keys=True),
             "subject": register_subject,
             "counter": register_counter,
             "ns": normalized,
-            "ns_stamped": stamped_namespace(normalized),
+            "ns_stamped": stamped,
             "group_id": namespace_to_group_id(normalized),
             "name": f"verifier: {register_subject}.{register_counter} <- {kind}",
             "now": now,
         }
-        canonical_guard = (
-            "NOT (coalesce(v.is_verifier, false) = true "
-            "AND v.verifier_key = $key AND v.namespace = $ns_stamped)"
+        candidates = self._repo.execute(
+            verifier_candidate_cypher(),
+            {
+                "key": key,
+                "legacy_key": legacy_key,
+                "kind": kind,
+                "subject": register_subject,
+                "counter": register_counter,
+                "ns": normalized,
+            },
         )
-        # Replayed Neo-shaped legacy node (already :Entity): stamp in place.
-        adopted = self._repo.execute(
-            f"""
-            MATCH (v:Entity)
-            WHERE {legacy_verifier_match_cypher()} AND {canonical_guard}
-            SET v.is_verifier = true,
-                v.verifier_key = $key,
-                v.verifier_kind = $kind,
-                v.verifier_params = $params,
-                v.register_subject = $subject,
-                v.register_counter = $counter,
-                v.group_id = $group_id,
-                v.namespace = $ns_stamped,
-                v.name = coalesce(v.name, $name),
-                v.uuid = coalesce(v.uuid, $uuid),
-                v.created_at = coalesce(v.created_at, $now)
-            REMOVE v.kind, v.params_json
-            RETURN v.uuid AS uuid
-            """,
-            write_params,
+        decision, candidate = select_verifier_candidate(
+            candidates,
+            kind=kind,
+            params=params,
+            register_subject=register_subject,
+            register_counter=register_counter,
+            key=key,
+            legacy_key=legacy_key,
+            ns_normalized=normalized,
+            ns_stamped=stamped,
         )
-        if adopted:
-            return str(adopted[0]["uuid"])
-        # Legacy Falkor-native :Verifier node: copy to a canonical :Entity node,
-        # repoint VERIFIED_BY edges, then delete the legacy node.
-        adopted = self._repo.execute(
-            f"""
-            MATCH (v:Verifier)
-            WHERE {legacy_verifier_match_cypher()}
-            WITH v LIMIT 1
-            CREATE (c:Entity)
-            SET c = v
-            SET c.is_verifier = true,
-                c.verifier_key = $key,
-                c.verifier_kind = $kind,
-                c.verifier_params = $params,
-                c.register_subject = $subject,
-                c.register_counter = $counter,
-                c.group_id = $group_id,
-                c.namespace = $ns_stamped,
-                c.name = coalesce(c.name, $name),
-                c.uuid = coalesce(c.uuid, $uuid),
-                c.created_at = coalesce(c.created_at, $now)
-            REMOVE c.kind, c.params_json
-            WITH v, c
-            OPTIONAL MATCH (reg:Entity)-[rel:VERIFIED_BY]->(v)
-            WITH v, c, [r IN collect(DISTINCT reg) WHERE r IS NOT NULL] AS regs
-            FOREACH (r IN regs | CREATE (r)-[:VERIFIED_BY]->(c))
-            DETACH DELETE v
-            RETURN c.uuid AS uuid
-            """,
-            write_params,
-        )
-        if adopted:
-            return str(adopted[0]["uuid"])
+        if decision == "canonical":
+            return str((candidate or {})["uuid"])
+        if decision == "adopt":
+            adopted_uuid = str((candidate or {})["uuid"])
+            labels = {str(label) for label in ((candidate or {}).get("labels") or [])}
+            if "Entity" in labels:
+                rows = self._repo.execute(
+                    """
+                    MATCH (v:Entity {uuid: $adopt_uuid})
+                    SET v.is_verifier = true,
+                        v.verifier_key = $key,
+                        v.verifier_kind = $kind,
+                        v.verifier_params = $params,
+                        v.register_subject = $subject,
+                        v.register_counter = $counter,
+                        v.group_id = $group_id,
+                        v.namespace = $ns_stamped,
+                        v.name = coalesce(v.name, $name),
+                        v.created_at = coalesce(v.created_at, $now)
+                    REMOVE v.kind, v.params_json
+                    RETURN v.uuid AS uuid
+                    """,
+                    {**write_params, "adopt_uuid": adopted_uuid},
+                )
+                return str(rows[0]["uuid"]) if rows else adopted_uuid
+            # Legacy :Verifier node: prove its edges are safe to repoint, then
+            # copy-adopt. The DETACH DELETE below is reached only after the
+            # edge-safety check passes; anything unexpected refuses above it.
+            self._require_safe_legacy_verifier_edges(adopted_uuid, normalized)
+            rows = self._repo.execute(
+                """
+                MATCH (v:Verifier {uuid: $adopt_uuid})
+                CREATE (c:Entity)
+                SET c = v
+                SET c.is_verifier = true,
+                    c.verifier_key = $key,
+                    c.verifier_kind = $kind,
+                    c.verifier_params = $params,
+                    c.register_subject = $subject,
+                    c.register_counter = $counter,
+                    c.group_id = $group_id,
+                    c.namespace = $ns_stamped,
+                    c.name = coalesce(c.name, $name),
+                    c.created_at = coalesce(c.created_at, $now)
+                REMOVE c.kind, c.params_json
+                WITH v, c
+                OPTIONAL MATCH (reg:Entity)-[rel:VERIFIED_BY]->(v)
+                WITH v, c, [link IN collect([reg, rel.created_at]) WHERE link[0] IS NOT NULL] AS links
+                FOREACH (link IN links |
+                    CREATE (link[0])-[nr:VERIFIED_BY]->(c)
+                    SET nr.created_at = link[1])
+                DETACH DELETE v
+                RETURN c.uuid AS uuid
+                """,
+                {**write_params, "adopt_uuid": adopted_uuid},
+            )
+            return str(rows[0]["uuid"]) if rows else adopted_uuid
         rows = self._repo.execute(
             """
             MERGE (v:Entity {is_verifier: true, verifier_key: $key, namespace: $ns_stamped})
@@ -370,6 +396,37 @@ class FalkorVerifierRepository:
             write_params,
         )
         return str(rows[0]["uuid"]) if rows else ""
+
+    def _require_safe_legacy_verifier_edges(self, verifier_uuid: str, ns_normalized: str) -> None:
+        """Refuse legacy copy-adoption unless every edge is a same-silo VERIFIED_BY link.
+
+        Runs before any mutation: outgoing edges, non-VERIFIED_BY incoming edges, and
+        cross-silo neighbors all refuse, so the DETACH DELETE in the adoption statement
+        can never strand or silently drop an unexpected link.
+        """
+        incoming = self._repo.execute(
+            """
+            MATCH (other)-[rel]->(v {uuid: $uuid})
+            RETURN type(rel) AS rel_type,
+                   coalesce(other.namespace, other.group_id, '') AS silo
+            """,
+            {"uuid": verifier_uuid},
+        )
+        outgoing = self._repo.execute(
+            "MATCH (v {uuid: $uuid})-[rel]->(other) RETURN count(rel) AS c",
+            {"uuid": verifier_uuid},
+        )
+        outgoing_count = int(outgoing[0].get("c", 0) or 0) if outgoing else 0
+        unsafe = outgoing_count > 0 or any(
+            row.get("rel_type") != "VERIFIED_BY"
+            or normalize_namespace(row.get("silo")) != ns_normalized
+            for row in incoming or []
+        )
+        if unsafe:
+            raise RuntimeError(
+                "refusing to adopt legacy verifier with cross-silo or unexpected edges: "
+                f"{verifier_uuid}"
+            )
 
     def link_reference(self, *, belief_uuid: str, register_uuid: str) -> bool:
         now = falkor_now()
