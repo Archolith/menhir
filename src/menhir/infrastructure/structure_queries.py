@@ -33,7 +33,6 @@ from menhir.domain.todo_location import (
 from menhir.domain.truth.kinds import SOURCE_CONFIDENCE_AGENT
 from menhir.domain.utils import source_confidence_for, symbol_structure_path
 from menhir.infrastructure.cypher_dialect import dialect_for
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_scanner import (
     SCANNER_SCHEMA_VERSION,
@@ -723,7 +722,7 @@ class StructureGraphWriter:
                 "source": "document-ingest",
                 "document_type": document_type,
             },
-            **({"claim": claim} if isinstance(self.neo4j, FalkorLiteRepository) else {}),
+            **({"claim": claim} if dialect_for(self.neo4j).native else {}),
         )
 
     def get_project_coverage(self, project_name: str) -> dict[str, Any]:
@@ -942,7 +941,7 @@ class StructureGraphWriter:
             "repository": repository,
             "dirty": dirty,
         }
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = dialect_for(self.neo4j).native
         if native:
             if claim is None or claim.project_id != project_id:
                 raise StaleStructureScan("Native binding refresh requires the target project's identity claim")
@@ -1772,7 +1771,7 @@ class StructureGraphWriter:
         structure_project_id: str | None = None,
         claim: IdentityClaim | None = None,
     ) -> None:
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = dialect_for(self.neo4j).native
         if native and (claim is None or claim.project_id != structure_project_id):
             raise StaleStructureScan("Native document publication requires the target project's identity claim")
         props = {
