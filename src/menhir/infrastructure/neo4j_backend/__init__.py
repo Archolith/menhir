@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.base.graph_writes import (
     REPLAY_SEED_INSTANTS,
@@ -16,13 +17,36 @@ from menhir.infrastructure.base.graph_writes import (
 )
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 from menhir.infrastructure.graph_repository_contracts import (
+    ArtifactRepositoryContract,
+    BuildReportQueriesContract,
     CandidateRepositoryContract,
+    ConsolidationRepositoryContract,
+    CountDecisionRepositoryContract,
+    EpisodeMaintenanceRepositoryContract,
+    EvidencePublicationIntentRepositoryContract,
+    ExplorerRepositoryContract,
+    PerceptionReversionRepositoryContract,
+    PersonalMemoryRepositoryContract,
+    ProjectIdentityBindingRepositoryContract,
     TodoRepositoryContract,
+    TurnEvidenceRepositoryContract,
+    TypedAssertionRepairRepositoryContract,
+    TypedAssertionRepositoryContract,
     VerifierRepositoryContract,
     ViewProjectionRepairRepositoryContract,
+    WorkArtifactRepositoryContract,
 )
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.project_identity_binding import BindingState
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+    from menhir.infrastructure.structure_queries import StructureGraphWriter
+    from menhir.infrastructure.temporal_repository import TemporalRepository
+    from menhir.infrastructure.tool_event_repository import ToolEventRepository
+    from menhir.infrastructure.view_repository import ViewRepository
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
@@ -113,17 +137,17 @@ class Neo4jBackend(GraphBackend):
 
         return TodoRepository(self._store)
 
-    def artifacts(self) -> Any:
+    def artifacts(self) -> ArtifactRepositoryContract:
         from menhir.infrastructure.artifact_repository import ArtifactRepository
 
         return ArtifactRepository(self._store)
 
-    def work_artifacts(self) -> Any:
+    def work_artifacts(self) -> WorkArtifactRepositoryContract:
         from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
 
         return WorkArtifactRepository(self._store)
 
-    def personal_memory(self) -> Any:
+    def personal_memory(self) -> PersonalMemoryRepositoryContract:
         from menhir.infrastructure.personal_memory_queries import PersonalMemoryRepository
 
         return PersonalMemoryRepository(self._store)
@@ -138,16 +162,17 @@ class Neo4jBackend(GraphBackend):
 
         return VerifierRepository(self._store)
 
-    def reversion(self) -> Any:
+    def reversion(self) -> PerceptionReversionRepositoryContract:
         from menhir.infrastructure.reversion_repository import PerceptionReversionRepository
 
         return PerceptionReversionRepository(self._store)
 
-    def episode_maintenance(self) -> Any:
+    def episode_maintenance(self) -> EpisodeMaintenanceRepositoryContract:
         from menhir.infrastructure.episode_repository import EpisodeRepository
 
         repo = EpisodeRepository(self._store)
 
+        @graph_operations("episode_maintenance")
         class _Neo4jEpisodeMaintenanceFacade:
             def reset_zero_extraction_episodes(self) -> int:
                 return repo.reset_zero_extraction_episodes()
@@ -173,11 +198,12 @@ class Neo4jBackend(GraphBackend):
             erased_uuids, twin_found=twin_found
         )
 
-    def typed_assertion_repairs(self) -> Any:
+    def typed_assertion_repairs(self) -> TypedAssertionRepairRepositoryContract:
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
         repo = TypedAssertionRepository(self._store)
 
+        @graph_operations("typed_assertion_repairs")
         class _Neo4jTypedAssertionRepairFacade:
             def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]:
                 return repo.orphaned_subject_uuids(limit=limit)
@@ -194,11 +220,12 @@ class Neo4jBackend(GraphBackend):
 
         return ViewProjectionRepairRepository(self._store)
 
-    def project_identity_bindings(self) -> Any:
+    def project_identity_bindings(self) -> ProjectIdentityBindingRepositoryContract:
         from menhir.infrastructure.project_identity_binding import bind_project_identity
 
         store = self._store
 
+        @graph_operations("project_identity_bindings")
         class _Neo4jProjectIdentityBindingFacade:
             def bind_project_identity(
                 self,
@@ -209,7 +236,7 @@ class Neo4jBackend(GraphBackend):
                 resolve_conflict: bool = False,
                 publication_pending: bool = False,
                 repository: str | None = None,
-            ) -> Any:
+            ) -> BindingState:
                 return bind_project_identity(
                     store,
                     project_id=project_id,
@@ -227,7 +254,7 @@ class Neo4jBackend(GraphBackend):
         *,
         tombstone_digests: Any = None,
         artifact_manifests: Any = None,
-    ) -> Any:
+    ) -> EvidencePublicationIntentRepositoryContract:
         from menhir.infrastructure.evidence_publication_intents import (
             EvidencePublicationIntentRepository,
         )
@@ -238,22 +265,22 @@ class Neo4jBackend(GraphBackend):
             artifact_manifests=artifact_manifests,
         )
 
-    def count_decisions(self) -> Any:
+    def count_decisions(self) -> CountDecisionRepositoryContract:
         from menhir.infrastructure.count_decision_repository import CountDecisionRepository
 
         return CountDecisionRepository(self._store)
 
-    def turn_evidence(self) -> Any:
+    def turn_evidence(self) -> TurnEvidenceRepositoryContract:
         from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
 
         return TurnEvidenceRepository(self._store)
 
-    def build_reports(self) -> Any:
+    def build_reports(self) -> BuildReportQueriesContract:
         from menhir.infrastructure.build_report_queries import BuildReportQueries
 
         return BuildReportQueries(self._store)
 
-    def consolidation(self) -> Any:
+    def consolidation(self) -> ConsolidationRepositoryContract:
         from menhir.infrastructure.consolidation_queries import ConsolidationRepository
 
         return ConsolidationRepository(self._store)
@@ -887,7 +914,7 @@ class Neo4jBackend(GraphBackend):
             subject_uuid=subject_uuid,
         )
 
-    def explorer(self) -> Any:
+    def explorer(self) -> ExplorerRepositoryContract:
         from menhir.infrastructure.neo4j_backend.explorer import Neo4jExplorerRepository
 
         return Neo4jExplorerRepository(self._store)
@@ -1763,47 +1790,47 @@ class Neo4jBackend(GraphBackend):
         rows = self._store.execute(query, params=params)
         return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}
 
-    def structure_reads(self) -> Any:
+    def structure_reads(self) -> GraphStructureReads:
         from menhir.infrastructure.graph_structure_reads import GraphStructureReads
 
         return GraphStructureReads(self._store)
 
-    def memory_queries(self, *, vector_catalog: Any = None) -> Any:
+    def memory_queries(self, *, vector_catalog: Any = None) -> MemoryQueryRepository:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
         return MemoryQueryRepository(self._store, vector_catalog=vector_catalog, backend=self)
 
-    def episodes(self) -> Any:
+    def episodes(self) -> EpisodeRepository:
         from menhir.infrastructure.episode_repository import EpisodeRepository
 
         return EpisodeRepository(self._store, _backend=self)
 
-    def correlations(self) -> Any:
+    def correlations(self) -> CorrelationRepository:
         from menhir.infrastructure.correlation_queries import CorrelationRepository
 
         return CorrelationRepository(self._store)
 
-    def structure(self) -> Any:
+    def structure(self) -> StructureGraphWriter:
         from menhir.infrastructure.structure_queries import StructureGraphWriter
 
         return StructureGraphWriter(self._store, _backend=self)
 
-    def temporal(self) -> Any:
+    def temporal(self) -> TemporalRepository:
         from menhir.infrastructure.temporal_repository import TemporalRepository
 
         return TemporalRepository(self._store)
 
-    def views(self, *, extensions: Any = None) -> Any:
+    def views(self, *, extensions: Any = None) -> ViewRepository:
         from menhir.infrastructure.view_repository import build_view_repository
 
         return build_view_repository(self._store, extensions=extensions)
 
-    def tool_events(self) -> Any:
+    def tool_events(self) -> ToolEventRepository:
         from menhir.infrastructure.tool_event_repository import ToolEventRepository
 
         return ToolEventRepository(self._store, backend=self)
 
-    def typed_assertions(self) -> Any:
+    def typed_assertions(self) -> TypedAssertionRepositoryContract:
         from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
         return TypedAssertionRepository(self._store)

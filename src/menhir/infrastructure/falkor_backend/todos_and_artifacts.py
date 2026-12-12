@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.artifact_reconciliation import (
     ARTIFACT_SOURCE_SCHEMA_VERSION,
     INTEGRITY_ALGORITHM,
@@ -76,7 +77,7 @@ def _query_words(text: str) -> list[str]:
 _TODO_STALE_DAYS = 30
 _SUPERSESSION_EDGE = "SUPERSEDED_BY"
 _VALID_PRIORITIES = frozenset({"high", "normal", "low"})
-_ARTIFACT_TRUSTED_CONFIDENCE = 0.85
+_ARTIFACT_TRUSTED_CONFIDENCE = 0.9
 
 #: Canonical constraint name -> FalkorDBLite UNIQUE node tuple it must enforce (#1256).
 #: Names come from ``schema.ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS`` so the two
@@ -107,6 +108,7 @@ def _age_days(created_at: Any, *, now: datetime | None = None) -> int:
     return int((ref - created_dt).total_seconds() // 86400)
 
 
+@graph_operations("todos")
 class FalkorTodoRepository:
     """Self-contained FalkorDBLite implementation of the Todo repository."""
 
@@ -822,6 +824,7 @@ class FalkorTodoRepository:
         return out
 
 
+@graph_operations("artifacts")
 class FalkorArtifactRepository:
     """Self-contained FalkorDBLite implementation of the L4 institutional Artifact repository."""
 
@@ -839,7 +842,7 @@ class FalkorArtifactRepository:
         source: str = "agent",
         anchors: list[str] | None = None,
         evidence: list[dict[str, Any]] | None = None,
-        source_confidence: float | None = None,
+        source_confidence: float | None = 0.5,
     ) -> dict[str, Any]:
         params = artifact_create_params(
             artifact_id=artifact_id,
@@ -1016,6 +1019,7 @@ class FalkorArtifactRepository:
         return dict(rows[0]) if rows else None
 
 
+@graph_operations("work_artifacts")
 class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
     """Self-contained FalkorDBLite implementation of WorkArtifact reconciliation storage."""
 

@@ -12,6 +12,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - import guard
     _Neo4jConstraintError = ()  # type: ignore[assignment]
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.artifact_reconciliation import (
     ARTIFACT_SOURCE_SCHEMA_VERSION,
     INTEGRITY_ALGORITHM,
@@ -32,6 +33,7 @@ from menhir.infrastructure.schema import (
 __all__ = ["WorkArtifactRepository", "_safe_namespace_filter"]
 
 
+@graph_operations("work_artifacts")
 class WorkArtifactRepository(BaseWorkArtifactRepository):
     """Direct Neo4j CRUD for :WorkArtifact nodes and their owned subordinates."""
 

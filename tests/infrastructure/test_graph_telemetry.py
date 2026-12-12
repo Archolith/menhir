@@ -173,3 +173,44 @@ def test_falkor_execute_logs_success_and_error(
     assert "error=RuntimeError" in messages[1]
     assert "PARAM-SECRET-VALUE" not in messages[1]
     assert "socket lost" not in messages[1]
+
+
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+def test_repository_publishes_operation(engine: str) -> None:
+    from unittest.mock import MagicMock
+
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    store = MagicMock()
+    observed = []
+
+    def execute(*args: object, **kwargs: object) -> list[dict[str, Any]]:
+        observed.append(current_graph_operation())
+        return []
+
+    store.execute.side_effect = execute
+    backend = Neo4jBackend(store) if engine == "neo4j" else FalkorBackend(store)
+    with graph_operation_scope("outer"):
+        assert not backend.artifacts().promote_artifact("no-evidence")
+        assert current_graph_operation() == "outer"
+    assert observed == ["artifacts.promote_artifact"]
+    assert store.execute.call_args.args[1]["trusted_confidence"] == 0.9
+
+
+def test_telemetry_is_best_effort() -> None:
+    from unittest.mock import patch
+
+    from menhir.infrastructure import graph_telemetry as telemetry
+
+    with (
+        patch.object(telemetry, "logger") as log,
+        patch.object(telemetry, "query_fingerprint") as fingerprint,
+    ):
+        log.isEnabledFor.return_value = False
+        telemetry.log_graph_execution("neo4j", "query", "ok")
+        fingerprint.assert_not_called()
+        log.isEnabledFor.return_value = True
+        log.debug.side_effect = RuntimeError("broken logging sink")
+        telemetry.log_graph_execution("neo4j", "query", "ok")
+        log.debug.assert_called_once()

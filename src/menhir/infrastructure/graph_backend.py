@@ -14,13 +14,35 @@ from menhir.config.graph_backend_config import (
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.graph_repository_contracts import (
+    ArtifactRepositoryContract,
+    BuildReportQueriesContract,
     CandidateRepositoryContract,
+    ConsolidationRepositoryContract,
+    CountDecisionRepositoryContract,
+    EpisodeMaintenanceRepositoryContract,
+    EvidencePublicationIntentRepositoryContract,
+    ExplorerRepositoryContract,
+    PerceptionReversionRepositoryContract,
+    PersonalMemoryRepositoryContract,
+    ProjectIdentityBindingRepositoryContract,
     TodoRepositoryContract,
+    TurnEvidenceRepositoryContract,
+    TypedAssertionRepairRepositoryContract,
+    TypedAssertionRepositoryContract,
     VerifierRepositoryContract,
     ViewProjectionRepairRepositoryContract,
+    WorkArtifactRepositoryContract,
 )
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+    from menhir.infrastructure.structure_queries import StructureGraphWriter
+    from menhir.infrastructure.temporal_repository import TemporalRepository
+    from menhir.infrastructure.tool_event_repository import ToolEventRepository
+    from menhir.infrastructure.view_repository import ViewRepository
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -72,13 +94,13 @@ class GraphBackend(ABC):
     def todos(self) -> TodoRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "todos")
 
-    def artifacts(self) -> Any:
+    def artifacts(self) -> ArtifactRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "artifacts")
 
-    def work_artifacts(self) -> Any:
+    def work_artifacts(self) -> WorkArtifactRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "work_artifacts")
 
-    def personal_memory(self) -> Any:
+    def personal_memory(self) -> PersonalMemoryRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "personal_memory")
 
     def candidates(self) -> CandidateRepositoryContract:
@@ -87,10 +109,10 @@ class GraphBackend(ABC):
     def verifiers(self) -> VerifierRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "verifiers")
 
-    def reversion(self) -> Any:
+    def reversion(self) -> PerceptionReversionRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "reversion")
 
-    def episode_maintenance(self) -> Any:
+    def episode_maintenance(self) -> EpisodeMaintenanceRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "episode_maintenance")
 
     def erasure_derived_preview(
@@ -246,13 +268,13 @@ class GraphBackend(ABC):
     def namespace_entity_scopes(self, namespace: str) -> dict[str, int]:
         raise GraphOperationNotImplemented(self.name, "namespace_entity_scopes")
 
-    def typed_assertion_repairs(self) -> Any:
+    def typed_assertion_repairs(self) -> TypedAssertionRepairRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "typed_assertion_repairs")
 
     def view_projection_repairs(self) -> ViewProjectionRepairRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "view_projection_repairs")
 
-    def project_identity_bindings(self) -> Any:
+    def project_identity_bindings(self) -> ProjectIdentityBindingRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "project_identity_bindings")
 
     def publication_intents(
@@ -260,19 +282,19 @@ class GraphBackend(ABC):
         *,
         tombstone_digests: Any = None,
         artifact_manifests: Any = None,
-    ) -> Any:
+    ) -> EvidencePublicationIntentRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "publication_intents")
 
-    def count_decisions(self) -> Any:
+    def count_decisions(self) -> CountDecisionRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "count_decisions")
 
-    def turn_evidence(self) -> Any:
+    def turn_evidence(self) -> TurnEvidenceRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "turn_evidence")
 
-    def build_reports(self) -> Any:
+    def build_reports(self) -> BuildReportQueriesContract:
         raise GraphOperationNotImplemented(self.name, "build_reports")
 
-    def consolidation(self) -> Any:
+    def consolidation(self) -> ConsolidationRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "consolidation")
 
     def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> ProjectionLifecycle:
@@ -536,34 +558,34 @@ class GraphBackend(ABC):
     ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.timeline_anchor")
 
-    def explorer(self) -> Any:
+    def explorer(self) -> ExplorerRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "explorer")
 
-    def structure_reads(self) -> Any:
+    def structure_reads(self) -> GraphStructureReads:
         raise GraphOperationNotImplemented(self.name, "structure_reads")
 
-    def memory_queries(self, *, vector_catalog: Any = None) -> Any:
+    def memory_queries(self, *, vector_catalog: Any = None) -> MemoryQueryRepository:
         raise GraphOperationNotImplemented(self.name, "memory_queries")
 
-    def episodes(self) -> Any:
+    def episodes(self) -> EpisodeRepository:
         raise GraphOperationNotImplemented(self.name, "episodes")
 
-    def correlations(self) -> Any:
+    def correlations(self) -> CorrelationRepository:
         raise GraphOperationNotImplemented(self.name, "correlations")
 
-    def structure(self) -> Any:
+    def structure(self) -> StructureGraphWriter:
         raise GraphOperationNotImplemented(self.name, "structure")
 
-    def temporal(self) -> Any:
+    def temporal(self) -> TemporalRepository:
         raise GraphOperationNotImplemented(self.name, "temporal")
 
-    def views(self, *, extensions: Any = None) -> Any:
+    def views(self, *, extensions: Any = None) -> ViewRepository:
         raise GraphOperationNotImplemented(self.name, "views")
 
-    def tool_events(self) -> Any:
+    def tool_events(self) -> ToolEventRepository:
         raise GraphOperationNotImplemented(self.name, "tool_events")
 
-    def typed_assertions(self) -> Any:
+    def typed_assertions(self) -> TypedAssertionRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "typed_assertions")
 
     def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:

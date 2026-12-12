@@ -5,18 +5,16 @@ no query text and no parameters -- only a SHA-256 fingerprint of the statement
 text (first 16 hex chars), so logs can group/compare statements without ever
 containing graph data.
 
-The operation name comes from a context variable (:func:`graph_operation_scope`)
-when a caller sets one; until producers thread real operation names through, the
-boundary reports ``store.execute``. The variable is the threading mechanism --
-mirroring the saga revocation predicate in ``neo4j.py`` -- so a future producer
-does not have to change every ``execute`` signature to publish its name.
+Repository methods publish their stable family and method name for the
+duration of each call. Direct store users can publish a scope explicitly.
 """
 
 from __future__ import annotations
 
 import hashlib
+import inspect
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -47,6 +45,25 @@ def graph_operation_scope(operation: str) -> Iterator[None]:
         _current_operation.reset(token)
 
 
+def graph_operations[T: type](family: str) -> Callable[[T], T]:
+    """Scope synchronous repository methods, including inherited mixin methods."""
+
+    def decorate(cls: T) -> T:
+        for name, method in inspect.getmembers(cls, inspect.isfunction):
+            if name.startswith("_") or not inspect.isfunction(
+                inspect.getattr_static(cls, name)
+            ):
+                continue
+            if inspect.iscoroutinefunction(method) or inspect.isgeneratorfunction(
+                method
+            ):
+                continue
+            setattr(cls, name, graph_operation_scope(f"{family}.{name}")(method))
+        return cls
+
+    return decorate
+
+
 def log_graph_execution(
     backend: str,
     query: str,
@@ -56,12 +73,17 @@ def log_graph_execution(
     error_class: str | None = None,
 ) -> None:
     """Emit one DEBUG record for a finished store execution. Never logs graph data."""
-    logger.debug(
-        "graph_execute backend=%s operation=%s fingerprint=%s outcome=%s rows=%s error=%s",
-        backend,
-        current_graph_operation(),
-        query_fingerprint(query),
-        outcome,
-        rows,
-        error_class,
-    )
+    try:
+        if not logger.isEnabledFor(logging.DEBUG):
+            return
+        logger.debug(
+            "graph_execute backend=%s operation=%s fingerprint=%s outcome=%s rows=%s error=%s",
+            backend,
+            current_graph_operation(),
+            query_fingerprint(query),
+            outcome,
+            rows,
+            error_class,
+        )
+    except Exception:  # noqa: BLE001 - telemetry must never change a committed result or mask an error
+        return

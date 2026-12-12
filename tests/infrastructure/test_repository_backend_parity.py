@@ -623,3 +623,43 @@ def test_artifact_prepare_and_resume_parity(matrix_store: Any) -> None:
     assert after["stale_schema_versions"] == 0
     assert after["missing_version_kinds"] == 0
     assert after["missing_integrity_algorithms"] == 0
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_artifact_review_persists_only_evidence_backed_promotion(
+    matrix_store: Any,
+) -> None:
+    from uuid import uuid4
+
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+    from menhir.services.artifact_service import ArtifactService
+
+    backend = build_graph_backend(matrix_store)
+    service = ArtifactService(MemoryGraphAdapter(backend))
+    for kind, promoted in (("agent_inference", False), ("git", True)):
+        key = str(uuid4())
+        result = await service.capture(
+            artifact_id=key,
+            artifact_type="decision",
+            summary="Review fixture",
+            source="llm",
+            evidence=[{"kind": kind, "ref": "example"}],
+        )
+        assert result["status"] == "candidate"
+        review = await service.promote(key)
+        assert review["status"] == ("trusted" if promoted else "refused")
+        if not promoted:
+            assert review["reason"] == "no_promotable_evidence"
+            assert not backend.artifacts().promote_artifact(key)
+        row = _one(
+            matrix_store,
+            "MATCH (a:Entity {artifact_id: $key}) RETURN a.artifact_status AS status, "
+            "a.source_confidence AS confidence, a.scope AS scope",
+            {"key": key},
+        )
+        assert row == {
+            "status": "trusted" if promoted else "candidate",
+            "confidence": pytest.approx(0.9 if promoted else 0.4),
+            "scope": "PERSISTENT" if promoted else "CANDIDATE",
+        }

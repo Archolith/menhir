@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import TenancyScheme, normalize_namespace, tenant_scope_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_future, falkor_now
 from menhir.infrastructure.view_projection_repair import (
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import BindingState
 
 
+@graph_operations("typed_assertion_repairs")
 class FalkorTypedAssertionRepairRepository:
     """Self-contained FalkorDBLite implementation of TypedAssertionRepairRepository."""
 
@@ -72,6 +74,7 @@ class FalkorTypedAssertionRepairRepository:
         ]
 
 
+@graph_operations("view_projection_repairs")
 class FalkorViewProjectionRepairRepository:
     """Self-contained FalkorDBLite implementation of ViewProjectionRepairRepository."""
 
@@ -377,6 +380,7 @@ class FalkorViewProjectionRepairRepository:
         return bool(rows and int(rows[0].get("updated", 0) or 0) == 1)
 
 
+@graph_operations("project_identity_bindings")
 class FalkorProjectIdentityBindingRepository:
     """Self-contained FalkorDBLite implementation of project identity binding."""
 

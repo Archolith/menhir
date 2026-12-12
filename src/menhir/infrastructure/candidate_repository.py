@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.namespace import (
     namespace_to_group_id,
@@ -139,6 +140,7 @@ def normalize_candidate_inputs(
     )
 
 
+@graph_operations("candidates")
 class CandidateRepository:
     """Direct Neo4j CRUD for CANDIDATE :Entity nodes (the review tier)."""
 

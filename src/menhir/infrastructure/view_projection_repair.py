@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import silo_key_cypher
 
 from menhir.infrastructure.neo4j import Neo4jRepository
@@ -80,6 +81,7 @@ INGEST_APPLY_SCALAR_REBUILD = "INGEST_APPLY_SCALAR_REBUILD"
 OPERATION_SCOPED_KINDS = (INGEST_APPLY_SCALAR_REBUILD,)
 
 
+@graph_operations("view_projection_repairs")
 class ViewProjectionRepairRepository:
     """Atomic graph operations for ``:ViewProjectionRepair`` work items."""
 

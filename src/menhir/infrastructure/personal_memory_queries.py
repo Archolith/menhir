@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import turn_evidence_cursor_keys
 from menhir.infrastructure.turn_evidence_repository import (
     advance_keys_cypher,
@@ -18,6 +19,7 @@ from menhir.infrastructure.turn_evidence_repository import (
 )
 
 
+@graph_operations("personal_memory")
 class PersonalMemoryRepository:
     """Consolidation watermarks. Dirty-namespace discovery reads :TurnEvidence (#271)."""
 

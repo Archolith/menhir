@@ -203,3 +203,91 @@ def test_contracts_module_imports_no_backend_implementation_at_runtime() -> None
     result = _run_fresh_import(code)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
+
+
+# Both factories must accept every call the public contract allows. Engines
+# may add optional keywords, or accept wider inputs, without breaking callers.
+SHARED = {
+    "episodes",
+    "temporal",
+    "structure_reads",
+    "structure",
+    "views",
+    "memory_queries",
+    "tool_events",
+    "correlations",
+}
+FAMILIES = {
+    name
+    for name, method in vars(GraphBackend).items()
+    if inspect.isfunction(method)
+    and str(inspect.signature(method).return_annotation).endswith("Contract")
+} | SHARED
+
+
+def _check_calls(expected: inspect.Signature, actual: inspect.Signature) -> None:
+    params = inspect.Parameter
+    for minimal in (True, False):
+        for positional in (True, False):
+            args = []
+            kwargs = {}
+            for p in expected.parameters.values():
+                if minimal and p.default is not params.empty:
+                    continue
+                if p.kind == params.POSITIONAL_ONLY or (
+                    positional and p.kind == params.POSITIONAL_OR_KEYWORD
+                ):
+                    args.append(object())
+                elif p.kind in (params.POSITIONAL_OR_KEYWORD, params.KEYWORD_ONLY):
+                    kwargs[p.name] = object()
+            bound = actual.bind(*args, **kwargs)
+            # A reordered positional pair binds successfully but swaps values.
+            for name, value in zip(expected.parameters, args, strict=False):
+                assert bound.arguments[name] is value, (name, expected, actual)
+    for name, p in expected.parameters.items():
+        if name in actual.parameters:
+            given = actual.parameters[name].annotation
+            wanted = p.annotation
+            if given != wanted:
+                assert given in ("Any", "Any | None") or (
+                    wanted == "list[dict[str, str]]" and given == "list[dict[str, Any]]"
+                ) or set(str(wanted).split(" | ")) <= set(str(given).split(" | ")), (
+                    name, wanted, given
+                )
+        if p.default is not params.empty:
+            assert actual.parameters[name].default == p.default, (
+                name,
+                expected,
+                actual,
+            )
+    assert expected.return_annotation == actual.return_annotation, (expected, actual)
+
+
+def test_no_untyped_repository_factories() -> None:
+    assert {
+        name
+        for name, method in vars(GraphBackend).items()
+        if inspect.isfunction(method)
+        and inspect.signature(method).return_annotation == "Any"
+    } == {"build_graphiti_driver", "read_graphiti_coverage", "bootstrap_phase_one"}
+
+
+@pytest.mark.parametrize("family", sorted(FAMILIES))
+def test_backend_factory_signatures(family: str) -> None:
+    from unittest.mock import MagicMock
+
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    factory = getattr(GraphBackend, family)
+    expected = inspect.signature(factory)
+    for engine in (Neo4jBackend, FalkorBackend):
+        _check_calls(expected, inspect.signature(getattr(engine, family)))
+        repository = getattr(engine(MagicMock()), family)()
+        if family in SHARED:
+            assert type(repository).__name__ == expected.return_annotation
+            continue
+        contract = get_type_hints(factory)["return"]
+        assert isinstance(repository, contract)
+        for name, signature in _public_signatures(contract).items():
+            _check_calls(signature, inspect.signature(getattr(type(repository), name)))

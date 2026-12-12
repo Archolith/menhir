@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
     stamped_namespace,
     tenant_scope_cypher,
@@ -20,6 +21,7 @@ def _sanitize_keys(keys: list[str]) -> list[str]:
     return [k.replace("\x00", "__nul__") if "\x00" in k else k for k in keys]
 
 
+@graph_operations("personal_memory")
 class FalkorPersonalMemoryRepository:
     """Self-contained FalkorDBLite watermark repository for personal-memory consolidation."""
 

@@ -1,0 +1,694 @@
+{
+  "scripts/_calibrate_combiner.py": {
+    "driver": 1,
+    "graphiti": 1
+  },
+  "scripts/_clone_to_dummy.py": {
+    "construction": 2,
+    "driver": 2,
+    "query": 8,
+    "session": 6
+  },
+  "scripts/_dump_residual_losses.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 2,
+    "session": 1
+  },
+  "scripts/_integ_reference_time.py": {
+    "construction": 1,
+    "query": 2
+  },
+  "scripts/_measure_anchor_quality.py": {
+    "construction": 1,
+    "query": 1
+  },
+  "scripts/_measure_facet_generator.py": {
+    "construction": 1,
+    "query": 1
+  },
+  "scripts/_replay_entities.py": {
+    "query": 2
+  },
+  "scripts/_verify_valid_at_repair.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1,
+    "session": 1
+  },
+  "scripts/audit_cf17_apex_residue.py": {
+    "construction": 1,
+    "query": 1
+  },
+  "scripts/backfill_admitted_on.py": {
+    "construction": 1,
+    "driver": 1,
+    "session": 1
+  },
+  "scripts/backfill_episode_embeddings.py": {
+    "construction": 1
+  },
+  "scripts/backfill_legacy_retention.py": {
+    "construction": 1,
+    "query": 3,
+    "transaction": 1
+  },
+  "scripts/backfill_merge_audit.py": {
+    "construction": 1,
+    "query": 1
+  },
+  "scripts/backfill_todo_locations.py": {
+    "construction": 1,
+    "query": 5
+  },
+  "scripts/canonical_self_attribution_eval.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 2,
+    "session": 2
+  },
+  "scripts/conflict_group_signal_survey.py": {
+    "construction": 1,
+    "driver": 1,
+    "graphiti": 1,
+    "query": 4,
+    "session": 1
+  },
+  "scripts/dev/_smoke_artifact_declarations.py": {
+    "construction": 1,
+    "query": 2
+  },
+  "scripts/dev/test_server.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1,
+    "session": 2
+  },
+  "scripts/export_graph_backup.py": {
+    "construction": 1,
+    "query": 4
+  },
+  "scripts/export_graph_backup_tolerant.py": {
+    "construction": 1,
+    "query": 4
+  },
+  "scripts/falkordblite_compatibility.py": {
+    "construction": 11,
+    "query": 18,
+    "session": 1,
+    "transaction": 1
+  },
+  "scripts/falkordblite_prepared_materialization.py": {
+    "query": 7
+  },
+  "scripts/falkordblite_prepared_proof.py": {
+    "construction": 4,
+    "query": 53
+  },
+  "scripts/falkordblite_projection_proof.py": {
+    "construction": 12,
+    "query": 40
+  },
+  "scripts/freeze_scalar_samples.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1,
+    "session": 1
+  },
+  "scripts/graphiti_difftest/difftest_plugin.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 2,
+    "session": 1
+  },
+  "scripts/measure_absence_band.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 2,
+    "session": 1
+  },
+  "scripts/metric_recapture.py": {
+    "construction": 1,
+    "query": 6
+  },
+  "scripts/migrate_flagged_bootstrap_scope.py": {
+    "construction": 1
+  },
+  "scripts/migrate_flagged_bootstrap_scope_candidates.py": {
+    "query": 1
+  },
+  "scripts/migrate_flagged_bootstrap_scope_commands.py": {
+    "query": 2
+  },
+  "scripts/migrate_namespace_default.py": {
+    "construction": 1,
+    "query": 3
+  },
+  "scripts/migrate_schema_v_property.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 3,
+    "session": 1
+  },
+  "scripts/migrate_work_artifacts.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1
+  },
+  "scripts/probe/probe_sharpness_cosine_floor.py": {
+    "driver": 1,
+    "graphiti": 1,
+    "query": 2
+  },
+  "scripts/probe_nonveridical_extraction.py": {
+    "driver": 4
+  },
+  "scripts/probe_scalar_extraction.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1,
+    "session": 1
+  },
+  "scripts/probe_scalar_proposer_reviewer.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 2,
+    "session": 1
+  },
+  "scripts/profile_recall.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 14,
+    "session": 2
+  },
+  "scripts/projection_stress/ledger.py": {
+    "driver": 2,
+    "query": 3
+  },
+  "scripts/projection_stress/roles.py": {
+    "construction": 1,
+    "query": 3,
+    "transaction": 1
+  },
+  "scripts/projection_stress/run.py": {
+    "query": 9,
+    "transaction": 1
+  },
+  "scripts/release.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1,
+    "session": 1
+  },
+  "scripts/repair_embedding_dimensions.py": {
+    "construction": 1,
+    "query": 3
+  },
+  "scripts/repair_lme_scalar_source_times.py": {
+    "construction": 1
+  },
+  "scripts/repair_lme_scalar_source_times_apply.py": {
+    "query": 1,
+    "transaction": 1
+  },
+  "scripts/repair_lme_scalar_source_times_planning.py": {
+    "query": 2
+  },
+  "scripts/repair_lme_valid_at.py": {
+    "construction": 2,
+    "driver": 2,
+    "query": 3,
+    "session": 3,
+    "transaction": 2
+  },
+  "scripts/replay_fold_flags.py": {
+    "construction": 2,
+    "driver": 1,
+    "query": 4,
+    "session": 1
+  },
+  "scripts/replay_gate_flags.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 2,
+    "session": 1
+  },
+  "scripts/report_self_forks.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 3
+  },
+  "scripts/retry_failed_episodes.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1,
+    "session": 2
+  },
+  "scripts/run_shadow_semantic_similarity_lab.py": {
+    "graphiti": 1
+  },
+  "scripts/smoke/hook_center_stale_lane_smoke.py": {
+    "construction": 1
+  },
+  "scripts/smoke/hook_center_stale_lane_smoke_backend.py": {
+    "construction": 1,
+    "query": 7
+  },
+  "scripts/smoke/hook_center_stale_lane_smoke_server.py": {
+    "construction": 1
+  },
+  "scripts/smoke/suburbs_extraction_live_smoke.py": {
+    "driver": 6,
+    "graphiti": 1,
+    "query": 5
+  },
+  "scripts/smoke/trace_suburbs_grounding.py": {
+    "driver": 4,
+    "query": 3
+  },
+  "scripts/source_memory_171_latency.py": {
+    "construction": 1,
+    "driver": 1,
+    "query": 1,
+    "session": 1
+  },
+  "scripts/unmerge.py": {
+    "construction": 1
+  },
+  "scripts/validate_phase3_realdata.py": {
+    "driver": 1,
+    "query": 4
+  },
+  "src/menhir/api/production_routes.py": {
+    "graphiti": 1
+  },
+  "src/menhir/cli/artifacts.py": {
+    "construction": 2
+  },
+  "src/menhir/cli/beacon.py": {
+    "construction": 2
+  },
+  "src/menhir/cli/bootstrap.py": {
+    "construction": 2
+  },
+  "src/menhir/cli/ingest_apply.py": {
+    "construction": 4
+  },
+  "src/menhir/cli/ingest_plan.py": {
+    "construction": 1
+  },
+  "src/menhir/cli/ingest_reextract.py": {
+    "construction": 2
+  },
+  "src/menhir/cli/ingest_replay.py": {
+    "construction": 4,
+    "graphiti": 1
+  },
+  "src/menhir/cli/projection_ops.py": {
+    "construction": 2
+  },
+  "src/menhir/cli/replay_endpoint.py": {
+    "construction": 1
+  },
+  "src/menhir/cli/retire_cmd.py": {
+    "construction": 2
+  },
+  "src/menhir/cli/secrets_cmd.py": {
+    "construction": 2
+  },
+  "src/menhir/cli/serve_ops.py": {
+    "construction": 1
+  },
+  "src/menhir/cli/turn_capture.py": {
+    "construction": 1
+  },
+  "src/menhir/core/bootstrap.py": {
+    "construction": 2,
+    "graphiti": 1
+  },
+  "src/menhir/core/runtime.py": {
+    "graphiti": 1
+  },
+  "src/menhir/core/runtime_preflight.py": {
+    "construction": 2,
+    "graphiti": 3
+  },
+  "src/menhir/explorer/app.py": {
+    "construction": 3
+  },
+  "src/menhir/explorer/bench_runs.py": {
+    "construction": 1
+  },
+  "src/menhir/explorer/extraction_lab.py": {
+    "construction": 2
+  },
+  "src/menhir/infrastructure/admission_source.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/anchored_time_persist.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/artifact_repository.py": {
+    "driver": 6,
+    "query": 5
+  },
+  "src/menhir/infrastructure/base/graph_writes.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/base/work_artifact_base.py": {
+    "driver": 47,
+    "query": 46
+  },
+  "src/menhir/infrastructure/bench_graph_reads.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/build_report_queries.py": {
+    "driver": 2,
+    "query": 1
+  },
+  "src/menhir/infrastructure/candidate_repository.py": {
+    "driver": 6,
+    "query": 5
+  },
+  "src/menhir/infrastructure/consolidation_queries.py": {
+    "driver": 36,
+    "query": 44,
+    "transaction": 2
+  },
+  "src/menhir/infrastructure/correlation_queries.py": {
+    "query": 15
+  },
+  "src/menhir/infrastructure/count_decision_repository.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/embedding_dimensions.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/episode_lifecycle.py": {
+    "construction": 2,
+    "driver": 52,
+    "query": 49
+  },
+  "src/menhir/infrastructure/episode_maintenance.py": {
+    "construction": 1,
+    "driver": 5,
+    "query": 15
+  },
+  "src/menhir/infrastructure/episode_stamping.py": {
+    "driver": 1,
+    "query": 8
+  },
+  "src/menhir/infrastructure/erasure_fence.py": {
+    "query": 18,
+    "transaction": 3
+  },
+  "src/menhir/infrastructure/erasure_subjects.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/evidence_lifecycle_schema.py": {
+    "query": 9,
+    "schema": 1,
+    "transaction": 1
+  },
+  "src/menhir/infrastructure/evidence_publication_intents.py": {
+    "driver": 7,
+    "query": 7
+  },
+  "src/menhir/infrastructure/facet_graph_reader.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/falkor.py": {
+    "construction": 9,
+    "driver": 3,
+    "query": 5
+  },
+  "src/menhir/infrastructure/falkor_backend/__init__.py": {
+    "graphiti": 1,
+    "query": 58,
+    "schema": 3
+  },
+  "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py": {
+    "query": 39
+  },
+  "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py": {
+    "query": 14
+  },
+  "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py": {
+    "query": 36
+  },
+  "src/menhir/infrastructure/falkor_backend/consolidation.py": {
+    "query": 3
+  },
+  "src/menhir/infrastructure/falkor_backend/explorer.py": {
+    "query": 15
+  },
+  "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py": {
+    "query": 23
+  },
+  "src/menhir/infrastructure/falkor_backend/misc.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle.py": {
+    "query": 27
+  },
+  "src/menhir/infrastructure/falkor_backend/publication_and_counting.py": {
+    "query": 9
+  },
+  "src/menhir/infrastructure/falkor_backend/queries.py": {
+    "query": 13
+  },
+  "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py": {
+    "query": 16
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py": {
+    "query": 30
+  },
+  "src/menhir/infrastructure/falkor_backend/turn_evidence.py": {
+    "query": 20
+  },
+  "src/menhir/infrastructure/falkor_schema.py": {
+    "construction": 3,
+    "query": 21
+  },
+  "src/menhir/infrastructure/graph_backend.py": {
+    "construction": 8,
+    "query": 2
+  },
+  "src/menhir/infrastructure/graph_operations_prepare.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/graph_structure_reads.py": {
+    "query": 19
+  },
+  "src/menhir/infrastructure/graphiti_client.py": {
+    "construction": 2,
+    "driver": 7,
+    "graphiti": 4,
+    "query": 2
+  },
+  "src/menhir/infrastructure/graphiti_edge_invalidation.py": {
+    "driver": 2,
+    "query": 2
+  },
+  "src/menhir/infrastructure/graphiti_vector_search.py": {
+    "driver": 1,
+    "query": 3
+  },
+  "src/menhir/infrastructure/ingest_receipt_inventory.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/memory_graph_adapter.py": {
+    "construction": 1,
+    "driver": 2,
+    "schema": 5
+  },
+  "src/menhir/infrastructure/memory_queries.py": {
+    "construction": 22,
+    "driver": 76,
+    "query": 47
+  },
+  "src/menhir/infrastructure/metric_receipts.py": {
+    "query": 3
+  },
+  "src/menhir/infrastructure/migration_batches.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/namespace_rebuild_erase.py": {
+    "query": 8,
+    "transaction": 1
+  },
+  "src/menhir/infrastructure/neo4j.py": {
+    "construction": 1,
+    "driver": 8,
+    "query": 5,
+    "session": 8,
+    "transaction": 4
+  },
+  "src/menhir/infrastructure/neo4j_backend/__init__.py": {
+    "construction": 2,
+    "driver": 1,
+    "query": 62,
+    "schema": 2,
+    "session": 1,
+    "transaction": 3
+  },
+  "src/menhir/infrastructure/neo4j_backend/explorer.py": {
+    "query": 15
+  },
+  "src/menhir/infrastructure/pending_actions.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/personal_memory_queries.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/project_identity_binding.py": {
+    "query": 12
+  },
+  "src/menhir/infrastructure/projection_coverage_repository.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/projection_lifecycle_repository_reads.py": {
+    "query": 14,
+    "transaction": 3
+  },
+  "src/menhir/infrastructure/projection_lifecycle_repository_writes.py": {
+    "query": 8,
+    "transaction": 5
+  },
+  "src/menhir/infrastructure/publish_fence.py": {
+    "query": 20,
+    "transaction": 4
+  },
+  "src/menhir/infrastructure/realization_coverage_repository.py": {
+    "construction": 1,
+    "query": 2
+  },
+  "src/menhir/infrastructure/reversion_repository.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/scalar_projection_materializer.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/scalar_view_repository.py": {
+    "driver": 5,
+    "query": 19
+  },
+  "src/menhir/infrastructure/schema_ddl.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/structural_anchoring.py": {
+    "query": 3
+  },
+  "src/menhir/infrastructure/structure_queries.py": {
+    "construction": 16,
+    "driver": 51,
+    "query": 30
+  },
+  "src/menhir/infrastructure/structure_write_fence.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/telemetry/lifecycle_store.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/telemetry/llm_usage_store.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/telemetry/recall_store_query_log.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/telemetry/schema_migrations.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/telemetry/store.py": {
+    "query": 13
+  },
+  "src/menhir/infrastructure/temporal_repository.py": {
+    "driver": 7,
+    "query": 3
+  },
+  "src/menhir/infrastructure/todo_repository.py": {
+    "driver": 19,
+    "query": 17
+  },
+  "src/menhir/infrastructure/tool_event_repository.py": {
+    "construction": 1,
+    "query": 5
+  },
+  "src/menhir/infrastructure/turn_evidence_repository.py": {
+    "query": 26
+  },
+  "src/menhir/infrastructure/typed_assertion_reconciliation.py": {
+    "query": 7,
+    "schema": 1
+  },
+  "src/menhir/infrastructure/typed_assertion_repair_repository.py": {
+    "query": 13
+  },
+  "src/menhir/infrastructure/typed_assertion_write_repository.py": {
+    "query": 13
+  },
+  "src/menhir/infrastructure/vector_indexes.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/verifier_repository.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/view_projection_repair.py": {
+    "query": 6
+  },
+  "src/menhir/infrastructure/view_query_repository.py": {
+    "driver": 7,
+    "query": 6
+  },
+  "src/menhir/infrastructure/view_write_repository.py": {
+    "driver": 15,
+    "query": 12
+  },
+  "src/menhir/infrastructure/work_artifact_repository.py": {
+    "driver": 9,
+    "query": 9
+  },
+  "src/menhir/services/cross_encoder_rerank.py": {
+    "query": 1
+  },
+  "src/menhir/services/enrichment_steps.py": {
+    "graphiti": 3
+  },
+  "src/menhir/services/graphiti_replay.py": {
+    "construction": 3
+  },
+  "src/menhir/services/ingest_apply.py": {
+    "construction": 1
+  },
+  "src/menhir/services/lifecycle_consolidation.py": {
+    "graphiti": 1
+  },
+  "src/menhir/services/merge_recoverability.py": {
+    "construction": 1
+  },
+  "src/menhir/services/recall_pipeline.py": {
+    "graphiti": 5
+  },
+  "src/menhir/services/retire_judge.py": {
+    "construction": 1,
+    "query": 1
+  },
+  "src/menhir/services/subject_export.py": {
+    "construction": 1
+  },
+  "src/menhir/services/timeline_service.py": {
+    "graphiti": 1
+  },
+  "src/menhir/services/typed_scalar_service.py": {
+    "schema": 1
+  },
+  "src/menhir/snapshot/canonical_view.py": {
+    "query": 4
+  },
+  "src/menhir/snapshot/snapshot_structure.py": {
+    "query": 3
+  },
+  "src/menhir/snapshot/view_root.py": {
+    "query": 8
+  }
+}

@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
     DEFAULT_NAMESPACE,
     namespace_to_group_id,
@@ -128,6 +129,7 @@ def _query_words(text: str) -> list[str]:
     ]
 
 
+@graph_operations("todos")
 class TodoRepository:
     """Direct Neo4j CRUD for :Todo nodes."""
 

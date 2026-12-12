@@ -20,6 +20,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
     namespace_to_group_id,
     normalize_namespace,
@@ -244,6 +245,7 @@ def candidate_verifier_evidence_cypher() -> str:
     ] AS verifier_evidence"""
 
 
+@graph_operations("verifiers")
 class VerifierRepository:
     """Neo4j operations for graph-native verifiers and their dependents."""
 

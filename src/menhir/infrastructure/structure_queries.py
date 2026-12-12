@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import namespace_to_group_ids
 from menhir.domain.secret_scrub import ensure_scrubbed, redact, resolve_policy
 from menhir.domain.structure_paths import (
@@ -243,6 +244,7 @@ _ENTITY_DEFAULTS: dict[str, Any] = {
 
 
 @dataclass
+@graph_operations("structure")
 class StructureGraphWriter:
     neo4j: Neo4jRepository
     _backend: GraphBackend | None = field(default=None, kw_only=True, repr=False)

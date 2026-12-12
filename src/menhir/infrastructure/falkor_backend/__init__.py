@@ -7,11 +7,20 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+    from menhir.infrastructure.structure_queries import StructureGraphWriter
+    from menhir.infrastructure.temporal_repository import TemporalRepository
+    from menhir.infrastructure.tool_event_repository import ToolEventRepository
+    from menhir.infrastructure.view_repository import ViewRepository
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
     from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.base.graph_writes import (
     REPLAY_SEED_INSTANTS,
     REPLAY_TURN_INSTANTS,
@@ -22,10 +31,24 @@ from menhir.infrastructure.base.graph_writes import (
 )
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 from menhir.infrastructure.graph_repository_contracts import (
+    ArtifactRepositoryContract,
+    BuildReportQueriesContract,
     CandidateRepositoryContract,
+    ConsolidationRepositoryContract,
+    CountDecisionRepositoryContract,
+    EpisodeMaintenanceRepositoryContract,
+    EvidencePublicationIntentRepositoryContract,
+    ExplorerRepositoryContract,
+    PerceptionReversionRepositoryContract,
+    PersonalMemoryRepositoryContract,
+    ProjectIdentityBindingRepositoryContract,
     TodoRepositoryContract,
+    TurnEvidenceRepositoryContract,
+    TypedAssertionRepairRepositoryContract,
+    TypedAssertionRepositoryContract,
     VerifierRepositoryContract,
     ViewProjectionRepairRepositoryContract,
+    WorkArtifactRepositoryContract,
 )
 
 
@@ -97,21 +120,21 @@ class FalkorBackend(GraphBackend):
 
         return FalkorTodoRepository(self._store)
 
-    def artifacts(self) -> Any:
+    def artifacts(self) -> ArtifactRepositoryContract:
         from menhir.infrastructure.falkor_backend.todos_and_artifacts import (
             FalkorArtifactRepository,
         )
 
         return FalkorArtifactRepository(self._store)
 
-    def work_artifacts(self) -> Any:
+    def work_artifacts(self) -> WorkArtifactRepositoryContract:
         from menhir.infrastructure.falkor_backend.todos_and_artifacts import (
             FalkorWorkArtifactRepository,
         )
 
         return FalkorWorkArtifactRepository(self._store)
 
-    def personal_memory(self) -> Any:
+    def personal_memory(self) -> PersonalMemoryRepositoryContract:
         from menhir.infrastructure.falkor_backend.misc import FalkorPersonalMemoryRepository
 
         return FalkorPersonalMemoryRepository(self._store)
@@ -130,14 +153,14 @@ class FalkorBackend(GraphBackend):
 
         return FalkorVerifierRepository(self._store)
 
-    def reversion(self) -> Any:
+    def reversion(self) -> PerceptionReversionRepositoryContract:
         from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
             FalkorReversionRepository,
         )
 
         return FalkorReversionRepository(self._store)
 
-    def episode_maintenance(self) -> Any:
+    def episode_maintenance(self) -> EpisodeMaintenanceRepositoryContract:
         from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
             FalkorEpisodeMaintenanceRepository,
         )
@@ -149,7 +172,7 @@ class FalkorBackend(GraphBackend):
     ) -> dict[str, object]:
         return self.episode_maintenance().erasure_derived_preview(erased_uuids, twin_found=twin_found)
 
-    def typed_assertion_repairs(self) -> Any:
+    def typed_assertion_repairs(self) -> TypedAssertionRepairRepositoryContract:
         from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
             FalkorTypedAssertionRepairRepository,
         )
@@ -163,7 +186,7 @@ class FalkorBackend(GraphBackend):
 
         return FalkorViewProjectionRepairRepository(self._store)
 
-    def project_identity_bindings(self) -> Any:
+    def project_identity_bindings(self) -> ProjectIdentityBindingRepositoryContract:
         from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
             FalkorProjectIdentityBindingRepository,
         )
@@ -175,7 +198,7 @@ class FalkorBackend(GraphBackend):
         *,
         tombstone_digests: Any = None,
         artifact_manifests: Any = None,
-    ) -> Any:
+    ) -> EvidencePublicationIntentRepositoryContract:
         from menhir.infrastructure.falkor_backend.publication_and_counting import (
             FalkorEvidencePublicationIntentRepository,
         )
@@ -186,26 +209,26 @@ class FalkorBackend(GraphBackend):
             artifact_manifests=artifact_manifests,
         )
 
-    def count_decisions(self) -> Any:
+    def count_decisions(self) -> CountDecisionRepositoryContract:
         from menhir.infrastructure.falkor_backend.publication_and_counting import (
             FalkorCountDecisionRepository,
         )
 
         return FalkorCountDecisionRepository(self._store)
 
-    def turn_evidence(self) -> Any:
+    def turn_evidence(self) -> TurnEvidenceRepositoryContract:
         from menhir.infrastructure.falkor_backend.turn_evidence import (
             FalkorTurnEvidenceRepository,
         )
 
         return FalkorTurnEvidenceRepository(self._store)
 
-    def build_reports(self) -> Any:
+    def build_reports(self) -> BuildReportQueriesContract:
         from menhir.infrastructure.falkor_backend.turn_evidence import FalkorBuildReportQueries
 
         return FalkorBuildReportQueries(self._store)
 
-    def consolidation(self) -> Any:
+    def consolidation(self) -> ConsolidationRepositoryContract:
         from menhir.infrastructure.falkor_backend.consolidation import (
             FalkorConsolidationRepository,
         )
@@ -820,7 +843,7 @@ class FalkorBackend(GraphBackend):
         """
         return self._store.execute(query, params=params)
 
-    def explorer(self) -> Any:
+    def explorer(self) -> ExplorerRepositoryContract:
         from menhir.infrastructure.falkor_backend.explorer import FalkorExplorerRepository
 
         return FalkorExplorerRepository(self._store)
@@ -915,42 +938,42 @@ class FalkorBackend(GraphBackend):
 
         return issue_structure_scan_generation(self._store, claim)
 
-    def memory_queries(self, *, vector_catalog: Any = None) -> Any:
+    def memory_queries(self, *, vector_catalog: Any = None) -> MemoryQueryRepository:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
         return MemoryQueryRepository(self._store, vector_catalog=vector_catalog, backend=self)
 
-    def episodes(self) -> Any:
+    def episodes(self) -> EpisodeRepository:
         from menhir.infrastructure.episode_repository import EpisodeRepository
 
         return EpisodeRepository(self._store, _backend=self)
 
-    def correlations(self) -> Any:
+    def correlations(self) -> CorrelationRepository:
         from menhir.infrastructure.correlation_queries import CorrelationRepository
 
         return CorrelationRepository(self._store)
 
-    def structure(self) -> Any:
+    def structure(self) -> StructureGraphWriter:
         from menhir.infrastructure.structure_queries import StructureGraphWriter
 
         return StructureGraphWriter(self._store, _backend=self)
 
-    def temporal(self) -> Any:
+    def temporal(self) -> TemporalRepository:
         from menhir.infrastructure.temporal_repository import TemporalRepository
 
         return TemporalRepository(self._store)
 
-    def views(self, *, extensions: Any = None) -> Any:
+    def views(self, *, extensions: Any = None) -> ViewRepository:
         from menhir.infrastructure.view_repository import build_view_repository
 
         return build_view_repository(self._store, extensions=extensions)
 
-    def tool_events(self) -> Any:
+    def tool_events(self) -> ToolEventRepository:
         from menhir.infrastructure.tool_event_repository import ToolEventRepository
 
         return ToolEventRepository(self._store, backend=self)
 
-    def typed_assertions(self) -> Any:
+    def typed_assertions(self) -> TypedAssertionRepositoryContract:
         from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
             FalkorTypedAssertionRepairRepository,
         )
@@ -958,6 +981,7 @@ class FalkorBackend(GraphBackend):
 
         repairs = FalkorTypedAssertionRepairRepository(self._store)
 
+        @graph_operations("typed_assertions")
         class _FalkorTypedAssertionRepository(TypedAssertionRepository):
             def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]:
                 return repairs.orphaned_subject_uuids(limit=limit)
@@ -1799,7 +1823,7 @@ class FalkorBackend(GraphBackend):
             params={"ids": list(assertion_ids)},
         )
 
-    def structure_reads(self) -> Any:
+    def structure_reads(self) -> GraphStructureReads:
         from menhir.infrastructure.graph_structure_reads import GraphStructureReads
 
         return GraphStructureReads(self._store)

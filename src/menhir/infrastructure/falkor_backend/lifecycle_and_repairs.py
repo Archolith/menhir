@@ -7,6 +7,7 @@ import logging
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
     namespace_to_group_id,
     normalize_namespace,
@@ -28,6 +29,7 @@ from menhir.infrastructure.verifier_repository import (
 )
 
 
+@graph_operations("candidates")
 class FalkorCandidateRepository:
     """Self-contained FalkorDBLite implementation of CandidateRepository."""
 
@@ -252,6 +254,7 @@ class FalkorCandidateRepository:
         return dict(rows[0]) if rows else None
 
 
+@graph_operations("verifiers")
 class FalkorVerifierRepository:
     """Self-contained FalkorDBLite implementation of VerifierRepository."""
 
@@ -519,6 +522,7 @@ class FalkorVerifierRepository:
         return int(rows[0].get("flagged") or 0) if rows else 0
 
 
+@graph_operations("reversion")
 class FalkorReversionRepository:
     """Self-contained FalkorDBLite implementation of PerceptionReversionRepository."""
 
@@ -669,6 +673,7 @@ class FalkorReversionRepository:
         }
 
 
+@graph_operations("episode_maintenance")
 class FalkorEpisodeMaintenanceRepository:
     """Self-contained FalkorDBLite implementation of EpisodeMaintenanceRepository."""
 
