@@ -193,7 +193,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "so a commit-race leaves an assertion. Plan 3.6 wants G-copy with source turn and episode uuids",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository.apply_derived_rederive",
+        _I + "memory_queries_rederive", "DerivedRederiveMixin.apply_derived_rederive",
         "re-derived summary and fact text", Gate.UNFENCED,
         "P5 lane G C-05: item CAS only (rederive_flagged_at + episode-set equality); plan 3.6 "
         "puts rederive under G-copy",
@@ -246,26 +246,26 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     # ------------------------------------------------------------------ exempt: erase path
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository.retire_memory",
+        _I + "memory_queries_retention", "MemoryRetentionMixin.retire_memory",
         "operator-supplied retire reason (memory_retired_reason)", Gate.G_Q,
         "probe and write refuse a node or episode-pair member with an erase marker, erased_at or "
         "deleted_by_user (marker_absent_cypher); erasure scrubs the reason as Entity text",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository._derived_edge_body",
+        _I + "memory_queries_derived", "DerivedErasureMixin._derived_edge_body",
         "scrub statement (blank fact, drop anchored-time keys)", Gate.EXEMPT,
         "erase path: the edge scrub writes blanks and sets rederive_pending; the key removal is "
         "rendered by the dialect (remove_keys)",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository._derived_entity_write",
+        _I + "memory_queries_derived", "DerivedErasureMixin._derived_entity_write",
         "the shared entity's own structural keys and blanked summary", Gate.EXEMPT,
         "erase path itself: the entity scrub blanks the summary, then keeps only the structural "
         "keys and rederive state (dialect keep_only_keys: a map replace on FalkorDB, which has no "
         "dynamic REMOVE)",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository._holder_scrub_fragment",
+        _I + "memory_queries_derived", "DerivedErasureMixin._holder_scrub_fragment",
         "erased memory's holders", Gate.EXEMPT,
         "erase path itself: scrubs and deletes holders under the seal",
     ),
@@ -273,16 +273,16 @@ COPIERS: tuple[CopierEntry, ...] = (
         _I + "cypher_dialect", "CypherDialect.remove_keys",
         "the property keys a caller names (anchored-time keys on a scrubbed fact edge)", Gate.EXEMPT,
         "erase path renderer: emits the key removal the derived erasure scrub embeds; the caller "
-        "(memory_queries._derived_edge_body) is registered",
+        "(memory_queries_derived._derived_edge_body) is registered",
     ),
     CopierEntry(
         _I + "cypher_dialect", "CypherDialect.keep_only_keys",
         "every non-structural entity key (free text, Graphiti custom attributes)", Gate.EXEMPT,
         "erase path renderer: emits the CF-330 keep-only scrub the derived erasure embeds; the caller "
-        "(memory_queries._derived_entity_write) is registered",
+        "(memory_queries_derived._derived_entity_write) is registered",
     ),
     CopierEntry(
-        _I + "memory_queries", "MemoryQueryRepository.scrub_merge_audit_for_episodes",
+        _I + "memory_queries_namespace_erase", "NamespaceEraseMixin.scrub_merge_audit_for_episodes",
         "merge_audit entries naming erased episodes", Gate.EXEMPT,
         "erase path itself: rewrites merge_audit with the erased marker",
     ),

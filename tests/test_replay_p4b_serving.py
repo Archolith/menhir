@@ -432,9 +432,9 @@ def test_tombstone_remove_list_names_every_replay_twin_field() -> None:
     import re
 
     from menhir.domain.graphiti_replay_receipt import CONTEXT_TWIN_FIELDS, REUSABLE_TWIN_FIELDS
-    from menhir.infrastructure import memory_queries
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-    src = inspect.getsource(memory_queries)
+    src = inspect.getsource(MemoryQueryRepository._delete_memory_with_scalar_cascade_in_namespace)
     block = src[src.index("n.ingest_graphiti_pending_capture_id"):]
     block = block[: block.index("RETURN") if "RETURN" in block else 4000]
     removed = set(re.findall(r"n\.(\w+)", block))
