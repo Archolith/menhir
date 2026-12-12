@@ -519,8 +519,9 @@ def test_epoch_move_between_publish_and_ready_then_from_link_runs_the_steps_on_r
             patch.object(adapter.backend, "run_publish_fenced", fenced_call), \
             patch.object(adapter.backend, "read_gate_fence", lambda *_: GateFence(epoch=1)), \
             patch("menhir.services.correlation_service.CorrelationService", service), \
-            patch.object(enrichment_steps, "record_mcp_event"), \
-            patch.object(enrichment_steps, "record_lifecycle_event"):
+            patch("menhir.services.enrichment_steps_early.record_mcp_event"), patch("menhir.services.enrichment_steps_stamp.record_mcp_event"), \
+            patch("menhir.services.enrichment_steps_early.record_lifecycle_event"), \
+            patch("menhir.services.enrichment_steps_stamp.record_lifecycle_event"):
         clear_extraction_receipt()
         ctx = _ctx(adapter, {"resolved_episode_uuid": None}, llm=llm, claim_fence=_claim(),
                    gate_fence=GateFence(epoch=0))
@@ -549,7 +550,7 @@ def test_from_link_does_not_relabel_an_edge_an_earlier_attempt_repaired() -> Non
     ], edge_uuids=["edge-done"]))
     service, _queries = _correlation_spy()
     with patch("menhir.services.correlation_service.CorrelationService", service), \
-            patch.object(enrichment_steps, "record_mcp_event"):
+            patch("menhir.services.enrichment_steps_early.record_mcp_event"), patch("menhir.services.enrichment_steps_stamp.record_mcp_event"):
         assert asyncio.run(finalize_from_link(_ctx(adapter, llm=_RepairLLM()))) is True
     adapter.update_edge_facts.assert_not_called()
 
@@ -558,7 +559,7 @@ def test_from_link_links_self_tiers_when_the_publish_bound_a_self() -> None:
     adapter = _adapter(_steps_artifact(self_bound=True))
     service, _queries = _correlation_spy()
     with patch("menhir.services.correlation_service.CorrelationService", service), \
-            patch.object(enrichment_steps, "record_mcp_event"):
+            patch("menhir.services.enrichment_steps_early.record_mcp_event"), patch("menhir.services.enrichment_steps_stamp.record_mcp_event"):
         asyncio.run(finalize_from_link(_ctx(adapter, inferred_self_mode="observe")))
     adapter.link_self_tiers.assert_called_once()
 
@@ -567,7 +568,7 @@ def test_from_link_of_a_policy_empty_link_keeps_its_label() -> None:
     adapter = _adapter(_repo_artifact(
         extraction_outcome="policy_empty", policy_empty_reason="claimless_question", completed=True,
     ))
-    with patch.object(enrichment_steps, "record_mcp_event"):
+    with patch("menhir.services.enrichment_steps_early.record_mcp_event"), patch("menhir.services.enrichment_steps_stamp.record_mcp_event"):
         assert asyncio.run(finalize_from_link(_ctx(adapter))) is True
     assert adapter.mark_episode_ready.call_args.kwargs["policy_empty_reason"] == "claimless_question"
 
@@ -585,7 +586,7 @@ def test_edge_fact_write_error_does_not_fail_the_episode() -> None:
     adapter = _adapter(None)
     adapter.update_edge_facts.side_effect = RuntimeError("neo4j deadlock")
     edge = SimpleNamespace(uuid="e1", name="a -> b", fact=f"{SYNTHETIC_FACT_PREFIX}a b")
-    with patch.object(enrichment_steps, "record_mcp_event"):
+    with patch("menhir.services.enrichment_steps_early.record_mcp_event"), patch("menhir.services.enrichment_steps_stamp.record_mcp_event"):
         asyncio.run(stamp_and_finalize(
             _ctx(adapter, {"resolved_episode_uuid": None}, llm=_RepairLLM()), _extracted([edge])
         ))
@@ -694,7 +695,9 @@ def test_from_link_with_a_missing_retention_source_raises_and_does_not_mark_read
         "Retention provenance missing for 1 extracted entities"
     )
     service, _queries = _correlation_spy()
-    with patch("menhir.services.correlation_service.CorrelationService", service),             patch.object(enrichment_steps, "record_mcp_event"):
+    with patch("menhir.services.correlation_service.CorrelationService", service), \
+            patch("menhir.services.enrichment_steps_early.record_mcp_event"), \
+            patch("menhir.services.enrichment_steps_stamp.record_mcp_event"):
         with pytest.raises(ValueError, match="Retention provenance missing"):
             asyncio.run(finalize_from_link(_ctx(adapter)))
     adapter.record_retention_sources.assert_called_once()

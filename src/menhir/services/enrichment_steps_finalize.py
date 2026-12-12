@@ -1,0 +1,313 @@
+"""Pipeline step 4 helpers: fenced writes, coverage receipt, and mark-ready paths.
+
+Part of menhir.services.enrichment_steps; re-exported by that facade.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import (
+    Any,
+    Callable,
+)
+
+from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
+from menhir.infrastructure.graphiti_request_log import active_request_log
+from menhir.infrastructure import graphiti_observation_store as observation_store
+from menhir.infrastructure.graphiti_observation_store import (
+    ObservationIncomplete,
+    build_observation,
+)
+from menhir.infrastructure.graphiti_receipt_fields import (
+    CANDIDATE_SCOPE,
+    build_coverage_receipt,
+    build_receipt_fields,
+    capture_unavailable_reason,
+    chat_model_name,
+    finalize_universe_sha256,
+    identifier,
+    output_sha256,
+    reusable_outcome,
+)
+from menhir.infrastructure.graphiti_replay_serving import active_replay_context
+from menhir.services.enrichment_steps_context import (
+    logger,
+    EnrichmentContext,
+    replay_capture_enabled,
+)
+from menhir.services.enrichment_steps_helpers import record_retention_sources
+
+
+# ---------------------------------------------------------------------------
+# Pipeline step 4 — stamp metadata, rehydrate, and finalize
+# ---------------------------------------------------------------------------
+
+def _fenced_write(ctx: EnrichmentContext, call: Callable[[Any], Any]) -> Any:
+    """G-fenced post-publish write (R2 CF-337): ``call(executor)`` runs in one transaction with
+    the claim re-check, so a seal landing after a check cannot precede the write. Without a claim
+    fence (legacy paths) ``call(None)`` runs unfenced. Raises ``FenceLost``; callers must not
+    catch it."""
+    if ctx.claim_fence is None:
+        return call(None)
+    return ctx.graph_adapter.backend.run_publish_fenced(ctx.claim_fence, ctx.gate_fence, call)
+
+
+async def _fenced_write_off_loop(ctx: EnrichmentContext, call: Callable[[Any], Any]) -> Any:
+    """``_fenced_write`` on a worker thread. Its lock statement can wait on a same-namespace
+    publish that holds the fence in an async transaction only this loop can commit, so it
+    must never wait on the loop (test_fence_lock_off_event_loop_online)."""
+    return await asyncio.to_thread(_fenced_write, ctx, call)
+
+
+def _record_retention_fenced(ctx: EnrichmentContext, entity_uuids: list[str]) -> None:
+    """RETENTION_SOURCE edges under the claim fence (R2 CF-337).
+
+    A tenancy ``ValueError`` (missing or out-of-tenant source) raised once the fence is lost is
+    that fence loss -- requeue, not an enrichment failure -- so it is re-checked and becomes
+    ``FenceLost`` then; otherwise it propagates.
+    """
+    try:
+        _fenced_write(ctx, lambda ex: record_retention_sources(
+            ctx.graph_adapter,
+            entity_uuids,
+            source_episode_uuid=ctx.episode_uuid,
+            namespace=str(ctx.claimed.get("namespace") or "default"),
+            executor=ex,
+        ))
+    except ValueError:
+        _fence_check(ctx)
+        raise
+
+
+def _fence_check(ctx: EnrichmentContext) -> None:
+    """G-fenced read check before a post-publish step that cannot join one transaction.
+
+    No-op for a context without a claim fence (legacy paths). Raises ``FenceLost``; the worker
+    requeues on it, so callers must not catch it (``_repair``/anchoring/correlation swallow
+    ``Exception``, which is why the check sits before their ``try`` blocks).
+    """
+    if ctx.claim_fence is not None:
+        ctx.graph_adapter.backend.check_publish_fence(ctx.claim_fence, ctx.gate_fence)
+
+
+def _repair_turn_ids(receipt: Any) -> tuple[str, ...]:
+    return tuple(str(t) for t in (getattr(receipt, "repair_turn_ids", None) or ()))
+
+
+def _coverage_receipt(
+    ctx: EnrichmentContext, *, outcome: str, reason: str | None, capture_on: bool | None = None
+) -> Any:
+    """#469 production coverage receipt for the queue node; None if it cannot be built (never blocks
+    the write). ``capture_on=None`` reads the capture flag here, so a context without it gets no
+    receipt (reads unknown) instead of a failed write."""
+    try:
+        return build_coverage_receipt(
+            capture_on=replay_capture_enabled(ctx) if capture_on is None else capture_on,
+            outcome=outcome,
+            reason=identifier(reason)[:120] if reason else None,
+            settings_sha256=getattr(ctx, "result_settings_sha256", "") or None,
+            chat_model=chat_model_name(getattr(ctx, "graphiti_client", None)),
+        )
+    except (ValueError, AttributeError):
+        logger.debug("coverage receipt not built episode_id=%s", ctx.episode_uuid, exc_info=True)
+        return None
+
+
+async def _mark_ready(
+    ctx: EnrichmentContext,
+    *,
+    resolved_episode_uuid: str,
+    nodes_touched: int,
+    edges_touched: int,
+    node_uuids: list[str],
+    edge_uuids: list[str],
+    repair_turn_ids: tuple[str, ...] = (),
+    from_link: bool = False,
+    policy_empty_reason: str | None = None,
+) -> bool:
+    """READY write. Capture off: the unchanged ``mark_episode_ready`` call.
+
+    Capture on (#469 D0 b): stage the observation first (off the loop), then write READY and the
+    twin receipt in one fenced transaction. A fenced READY raises ``FenceLost``; ``not_owner``
+    returns False so the caller runs its existing skip path. A staged row whose READY did not
+    commit is deleted, best effort.
+    """
+    reason_kwargs = {"policy_empty_reason": policy_empty_reason} if policy_empty_reason is not None else {}
+    replay = active_replay_context()
+    if replay is not None and not (
+        getattr(ctx, "claim_fence", None) is not None
+        and getattr(ctx, "gate_fence", None) is not None
+        and replay_capture_enabled(ctx)
+    ):
+        # A replay without fences and a capture cannot run point 2, so it must not write READY.
+        raise replay.note_divergence("finalize_candidates", "replay_without_capture")
+    if not (
+        getattr(ctx, "claim_fence", None) is not None
+        and getattr(ctx, "gate_fence", None) is not None
+        and replay_capture_enabled(ctx)
+    ):
+        return ctx.graph_adapter.mark_episode_ready(
+            ctx.episode_uuid,
+            worker_id=ctx.worker_id,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            claim_started_at=ctx.claimed.get("processing_started_at"),
+            coverage=_coverage_receipt(
+                ctx,
+                outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+                reason=policy_empty_reason,
+            ),
+            **reason_kwargs,
+        )
+
+    capture = None if from_link else active_candidate_capture()
+    log = None if from_link else active_request_log()
+    namespace = ctx.claim_fence.namespace_key
+    reason = capture_unavailable_reason(log, capture)
+    if replay is not None and replay.migrate:
+        # #469 migration: the same finalize checks as a replay, then the normal staging path below
+        # writes the target's own observation and a full receipt (F-B), plus ``migrated_from``.
+        _replay_finalize_checks(replay, reason, capture)
+    elif replay is not None:
+        return await _mark_ready_replayed(
+            ctx, replay, reason=reason, capture=capture, log=log,
+            resolved_episode_uuid=resolved_episode_uuid, nodes_touched=nodes_touched,
+            edges_touched=edges_touched, node_uuids=node_uuids, edge_uuids=edge_uuids,
+            policy_empty_reason=policy_empty_reason,
+        )
+    digest: str | None = None
+    if reason is None:
+        try:
+            observation, vectors, subjects = build_observation(
+                log, capture, namespace=namespace, source_episode_uuid=ctx.episode_uuid,
+                capture_id=capture.capture_id, repair_turn_ids=repair_turn_ids,
+                settings_sha256=getattr(ctx, "result_settings_sha256", ""),
+            )
+            digest = await asyncio.to_thread(
+                observation_store.stage, observation, subjects, vectors, ctx.gate_fence.epoch,
+                twin_uuid=resolved_episode_uuid, queue_uuid=ctx.episode_uuid,
+            )
+        except ObservationIncomplete:
+            if replay is not None:  # a migration's output must be a full snapshot
+                raise replay.note_divergence("observation", "observation_incomplete") from None
+            reason = "observation_incomplete"
+    fields = build_receipt_fields(
+        outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+        unavailable_reason=reason,
+        observation_sha256=digest,
+        claimed=ctx.claimed,
+        log=log,
+        capture=capture,
+        output_sha=output_sha256(
+            node_uuids, edge_uuids, nodes_touched, edges_touched, policy_empty_reason
+        ),
+    )
+    if replay is not None:
+        source = replay.reference or {}
+        fields["migrated_from"] = f"{source.get('store_id')}:{source.get('observation_sha256')}"
+    committed = False
+    try:
+        result = await asyncio.to_thread(
+            ctx.graph_adapter.mark_episode_ready_with_receipt,
+            ctx.episode_uuid,
+            worker_id=ctx.worker_id,
+            claim_started_at=ctx.claimed.get("processing_started_at"),
+            twin_uuid=resolved_episode_uuid,
+            namespace=namespace,
+            gate_epoch=ctx.gate_fence.epoch,
+            capture_id=capture.capture_id if capture is not None else None,
+            receipt_fields=fields,
+            resolved_episode_uuid=resolved_episode_uuid,
+            nodes_touched=nodes_touched,
+            edges_touched=edges_touched,
+            policy_empty_reason=policy_empty_reason,
+            coverage=_coverage_receipt(
+                ctx,
+                outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+                reason=policy_empty_reason,
+                capture_on=True,
+            ),
+        )
+        committed = result == "ready"
+    finally:
+        if digest is not None and not committed:
+            try:
+                await asyncio.to_thread(observation_store.delete, digest)
+            except Exception:  # noqa: BLE001 - the sweep reclaims it
+                logger.debug("staged observation delete failed digest=%s", digest, exc_info=True)
+    if committed and digest is not None:
+        try:
+            await asyncio.to_thread(
+                observation_store.add_subjects, namespace, digest, [*node_uuids, *edge_uuids]
+            )
+        except Exception:  # noqa: BLE001 - best effort; the source subject already covers the text
+            logger.debug("observation subject index failed digest=%s", digest, exc_info=True)
+    return committed
+
+
+def _replay_finalize_checks(replay: Any, reason: str | None, capture: Any) -> None:
+    """A replay or migration with an incomplete capture diverges; then verification point 2."""
+    if reason is not None:
+        if reason.startswith("request_log"):
+            raise replay.note_divergence("chat_requests", reason)
+        if reason.startswith("embed_log"):
+            raise replay.note_divergence("embed_requests", reason)
+        raise replay.note_divergence("candidates", reason)
+    replay.check_universe(
+        "finalize", finalize_universe_sha256(capture), CANDIDATE_SCOPE, None
+    )
+
+
+async def _mark_ready_replayed(
+    ctx: EnrichmentContext,
+    replay: Any,
+    *,
+    reason: str | None,
+    capture: Any,
+    log: Any,
+    resolved_episode_uuid: str,
+    nodes_touched: int,
+    edges_touched: int,
+    node_uuids: list[str],
+    edge_uuids: list[str],
+    policy_empty_reason: str | None,
+) -> bool:
+    """READY under a ReplayContext: verification point 2, then a REFERENCE receipt (no staging)."""
+    _replay_finalize_checks(replay, reason, capture)
+    reference = replay.reference or {}
+    fields = build_receipt_fields(
+        outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+        unavailable_reason=None,
+        observation_sha256=reference.get("observation_sha256"),
+        claimed=ctx.claimed,
+        log=log,
+        capture=capture,
+        output_sha=output_sha256(
+            node_uuids, edge_uuids, nodes_touched, edges_touched, policy_empty_reason
+        ),
+    )
+    fields["observation_store_id"] = reference.get("store_id")
+    fields["replayed_from"] = reference.get("replayed_from")
+    result = await asyncio.to_thread(
+        ctx.graph_adapter.mark_episode_ready_with_receipt,
+        ctx.episode_uuid,
+        worker_id=ctx.worker_id,
+        claim_started_at=ctx.claimed.get("processing_started_at"),
+        twin_uuid=resolved_episode_uuid,
+        namespace=ctx.claim_fence.namespace_key,
+        gate_epoch=ctx.gate_fence.epoch,
+        capture_id=capture.capture_id,
+        receipt_fields=fields,
+        resolved_episode_uuid=resolved_episode_uuid,
+        nodes_touched=nodes_touched,
+        edges_touched=edges_touched,
+        policy_empty_reason=policy_empty_reason,
+        coverage=_coverage_receipt(
+            ctx,
+            outcome=reusable_outcome(node_uuids, edge_uuids, nodes_touched, edges_touched),
+            reason=policy_empty_reason,
+            capture_on=True,
+        ),
+    )
+    return result == "ready"

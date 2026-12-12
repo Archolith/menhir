@@ -362,7 +362,7 @@ async def test_ingest_step_recovers_after_first_embed_deadline(
             await asyncio.Future()
         return [0.5, 0.5]
 
-    monkeypatch.setattr(enrichment_steps, "_SOURCE_MEMORY_EMBED_TIMEOUT_S", 0.01)
+    monkeypatch.setattr("menhir.services.enrichment_steps_extraction._SOURCE_MEMORY_EMBED_TIMEOUT_S", 0.01)
     stub_graphiti_client.embed_query = embed
     ctx = _ctx(
         stub_graphiti_client, stub_memory_graph_adapter,

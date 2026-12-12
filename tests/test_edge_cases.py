@@ -625,7 +625,8 @@ class TestPartialStampFailure:
             get_queue_depth=lambda: 0,
         )
 
-        with patch("menhir.services.enrichment_steps.record_mcp_event"):
+        with patch("menhir.services.enrichment_steps_early.record_mcp_event"), \
+                patch("menhir.services.enrichment_steps_stamp.record_mcp_event"):
             handled = await finalize_from_link(ctx)
         assert handled is True
 

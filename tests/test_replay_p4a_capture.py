@@ -478,9 +478,9 @@ async def test_capture_on_without_a_bound_capture_is_unavailable_and_off_the_loo
 
 def _patch_staging(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
     calls: dict[str, list[Any]] = {"stage": [], "delete": [], "subjects": []}
-    monkeypatch.setattr(enrichment_steps, "capture_unavailable_reason", lambda _l, _c: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.capture_unavailable_reason", lambda _l, _c: None)
     monkeypatch.setattr(
-        enrichment_steps, "build_observation",
+        "menhir.services.enrichment_steps_finalize.build_observation",
         lambda *_a, **_k: (GraphitiObservation(namespace="ns", source_episode_uuid="q1", capture_id="c"), [], []),
     )
 
@@ -506,7 +506,7 @@ main_thread = threading.get_ident()
 async def _run_ready(adapter: Any) -> bool:
     capture, log = CandidateCapture(), GraphitiRequestLog()
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(enrichment_steps, "active_request_log", lambda: log)
+        mp.setattr("menhir.services.enrichment_steps_finalize.active_request_log", lambda: log)
         async with bound_candidate_capture(capture):
             return await enrichment_steps._mark_ready(
                 _ctx(True, adapter), resolved_episode_uuid="t1", nodes_touched=1, edges_touched=1,
@@ -576,7 +576,7 @@ async def test_observation_incomplete_makes_an_unavailable_receipt_and_stages_no
     def incomplete(*_a: Any, **_k: Any) -> Any:
         raise store.ObservationIncomplete("x")
 
-    monkeypatch.setattr(enrichment_steps, "build_observation", incomplete)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.build_observation", incomplete)
     adapter = MagicMock()
     adapter.mark_episode_ready_with_receipt.return_value = "ready"
     assert await _run_ready(adapter) is True

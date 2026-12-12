@@ -73,7 +73,8 @@ async def test_worker_collision_parks_evidence_without_any_semantic_dispatch(
     )
     adapter.pending_episode_rows[episode_uuid].update(claim)
     failures: list[dict[str, object]] = []
-    monkeypatch.setattr(steps, "record_failure_event", lambda **data: failures.append(data))
+    monkeypatch.setattr("menhir.services.enrichment_steps_early.record_failure_event", lambda **data: failures.append(data))
+    monkeypatch.setattr("menhir.services.enrichment_steps_failure.record_failure_event", lambda **data: failures.append(data))
     service = IngestService(
         graphiti_client=stub_graphiti_client, graph_adapter=adapter, llm=stub_llm_adapter,
     )

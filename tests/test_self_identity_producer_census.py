@@ -225,13 +225,13 @@ def test_self_identity_producer_census_is_closed():
         {"src/menhir/domain/self_identity.py:self_context_for_pending_episode": 2}
     )
     assert factories == Counter(
-        {"src/menhir/services/enrichment_steps.py:run_graphiti_extraction": 1}
+        {"src/menhir/services/enrichment_steps_extraction.py:run_graphiti_extraction": 1}
     )
     assert endpoint_constructors == Counter(
         {"src/menhir/domain/self_identity.py:self_subject_endpoint_for_claim": 1}
     )
     assert endpoint_factories == Counter(
-        {"src/menhir/services/enrichment_steps.py:run_graphiti_extraction": 1}
+        {"src/menhir/services/enrichment_steps_extraction.py:run_graphiti_extraction": 1}
     )
     assert declarations == Counter(
         {
@@ -245,6 +245,6 @@ def test_self_identity_producer_census_is_closed():
             "src/menhir/domain/self_identity.py:proves_self_subject": 1,
             "src/menhir/infrastructure/graphiti_extraction_policy.py:_record_self_binding": 1,
             "src/menhir/infrastructure/self_binding.py:bind_canonical_self": 1,
-            "src/menhir/services/enrichment_steps.py:add_episode_with_timeout": 1,
+            "src/menhir/services/enrichment_steps_failure.py:add_episode_with_timeout": 1,
         }
     )
