@@ -104,12 +104,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "replay into a disposable target after the CLI verifies the source markers and target",
     ),
     CopierEntry(
-        _I + "falkor_backend._consolidation_cypher", "compress_node_falkor",
+        _I + "falkor_backend._consolidation_cypher_decay", "compress_node_falkor",
         "entity content read before the scrub", Gate.G_COPY,
         "native implementation of R2 CF-338 with the same epoch, marker and rederive guards",
     ),
     CopierEntry(
-        _I + "falkor_backend._consolidation_cypher", "complete_rehydration_falkor",
+        _I + "falkor_backend._consolidation_cypher_decay", "complete_rehydration_falkor",
         "merged text over an archived original", Gate.G_COPY,
         "native implementation of R2 CF-338 checks source markers and in-flight erasure",
     ),

@@ -183,11 +183,11 @@ CLASSIFIED = {
         ("derived", "removes a rejected Graphiti twin during fenced publish compensation"),
     _I + "falkor_backend/__init__.py::FalkorBackend.reset_incomplete_replay_episode":
         ("replay-only", "clears an unpublished queue node before replay into the target"),
-    _I + "falkor_backend/_consolidation_cypher.py::bridge_and_delete_falkor":
+    _I + "falkor_backend/_consolidation_cypher_gates.py::bridge_and_delete_falkor":
         ("automatic", "native decay deletion behind the same _run_decay switch"),
-    _I + "falkor_backend/_consolidation_cypher.py::delete_entities_returning_uuids_falkor":
+    _I + "falkor_backend/_consolidation_cypher_session.py::delete_entities_returning_uuids_falkor":
         ("automatic", "native TTL sweep and operator delete behind the same coordinator"),
-    _I + "falkor_backend/_consolidation_cypher.py::delete_session_nodes_falkor":
+    _I + "falkor_backend/_consolidation_cypher_session.py::delete_session_nodes_falkor":
         ("automatic", "native session purge behind the same adapter delegate"),
     _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
         ("derived", "clears an unlinked empty twin before re-extraction"),

@@ -1,3 +1,17 @@
+## 2026-12-12 - Split the Falkor consolidation cypher module into topic modules
+
+- `src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py`
+  (1,612 lines) is now a facade re-exporting the full original surface
+  from `_consolidation_cypher_helpers.py` and six topic modules
+  (`_decay`, `_gates`, `_session`, `_conflicts`, `_resolution`, `_resolve`),
+  largest 395 lines (`resolve_conflict_group_falkor` alone). Bodies moved
+  verbatim; module namespace (59 names) and all 35 signatures unchanged.
+- Erasure copier registry and auto-mutation census entries retargeted to
+  the owning submodules. `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals unchanged (import-cycle modules +7: the
+  new submodules join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split anchored_time into core constants and topic modules
 
 - `src/menhir/infrastructure/anchored_time.py` (1,385 lines) is now a
@@ -136,20 +150,4 @@
   and `test_self_identity.py` exempt the adapter module family by prefix.
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
   (two new modules join the adapter's existing import-cycle component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split the typed_scalar_rules god file into topic modules
-
-- `src/menhir/services/typed_scalar_rules.py` (3,145 lines) is now a facade re-exporting
-  the original module surface from ten topic modules: `typed_scalar_rules_source.py`,
-  `_prompt`, `_proposal`, `_grounding`, `_parse`, `_gate`, `_commit`, `_semantics`,
-  `_temporal`, and `_binding`. Function bodies moved verbatim; imports and signatures
-  unchanged, including the private names tests import from the facade.
-- Two import cycles in the naive slicing were broken by ownership, not lazy imports:
-  `_req_episode_index` moved to the proposal module, the gate decision types/constants
-  to the gate module, `_occurrence_count_value` to parse, and binding's
-  `TypedScalarProposal` import is TYPE_CHECKING-only (annotation-only use).
-- `tests/test_high_wave5_explorer_domain.py` — the normalized-frequency source check now
-  reads `typed_scalar_rules_parse.py`. `scripts/quality_ratchet_baseline.json` —
-  redistributed per file with rule totals unchanged and no new import-cycle modules.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
