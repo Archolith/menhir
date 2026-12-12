@@ -310,7 +310,10 @@ async def test_enrichment_past_the_ceiling_fails_with_deadline_exceeded(
     persisted failure is graded retryable (which would refund the attempt and loop forever)."""
     failures: list[dict[str, object]] = []
     monkeypatch.setattr(
-        "menhir.services.enrichment_steps.record_failure_event", lambda **kw: failures.append(kw)
+        "menhir.services.enrichment_steps_failure.record_failure_event", lambda **kw: failures.append(kw)
+    )
+    monkeypatch.setattr(
+        "menhir.services.enrichment_steps_early.record_failure_event", lambda **kw: failures.append(kw)
     )
     seen: list[BaseException] = []
 
