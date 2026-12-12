@@ -175,7 +175,7 @@ async def test_extraction_hook_threads_the_flag(monkeypatch) -> None:
             copy.llm_client = update["llm_client"]
             return copy
 
-    monkeypatch.setattr(policy, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
     context = SimpleNamespace(
         clients=_Clients(), episode=SimpleNamespace(uuid="g-1", valid_at=SPEECH), previous_episodes=[],
         entity_types=None, excluded_entity_types=None, edge_type_map={}, edge_types=None,

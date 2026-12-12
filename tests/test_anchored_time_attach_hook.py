@@ -331,7 +331,7 @@ async def _drive_hook(monkeypatch, hook) -> dict:
         seen.update(kwargs)
         return [], [], {}
 
-    monkeypatch.setattr(policy, "_run_graphiti_combined_extraction", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_anchored_time._run_graphiti_combined_extraction", fake_extract)
     policy.begin_extraction_receipt("ep-1", TURN, turn_role="user")
     try:
         await hook.extract_single_episode(_context())

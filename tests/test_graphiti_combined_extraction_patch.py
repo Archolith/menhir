@@ -233,7 +233,7 @@ async def test_hook_performs_extraction_and_returns_a_result(monkeypatch) -> Non
         assert not kwargs["custom_extraction_instructions"]
         return [node], [edge], {"node-1": [0]}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
 
     patches.begin_extraction_receipt("ep-1", "user: Alice owns coins.")
     try:
@@ -284,7 +284,7 @@ async def test_hook_sanitizes_the_combined_payload_through_the_llm_proxy(monkeyp
         obj = CombinedExtraction(**payload)
         return list(obj.extracted_entities), list(obj.edges), {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
 
     patches.begin_extraction_receipt("ep-1", "user: Alice owns 37 coins.")
     try:
