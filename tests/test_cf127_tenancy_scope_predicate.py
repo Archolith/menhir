@@ -83,7 +83,10 @@ BASELINE: dict[str, int] = {
     "infrastructure/base/graph_reads.py": 7,
     # This class moved verbatim from work_artifact_repository.py during backend extraction.
     "infrastructure/base/work_artifact_base.py": 8,
-    "infrastructure/episode_lifecycle.py": 7,
+    # episode_lifecycle.py split into topic modules (2026-12-11): redistributed, total unchanged.
+    "infrastructure/episode_lifecycle_evidence.py": 3,
+    "infrastructure/episode_lifecycle_processing.py": 1,
+    "infrastructure/episode_lifecycle_self.py": 3,
     "infrastructure/episode_maintenance.py": 3,
     "infrastructure/episode_stamping.py": 1,
     # #574, owner-approved 2026-11-09: copies graphiti's own `group_id IN $group_ids` so the

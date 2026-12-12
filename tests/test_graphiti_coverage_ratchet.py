@@ -28,7 +28,10 @@ _STAMP = re.compile(
 
 # Writers the scan must find, so the ratchet cannot silently match nothing.
 _KNOWN_WRITER_FILES = {
-    "infrastructure/episode_lifecycle.py",
+    "infrastructure/episode_lifecycle_core.py",
+    "infrastructure/episode_lifecycle_evidence.py",
+    "infrastructure/episode_lifecycle_processing.py",
+    "infrastructure/episode_lifecycle_ready.py",
     "infrastructure/episode_maintenance.py",
     "infrastructure/memory_queries.py",
     "infrastructure/cypher.py",
@@ -92,7 +95,7 @@ def test_ratchet_finds_known_writers() -> None:
     found = {rel for rel, _, _ in _writers()}
     missing = _KNOWN_WRITER_FILES - found
     assert not missing, f"ratchet matched no READY/FAILED writer in {sorted(missing)}"
-    lifecycle = [w for w in _writers() if w[0] == "infrastructure/episode_lifecycle.py"]
+    lifecycle = [w for w in _writers() if w[0].startswith("infrastructure/episode_lifecycle")]
     assert len(lifecycle) >= 4
 
 

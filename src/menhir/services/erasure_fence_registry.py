@@ -59,13 +59,13 @@ _AL = "Not memory text; listed only because ENTITY_STRUCTURAL_PROPERTIES lacks "
 COPIERS: tuple[CopierEntry, ...] = (
     # ------------------------------------------------------------------ gated
     CopierEntry(
-        _I + "episode_lifecycle", "EpisodeLifecycleRepository.create_evidence_projection",
+        _I + "episode_lifecycle_evidence", "EvidenceProjectionMixin.create_evidence_projection",
         "TurnEvidence text of an existing turn", Gate.G_CREATE,
         "fence lock + erasing_ops = 0 + markers on turn and projection + created_epoch "
-        "(episode_lifecycle.py, lane G class 2 #13)",
+        "(episode_lifecycle_evidence.py, lane G class 2 #13)",
     ),
     CopierEntry(
-        _I + "episode_lifecycle", "EpisodeLifecycleRepository.ensure_self_entity",
+        _I + "episode_lifecycle_self", "EpisodeSelfMixin.ensure_self_entity",
         "fixed self-entity summary", Gate.G_CREATE,
         "fence lock + erasing_ops + created_epoch (lane G class 2 #14)",
     ),
@@ -288,7 +288,7 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     # ------------------------------------------------------------------ exempt: fresh text
     CopierEntry(
-        _I + "episode_lifecycle", "EpisodeLifecycleRepository.create_pending_episode",
+        _I + "episode_lifecycle_pending", "PendingEpisodeMixin.create_pending_episode",
         "new memory text from the ingest caller", Gate.EXEMPT,
         "writes only text the caller supplies fresh under a new uuid4 (ingest_intake.py:130); no "
         "erased source",

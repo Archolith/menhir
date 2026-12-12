@@ -1,0 +1,295 @@
+"""Episodic twins and erasure-compensation records.
+
+Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_lifecycle.
+"""
+
+from __future__ import annotations
+
+from menhir.domain.namespace import (
+    normalize_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
+from menhir.infrastructure.falkor import FalkorLiteRepository
+
+
+class EpisodeTwinMixin:
+    """Episodic twins and erasure-compensation records."""
+
+    def episodic_twin_uuids(self, node_uuid: str) -> list[str]:
+        """The other `:Episodic` node(s) of the same memory, in the same namespace (read-only).
+
+        Each memory has Menhir's queue node and the Graphiti episode it resolves to
+        (`resolved_episode_uuid`). Erasing one must erase the other: the Graphiti episode keeps the
+        verbatim content (audit Q1 / #119). Returns the Graphiti episode for a queue node and the
+        queue node(s) for a Graphiti episode; nothing for any other uuid. A twin in a different
+        canonical namespace is never returned -- the erasure was authorized for the target's silo.
+        """
+        rows = self._execute(
+            """
+            MATCH (n:Episodic {uuid: $uuid})
+            OPTIONAL MATCH (g:Episodic)
+            WHERE n.resolved_episode_uuid IS NOT NULL AND g.uuid = n.resolved_episode_uuid
+            OPTIONAL MATCH (q:Episodic)
+            WHERE q.resolved_episode_uuid = n.uuid
+            WITH n, [t IN collect(DISTINCT g) + collect(DISTINCT q) WHERE t IS NOT NULL] AS twins
+            UNWIND CASE WHEN size(twins) = 0 THEN [null] ELSE twins END AS t
+            RETURN n.namespace AS n_namespace, n.group_id AS n_group_id,
+                   t.uuid AS uuid, t.namespace AS t_namespace, t.group_id AS t_group_id
+            """,
+            params={"uuid": node_uuid},
+        )
+
+        def silo(namespace: object, group_id: object) -> str:
+            # Same precedence as the delete cascade's namespace key: namespace, then group_id.
+            return normalize_namespace(namespace if namespace is not None else group_id)
+
+        twins: list[str] = []
+        for row in rows:
+            twin = row.get("uuid")
+            if not twin or twin == node_uuid or twin in twins:
+                continue
+            if silo(row.get("t_namespace"), row.get("t_group_id")) != silo(
+                row.get("n_namespace"), row.get("n_group_id")
+            ):
+                continue
+            twins.append(str(twin))
+        return twins
+
+    def episode_erased_by_user(self, episode_uuid: str) -> bool:
+        """True when the queue node was flipped by an erase (substage deleted_by_user)."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def link_erased_twin(self, episode_uuid: str, resolved_episode_uuid: str) -> bool:
+        """Guarded write: link an erased queue node to its Graphiti twin and flag compensation."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+            SET n.resolved_episode_uuid = $resolved,
+                n.erasure_compensation_pending = true
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid, "resolved": resolved_episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def list_erased_twin_compensations(self, limit: int) -> list[dict]:
+        """Erased queue nodes whose linked twin still needs erasing."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic)
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.erasure_compensation_pending = true
+            RETURN n.uuid AS uuid, n.resolved_episode_uuid AS resolved_episode_uuid,
+                   n.namespace AS namespace
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [dict(row) for row in rows]
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            erasure_compensation_pending_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return erasure_compensation_pending_falkor(self.neo4j, episode_uuid)
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE n.erasure_compensation_pending = true
+              AND EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            clear_erasure_compensation_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return clear_erasure_compensation_falkor(self.neo4j, episode_uuid)
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE NOT EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            REMOVE n.erasure_compensation_pending
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def find_unlinked_erased_twin(self, episode_uuid: str) -> dict:
+        """Find the unlinked Graphiti twin of an erased queue node (crash backstop).
+
+        Returns {"match": uuid} for exactly one candidate, {"ambiguous": n} for several, {} for none.
+        """
+        node_rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+            RETURN n.namespace AS namespace, n.group_id AS group_id, n.name AS name,
+                   coalesce(n.processing_started_at, n.created_at) AS since
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        if not node_rows:
+            return {}
+        node = node_rows[0]
+        if node.get("name") is None or node.get("since") is None:
+            return {}
+        # Never None: an unscoped tenant fragment would match twins in every namespace. '' and
+        # 'default' are one silo, so the default namespace must still be searched.
+        tenant = str(node.get("namespace") or node.get("group_id") or "").strip() or "default"
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            find_unlinked_erased_twin_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            rows = find_unlinked_erased_twin_falkor(
+                self.neo4j,
+                episode_uuid=episode_uuid,
+                name=node.get("name"),
+                since=node.get("since"),
+                tenant=tenant,
+            )
+        else:
+            rows = self.neo4j.execute(
+                f"""
+                MATCH (e:Episodic)
+                WHERE e.uuid <> $episode_uuid
+                  AND {tenant_scope_cypher("e")}
+                  AND e.name = $name
+                  AND e.created_at >= $since
+                  // Graphiti twins only: Menhir queue nodes always carry processing_state.
+                  AND e.processing_state IS NULL
+                  AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
+                RETURN e.uuid AS uuid
+                """,
+                params={
+                    "episode_uuid": episode_uuid,
+                    "name": node.get("name"),
+                    "since": node.get("since"),
+                    **tenant_scope_params(tenant),
+                },
+            )
+        uuids = sorted({str(row["uuid"]) for row in rows if row.get("uuid")})
+        if len(uuids) == 1:
+            return {"match": uuids[0]}
+        if len(uuids) > 1:
+            return {"ambiguous": len(uuids)}
+        return {}
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            list_unlinked_erased_queue_nodes_falkor,
+        )
+
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            return list_unlinked_erased_queue_nodes_falkor(self.neo4j, limit)
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic)
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+              AND n.erasure_compensation_checked IS NULL
+              // A worker may still be inside add_episode; wait out any enrichment lease.
+              AND coalesce(n.erased_at, datetime('1970-01-01T00:00:00Z'))
+                  < datetime() - duration('PT1H')
+            RETURN n.uuid AS uuid
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [str(row["uuid"]) for row in rows if row.get("uuid")]
+
+    def mark_compensation_checked(self, episode_uuid: str, outcome: str) -> None:
+        """Record that the backstop examined this erased queue node."""
+        self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            SET n.erasure_compensation_checked = $outcome
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid, "outcome": outcome},
+        )
+
+    def erasure_evidence_uuids(
+        self, node_uuid: str, *, caller_namespace: str | None = None
+    ) -> list[str]:
+        """The captured evidence that carries an erased memory's words (read-only).
+
+        For an `:Episodic`: the turns it is `ADMITTED_ON`. For a `:TurnEvidence` (addressed by
+        `turn_id`): itself. For each such turn: its evidence projection (a verbatim copy of the turn)
+        and that projection's Graphiti twin. Returned as turn ids, then episode uuids; never
+        `node_uuid` itself, and nothing outside the target's canonical namespace.
+
+        Without these, erasing a memory left its turn behind and the next Phase 3 pass re-perceived
+        it, so the deleted claim came back (#170 item 5). A turn admitted by several memories is
+        erased with any of them: the cascade already retracts that turn's assertions in that case.
+
+        ``caller_namespace`` (CF-326): when set and the target's home is another namespace, nothing
+        is returned, so a scoped caller never expands into a foreign silo.
+        """
+        rows = self._execute(
+            """
+            MATCH (n)
+            WHERE (n:Episodic AND n.uuid = $uuid) OR (n:TurnEvidence AND n.turn_id = $uuid)
+            OPTIONAL MATCH (n)-[:ADMITTED_ON]->(admitted:TurnEvidence)
+            WITH n, [t IN collect(DISTINCT admitted) WHERE t IS NOT NULL]
+                    + CASE WHEN n:TurnEvidence THEN [n] ELSE [] END AS turns
+            UNWIND CASE WHEN size(turns) = 0 THEN [null] ELSE turns END AS t
+            OPTIONAL MATCH (p:Episodic)
+            WHERE t IS NOT NULL AND p.evidence_projection_of = t.turn_id
+            RETURN n.namespace AS n_namespace, n.group_id AS n_group_id,
+                   t.turn_id AS turn_id, t.namespace AS t_namespace,
+                   p.uuid AS projection_uuid, p.namespace AS p_namespace,
+                   p.group_id AS p_group_id
+            """,
+            params={"uuid": node_uuid},
+        )
+
+        def silo(namespace: object, group_id: object = None) -> str:
+            return normalize_namespace(namespace if namespace is not None else group_id)
+
+        turn_ids: list[str] = []
+        projections: list[str] = []
+        scope = (caller_namespace or "").strip()
+        for row in rows:
+            home = silo(row.get("n_namespace"), row.get("n_group_id"))
+            if scope and home != normalize_namespace(scope):
+                return []
+            turn_id = row.get("turn_id")
+            if not turn_id or silo(row.get("t_namespace")) != home:
+                continue
+            if turn_id != node_uuid and turn_id not in turn_ids:
+                turn_ids.append(str(turn_id))
+            projection = row.get("projection_uuid")
+            if (projection and projection != node_uuid and projection not in projections
+                    and silo(row.get("p_namespace"), row.get("p_group_id")) == home):
+                projections.append(str(projection))
+        episodes = list(projections)
+        for projection in projections:
+            for twin in self.episodic_twin_uuids(projection):
+                if twin != node_uuid and twin not in episodes:
+                    episodes.append(twin)
+        return turn_ids + episodes

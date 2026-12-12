@@ -24,7 +24,7 @@ _SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "menhir"
 # The call-site source files that must route through the shared helper (the four modules named in
 # the brief), plus the helper's own definition module.
 _CALL_SITE_FILES = [
-    "infrastructure/episode_lifecycle.py",
+    "infrastructure/episode_lifecycle_self.py",
     "infrastructure/correlation_queries.py",
     "infrastructure/verifier_repository.py",
 ]

@@ -1,0 +1,281 @@
+"""Failed/pending transitions and processing-state fetches.
+
+Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_lifecycle.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from menhir.domain.recall_visibility import (
+    default_recall_visibility_cypher,
+    memory_retired_cypher,
+)
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
+from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher import (
+    EPISODE_NOT_ERASED,
+    EPISODE_NOT_MARKED,
+    Cypher,
+    EPISODE_PROCESSING_FIELDS,
+    MEMORY_RETURN_FIELDS,
+)
+from menhir.domain.graphiti_coverage_receipt import (
+    GraphitiCoverageReceipt,
+    coverage_params,
+    coverage_set_clauses,
+)
+from menhir.infrastructure.episode_lifecycle_core import _PENDING_EPISODE_TOKEN_PATTERN
+
+
+class EpisodeProcessingMixin:
+    """Failed/pending transitions and processing-state fetches."""
+
+    def mark_episode_failed(
+        self,
+        episode_uuid: str,
+        error: str,
+        *,
+        worker_id: str | None = None,
+        transient_requeue: bool = False,
+        claim_started_at: object | None = None,
+        coverage: GraphitiCoverageReceipt | None = None,
+    ) -> bool:
+        # Neo4j temporal equality includes timezone identity: a stored `Z` value round-trips
+        # through the Python driver as `[UTC]` and compares unequal despite naming one instant.
+        # Epoch seconds + nanoseconds preserve full instant precision for the claim fence.
+        # With an instant supplied, a non-transient owner path requires it too (the transient
+        # path already does); without one the legacy text is unchanged.
+        if claim_started_at is not None and not transient_requeue:
+            owner_instant = (
+                f' AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))'
+            )
+        else:
+            owner_instant = (
+                f' AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))'
+            )
+        query = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where(
+                "n.uuid = $episode_uuid",
+                EPISODE_NOT_MARKED,
+                "(($worker_id IS NULL AND NOT $transient_requeue)"
+                " OR (n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id"
+                + owner_instant,
+            )
+            .set(
+                (
+                    "n.transient_retries = CASE WHEN $transient_requeue"
+                    " THEN coalesce(toInteger(n.transient_retries), 0) + 1"
+                    " ELSE n.transient_retries END",
+                    "n.processing_attempts = CASE WHEN NOT $transient_requeue"
+                    " THEN n.processing_attempts"
+                    " WHEN coalesce(toInteger(n.processing_attempts), 0) > 0"
+                    " THEN toInteger(n.processing_attempts) - 1 ELSE 0 END",
+                    "n.processing_state = 'FAILED'",
+                    "n.processing_stage = 'failed'",
+                    "n.processing_substage = 'failed'",
+                    f"n.processing_substage_started_at = {self._clock_expression}",
+                    "n.processing_progress = CASE"
+                    " WHEN n.processing_progress IS NULL THEN 100.0"
+                    " ELSE n.processing_progress END",
+                    f"n.processing_completed_at = {self._clock_expression}",
+                    "n.processing_owner = null",
+                    "n.processing_lease_expires_at = null",
+                    f"n.processing_heartbeat_at = {self._clock_expression}",
+                    "n.processing_error = $error",
+                    "n.processing_llm_active_task = null",
+                    "n.processing_llm_active_kind = null",
+                    "n.processing_llm_active_model = null",
+                    "n.processing_llm_active_endpoint = null",
+                    *coverage_set_clauses("n", "FAILED", clock_expr=self._clock_expression),
+                )
+            )
+            .return_raw("count(n) AS updated")
+            .build()
+        )
+        rows = self._execute(
+            query,
+            params={
+                "episode_uuid": episode_uuid,
+                "error": error,
+                "worker_id": worker_id,
+                "transient_requeue": transient_requeue,
+                "claim_started_at": claim_started_at,
+                **coverage_params(coverage),
+            },
+        )
+        return bool(rows and int(rows[0].get("updated", 0)) > 0)
+
+    def mark_episode_pending(
+        self,
+        episode_uuid: str,
+        *,
+        retry_after_s: float = 0.0,
+        worker_id: str | None = None,
+        transient_requeue: bool = False,
+        claim_started_at: object | None = None,
+    ) -> bool:
+        retry_clause = (
+            f"n.retry_after = datetime() + duration({{seconds: {int(max(0, retry_after_s))}}})"
+            if retry_after_s > 0
+            else "n.retry_after = null"
+        )
+        native_retry = isinstance(self.neo4j, FalkorLiteRepository) and retry_after_s > 0
+        if native_retry:
+            retry_clause = "n.retry_after = $episode_retry_at"
+        query = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where(
+                "n.uuid = $episode_uuid",
+                EPISODE_NOT_MARKED,
+                f"(($worker_id IS NULL AND NOT $transient_requeue) OR (n.processing_state = 'ENRICHING' AND "
+                f"n.processing_owner = $worker_id AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL "
+                f"AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))",
+            )
+            .set(
+                (
+                    "n.transient_retries = CASE WHEN $transient_requeue"
+                    " THEN coalesce(toInteger(n.transient_retries), 0) + 1"
+                    " ELSE n.transient_retries END",
+                    "n.processing_attempts = CASE WHEN NOT $transient_requeue"
+                    " THEN n.processing_attempts"
+                    " WHEN coalesce(toInteger(n.processing_attempts), 0) > 0"
+                    " THEN toInteger(n.processing_attempts) - 1 ELSE 0 END",
+                    "n.processing_state = 'PENDING'",
+                    "n.processing_stage = 'queued'",
+                    "n.processing_substage = 'circuit_breaker_requeue'",
+                    f"n.processing_substage_started_at = {self._clock_expression}",
+                    "n.processing_owner = null",
+                    "n.processing_lease_expires_at = null",
+                    f"n.processing_heartbeat_at = {self._clock_expression}",
+                    "n.processing_error = null",
+                    "n.processing_llm_active_task = null",
+                    "n.processing_llm_active_kind = null",
+                    "n.processing_llm_active_model = null",
+                    "n.processing_llm_active_endpoint = null",
+                    retry_clause,
+                )
+            )
+            .return_raw("count(n) AS updated")
+            .build()
+        )
+        rows = self._execute(
+            query,
+            params={
+                "episode_uuid": episode_uuid,
+                "worker_id": worker_id,
+                "transient_requeue": transient_requeue,
+                "claim_started_at": claim_started_at,
+                **({"native_retry_seconds": int(max(0, retry_after_s))} if native_retry else {}),
+            },
+        )
+        return bool(rows and int(rows[0].get("updated", 0)) > 0)
+
+    def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
+        # MEMORY_RETURN_FIELDS already includes processing_substage/
+        # processing_substage_started_at and the active LLM task/kind/model/endpoint
+        # fields (SSOT-11, see cypher.py's _PROCESSING_DETAIL_FIELDS docstring). This
+        # call site used to re-add them explicitly from before that fix and was never
+        # cleaned up, producing a RETURN clause with duplicate column aliases --
+        # tolerated silently until now, but a genuine syntax error
+        # (Neo.ClientError.Statement.SyntaxError: "Multiple result columns with the
+        # same name are not supported"), caught live during a 2026-07-12 graphiti-core
+        # 0.29.2 upgrade canary (this path only runs during background enrichment
+        # finalize, which the offline test suite doesn't exercise against a real
+        # Neo4j server).
+        # The raw row is what work fences read. `extraction_skipped_for` and `skip_projection`
+        # let status readers compute a verbatim-skipped client's effective state
+        # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
+        native = isinstance(self.neo4j, FalkorLiteRepository)
+        source_eligible = " AND ".join((
+            menhir_queue_episode_cypher("n"),
+            "n.processing_state IS NOT NULL",
+            # Same as the source-memory read: FAILED stays searchable (#662).
+            EPISODE_NOT_ERASED,
+            EPISODE_NOT_MARKED,
+            non_structural_memory_cypher("n"),
+            default_recall_visibility_cypher("n", native=native),
+        ))
+        query = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where("n.uuid = $episode_uuid")
+            .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
+            .return_fields(
+                MEMORY_RETURN_FIELDS,
+                "n.extraction_skipped_for AS extraction_skipped_for",
+                f"{skip_projection_map_cypher('p')} AS skip_projection",
+                f"coalesce(({source_eligible}), false) AS source_search_eligible",
+                "size(n.content_embedding) AS source_embedding_size",
+                "n.content_embedding_model AS source_embedding_model",
+            )
+            .limit("1")
+            .build()
+        )
+        rows = self._execute(query, params={"episode_uuid": episode_uuid})
+        return rows[0] if rows else None
+
+    def fetch_relevant_pending_episodes(
+        self, query: str, limit: int = 3, *, namespace: str | None = None,
+        include_session: bool = True, session_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        tokens = [token.lower() for token in _PENDING_EPISODE_TOKEN_PATTERN.findall(query or "")]
+        if not tokens:
+            normalized = (query or "").strip().lower()
+            if normalized:
+                tokens = [normalized]
+        if not tokens:
+            return []
+
+        safe_limit = max(1, min(limit, 10))
+        native = dialect_for(self.neo4j).native
+        # FalkorDB cannot compile the native retired predicate (a pattern comprehension) inside
+        # WHERE, so it is projected first and filtered on the result.
+        retired_where = [] if native else [f"NOT {memory_retired_cypher('n', native=False)}"]
+        builder = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where(
+                "n.processing_state IN ['PENDING', 'ENRICHING']",
+                *retired_where,
+                "($namespace IS NULL OR n.namespace = $namespace)",
+                "((coalesce(n.scope, '') <> '' AND n.scope <> 'SESSION') OR "
+                "($include_session AND ($session_id IS NULL OR coalesce(n.session_id, '') = $session_id)))",
+                "ANY(token IN $tokens"
+                " WHERE toLower(coalesce(n.content, '')) CONTAINS token"
+                " OR toLower(coalesce(n.name, '')) CONTAINS token)",
+            )
+        )
+        if native:
+            builder.with_clause(f"n, ({memory_retired_cypher('n', native=True)}) AS _retired").where(
+                "NOT _retired"
+            )
+        cypher = (
+            builder
+            .return_fields(
+                EPISODE_PROCESSING_FIELDS,
+                "labels(n) AS labels",
+                "n.type AS type",
+                "n.scope AS scope",
+                "n.session_id AS session_id",
+                "n.content AS content",
+                "n.summary AS summary",
+                "n.resolved_episode_uuid AS resolved_episode_uuid",
+            )
+            .order_by("coalesce(n.processing_started_at, n.queued_at, n.created_at) ASC, n.uuid")
+            .limit()
+            .build()
+        )
+        return self._execute(
+            cypher,
+            params={
+                "tokens": tokens, "limit": safe_limit, "namespace": namespace,
+                "include_session": include_session, "session_id": session_id,
+            },
+        )

@@ -28,7 +28,8 @@ SEARCH = "search_episode_embeddings"
 TARGETS = (VISIBILITY, SEARCH)
 
 _I = "infrastructure/"
-_EL = _I + "episode_lifecycle.py"
+_ELC = _I + "episode_lifecycle_core.py"
+_ELP = _I + "episode_lifecycle_processing.py"
 _MQ = _I + "memory_queries.py"
 _MQR = "MemoryQueryRepository."
 _SV = _I + "scalar_view_repository.py"
@@ -37,7 +38,7 @@ _SVM = "ScalarViewRepositoryMixin."
 #: (module, enclosing function, target) -> classification.
 CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
-    (_EL, "EpisodeLifecycleRepository.fetch_episode_processing", VISIBILITY): "DEFAULT",
+    (_ELP, "EpisodeProcessingMixin.fetch_episode_processing", VISIBILITY): "DEFAULT",
     (_MQ, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
     (_MQ, _MQR + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
     (_MQ, _MQR + "_fetch_flagged_memories_impl", VISIBILITY): "DEFAULT",
@@ -60,7 +61,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_MQ, _MQR + "search_episode_embeddings", SEARCH): "DELEGATE",
     # --- MAINTENANCE: embedding backfill must cover retired episodes so history can find them ----
     # The listing and the ingest-export coverage read share this population predicate.
-    (_EL, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
+    (_ELC, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
     (_MQ, _MQR + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
     (_MQ, _MQR + "_timeline_anchor_neo4j", VISIBILITY): "HISTORICAL",

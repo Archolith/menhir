@@ -135,7 +135,7 @@ CLASSIFIED = {
     _I + "typed_assertion_models.py::_record_cypher":
         ("derived", "replaces superseded typed assertion link"),
     _I + "cypher.py::Cypher._render_op": ("derived", "query builder rendering, not a call site"),
-    _I + "episode_lifecycle.py::EpisodeLifecycleRepository.clear_uncompleted_twin_link":
+    _I + "episode_lifecycle_claim.py::EpisodeClaimMixin.clear_uncompleted_twin_link":
         ("derived", "drops an uncited empty twin before re-extraction (#905)"),
     _I + "evidence_lifecycle_schema.py::_REPOINT_PUBLICATIONS_CYPHER":
         ("derived", "repoints evidence publications"),

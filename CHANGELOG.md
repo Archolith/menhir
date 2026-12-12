@@ -1,3 +1,17 @@
+## 2026-12-11 - Split the episode_lifecycle god file into core and repository mixins
+
+- `src/menhir/infrastructure/episode_lifecycle.py` (2,777 lines) is now a facade
+  composing eight mixins over `episode_lifecycle_core.py` (shared constants,
+  helpers, and the `_EpisodeGraphTime` clock base; logger name preserved):
+  pending, twins, embedding, evidence, claim, ready, processing, and self.
+  Bodies moved verbatim; construction and signatures unchanged.
+- Census/registry relocations: erasure-fence registry, auto-mutation and retire
+  censuses, cf127/sync-guard baselines (totals preserved), Graphiti coverage
+  ratchet (writers counted across the family), cf158 converted sites, and the
+  cf200 call-site list. `scripts/quality_ratchet_baseline.json` redistributed
+  with rule totals unchanged (nine modules join the existing cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
 
 - `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.
@@ -78,17 +92,3 @@
   plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
   `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
 
-## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
-
-- `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
-  recall names no namespace, reading the default silo where namespace-less writes land (lane reads
-  pass `stamped_namespace(None)`). Other silos' scalar Views stay out of that ranked list, so it
-  never holds a second, conflicting total, and stale-fact suppression runs against the default
-  silo. The count note follows the same rule. Self-tier labeling still needs a namespace. These
-  lanes now also run on unpinned recall that omits the namespace, which adds their reads there.
-- `tests/test_counting_recall_authority_only.py`: a namespace-less recall searches assertions and
-  reads the slot's View in the default silo only, ranks no other silo's scalar View, and plans
-  suppression against the default silo; `tests/test_count_unavailable_hint.py` expects the count
-  note there.
-- `README.md`: totals without a namespace come from the default namespace; pass the hook's
-  workspace as `namespace=` for its totals.
