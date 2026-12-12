@@ -135,9 +135,9 @@ def _ctx(adapter: Any) -> Any:
 
 async def _ready(adapter: Any, replay: ReplayContext, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     staged: list[Any] = []
-    monkeypatch.setattr(enrichment_steps, "capture_unavailable_reason", lambda _l, _c: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.capture_unavailable_reason", lambda _l, _c: None)
     monkeypatch.setattr(
-        enrichment_steps, "build_observation",
+        "menhir.services.enrichment_steps_finalize.build_observation",
         lambda *_a, **_k: (GraphitiObservation(namespace="ns", source_episode_uuid="q1", capture_id="c"), [], []),
     )
 
@@ -148,7 +148,7 @@ async def _ready(adapter: Any, replay: ReplayContext, monkeypatch: pytest.Monkey
     monkeypatch.setattr(enrichment_steps.observation_store, "stage", stage)
     monkeypatch.setattr(enrichment_steps.observation_store, "add_subjects", lambda *a, **k: 0)
     log = GraphitiRequestLog()
-    monkeypatch.setattr(enrichment_steps, "active_request_log", lambda: log)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.active_request_log", lambda: log)
     with bound_replay_context(replay):
         async with bound_candidate_capture(CandidateCapture()):
             await enrichment_steps._mark_ready(
@@ -194,8 +194,8 @@ async def test_an_incomplete_capture_stops_a_migration_instead_of_an_unavailable
 ) -> None:
     adapter = MagicMock()
     replay = ReplayContext(mode=MODE_MIGRATE)
-    monkeypatch.setattr(enrichment_steps, "capture_unavailable_reason", lambda _l, _c: "request_log_incomplete")
-    monkeypatch.setattr(enrichment_steps, "active_request_log", lambda: GraphitiRequestLog())
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.capture_unavailable_reason", lambda _l, _c: "request_log_incomplete")
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.active_request_log", lambda: GraphitiRequestLog())
     with bound_replay_context(replay), pytest.raises(ReplayDiverged):
         async with bound_candidate_capture(CandidateCapture()):
             await enrichment_steps._mark_ready(
@@ -209,13 +209,13 @@ async def test_an_incomplete_capture_stops_a_migration_instead_of_an_unavailable
 async def test_an_incomplete_observation_stops_a_migration(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = MagicMock()
     replay = ReplayContext(mode=MODE_MIGRATE, source_identical=False)
-    monkeypatch.setattr(enrichment_steps, "capture_unavailable_reason", lambda _l, _c: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.capture_unavailable_reason", lambda _l, _c: None)
 
     def incomplete(*_a: Any, **_k: Any) -> Any:
         raise observation_store.ObservationIncomplete("x")
 
-    monkeypatch.setattr(enrichment_steps, "build_observation", incomplete)
-    monkeypatch.setattr(enrichment_steps, "active_request_log", lambda: GraphitiRequestLog())
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.build_observation", incomplete)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize.active_request_log", lambda: GraphitiRequestLog())
     with bound_replay_context(replay), pytest.raises(ReplayDiverged):
         async with bound_candidate_capture(CandidateCapture()):
             await enrichment_steps._mark_ready(

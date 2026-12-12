@@ -32,10 +32,11 @@ def _run(monkeypatch: pytest.MonkeyPatch, link_error: Exception | None) -> Any:
         self_bind_result=SimpleNamespace(bound=True),
         inferred_bind_result=None,
     )
-    monkeypatch.setattr(enrichment_steps, "get_extraction_receipt", lambda: receipt)
-    monkeypatch.setattr(enrichment_steps, "clear_extraction_receipt", lambda: None)
-    monkeypatch.setattr(enrichment_steps, "_fence_check", lambda ctx: None)
-    monkeypatch.setattr(enrichment_steps, "_fenced_write", lambda ctx, call: call(_EXECUTOR))
+    monkeypatch.setattr("menhir.services.enrichment_steps_stamp.get_extraction_receipt", lambda: receipt)
+    monkeypatch.setattr("menhir.services.enrichment_steps_stamp.clear_extraction_receipt", lambda: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_stamp._fence_check", lambda ctx: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize._fence_check", lambda ctx: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize._fenced_write", lambda ctx, call: call(_EXECUTOR))
     adapter = _adapter()
     adapter.link_self_tiers.side_effect = link_error
     ctx = _ctx(adapter, {"namespace": "ns-self"}, inferred_self_mode="enforce")

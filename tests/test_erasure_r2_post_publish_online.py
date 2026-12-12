@@ -144,7 +144,7 @@ def test_cf337_tenancy_error_after_a_fence_loss_is_a_fence_loss(
         )
         raise ValueError("Retention source episode is missing or outside the requested tenant")
 
-    monkeypatch.setattr(enrichment_steps, "_fenced_write", unfenced_then_seal)
+    monkeypatch.setattr("menhir.services.enrichment_steps_finalize._fenced_write", unfenced_then_seal)
 
     with pytest.raises(FenceLost):
         enrichment_steps._record_retention_fenced(ctx, [e])

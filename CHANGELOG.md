@@ -1,3 +1,19 @@
+## 2026-12-11 - Split the enrichment_steps god file into pipeline-step modules
+
+- `src/menhir/services/enrichment_steps.py` (2,220 lines) is now a facade re-exporting
+  the original module surface from eight step modules: `enrichment_steps_context.py`
+  (EnrichmentContext, shared logger), `_helpers`, `_early` (steps 1-2), `_extraction`
+  (step 3 + source-memory embedding), `_repair` (edge-fact repair + anchoring),
+  `_finalize` (step-4 fenced-write/mark-ready helpers), `_stamp`, and `_failure`
+  (step 5 + timeout-bounded add_episode). Bodies moved verbatim; the logger keeps its
+  original name. `stamp_and_finalize` remains one 487-line function (follow-up).
+- Tests patching names on the old module now patch the owning submodule(s)
+  (telemetry seams, extraction-receipt and fence helpers, capture helpers, embed
+  timeout); source-text tests read the owning step modules.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
+  and no new import-cycle modules.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the episode_lifecycle god file into core and repository mixins
 
 - `src/menhir/infrastructure/episode_lifecycle.py` (2,777 lines) is now a facade
@@ -121,11 +137,3 @@
   defaulted `native` parameters, explicit allowlist that can only shrink). `tests/test_cypher_helper_rendering_stable.py`
   pins the Neo4j rendering by digest. `tests/infrastructure/test_recall_visibility_engine_parity.py`: both-engine parity.
 - `_SHARED_CODE_BASELINE`: `datetime(` lowered in `memory_queries.py` (23 -> 22) and `tool_event_repository.py` (1 -> 0).
-
-## 2026-12-07 - CI Neo4j services publish no fixed host port
-
-- `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: `online-tests` and `stdio-e2e` publish the
-  service's 7687 on a Docker-chosen host port (`ports: - 7687`) instead of `7688:7687` / `7690:7687`. A first step
-  writes `TEST_NEO4J_URI` to `$GITHUB_ENV`: on GitHub `bolt://127.0.0.1:<job.services.neo4j.ports['7687']>`, on
-  Forgejo `bolt://neo4j:7687` (service name on the job network, as before). Two runs on one Forgejo runner host
-  collided on 7688 (PR #1212's online-tests failed to start while main's run held it).

@@ -748,7 +748,7 @@ async def test_process_pending_episode_marks_failed_and_requests_retry(
     def fake_record_failure_event(**kwargs: object) -> None:
         failures.append(kwargs)
 
-    monkeypatch.setattr("menhir.services.enrichment_steps.record_failure_event", fake_record_failure_event)
+    monkeypatch.setattr("menhir.services.enrichment_steps_early.record_failure_event", fake_record_failure_event); monkeypatch.setattr("menhir.services.enrichment_steps_failure.record_failure_event", fake_record_failure_event)
 
     adapter = stub_memory_graph_adapter
     service = IngestService(
@@ -796,7 +796,7 @@ async def test_process_pending_episode_marks_timeout_failed_and_requests_retry(
     def fake_record_failure_event(**kwargs: object) -> None:
         failures.append(kwargs)
 
-    monkeypatch.setattr("menhir.services.enrichment_steps.record_failure_event", fake_record_failure_event)
+    monkeypatch.setattr("menhir.services.enrichment_steps_early.record_failure_event", fake_record_failure_event); monkeypatch.setattr("menhir.services.enrichment_steps_failure.record_failure_event", fake_record_failure_event)
 
     adapter = stub_memory_graph_adapter
     service = IngestService(
@@ -1274,7 +1274,7 @@ async def test_process_pending_episode_ready_on_zero_extraction(
     def fake_record_failure_event(**kwargs: object) -> None:
         failures.append(kwargs)
 
-    monkeypatch.setattr("menhir.services.enrichment_steps.record_failure_event", fake_record_failure_event)
+    monkeypatch.setattr("menhir.services.enrichment_steps_early.record_failure_event", fake_record_failure_event); monkeypatch.setattr("menhir.services.enrichment_steps_failure.record_failure_event", fake_record_failure_event)
     service = IngestService(
         graphiti_client=client,
         graph_adapter=adapter,
@@ -1316,7 +1316,7 @@ async def test_process_pending_episode_rejects_oversized_episode_before_graphiti
     def fake_record_failure_event(**kwargs: object) -> None:
         failures.append(kwargs)
 
-    monkeypatch.setattr("menhir.services.enrichment_steps.record_failure_event", fake_record_failure_event)
+    monkeypatch.setattr("menhir.services.enrichment_steps_early.record_failure_event", fake_record_failure_event); monkeypatch.setattr("menhir.services.enrichment_steps_failure.record_failure_event", fake_record_failure_event)
     client = RecordingGraphitiClient()
     adapter = stub_memory_graph_adapter
     service = IngestService(
@@ -1459,7 +1459,7 @@ async def test_process_pending_episode_marks_invalid_graphiti_output_manual_revi
     def fake_record_failure_event(**kwargs: object) -> None:
         failures.append(kwargs)
 
-    monkeypatch.setattr("menhir.services.enrichment_steps.record_failure_event", fake_record_failure_event)
+    monkeypatch.setattr("menhir.services.enrichment_steps_early.record_failure_event", fake_record_failure_event); monkeypatch.setattr("menhir.services.enrichment_steps_failure.record_failure_event", fake_record_failure_event)
     adapter = stub_memory_graph_adapter
     service = IngestService(
         graphiti_client=ParseFailingGraphitiClient(),
@@ -1508,7 +1508,7 @@ async def test_process_pending_episode_marks_empty_graphiti_output_manual_review
     def fake_record_failure_event(**kwargs: object) -> None:
         failures.append(kwargs)
 
-    monkeypatch.setattr("menhir.services.enrichment_steps.record_failure_event", fake_record_failure_event)
+    monkeypatch.setattr("menhir.services.enrichment_steps_early.record_failure_event", fake_record_failure_event); monkeypatch.setattr("menhir.services.enrichment_steps_failure.record_failure_event", fake_record_failure_event)
     adapter = stub_memory_graph_adapter
     service = IngestService(
         graphiti_client=EmptyGraphitiClient(),
@@ -3470,9 +3470,9 @@ async def test_run_graphiti_finalization_respects_namespace_boundary(
         if ctx.episode_uuid == "episode-a":
             first_finalize_started.set()
             await release_first_finalize.wait()
-    monkeypatch.setattr(es, "add_episode_with_timeout", fake_add_episode_with_timeout)
-    monkeypatch.setattr(es, "stamp_and_finalize", fake_stamp_and_finalize)
-    monkeypatch.setattr(es, "record_lifecycle_event", lambda **kwargs: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_extraction.add_episode_with_timeout", fake_add_episode_with_timeout)
+    monkeypatch.setattr("menhir.services.enrichment_steps_extraction.stamp_and_finalize", fake_stamp_and_finalize)
+    monkeypatch.setattr("menhir.services.enrichment_steps_extraction.record_lifecycle_event", lambda **kwargs: None)
 
     gate = IngestGate(2)
     first = asyncio.create_task(

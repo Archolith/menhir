@@ -64,7 +64,7 @@ def test_cf78_a_real_edge_fact_is_admitted(candidate: str) -> None:
 def test_cf78_a_refused_fact_falls_back_rather_than_being_dropped() -> None:
     """The else-branch already existed for the no-repair case. Refusing must route into it, not
     skip the edge -- an edge with no fact at all is a different defect."""
-    source = (_SRC / "services/enrichment_steps.py").read_text(encoding="utf-8")
+    source = (_SRC / "services/enrichment_steps_repair.py").read_text(encoding="utf-8")
     assert '"fact_source": "synthetic_fallback"' in source
     assert "if repaired_fact and _is_admissible_repaired_fact(repaired_fact):" in source
 
@@ -73,7 +73,7 @@ def test_cf78_fact_source_now_has_a_consumer() -> None:
     """The field was written at five sites and read at none -- a provenance marker recording a
     distinction nothing honoured. The validation branch is its first reader: `original` keeps its
     existing treatment, `llm_repaired` is held to the stricter bar."""
-    tree = ast.parse((_SRC / "services/enrichment_steps.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_SRC / "services/enrichment_steps_repair.py").read_text(encoding="utf-8"))
     calls = [
         n
         for n in ast.walk(tree)
