@@ -443,7 +443,7 @@
     "query": 15
   },
   "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py": {
-    "query": 26
+    "query": 28
   },
   "src/menhir/infrastructure/falkor_backend/misc.py": {
     "query": 4
@@ -458,7 +458,7 @@
     "query": 13
   },
   "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py": {
-    "query": 16
+    "query": 17
   },
   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py": {
     "query": 30
@@ -634,7 +634,7 @@
     "query": 9
   },
   "src/menhir/infrastructure/view_projection_repair.py": {
-    "query": 6
+    "query": 7
   },
   "src/menhir/infrastructure/view_query_repository.py": {
     "driver": 7,

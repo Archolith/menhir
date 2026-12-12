@@ -338,6 +338,39 @@ class FalkorViewProjectionRepairRepository:
             terminal=bool(terminal),
         )
 
+    def release(self, claim: ViewProjectionRepairClaim) -> bool:
+        """Return a claimed receipt to pending without recording a failure (#1254).
+
+        Mirrors the Neo4j repository: undoes the claim-time ``attempt_count``
+        increment and clears the lease fields, conditional on the current claim.
+        """
+        repair_key, owner_id, claim_token = self._claim_fields(claim)
+        rows = self._repo.execute(
+            """
+            MATCH (r:ViewProjectionRepair {repair_key: $repair_key})
+            WHERE r.status = 'claimed'
+              AND r.claim_owner = $owner_id
+              AND r.claim_token = $claim_token
+              AND r.lease_expires_at > $now
+            SET r.status = 'pending',
+                r.claim_owner = null,
+                r.claim_token = null,
+                r.lease_expires_at = null,
+                r.attempt_count = CASE
+                    WHEN coalesce(r.attempt_count, 0) > 0 THEN r.attempt_count - 1
+                    ELSE 0
+                END
+            RETURN count(r) AS released
+            """,
+            params={
+                "repair_key": repair_key,
+                "owner_id": owner_id,
+                "claim_token": claim_token,
+                "now": falkor_now(),
+            },
+        )
+        return bool(rows and int(rows[0].get("released", 0) or 0) == 1)
+
     def terminal_not_rebuildable(self, claim: Any, reason: str) -> bool:
         return self._finish_with_error(
             claim,

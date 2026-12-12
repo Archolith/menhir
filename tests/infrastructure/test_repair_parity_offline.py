@@ -251,6 +251,28 @@ def test_fail_and_terminal_keep_lease_checks() -> None:
     assert term_params["terminal"] is True
 
 
+def test_release_returns_to_pending_and_undoes_attempt_increment() -> None:
+    repo, stub = _falkor([[{"released": 1}]])
+
+    assert repo.release(_claim()) is True
+
+    query, params, _ = stub.calls[0]
+    assert params["repair_key"] == _claim().repair_key
+    assert params["owner_id"] == "worker-1"
+    assert params["claim_token"] == "tok-1"
+    assert "r.status = 'pending'" in query
+    assert "r.claim_owner = null" in query
+    assert "r.lease_expires_at = null" in query
+    assert "r.attempt_count = CASE" in query
+    assert "r.attempt_count - 1" in query
+    assert "r.lease_expires_at > $now" in query
+    assert "failure_count" not in query
+    assert "datetime()" not in query
+
+    repo2, _ = _falkor([[{"released": 0}]])
+    assert repo2.release(_claim()) is False
+
+
 def test_produce_and_claim_match_neo4j_repository() -> None:
     # Produce: same canonical key, operation_kind, and synthetic view_key.
     neo_stub = _StubRepo([[{"created": 1}]])

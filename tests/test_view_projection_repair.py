@@ -303,6 +303,41 @@ def test_transient_dispatch_error_still_records_failure() -> None:
 
 
 @pytest.mark.unit
+def test_missing_operation_mid_batch_releases_current_and_remaining_claims() -> None:
+    # #1254 follow-up: the aborted pass must not leave undispatched claims leased
+    # until expiry, nor burn attempt/failure budget on any of them.
+    class _ReleasingStore(_Store):
+        def __init__(self, claims: list[ViewProjectionRepairClaim]) -> None:
+            super().__init__(claims)
+            self.released: list[str] = []
+
+        def release(self, claim: ViewProjectionRepairClaim) -> bool:
+            self.released.append(claim.repair_key)
+            return True
+
+    class _FailSecondScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            if subject_uuid == "subject-2":
+                raise GraphOperationNotImplemented("falkor", "rebuild_scalar_state")
+            return {"complete": True}
+
+    store = _ReleasingStore([
+        _claim(repair_key="k1", subject_uuid="subject-1"),
+        _claim(repair_key="k2", subject_uuid="subject-2"),
+        _claim(repair_key="k3", subject_uuid="subject-3"),
+    ])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_FailSecondScalar())
+
+    with pytest.raises(GraphOperationNotImplemented):
+        service.run_pending(owner_id="worker-f")
+
+    assert store.completed == ["k1"]
+    assert store.released == ["k2", "k3"]
+    assert store.failed == []
+    assert store.terminal == []
+
+
+@pytest.mark.unit
 def test_missing_erasure_receipt_identity_fails_closed_and_pass_is_empty_idempotent() -> None:
     store = _Store([_claim(subject_uuid="")])
     service = ViewProjectionRepairService(store, scalar_rebuilder=_Scalar())

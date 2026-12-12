@@ -506,6 +506,44 @@ def test_view_projection_repair_receipt_parity(matrix_store: Any) -> None:
     assert repairs.receipt_status_counts("op-1") == {"claimed": 1, "complete": 1}
 
 
+@pytest.mark.online
+def test_repair_service_missing_operation_releases_batch_parity(matrix_store: Any) -> None:
+    from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+    from menhir.services.view_projection_repair import ViewProjectionRepairService
+
+    class _GoniRebuilder:
+        def rebuild_scalar_state(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise GraphOperationNotImplemented("parity", "rebuild_scalar_state")
+
+        def rebuild_scalar_history(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise GraphOperationNotImplemented("parity", "rebuild_scalar_history")
+
+    backend = build_graph_backend(matrix_store)
+    repairs = backend.view_projection_repairs()
+    targets = [
+        {"kind": "scalar_state", "namespace": "ns1", "subject_uuid": f"rel-{i}"} for i in (1, 2)
+    ]
+    assert repairs.produce_scalar_rebuild_receipts(operation_id="op-rel", targets=targets) == 2
+
+    service = ViewProjectionRepairService(repairs, scalar_rebuilder=_GoniRebuilder())
+    with pytest.raises(GraphOperationNotImplemented):
+        service.run_pending(owner_id="worker-1", operation_id="op-rel")
+
+    # Nothing failed, nothing leased: both receipts are pending again with the
+    # claim-time attempt increment undone, and they reclaim immediately.
+    assert repairs.receipt_status_counts("op-rel") == {"pending": 2}
+    rows = matrix_store.execute(
+        "MATCH (r:ViewProjectionRepair {operation_id: 'op-rel'})"
+        " RETURN coalesce(r.attempt_count, 0) AS attempts,"
+        " coalesce(r.failure_count, 0) AS failures, r.claim_owner AS owner"
+    )
+    assert rows and all(
+        int(row["attempts"]) == 0 and int(row["failures"]) == 0 and not row["owner"]
+        for row in rows
+    )
+    assert len(repairs.claim_pending(owner_id="worker-2", operation_id="op-rel")) == 2
+
+
 # ---------------------------------------------------------------------------
 # #1255 Orphan cleanup age floor, protected rows, journaling
 # ---------------------------------------------------------------------------

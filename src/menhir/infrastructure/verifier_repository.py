@@ -343,7 +343,11 @@ class VerifierRepository:
                 """,
                 params={**write_params, "adopt_uuid": adopted_uuid},
             )
-            return str(rows[0]["uuid"]) if rows else adopted_uuid
+            if not rows:
+                raise RuntimeError(
+                    f"legacy verifier adoption produced no node: {adopted_uuid}"
+                )
+            return str(rows[0]["uuid"])
         rows = self._neo4j.execute(
             """
             MERGE (v:Entity {is_verifier: true, verifier_key: $key, namespace: $ns_stamped})

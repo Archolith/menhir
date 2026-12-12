@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import silo_key_cypher
 
@@ -364,6 +365,36 @@ class ViewProjectionRepairRepository:
     def fail(self, claim: ViewProjectionRepairClaim, error: str) -> bool:
         """Record a retryable failure, conditional on the still-current claim lease."""
         return self._finish_with_error(claim, status=FAILED, error=error, terminal=False)
+
+    def release(self, claim: ViewProjectionRepairClaim) -> bool:
+        """Return a claimed receipt to pending without recording a failure (#1254).
+
+        Undoes the claim-time ``attempt_count`` increment: a pass aborted before
+        dispatch (e.g. a missing-operation error) must not burn retry budget, and
+        the receipt is immediately reclaimable instead of leased until expiry.
+        Conditional on the still-current claim lease, like every transition here.
+        """
+        rows = self._neo4j.execute(
+            f"""
+            // view_projection_repair:release
+            MATCH (r:ViewProjectionRepair {{repair_key: $repair_key}})
+            WHERE r.status = 'claimed'
+              AND r.claim_owner = $owner_id
+              AND r.claim_token = $claim_token
+              AND r.lease_expires_at > {dialect_for(self._neo4j).now()}
+            SET r.status = 'pending',
+                r.claim_owner = null,
+                r.claim_token = null,
+                r.lease_expires_at = null,
+                r.attempt_count = CASE
+                    WHEN coalesce(r.attempt_count, 0) > 0 THEN r.attempt_count - 1
+                    ELSE 0
+                END
+            RETURN count(r) AS released
+            """,
+            params=self._claim_params(claim),
+        )
+        return bool(rows and int(rows[0].get("released", 0) or 0) == 1)
 
     def terminal_not_rebuildable(self, claim: ViewProjectionRepairClaim, reason: str) -> bool:
         """Record that a claimed legacy/unsupported projection has no lawful rebuild path."""

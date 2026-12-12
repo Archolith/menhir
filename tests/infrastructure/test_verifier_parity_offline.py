@@ -150,31 +150,43 @@ def test_upsert_returns_existing_canonical_without_mutating() -> None:
     assert len(stub.calls) == 1
 
 
+def _safe_incoming() -> dict[str, Any]:
+    return {"rel_type": "VERIFIED_BY", "other_labels": ["Entity"], "silo": "ns1"}
+
+
 def test_upsert_copy_adopts_legacy_verifier_after_edge_safety() -> None:
     repo, stub = _falkor(
         [
             [_candidate()],
-            [{"rel_type": "VERIFIED_BY", "silo": "ns1"}],
+            [_safe_incoming()],
             [{"c": 0}],
             [{"uuid": "legacy-uuid"}],
+            [{"uuid": "legacy-uuid"}],
+            [{"c": 1}],
         ]
     )
 
     assert repo.upsert_verifier(**_BINDING) == "legacy-uuid"
-    assert len(stub.calls) == 4
+    assert len(stub.calls) == 6
     copy_query = stub.calls[3][0]
     assert "MATCH (v:Verifier {uuid: $adopt_uuid})" in copy_query
     assert "SET c = v" in copy_query
-    assert "collect([reg, rel.created_at])" in copy_query
-    assert "DETACH DELETE v" in copy_query
-    assert "LIMIT 1" not in copy_query
+    assert "DETACH DELETE" not in copy_query
+    repoint_query = stub.calls[4][0]
+    assert "UNWIND links AS link" in repoint_query
+    assert "CREATE (reg)-[nr:VERIFIED_BY]->(c)" in repoint_query
+    assert "CREATE (link[0])" not in repoint_query
+    assert "nr.created_at = rel_created_at" in repoint_query
+    delete_query = stub.calls[5][0]
+    assert "DETACH DELETE v" in delete_query
+    assert all("LIMIT 1" not in query for query, _ in stub.calls)
 
 
 def test_upsert_refuses_legacy_adoption_on_cross_silo_edge() -> None:
     repo, stub = _falkor(
         [
             [_candidate()],
-            [{"rel_type": "VERIFIED_BY", "silo": "ns2"}],
+            [{**_safe_incoming(), "silo": "ns2"}],
             [{"c": 0}],
         ]
     )
@@ -187,16 +199,48 @@ def test_upsert_refuses_legacy_adoption_on_cross_silo_edge() -> None:
     assert len(stub.calls) == 3
 
 
+def test_upsert_refuses_legacy_adoption_on_non_entity_verified_by_source() -> None:
+    # A same-silo VERIFIED_BY from a non-:Entity node would not be copied by the
+    # repoint step, so adoption must refuse instead of silently deleting it.
+    repo, stub = _falkor(
+        [
+            [_candidate()],
+            [{**_safe_incoming(), "other_labels": ["Episodic"]}],
+            [{"c": 0}],
+        ]
+    )
+
+    with pytest.raises(RuntimeError, match="refusing to adopt legacy verifier"):
+        repo.upsert_verifier(**_BINDING)
+    assert all("DETACH DELETE" not in query and "CREATE (c:Entity)" not in query
+               for query, _ in stub.calls)
+
+
 def test_upsert_refuses_legacy_adoption_on_unexpected_outgoing_edge() -> None:
     repo, stub = _falkor(
         [
             [_candidate()],
-            [{"rel_type": "VERIFIED_BY", "silo": "ns1"}],
+            [_safe_incoming()],
             [{"c": 1}],
         ]
     )
 
     with pytest.raises(RuntimeError, match="refusing to adopt legacy verifier"):
+        repo.upsert_verifier(**_BINDING)
+    assert all("DETACH DELETE" not in query for query, _ in stub.calls)
+
+
+def test_upsert_raises_when_copy_adoption_produces_no_node() -> None:
+    repo, stub = _falkor(
+        [
+            [_candidate()],
+            [_safe_incoming()],
+            [{"c": 0}],
+            [],
+        ]
+    )
+
+    with pytest.raises(RuntimeError, match="copy-adoption produced no node"):
         repo.upsert_verifier(**_BINDING)
     assert all("DETACH DELETE" not in query for query, _ in stub.calls)
 
@@ -219,6 +263,19 @@ def test_neo4j_upsert_adopts_legacy_node_in_place() -> None:
     assert "coalesce(v.created_at," in query
     assert params["adopt_uuid"] == "legacy-uuid"
     assert params["group_id"] == ""
+
+
+def test_neo4j_upsert_raises_when_adoption_produces_no_node() -> None:
+    candidate = _candidate(labels=["Entity"], namespace="")
+    candidate["verifier_key"] = verifier_key_for("shell", {"cmd": "echo 1"}, "Proj", "Tests")
+    stub = _StubRepo([[candidate], []])
+    repo = VerifierRepository(stub)
+
+    with pytest.raises(RuntimeError, match="adoption produced no node"):
+        repo.upsert_verifier(
+            kind="shell", params={"cmd": "echo 1"}, register_subject="Proj",
+            register_counter="Tests", namespace="default",
+        )
 
 
 def test_select_disqualifies_conflicting_key_verifier_without_is_verifier() -> None:

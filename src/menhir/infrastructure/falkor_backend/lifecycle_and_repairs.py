@@ -348,12 +348,19 @@ class FalkorVerifierRepository:
                     """,
                     {**write_params, "adopt_uuid": adopted_uuid},
                 )
-                return str(rows[0]["uuid"]) if rows else adopted_uuid
+                if not rows:
+                    raise RuntimeError(
+                        f"legacy verifier adoption produced no node: {adopted_uuid}"
+                    )
+                return str(rows[0]["uuid"])
             # Legacy :Verifier node: prove its edges are safe to repoint, then
-            # copy-adopt. The DETACH DELETE below is reached only after the
-            # edge-safety check passes; anything unexpected refuses above it.
+            # copy-adopt in three statements (copy / UNWIND-repoint / delete), each
+            # live-verified against FalkorDBLite grammar. The earlier single
+            # FOREACH form used CREATE (link[0])..., which FalkorDB rejects
+            # ("expected a label, '{', a parameter or ')'"). The DETACH DELETE is
+            # reached only after the edge-safety check and a successful copy.
             self._require_safe_legacy_verifier_edges(adopted_uuid, normalized)
-            rows = self._repo.execute(
+            copied = self._repo.execute(
                 """
                 MATCH (v:Verifier {uuid: $adopt_uuid})
                 CREATE (c:Entity)
@@ -369,18 +376,42 @@ class FalkorVerifierRepository:
                     c.name = coalesce(c.name, $name),
                     c.created_at = coalesce(c.created_at, $now)
                 REMOVE c.kind, c.params_json
-                WITH v, c
-                OPTIONAL MATCH (reg:Entity)-[rel:VERIFIED_BY]->(v)
-                WITH v, c, [link IN collect([reg, rel.created_at]) WHERE link[0] IS NOT NULL] AS links
-                FOREACH (link IN links |
-                    CREATE (link[0])-[nr:VERIFIED_BY]->(c)
-                    SET nr.created_at = link[1])
-                DETACH DELETE v
                 RETURN c.uuid AS uuid
                 """,
                 {**write_params, "adopt_uuid": adopted_uuid},
             )
-            return str(rows[0]["uuid"]) if rows else adopted_uuid
+            if not copied:
+                raise RuntimeError(
+                    f"legacy verifier copy-adoption produced no node: {adopted_uuid}"
+                )
+            self._repo.execute(
+                """
+                MATCH (v:Verifier {uuid: $adopt_uuid}), (c:Entity {uuid: $adopt_uuid})
+                OPTIONAL MATCH (reg:Entity)-[rel:VERIFIED_BY]->(v)
+                WITH c, collect([reg, rel.created_at]) AS links
+                UNWIND links AS link
+                WITH link[0] AS reg, link[1] AS rel_created_at, c
+                WHERE reg IS NOT NULL
+                CREATE (reg)-[nr:VERIFIED_BY]->(c)
+                SET nr.created_at = rel_created_at
+                RETURN c.uuid AS uuid
+                """,
+                {"adopt_uuid": adopted_uuid},
+            )
+            deleted = self._repo.execute(
+                """
+                MATCH (v:Verifier {uuid: $adopt_uuid})
+                DETACH DELETE v
+                RETURN count(v) AS c
+                """,
+                {"adopt_uuid": adopted_uuid},
+            )
+            if not deleted or int(deleted[0].get("c", 0) or 0) != 1:
+                raise RuntimeError(
+                    f"legacy verifier delete after copy-adoption did not remove "
+                    f"exactly one node: {adopted_uuid}"
+                )
+            return adopted_uuid
         rows = self._repo.execute(
             """
             MERGE (v:Entity {is_verifier: true, verifier_key: $key, namespace: $ns_stamped})
@@ -401,16 +432,17 @@ class FalkorVerifierRepository:
         return str(rows[0]["uuid"]) if rows else ""
 
     def _require_safe_legacy_verifier_edges(self, verifier_uuid: str, ns_normalized: str) -> None:
-        """Refuse legacy copy-adoption unless every edge is a same-silo VERIFIED_BY link.
+        """Refuse legacy copy-adoption unless every edge is a same-silo :Entity VERIFIED_BY.
 
-        Runs before any mutation: outgoing edges, non-VERIFIED_BY incoming edges, and
-        cross-silo neighbors all refuse, so the DETACH DELETE in the adoption statement
-        can never strand or silently drop an unexpected link.
+        Runs before any mutation: outgoing edges, non-VERIFIED_BY incoming edges,
+        cross-silo neighbors, and VERIFIED_BY sources that are not ``:Entity`` all
+        refuse -- the repoint step copies only ``:Entity`` sources, so anything else
+        would be silently dropped by the DETACH DELETE.
         """
         incoming = self._repo.execute(
             """
             MATCH (other)-[rel]->(v {uuid: $uuid})
-            RETURN type(rel) AS rel_type,
+            RETURN type(rel) AS rel_type, labels(other) AS other_labels,
                    coalesce(other.namespace, other.group_id, '') AS silo
             """,
             {"uuid": verifier_uuid},
@@ -422,6 +454,7 @@ class FalkorVerifierRepository:
         outgoing_count = int(outgoing[0].get("c", 0) or 0) if outgoing else 0
         unsafe = outgoing_count > 0 or any(
             row.get("rel_type") != "VERIFIED_BY"
+            or "Entity" not in {str(label) for label in (row.get("other_labels") or [])}
             or normalize_namespace(row.get("silo")) != ns_normalized
             for row in incoming or []
         )
