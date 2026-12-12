@@ -31,13 +31,13 @@ _HELPER_MODULE = "domain/recall_visibility.py"
 
 #: (module relative to src/menhir, function) -> why a raw stored-marker read is correct there.
 ALLOWED_RAW_READS: dict[tuple[str, str], str] = {
-    ("infrastructure/memory_queries.py", "retire_memory"):
+    ("infrastructure/memory_queries_retention.py", "retire_memory"):
         "manages the stored marker and its idempotency; derived state must not count as 'already'",
-    ("infrastructure/memory_queries.py", "restore_memory"):
+    ("infrastructure/memory_queries_retention.py", "restore_memory"):
         "manages the stored marker and its idempotency; derived state must not count as 'retired'",
-    ("infrastructure/memory_queries.py", "_episode_retired_lookup"):
+    ("infrastructure/memory_queries_episode_search.py", "_episode_retired_lookup"):
         "episode source-lane label (queue node + twin); episodes are never derived-retired",
-    ("infrastructure/memory_queries.py", "_TIMELINE_RETURN"):
+    ("infrastructure/memory_queries_timeline.py", "_TIMELINE_RETURN"):
         "episode timeline label (queue node + twin); episodes are never derived-retired",
 }
 

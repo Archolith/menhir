@@ -1,3 +1,29 @@
+## 2026-12-11 - Split the memory_queries god file into topic modules
+
+- `src/menhir/infrastructure/memory_queries.py` (4,074 lines) is now a short facade:
+  `MemoryQueryRepository` composes the topic mixins and re-exports the module-level
+  constants and helpers other code imports from it, so public signatures and import
+  paths are unchanged.
+- New `memory_queries_core.py` (shared constants/helpers and `MemoryQueryBase`) and the
+  topic modules `memory_queries_overview.py`, `memory_queries_flagged.py`,
+  `memory_queries_episode_search.py`, `memory_queries_timeline.py`,
+  `memory_queries_candidate.py`, `memory_queries_provenance.py`,
+  `memory_queries_retention.py`, `memory_queries_derived.py`,
+  `memory_queries_rederive.py`, `memory_queries_erasure.py`, and
+  `memory_queries_namespace_erase.py` — method bodies moved verbatim. The largest
+  remaining file is the erasure module (597 lines, dominated by the scalar-cascade
+  method, a follow-up extraction).
+- Census/ratchet tests updated for the new locations with totals preserved:
+  `tests/test_cf127_tenancy_scope_predicate.py` (23 hand-written predicates redistributed;
+  reads 21 because the scanner's SET-clause state no longer spans the old boundaries),
+  `tests/infrastructure/test_graph_backend_sync_guards.py`, `tests/test_auto_mutation_census.py`,
+  `tests/infrastructure/test_engine_argument_guard.py`, `tests/test_memory_retire_census.py`,
+  `tests/test_memory_retired_reads.py`, `tests/test_counting_consolidation.py`,
+  `tests/test_graphiti_coverage_ratchet.py`, and `scripts/quality_ratchet_baseline.json`
+  (rule totals unchanged; the new modules join the import-cycle component `memory_queries`
+  was already in).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
 
 - `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.
@@ -78,17 +104,3 @@
   plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
   `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
 
-## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
-
-- `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
-  recall names no namespace, reading the default silo where namespace-less writes land (lane reads
-  pass `stamped_namespace(None)`). Other silos' scalar Views stay out of that ranked list, so it
-  never holds a second, conflicting total, and stale-fact suppression runs against the default
-  silo. The count note follows the same rule. Self-tier labeling still needs a namespace. These
-  lanes now also run on unpinned recall that omits the namespace, which adds their reads there.
-- `tests/test_counting_recall_authority_only.py`: a namespace-less recall searches assertions and
-  reads the slot's View in the default silo only, ranks no other silo's scalar View, and plans
-  suppression against the default silo; `tests/test_count_unavailable_hint.py` expects the count
-  note there.
-- `README.md`: totals without a namespace come from the default namespace; pass the hook's
-  workspace as `namespace=` for its totals.

@@ -1,0 +1,197 @@
+"""Part of MemoryQueryRepository: Assertion embedding search and candidate metadata hydration.
+
+Composed by menhir.infrastructure.memory_queries.
+"""
+
+from __future__ import annotations
+
+from datetime import (
+    UTC,
+    datetime,
+)
+from typing import Any
+
+from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.infrastructure.vector_indexes import TYPED_ASSERTION_NAME_EMBEDDING
+from menhir.infrastructure.cypher import (
+    Cypher,
+    ENTITY_METADATA_FIELDS,
+    view_provenance_live_field,
+)
+from menhir.infrastructure.verifier_repository import candidate_verifier_evidence_cypher
+from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+
+
+class CandidateHydrationMixin(MemoryQueryBase):
+    """Assertion embedding search and candidate metadata hydration."""
+
+    def search_assertion_embeddings(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 50,
+        namespaces: list[str] | None = None,
+    ) -> list[dict[str, object]]:
+        """Cosine hits over `:TypedAssertion` observation embeddings (Phase 4a.2 observation lane).
+
+        The recall pipeline is otherwise `:Entity`-only (`fetch_candidate_metadata` matches `(n:Entity)`),
+        so a typed-scalar observation is never searched. This is the observation lane's candidate search,
+        mirroring `search_episode_embeddings` but over the assertion log. Only MATERIALIZABLE observations
+        are candidates -- current (`NOT superseded`) and bound (`NOT binding_pending`); a superseded or
+        unbound row must never surface. Scoped by `namespace` (assertions carry `namespace`, not
+        `group_id`). Returns the assertion id + `stated_span` (the recall surface / user's own words) +
+        cosine + the slot/subject identity a downstream deterministic View-authority lookup needs."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).search_assertion_embeddings(
+            query_vector,
+            limit=limit,
+            namespaces=namespaces,
+            vector_catalog=self._vector_catalog,
+        )
+
+    def _search_assertion_embeddings_impl(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int = 50,
+        namespaces: list[str] | None = None,
+        native: bool = False,
+    ) -> list[dict[str, object]]:
+        safe_limit = max(1, min(limit, 500))
+        cosine = (
+            "1 - vec.cosineDistance(a.name_embedding, vecf32($query_vector))"
+            if native
+            else "vector.similarity.cosine(a.name_embedding, $query_vector)"
+        )
+        where = [
+            "a.name_embedding IS NOT NULL",
+            # A stale-dimension embedding is skipped, not raised on (mirrors search_episode_embeddings);
+            # `where` feeds both the scan and the index-candidate post-filter.
+            *([] if native else ["size(a.name_embedding) = size($query_vector)"]),
+            "NOT coalesce(a.superseded, false)",
+            "NOT coalesce(a.binding_pending, false)",
+            "($namespaces IS NULL OR a.namespace IN $namespaces)",
+        ]
+        tail = f"""
+            WITH a, {cosine} AS cosine
+            WHERE cosine IS NOT NULL
+            RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span, cosine,
+                   a.subject_uuid AS subject_uuid, a.subject_display AS subject_display,
+                   a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind,
+                   a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier,
+                   a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at,
+                   coalesce(a.count_object, '') AS count_object,
+                   coalesce(a.count_family, '') AS count_family
+            ORDER BY cosine DESC, a.assertion_id
+            LIMIT $limit
+            """
+        params = {"query_vector": query_vector, "namespaces": namespaces, "limit": safe_limit}
+        rows = self._index_backed(
+            TYPED_ASSERTION_NAME_EMBEDDING, "a", where, tail, params, query_vector, safe_limit
+        )
+        if rows is not None:
+            return rows
+        try:
+            return self.neo4j.execute(
+                f"MATCH (a:TypedAssertion) WHERE {' AND '.join(where)}" + tail, params=params
+            )
+        except Exception as exc:
+            if not (native and "Vector dimension mismatch" in str(exc)):
+                raise
+            page_size = 256
+            after_id = -1
+            top: list[dict[str, object]] = []
+            while True:
+                page_params = {**params, "_after_id": after_id, "_page_size": page_size}
+                rows = self.neo4j.execute(
+                    f"MATCH (a:TypedAssertion) WHERE id(a) > $_after_id AND {' AND '.join(where)} "
+                    "RETURN id(a) AS _row_id, a.assertion_id AS assertion_id, "
+                    "a.stated_span AS stated_span, a.name_embedding AS _embedding, "
+                    "a.subject_uuid AS subject_uuid, a.subject_display AS subject_display, "
+                    "a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind, "
+                    "a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier, "
+                    "a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at, "
+                    "coalesce(a.count_object, '') AS count_object, "
+                    "coalesce(a.count_family, '') AS count_family "
+                    "ORDER BY _row_id ASC LIMIT $_page_size",
+                    params=page_params,
+                )
+                if not rows:
+                    break
+                after_id = int(rows[-1]["_row_id"])
+                for row in rows:
+                    row.pop("_row_id", None)
+                    sim = self._cosine_similarity_py(row.pop("_embedding", None), query_vector)
+                    if sim is None:
+                        continue
+                    row["cosine"] = sim
+                    top.append(row)
+                if len(top) > safe_limit:
+                    top.sort(
+                        key=lambda r: (
+                            -float(r.get("cosine") or 0.0),
+                            str(r.get("assertion_id") or ""),
+                        )
+                    )
+                    top = top[:safe_limit]
+                if len(rows) < page_size:
+                    break
+            top.sort(
+                key=lambda r: (-float(r.get("cosine") or 0.0), str(r.get("assertion_id") or ""))
+            )
+            return top[:safe_limit]
+
+    def fetch_assertion_candidate_metadata(
+        self, assertion_ids: list[str]
+    ) -> list[dict[str, object]]:
+        """Hydrate scoring/display fields for surfaced `:TypedAssertion` observations by id (Phase 4a.2).
+
+        The Entity hydration path (`fetch_candidate_metadata`) matches `(n:Entity)` only, so an
+        observation candidate would be dropped as `meta is None`. This is the parallel non-Entity
+        hydration keyed by `assertion_id`. Returns only MATERIALIZABLE rows (current + bound), so a row
+        that was superseded between search and hydrate is dropped rather than surfaced stale."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_assertion_candidate_metadata(assertion_ids)
+
+    def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        """Fetch scoring-relevant fields for candidate nodes."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_candidate_metadata(node_uuids)
+
+    def _fetch_candidate_metadata_impl(
+        self, node_uuids: list[str], *, native: bool = False
+    ) -> list[dict[str, object]]:
+        if not node_uuids:
+            return []
+        # belief_commit is an optional frontier-era property. Parameterized dynamic
+        # access avoids a Neo4j "property key does not exist" warning on legacy graphs
+        # where the token has never been created, while preserving a normal null value.
+        metadata_fields = tuple(
+            "n[$belief_commit_key] AS belief_commit"
+            if field == "n.belief_commit AS belief_commit"
+            else field
+            for field in ENTITY_METADATA_FIELDS
+        )
+        params: dict[str, Any] = {"uuids": node_uuids, "belief_commit_key": "belief_commit"}
+        if native:
+            metadata_fields = tuple(
+                view_provenance_live_field(incoming_evidence="view_evidence", native=True)
+                if field.endswith(" AS view_provenance_live") else
+                f"{memory_retired_cypher('n', native=True)} AS memory_retired"
+                if field.endswith(" AS memory_retired") else
+                "CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today THEN true ELSE false END AS target_date_passed"
+                if field.endswith(" AS target_date_passed") else field
+                for field in metadata_fields
+            )
+            params["today"] = datetime.now(UTC).date().isoformat()
+        builder = Cypher().match("(n:Entity)").where("n.uuid IN $uuids")
+        if native:
+            builder.raw("CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence }")
+        query = builder.return_fields((*metadata_fields, candidate_verifier_evidence_cypher())).build()
+        return self.neo4j.execute(
+            query,
+            params=params,
+        )

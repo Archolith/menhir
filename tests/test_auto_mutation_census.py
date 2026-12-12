@@ -123,9 +123,9 @@ CLASSIFIED = {
         ("replay-only", "unmerge restores a prior merge"),
     _I + "candidate_repository.py::CandidateRepository.reject_candidate":
         ("operator", "candidate rejection"),
-    _I + "memory_queries.py::MemoryQueryRepository._delete_memory_with_scalar_cascade_in_namespace":
+    _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
         ("operator", "operator-requested erasure"),
-    _I + "memory_queries.py::MemoryQueryRepository.delete_namespace_with_scalar_cascade":
+    _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade":
         ("operator", "namespace delete"),
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.purge_namespace":
         ("operator", "namespace purge"),
@@ -139,11 +139,11 @@ CLASSIFIED = {
         ("derived", "drops an uncited empty twin before re-extraction (#905)"),
     _I + "evidence_lifecycle_schema.py::_REPOINT_PUBLICATIONS_CYPHER":
         ("derived", "repoints evidence publications"),
-    _I + "memory_queries.py::MemoryQueryRepository._derived_edge_body":
+    _I + "memory_queries_derived.py::DerivedErasureMixin._derived_edge_body":
         ("derived", "derived-edge rebuild"),
-    _I + "memory_queries.py::MemoryQueryRepository._derived_entity_write":
+    _I + "memory_queries_derived.py::DerivedErasureMixin._derived_entity_write":
         ("derived", "derived-entity rebuild"),
-    _I + "memory_queries.py::MemoryQueryRepository.apply_derived_rederive":
+    _I + "memory_queries_rederive.py::DerivedRederiveMixin.apply_derived_rederive":
         ("derived", "derived data rebuild"),
     _I + "projection_lifecycle_repository_writes.py::_ProjectionLifecycleWritesMixin.record_preparation_report":
         ("derived", "prunes per-host upgrade status reports untouched for 30 days; no memory (#1154)"),

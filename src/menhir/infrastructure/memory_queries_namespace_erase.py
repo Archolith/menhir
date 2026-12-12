@@ -1,0 +1,407 @@
+"""Part of MemoryQueryRepository: Merge-audit scrub and whole-namespace erasure.
+
+Composed by menhir.infrastructure.memory_queries.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from typing import Any
+from uuid import uuid4
+
+from menhir.domain.namespace import (
+    normalize_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
+from menhir.infrastructure.memory_queries_core import (
+    MemoryQueryBase,
+    NAMESPACE_ERASE_PREDICATE,
+    NAMESPACE_SUBORDINATES_CALL,
+    _NAMESPACE_ERASE_END,
+    _NAMESPACE_ERASE_START,
+    logger,
+)
+
+
+_NAMESPACE_ERASE_PREDICATE_NATIVE = (
+    _NAMESPACE_ERASE_START
+    + """
+               OR (n:TypedEventAssertionHead
+                   AND any(ev IN [(n)-[:HAS_VERSION]->(ev:TypedEventAssertion) | ev] WHERE ev.namespace = $namespace)
+                   AND NOT any(ev2 IN [(n)-[:HAS_VERSION]->(ev2:TypedEventAssertion) | ev2] WHERE ev2.namespace <> $namespace))"""
+    + _NAMESPACE_ERASE_END
+)
+
+_NAMESPACE_SUBORDINATES_CALL_NATIVE = """
+            CALL {
+                WITH direct
+                UNWIND CASE WHEN size(direct) = 0 THEN [null] ELSE direct END AS d
+                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                WITH direct, collect(DISTINCT CASE WHEN (
+                        (d:Todo AND s:TodoLocation)
+                        OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
+                                                OR s:OpenQuestion OR s:ArtifactDeclaration))
+                      )
+                  AND NOT (s IN direct)
+                  AND NOT any(o IN [(o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s) | o] WHERE NOT (o IN direct))
+                THEN s ELSE null END) AS subs
+                RETURN subs
+            }
+"""
+
+NAMESPACE_ERASE_PREDICATE_NATIVE = _NAMESPACE_ERASE_PREDICATE_NATIVE
+NAMESPACE_SUBORDINATES_CALL_NATIVE = _NAMESPACE_SUBORDINATES_CALL_NATIVE
+
+class NamespaceEraseMixin(MemoryQueryBase):
+    """Merge-audit scrub and whole-namespace erasure."""
+
+    def delete_memory(self, node_uuid: str) -> bool:
+        """Compatibility seam that cannot bypass View invalidation or repair journalling."""
+        result = self.delete_memory_with_scalar_cascade(
+            node_uuid, operation_id=uuid4().hex
+        )
+        return bool(result["touched"])
+
+    def scrub_merge_audit_for_episodes(
+        self,
+        erased_uuids: Sequence[str],
+        deleted_entity_uuids: Sequence[str] = (),
+        *,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Tombstone merge_audit entries that copied erased content; such merges become irreversible.
+
+        Survivors are matched inside ``namespace`` only (``None`` is the legacy unscoped
+        behaviour). Needles must be canonical uuids; an entry is tombstoned only when one of its
+        parsed JSON string leaves EQUALS a needle. An entry that mentions a needle but cannot be
+        parsed is left in place and counted in ``merge_audits_unscrubbed``.
+        """
+        import json
+
+        from menhir.domain.erase_target import canonical_uuid_needles
+
+        needles = canonical_uuid_needles([*erased_uuids, *deleted_entity_uuids])
+        result: dict[str, Any] = {
+            "merge_audits_tombstoned": 0,
+            "merge_absorbed_uuids": [],
+            "merge_audits_unscrubbed": 0,
+        }
+        if not needles:
+            return result
+        needle_set = set(needles)
+
+        def _leaves(node: Any) -> Iterator[str]:
+            if isinstance(node, str):
+                yield node
+            elif isinstance(node, dict):
+                for key, val in node.items():
+                    yield str(key)
+                    yield from _leaves(val)
+            elif isinstance(node, (list, tuple)):
+                for val in node:
+                    yield from _leaves(val)
+
+        def _classify(entry: str) -> str:
+            """'keep' (no needle), 'match' (exact leaf hit) or 'unparseable' (mentions a needle)."""
+            try:
+                parsed = json.loads(entry)
+            except (TypeError, ValueError):
+                return "unparseable" if any(u in entry for u in needles) else "keep"
+            return "match" if any(leaf in needle_set for leaf in _leaves(parsed)) else "keep"
+
+        # CONTAINS is only a candidate prefilter over validated uuids; the exact decision is made
+        # per parsed entry in Python.
+        rows = self.neo4j.execute(
+            f"""
+            MATCH (s:Entity)
+            WHERE {tenant_scope_cypher("s")}
+              AND any(entry IN coalesce(s.merge_audit, [])
+                      WHERE any(u IN $all WHERE entry CONTAINS u))
+            RETURN s.uuid AS uuid, s.merge_audit AS merge_audit
+            """,
+            params={"all": needles, **tenant_scope_params(namespace)},
+        )
+        absorbed: list[str] = []
+        for row in rows or []:
+            suuid = row.get("uuid")
+            if not suuid:
+                continue
+            row_unparseable = 0
+            for attempt in range(2):
+                old = [str(e) for e in (row.get("merge_audit") or [])]
+                new: list[str] = []
+                tombstoned = 0
+                unparseable = 0
+                found: list[str] = []
+                for entry in old:
+                    kind = _classify(entry)
+                    if kind == "unparseable":
+                        unparseable += 1
+                    if kind != "match":
+                        new.append(entry)
+                        continue
+                    try:
+                        parsed = json.loads(entry)
+                    except (TypeError, ValueError):
+                        parsed = None
+                    parsed = parsed if isinstance(parsed, dict) else {}
+                    absorbed_uuid = parsed.get("absorbed_uuid")
+                    if absorbed_uuid:
+                        found.append(str(absorbed_uuid))
+                    new.append(json.dumps({
+                        "erased": True,
+                        "absorbed_uuid": absorbed_uuid,
+                        "survivor_uuid": parsed.get("survivor_uuid") or suuid,
+                        "reason": "source_erased",
+                    }))
+                    tombstoned += 1
+                row_unparseable = unparseable
+                if not tombstoned:
+                    break
+                written = self.neo4j.execute(
+                    """
+                    MATCH (s:Entity {uuid: $uuid})
+                    WHERE s.merge_audit = $old
+                    SET s.merge_audit = $new, s.merge_irreversible = true
+                    RETURN count(s) AS updated
+                    """,
+                    params={"uuid": suuid, "old": old, "new": new},
+                )
+                if written and int(written[0].get("updated", 0) or 0) > 0:
+                    result["merge_audits_tombstoned"] += tombstoned
+                    absorbed.extend(found)
+                    break
+                if attempt == 0:
+                    # merge_audit changed under us: re-read once and retry.
+                    again = self.neo4j.execute(
+                        "MATCH (s:Entity {uuid: $uuid}) RETURN s.merge_audit AS merge_audit",
+                        params={"uuid": suuid},
+                    )
+                    row = {"uuid": suuid, "merge_audit": (again[0].get("merge_audit") if again else [])}
+                else:
+                    logger.warning(
+                        "merge_audit scrub lost a compare-and-set twice for %s; entry left in place",
+                        suuid,
+                    )
+                    result["merge_audits_unscrubbed"] += 1
+            result["merge_audits_unscrubbed"] += row_unparseable
+        result["merge_absorbed_uuids"] = list(dict.fromkeys(absorbed))
+        return result
+
+    def delete_namespace_with_scalar_cascade(
+        self, group_id: str, namespace: str, *, operation_id: str
+    ) -> dict[str, Any]:
+        """Atomically delete a graph partition plus its namespace-keyed scalar and event logs (G15/G20).
+
+        In addition to the ``group_id`` partition (which already covers the namespace-keyed
+        :EventConsolidationWatermark cursor) and the scalar/episode namespace rows, deletes the
+        durable event log: every :TypedEventAssertion in the namespace and every
+        :TypedEventAssertionHead that HAS_VERSION to an event assertion in the namespace AND to no
+        event assertion outside it. A shared head (still HAS_VERSION to a surviving assertion in
+        another namespace) is PRESERVED; its deleted CURRENT is repaired by a later idempotent
+        write, and event recall reads durable assertions, so a shared head may temporarily carry no
+        CURRENT without data loss. Scalar repair receipts and return shape are unchanged.
+
+        :TurnEvidence is deleted HERE, inside this query, rather than by a follow-up call. It holds
+        raw user prompts plus ``cwd`` and ``transcript_path``, and it used to be omitted from this
+        clause entirely -- so two of the three deletion paths left it behind. The one path that did
+        purge it did so as a separate, unjournaled step AFTER this saga had already committed, which
+        meant a crash in that window left raw prompts behind with no unresolved erasure row capable
+        of resuming them. Folding the label into this MATCH makes its removal atomic with the rest
+        of the partition, which is the only way that durability argument holds."""
+        namespace_key = normalize_namespace(namespace)
+        native = self._dialect.native
+        doomed_mentions_view = (
+            "any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE evidence IN doomed)"
+            if native else """EXISTS {
+                      MATCH (evidence)-[:MENTIONS]->(v)
+                      WHERE evidence IN doomed
+                  }"""
+        )
+        view_has_events = (
+            "size([(v)-[:EVENT_HISTORY_ENTRY]->(entry:TypedEventAssertion) | entry]) > 0"
+            if native else """EXISTS {
+                             MATCH (v)-[:EVENT_HISTORY_ENTRY]->(:TypedEventAssertion)
+                         }"""
+        )
+        surviving_scalar_source = (
+            "any(source IN [(v)-[:CURRENT_ANCHOR|CONTRIBUTED_TO|HISTORY_ENTRY]->(source:TypedAssertion) | source] "
+            "WHERE NOT source IN doomed)"
+            if native else """EXISTS {
+                             MATCH (v)-[:CURRENT_ANCHOR|CONTRIBUTED_TO|HISTORY_ENTRY]
+                                   ->(source:TypedAssertion)
+                             WHERE NOT source IN doomed
+                         }"""
+        )
+        surviving_event_source = (
+            "any(source IN [(v)-[:EVENT_HISTORY_ENTRY]->(source:TypedEventAssertion) | source] "
+            "WHERE NOT source IN doomed)"
+            if native else """EXISTS {
+                             MATCH (v)-[:EVENT_HISTORY_ENTRY]->(source:TypedEventAssertion)
+                             WHERE NOT source IN doomed
+                         }"""
+        )
+        # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
+        rows = self._execute_erasure(
+            f"""
+            MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+            ON CREATE SET f.generation = 0, f.created_at = {self._erasure_clock_expression}
+            SET f.lock_nonce = $operation_id,
+                f.locked_at = {self._erasure_clock_expression},
+                f.generation = coalesce(f.generation, 0) + 1,
+                f.last_reset_operation_id = $operation_id,
+                f.last_reset_at = {self._erasure_clock_expression}
+            WITH f
+            OPTIONAL MATCH (a:TypedAssertion {{namespace: $namespace}})
+            WITH f, collect(DISTINCT CASE WHEN a IS NULL THEN null ELSE {{
+                     subject_uuid: a.subject_uuid,
+                     namespace: a.namespace
+                 }} END) AS repairs
+            FOREACH (repair IN repairs |
+                MERGE (rr:ScalarProjectionRepair {{
+                    repair_key: {self._scalar_repair_key_expression('NAMESPACE_DELETE')}
+                }})
+                ON CREATE SET rr.operation_id = $operation_id,
+                              rr.operation_kind = 'NAMESPACE_DELETE',
+                              rr.namespace = repair.namespace,
+                              rr.subject_uuid = repair.subject_uuid,
+                              rr.status = 'pending', rr.started_at = {self._erasure_clock_expression}
+            )
+            WITH f, repairs
+            OPTIONAL MATCH (n)
+            {'WITH f, repairs, collect(DISTINCT CASE WHEN' if native else 'WHERE'} {_NAMESPACE_ERASE_PREDICATE_NATIVE if native else NAMESPACE_ERASE_PREDICATE}
+            {'THEN n ELSE null END) AS direct' if native else 'WITH f, repairs, collect(DISTINCT n) AS direct'}
+            {_NAMESPACE_SUBORDINATES_CALL_NATIVE if native else NAMESPACE_SUBORDINATES_CALL}
+            WITH f, repairs, direct + subs AS doomed
+            WITH f, repairs, doomed,
+                 [n IN doomed WHERE coalesce(n.uuid, n.turn_id) IS NOT NULL |
+                    coalesce(n.uuid, n.turn_id)] AS doomed_uuids
+            OPTIONAL MATCH (v:Entity)
+            {'WITH f, repairs, doomed, doomed_uuids, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
+                   OR coalesce(v.is_quantstate, false)
+                   OR v.view_kind IS NOT NULL)
+              AND NOT v IN doomed
+              AND (
+                  any(eid IN coalesce(v.episode_uuids, []) WHERE eid IN doomed_uuids)
+                  OR v.turn_evidence_uuid IN doomed_uuids
+                  OR {doomed_mentions_view}
+              )
+            {'THEN v ELSE null END) AS dependent_views' if native else 'WITH f, repairs, doomed, doomed_uuids, collect(DISTINCT v) AS dependent_views'}
+            WITH f, repairs, doomed, doomed_uuids, dependent_views,
+                 [v IN dependent_views
+                  WHERE coalesce(v.view_current, v.qs_current, true)
+                    AND NOT coalesce(v.retired, false)] AS current_views,
+                 [v IN dependent_views
+                  | coalesce(v.namespace, v.group_id, 'default')] AS dependent_namespaces
+            FOREACH (v IN dependent_views |
+                SET v.episode_uuids = [eid IN coalesce(v.episode_uuids, [])
+                                       WHERE NOT eid IN doomed_uuids],
+                    v.supporting_event_count = size([eid IN coalesce(v.episode_uuids, [])
+                                                     WHERE NOT eid IN doomed_uuids])
+            )
+            FOREACH (v IN [candidate IN dependent_views
+                           WHERE candidate.turn_evidence_uuid IN doomed_uuids] |
+                REMOVE v.turn_evidence_uuid
+            )
+            FOREACH (v IN current_views |
+                SET v.view_current = false,
+                    v.qs_current = false,
+                    v.retired = true,
+                    v.retired_reason = 'contributing_namespace_erased',
+                    v.expired_at = {self._erasure_clock_expression},
+                    v.last_accessed = {self._erasure_clock_expression}
+                REMOVE v.ss_view_key_current
+            )
+            {'WITH f, repairs, doomed, doomed_uuids, dependent_views, current_views, dependent_namespaces' if native else ''}
+            {'UNWIND CASE WHEN size(current_views)=0 THEN [null] ELSE current_views END AS v' if native else ''}
+            WITH f, repairs, doomed, doomed_uuids, dependent_views, current_views,
+                 dependent_namespaces,
+                 {'collect(CASE WHEN v IS NULL THEN null ELSE' if native else '[v IN current_views |'} {{
+                     view: v,
+                     source_family: CASE
+                         WHEN v.view_kind IN ['scalar_state', 'scalar_history']
+                         THEN 'typed_scalar_assertions'
+                         WHEN v.view_kind = 'timeline' AND {view_has_events}
+                         THEN 'typed_event_assertions'
+                         ELSE 'none'
+                     END,
+                     reconstructible: CASE
+                         WHEN v.view_kind IN ['scalar_state', 'scalar_history'] AND {surviving_scalar_source}
+                         THEN true
+                         WHEN v.view_kind = 'timeline' AND {surviving_event_source}
+                         THEN true
+                         ELSE false
+                     END
+                 }} {'END)' if native else ']'} AS view_repairs
+            FOREACH (repair IN view_repairs |
+                MERGE (rr:ViewProjectionRepair {{
+                    repair_key: $operation_id + '\u001f' + repair.view.uuid
+                }})
+                ON CREATE SET rr.operation_id = $operation_id,
+                              rr.operation_kind = 'NAMESPACE_ERASURE',
+                              rr.view_uuid = repair.view.uuid,
+                              rr.view_key = coalesce(repair.view.view_key, repair.view.qs_key),
+                              rr.view_kind = repair.view.view_kind,
+                              rr.namespace = coalesce(
+                                  repair.view.namespace, repair.view.group_id, 'default'),
+                              rr.namespace_key = f.namespace_key,
+                              rr.fence_generation = f.generation,
+                              rr.view_subtype = repair.view.view_subtype,
+                              rr.subject_uuid = repair.view.view_subject_uuid,
+                              rr.predicate = repair.view.view_predicate,
+                              rr.domain = coalesce(repair.view.view_domain, ''),
+                              rr.source_family = repair.source_family,
+                              rr.reconstructible = repair.reconstructible,
+                              rr.remaining_evidence_count = size(
+                                  coalesce(repair.view.episode_uuids, [])),
+                              rr.status = CASE
+                                  WHEN repair.reconstructible THEN 'pending'
+                                  ELSE 'terminal_not_rebuildable'
+                              END,
+                              rr.terminal_reason = CASE
+                                  WHEN NOT repair.reconstructible
+                                  THEN 'not_rebuildable'
+                                  ELSE null
+                              END,
+                              rr.started_at = {self._erasure_clock_expression}
+            )
+            WITH f, repairs, doomed, dependent_views, current_views,
+                 dependent_namespaces
+            CALL {{
+                WITH f, dependent_namespaces
+                WITH [f.namespace_key] + dependent_namespaces AS namespaces
+                UNWIND namespaces AS ns
+                OPTIONAL MATCH (w)
+                WHERE (w:ConsolidationWatermark OR w:ScalarConsolidationWatermark
+                       OR w:EventConsolidationWatermark OR w:CountingConsolidationWatermark)
+                  AND (coalesce(w.group_id, w.namespace, '') = ns
+                       OR (ns = 'default'
+                           AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null']))
+                WITH collect(DISTINCT w) AS watermarks
+                FOREACH (w IN watermarks | DETACH DELETE w)
+                RETURN size([w IN watermarks WHERE w IS NOT NULL]) AS watermarks_reset
+            }}
+            FOREACH (n IN doomed | DETACH DELETE n)
+            RETURN size(doomed) AS deleted, repairs,
+                   size(current_views) AS dependent_views_retired,
+                   size(dependent_views) AS dependent_views_scrubbed,
+                   size(current_views) AS view_repairs_created,
+                   watermarks_reset
+            """,
+            params={
+                "group_id": group_id,
+                "namespace": namespace,
+                "namespace_key": namespace_key,
+                "operation_id": operation_id,
+            },
+        )
+        row = dict(rows[0]) if rows else {}
+        return {
+            "deleted": int(row.get("deleted", 0) or 0),
+            "dependent_views_retired": int(row.get("dependent_views_retired", 0) or 0),
+            "dependent_views_scrubbed": int(row.get("dependent_views_scrubbed", 0) or 0),
+            "view_repairs_created": int(row.get("view_repairs_created", 0) or 0),
+            "watermarks_reset": int(row.get("watermarks_reset", 0) or 0),
+            "repairs": [dict(r) for r in (row.get("repairs") or [])],
+        }
