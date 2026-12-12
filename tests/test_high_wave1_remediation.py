@@ -419,7 +419,7 @@ def test_cf66_raw_capture_for_is_indexed() -> None:
 
 
 def test_cf103_symbol_rescan_path_is_guarded_at_both_sites() -> None:
-    source = (_SRC / "core/backend_runtime_data_ops.py").read_text(encoding="utf-8")
+    source = (_SRC / "core/backend_runtime_data_ops_structure.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     for fname in ("write_project_structure", "_background_symbol_rescan"):
         fn = next(

@@ -1,0 +1,309 @@
+"""Document ingest and project scan/write.
+
+Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_data_ops.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from menhir.infrastructure.text_io import read_text_utf8
+from menhir.services.project_ingest import build_project_narrative
+from .request_context import get_request_tier
+from .backend_shared import _push_background_error
+
+
+class IngestScanMixin:
+    """Document ingest and project scan/write."""
+
+    async def ingest_document(
+        self,
+        path: str,
+        *,
+        project: str | None,
+        session_id: str,
+        user_id: str,
+        document_type: str = "generic",
+        identity_action: str | None = None,
+        adopt_project_id: str | None = None,
+    ) -> dict[str, Any]:
+        import asyncio
+
+        from menhir.core.ingest_guard import ensure_ingest_path_allowed
+        from menhir.domain.project_identity import OPERATOR_TIER, ProjectIdentityRefused
+        from menhir.services.project_identity_service import settle_project_identity
+
+        # SEC-02: confine non-operator callers to the allowed ingest roots before reading.
+        tier = get_request_tier()
+        p = ensure_ingest_path_allowed(path, tier=tier)
+        # A FIFO or device file would block or never end the read below. A missing path keeps
+        # its ordinary not-found error from the read.
+        if p.exists() and not p.is_file():
+            from menhir.core.ingest_guard import IngestPathNotAllowedError
+
+            raise IngestPathNotAllowedError(f"ingest path {p} is not a regular file")
+        structure_project = project or p.parent.name or p.stem
+        structure_path = str(p.resolve())
+        recorded_root_path = await self._off_loop(
+            self.built.graph_adapter.get_project_root_path, structure_project
+        )
+        identity_root = recorded_root_path or str(p.parent.resolve())
+
+        if identity_action and tier != OPERATOR_TIER:
+            raise ProjectIdentityRefused(
+                f"identity_action={identity_action!r} transfers a project identity and requires "
+                f"{OPERATOR_TIER} tier; this request is {tier!r}. Document ingest does not "
+                "require it."
+            )
+
+        # A document is a structural writer just as a project scan is. Settle before reading the
+        # content or constructing narrative eligibility, so a decision response cannot drift into
+        # either the structural graph or the semantic queue through a later branch.
+        claim, resolution = await asyncio.to_thread(
+            settle_project_identity,
+            self.built.graph_adapter,
+            root_path=identity_root,
+            display_name=structure_project,
+            identity_action=identity_action,
+            adopt_project_id=adopt_project_id,
+        )
+        if claim is None:
+            return resolution.as_dict()
+
+        content_raw = await asyncio.to_thread(read_text_utf8, p)
+        content_excerpt = content_raw[:2000]
+        narrative = content_raw[:4000]
+
+        await asyncio.to_thread(
+            self.built.graph_adapter.write_document,
+            str(p),
+            content_excerpt,
+            project=structure_project,
+            structure_path=structure_path,
+            project_id=claim.project_id,
+            identity_generation=claim.generation,
+            identity_root=identity_root,
+            session_id=session_id,
+            user_id=user_id,
+            document_type=document_type,
+        )
+        return {
+            "entity_written": True,
+            "structure_project": structure_project,
+            "structure_path": structure_path,
+            "content_length": len(content_raw),
+            "document_type": document_type,
+            "narrative": f'Document "{p.name}" ({structure_project}):\n\n{narrative}',
+        }
+
+    async def scan_and_write_project(
+        self,
+        path: str,
+        *,
+        name: str | None,
+        force: bool,
+        session_id: str,
+        user_id: str,
+        force_identity: bool = False,
+        identity_action: str | None = None,
+        adopt_project_id: str | None = None,
+    ) -> dict[str, Any]:
+        import asyncio
+        import logging as _logging
+        from menhir.core.ingest_guard import ensure_ingest_path_allowed
+        from menhir.infrastructure.project_scanner import ProjectScanner
+        _log = _logging.getLogger(__name__)
+        from menhir.domain.project_identity import ensure_scan_root_owns_identity
+        from menhir.infrastructure.repo_topology import classify_root
+        # SEC-02: confine non-operator callers to the allowed ingest roots before scanning.
+        tier = get_request_tier()
+        path = str(ensure_ingest_path_allowed(path, tier=tier))
+        project_name = name or path.rstrip("/\\").split("/")[-1].split("\\")[-1]
+
+        # CF-257 phase 0. Project identity is a directory basename, so a worktree, a submodule or
+        # a fork sharing that basename writes into the canonical project's silo -- and because the
+        # fingerprint is looked up by the same name it mismatches, so the scan runs in full and
+        # the per-project stale prune deletes the rows that copy does not have.
+        #
+        # Ordered BEFORE the scan, not before the write: scanning a large tree we are going to
+        # refuse costs minutes for nothing, and the refusal does not depend on anything the scan
+        # produces.
+        topology = await asyncio.to_thread(classify_root, path)
+        recorded_root_path = await self._off_loop(
+            self.built.graph_adapter.get_project_root_path, project_name
+        )
+        ensure_scan_root_owns_identity(
+            topology=topology,
+            project_name=project_name,
+            recorded_root_path=recorded_root_path,
+            tier=tier,
+            force=force_identity,
+        )
+
+        # CF-257 phase 1. Settle WHICH identity this scan writes under, before scanning: an
+        # undecidable identity is not worth a multi-minute walk, and the decision cannot depend on
+        # anything the scan produces. `project_id` is stamped alongside the name -- the MERGE key
+        # is still the name until phase 3, so this records the identity without yet relying on it.
+        from menhir.domain.project_identity import OPERATOR_TIER, ProjectIdentityRefused
+        from menhir.services.project_identity_service import settle_project_identity
+
+        # `scan_and_write_project` is agent tier by design -- scanning is ordinary work. But
+        # `adopt` and `new` TRANSFER an identity: adopt re-points an existing project's id at a
+        # different directory, and new abandons the id a checkout currently holds. Left at agent
+        # tier, any caller could submit an arbitrary adopt_project_id and rebind a project it has
+        # no relationship to. Scanning stays agent; changing which project a directory IS does not.
+        #
+        # FAIL CLOSED. `tier and tier != OPERATOR_TIER` let an UNBOUND tier through, and
+        # `get_request_tier()` returns "" whenever no auth is configured or the ContextVar was
+        # never set for this call -- so the gate was open on exactly the deployments least able
+        # to notice. Identity transfer and `force_identity` both cross an identity boundary, so
+        # both require the tier to be present AND to be operator. Ordinary scans remain available
+        # without either override.
+        if identity_action and tier != OPERATOR_TIER:
+            raise ProjectIdentityRefused(
+                f"identity_action={identity_action!r} transfers a project identity and requires "
+                f"{OPERATOR_TIER} tier; this request is {tier!r}. Scanning does not require it."
+            )
+
+        claim, resolution = await asyncio.to_thread(
+            settle_project_identity,
+            self.built.graph_adapter,
+            root_path=path,
+            display_name=project_name,
+            identity_action=identity_action,
+            adopt_project_id=adopt_project_id,
+        )
+        if claim is None:
+            # A typed result, not an exception: the callers are one-shot MCP and HTTP requests
+            # with no interactive channel, and the watcher is unattended. Returning the payload
+            # lets each decide -- retry with an action, or skip and report.
+            return resolution.as_dict()
+
+        scan_generation = await self._off_loop(
+            self.built.graph_adapter.begin_structure_scan, claim
+        )
+        scanner = ProjectScanner()
+        try:
+            scan = await asyncio.to_thread(scanner.scan, path, project_name)
+        except OSError as exc:
+            # A failed walk leaves the existing index untouched. Give stdio callers
+            # the reason through the backend refusal path instead of an opaque 500.
+            raise ValueError(f"Project scan refused: {exc}") from exc
+        # Carried on the scan so every writer under `write_project` stamps it without a second
+        # parameter threaded through four batch helpers.
+        scan.project_id = claim.project_id
+        scan.identity_generation = claim.generation
+        scan.scan_generation = scan_generation
+
+        if not force:
+            stored_fp = await self._off_loop(
+                self.built.graph_adapter.get_scan_fingerprint, project_name,
+                project_id=claim.project_id,
+            )
+            if stored_fp and stored_fp == scan.scan_fingerprint:
+                # Same files, possibly a new commit: keep the evidence binding current.
+                await self._off_loop(
+                    self.built.graph_adapter.refresh_indexed_binding,
+                    project_name,
+                    scan.scan_fingerprint,
+                    scan.indexed_commit,
+                    scan.indexed_repository,
+                    scan.indexed_dirty,
+                    claim=claim,
+                    scan_generation=scan_generation,
+                )
+                return {
+                    "counts": {},
+                    "narrative": "",
+                    "skipped": True,
+                    "project_id": claim.project_id,
+                }
+            _log.debug(
+                "Fingerprint mismatch: project=%s stored=%s computed=%s",
+                project_name,
+                stored_fp,
+                scan.scan_fingerprint,
+            )
+
+        narrative = build_project_narrative(scan)
+        meta = {
+            "dirs": len(scan.directories),
+            "files": len(scan.files),
+            "deps": len(scan.dependencies),
+            "endpoints": len(scan.endpoints),
+            "imports": len(scan.imports),
+            "test_edges": len(scan.test_edges),
+            "cross_refs": len(scan.cross_project_refs),
+            "symbols": len(scan.symbols),
+            "call_edges": len(scan.call_edges),
+        }
+
+        # Write in background — Neo4j MERGE for thousands of symbols/edges can exceed
+        # the HTTP client timeout.  Scan meta is available immediately; write completes
+        # asynchronously and is logged on completion.
+        async def _do_write() -> None:
+            try:
+                # CF-257 phase 0. The ownership decision above was made BEFORE the scan, and
+                # scanning a large tree takes minutes; this task then runs later still. In that
+                # window another root can claim the name, or this directory can become a
+                # worktree -- after which the write below would land under an identity that is no
+                # longer this root's, and the per-project stale prune would delete the other
+                # copy's files. Re-checked here for the same reason `_background_symbol_rescan`
+                # re-checks: a detached task cannot inherit a decision's freshness, only its
+                # value. The root was scannable moments ago, so shape is observable and the full
+                # refusal applies.
+                from menhir.domain.project_identity import (
+                    ProjectIdentityRefused, ensure_scan_root_owns_identity,
+                )
+                from menhir.infrastructure.repo_topology import classify_root
+                try:
+                    ensure_scan_root_owns_identity(
+                        topology=await asyncio.to_thread(classify_root, path),
+                        project_name=project_name,
+                        recorded_root_path=await self._off_loop(
+                            self.built.graph_adapter.get_project_root_path, project_name
+                        ),
+                        tier=tier,
+                        force=force_identity,
+                    )
+                except ProjectIdentityRefused as exc:
+                    _log.warning(
+                        "scan_and_write_project write refused: project=%s error=%s",
+                        project_name, exc,
+                    )
+                    _push_background_error(
+                        session_id, f"ingest {project_name} refused: {exc}"
+                    )
+                    return
+                counts = await asyncio.to_thread(
+                    self.built.graph_adapter.write_project_structure,
+                    scan,
+                    session_id,
+                    user_id,
+                )
+                _log.info(
+                    "scan_and_write_project complete: project=%s entities=%s edges=%s symbols=%d call_edges=%d",
+                    project_name,
+                    counts.get("entities"),
+                    counts.get("edges"),
+                    len(scan.symbols),
+                    len(scan.call_edges),
+                )
+            except Exception as exc:
+                _log.warning(
+                    "scan_and_write_project write failed: project=%s error=%s",
+                    project_name,
+                    exc,
+                )
+                _push_background_error(
+                    session_id, f"ingest {project_name} failed: {exc}"
+                )
+
+        asyncio.create_task(_do_write(), name=f"menhir-ingest-{project_name}")
+        return {
+            "counts": {},
+            "narrative": narrative,
+            "skipped": False,
+            "meta": meta,
+            "background": True,
+            "project_id": claim.project_id,
+        }

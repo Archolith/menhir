@@ -221,7 +221,7 @@ def test_delete_namespace_refuses_every_default_spelling(spelling: str) -> None:
 
 
 def test_listing_clamps_the_page_and_forces_the_pin(monkeypatch) -> None:
-    import menhir.core.backend_runtime_data_ops as ops
+    import menhir.core.backend_runtime_data_ops_records as ops
 
     runtime = _Runtime()
     page = asyncio.run(runtime.list_namespace_records("default", limit=500))

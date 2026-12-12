@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 def _source_of_payload_path() -> str:
     from pathlib import Path
 
-    import menhir.core.backend_runtime_data_ops as module
+    import menhir.core.backend_runtime_data_ops_structure as module
 
     source = Path(module.__file__).read_text(encoding="utf-8")
     start = source.index("write_project_structure cannot establish an identity")

@@ -1,3 +1,10 @@
+## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
+
+- `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.
+- `tests/test_structure_queries.py` — verify that the Falkor dialect selects guarded writes and rejects stale claims.
+- `tests/infrastructure/test_graph_backend_sync_guards.py` — remove the three retired backend-type checks from the baseline.
+- `CHANGELOG-archive.md` — move older entries out of the active changelog.
+
 ## 2026-12-11 - Graph backend preflight expands dotenv references (#1234)
 
 - `src/menhir/config/graph_backend_config.py`: honor the runtime dotenv expansion and shell precedence when selecting a graph backend.

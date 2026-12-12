@@ -131,7 +131,7 @@ async def test_get_namespace_status_forces_the_pin_and_hides_other_names(
     adapter = MagicMock()
     adapter.namespace_status = MagicMock(return_value={"known": False, "similar": []})
     runtime = RuntimeProvider(SimpleNamespace(graph_adapter=adapter), new_session("u"))
-    with patch("menhir.core.backend_runtime_data_ops.pinned_namespace", return_value=pin):
+    with patch("menhir.core.backend_runtime_data_ops_records.pinned_namespace", return_value=pin):
         await runtime.get_namespace_status("PFCC")
     adapter.namespace_status.assert_called_once_with(
         expected_ns, include_similar=expected_similar
