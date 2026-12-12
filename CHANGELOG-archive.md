@@ -447,6 +447,15 @@
 - `tests/test_cli_setup_backend_choice.py`: cover interpolated backend values and shell precedence.
 - `.agent/workflows/operations_runbook.md`, `.agent/workflows/backend-first-mcp.md`: document how startup selects the backend.
 
+
+## 2026-12-11 - Permanent section audits P0/P1: registry, inventory and three pilot units
+
+- `scripts/section_audit/` (new): offline Git inventory, strict registry validation, `scope` lookup and `baseline-proposal` (`python -m scripts.section_audit ...`), with pinned `--ref` reads, deterministic JSON and 0/1/2 exit codes. No Menhir code is imported.
+- `.agent/audit/taxonomy.json`, `.agent/audit/units/S1.3.5.json`, `.agent/audit/units/S8.1.1.json`, `.agent/audit/units/S3.5.1.json`, `.agent/audit/history.json`: permanent review-unit registry seeded at base `e1c3cfea` (derived reconstruction, verifier sync, current scalar authority).
+- `.agent/audit/baseline.json`: seeded baseline of unassigned tracked source paths (658 of 661 at the audited base; 3 owned, zero overlap).
+- `.agent/audit/README.md`, `.agent/README.md`, `.agent/scripts-index.md`, `.agent/work-sections.md`, `.agent/plans/README.md`: operating contract, routing and script index for the registry. P2 evidence/staleness, pilot reviews and any blocking CI gate are explicitly not included.
+- `tests/section_audit/` (new): synthetic-Git-repository inventory/registry contract tests and real-registry checks (expected 27 parents, denominator, taxonomy, scopes).
+
 ## 2026-12-09 - Engine-switch ratchet for shared code (#1220)
 
 - `tests/infrastructure/test_graph_backend_sync_guards.py`: `_ENGINE_SWITCH_BASELINE` freezes today's ad-hoc engine

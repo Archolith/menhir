@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "id": "S8.1.1",
+  "title": "Verifier sync (opt-in)",
+  "responsibility": "Synchronize registered graph verifiers from live sources only when verifier sync is enabled: seed default verifiers at runtime start and periodically re-derive, stamp and flag referencing beliefs.",
+  "parent": "S8.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/services/verifier_sync.py"
+  ],
+  "watches": [
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/core/runtime.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/scheduler_tasks.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/verifier_sync.py#seed_default_verifiers",
+    "src/menhir/services/verifier_sync.py#sync_verifiers"
+  ],
+  "tests": [
+    "tests/test_cf121_verifier_flag_not_lost.py",
+    "tests/test_verifier_sync.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "With verifier sync disabled, no verifiers are seeded and no sync job is registered."
+    },
+    {
+      "id": "I2",
+      "text": "With verifier sync enabled but no backend or verifier repository, no sync job is registered."
+    },
+    {
+      "id": "I3",
+      "text": "A failed stamp or record does not lose the flag that referencing beliefs changed."
+    },
+    {
+      "id": "I4",
+      "text": "Re-running sync with unchanged source values flags no referencing beliefs."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A09",
+    "A11"
+  ],
+  "related": [],
+  "exclusions": [
+    {
+      "audit": "A02",
+      "reason": "Deferred beyond the pilot assignment; sync correctness beyond reachability and wiring is a later assignment."
+    },
+    {
+      "audit": "A03",
+      "reason": "Seeded invariants are wiring gates audited through A09 in the pilot; the invariant audit itself is deferred."
+    },
+    {
+      "audit": "A04",
+      "reason": "Scheduler lease and ordering behaviour belongs to the watched scheduler surface, not this unit's pilot."
+    },
+    {
+      "audit": "A05",
+      "reason": "Restart behaviour of the opt-in job is revisited after the wiring pilot."
+    },
+    {
+      "audit": "A06",
+      "reason": "Record integrity of verifier stamps is revisited beyond the pilot."
+    },
+    {
+      "audit": "A07",
+      "reason": "The pilot scope reads configuration and live source truth and writes no recalled memory content; a full privacy review is deferred, not waived."
+    },
+    {
+      "audit": "A08",
+      "reason": "Backend and repository agreement for verifier persistence is watched, not owned."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for periodic verifier sync exists."
+    },
+    {
+      "audit": "A12",
+      "reason": "Shared runtime and scheduler files stay watches until ownership is established in P5."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented defaults are checked through wiring (A09) in the pilot."
+    },
+    {
+      "audit": "A14",
+      "reason": "Verifier values are live source-truth readings, not recalled memory claims, in this pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Operator visibility of sync results is revisited beyond the pilot."
+    }
+  ]
+}

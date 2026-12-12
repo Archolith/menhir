@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "S3.5.1",
+  "title": "Current scalar authority",
+  "responsibility": "Decide whether a current scalar_state View may suppress an older overlapping fact for a current-state query, failing advisory when any gate is unproven.",
+  "parent": "S3.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/scalar_view_authority.py"
+  ],
+  "watches": [
+    "src/menhir/domain/scalar_view_suppression.py",
+    "src/menhir/services/recall_pipeline.py",
+    "src/menhir/services/recall_support.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/scalar_view_authority.py#decide_view_authority"
+  ],
+  "tests": [
+    "tests/test_scalar_history_service.py",
+    "tests/test_scalar_view_authority.py",
+    "tests/test_scalar_view_authority_phase_d.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Only a current-state query can suppress a fact; historical, previous-value, comparison and ambiguous intents stay advisory."
+    },
+    {
+      "id": "I2",
+      "text": "Suppression requires the same resolved subject, an exact slot match, a grounded evidence tier, exactly one view_current View, and a strictly older fact with a different value."
+    },
+    {
+      "id": "I3",
+      "text": "Any unproven gate yields an advisory outcome and recall behaviour is unchanged."
+    },
+    {
+      "id": "I4",
+      "text": "The authority decision is pure and side-effect-free: it computes a decision from materialised inputs and does not touch recall or storage."
+    }
+  ],
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "A14"
+  ],
+  "related": [],
+  "exclusions": [
+    {
+      "audit": "A01",
+      "reason": "Deferred beyond the pilot assignment; reachability of the authority gate through the recall_pipeline watch belongs to a later assignment."
+    },
+    {
+      "audit": "A04",
+      "reason": "Pure function with no shared state in the owned module; concurrency belongs to the recall_pipeline watch."
+    },
+    {
+      "audit": "A05",
+      "reason": "The owned module is pure and side-effect-free; recovery belongs to callers and materialisation outside this unit."
+    },
+    {
+      "audit": "A06",
+      "reason": "Record integrity of Views and assertions is upstream of the owned decision and belongs to a later assignment."
+    },
+    {
+      "audit": "A07",
+      "reason": "Subject and scope discrimination is checked as memory quality (A14) in the pilot; disclosure boundaries are revisited later."
+    },
+    {
+      "audit": "A08",
+      "reason": "Adapter and backend agreement is upstream materialisation, not the owned decision."
+    },
+    {
+      "audit": "A09",
+      "reason": "Setting-to-runtime wiring of the authority gate is a watch surface for a later assignment."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for authority decisions inside recall exists."
+    },
+    {
+      "audit": "A12",
+      "reason": "Coupled recall surfaces stay watches until ownership is established in P5."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented authority promises are checked through invariants (A03) in the pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Operator visibility of advisory versus authoritative outcomes is revisited beyond the pilot."
+    }
+  ]
+}

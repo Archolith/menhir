@@ -11,6 +11,7 @@ modify source.
 | `PROBE.md` | Location and usage of the canonical mechanical probe (`projects/ctharvey/cth.auditprobe`) and its synthetic test suite. |
 | `PROBE-PROTOCOL.md` | The rule binding report sections to probe checks. |
 | `MODULE-MAP.md` | The 11-module partition, exhaustive and disjoint. |
+| `taxonomy.json`, `units/`, `baseline.json`, `history.json` | Permanent section-audit registry (S-units): audit codes, owned/watched paths, the unassigned baseline and retired IDs. See "Permanent section audits" below. |
 | `AUDIT-FIT.md` | Which workspace audit types fit Menhir, and where they do not. |
 | `TEST-INSTRUMENT-TRAPS.md` | Tests that passed while asserting nothing (T-series), working-tree hazards, and standing method rules. Read before writing a guard test. |
 | `prompts/compound-audit.md` | All eight audit types in one pass. |
@@ -113,3 +114,109 @@ landing; one that appears is a fix introducing another. Note that a clean re-run
 proves absence of regression, not correctness of the fix: a substring-matching
 fix in this project passed 10 of 10 test rows while still admitting
 `"Alice claimed the deploy failed"` as a user assertion.
+
+## Permanent section audits (Sx.y.z units)
+
+The Audit Kit above is the reusable *method* (prompts and probes). The registry
+below is the permanent *map*: which responsibility is accountable for which
+files, what was last reviewed, and what has changed since. The unit of review
+is a responsibility that survives file moves, addressed by stable IDs such as
+`S1.3.5` under the parent subsections owned by
+[`../work-sections.md`](../work-sections.md). Execution authority, phases and
+the review protocol are in
+[`../plans/menhir-section-audits-2026-12-11.md`](../plans/menhir-section-audits-2026-12-11.md);
+this section is the operating contract for the registry that P0/P1 built.
+
+| Path | Responsibility |
+|---|---|
+| `taxonomy.json` | A01–A15 audit codes, reachability values, and E01–E10 end-to-end paths (participating units are mapped incrementally; empty means pending, never covered) |
+| `units/Sx.y.z.json` | One review unit: responsibility, risk, parent, `owns`/`watches`/`entry_points`, tests, invariants, assigned audits and exclusions |
+| `baseline.json` | Temporary sorted list of tracked source paths not yet assigned to a unit, each with a reason. Seeded once from the audited base in `base_ref`; never rewritten by `validate` |
+| `history.json` | Retired unit IDs with last parent, reason and successors. IDs are never reused |
+| `../reviews/` | Human review over the existing artifact workflow, linked by UUID (evidence records under `records/` arrive in P2) |
+| `scripts/section_audit/` | Offline tooling: Git inventory, registry validation, scope lookup and baseline proposals |
+| `tests/section_audit/` | Synthetic-Git-repository contract tests plus current-registry checks |
+
+### Commands
+
+Run from the repository root with the project environment. Stage new registry
+or source files explicitly first: a local run reads the Git index/working
+files, and untracked candidates are reported separately, never counted.
+
+```text
+python -m scripts.section_audit inventory --format json
+python -m scripts.section_audit validate
+python -m scripts.section_audit scope S1.3.5
+python -m scripts.section_audit --ref <commit> validate
+python -m scripts.section_audit baseline-proposal --format json
+python -m pytest -q tests/section_audit/
+```
+
+`--ref` and `--root` are global options and precede the subcommand. Exit
+codes: `0` valid, `1` registry contract violations, `2` invalid command or
+unavailable Git evidence. Diagnostics are sorted and carry filename, ID,
+offending value and suggested action. JSON output is deterministic (sorted
+keys and lists, no host paths). `baseline-proposal` only prints
+add/remove/stale changes to stdout; applying it to `baseline.json` is a
+separate reviewed edit. No command in P1 enables a blocking CI workflow (P4).
+
+### Registry semantics
+
+- One file has one accountable unit (`owns`). Other units may `watch` a file
+  or name a symbol they consume via `entry_points` (`path#function` or
+  `path#Class.method`, resolved by `ast` without importing Menhir). A watch is
+  a navigation/invalidation hint, not ownership, and never makes every change
+  to a shared file invalidate every review.
+- Paths are exact, case-sensitive, forward-slash repository paths: no
+  absolute paths, traversal, symlinks, globs or directory catchalls. Parents
+  must exist in `work-sections.md`; unit IDs, filenames and parents must agree.
+- Every taxonomy audit is either assigned (`audits`) or excluded with a
+  reason (`exclusions`) — no silent N/A. An exclusion is a mapping/scheduling
+  decision for the current assignment, not a permanent claim that an audit can
+  never apply; revisit it when expanding the unit.
+- An empty `tests` list requires `tests_reason` and keeps `A11` assigned, so
+  the coverage gap stays an active audit instead of a footnote.
+- Invariants are statements to test during a review, seeded from traced code
+  contracts. They are not certified verdicts: a record may certify a review,
+  a registry entry may not.
+- `scope` shows static `ast` importers as "callers to inspect". That list is a
+  starting point for tracing, not a reachability proof — dynamic dispatch,
+  decorators, registration tables and string references still need a human
+  trace (see the plan's review protocol).
+
+### Picking and running a review
+
+1. Pick the unit, pin the commit, and run `scope <Sx.y.z>` to get owns,
+   watches, entry points, tests, invariants and callers to inspect.
+2. Follow the plan's review protocol from that scope: trace each invariant to
+   an observable consumer, reproduce with the smallest offline fixture, and
+   classify observations as confirmed, suspected, rejected, intentional or
+   unresolved. Queue discoveries owned elsewhere instead of expanding scope.
+3. File confirmed defects under the issue-priority rules in
+   [`../README.md`](../README.md#issue-priority), one finding per issue, only
+   when authorized; otherwise keep the draft with the review. Fixes land
+   separately from the review that found them.
+
+### Updating ownership after a split
+
+- Compare the integrating base and tip with rename-aware diffs *and* by
+  reading definitions, re-exports and registrations: rename detection alone
+  misses one-to-many splits and facade-preserving moves. Never add a path
+  from an unmerged branch just to satisfy a check, and never edit another
+  branch's tree to preserve an audit path.
+- A moved responsibility keeps its unit ID: update `owns`/`watches` in the
+  mapping change that follows the merge, and keep the facade owned for its
+  composition contract while watching the concrete method owner.
+- A genuine unit split retires the old ID in `history.json` (last parent,
+  reason, all successor IDs) and creates the new units in the same change.
+  Merges list every predecessor as a successor. Reject cycles and reuse.
+  Historical records and finding IDs survive; no successor inherits a passing
+  verdict from its predecessor.
+
+### Status
+
+P0 (survey/inventory) and P1 (registry, validation, three seeded pilot units
+`S1.3.5`, `S8.1.1`, `S3.5.1`, baseline seeded from the audited base) are
+implemented. P2 (evidence snapshots, staleness and reports), P3 (pilot
+reviews), P4 (Forgejo checks) and P5 (complete ownership) are not implemented
+yet; do not claim review coverage from this registry alone.
