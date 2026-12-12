@@ -177,7 +177,10 @@ def test_cf168_blast_radius_and_capture_name_the_same_set() -> None:
 
     assert "TurnEvidence" in NAMESPACE_ERASE_PREDICATE
     assert "ScalarConsolidationWatermark" in NAMESPACE_ERASE_PREDICATE
-    source = (_SRC / "infrastructure/neo4j_backend/__init__.py").read_text(encoding="utf-8")
+    source = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((_SRC / "infrastructure/neo4j_backend").glob("*.py"))
+    )
     assert source.count("+ NAMESPACE_ERASE_PREDICATE") >= 2
     inline = [
         line

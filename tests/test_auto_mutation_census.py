@@ -75,7 +75,7 @@ ALLOWED = {
     ("cleanup_orphan_episodes", f"{_ADAPTER_RESET}.cleanup_orphan_episodes"): (
         "delegate", "adapter forwards to the repository"),
     ("cleanup_orphan_episodes",
-     "infrastructure/neo4j_backend/__init__.py::Neo4jBackend.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
+     "infrastructure/neo4j_backend/factories.py::FactoriesMixin.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
         "delegate", "Neo4jBackend facade forwards to EpisodeMaintenanceRepository"),
     ("bridge_and_delete_falkor",
      "infrastructure/falkor_backend/consolidation.py::FalkorConsolidationRepository.bridge_and_delete"):
@@ -207,7 +207,7 @@ CLASSIFIED = {
         ("derived", "prunes per-host upgrade status reports untouched for 30 days"),
     _I + "falkor_backend/todos_and_artifacts.py::FalkorTodoRepository.delete_todo":
         ("operator", "explicit todo delete"),
-    _I + "neo4j_backend/__init__.py::Neo4jBackend.reset_incomplete_replay_episode":
+    _I + "neo4j_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
     _I + "namespace_rebuild_erase.py::EDGE_CYPHER":
         ("replay-only", "#469 ingest-reextract drops edges only the erased twins supported"),
