@@ -16,54 +16,6 @@ from menhir.infrastructure.path_containment import (
     check_contained_regular_file,
     is_contained_dir,
 )
-from menhir.infrastructure.project_scanner_classification import (
-    _load_gitignore,
-    _matches_gitignore,
-    _classify_file_role,
-    _infer_description,
-    _infer_dir_purpose,
-    _detect_stack,
-    _read_project_description,
-)
-from menhir.infrastructure.project_scanner_core import (
-    logger,
-    ScanReadError,
-    _SCAN_ROOT,
-    _is_dir_link,
-    _read_text_for_scan,
-    DirEntry,
-    FileEntry,
-    NestedRepo,
-    ProjectScanResult,
-    _ALWAYS_SKIP_DIRS,
-    _ROOT_ONLY_SKIP_DIRS,
-    _MAX_KEY_FILES,
-    SCANNER_SCHEMA_VERSION,
-    _is_beacon_root_artifact,
-    _LEGACY_IDENTITY_FILE,
-    _WINDOWS_RESERVED,
-)
-from menhir.infrastructure.project_scanner_dependencies import (
-    _parse_dependencies,
-    _detect_stack_roots,
-    _stamp_stacks,
-)
-from menhir.infrastructure.project_scanner_edges import (
-    _detect_test_edges,
-    _detect_endpoints,
-    _detect_cross_project_refs,
-)
-from menhir.infrastructure.project_scanner_imports import _analyze_python_imports
-from menhir.infrastructure.project_scanner_symbols import (
-    _is_nested_repo,
-    _is_independent_clone,
-    is_eligible_file,
-    _cap_files,
-    _sym_path,
-    _extract_call_edges,
-    _extract_module_docstring,
-    _extract_symbols,
-)
 
 from menhir.infrastructure.project_scanner_core import (
     logger,
