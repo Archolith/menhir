@@ -109,11 +109,11 @@ GATED_FUNCTIONS = {
 #: reachable only from a journal replay or an unmerge.
 _I = "infrastructure/"
 CLASSIFIED = {
-    _I + "consolidation_queries.py::ConsolidationRepository.bridge_and_delete":
+    _I + "consolidation_queries_decay.py::DecayMixin.bridge_and_delete":
         ("automatic", "decay deletion; gated in _run_decay"),
-    _I + "consolidation_queries.py::ConsolidationRepository.delete_entities_returning_uuids":
+    _I + "consolidation_queries_session.py::SessionMixin.delete_entities_returning_uuids":
         ("automatic", "TTL sweep and delete_entity; TTL entry gated"),
-    _I + "consolidation_queries.py::ConsolidationRepository.delete_session_nodes":
+    _I + "consolidation_queries_session.py::SessionMixin.delete_session_nodes":
         ("automatic", "session purge; no caller beyond the adapter delegate"),
     _I + "correlation_queries.py::CorrelationRepository.merge_entity":
         ("automatic", "entity merge; gated in MergeCoordinator"),

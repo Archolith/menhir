@@ -30,6 +30,13 @@ _PURE_NEO4J_REPO_FILES = (
     "ingest_receipt_inventory.py",
     "build_report_queries.py",
     "consolidation_queries.py",
+    "consolidation_queries_core.py",
+    "consolidation_queries_maintenance.py",
+    "consolidation_queries_decay.py",
+    "consolidation_queries_session.py",
+    "consolidation_queries_conflict_status.py",
+    "consolidation_queries_conflict_bridges.py",
+    "consolidation_queries_resolve.py",
     "projection_lifecycle_repository_reads.py",
     "projection_lifecycle_repository_writes.py",
 )
