@@ -285,7 +285,7 @@ def test_client_passes_preserved_attributes_to_graphiti(monkeypatch, flags, pres
             if preserved_edge_attributes is not None:
                 seen["preserved_edge_attributes"] = preserved_edge_attributes
 
-    monkeypatch.setattr(graphiti_client, "Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti)
     graphiti_client.GraphitiClient.from_settings_with_capabilities(MemorySettings(**flags))
     # #168 P1: the invalidation guard always preserves the stamped edge source.
     if preserved:

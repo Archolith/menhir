@@ -1,3 +1,17 @@
+## 2026-12-11 - Split the graphiti_client god file into core and client mixins
+
+- `src/menhir/infrastructure/graphiti_client.py` (1,685 lines) is now a
+  `@dataclass` facade owning fields, `__post_init__`, and breaker properties,
+  composing construction/add-episode/search mixins, plus
+  `graphiti_client_core.py` (fork import guard, constants, helpers; logger
+  name preserved) and `graphiti_client_breakers.py` (guarded embedder/
+  cross-encoder wrappers). Bodies moved verbatim; signatures unchanged.
+- Test patch seams retargeted to owning submodules (construction collaborators,
+  entity-types warning flag, lifecycle-event recording).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals and
+  import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the work_artifact_base god file into core and repository mixins
 
 - `src/menhir/infrastructure/base/work_artifact_base.py` (1,872 lines) is now a
@@ -141,9 +155,3 @@
 - `tests/test_structure_queries.py` — verify that the Falkor dialect selects guarded writes and rejects stale claims.
 - `tests/infrastructure/test_graph_backend_sync_guards.py` — remove the three retired backend-type checks from the baseline.
 - `CHANGELOG-archive.md` — move older entries out of the active changelog.
-
-## 2026-12-11 - Graph backend preflight expands dotenv references (#1234)
-
-- `src/menhir/config/graph_backend_config.py`: honor the runtime dotenv expansion and shell precedence when selecting a graph backend.
-- `tests/test_cli_setup_backend_choice.py`: cover interpolated backend values and shell precedence.
-- `.agent/workflows/operations_runbook.md`, `.agent/workflows/backend-first-mcp.md`: document how startup selects the backend.

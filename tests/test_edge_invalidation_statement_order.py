@@ -250,7 +250,7 @@ def test_from_settings_wires_statement_order_always_on(monkeypatch):
                      **kwargs) -> None:
             seen.update(kwargs)
 
-    monkeypatch.setattr(graphiti_client, "Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti)
     settings = MemorySettings.from_env()
     assert not hasattr(settings, "edge_invalidation_statement_order")
     graphiti_client.GraphitiClient.from_settings_with_capabilities(settings)

@@ -251,8 +251,8 @@ def _build_hook(monkeypatch, settings: MemorySettings):
         def __init__(self, *, edge_expiry_hook=None, preserved_edge_attributes=None, **graphiti_kwargs) -> None:
             seen.update(graphiti_kwargs)
 
-    monkeypatch.setattr(graphiti_client, "Graphiti", _CapturingGraphiti)
-    monkeypatch.setattr(graphiti_client, "build_async_openai_client", _recording_build)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.build_async_openai_client", _recording_build)
     graphiti_client.GraphitiClient.from_settings_with_capabilities(settings)
     return seen["single_episode_extraction_hook"], calls
 

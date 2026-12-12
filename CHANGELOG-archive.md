@@ -1,3 +1,9 @@
+## 2026-12-11 - Graph backend preflight expands dotenv references (#1234)
+
+- `src/menhir/config/graph_backend_config.py`: honor the runtime dotenv expansion and shell precedence when selecting a graph backend.
+- `tests/test_cli_setup_backend_choice.py`: cover interpolated backend values and shell precedence.
+- `.agent/workflows/operations_runbook.md`, `.agent/workflows/backend-first-mcp.md`: document how startup selects the backend.
+
 ## 2026-12-09 - Engine-switch ratchet for shared code (#1220)
 
 - `tests/infrastructure/test_graph_backend_sync_guards.py`: `_ENGINE_SWITCH_BASELINE` freezes today's ad-hoc engine

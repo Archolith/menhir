@@ -159,15 +159,17 @@ async def test_flag_on_without_parameter_passes_nothing(
 ) -> None:
     # The once-per-process warning flag is module state; reset it so this test cannot
     # be silenced by (or silence) another test in the same process.
-    monkeypatch.setattr(graphiti_client_module, "_ENTITY_TYPES_UNSUPPORTED_WARNED", False)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_add_episode._ENTITY_TYPES_UNSUPPORTED_WARNED", False)
     captured: dict = {}
     await _add(_lacking_client(captured, entity_types_mode="on"))
     assert captured["called"] is True
-    assert graphiti_client_module._ENTITY_TYPES_UNSUPPORTED_WARNED is True
+    from menhir.infrastructure import graphiti_client_add_episode
+
+    assert graphiti_client_add_episode._ENTITY_TYPES_UNSUPPORTED_WARNED is True
 
 
 async def test_flag_on_passes_entity_types(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(graphiti_client_module, "_ENTITY_TYPES_UNSUPPORTED_WARNED", False)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_add_episode._ENTITY_TYPES_UNSUPPORTED_WARNED", False)
     captured: dict = {}
     await _add(_accepting_client(captured, entity_types_mode="on"))
     assert captured["entity_types"] == ENTITY_KINDS
@@ -175,7 +177,7 @@ async def test_flag_on_passes_entity_types(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 async def test_flag_off_passes_no_entity_types(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(graphiti_client_module, "_ENTITY_TYPES_UNSUPPORTED_WARNED", False)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_add_episode._ENTITY_TYPES_UNSUPPORTED_WARNED", False)
     captured: dict = {}
     await _add(_accepting_client(captured, entity_types_mode="off"))
     assert captured["entity_types"] is _NOT_PASSED
@@ -184,7 +186,7 @@ async def test_flag_off_passes_no_entity_types(monkeypatch: pytest.MonkeyPatch) 
 async def test_flag_default_off_passes_no_entity_types(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(graphiti_client_module, "_ENTITY_TYPES_UNSUPPORTED_WARNED", False)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_add_episode._ENTITY_TYPES_UNSUPPORTED_WARNED", False)
     captured: dict = {}
     await _add(_accepting_client(captured))
     assert captured["entity_types"] is _NOT_PASSED
@@ -192,7 +194,7 @@ async def test_flag_default_off_passes_no_entity_types(
 
 async def test_environment_is_not_read_per_episode(monkeypatch: pytest.MonkeyPatch) -> None:
     # Settings are read once and plumbed in; a mid-process env change must not flip extraction.
-    monkeypatch.setattr(graphiti_client_module, "_ENTITY_TYPES_UNSUPPORTED_WARNED", False)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_add_episode._ENTITY_TYPES_UNSUPPORTED_WARNED", False)
     monkeypatch.setenv("MENHIR_ENTITY_TYPES", "on")
     captured: dict = {}
     await _add(_accepting_client(captured, entity_types_mode="off"))
@@ -205,7 +207,7 @@ def test_from_settings_carries_entity_types_mode(monkeypatch: pytest.MonkeyPatch
                      **kwargs) -> None:
             pass
 
-    monkeypatch.setattr(graphiti_client_module, "Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti)
     wrapper = GraphitiClient.from_settings_with_capabilities(
         MemorySettings(entity_types_mode="on"), graph_driver=object()
     )

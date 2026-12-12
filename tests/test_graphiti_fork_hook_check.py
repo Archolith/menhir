@@ -93,6 +93,8 @@ def _stub_from_settings(monkeypatch: pytest.MonkeyPatch, graphiti_cls: type) -> 
         def __init__(self, *args, **kwargs):
             self.args, self.kwargs = args, kwargs
 
+    from menhir.infrastructure import graphiti_client_construction
+
     for name in (
         "LLMConfig",
         "MenhirOpenAIGenericClient",
@@ -101,11 +103,11 @@ def _stub_from_settings(monkeypatch: pytest.MonkeyPatch, graphiti_cls: type) -> 
         "OpenAIRerankerClient",
         "ResilientChatClient",
     ):
-        monkeypatch.setattr(graphiti_client, name, _Anything)
-    monkeypatch.setattr(graphiti_client, "_GRAPHITI_IMPORT_ERROR", None)
-    monkeypatch.setattr(graphiti_client, "Graphiti", graphiti_cls)
+        monkeypatch.setattr(graphiti_client_construction, name, _Anything)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", graphiti_cls)
     monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _Anything)
-    monkeypatch.setattr(graphiti_client, "build_async_openai_client", lambda **kw: object())
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.build_async_openai_client", lambda **kw: object())
     settings = MemorySettings(
         neo4j_uri="bolt://db:7687",
         local_llm_base_url="http://local-llm:1234/v1",

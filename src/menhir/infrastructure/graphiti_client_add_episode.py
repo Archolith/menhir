@@ -1,0 +1,485 @@
+"""Add-episode publication path and its kwargs builders.
+
+Part of menhir.infrastructure.graphiti_client; re-exported by that facade.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+import asyncio
+import contextlib
+import inspect
+from functools import partial
+from datetime import datetime
+from time import perf_counter
+from uuid import uuid4
+from menhir.domain.entity_kinds import (
+    ENTITY_KINDS,
+    kind_for_labels,
+)
+from menhir.infrastructure.circuit_breaker import (
+    CircuitOpenError,
+    tag_breaker_origin,
+)
+from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
+from menhir.infrastructure.graphiti_edge_invalidation import (
+    InvalidationGuardState,
+    invalidation_guard_state,
+    record_kept_conflicts,
+    record_kept_conflicts_in_tx,
+)
+from menhir.infrastructure.publish_fence import (
+    AfterWriteExtra,
+    MenhirPublishFence,
+)
+from menhir.infrastructure.graphiti_resolution_policy import (
+    flush_resolution_telemetry,
+    menhir_resolution_hooks_installed,
+)
+from menhir.infrastructure.telemetry import record_lifecycle_event
+from menhir.infrastructure.graphiti_client_core import (
+    logger,
+    _SELF_ENTITY_ROLES,
+    _self_bind_reserved_uuids,
+    _quiet_equivalent_index_errors,
+)
+from menhir.infrastructure.graphiti_client_core import _ENTITY_TYPES_UNSUPPORTED_WARNED
+
+
+class AddEpisodeMixin:
+    """Add-episode publication path and its kwargs builders."""
+
+    async def _await_add_episode_request(self, *, awaitable: Any) -> Any:
+        """Await the Graphiti request, cancelling the inner task if the outer timeout fires."""
+        async def request_with_telemetry() -> Any:
+            try:
+                return await awaitable
+            finally:
+                # The extraction/resolution hooks create the ContextVar collector in
+                # this task. A flush in the parent task cannot see that collector.
+                flush_resolution_telemetry()
+
+        pending = asyncio.create_task(request_with_telemetry())
+        try:
+            return await pending
+        except BaseException:
+            # Ensure the underlying OpenAI/HTTP task is cancelled when the
+            # outer asyncio.wait_for timeout fires (CancelledError injection).
+            # Without this, the create_task() runs as an orphan after the
+            # timeout, holding connections and emitting unhandled-exception
+            # warnings when it eventually completes or fails.
+            if not pending.done():
+                pending.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await pending
+            raise
+
+
+    async def _count_existing_indices(self) -> int:
+        """Count native index records for startup diagnostics, not readiness evidence."""
+        from graphiti_core.driver.driver import GraphProvider
+
+        try:
+            if getattr(self.client.driver, "provider", None) == GraphProvider.FALKORDB:
+                result = await self.client.driver.execute_query("CALL db.indexes() YIELD label RETURN count(label) AS cnt")
+                records = result[0] if result else []
+                return int(records[0]["cnt"]) if records else 0
+            result = await self.client.driver.execute_query("SHOW INDEXES YIELD name RETURN count(*) AS cnt")
+            return result.records[0]["cnt"] if result.records else 0
+        except (OSError, RuntimeError, AttributeError) as exc:
+            logger.debug("Could not count existing indices: %s", exc)
+            return -1
+
+    async def build_indices_and_constraints(
+        self, *, force: bool = False, timeout: int = 15  # noqa: ASYNC109 -- bounds wait_for
+    ) -> None:
+        """Initialize Graphiti storage prerequisites once per client instance.
+
+        Graphiti's Neo4j driver constructor schedules build_indices_and_constraints()
+        as a background task. Calling it again can deadlock or stall on connection
+        pool contention. We apply a short timeout — if it hangs, the background task
+        from the constructor is likely handling it already.
+        """
+
+        if self._indices_ready and not force:
+            return
+
+        pre_count = await self._count_existing_indices()
+        logger.info("build_indices_and_constraints starting (existing indices: %s)", pre_count)
+
+        try:
+            with _quiet_equivalent_index_errors():
+                await asyncio.wait_for(self.client.build_indices_and_constraints(), timeout=timeout)
+            post_count = await self._count_existing_indices()
+            logger.info("build_indices_and_constraints completed (indices now: %s)", post_count)
+        except asyncio.TimeoutError:
+            post_count = await self._count_existing_indices()
+            logger.warning(
+                "build_indices_and_constraints timed out after %ds (indices now: %s) — "
+                "assuming Graphiti background init is handling it",
+                timeout,
+                post_count,
+            )
+        self._indices_ready = True
+
+    async def add_episode(
+        self,
+        *,
+        name: str,
+        episode_body: str,
+        source_description: str,
+        reference_time: datetime,
+        episode_uuid: str | None = None,
+        attempt: int = 1,
+        group_id: str = "",
+        new_episode_uuid: str | None = None,
+        publish_fence: MenhirPublishFence | None = None,
+    ) -> Any:
+        """Delegate episode ingestion to Graphiti.
+
+        ``new_episode_uuid`` names the :Episodic Graphiti mints (the claim's reserved twin uuid) and
+        ``publish_fence`` runs inside Graphiti's publish transaction. Both are forwarded only when
+        the installed native ``add_episode`` accepts them; a fence it cannot accept fails closed.
+        With a fence, the anchored-time persist and the kept-conflict records run inside that
+        transaction (as fence extras) instead of after it.
+        """
+        from menhir.infrastructure.graphiti_extraction_policy import (
+            AnchoredTimeSlot,
+            anchored_time_owner,
+            anchored_time_slot,
+            get_extraction_receipt,
+        )
+
+        native_publish_kwargs = self._native_publish_kwargs(new_episode_uuid, publish_fence)
+        receipt = get_extraction_receipt()
+        native_publish_kwargs.update(self._replay_kwargs(new_episode_uuid, receipt))
+        native_publish_kwargs.update(self._entity_types_kwargs())
+        # Only a report this invocation produced may be persisted: a reused receipt can hold an
+        # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
+        # The per-call slot keeps this call's report even after a concurrent call replaces the
+        # receipt's (P3b-3).
+        owner = uuid4().hex
+        owner_binding = anchored_time_owner.set(owner)
+        slot_binding = anchored_time_slot.set(AnchoredTimeSlot(owner=owner))
+        state = InvalidationGuardState(owner=owner, source=source_description)
+        guard_binding = invalidation_guard_state.set(state)
+        try:
+            fenced = publish_fence is not None
+            if publish_fence is not None:
+                extras: list[Any] = [
+                    self._anchored_time_extra(receipt, owner, group_id, reference_time),
+                    self._kept_conflicts_extra(state),
+                ]
+                if str(self.entity_types_mode).strip().lower() == "on":
+                    extras.append(self._entity_kind_extra())
+                native_publish_kwargs["publish_fence"] = publish_fence.with_extras(*extras)
+            owned_extra: dict[str, Any] = (
+                {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
+                if native_publish_kwargs or fenced
+                else {}
+            )
+            result = await self._add_episode_owned(
+                receipt, owner,
+                name=name, episode_body=episode_body, source_description=source_description,
+                reference_time=reference_time, episode_uuid=episode_uuid, group_id=group_id,
+                **owned_extra,
+            )
+            if not fenced:
+                await self._record_kept_conflicts(
+                    state, getattr(getattr(result, "episode", None), "uuid", None) or episode_uuid
+                )
+            return result
+        finally:
+            invalidation_guard_state.reset(guard_binding)
+            anchored_time_slot.reset(slot_binding)
+            anchored_time_owner.reset(owner_binding)
+
+    def _native_publish_kwargs(
+        self, new_episode_uuid: str | None, publish_fence: MenhirPublishFence | None
+    ) -> dict[str, Any]:
+        """Fence kwargs the installed native ``add_episode`` accepts; fail closed on a fence it cannot."""
+        if new_episode_uuid is None and publish_fence is None:
+            return {}
+        try:
+            params = inspect.signature(self.client.add_episode).parameters
+        except (TypeError, ValueError):
+            params = {}
+        accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+        def accepts(name: str) -> bool:
+            return name in params or accepts_kwargs
+
+        if publish_fence is not None and not accepts("publish_fence"):
+            raise RuntimeError(
+                "A publish fence was requested but the installed graphiti_core add_episode has no "
+                "publish_fence parameter (install the pinned archolith-graphiti-core); "
+                "refusing to publish unfenced."
+            )
+        kwargs: dict[str, Any] = {}
+        if new_episode_uuid is not None and accepts("new_episode_uuid"):
+            kwargs["new_episode_uuid"] = new_episode_uuid
+        if publish_fence is not None:
+            kwargs["publish_fence"] = publish_fence
+        return kwargs
+
+    def _replay_kwargs(self, new_episode_uuid: str | None, receipt: Any) -> dict[str, Any]:
+        """#469 kwargs the installed native ``add_episode`` accepts.
+
+        Nothing without a candidate capture: replay capture is bench-only for now. With one bound:
+        ``prompt_attributes='declared'`` (D9), the capture as ``resolution_trace`` (an old fork
+        leaves it ``not_captured``) and ``uuid_seed`` set to the twin uuid (D5). When the self bind
+        could put a reserved uuid in the extraction, the reserved uuids go in
+        ``uuid_seed_preserve`` so the reseed keeps them (the pre-resolution hook matches the bound
+        node by that uuid). A fork without that parameter would replace them, so that call runs
+        unseeded and its capture is incomplete.
+        """
+        try:
+            params = inspect.signature(self.client.add_episode).parameters
+        except (AttributeError, TypeError, ValueError):
+            params = {}
+        accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+        def accepts(name: str) -> bool:
+            return name in params or accepts_kwargs
+
+        kwargs: dict[str, Any] = {}
+        capture = active_candidate_capture()
+        if capture is None:
+            return kwargs
+        if accepts("prompt_attributes"):
+            kwargs["prompt_attributes"] = "declared"
+        if not accepts("resolution_trace"):
+            capture.mark_not_captured()
+            return kwargs
+        kwargs["resolution_trace"] = capture
+        if not accepts("uuid_seed"):
+            capture.mark_incomplete("fork_without_uuid_seed")
+        elif new_episode_uuid is None:
+            capture.mark_incomplete("no_twin_uuid_for_seed")
+        else:
+            reserved = _self_bind_reserved_uuids(receipt)
+            if reserved and not accepts("uuid_seed_preserve"):
+                capture.mark_incomplete("uuid_seed_conflicts_with_self_bind")
+            else:
+                kwargs["uuid_seed"] = new_episode_uuid
+                if reserved:
+                    kwargs["uuid_seed_preserve"] = reserved
+        return kwargs
+
+    def _entity_types_kwargs(self) -> dict[str, Any]:
+        """Typed entity extraction kwargs the installed native ``add_episode`` accepts.
+
+        Nothing unless ``entity_types_mode`` is on: the mode is read once from
+        settings at client construction and carried on the instance, so a
+        mid-process environment change cannot flip extraction. With it on but no
+        ``entity_types`` parameter, warn once per process and pass nothing,
+        leaving the call exactly as before.
+        """
+        global _ENTITY_TYPES_UNSUPPORTED_WARNED
+        enabled = str(self.entity_types_mode).strip().lower() == "on"
+        if not enabled:
+            return {}
+        try:
+            params = inspect.signature(self.client.add_episode).parameters
+        except (AttributeError, TypeError, ValueError):
+            params = {}
+        accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if "entity_types" not in params and not accepts_kwargs:
+            if not _ENTITY_TYPES_UNSUPPORTED_WARNED:
+                _ENTITY_TYPES_UNSUPPORTED_WARNED = True
+                logger.warning(
+                    "MENHIR_ENTITY_TYPES is on but the installed graphiti_core "
+                    "add_episode has no entity_types parameter; not passing entity types."
+                )
+            return {}
+        return {"entity_types": ENTITY_KINDS}
+
+    def _anchored_time_extra(
+        self, receipt: Any, owner: str, group_id: str, reference_time: datetime
+    ) -> Any:
+        """Fence extra: persist this call's anchored-time contract inside the publish transaction."""
+
+        async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+            from menhir.infrastructure.anchored_time import _utc_date
+            from menhir.infrastructure.anchored_time_persist import persist_anchored_time_in_tx
+            from menhir.infrastructure.graphiti_extraction_policy import owned_anchored_time_report
+            from menhir.infrastructure.publish_fence import _tx_run
+
+            report = owned_anchored_time_report(receipt, owner)
+            if report is None or report.status != "ok":
+                return
+            await persist_anchored_time_in_tx(
+                partial(_tx_run, tx),
+                report,
+                episode_uuid=episode_uuid,
+                group_id=group_id,
+                edge_uuids=entity_edge_uuids,
+                # UTC, like Graphiti's stored valid_at, so rendering can compare them exactly.
+                speech_date=_utc_date(reference_time),
+            )
+
+        return extra
+
+    def _kept_conflicts_extra(self, state: InvalidationGuardState) -> Any:
+        """Fence extra: record the edges the invalidation guard kept, inside the publish transaction."""
+
+        async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+            from menhir.infrastructure.publish_fence import _tx_run
+
+            if state.kept:
+                await record_kept_conflicts_in_tx(
+                    partial(_tx_run, tx), state.kept, cause_episode_uuid=episode_uuid
+                )
+
+        return extra
+
+    def _entity_kind_extra(self) -> AfterWriteExtra:
+        """Fence extra: mirror each mentioned entity's kind label onto ``entity_kind``."""
+
+        async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+            from menhir.infrastructure.publish_fence import _tx_run
+
+            rows = await _tx_run(
+                tx,
+                "MATCH (:Episodic {uuid:$episode_uuid})-[:MENTIONS]->(n:Entity) "
+                "RETURN n.uuid AS uuid, labels(n) AS labels, "
+                "coalesce(n.is_self, false) AS is_self, n.entity_role AS entity_role",
+                {"episode_uuid": episode_uuid},
+            )
+            grouped: dict[str, list[str]] = {}
+            for row in rows:
+                # Both self tiers are people; a resolved self node need not carry a Person label.
+                if row.get("is_self") is True or row.get("entity_role") in _SELF_ENTITY_ROLES:
+                    kind: str | None = "person"
+                else:
+                    kind = kind_for_labels(row.get("labels") or [])
+                uuid = row.get("uuid")
+                if kind is None or not uuid:
+                    continue
+                grouped.setdefault(kind, []).append(str(uuid))
+            for kind, uuids in grouped.items():
+                await _tx_run(
+                    tx,
+                    "UNWIND $uuids AS u MATCH (n:Entity {uuid:u}) SET n.entity_kind = $kind",
+                    {"uuids": uuids, "kind": kind},
+                )
+
+        return extra
+
+    async def _record_kept_conflicts(
+        self, state: InvalidationGuardState, cause_episode_uuid: str | None = None
+    ) -> None:
+        """Record unresolved conflicts for edges the guard kept; never fails the episode."""
+        if not state.kept:
+            return
+        try:
+            await record_kept_conflicts(
+                self.client.driver, state.kept, cause_episode_uuid=cause_episode_uuid
+            )
+        except Exception:
+            logger.exception("Recording kept-edge conflicts failed; edges stay kept")
+
+    async def _add_episode_owned(
+        self,
+        receipt: Any,
+        owner: str,
+        *,
+        name: str,
+        episode_body: str,
+        source_description: str,
+        reference_time: datetime,
+        episode_uuid: str | None,
+        group_id: str,
+        native_publish_kwargs: dict[str, Any] | None = None,
+        fenced: bool = False,
+    ) -> Any:
+        if receipt is not None and str(receipt.self_bind_mode) == "enforce":
+            # A partial construction must not reopen probabilistic self resolution.
+            # Check before the native add_episode call can perform any persistence.
+            if not menhir_resolution_hooks_installed(self.client):
+                raise RuntimeError(
+                    "canonical-self enforce requires the Menhir extraction and resolution "
+                    "policy hooks to be installed on the Graphiti instance"
+                )
+        task = "memory: graphiti add_episode"
+        # Graphiti extracts with the LLM before it embeds, so with the embed breaker refusing an
+        # episode would pay for extraction on every requeue and then fail. Refuse it up front;
+        # the ingest worker requeues a CircuitOpenError for the breaker's remaining cooldown.
+        embed_breaker = getattr(self, "_embed_breaker", None)
+        embed_refusal = embed_breaker.refusal_snapshot() if embed_breaker is not None else None
+        if embed_refusal is not None:
+            refused = CircuitOpenError(
+                f"Circuit breaker open for {self._embed_breaker.name}; episode needs embeddings",
+                snapshot=embed_refusal,
+            )
+            tag_breaker_origin(refused, self._embed_breaker.name)
+            raise refused
+        self._note_embedder_bypass()
+        child_task_id = f"{(episode_uuid or name).replace('-', '')[:8]}:graphiti:add-episode:{int(perf_counter() * 1000)}"
+        request_started = perf_counter()
+        logger.debug("Graphiti add_episode request begin name=%s", name)
+        await asyncio.to_thread(
+            partial(
+                record_lifecycle_event,
+                component="graphiti_client",
+                event="add_episode_request",
+                state="started",
+                episode_uuid=episode_uuid,
+                details={"name": name, "task": task, "child_task_id": child_task_id},
+            )
+        )
+        # ``episode_uuid`` is Menhir's queue-node uuid, used here for telemetry correlation. The
+        # :Episodic (twin) Graphiti mints is named by ``new_episode_uuid`` (the claim's reserved
+        # twin uuid) when the fork accepts it; otherwise Graphiti picks the uuid itself.
+        result = await self._llm_breaker.call(
+            lambda: self._await_add_episode_request(
+                awaitable=self.client.add_episode(
+                    name=name,
+                    episode_body=episode_body,
+                    source_description=source_description,
+                    reference_time=reference_time,
+                    group_id=group_id,
+                    **(native_publish_kwargs or {}),
+                ),
+            )
+        )
+        logger.debug(
+            "Graphiti add_episode request complete name=%s duration_ms=%s",
+            name,
+            int((perf_counter() - request_started) * 1000),
+        )
+        await asyncio.to_thread(
+            partial(
+                record_lifecycle_event,
+                component="graphiti_client",
+                event="add_episode_request",
+                state="completed",
+                episode_uuid=episode_uuid,
+                details={
+                    "name": name,
+                    "duration_ms": int((perf_counter() - request_started) * 1000),
+                    "task": task,
+                    "child_task_id": child_task_id,
+                },
+            )
+        )
+        from menhir.infrastructure.graphiti_extraction_policy import owned_anchored_time_report
+
+        report = owned_anchored_time_report(receipt, owner)
+        if not fenced and report is not None and report.status == "ok":
+            from menhir.infrastructure.anchored_time import _utc_date
+            from menhir.infrastructure.anchored_time_persist import persist_anchored_time
+
+            episode = getattr(result, "episode", None)
+            await persist_anchored_time(
+                self.client.driver,
+                report,
+                episode_uuid=getattr(episode, "uuid", None),
+                group_id=group_id,
+                edge_uuids=[getattr(e, "uuid", None) for e in (getattr(result, "edges", None) or [])],
+                # UTC, like Graphiti's stored valid_at, so rendering can compare them exactly.
+                speech_date=_utc_date(reference_time),
+            )
+        return result

@@ -259,7 +259,7 @@ def test_production_construction_hands_graphiti_the_guarded_embedder(monkeypatch
             seen.update(kwargs)
             self.embedder = kwargs["embedder"]
 
-    monkeypatch.setattr(gc, "Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti)
     client = GraphitiClient.from_settings_with_capabilities(MemorySettings())
     client = client[0] if isinstance(client, tuple) else client
 

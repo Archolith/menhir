@@ -472,7 +472,7 @@ def test_from_settings_passes_guard_hook_and_preserved_source(monkeypatch):
             seen.update(kwargs, uri=uri, edge_expiry_hook=edge_expiry_hook,
                         preserved_edge_attributes=preserved_edge_attributes)
 
-    monkeypatch.setattr(graphiti_client, "Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti)
     graphiti_client.GraphitiClient.from_settings_with_capabilities(MemorySettings())
     assert isinstance(seen["edge_invalidation_hook"], MenhirEdgeInvalidationHook)
     assert "source" in seen["preserved_edge_attributes"]

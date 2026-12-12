@@ -239,18 +239,17 @@ def _stub_search_config(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_graphiti_client_from_settings_builds_expected_dependencies(
     monkeypatch: pytest.MonkeyPatch, injected: bool,
 ) -> None:
-    monkeypatch.setattr(graphiti_client_module, "_GRAPHITI_IMPORT_ERROR", None)
-    monkeypatch.setattr(graphiti_client_module, "LLMConfig", _DummyLLMConfig)
-    monkeypatch.setattr(graphiti_client_module, "MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.LLMConfig", _DummyLLMConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedder", _DummyOpenAIEmbedder)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIRerankerClient", _DummyOpenAIRerankerClient)
     monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
-    monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _DummyGraphiti)
     observed_client = object()
     monkeypatch.setattr(
-        graphiti_client_module,
-        "build_async_openai_client",
+        "menhir.infrastructure.graphiti_client_construction.build_async_openai_client",
         lambda *, base_url, api_key, settings, embedding_cache=None: observed_client,
     )
 
@@ -310,17 +309,16 @@ def test_graphiti_client_pins_llm_temperature_to_zero(monkeypatch: pytest.Monkey
     The production GraphitiClient must construct LLMConfig with temperature=0
     to substantially reduce sampling variance in extraction and dedup calls.
     """
-    monkeypatch.setattr(graphiti_client_module, "_GRAPHITI_IMPORT_ERROR", None)
-    monkeypatch.setattr(graphiti_client_module, "LLMConfig", _DummyLLMConfig)
-    monkeypatch.setattr(graphiti_client_module, "MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.LLMConfig", _DummyLLMConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedder", _DummyOpenAIEmbedder)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIRerankerClient", _DummyOpenAIRerankerClient)
     monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
-    monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _DummyGraphiti)
     monkeypatch.setattr(
-        graphiti_client_module,
-        "build_async_openai_client",
+        "menhir.infrastructure.graphiti_client_construction.build_async_openai_client",
         lambda *, base_url, api_key, settings, embedding_cache=None: object(),
     )
 
@@ -361,16 +359,15 @@ async def test_graphiti_client_uses_compatible_structured_output(
     expected_mode: str,
 ) -> None:
     """The configured endpoint/model controls the actual fork request format."""
-    monkeypatch.setattr(graphiti_client_module, "_GRAPHITI_IMPORT_ERROR", None)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedder", _DummyOpenAIEmbedder)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIRerankerClient", _DummyOpenAIRerankerClient)
     monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
-    monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _DummyGraphiti)
     chat_client = _DummyOpenAIChat(response=_DummyChatResponse(content='{"value": "ok"}'))
     monkeypatch.setattr(
-        graphiti_client_module,
-        "build_async_openai_client",
+        "menhir.infrastructure.graphiti_client_construction.build_async_openai_client",
         lambda **_kwargs: type("Client", (), {"chat": chat_client})(),
     )
     settings = MemorySettings(
@@ -412,7 +409,7 @@ async def test_graphiti_client_uses_compatible_structured_output(
 
 @pytest.mark.unit
 def test_graphiti_client_rejects_non_openai_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(graphiti_client_module, "_GRAPHITI_IMPORT_ERROR", None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
 
     settings = MemorySettings(graphiti_provider="anthropic")
 
@@ -422,14 +419,14 @@ def test_graphiti_client_rejects_non_openai_provider(monkeypatch: pytest.MonkeyP
 
 @pytest.mark.unit
 def test_graphiti_client_supports_openai_llm_with_local_embedder(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(graphiti_client_module, "_GRAPHITI_IMPORT_ERROR", None)
-    monkeypatch.setattr(graphiti_client_module, "LLMConfig", _DummyLLMConfig)
-    monkeypatch.setattr(graphiti_client_module, "MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.LLMConfig", _DummyLLMConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedder", _DummyOpenAIEmbedder)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIRerankerClient", _DummyOpenAIRerankerClient)
     monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
-    monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _DummyGraphiti)
     observed_clients: list[tuple[str, str, object]] = []
 
     def _fake_build_async_openai_client(*, base_url: str, api_key: str, settings: object, embedding_cache=None) -> object:
@@ -437,7 +434,7 @@ def test_graphiti_client_supports_openai_llm_with_local_embedder(monkeypatch: py
         observed_clients.append((base_url, api_key, client))
         return client
 
-    monkeypatch.setattr(graphiti_client_module, "build_async_openai_client", _fake_build_async_openai_client)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.build_async_openai_client", _fake_build_async_openai_client)
 
     settings = MemorySettings(
         graphiti_provider="openai",
@@ -467,17 +464,16 @@ def test_graphiti_client_supports_openai_llm_with_local_embedder(monkeypatch: py
 
 @pytest.mark.unit
 def test_graphiti_client_sets_openai_embedding_dimension(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(graphiti_client_module, "_GRAPHITI_IMPORT_ERROR", None)
-    monkeypatch.setattr(graphiti_client_module, "LLMConfig", _DummyLLMConfig)
-    monkeypatch.setattr(graphiti_client_module, "MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIEmbedder", _DummyOpenAIEmbedder)
-    monkeypatch.setattr(graphiti_client_module, "OpenAIRerankerClient", _DummyOpenAIRerankerClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.LLMConfig", _DummyLLMConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.MenhirOpenAIGenericClient", _DummyOpenAIGenericClient)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedderConfig", _DummyOpenAIEmbedderConfig)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIEmbedder", _DummyOpenAIEmbedder)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.OpenAIRerankerClient", _DummyOpenAIRerankerClient)
     monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _DummyNeo4jDriver)
-    monkeypatch.setattr(graphiti_client_module, "Graphiti", _DummyGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _DummyGraphiti)
     monkeypatch.setattr(
-        graphiti_client_module,
-        "build_async_openai_client",
+        "menhir.infrastructure.graphiti_client_construction.build_async_openai_client",
         lambda *, base_url, api_key, settings, embedding_cache=None: object(),
     )
 
