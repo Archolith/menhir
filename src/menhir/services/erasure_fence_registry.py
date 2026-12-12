@@ -146,20 +146,20 @@ COPIERS: tuple[CopierEntry, ...] = (
         "uuid; epoch from the exhausted fetch, else read at call); episode must exist untombstoned",
     ),
     CopierEntry(
-        _I + "consolidation_queries", "ConsolidationRepository.compress_node",
+        _I + "consolidation_queries_decay", "DecayMixin.compress_node",
         "entity content read by decay before the scrub", Gate.G_COPY,
         "R2 CF-338: fetch_decay_candidates reads fence key+epoch with the content and skips "
         "rederive_pending; the write runs under execute_copy_fenced and NOT rederive_pending",
     ),
     CopierEntry(
-        _I + "consolidation_queries", "ConsolidationRepository.complete_rehydration",
+        _I + "consolidation_queries_decay", "DecayMixin.complete_rehydration",
         "merged LLM text over an archived original", Gate.G_COPY,
         "R2 CF-338: a content write runs under execute_copy_fenced with the node and the "
         "context's source as sources and NOT rederive_pending; no epoch is read with the archive, "
         "so only the epoch comparison is skipped (markers and erasing_ops still refuse)",
     ),
     CopierEntry(
-        _I + "consolidation_queries", "ConsolidationRepository.resolve_conflict_group",
+        _I + "consolidation_queries_resolve", "ConflictResolveMixin.resolve_conflict_group",
         "content of the kept and removed entities, read in earlier statements", Gate.G_COPY,
         "R2 CF-332: epoch read before keep/removed content; absorption write under "
         "execute_copy_fenced with both uuids as sources; records absorbed_from for the erase",
