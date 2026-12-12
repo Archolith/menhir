@@ -11,6 +11,7 @@ re-exports the original module surface so existing imports are unchanged.
 from __future__ import annotations
 
 from menhir.infrastructure import graphiti_observation_store as observation_store
+from menhir.infrastructure.graphiti_extraction_policy import clear_extraction_receipt, get_extraction_receipt
 from menhir.services.ingest_limits import MAX_DIFF_CHARS
 from menhir.services.enrichment_steps_context import (
     logger,
@@ -95,12 +96,14 @@ __all__ = [
     '_replay_finalize_checks',
     'add_episode_with_timeout',
     'build_episode_preflight_rejection',
+    'clear_extraction_receipt',
     'coerce_reference_time',
     'compose_episode_body',
     'embed_episode_content',
     'estimate_episode_tokens',
     'failure_details_from_exception',
     'finalize_from_link',
+    'get_extraction_receipt',
     'handle_enrichment_failure',
     'link_extraction_outcome',
     'logger',
