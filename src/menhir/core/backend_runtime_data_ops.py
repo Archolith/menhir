@@ -19,6 +19,15 @@ from .backend_shared import (
     _to_jsonable,
 )
 
+# Topic sub-mixins composed below; bodies moved verbatim from this module.
+from .backend_runtime_data_ops_queue import QueueMixin
+from .backend_runtime_data_ops_admin import NamespaceMemoryAdminMixin
+from .backend_runtime_data_ops_delete import NamespaceDeleteMixin
+from .backend_runtime_data_ops_recall import RecallReadsMixin
+from .backend_runtime_data_ops_records import RecordReadsMixin
+from .backend_runtime_data_ops_ingest import IngestScanMixin
+from .backend_runtime_data_ops_structure import StructureOpsMixin
+
 logger = logging.getLogger(__name__)
 
 # Compatibility re-exports: existing callers and tests import these names
@@ -49,15 +58,6 @@ __all__ = [
     '_push_background_error',
     '_to_jsonable',
 ]
-
-# Topic sub-mixins composed below; bodies moved verbatim from this module.
-from .backend_runtime_data_ops_queue import QueueMixin
-from .backend_runtime_data_ops_admin import NamespaceMemoryAdminMixin
-from .backend_runtime_data_ops_delete import NamespaceDeleteMixin
-from .backend_runtime_data_ops_recall import RecallReadsMixin
-from .backend_runtime_data_ops_records import RecordReadsMixin
-from .backend_runtime_data_ops_ingest import IngestScanMixin
-from .backend_runtime_data_ops_structure import StructureOpsMixin
 
 
 class RuntimeProviderDataOpsMixin(
