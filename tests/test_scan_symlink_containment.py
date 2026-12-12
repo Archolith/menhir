@@ -246,7 +246,7 @@ def _pretend_system(monkeypatch, system_dir: Path) -> None:
         return joined == marker or joined.startswith(marker + os.sep)
 
     monkeypatch.setattr(path_containment, "is_host_system_path", _is_system)
-    monkeypatch.setattr(project_scanner, "is_host_system_path", _is_system)
+    monkeypatch.setattr("menhir.infrastructure.project_scanner_classification.is_host_system_path", _is_system)
 
 
 def test_root_under_a_system_directory_keeps_its_files(tmp_path: Path, monkeypatch) -> None:
