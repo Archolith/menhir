@@ -36,7 +36,8 @@ _SRC = pathlib.Path("src/menhir")
 _CONVERTED_SITES = [
     "infrastructure/temporal_repository.py",
     "infrastructure/todo_repository.py",
-    "infrastructure/episode_lifecycle.py",
+    "infrastructure/episode_lifecycle_pending.py",
+    "infrastructure/episode_lifecycle_self.py",
 ]
 
 
