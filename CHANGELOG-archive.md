@@ -1,3 +1,29 @@
+## 2026-12-11 - Split the memory_queries god file into topic modules
+
+- `src/menhir/infrastructure/memory_queries.py` (4,074 lines) is now a short facade:
+  `MemoryQueryRepository` composes the topic mixins and re-exports the module-level
+  constants and helpers other code imports from it, so public signatures and import
+  paths are unchanged.
+- New `memory_queries_core.py` (shared constants/helpers and `MemoryQueryBase`) and the
+  topic modules `memory_queries_overview.py`, `memory_queries_flagged.py`,
+  `memory_queries_episode_search.py`, `memory_queries_timeline.py`,
+  `memory_queries_candidate.py`, `memory_queries_provenance.py`,
+  `memory_queries_retention.py`, `memory_queries_derived.py`,
+  `memory_queries_rederive.py`, `memory_queries_erasure.py`, and
+  `memory_queries_namespace_erase.py` — method bodies moved verbatim. The largest
+  remaining file is the erasure module (597 lines, dominated by the scalar-cascade
+  method, a follow-up extraction).
+- Census/ratchet tests updated for the new locations with totals preserved:
+  `tests/test_cf127_tenancy_scope_predicate.py` (23 hand-written predicates redistributed;
+  reads 21 because the scanner's SET-clause state no longer spans the old boundaries),
+  `tests/infrastructure/test_graph_backend_sync_guards.py`, `tests/test_auto_mutation_census.py`,
+  `tests/infrastructure/test_engine_argument_guard.py`, `tests/test_memory_retire_census.py`,
+  `tests/test_memory_retired_reads.py`, `tests/test_counting_consolidation.py`,
+  `tests/test_graphiti_coverage_ratchet.py`, and `scripts/quality_ratchet_baseline.json`
+  (rule totals unchanged; the new modules join the import-cycle component `memory_queries`
+  was already in).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
 
 - `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.

@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from menhir.infrastructure import anchored_time
+from menhir.infrastructure import anchored_time_planning
 from menhir.infrastructure.anchored_time import (
     EdgeTimeInput,
     _amount,
@@ -71,7 +72,7 @@ def test_unexpected_item_exception_is_isolated_and_logged(monkeypatch, caplog):
             raise RuntimeError("secret fact text")
         return real(ref, items, i, n, depth)
 
-    monkeypatch.setattr(anchored_time, "_place", boom)
+    monkeypatch.setattr(anchored_time_planning, "_place", boom)
     with caplog.at_level(logging.WARNING):
         res = plan_overlay([_edge("a"), _edge("b")], {0: GOOD, 1: GOOD}, REF)
     assert res[0].reason == "planning_error" and not res[0].written
