@@ -424,6 +424,38 @@ def test_ann_stats_row_parsing() -> None:
     assert ann_stats({"raw": 3, "lowest": float("nan")}) == (3, None)
 
 
+def test_falkor_dialect_skips_neo4j_vector_index_queries() -> None:
+    class FalkorStore:
+        cypher_engine = "falkor"
+
+        def execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+            pytest.fail(f"Falkor should not execute a Neo4j vector index query: {query}")
+
+    def hydrate(index_name: str, limit: int) -> list[dict[str, Any]]:
+        pytest.fail("Falkor should fall back before hydrating index rows")
+
+    store = FalkorStore()
+    spec = EPISODIC_CONTENT_EMBEDDING
+    catalog = VectorIndexCatalog()
+    catalog.update([_row(spec)])
+    assert catalog.usable(spec, len(VEC)) is not None
+
+    assert index_backed_rows_sync(
+        execute=store.execute,
+        catalog=catalog,
+        spec=spec,
+        vector=VEC,
+        limit=3,
+        hydrate=hydrate,
+        score_key="cosine",
+    ) is None
+
+    catalog.invalidate()
+    vi.refresh_catalog_sync(catalog, store.execute)
+    assert catalog.usable(spec, len(VEC)) is None
+    assert not catalog.needs_refresh()
+
+
 def test_sync_no_usable_index_returns_none_without_ann() -> None:
     db = _SyncDb(show=[], stats=(1, 0.9))
     rows, _ = _run(db)
