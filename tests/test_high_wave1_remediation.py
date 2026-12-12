@@ -365,12 +365,14 @@ def test_cf204_explorer_does_not_read_pending_actions_on_the_loop() -> None:
 
 
 def test_cf66_fail_exhausted_is_defined_exactly_once_on_the_adapter() -> None:
-    tree = ast.parse((_SRC / "infrastructure/memory_graph_adapter.py").read_text(encoding="utf-8"))
-    defs = [
-        n.lineno
-        for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef) and n.name == "fail_exhausted_pending_episodes"
-    ]
+    defs = []
+    for path in sorted(_SRC.glob("infrastructure/memory_graph_adapter*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        defs += [
+            n.lineno
+            for n in ast.walk(tree)
+            if isinstance(n, ast.FunctionDef) and n.name == "fail_exhausted_pending_episodes"
+        ]
     assert len(defs) == 1
 
 

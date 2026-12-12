@@ -311,30 +311,35 @@ def test_no_new_direct_graph_driver_access_in_application_layers() -> None:
 
 def test_memory_graph_adapter_has_no_direct_store_queries_or_backend_dispatch() -> None:
     """MemoryGraphAdapter must delegate all graph access and backend dispatch to GraphBackend."""
-    adapter_path = _SRC_ROOT / "infrastructure" / "memory_graph_adapter.py"
-    tree = ast.parse(adapter_path.read_text(encoding="utf-8"), filename=str(adapter_path))
-
     violations: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.name == "__post_init__":
-                continue
-            for sub in ast.walk(node):
-                if (
-                    isinstance(sub, ast.Attribute)
-                    and isinstance(sub.value, ast.Name)
-                    and sub.value.id == "self"
-                    and sub.attr == "neo4j"
-                ):
-                    violations.append(f"{node.name}:{sub.lineno} references self.neo4j")
-                if (
-                    isinstance(sub, ast.Call)
-                    and isinstance(sub.func, ast.Attribute)
-                    and sub.func.attr in {"execute", "execute_write", "execute_tx"}
-                ):
-                    violations.append(f"{node.name}:{sub.lineno} calls .{sub.func.attr}()")
-                if isinstance(sub, ast.ImportFrom) and sub.module == "menhir.infrastructure.falkor":
-                    violations.append(f"{node.name}:{sub.lineno} imports falkor at runtime")
+    for adapter_path in sorted(_SRC_ROOT.glob("infrastructure/memory_graph_adapter*.py")):
+        tree = ast.parse(adapter_path.read_text(encoding="utf-8"), filename=str(adapter_path))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name == "__post_init__":
+                    continue
+                for sub in ast.walk(node):
+                    if (
+                        isinstance(sub, ast.Attribute)
+                        and isinstance(sub.value, ast.Name)
+                        and sub.value.id == "self"
+                        and sub.attr == "neo4j"
+                    ):
+                        violations.append(
+                            f"{adapter_path.name}:{node.name}:{sub.lineno} references self.neo4j"
+                        )
+                    if (
+                        isinstance(sub, ast.Call)
+                        and isinstance(sub.func, ast.Attribute)
+                        and sub.func.attr in {"execute", "execute_write", "execute_tx"}
+                    ):
+                        violations.append(
+                            f"{adapter_path.name}:{node.name}:{sub.lineno} calls .{sub.func.attr}()"
+                        )
+                    if isinstance(sub, ast.ImportFrom) and sub.module == "menhir.infrastructure.falkor":
+                        violations.append(
+                            f"{adapter_path.name}:{node.name}:{sub.lineno} imports falkor at runtime"
+                        )
     assert not violations, (
         "MemoryGraphAdapter must not execute queries or branch on backend types directly:\n"
         + "\n".join(f"  {v}" for v in sorted(set(violations)))

@@ -1,3 +1,24 @@
+## 2026-12-11 - Split the memory_graph_adapter god file into delegate mixins
+
+- `src/menhir/infrastructure/memory_graph_adapter.py` (2,803 lines, 317 methods) is now a
+  387-line `@dataclass` facade composing 17 delegate mixins
+  (`memory_graph_adapter_<topic>.py`): episode intake/pending/links, memory queries,
+  consolidation, episode reset, conflicts, structure, personal memory, counting,
+  turn evidence, tool events, work artifacts, temporal/candidates, L4 artifacts,
+  views, and merge. The facade keeps the dataclass fields (including
+  `STRUCTURE_QUERY_TYPES`), backend wiring in `__post_init__`, the schema-bootstrap
+  section, and `record_admission_audit` (its `_sleep` seam stays monkeypatchable
+  on this module). Method bodies moved verbatim; signatures and imports unchanged.
+- Census tests relocated to the owning mixins: `tests/test_auto_mutation_census.py`,
+  `tests/test_memory_retire_census.py`,
+  `tests/infrastructure/test_cf257_identity_transfer.py`;
+  `test_graph_access_boundary.py` and `test_high_wave1_remediation.py` now scan/count
+  over all `memory_graph_adapter*.py` modules; `test_merge_proposal_offloop_872.py`
+  and `test_self_identity.py` exempt the adapter module family by prefix.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
+  (two new modules join the adapter's existing import-cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
 
 - `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.
@@ -78,17 +99,3 @@
   plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
   `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
 
-## 2026-12-06 - Recall without a namespace returns the default silo's totals (#1183)
-
-- `src/menhir/services/recall_pipeline.py`: the observation, authority and history lanes run when
-  recall names no namespace, reading the default silo where namespace-less writes land (lane reads
-  pass `stamped_namespace(None)`). Other silos' scalar Views stay out of that ranked list, so it
-  never holds a second, conflicting total, and stale-fact suppression runs against the default
-  silo. The count note follows the same rule. Self-tier labeling still needs a namespace. These
-  lanes now also run on unpinned recall that omits the namespace, which adds their reads there.
-- `tests/test_counting_recall_authority_only.py`: a namespace-less recall searches assertions and
-  reads the slot's View in the default silo only, ranks no other silo's scalar View, and plans
-  suppression against the default silo; `tests/test_count_unavailable_hint.py` expects the count
-  note there.
-- `README.md`: totals without a namespace come from the default namespace; pass the hook's
-  workspace as `namespace=` for its totals.

@@ -41,7 +41,9 @@ TARGETS = {
 
 _MC = "services/merge_coordinator.py::MergeCoordinator"
 _DC = "services/delete_coordinator.py::DeleteCoordinator"
-_ADAPTER = "infrastructure/memory_graph_adapter.py::MemoryGraphAdapter"
+_ADAPTER_CONSOLIDATION = "infrastructure/memory_graph_adapter_consolidation.py::ConsolidationMixin"
+_ADAPTER_RESET = "infrastructure/memory_graph_adapter_episode_reset.py::EpisodeResetMixin"
+_ADAPTER_MERGE = "infrastructure/memory_graph_adapter_merge.py::MergeMixin"
 
 #: (target, call-site function) -> (how it is safe, why). "gated" = the function calls the
 #: switch; "delegate" = the body only forwards; "via:<fn>" = routed through that gated function;
@@ -49,26 +51,26 @@ _ADAPTER = "infrastructure/memory_graph_adapter.py::MemoryGraphAdapter"
 ALLOWED = {
     ("merge_entity", f"{_MC}._apply_owned"): (
         "gated", "re-reads the merge switch immediately before the mutation"),
-    ("merge_entity", f"{_ADAPTER}.merge_entity"): (
+    ("merge_entity", f"{_ADAPTER_MERGE}.merge_entity"): (
         "delegate", "adapter forwards to the repository; its only caller is _apply_owned"),
     ("merge", "services/correlation_service.py::CorrelationService.classify_pair"): (
         f"via:{_MC}.merge", "hands the confirmed pair to the coordinator, which gates it"),
     ("delete_entities_returning_uuids", f"{_DC}._mutate_and_verify"): (
         "internal", "only reached from _run: delete_entity (operator) or the gated TTL entry"),
-    ("delete_entities_returning_uuids", f"{_ADAPTER}.delete_entities_returning_uuids"): (
+    ("delete_entities_returning_uuids", f"{_ADAPTER_MERGE}.delete_entities_returning_uuids"): (
         "delegate", "adapter forwards to the repository; its only caller is the coordinator"),
     ("_run", f"{_DC}.delete_expired_session_nodes"): (
         "gated", "off/propose return before any graph read or journal write"),
     ("bridge_and_delete", f"{_DC}._mutate_and_verify"): (
         "internal", "only reached from _run via the DECAY_DELETE kind; _run_decay gates delete_decayed_node"),
-    ("bridge_and_delete", f"{_ADAPTER}.bridge_and_delete"): (
+    ("bridge_and_delete", f"{_ADAPTER_CONSOLIDATION}.bridge_and_delete"): (
         "delegate", "adapter forwards to the repository; its only caller is DeleteCoordinator._mutate_and_verify"),
-    ("delete_session_nodes", f"{_ADAPTER}.delete_session_nodes"): (
+    ("delete_session_nodes", f"{_ADAPTER_CONSOLIDATION}.delete_session_nodes"): (
         "delegate", "adapter forwards to the repository; nothing else calls it"),
     ("cleanup_orphan_episodes",
      "services/lifecycle_consolidation.py::LifecycleConsolidationMixin._cleanup_orphan_episodes"): (
         "gated", "the one helper both consolidation call sites use"),
-    ("cleanup_orphan_episodes", f"{_ADAPTER}.cleanup_orphan_episodes"): (
+    ("cleanup_orphan_episodes", f"{_ADAPTER_RESET}.cleanup_orphan_episodes"): (
         "delegate", "adapter forwards to the repository"),
     ("cleanup_orphan_episodes",
      "infrastructure/neo4j_backend/__init__.py::Neo4jBackend.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
@@ -409,7 +411,7 @@ def test_gated_functions_really_call_their_switch():
 
 def test_delete_session_nodes_has_no_callers_beyond_its_adapter_delegate():
     sites = [site for target, site, _ in _all_calls() if target == "delete_session_nodes"]
-    assert sites == [f"{_ADAPTER}.delete_session_nodes"]
+    assert sites == [f"{_ADAPTER_CONSOLIDATION}.delete_session_nodes"]
 
 
 def test_cleanup_orphan_episodes_call_sites():
