@@ -118,6 +118,11 @@ def pytest_configure(config: pytest.Config) -> None:
         os.environ.get("MENHIR_PROD_NEO4J_URI_SNAPSHOT")
         or MemorySettings.from_env().neo4j_uri
     )
+    # One Neo4j per xdist worker: tests run unscoped `MATCH (n) DETACH DELETE n`, so workers sharing
+    # a database would wipe each other's data. Must precede the production-URI guard below.
+    from tests._neo4j_worker_uri import apply_worker_uri
+
+    apply_worker_uri(os.environ)
     test_uri = os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688")
     test_user = os.getenv("MENHIR_TEST_NEO4J_USER", "neo4j")
     test_password = os.getenv("MENHIR_TEST_NEO4J_PASSWORD", "testpassword")

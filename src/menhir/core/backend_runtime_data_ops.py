@@ -646,8 +646,13 @@ class RuntimeProviderDataOpsMixin:
         include_scores: bool = False,
         namespace: str | None = None,
         include_warden_status: bool = False,
+        exclude_todo_uuids: list[str] | set[str] | None = None,
     ) -> dict[str, Any]:
-        context_kwargs = {"include_warden_status": True} if include_warden_status else {}
+        context_kwargs: dict[str, Any] = {}
+        if include_warden_status:
+            context_kwargs["include_warden_status"] = True
+        if exclude_todo_uuids:
+            context_kwargs["exclude_todo_uuids"] = {str(u) for u in exclude_todo_uuids}
         result = await self.built.context_builder.build_context(
             query,
             max_tokens=max_tokens,

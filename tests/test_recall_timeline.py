@@ -776,16 +776,16 @@ async def test_typed_histories_skip_operator_audience_scalar_views() -> None:
 
 def test_recall_visible_scalar_history_query_applies_visibility() -> None:
     from menhir.domain.recall_visibility import default_recall_visibility_cypher
-    from menhir.infrastructure.scalar_view_repository import ScalarViewRepositoryMixin
+    from menhir.infrastructure.view_repository import ViewRepository
 
-    class _Repo(ScalarViewRepositoryMixin):
+    class _Repo(ViewRepository):
         def __init__(self, neo4j) -> None:
             self.neo4j = neo4j
 
     neo4j = _RecordingRepository()
     _Repo(neo4j).list_recall_visible_scalar_history_views(subject_uuid="entity-1", namespace="ns")
     query, params = neo4j.calls[0]
-    assert default_recall_visibility_cypher("n") in query
+    assert default_recall_visibility_cypher("n", native=False) in query
     assert "view_kind:'scalar_history'" in query and "n.group_id = $ns" in query
     assert params == {"u": "entity-1", "ns": "ns"}
 
@@ -1183,7 +1183,7 @@ def test_timeline_hides_evidence_projection_episodes() -> None:
         query, _params = neo4j.calls[0]
         twin = (
             "EXISTS { MATCH (q:Episodic) WHERE q.resolved_episode_uuid = n.uuid AND "
-            + default_recall_visibility_cypher("q", include_retired=True)
+            + default_recall_visibility_cypher("q", include_retired=True, native=False)
             + " AND "
             + non_structural_memory_cypher("q")
             + " }"

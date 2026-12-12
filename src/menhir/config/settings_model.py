@@ -114,9 +114,22 @@ def _parse_auto_mutation_mode(env_name: str, raw: str) -> str:
     return value
 
 
+def _parse_entity_types_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_ENTITY_TYPES must be 'off' or 'on'")
+    return value
+
+
 @dataclass(frozen=True)
 class MemorySettings:
     """Runtime settings used by menhir."""
+
+    # Graph backend selection (#109): neo4j (default server) | falkor (embedded FalkorDBLite).
+    # MENHIR_FALKOR_PATH must be an absolute path (after ~ expansion) when set.
+    graph_backend: str = "neo4j"
+    falkor_db_path: str = ""
+    falkor_database: str = "menhir"
 
     # Neo4j
     neo4j_uri: str = "bolt://localhost:7687"
@@ -280,6 +293,11 @@ class MemorySettings:
     # sequence, capture status and universe digest on the twin. Default off; with it off nothing
     # changes except Graphiti's declared prompt attributes.
     graphiti_replay_capture: bool = False
+
+    # Typed entity extraction (E1): off | on. Default off; with it off Graphiti
+    # extraction is called exactly as before, with it on Menhir entity kinds are
+    # passed as entity_types where the installed Graphiti accepts them.
+    entity_types_mode: str = "off"
 
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
@@ -810,6 +828,10 @@ class MemorySettings:
     def from_env(cls) -> "MemorySettings":
         """Load settings from environment variables."""
         return cls(
+            # Graph backend selection
+            graph_backend=_getenv("MENHIR_GRAPH_BACKEND", default=cls.graph_backend).strip().lower(),
+            falkor_db_path=_getenv("MENHIR_FALKOR_PATH", default=cls.falkor_db_path).strip(),
+            falkor_database=_getenv("MENHIR_FALKOR_DATABASE", default=cls.falkor_database).strip() or cls.falkor_database,
             # Neo4j
             neo4j_uri=_getenv("NEO4J_URI", default=cls.neo4j_uri),
             neo4j_database=_getenv("NEO4J_DATABASE", default=cls.neo4j_database),
@@ -908,6 +930,9 @@ class MemorySettings:
             inferred_self_mode=_getenv("MENHIR_INFERRED_SELF_MODE", default=cls.inferred_self_mode),
             graphiti_replay_capture=parse_bool_env(
                 _getenv("MENHIR_GRAPHITI_REPLAY_CAPTURE", default=str(cls.graphiti_replay_capture))
+            ),
+            entity_types_mode=_parse_entity_types_mode(
+                _getenv("MENHIR_ENTITY_TYPES", default=cls.entity_types_mode)
             ),
             anchored_time_resolver_enabled=parse_bool_env(_getenv("MENHIR_ANCHORED_TIME_RESOLVER", default=str(cls.anchored_time_resolver_enabled))),
             anchored_time_resolver_model=(_getenv("MENHIR_ANCHORED_TIME_MODEL", default=cls.anchored_time_resolver_model) or "").strip(),

@@ -55,6 +55,13 @@ dependencies = [
     "tree-sitter-language-pack>=0.7,<1",
 ]
 
+[project.optional-dependencies]
+# Embedded FalkorDBLite runtime (#109; Linux/macOS/WSL; opt-in via MENHIR_GRAPH_BACKEND=falkor).
+# Pinned to the exact distribution qualified against Menhir's live A/B parity & startup suites.
+falkor = [
+    "falkordblite==0.11.0",
+]
+
 [project.urls]
 Homepage = "https://archolith.dev"
 Repository = "https://github.com/Archolith/menhir"

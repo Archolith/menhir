@@ -983,11 +983,11 @@ def test_correlation_ineligible_role_predicate_covers_the_inferred_tier():
 
 
 def test_mutation_time_precondition_protects_both_participants_from_the_inferred_tier():
-    cypher = me.mutable_eligibility_cypher()
+    cypher = me.mutable_eligibility_cypher(native=False)
     for var in ("survivor", "absorbed"):
         assert f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'inferred_self'" in cypher
         assert f"{var}.self_tier IS NULL" in cypher
     assert cypher.count("self_tier IS NULL") == 2
     assert cypher.count("<> 'inferred_self'") == 2
-    renamed = me.mutable_eligibility_cypher("s", "a")
+    renamed = me.mutable_eligibility_cypher("s", "a", native=False)
     assert "s.self_tier IS NULL" in renamed and "a.self_tier IS NULL" in renamed

@@ -1,19 +1,79 @@
-"""Thin HTTP client for context recall via the menhir backend."""
+"""Thin HTTP client for hook fast-path reads and context recall via the menhir backend."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 
 
 @dataclass
 class BackendContextBuilder:
-    """Proxies build_context() calls to the HTTP backend's /internal/backend/{op} endpoint."""
+    """Proxies hook fast-path reads and build_context() calls to /api/internal/backend/{op}."""
 
     backend_url: str
     api_key: str = ""
+
+    def _headers(self) -> dict[str, str]:
+        if not self.api_key:
+            return {}
+        return {"Authorization": f"Bearer {self.api_key}"}
+
+    def _post_sync(self, operation: str, payload: dict[str, Any]) -> object:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(
+                f"{self.backend_url}/api/internal/backend/{operation}",
+                json=payload,
+                headers=self._headers(),
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+    def fetch_flagged_memories(
+        self,
+        *,
+        limit: int = 10,
+        workspace: str | None = None,
+        namespace: str | None = None,
+    ) -> list[dict[str, Any]]:
+        payload: dict[str, Any] = {"limit": limit, "workspace": workspace}
+        if namespace is not None:
+            payload["namespace"] = namespace
+        data = self._post_sync("fetch_flagged_memories", payload)
+        return list(data) if isinstance(data, list) else list(data.get("memories", []))
+
+    def list_todos(
+        self,
+        *,
+        status: str = "open",
+        limit: int = 5,
+        namespace: str | None = None,
+    ) -> list[dict[str, Any]]:
+        payload: dict[str, Any] = {"status": status, "limit": limit, "namespace": namespace}
+        data = self._post_sync("list_todos", payload)
+        return list(data) if isinstance(data, list) else list(data.get("todos", []))
+
+    def list_temporal_in_window(
+        self,
+        *,
+        window_days: int = 30,
+        namespace: str | None = None,
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        payload: dict[str, Any] = {
+            "window_days": window_days,
+            "namespace": namespace,
+            "limit": limit,
+        }
+        data = self._post_sync("list_temporal_in_window", payload)
+        return list(data) if isinstance(data, list) else list(data.get("memories", []))
+
+    def record_turn_evidence(self, **kwargs: object) -> dict[str, Any]:
+        data = self._post_sync("record_turn_evidence", dict(kwargs))
+        return dict(data) if isinstance(data, dict) else {}
 
     async def build_context(
         self,
@@ -22,24 +82,23 @@ class BackendContextBuilder:
         max_tokens: int = 1500,
         preset: object | None = None,
         namespace: str | None = None,
+        exclude_todo_uuids: Collection[str] | None = None,
     ) -> SimpleNamespace:
-        headers: dict[str, str] = {}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-
-        payload = {
+        payload: dict[str, Any] = {
             "query": query,
             "max_tokens": max_tokens,
             "namespace": namespace,
         }
         if preset is not None:
             payload["preset"] = preset.value if hasattr(preset, "value") else str(preset)
+        if exclude_todo_uuids:
+            payload["exclude_todo_uuids"] = sorted(str(u) for u in exclude_todo_uuids)
 
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(
                 f"{self.backend_url}/api/internal/backend/build_context",
                 json=payload,
-                headers=headers,
+                headers=self._headers(),
             )
             resp.raise_for_status()
             data = resp.json()

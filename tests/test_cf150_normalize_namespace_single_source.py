@@ -34,7 +34,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 CONSUMERS = (
     "src/menhir/domain/merge_eligibility.py",
     "src/menhir/infrastructure/todo_repository.py",
-    "src/menhir/infrastructure/work_artifact_repository.py",
+    "src/menhir/infrastructure/base/work_artifact_base.py",
 )
 
 
@@ -89,7 +89,7 @@ def test_the_survivor_is_one_object_across_every_consumer() -> None:
     still would."""
     import menhir.domain.merge_eligibility as merge
     import menhir.infrastructure.todo_repository as todo
-    import menhir.infrastructure.work_artifact_repository as artifact
+    import menhir.infrastructure.base.work_artifact_base as artifact
 
     assert merge.normalize_namespace is normalize_namespace
     assert todo.normalize_namespace is normalize_namespace

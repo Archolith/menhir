@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Annotated, NoReturn, get_args
-from urllib.parse import urlsplit
 
 import typer
 from pydantic import ValidationError
 
+from menhir.cli.bolt_uri import require_direct_bolt_uri as require_direct_bolt_uri
+from menhir.cli import replay_endpoint
 from menhir.domain.ingest_manifest import (
     LEGACY_VERSION,
     Outcome,
@@ -21,28 +22,6 @@ from menhir.domain.ingest_manifest import (
     load_target,
     plan,
 )
-
-
-def require_direct_bolt_uri(snapshot_uri: str) -> None:
-    """A snapshot is named by an explicit Bolt URI, never the configured default."""
-    try:
-        uri = urlsplit(snapshot_uri)
-        valid = (
-            uri.scheme in {"bolt", "bolt+s", "bolt+ssc"}
-            and uri.hostname
-            and uri.port
-            and uri.username is None
-            and uri.path in {"", "/"}
-            and not uri.query
-            and not uri.fragment
-        )
-    except ValueError:
-        valid = False
-    if not valid:
-        raise typer.BadParameter(
-            "use a direct Bolt URI with an explicit port and separate credentials",
-            param_hint="snapshot_uri",
-        )
 
 
 def ingest_plan(
@@ -76,7 +55,7 @@ def ingest_export(
         typer.Argument(help="Native manifest declaring the snapshot and namespaces."),
     ],
     snapshot_uri: Annotated[
-        str, typer.Argument(help="Explicit Bolt URI of the restored snapshot.")
+        str, typer.Argument(help="Direct Bolt URI or falkor:<absolute .rdb path> of the restored snapshot.")
     ],
     sidecar: Annotated[
         Path | None,
@@ -85,27 +64,46 @@ def ingest_export(
             "Without it those counts are unknown."
         ),
     ] = None,
+    offline_snapshot: Annotated[
+        bool,
+        typer.Option(
+            "--offline-snapshot",
+            help="Confirm that the FalkorDBLite snapshot is frozen and no Menhir runtime uses it.",
+        ),
+    ] = False,
 ) -> None:
     """Export aggregate runtime receipt counts as a planner-compatible JSON manifest."""
     try:
         declared = load_export_contract(contract)
     except (OSError, ValueError, RecursionError) as error:
         _invalid_manifest("contract", error)
-    require_direct_bolt_uri(snapshot_uri)
+    endpoint = replay_endpoint.parse_replay_endpoint(snapshot_uri)
+    if endpoint.embedded_path is not None and not offline_snapshot:
+        raise typer.BadParameter(
+            "confirm the FalkorDBLite snapshot is frozen with --offline-snapshot",
+            param_hint="--offline-snapshot",
+        )
 
     try:
         from menhir.config import MemorySettings
         from menhir.infrastructure.graph_backend import (
             build_graph_backend,
             graph_driver_errors,
-            open_graph_store,
         )
-        from menhir.infrastructure.ingest_receipt_inventory import read_graphiti_coverage
         from menhir.infrastructure.providers import ProviderConfig
         from menhir.services.embedding_identity import comparable_model
         from menhir.services.ingest_stage_contracts import DECLARED_STAGE_VERSIONS
         from menhir.services.source_embedding_repair import MAX_EPISODE_FAILURES
 
+        read_errors = (*graph_driver_errors(), ValueError)
+        if endpoint.embedded_path is not None:
+            read_errors += (ImportError, RuntimeError)
+            try:
+                from redis.exceptions import RedisError
+            except ImportError:
+                pass
+            else:
+                read_errors += (RedisError,)
         settings = MemorySettings.from_env()
         # The embedder recall uses; unresolved leaves coverage unknown.
         embedding_model = comparable_model(
@@ -118,21 +116,20 @@ def ingest_export(
         )
         raise typer.Exit(1) from None
     try:
-        with open_graph_store(settings, uri=snapshot_uri) as graph:
+        with endpoint.open_store(settings, read_only=True) as graph:
             backend = build_graph_backend(graph)
             inventory, embedding_coverage = backend.read_snapshot_receipts(
                 declared.namespaces,
                 max_embedding_failures=MAX_EPISODE_FAILURES,
                 embedding_model=embedding_model,
             )
-            graphiti_coverage = read_graphiti_coverage(
-                graph,
+            graphiti_coverage = backend.read_graphiti_coverage(
                 declared.namespaces,
                 declared_version=DECLARED_STAGE_VERSIONS["graphiti"],
             )
             identity = backend.snapshot_store_identity()
             store_id = identity[0] if identity is not None else None
-    except (*graph_driver_errors(), ValueError) as error:
+    except read_errors as error:
         typer.echo(
             f"Could not read snapshot receipt inventory ({type(error).__name__}).",
             err=True,
@@ -144,37 +141,32 @@ def ingest_export(
     # The contract carries operator declarations. Only stages with an observed per-unit receipt keep
     # coverage: source-memory vectors and the #469 Graphiti queue receipt. Every other declared stage
     # is dropped, because matching identifiers or artifact counts do not prove its coverage.
-    stages = {}
-    record = declared.stages.get("embeddings")
-    if record is not None:
-        coverage = None if not record.enabled else embedding_coverage
-        if (
-            coverage is not None
-            and record.version != DECLARED_STAGE_VERSIONS["embeddings"]
-        ):
-            # The receipts speak to this build's version, not the one the contract declares.
-            coverage = coverage.model_copy(
-                update={
-                    "outcomes": {"stale": coverage.expected} if coverage.expected else {}
-                }
-            )
-        stages["embeddings"] = record.model_copy(update={"coverage": coverage})
-    record = declared.stages.get("graphiti")
-    if record is not None:
-        coverage = None if not record.enabled else graphiti_coverage
-        if (
-            coverage is not None
-            and record.version != DECLARED_STAGE_VERSIONS["graphiti"]
-        ):
-            # The receipts speak to this build's version, not the one the contract declares.
-            coverage = coverage.model_copy(
-                update={"outcomes": {"stale": coverage.expected} if coverage.expected else {}}
-            )
-        stages["graphiti"] = record.model_copy(update={"coverage": coverage})
+    stages = _observed_stages(
+        declared.stages,
+        {"embeddings": embedding_coverage, "graphiti": graphiti_coverage},
+        DECLARED_STAGE_VERSIONS,
+    )
     exported = declared.model_copy(
         update={"stages": stages, "receipt_inventory": inventory, "store_id": store_id}
     )
     typer.echo(exported.model_dump_json(indent=2))
+
+
+def _observed_stages(declared_stages: dict, observed: dict, declared_versions: dict) -> dict:
+    """Keep each declared stage that has an observed receipt, attaching that coverage."""
+    stages = {}
+    for name, observed_coverage in observed.items():
+        record = declared_stages.get(name)
+        if record is None:
+            continue
+        coverage = observed_coverage if record.enabled else None
+        if coverage is not None and record.version != declared_versions[name]:
+            # The receipts speak to this build's version, not the one the contract declares.
+            coverage = coverage.model_copy(
+                update={"outcomes": {"stale": coverage.expected} if coverage.expected else {}}
+            )
+        stages[name] = record.model_copy(update={"coverage": coverage})
+    return stages
 
 
 def _with_observation_counts(inventory, sidecar: Path | None):  # type: ignore[no-untyped-def]

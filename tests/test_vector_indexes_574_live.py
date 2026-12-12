@@ -60,7 +60,15 @@ def _drop_vector_indexes(repo) -> None:
 def _create_indexes(repo) -> dict[str, str]:
     from menhir.infrastructure.vector_indexes import ensure_vector_indexes
 
+    from menhir.infrastructure.schema import _node_index_queries
+
     report = ensure_vector_indexes(repo.execute, DIM)
+    # The lanes' erase-marker check (#662) seeks the production ErasureMarker indexes. Without
+    # them it label-scans, which `_assert_index_only` rejects. On a shared test database some
+    # earlier file had always created them; a fresh per-xdist-worker database has none.
+    for statement in _node_index_queries():
+        if "(n:ErasureMarker)" in statement:
+            repo.execute(statement)
     repo.execute("CALL db.awaitIndexes(120)")
     return report
 

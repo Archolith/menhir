@@ -120,18 +120,65 @@ def test_an_absurd_limit_is_clamped_like_the_window_already_was() -> None:
     assert neo4j.calls[0][1]["limit"] == 500
 
 
-def test_the_hook_asks_for_a_bounded_number_of_reminders() -> None:
+def test_the_hook_asks_for_a_bounded_number_of_reminders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """TRAP T17. The repository accepting a limit proves nothing about the caller passing one --
-    and the caller not passing one is the entire finding."""
-    import inspect
+    and the caller not passing one is the entire finding. Drive both the prompt and postcompact
+    hook paths and assert both pass ``limit=REMINDER_LIMIT`` to ``list_temporal_in_window``."""
+    import io
+    import json
+    from types import SimpleNamespace
 
+    from menhir.cli import bootstrap as cli_bootstrap
     from menhir.cli import hook
 
-    source = inspect.getsource(hook)
-    assert source.count("limit=REMINDER_LIMIT") == 2, (
-        "both the prompt and postcompact hook paths must bound the reminder query"
-    )
     assert REMINDER_LIMIT > 0
+    seen_limits: list[int | None] = []
+
+    class _FakeAdapter:
+        def fetch_flagged_memories(self, **_kwargs: object) -> list[dict]:
+            return []
+
+        def list_todos(self, **_kwargs: object) -> list[dict]:
+            return []
+
+        def list_temporal_in_window(self, **kwargs: object) -> list[dict]:
+            seen_limits.append(kwargs.get("limit"))  # type: ignore[arg-type]
+            return []
+
+    fake_svc = SimpleNamespace(
+        settings=SimpleNamespace(client_namespace_pin=""),
+        graph_adapter=_FakeAdapter(),
+        context_builder=None,
+        close=lambda: None,
+    )
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(hook, "_load_env", lambda: None)
+    monkeypatch.setattr(hook, "client_namespace_pin", lambda _s: None)
+    monkeypatch.setattr(cli_bootstrap, "build_hook_services", lambda *_a, **_kw: fake_svc)
+
+    # 1. Prompt path
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO(json.dumps({"session_id": "s-t17", "prompt": "check reminders"})),
+    )
+    hook._run_prompt_impl(query="", max_tokens=1500, frequency=0, workspace=None)
+    capsys.readouterr()
+
+    # 2. Post-compact path
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO(json.dumps({"session_id": "s-t17", "source": "compact"})),
+    )
+    hook._run_postcompact_impl(max_tokens=1500, workspace=None)
+    capsys.readouterr()
+
+    assert seen_limits == [REMINDER_LIMIT, REMINDER_LIMIT], (
+        f"both prompt and postcompact hook paths must pass limit={REMINDER_LIMIT}; got {seen_limits!r}"
+    )
 
 
 # ---------------------------------------------------------------------------

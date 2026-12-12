@@ -176,7 +176,12 @@ def _chat_with_response(
     monkeypatch.setenv("MENHIR_LOCAL_LLM_API_KEY", "test-key")
     monkeypatch.setenv("MENHIR_LOCAL_LLM_CHAT_MODEL", "test-model")
     monkeypatch.setattr(openai, "OpenAI", _CapturingOpenAI)
-    monkeypatch.setattr(sync_llm, "create_chat_completion", lambda *_a, **_kw: response)
+    def _fake_create(*_a: Any, on_send: Any = None, **_kw: Any) -> Any:
+        if on_send is not None:
+            on_send()  # a sent call announces itself, as the real seam does
+        return response
+
+    monkeypatch.setattr(sync_llm, "create_chat_completion", _fake_create)
 
     chat = sync_llm.make_sync_chat(MemorySettings.from_env())
     assert chat is not None

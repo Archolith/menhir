@@ -67,8 +67,10 @@ def memory_timestamp_cypher(value: str) -> str:
     )
 
 
-def memory_recency_cypher(variable: str = "n") -> str:
+def memory_recency_cypher(variable: str = "n", *, native: bool) -> str:
     """Use a valid access instant, then creation; unknown values remain null."""
+    if native:
+        return f"coalesce({variable}.last_accessed, {variable}.created_at)"
     return (
         f"coalesce({memory_timestamp_cypher(variable + '.last_accessed')}, "
         f"{memory_timestamp_cypher(variable + '.created_at')})"
@@ -365,6 +367,7 @@ EPISODE_NOT_ERASED = (
 # EPISODE_NOT_ERASED (P4 does not replace it).
 EPISODE_NOT_MARKED = marker_absent_cypher("n")
 
+
 def non_derived_view_cypher(variable: str = "n") -> str:
     """Return a Cypher predicate that is true only for nodes that are NOT derived Views.
 
@@ -386,6 +389,16 @@ def non_derived_view_cypher(variable: str = "n") -> str:
         f"AND {variable}.view_kind IS NULL"
     )
 
+
+def view_provenance_live_field(
+    variable: str = "n", *, incoming_evidence: str | None = None, native: bool
+) -> str:
+    """One metadata field for both native and Neo4j provenance queries."""
+    return (
+        f"CASE WHEN NOT coalesce({variable}.is_view, false) THEN true "
+        f"ELSE {view_live_provenance_cypher(variable, incoming_evidence=incoming_evidence, native=native)} "
+        "END AS view_provenance_live"
+    )
 
 
 # Entity metadata for scoring/recall. Must stay below non_derived_view_cypher: building it calls
@@ -440,12 +453,12 @@ ENTITY_METADATA_FIELDS = (
     "n['sh_op_counts'] AS sh_op_counts",
     "coalesce(n.retired, false) AS retired",
     # Memory-level RETIRED marker (retire_memory); distinct from the View `retired` flag above.
-    f"{memory_retired_cypher('n')} AS memory_retired",
+    # Neo4j rendering (EXISTS {}). The one FalkorDB reader (memory_queries.fetch_candidate_metadata)
+    # rewrites this field and view_provenance_live to their native forms before running.
+    f"{memory_retired_cypher('n', native=False)} AS memory_retired",
     "coalesce(n.is_view, false) AS is_view",
     "n.episode_uuids AS episode_uuids",
-    "CASE WHEN NOT coalesce(n.is_view, false) THEN true "
-    f"ELSE {view_live_provenance_cypher('n')} "
-    "END AS view_provenance_live",
+    view_provenance_live_field(native=False),
     # Structural graph role (directory/file/project) on project-scan nodes; unset (null) on
     # every semantic memory. Recall uses it to drop structural nodes that leak in via BM25 token
     # collisions, mirroring fetch_recent_memories' structural exclusion.
@@ -562,6 +575,7 @@ def build_reset_or_fail_query(
     exhausted_error: str,
     reset_error: str,
     return_alias: str = "reset",
+    now_expression: str = "datetime()",
 ) -> str:
     """Build a reset-or-fail query that bifurcates on attempt exhaustion.
 
@@ -584,7 +598,7 @@ def build_reset_or_fail_query(
             "n.processing_stage = CASE WHEN exhausted THEN 'failed' ELSE 'queued' END",
             f"n.processing_substage = CASE WHEN exhausted"
             f" THEN {exhausted_substage} ELSE {reset_substage} END",
-            "n.processing_substage_started_at = datetime()",
+            f"n.processing_substage_started_at = {now_expression}",
             "n.processing_progress = CASE WHEN exhausted"
             " THEN coalesce(n.processing_progress, 100.0) ELSE 0.0 END",
             "n.processing_steps_completed = CASE WHEN exhausted"
@@ -594,11 +608,30 @@ def build_reset_or_fail_query(
             *LLM_RESET_SET,
             "n.processing_owner = null",
             "n.processing_lease_expires_at = null",
-            "n.processing_heartbeat_at = datetime()",
+            f"n.processing_heartbeat_at = {now_expression}",
             "n.processing_started_at = null",
-            "n.processing_completed_at = CASE WHEN exhausted THEN datetime() ELSE null END",
+            f"n.processing_completed_at = CASE WHEN exhausted THEN {now_expression} ELSE null END",
             f"n.processing_error = CASE WHEN exhausted"
             f" THEN {exhausted_error} ELSE {reset_error} END",
         ))
         .return_raw(f"count(n) AS {return_alias}")
         .build())
+
+
+#: ``force_reenrich``'s PENDING reset, as SET clauses over ``n``. Shared by
+#: ``EpisodeMaintenanceRepository.force_reset_failed_episode`` and the in-place re-extraction
+#: rebuild erase (#469, ``namespace_rebuild_erase``), so the two resets cannot drift apart.
+FORCE_RESET_SET: tuple[str, ...] = (
+    "n.processing_state = 'PENDING'",
+    "n.processing_stage = 'queued'",
+    "n.processing_progress = 0.0",
+    "n.processing_steps_completed = 0",
+    "n.processing_llm_tasks_attempt = 0",
+    "n.processing_attempts = 0",
+    "n.processing_owner = null",
+    "n.processing_lease_expires_at = null",
+    "n.processing_heartbeat_at = datetime()",
+    "n.processing_started_at = null",
+    "n.processing_completed_at = null",
+    "n.processing_error = null",
+)

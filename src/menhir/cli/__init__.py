@@ -10,7 +10,9 @@ from menhir.cli.artifacts import artifacts_app
 from menhir.cli.beacon import beacon_app
 from menhir.cli.hook import hook_app
 from menhir.cli.ingest_apply import ingest_apply
+from menhir.cli.ingest_reextract import ingest_reextract
 from menhir.cli.ingest_replay import ingest_migrate, ingest_replay
+from menhir.cli.replay_endpoint import ingest_replay_init
 from menhir.cli.ingest_plan import ingest_export, ingest_plan
 from menhir.cli.retire_cmd import retire_app
 from menhir.cli.projection_ops import projections_app
@@ -69,7 +71,9 @@ app.command("ingest-plan")(ingest_plan)
 app.command("ingest-export")(ingest_export)
 app.command("ingest-apply")(ingest_apply)
 app.command("ingest-replay")(ingest_replay)
+app.command("ingest-replay-init")(ingest_replay_init)
 app.command("ingest-migrate")(ingest_migrate)
+app.command("ingest-reextract")(ingest_reextract)
 
 
 @app.command("erasure-backfill")

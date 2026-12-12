@@ -179,8 +179,14 @@ def build_memory_services(
     require_scheduler_lease: bool = False,
     projection_registrations: tuple[ProjectionWorkerRegistration, ...] = (),
     extensions: RuntimeExtensions | None = None,
+    graph_repository: Any = None,
+    _partial_resources: dict[str, Any] | None = None,
 ) -> BuildArtifacts:
-    """Build collaborators for the v1 memory pipeline."""
+    """Build collaborators for the v1 memory pipeline.
+
+    Optional ``graph_repository`` injection is an unreleased integration seam. The caller owns an
+    injected Lite repository and must close its Graphiti client first.
+    """
     proposed = resolve_graph_extensions(extensions)
     if proposed and projection_registrations:
         raise ValueError("supply runtime extensions or direct worker registrations")
@@ -195,124 +201,157 @@ def build_memory_services(
         projection_registrations = extensions.projection_workers()
     if read_only and projection_registrations:
         raise ValueError("projection workers require a writable runtime")
-    graph_store = open_graph_store(settings)
-    backend = build_graph_backend(graph_store)
-    graphiti_reason = "Graphiti-backed features are unavailable in the current startup mode."
-    llm_reason = "LLM-backed features are unavailable in the current startup mode."
-    graphiti_client: GraphitiClient | UnavailableGraphitiClient
-    llm: LLMAdapter | UnavailableLLMAdapter
-    if capabilities is None or capabilities.reads_ready:
-        try:
-            graphiti_client = GraphitiClient.from_settings_with_capabilities(
-                settings,
-                llm_enabled=(capabilities.llm_ready if capabilities is not None else True),
-                reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
-                graph_driver_factory=backend.build_graphiti_driver,
-            )
-        except GraphOperationNotImplemented:
-            raise
-        except Exception as exc:
-            import logging
-            logging.getLogger(__name__).warning("Graphiti client creation failed, degrading: %s", exc)
-            graphiti_client = UnavailableGraphitiClient(f"{graphiti_reason} ({exc})")
-    else:
-        graphiti_client = UnavailableGraphitiClient(graphiti_reason)
-    if capabilities is None or capabilities.llm_ready:
-        try:
-            llm = LLMAdapter.from_settings(settings)
-        except Exception as exc:
-            import logging
-            logging.getLogger(__name__).warning("LLM adapter creation failed, degrading: %s", exc)
-            llm = UnavailableLLMAdapter(f"{llm_reason} ({exc})")
-    else:
-        llm = UnavailableLLMAdapter(llm_reason)
-    graph_adapter = build_graph_adapter(
-        backend,
-        settings,
-        embedding_dimensions=expected_graphiti_embedding_dimension(settings),
-        extensions=extensions,
-    )
-    scoring_service = ScoringService()
-    lifecycle_service = LifecycleService(
-        graph_adapter=graph_adapter,
-        graphiti_client=graphiti_client,
-        llm=llm,
-        settings=settings,
-    )
-    ingest_service = IngestService(
-        graphiti_client=graphiti_client,
-        graph_adapter=graph_adapter,
-        llm=llm,
-        lifecycle_service=lifecycle_service,
-        require_scheduler_lease=require_scheduler_lease,
-    )
-    ingest_service.configure(
-        graphiti_add_episode_timeout_s=float(settings.graphiti_add_episode_timeout_seconds),
-        graphiti_episode_max_estimated_tokens=int(settings.graphiti_episode_max_estimated_tokens),
-        canonical_self_binding_mode=str(getattr(settings, "canonical_self_binding_mode", "off")),
-        inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
-        max_llm_calls_per_session_window=settings.max_llm_calls_per_session_window,
-        llm_session_window_seconds=settings.llm_session_window_seconds,
-        max_llm_calls_per_enrichment_job=settings.max_llm_calls_per_enrichment_job,
-        ingest_concurrency=settings.ingest_concurrency,
-        record_detailed_revisions=settings.record_detailed_revisions,
-        graphiti_replay_capture=bool(getattr(settings, "graphiti_replay_capture", False)),
-        result_settings_sha256=result_settings_sha256(settings),
-        enrichment_enabled=(capabilities.enrichment_ready if capabilities is not None else True),
-        enrichment_disabled_reason=(
-            "Graphiti/LLM enrichment is unavailable in the current startup mode."
-            if capabilities is not None and not capabilities.enrichment_ready
-            else ""
-        ),
-    )
-    # Fails startup when a rerank model dir is set but cannot load (files, digest, runtime, CUDA).
-    # With no model dir, core/runtime.py starts the pinned background fetch.
-    from menhir.services.cross_encoder_rerank import preload_for_settings
+    owns_store = graph_repository is None
+    graph_store = graph_repository if graph_repository is not None else open_graph_store(settings)
+    if _partial_resources is not None and owns_store:
+        _partial_resources["neo4j"] = graph_store
+    graphiti_client: GraphitiClient | UnavailableGraphitiClient | None = None
+    try:
+        backend = build_graph_backend(graph_store)
+        if _partial_resources is not None and owns_store:
+            _partial_resources["graph_adapter"] = type("_PartialAdapter", (), {"backend": backend})()
+        graphiti_reason = "Graphiti-backed features are unavailable in the current startup mode."
+        llm_reason = "LLM-backed features are unavailable in the current startup mode."
+        llm: LLMAdapter | UnavailableLLMAdapter
+        if capabilities is None or capabilities.reads_ready:
+            try:
+                graphiti_client = GraphitiClient.from_settings_with_capabilities(
+                    settings,
+                    llm_enabled=(capabilities.llm_ready if capabilities is not None else True),
+                    reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
+                    graph_driver_factory=backend.build_graphiti_driver,
+                )
+            except GraphOperationNotImplemented:
+                raise
+            except Exception as exc:
+                if graph_repository is not None:
+                    # An injected backend must not silently lose its matching policy/Graphiti client.
+                    # Its caller owns cleanup if assembly fails before BuildArtifacts is returned.
+                    raise
+                import logging
+                logging.getLogger(__name__).warning("Graphiti client creation failed, degrading: %s", exc)
+                graphiti_client = UnavailableGraphitiClient(f"{graphiti_reason} ({exc})")
+        else:
+            graphiti_client = UnavailableGraphitiClient(graphiti_reason)
+        if _partial_resources is not None and owns_store:
+            _partial_resources["graphiti_client"] = graphiti_client
+        if capabilities is None or capabilities.llm_ready:
+            try:
+                llm = LLMAdapter.from_settings(settings)
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).warning("LLM adapter creation failed, degrading: %s", exc)
+                llm = UnavailableLLMAdapter(f"{llm_reason} ({exc})")
+        else:
+            llm = UnavailableLLMAdapter(llm_reason)
+        graph_adapter = build_graph_adapter(
+            backend,
+            settings,
+            embedding_dimensions=expected_graphiti_embedding_dimension(settings),
+            extensions=extensions,
+        )
+        scoring_service = ScoringService()
+        lifecycle_service = LifecycleService(
+            graph_adapter=graph_adapter,
+            graphiti_client=graphiti_client,
+            llm=llm,
+            settings=settings,
+        )
+        ingest_service = IngestService(
+            graphiti_client=graphiti_client,
+            graph_adapter=graph_adapter,
+            llm=llm,
+            lifecycle_service=lifecycle_service,
+            require_scheduler_lease=require_scheduler_lease,
+        )
+        ingest_service.configure(
+            graphiti_add_episode_timeout_s=float(settings.graphiti_add_episode_timeout_seconds),
+            graphiti_episode_max_estimated_tokens=int(settings.graphiti_episode_max_estimated_tokens),
+            canonical_self_binding_mode=str(getattr(settings, "canonical_self_binding_mode", "off")),
+            inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
+            max_llm_calls_per_session_window=settings.max_llm_calls_per_session_window,
+            llm_session_window_seconds=settings.llm_session_window_seconds,
+            max_llm_calls_per_enrichment_job=settings.max_llm_calls_per_enrichment_job,
+            ingest_concurrency=settings.ingest_concurrency,
+            record_detailed_revisions=settings.record_detailed_revisions,
+            graphiti_replay_capture=bool(getattr(settings, "graphiti_replay_capture", False)),
+            result_settings_sha256=result_settings_sha256(settings),
+            enrichment_enabled=(capabilities.enrichment_ready if capabilities is not None else True),
+            enrichment_disabled_reason=(
+                "Graphiti/LLM enrichment is unavailable in the current startup mode."
+                if capabilities is not None and not capabilities.enrichment_ready
+                else ""
+            ),
+        )
+        # Fails startup when a rerank model dir is set but cannot load (files, digest, runtime, CUDA).
+        # With no model dir, core/runtime.py starts the pinned background fetch.
+        from menhir.services.cross_encoder_rerank import preload_for_settings
 
-    preload_for_settings(settings)
-    recall_service = RecallService(
-        graphiti_client=graphiti_client,
-        graph_adapter=graph_adapter,
-        scoring_service=scoring_service,
-        ingest_service=ingest_service,
-        lifecycle_service=lifecycle_service,
-        scalar_view_authority_enabled=scalar_view_authority_effective(settings),
-        scalar_history_enabled=settings.personal_memory_scalar_history_enabled,
-        inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
-        counting_enabled=bool(
-            settings.personal_memory_counting_enabled
-            and settings.personal_memory_scalar_state_enabled
-        ),
-        read_only=read_only,
-        # Off means no model dir: tunings that default the rerank on (Lab, view-entropy) stay off.
-        rerank_model_dir=settings.recall_rerank_model_dir if settings.recall_rerank_enabled else "",
-        rerank_device=settings.recall_rerank_device,
-    )
-    context_builder = ContextBuilderService(
-        recall_service=recall_service,
-        graph_adapter=graph_adapter,
-        retrieval_tuning=settings.retrieval_tuning(),
-        source_memory_limit=getattr(settings, "frontier_source_memory_limit", None),
-    )
-    candidate_service = CandidateService(
-        graph_adapter=graph_adapter,
-        lifecycle_service=lifecycle_service,
-    )
-    return BuildArtifacts(
-        settings=settings,
-        capabilities=capabilities,
-        neo4j=graph_store,
-        graphiti_client=graphiti_client,
-        llm=llm,
-        graph_adapter=graph_adapter,
-        ingest_service=ingest_service,
-        recall_service=recall_service,
-        scoring_service=scoring_service,
-        lifecycle_service=lifecycle_service,
-        context_builder=context_builder,
-        candidate_service=candidate_service,
-        projection_registrations=tuple(projection_registrations),
-    )
+        preload_for_settings(settings)
+        recall_service = RecallService(
+            graphiti_client=graphiti_client,
+            graph_adapter=graph_adapter,
+            scoring_service=scoring_service,
+            ingest_service=ingest_service,
+            lifecycle_service=lifecycle_service,
+            scalar_view_authority_enabled=scalar_view_authority_effective(settings),
+            scalar_history_enabled=settings.personal_memory_scalar_history_enabled,
+            inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
+            counting_enabled=bool(
+                settings.personal_memory_counting_enabled
+                and settings.personal_memory_scalar_state_enabled
+            ),
+            read_only=read_only,
+            # Off means no model dir: tunings that default the rerank on (Lab, view-entropy) stay off.
+            rerank_model_dir=settings.recall_rerank_model_dir if settings.recall_rerank_enabled else "",
+            rerank_device=settings.recall_rerank_device,
+        )
+        context_builder = ContextBuilderService(
+            recall_service=recall_service,
+            graph_adapter=graph_adapter,
+            retrieval_tuning=settings.retrieval_tuning(),
+            source_memory_limit=getattr(settings, "frontier_source_memory_limit", None),
+        )
+        candidate_service = CandidateService(
+            graph_adapter=graph_adapter,
+            lifecycle_service=lifecycle_service,
+        )
+        return BuildArtifacts(
+            settings=settings,
+            capabilities=capabilities,
+            neo4j=graph_store,
+            graphiti_client=graphiti_client,
+            llm=llm,
+            graph_adapter=graph_adapter,
+            ingest_service=ingest_service,
+            recall_service=recall_service,
+            scoring_service=scoring_service,
+            lifecycle_service=lifecycle_service,
+            context_builder=context_builder,
+            candidate_service=candidate_service,
+            projection_registrations=tuple(projection_registrations),
+        )
+    except BaseException:
+        # When an async caller passes `_partial_resources`, it owns awaiting `_cleanup_built_artifacts`
+        # on the running event loop so async Graphiti cleanup is never discarded.
+        if owns_store and _partial_resources is None:
+            close_graphiti = getattr(graphiti_client, "close", None)
+            if callable(close_graphiti):
+                try:
+                    import asyncio
+
+                    res = close_graphiti()
+                    if asyncio.iscoroutine(res):
+                        asyncio.run(res)
+                except Exception:
+                    pass
+            close_store = getattr(graph_store, "close", None)
+            if callable(close_store):
+                try:
+                    close_store()
+                except Exception:
+                    pass
+        raise
 
 
 async def _duplicate_values_suffix(graph_adapter: Any) -> str:
@@ -336,12 +375,13 @@ async def prepare_memory_runtime(
     *,
     force_graphiti: bool = False,
     sync_edge_counts: bool = True,
+    schema_only: bool = False,
 ) -> dict[str, object]:
     """Prepare Graphiti and policy schema prerequisites before runtime ingestion.
 
-    ``sync_edge_counts=False`` skips the edge-count recount. An offline replay or migration
-    must not write maintenance state into its target: ``edge_count`` is a node attribute that
-    Graphiti shows in candidates, so a resumed run would see what a fresh run never does (#469).
+    ``schema_only=True`` skips maintenance data writes for offline replay and migration.
+    Recounting edge properties or sweeping reserved twins can change the candidates a resumed
+    run sees (#469). ``sync_edge_counts=False`` skips just the edge-count recount.
     """
 
     graphiti_ready = bool(getattr(artifacts.capabilities, "graphiti_ready", True))
@@ -370,8 +410,9 @@ async def prepare_memory_runtime(
     # #574: also every start. Not part of schema readiness: a populating index must not block
     # writers, and searches scan until it is ONLINE.
     vector_indexes = await asyncio.to_thread(artifacts.graph_adapter.ensure_vector_indexes)
+    schema_options = {"schema_only": True} if schema_only else {}
     schema_ready = await asyncio.to_thread(
-        artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play
+        artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play, **schema_options
     )
 
     if schema_ready:
@@ -384,14 +425,14 @@ async def prepare_memory_runtime(
     else:
         # These adapter calls are synchronous and can block the event loop on startup.
         bootstrap_result = await asyncio.to_thread(
-            artifacts.graph_adapter.bootstrap_phase_one, require_graphiti=graphiti_in_play
+            artifacts.graph_adapter.bootstrap_phase_one, require_graphiti=graphiti_in_play, **schema_options
         )
         # Bootstrap success means only that every DDL statement returned without raising. It is
         # not proof that the required schema exists: Neo4j's IF NOT EXISTS can no-op when a
         # same-named ordinary index or wrong-shaped constraint occupies the name. Re-read the
         # exact semantic contract after the repair attempt and fail before any writer starts.
         schema_ready = await asyncio.to_thread(
-            artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play
+            artifacts.graph_adapter.phase_one_schema_ready, require_graphiti=graphiti_in_play, **schema_options
         )
         if not schema_ready:
             failure_detail = "; ".join(str(item) for item in bootstrap_result.failures)
@@ -414,7 +455,7 @@ async def prepare_memory_runtime(
         artifacts.graph_adapter.ensure_evidence_lifecycle_schema
     )
     backend = runtime_graph_backend(artifacts)
-    if backend is not None:
+    if backend is not None and not schema_only:
         await asyncio.to_thread(backend.prepare_runtime)
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
@@ -425,7 +466,7 @@ async def prepare_memory_runtime(
     try:
         edge_count_sync = (
             await asyncio.to_thread(artifacts.graph_adapter.sync_edge_counts)
-            if sync_edge_counts else 0
+            if sync_edge_counts and not schema_only else 0
         )
         edge_count_sync_error = None
     except Exception as exc:

@@ -63,13 +63,13 @@ def test_normalized_session_and_persistent_are_eligible(scope):
 def test_one_constant_drives_evaluate_and_the_cypher_params():
     """Fails on old code: no mergeable_scopes parameter existed."""
     assert me.MUTABLE_PREDICATE_PARAMS["mergeable_scopes"] == sorted(me._MERGEABLE_SCOPES)
-    cypher = me.mutable_eligibility_cypher()
+    cypher = me.mutable_eligibility_cypher(native=False)
     for var in ("survivor", "absorbed"):
         assert f"toUpper(trim(coalesce({var}.scope, ''))) IN $mergeable_scopes" in cypher
     # Every parameter the fragment names is bound, so no consumer can hit a missing-parameter error.
     named = set(re.findall(r"\$([a-z_]+)", cypher))
     assert named <= set(me.MUTABLE_PREDICATE_PARAMS)
-    renamed = me.mutable_eligibility_cypher("s", "a")
+    renamed = me.mutable_eligibility_cypher("s", "a", native=False)
     assert "toUpper(trim(coalesce(s.scope, ''))) IN $mergeable_scopes" in renamed
     assert "toUpper(trim(coalesce(a.scope, ''))) IN $mergeable_scopes" in renamed
 

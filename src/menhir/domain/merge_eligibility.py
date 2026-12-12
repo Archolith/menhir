@@ -79,7 +79,9 @@ MUTABLE_PREDICATE_PARAMS: dict[str, Any] = {
 }
 
 
-def mutable_eligibility_cypher(survivor: str = "survivor", absorbed: str = "absorbed") -> str:
+def mutable_eligibility_cypher(
+    survivor: str = "survivor", absorbed: str = "absorbed", *, native: bool
+) -> str:
     """Emit the mutation-time form of the MUTABLE predicates decided above (CF-47).
 
     The mutation has to repeat these -- another writer can change freshness, scope, flag,
@@ -118,6 +120,10 @@ def mutable_eligibility_cypher(survivor: str = "survivor", absorbed: str = "abso
 
     The returned fragment is a constant with no caller-controlled interpolation: `survivor` and
     `absorbed` are Cypher variable names chosen by this codebase, never user input.
+
+    ``native`` emits the FalkorDB form of the retired and retention terms (pattern comprehensions
+    instead of ``EXISTS {}``). FalkorDB 4.22 evaluates those in a ``RETURN``/``WITH`` projection but
+    not inside ``WHERE``, so a caller must project the fragment and filter on the result (#1215).
     """
     clauses = []
     for var in (survivor, absorbed):
@@ -130,8 +136,8 @@ def mutable_eligibility_cypher(survivor: str = "survivor", absorbed: str = "abso
             f"toUpper(trim(coalesce({var}.scope, ''))) <> 'PROMOTED'",
             f"toUpper(trim(coalesce({var}.scope, ''))) IN $mergeable_scopes",
             f"coalesce({var}.user_flagged, false) = false",
-            f"NOT {memory_retired_cypher(var, protection_checked_by_caller=True)}",
-            f"NOT {source_retention_protected_cypher(var)}",
+            f"NOT {memory_retired_cypher(var, protection_checked_by_caller=True, native=native)}",
+            f"NOT {source_retention_protected_cypher(var, native=native)}",
             f"NOT toLower(trim(coalesce({var}.conflict_status, ''))) IN $protected_conflict_states",
         ])
     clauses.append(

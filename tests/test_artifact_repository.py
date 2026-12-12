@@ -1,17 +1,79 @@
-"""Unit tests for the L4 ArtifactRepository write/read path.
-
-No live Neo4j: a stub captures Cypher + params and echoes rows, so the create/promote/
-supersede/find logic and the invariant guards baked into the Cypher are exercised
-deterministically. The live graph behavior (nodes/edges actually materialize) is checked
-at home per .agent/plans/l4-commit6-live-verification.md."""
+"""Query-contract tests and live backend parity for institutional artifacts."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
-from menhir.infrastructure.artifact_repository import ArtifactRepository, _evidence_rows
+from menhir.infrastructure.artifact_repository import ArtifactRepository
+from menhir.infrastructure.base.artifact_create import artifact_evidence_rows
+from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.neo4j import Neo4jRepository
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def artifact_store(
+    request: pytest.FixtureRequest, tmp_path: Path,
+) -> Iterator[Neo4jRepository | FalkorLiteRepository]:
+    if request.param == "neo4j":
+        yield request.getfixturevalue("test_neo4j_repo")
+    else:
+        pytest.importorskip("redislite.falkordb_client")
+        repo = FalkorLiteRepository(tmp_path / "artifact.rdb")
+        try:
+            yield repo
+        finally:
+            repo.close()
+
+
+@pytest.mark.online
+def test_backend_artifact_create_preserves_trust_result_and_refresh_contract(
+    artifact_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    adapter = MemoryGraphAdapter(artifact_store)
+    artifact_id = f"parity-{uuid4().hex}"
+    evidence = [
+        {"kind": " git ", "ref": " commit-1 ", "directness": 0.75},
+        {"kind": "test", "ref": " "},
+    ]
+    created = adapter.create_artifact(
+        artifact_id=artifact_id, artifact_type="decision", summary="original",
+        source="llm", status="trusted", body="original body", evidence=evidence,
+        anchors=["original.md"],
+    )
+    assert created == {
+        "uuid": created["uuid"], "created_at": created["created_at"], "created": True,
+        "status": "candidate", "scope": "CANDIDATE", "evidence_count": 1,
+    }
+    refreshed = adapter.create_artifact(
+        artifact_id=artifact_id, artifact_type="decision", summary="refreshed",
+        source="human", status="trusted", body="replacement", evidence=evidence,
+        anchors=["refreshed.md"],
+    )
+    assert refreshed == {**created, "created": False}
+    rows = artifact_store.execute(
+        """
+        MATCH (a:Entity {artifact_id: $id})-[:SUPPORTED_BY]->(e:Evidence)
+        RETURN a.summary AS summary, a.content AS body, a.artifact_anchors AS anchors,
+               e.kind AS kind, e.ref AS ref, e.directness AS directness, e.is_structural AS structural
+        """,
+        {"id": artifact_id},
+    )
+    assert rows == [{
+        "summary": "refreshed", "body": "original body", "anchors": ["refreshed.md"],
+        "kind": "git", "ref": "commit-1", "directness": 0.75, "structural": True,
+    }]
+
+    trusted = adapter.create_artifact(
+        artifact_id=f"{artifact_id}-human", artifact_type="decision", summary="reviewed",
+        source="human", status="trusted", evidence=evidence,
+    )
+    assert trusted["status"] == "trusted" and trusted["scope"] == "PERSISTENT"
 
 
 @dataclass
@@ -39,7 +101,7 @@ class _EchoNeo4j:
 
 @pytest.mark.unit
 def test_evidence_rows_drops_incomplete_and_flags_structural() -> None:
-    rows = _evidence_rows([
+    rows = artifact_evidence_rows([
         {"kind": "git", "ref": "e8da67d"},
         {"kind": "agent_inference", "ref": "foo.py", "directness": 0.3},
         {"kind": "", "ref": "x"},        # dropped: no kind

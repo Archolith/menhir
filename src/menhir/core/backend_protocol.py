@@ -295,6 +295,7 @@ class MemoryBackend(Protocol):
         include_scores: bool = False,
         namespace: str | None = None,
         include_warden_status: bool = False,
+        exclude_todo_uuids: list[str] | set[str] | None = None,
     ) -> dict[str, Any]:
         """Build token-budgeted context pack. Returns ContextResult-shaped dict."""
         ...
@@ -874,7 +875,11 @@ class MemoryBackend(Protocol):
         ...
 
     async def list_temporal_in_window(
-        self, *, window_days: int = 30, namespace: str | None = None
+        self,
+        *,
+        window_days: int = 30,
+        namespace: str | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         """Return open TEMPORAL nodes whose target_date is within ±window_days of today.
 

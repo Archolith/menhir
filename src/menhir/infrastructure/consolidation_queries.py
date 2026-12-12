@@ -22,6 +22,7 @@ from menhir.domain.retention import (
     destructive_retention_allowed_cypher,
     same_tenant_cypher,
 )
+from menhir.infrastructure.base.graph_writes import write_edge_facts
 from menhir.infrastructure.cypher import (
     Cypher, memory_recency_cypher, memory_timestamp_cypher, non_derived_view_cypher,
 )
@@ -59,8 +60,8 @@ def harmful_automatic_mutation_allowed_cypher(variable: str = "n") -> str:
 
     return (
         f"{automatic_lifecycle_protection_cypher(variable)} "
-        f"AND {destructive_retention_allowed_cypher(variable)} "
-        f"AND NOT {memory_retired_cypher(variable)}"
+        f"AND {destructive_retention_allowed_cypher(variable, native=False)} "
+        f"AND NOT {memory_retired_cypher(variable, native=False)}"
     )
 
 
@@ -97,7 +98,7 @@ def _bridge_neighbour_filter_cypher(
         non_derived_view_cypher(neighbor),
         f"coalesce({neighbor}.freshness, '') <> 'GONE'",
         f"NOT coalesce({neighbor}.rederive_pending, false)",
-        f"NOT {memory_retired_cypher(neighbor)}",
+        f"NOT {memory_retired_cypher(neighbor, native=False)}",
         f"NOT {neighbor}.uuid IN {excluded}",
         # Bridges stay in the removed node's tenant: an existing cross-tenant edge on it must not
         # become a new link between two other tenants' nodes.
@@ -155,7 +156,7 @@ def bridge_cypher(
                     WITH removed_uuid, locked
                     WHERE coalesce(locked.freshness, '') <> 'GONE'
                       AND NOT coalesce(locked.rederive_pending, false)
-                      AND NOT {memory_retired_cypher("locked")}
+                      AND NOT {memory_retired_cypher("locked", native=False)}
                     WITH removed_uuid, collect(locked) AS pool
                     UNWIND pool AS a
                     UNWIND pool AS b
@@ -306,19 +307,7 @@ class ConsolidationRepository:
         do NOT have this problem -- one endpoint is bound, so each incident relationship is
         yielded once -- which is why every other undirected match in the codebase is fine.
         """
-        if not updates:
-            return 0
-        rows = self.neo4j.execute(
-            """
-            UNWIND $updates AS update
-            MATCH ()-[r]->()
-            WHERE r.uuid = update.uuid
-            SET r.fact = update.fact, r.fact_source = update.fact_source
-            RETURN count(r) AS updated
-            """,
-            params={"updates": updates},
-        )
-        return int(rows[0].get("updated", 0)) if rows else 0
+        return write_edge_facts(self.neo4j.execute, updates)
 
     # -------------------------------------------------------------------------
     # Decay / compression
@@ -347,14 +336,14 @@ class ConsolidationRepository:
             .where("n.scope = 'PERSISTENT'",
                    "n.freshness = $freshness",
                    harmful_automatic_mutation_allowed_cypher("n"),
-                   f"{memory_recency_cypher()} < datetime() - duration({{days: $min_days_since_accessed}})",
+                   f"{memory_recency_cypher(native=False)} < datetime() - duration({{days: $min_days_since_accessed}})",
                    "coalesce(toInteger(n.edge_count), 0) < $max_edge_count",
                    # CF-338: a node an erase scrubbed waits for rederive; never compress it.
                    "NOT coalesce(n.rederive_pending, false)")
             .where_if(max_sharpness is not None, "n.sharpness IS NOT NULL AND toFloat(n.sharpness) < $max_sharpness")
             .with_clause(
                 f"n, {memory_timestamp_cypher('n.decay_last_selected_at')} AS selected_at, "
-                f"toString({memory_recency_cypher()}) AS recency"
+                f"toString({memory_recency_cypher(native=False)}) AS recency"
             )
             .return_raw("""n.uuid AS uuid,
        recency AS recency,
@@ -463,7 +452,7 @@ class ConsolidationRepository:
               AND coalesce(n.content, '') = coalesce($read_content, '')
               AND (coalesce($read_content, '') <> ''
                    OR coalesce(n.summary, '') = coalesce($read_summary, ''))
-              AND {memory_recency_cypher()} < datetime() - duration({{days: $min_days}})
+              AND {memory_recency_cypher(native=False)} < datetime() - duration({{days: $min_days}})
             SET n.original_content = $source_text,
                 n.content = $compressed_summary,
                 n.compressed_summary_sha256 = $summary_sha,
@@ -603,8 +592,8 @@ class ConsolidationRepository:
               AND coalesce(n.type, 'SEMANTIC') = $read_type
               AND ($requires_target_date = false
                    OR (n.target_date IS NOT NULL AND date(n.target_date) < date()))
-              AND {memory_recency_cypher("n")} < datetime() - duration({{days: $min_days}})
-              AND {memory_recency_cypher("n")} <= datetime($read_recency)
+              AND {memory_recency_cypher("n", native=False)} < datetime() - duration({{days: $min_days}})
+              AND {memory_recency_cypher("n", native=False)} <= datetime($read_recency)
               AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count
               AND coalesce(toInteger(n.edge_count), 0) <= $read_edge_count
               AND n.sharpness IS NOT NULL AND toFloat(n.sharpness) < $max_sharpness

@@ -32,10 +32,17 @@ def same_tenant_cypher(left: str, right: str) -> str:
     return f"{canonical_tenant_cypher(left)} = {canonical_tenant_cypher(right)}"
 
 
-def source_retention_protected_cypher(variable: str = "n") -> str:
+def source_retention_protected_cypher(variable: str = "n", *, native: bool) -> str:
     """Whether an Entity has a currently flagged, tenant-consistent source episode."""
 
     _validate_variable(variable)
+    if native:
+        return (
+            f"any(retention_source IN [(retention_source:Episodic)-[:{RETENTION_SOURCE_RELATIONSHIP}]->({variable}) "
+            "| retention_source] "
+            "WHERE coalesce(retention_source.user_flagged, false) "
+            f"AND ({same_tenant_cypher('retention_source', variable)}))"
+        )
     return (
         "EXISTS { "
         f"MATCH (retention_source:Episodic)-[:{RETENTION_SOURCE_RELATIONSHIP}]->({variable}) "
@@ -45,11 +52,11 @@ def source_retention_protected_cypher(variable: str = "n") -> str:
     )
 
 
-def destructive_retention_allowed_cypher(variable: str = "n") -> str:
+def destructive_retention_allowed_cypher(variable: str = "n", *, native: bool) -> str:
     """Guard automatic harmful mutation using direct and live source intent."""
 
     _validate_variable(variable)
     return (
         f"coalesce({variable}.user_flagged, false) = false "
-        f"AND NOT {source_retention_protected_cypher(variable)}"
+        f"AND NOT {source_retention_protected_cypher(variable, native=native)}"
     )

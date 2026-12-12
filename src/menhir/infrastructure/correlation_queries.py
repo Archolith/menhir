@@ -17,6 +17,8 @@ from menhir.domain import merge_delta as md
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher, source_retention_protected_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for, literal_identifier
+from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 
 logger = logging.getLogger(__name__)
@@ -70,10 +72,60 @@ _PROVENANCE_GUARD_CYPHER = "\n".join(
 #: Which `(absorbed)-[f:RELATES_TO]-(peer:Entity)` edges a merge moves onto the survivor. The Cypher
 #: half of ONE predicate; the Python half is `merge_snapshot.is_moved_fact`. Used by the fact-set
 #: guard and by both move blocks, so the guarded set and the moved set are the same edges.
-_MOVED_FACT_WHERE = (
-    "f.fact IS NOT NULL AND f.uuid IS :: STRING NOT NULL AND f.uuid <> '' "
-    "AND peer.uuid IS NOT NULL AND peer.uuid <> survivor.uuid AND peer.uuid <> absorbed.uuid"
-)
+def _moved_fact_where(dialect: CypherDialect) -> str:
+    return (
+        f"f.fact IS NOT NULL AND {dialect.is_string_not_null('f.uuid')} AND f.uuid <> '' "
+        "AND peer.uuid IS NOT NULL AND peer.uuid <> survivor.uuid AND peer.uuid <> absorbed.uuid"
+    )
+
+
+#: Neo4j restores every incident relationship with dynamic types, fully parameterized.
+_DYNAMIC_RESTORE_REL_BLOCKS = """            CALL {
+                WITH a
+                UNWIND $out_rels AS rel
+                MATCH (peer {uuid: rel.peer_uuid})
+                CREATE (a)-[r:$(rel.type)]->(peer)
+                SET r += rel.properties
+                RETURN count(r) AS out_restored
+            }
+            CALL {
+                WITH a
+                UNWIND $in_rels AS rel
+                MATCH (peer {uuid: rel.peer_uuid})
+                CREATE (peer)-[r:$(rel.type)]->(a)
+                SET r += rel.properties
+                RETURN count(r) AS in_restored
+            }
+"""
+
+def _native_restore_rel_groups(
+    out_rels: list[dict[str, Any]], in_rels: list[dict[str, Any]]
+) -> tuple[list[tuple[str, str, str]], str, dict[str, Any]]:
+    """Group restored relationships for FalkorDB's form of `_DYNAMIC_RESTORE_REL_BLOCKS`.
+
+    Returns one ``(pattern, param, count)`` per (direction, literal type), the ``out_restored`` /
+    ``in_restored`` sum expression, and the parameters. The Cypher that writes the properties is
+    built by ``restore_merge_snapshot`` itself, so the erasure copier registry entry covers it.
+    """
+    groups: list[tuple[str, str, str]] = []
+    params: dict[str, Any] = {}
+    totals: dict[str, list[str]] = {"out": [], "in": []}
+    for direction, rels in (("out", out_rels), ("in", in_rels)):
+        by_type: dict[str, list[dict[str, Any]]] = {}
+        for rel in rels:
+            by_type.setdefault(rel["type"], []).append(rel)
+        for index, (rel_type, group) in enumerate(sorted(by_type.items())):
+            literal = literal_identifier(rel_type)
+            param = f"{direction}_rels_{index}"
+            count = f"{direction}_restored_{index}"
+            params[param] = group
+            totals[direction].append(count)
+            pattern = (
+                f"(a)-[r:{literal}]->(peer)" if direction == "out" else f"(peer)-[r:{literal}]->(a)"
+            )
+            groups.append((pattern, param, count))
+    sums = ", ".join(f"{' + '.join(totals[d]) or '0'} AS {d}_restored" for d in ("out", "in"))
+    return groups, sums, params
 
 
 class CorrelationRepository:
@@ -113,6 +165,14 @@ class CorrelationRepository:
         check-then-create atomic: a concurrent call on the same pair waits, then sees the edge.
         """
         low_uuid, high_uuid = sorted((str(source_uuid), str(target_uuid)))
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            create_related_to_edge_falkor,
+        )
+
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return create_related_to_edge_falkor(
+                self._neo4j, source_uuid, target_uuid, similarity=similarity, source=source
+            )
         rows = self._neo4j.execute(
             """
             MATCH (a:Entity {uuid: $low_uuid})
@@ -173,13 +233,12 @@ class CorrelationRepository:
     #: and absorbing it into an ordinary ``user`` node destroys the deterministic identity after
     #: an otherwise correct extraction. The lower-trust inferred-self node (entity_role
     #: 'inferred_self' / any self_tier) gets the same protection as the anchored self.
-    _INELIGIBLE_ROLE_PREDICATE = (
+    _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "
         "coalesce(n.is_self, false) OR "
         "toLower(trim(coalesce(n.entity_role, ''))) = 'self' OR "
         "toLower(trim(coalesce(n.entity_role, ''))) = 'inferred_self' OR "
         "n.self_tier IS NOT NULL OR "
-        "(n.name =~ $ineligible_path_regex)"
     )
     #: Regex for the path-name clause, passed as the ``$ineligible_path_regex`` query parameter.
     #: It must NOT be embedded as a Cypher string literal: Cypher unescapes ``\\`` and ``\b``
@@ -192,13 +251,22 @@ class CorrelationRepository:
         "py|md|txt|json|ya?ml|ps1|sh|java|ts|tsx|js|sql|env|toml|cfg|ini|gradle|html|css|png|jpg|svg"
     )
     _INELIGIBLE_PATH_REGEX = (
-        r"(?is)(?:"
+        r"(?is)^(?:"
         r"(?:[a-z]:[\\/]|\\\\|\.{0,2}/|~/).*"
         r"|.*[\\/].*[\\/].*"
         rf"|.*[\\/].*\.(?:{_PATH_EXTENSIONS})\b.*"
         rf"|(?:.*[\s(\[,;:\"'])?(?-i:[a-z0-9_])[\w.-]*\.(?:{_PATH_EXTENSIONS})\b.*"
-        r")"
+        r")$"
     )
+    _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + "(n.name =~ $ineligible_path_regex)"
+
+    @property
+    def _ineligible_role_predicate(self) -> str:
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return self._INELIGIBLE_ROLE_BASE + (
+                "(size(string.matchRegEx(n.name, $ineligible_path_regex)) > 0)"
+            )
+        return self._INELIGIBLE_ROLE_PREDICATE
 
     def evaluate_merge_eligibility(self, survivor_uuid: str, absorbed_uuid: str) -> "MergeEligibility":
         """Gather both nodes' material state in ONE read and decide eligibility (plan Phase 3).
@@ -209,17 +277,18 @@ class CorrelationRepository:
         """
         from menhir.domain import merge_eligibility as me
 
+        native = dialect_for(self._neo4j).native
         rows = self._neo4j.execute(
             f"""
             MATCH (n:Entity) WHERE n.uuid IN [$s, $a]
             RETURN n.uuid AS uuid,
-                   ({self._INELIGIBLE_ROLE_PREDICATE}) AS ineligible_role,
+                   ({self._ineligible_role_predicate}) AS ineligible_role,
                    coalesce(n.namespace, n.group_id, 'default') AS namespace,
                    n.freshness AS freshness,
                    n.scope AS scope,
                    coalesce(n.user_flagged, false) AS user_flagged,
-                   {memory_retired_cypher("n")} AS memory_retired,
-                   {source_retention_protected_cypher("n")} AS source_retention_protected,
+                   {memory_retired_cypher("n", native=native)} AS memory_retired,
+                   {source_retention_protected_cypher("n", native=native)} AS source_retention_protected,
                    n.conflict_status AS conflict_status,
                    n.restored_from_merge AS restored_from_merge,
                    coalesce(n.merged_from, []) AS merged_from
@@ -276,6 +345,12 @@ class CorrelationRepository:
 
         Returns None when the node does not exist.
         """
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            capture_node_state_falkor,
+        )
+
+        if isinstance(self._neo4j, FalkorLiteRepository):
+            return capture_node_state_falkor(self._neo4j, uuid)
         rows = self._neo4j.execute(
             """
             MATCH (n {uuid: $u})
@@ -374,34 +449,40 @@ class CorrelationRepository:
         Callers must have already verified that every referenced peer exists -- this query does not
         fabricate peers, and a missing one must abstain upstream, not silently drop an edge.
         """
-        rows = self._neo4j.execute(
+        dialect = dialect_for(self._neo4j)
+        labels, params = dialect.labels("absorbed_labels", list(absorbed_labels))
+        params.update(dialect.now_params("restored_at"))
+        restored_at = dialect.now("restored_at")
+        if dialect.native:
+            # FalkorDB 4.22 has no dynamic relationship types (#1215): one restore block per type,
+            # each type a validated literal so a snapshot value can never inject Cypher.
+            groups, sums, rel_params = _native_restore_rel_groups(out_rels, in_rels)
+            params.update(rel_params)
+            rel_blocks = "".join(
+                "            CALL {\n"
+                "                WITH a\n"
+                f"                UNWIND ${param} AS rel\n"
+                "                MATCH (peer {uuid: rel.peer_uuid})\n"
+                f"                CREATE {pattern}\n"
+                "                SET r += rel.properties\n"
+                f"                RETURN count(r) AS {count}\n"
+                "            }\n"
+                for pattern, param, count in groups
+            ) + f"            WITH s, a, {sums}\n"
+        else:
+            rel_blocks = _DYNAMIC_RESTORE_REL_BLOCKS
+        query = (
             """
             MATCH (s:Entity {uuid: $survivor})
-            CREATE (a:$($absorbed_labels))
+            CREATE (a__LABELS__)
             SET a = $absorbed_properties,
                 a.restored_from_merge = $survivor,
                 a.restored_by_op = $operation_id,
-                a.restored_at = datetime(),
-                // The snapshot TTL may already be past; a restored node must not be sweepable.
+                a.restored_at = __RESTORED_AT__,
+                // The snapshot TTL may already be past, and a restored node must not be sweepable.
                 a.ttl_expires = null
             WITH s, a
-            CALL {
-                WITH a
-                UNWIND $out_rels AS rel
-                MATCH (peer {uuid: rel.peer_uuid})
-                CREATE (a)-[r:$(rel.type)]->(peer)
-                SET r += rel.properties
-                RETURN count(r) AS out_restored
-            }
-            CALL {
-                WITH a
-                UNWIND $in_rels AS rel
-                MATCH (peer {uuid: rel.peer_uuid})
-                CREATE (peer)-[r:$(rel.type)]->(a)
-                SET r += rel.properties
-                RETURN count(r) AS in_restored
-            }
-            // Fact edges the merge moved onto the survivor go back with their current state. Every
+__REL_BLOCKS__            // Fact edges the merge moved onto the survivor go back with their current state. Every
             // survivor copy with the uuid moves (parallel duplicates included); with none, the edge
             // is recreated from the snapshot. One $fact_out/$fact_in entry per (uuid, peer).
             CALL {
@@ -485,10 +566,16 @@ class CorrelationRepository:
             RETURN out_restored, in_restored, bridges_removed, mentions_removed,
                    retention_sources_removed, facts_moved_back,
                    facts_restored - facts_moved_back AS facts_recreated
-            """.replace(
-                "__RETENTION_SOURCE_TENANT__", same_tenant_cypher("source", "s")
-            ),
+            """
+            .replace("__RETENTION_SOURCE_TENANT__", same_tenant_cypher("source", "s"))
+            .replace("__LABELS__", labels)
+            .replace("__RESTORED_AT__", restored_at)
+            .replace("__REL_BLOCKS__", rel_blocks)
+        )
+        rows = self._neo4j.execute(
+            query,
             params={
+                **params,
                 "survivor": survivor_uuid,
                 "absorbed": absorbed_uuid,
                 # Mirrors merge_entity's json.dumps(default separators ": ") for the top-level field.
@@ -752,6 +839,15 @@ class CorrelationRepository:
         # audit entry, bridge the absorbed node's edges onto the survivor, then delete it. FOREACH
         # bridges over the (possibly empty) neighbor list without gating the row, so the merge always
         # reaches the final DELETE and RETURN even when the absorbed node had no bridgeable neighbors.
+        # FalkorDB 4.22 differs in four places, each swapped in below (#1215): relationship identity
+        # is id() not elementId(), there is no datetime(), no `IS :: STRING`, and the retired and
+        # retention terms are pattern comprehensions that it evaluates in a projection but not in
+        # WHERE -- so the mutable predicates are projected into `mutation_eligible` and then filtered,
+        # which is equivalent on Neo4j. Its plain DELETE also detaches instead of failing on an
+        # unread relationship; FalkorDBLite has a single writer, so no relationship can appear
+        # between the read and the delete inside this one statement.
+        dialect = dialect_for(self._neo4j)
+        native = dialect.native
         rows = self._neo4j.execute(
             (
             """
@@ -770,9 +866,10 @@ class CorrelationRepository:
             // mid-merge, so they are not re-checked here. Canonical-self markers ARE repeated by
             // the emitted mutable predicate: a migration or repair may stamp them after preflight,
             // and that race must abstain.
-            WHERE """
-            + me.mutable_eligibility_cypher()
-            + """
+            WITH survivor, absorbed, ("""
+            + me.mutable_eligibility_cypher(native=native)
+            + """) AS mutation_eligible
+            WHERE mutation_eligible
               // Provenance was read in Phase 1 and derived in Python; if another writer changed ANY
               // of it in the window, the derived values are stale and writing them would silently
               // discard the concurrent writer's work. Guarding `source` alone is not enough: a
@@ -790,7 +887,7 @@ class CorrelationRepository:
                  // and the node by plain DELETE: a relationship committed by another writer after
                  // this read makes that DELETE fail, aborting the whole merge, where DETACH DELETE
                  // would silently destroy it (checked on 5.26 for sparse and dense nodes).
-                 [(absorbed)-[x]-() | elementId(x)] AS known_rel_ids
+                 [(absorbed)-[x]-() | __REL_ID_X__] AS known_rel_ids
             // Unmerge moves back exactly the facts the PREPARE snapshot recorded, so the merge may
             // move only those: a fact added or removed since the snapshot abstains here (no row).
             WHERE $expected_fact_uuids IS NULL
@@ -816,7 +913,7 @@ class CorrelationRepository:
                 survivor.ttl_expires = null,
                 survivor.promoted_at = CASE
                     WHEN merged_persistent AND survivor_rises
-                    THEN coalesce(survivor.promoted_at, datetime())
+                    THEN coalesce(survivor.promoted_at, __NOW__)
                     ELSE survivor.promoted_at
                 END,
                 survivor.summary = coalesce(richer.summary, richer.content, survivor.summary),
@@ -837,7 +934,7 @@ class CorrelationRepository:
                 survivor.corroboration = $corroboration,
                 survivor.source_confidence = $authority,
                 survivor.source = $primary_source,
-                survivor.last_accessed = datetime(),
+                survivor.last_accessed = __NOW__,
                 // Carry the absorbed node's OWN lineage forward. If the absorbed node was
                 // itself a survivor of an earlier merge, its merged_from/merge_audit are the
                 // only record of those earlier absorptions -- DETACH DELETE below would
@@ -898,8 +995,8 @@ class CorrelationRepository:
                     bridge.weight = 1.0,
                     bridge.source = 'system-derived',
                     bridge.scope = 'PERSISTENT',
-                    bridge.created_at = datetime(),
-                    bridge.last_traversed = datetime()
+                    bridge.created_at = __NOW__,
+                    bridge.last_traversed = __NOW__
             )
             WITH survivor, absorbed, known_rel_ids, facts_moved, size(neighbors) AS edges_bridged
             // Preserve episode provenance. The Entity-only bridge above does not touch
@@ -928,7 +1025,7 @@ class CorrelationRepository:
             CALL {
                 WITH absorbed, known_rel_ids
                 MATCH (absorbed)-[x]-()
-                WHERE elementId(x) IN known_rel_ids
+                WHERE __REL_ID_X__ IN known_rel_ids
                 WITH DISTINCT x
                 DELETE x
                 RETURN count(x) AS rels_deleted
@@ -943,8 +1040,15 @@ class CorrelationRepository:
                 same_tenant_cypher("retention_source", "absorbed"),
             ).replace(
                 "__BRIDGE_SAME_TENANT__", same_tenant_cypher("survivor", "neighbor"),
-            ).replace("__MOVED_FACT__", _MOVED_FACT_WHERE),
+            ).replace(
+                "__MOVED_FACT__", _moved_fact_where(dialect),
+            ).replace(
+                "__REL_ID_X__", dialect.element_id("x"),
+            ).replace(
+                "__NOW__", dialect.now("merge_now"),
+            ),
             params={
+                **dialect.now_params("merge_now"),
                 # CF-47: the mutable predicates in the WHERE above are emitted by
                 # `domain.merge_eligibility`, and these are the values they bind. They come from
                 # the same constants the preflight decides on, so the two can no longer disagree
@@ -1071,6 +1175,7 @@ class CorrelationRepository:
                    n.scope AS scope,
                    n.created_at AS created_at,
                    n.structure_role AS structure_role
+            ORDER BY n.uuid
             """,
             params={"uuids": uuids},
         )
@@ -1174,7 +1279,7 @@ class CorrelationRepository:
         rows = self._neo4j.execute(
             f"""
             MATCH (n:Entity) WHERE n.uuid IN [$a, $b]
-            WITH n, ({self._INELIGIBLE_ROLE_PREDICATE}) AS ineligible_node
+            WITH n, ({self._ineligible_role_predicate}) AS ineligible_node
             RETURN count(CASE WHEN ineligible_node THEN 1 END) > 0 AS ineligible
             """,
             params={

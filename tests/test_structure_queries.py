@@ -940,7 +940,7 @@ class TestStalePruning:
 
         q, params = neo.calls[-1]
         assert "structure_role: 'directory'" in q
-        assert "NOT d.structure_path IN $keep" in q
+        assert "NOT (d.structure_path IN $keep)" in q
         assert "DETACH DELETE" in q
         assert params["keep"] == ["src", "src/app"]
         assert params["project"] == "p"
@@ -979,7 +979,7 @@ class TestStalePruning:
         # #99 moved the project key from the MATCH map into the WHERE, so the path predicate is
         # now a conjunct rather than the first clause. The contract under test is unchanged: an
         # empty keep-list reaches the query instead of short-circuiting.
-        assert "NOT n.structure_path IN $keep" in q
+        assert "NOT (n.structure_path IN $keep)" in q
         assert params["keep"] == []
         assert params["role"] == "endpoint"
 

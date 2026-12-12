@@ -1,5 +1,9 @@
 name: tests
 
+# Copy at .forgejo/workflows/tests.yml: Forgejo reads only .forgejo/workflows/ when it exists,
+# which keeps the GitHub-only release workflows off Forgejo. Edit both; the only allowed difference
+# is Forgejo's upload-artifact fork (tests/test_forgejo_workflows.py).
+
 on:
   push:
     branches: [main, master]
@@ -62,8 +66,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install uv
+        run: python -m pip install uv
+
       - name: Install ruff
-        run: python -m pip install --upgrade pip ruff
+        run: uv pip install --system ruff
 
       - name: Check for duplicate definitions (F811)
         working-directory: menhir
@@ -93,6 +100,40 @@ jobs:
         working-directory: menhir
         run: ruff check --select F821,ASYNC --output-format concise src
 
+  # Ratchet, not a gate: these counts may only go down. scripts/quality_ratchet.py counts per
+  # file, so a new violation fails even where an old one was fixed, and a fix fails until the
+  # baseline is regenerated with --update (the gain is locked in by the same commit).
+  #   SLF001 private member access, PLC2701 private-name import, ANN401 Any in a signature,
+  #   C901 complexity, PLR0915 statements per function, and modules in an import cycle that
+  #   exists only through function-local imports (a lazy import used to hide a cycle).
+  # BASELINE AT INTRODUCTION (src/, ruff 0.15.14): SLF001 119, PLC2701 1, ANN401 1112,
+  # C901 254, PLR0915 93, import-cycle modules 161 in 13 cycles. Ruff is pinned: an upgrade can
+  # move counts, so bump it together with --update.
+  quality-ratchet:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Install ruff (pinned)
+        run: uv pip install --system ruff==0.15.14
+
+      - name: Quality counts may only go down
+        working-directory: menhir
+        run: python scripts/quality_ratchet.py
+
   offline-tests:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -111,13 +152,22 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Locate uv cache
+        id: uv-cache
+        run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache uv downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.uv-cache.outputs.dir }}
+          key: uv-${{ runner.os }}-py3.12-${{ hashFiles('menhir/pyproject.toml') }}
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+        run: uv pip install --system -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
 
       # No -m filter, deliberately. This previously ran `-m unit`, which selected only
       # 3,127 of 5,921 collected tests; the online job selects 174 more. The remaining
@@ -149,9 +199,13 @@ jobs:
       # Existing Beacon tests still use an isolated, pinned dependency. Beacon release
       # acceptance is deferred with #120; the active E2E-6 now covers the Graphiti fork.
       - name: Install isolated Beacon integration dependency
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
-          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          uv pip install --python "$RUNNER_TEMP/beacon-env/bin/python" "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
                   echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       # Runs on every PR, docs-only ones included: this is the job that holds the tests reading
@@ -177,12 +231,9 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Forgejo has no Windows runner, so the Windows leg runs on GitHub only.
       matrix:
-        include:
-          - os: windows-latest
-            python: "3.12"
-          - os: ubuntu-latest
-            python: "3.13"
+        include: ${{ fromJSON(github.server_url == 'https://github.com' && '[{"os":"windows-latest","python":"3.12"},{"os":"ubuntu-latest","python":"3.13"}]' || '[{"os":"ubuntu-latest","python":"3.13"}]') }}
     defaults:
       run:
         shell: bash
@@ -214,25 +265,41 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-          cache: "pip"
-          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install uv
+        if: steps.scope.outputs.code == 'true'
+        run: python -m pip install uv
+
+      - name: Locate uv cache
+        id: uv-cache
+        if: steps.scope.outputs.code == 'true'
+        run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache uv downloads
+        if: steps.scope.outputs.code == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.uv-cache.outputs.dir }}
+          key: uv-${{ runner.os }}-py${{ matrix.python }}-${{ hashFiles('menhir/pyproject.toml') }}
 
       - name: Install dependencies
         if: steps.scope.outputs.code == 'true'
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+        run: uv pip install --system -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
 
       - name: Install isolated Beacon integration dependency
         if: steps.scope.outputs.code == 'true'
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
           if [ "$RUNNER_OS" = "Windows" ]; then
             beacon_python="$RUNNER_TEMP/beacon-env/Scripts/python.exe"
           else
             beacon_python="$RUNNER_TEMP/beacon-env/bin/python"
           fi
-          "$beacon_python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          uv pip install --python "$beacon_python" "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
           echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
 
       - name: Run offline tests
@@ -257,21 +324,61 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
+      # One Neo4j per pytest-xdist worker (tests run unscoped DETACH DELETE; Community has one database).
+      # Memory is capped because the runner host is memory-constrained.
       neo4j:
         image: neo4j:5-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
-          NEO4J_server_memory_heap_max__size: 512m
+          NEO4J_server_memory_heap_max__size: 384m
+          NEO4J_server_memory_pagecache_size: 128m
         ports:
-          # 7688 mirrors docker-compose.test.yml, so the URI matches local runs exactly.
-          - 7688:7687
+          - 7687
+        options: >-
+          --health-cmd "wget -qO- http://localhost:7474 || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+      neo4j2:
+        image: neo4j:5-community
+        env:
+          NEO4J_AUTH: neo4j/testpassword
+          NEO4J_PLUGINS: '["apoc"]'
+          NEO4J_server_memory_heap_max__size: 384m
+          NEO4J_server_memory_pagecache_size: 128m
+        ports:
+          - 7687
+        options: >-
+          --health-cmd "wget -qO- http://localhost:7474 || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+      neo4j3:
+        image: neo4j:5-community
+        env:
+          NEO4J_AUTH: neo4j/testpassword
+          NEO4J_PLUGINS: '["apoc"]'
+          NEO4J_server_memory_heap_max__size: 384m
+          NEO4J_server_memory_pagecache_size: 128m
+        ports:
+          - 7687
         options: >-
           --health-cmd "wget -qO- http://localhost:7474 || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 20
     steps:
+      # GitHub runs this job on the VM, so it reaches the service through the host port Docker
+      # picked (`ports: - 7687` publishes 7687 on a random free host port). A Forgejo runner runs
+      # the job in a container on the service's network and reaches it by name. No fixed host
+      # port: two runs on one runner host would otherwise collide on it.
+      - name: Resolve the Neo4j URI
+        run: |
+          echo "TEST_NEO4J_URI=${{ github.server_url == 'https://github.com' && format('bolt://127.0.0.1:{0}', job.services.neo4j.ports['7687']) || 'bolt://neo4j:7687' }}" >> "$GITHUB_ENV"
+          # All three workers' URIs, comma-separated; tests/conftest.py picks one per xdist worker.
+          echo "TEST_NEO4J_URIS=${{ github.server_url == 'https://github.com' && format('bolt://127.0.0.1:{0},bolt://127.0.0.1:{1},bolt://127.0.0.1:{2}', job.services.neo4j.ports['7687'], job.services.neo4j2.ports['7687'], job.services.neo4j3.ports['7687']) || 'bolt://neo4j:7687,bolt://neo4j2:7687,bolt://neo4j3:7687' }}" >> "$GITHUB_ENV"
+
       - name: Checkout menhir
         uses: actions/checkout@v4
         with:
@@ -290,25 +397,41 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install uv
+        if: steps.scope.outputs.code == 'true'
+        run: python -m pip install uv
+
+      - name: Locate uv cache
+        id: uv-cache
+        if: steps.scope.outputs.code == 'true'
+        run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache uv downloads
+        if: steps.scope.outputs.code == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.uv-cache.outputs.dir }}
+          key: uv-${{ runner.os }}-py3.12-${{ hashFiles('menhir/pyproject.toml') }}
 
       # ./menhir/examples installs the decision timeline as its own non-editable package, so the
       # [installed] variant of test_decision_timeline_scope_conformance runs here instead of skipping.
       - name: Install dependencies
         if: steps.scope.outputs.code == 'true'
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout
+        run: uv pip install --system -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==0.11.0"
 
       # Existing graph-backed Beacon tests use the same isolated revision as the
       # offline job. Beacon-specific release acceptance is deferred with #120;
       # the active Graphiti E2E-6 runs in the separate stdio job below.
       - name: Install isolated Beacon integration dependency
         if: steps.scope.outputs.code == 'true'
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
-          "$RUNNER_TEMP/beacon-env/bin/python" -m pip install "git+https://github.com/Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f"
+          uv pip install --python "$RUNNER_TEMP/beacon-env/bin/python" "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
                   echo "MENHIR_TEST_BEACON_PYTHON=$RUNNER_TEMP/beacon-env/bin/python" >> "$GITHUB_ENV"
 
       # A missing test Neo4j makes `test_neo4j_repo` SKIP, not fail -- so a broken service
@@ -319,17 +442,19 @@ jobs:
         working-directory: menhir
         run: |
           python - <<'PY'
+          import os
           from neo4j import GraphDatabase
-          drv = GraphDatabase.driver("bolt://localhost:7688", auth=("neo4j", "testpassword"))
-          drv.verify_connectivity()
-          with drv.session() as s:
-              print("neo4j ok:", s.run("RETURN 1 AS ok").single()["ok"])
-          drv.close()
+          for uri in os.environ["TEST_NEO4J_URIS"].split(","):
+              drv = GraphDatabase.driver(uri.strip(), auth=("neo4j", "testpassword"))
+              drv.verify_connectivity()
+              with drv.session() as s:
+                  print("neo4j ok:", uri, s.run("RETURN 1 AS ok").single()["ok"])
+              drv.close()
           PY
 
       # SCOPE: every graph-backed online test, selected by marker rather than by filename.
       #
-      # This job supplies Neo4j and NOTHING ELSE -- no LLM, no embedder. `needs_llm` marks the
+      # This job supplies disposable Neo4j and FalkorDBLite. `needs_llm` marks the
       # online tests that cannot cope with that, so a new *_live.py file is picked up here
       # AUTOMATICALLY instead of being silently missed by a hand-maintained list.
       #
@@ -339,16 +464,33 @@ jobs:
       # consumer-session E2E acceptance gate (requires real enrichment). Every other
       # LLM-dependent online test has a working skip-guard and skips cleanly here.
       #
-      # Verified locally against a stock neo4j:5-community: 127 passed, 20 skipped, 0 failed.
-      - name: Run online tests (graph-backed)
+      # Verified locally against a stock neo4j:5-community (serial): 127 passed, 20 skipped, 0 failed.
+      #
+      # Parallel: -n 3 with --dist loadfile, one Neo4j service container per worker. Online tests run
+      # unscoped `MATCH (n) DETACH DELETE n`, so workers cannot share a database (Community has only
+      # one); tests/conftest.py pytest_configure maps gwN to the Nth URI in MENHIR_TEST_NEO4J_URIS.
+      # Wall-clock `timing` tests run serially afterwards, as in the offline jobs.
+      - name: Run online tests (graph-backed, parallel)
         if: steps.scope.outputs.code == 'true'
         working-directory: menhir
         env:
-          MENHIR_TEST_NEO4J_URI: bolt://localhost:7688
+          MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
+          MENHIR_TEST_NEO4J_URIS: ${{ env.TEST_NEO4J_URIS }}
           MENHIR_TEST_NEO4J_USER: neo4j
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
-        run: pytest -m "online and not needs_llm" --run-online -v -rs
+        run: pytest -m "online and not needs_llm and not timing" --run-online -v -rs -n 3 --dist loadfile
+
+      - name: Run online timing tests serially
+        if: steps.scope.outputs.code == 'true'
+        working-directory: menhir
+        env:
+          MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
+          MENHIR_TEST_NEO4J_URIS: ${{ env.TEST_NEO4J_URIS }}
+          MENHIR_TEST_NEO4J_USER: neo4j
+          MENHIR_TEST_NEO4J_PASSWORD: testpassword
+          MENHIR_TEST_NEO4J_DATABASE: neo4j
+        run: pytest -m "online and not needs_llm and timing" --run-online -v -rs
 
   # The black-box stdio E2E campaign (tests/e2e). This is the gate that exercises the
   # SHIPPED shape: a wheel built from the candidate, installed non-editable into a clean
@@ -383,13 +525,20 @@ jobs:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_server_memory_heap_max__size: 512m
         ports:
-          - 7690:7687
+          - 7687
         options: >-
           --health-cmd "wget -qO- http://localhost:7474 || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 20
     steps:
+      # GitHub runs this job on the VM, so it reaches the service through the host port Docker
+      # picked (`ports: - 7687` publishes 7687 on a random free host port). A Forgejo runner runs
+      # the job in a container on the service's network and reaches it by name. No fixed host
+      # port: two runs on one runner host would otherwise collide on it.
+      - name: Resolve the Neo4j URI
+        run: echo "TEST_NEO4J_URI=${{ github.server_url == 'https://github.com' && format('bolt://127.0.0.1:{0}', job.services.neo4j.ports['7687']) || 'bolt://neo4j:7687' }}" >> "$GITHUB_ENV"
+
       - name: Checkout menhir
         uses: actions/checkout@v4
         with:
@@ -399,25 +548,34 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: menhir/pyproject.toml
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Locate uv cache
+        id: uv-cache
+        run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache uv downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.uv-cache.outputs.dir }}
+          key: uv-${{ runner.os }}-py3.12-${{ hashFiles('menhir/pyproject.toml') }}
 
       # `build` is the wheel frontend the campaign uses. A missing frontend now
       # fails the enabled campaign at fixture setup.
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ./menhir build pytest pytest-asyncio pytest-timeout
+        run: uv pip install --system -e ./menhir build pytest pytest-asyncio pytest-timeout
 
-      # Port 7690, not 7688. The graph-backed job above owns 7688, and every lane here
-      # DETACH DELETEs the graph between lanes -- sharing the port would let this job
-      # destroy that job's data mid-run and surface as failures that look like defects.
+      # Its own service container, never online-tests' Neo4j: every lane here DETACH DELETEs
+      # the graph between lanes, which would destroy that job's data mid-run.
       - name: Verify the disposable Neo4j is reachable
         working-directory: menhir
         run: |
           python - <<'PY'
+          import os
           from neo4j import GraphDatabase
-          drv = GraphDatabase.driver("bolt://127.0.0.1:7690", auth=("neo4j", "testpassword"))
+          drv = GraphDatabase.driver(os.environ["TEST_NEO4J_URI"], auth=("neo4j", "testpassword"))
           drv.verify_connectivity()
           with drv.session() as s:
               print("neo4j ok:", s.run("RETURN 1 AS ok").single()["ok"])
@@ -442,13 +600,18 @@ jobs:
         env:
           MENHIR_E2E: "1"
           MENHIR_E2E_STRICT: "1"
-          MENHIR_E2E_NEO4J_URI: bolt://127.0.0.1:7690
+          MENHIR_E2E_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           # Pinned so the evidence upload below can find it. Left unset, the campaign
           # writes under pytest's basetemp (/tmp/menhir-pytest/pytest-of-runner/...), outside the
           # checkout, and the first green run uploaded an empty artifact without saying so.
           MENHIR_E2E_WORK_ROOT: ${{ github.workspace }}/menhir/.e2e-work
         run: |
-          pytest tests/e2e -v -rs --junitxml=.e2e-work/junit.xml
+          # Root ignores file modes, so test_e2e_08_os_denied_directory_preserves_structure cannot
+          # deny itself a directory. GitHub runs jobs as a normal user; a Forgejo job container runs
+          # as root, so drop root's permission-bypass capabilities for the campaign there.
+          run_as=()
+          if [ "$(id -u)" = 0 ]; then run_as=(setpriv --bounding-set=-dac_override,-dac_read_search --); fi
+          "${run_as[@]}" pytest tests/e2e -v -rs --junitxml=.e2e-work/junit.xml
 
       # A green pytest exit can still mean every runnable lane skipped. Compare the
       # collected cases with their verdicts; only E2E-6's no-image PENDING is expected.

@@ -87,7 +87,11 @@ def nominate(
     in it); scalar_replaced, stale_anchor and secret_hit are then attached to the rows it returned.
     """
     ns = normalize_namespace(namespace)
-    backend = graph if isinstance(graph, GraphBackend) else build_graph_backend(_ExecuteAdapter(graph))
+    if isinstance(graph, GraphBackend):
+        backend = graph
+    else:
+        bound_repo = getattr(graph, "__self__", None)
+        backend = build_graph_backend(bound_repo if callable(getattr(bound_repo, "execute", None)) else _ExecuteAdapter(graph))
     rows = backend.nominate_retire_candidates(
         namespace=ns,
         idle_days=idle_days,

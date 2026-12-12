@@ -5,6 +5,11 @@ Benchmark and offline use only. The source graph and its sidecar are read, never
 target must be empty. ``ingest-replay`` serves every model and embedding answer from the retained
 observations under the capturing build. ``ingest-migrate`` runs the current build over them,
 pays (under ``--max-spend``) for each request that no longer matches, and leaves a full snapshot.
+
+Both commands accept a direct Bolt URI or an offline ``falkor:<absolute .rdb path>`` in either
+graph position. An embedded target represents instants through microsecond precision: every
+captured queue input and admitted turn is checked before the target is opened for writes, for a
+paid migration exactly as for a provider-free replay.
 """
 
 from __future__ import annotations
@@ -12,14 +17,25 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import logging
+import re
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
-from menhir.cli.ingest_plan import _invalid_manifest, require_direct_bolt_uri
-from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
+from menhir.cli.ingest_plan import _invalid_manifest
+from menhir.cli.replay_endpoint import parse_replay_endpoint, same_path
+from menhir.infrastructure.graph_backend import (
+    GraphBackend,
+    build_graph_backend,
+    embedded_snapshot_sha256,
+    persist_embedded_snapshot,
+)
+
+_ISO8601_INSTANT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
 
 #: Queue-node bookkeeping that legitimately differs between source and target.
 _VOLATILE = (
@@ -37,6 +53,7 @@ _VOLATILE_MIGRATE = (*_VOLATILE, "ingest_graphiti_")
 #: empty target cannot reproduce it. Each entry names its owner (ADR 0011: equivalence per stage).
 _OTHER_STAGE_KEYS: dict[str, str] = {
     "scope": "lifecycle promotion (the bench promotes SESSION to PERSISTENT after the build)",
+    "ingest_graphiti_source_revision_sha256": "source authorization compares the capture engine's queue fingerprint",
 }
 
 
@@ -72,7 +89,9 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
     backend = build_graph_backend(graph)
     volatile = _VOLATILE_MIGRATE if migrate else _VOLATILE
 
-    def norm(value: Any) -> Any:
+    def norm(value: Any, *, instant: bool = False) -> Any:
+        if instant and isinstance(value, str) and _ISO8601_INSTANT_RE.match(value):
+            return "<set>"
         if value is None or isinstance(value, (bool, int, float, str)):
             return value
         if isinstance(value, (list, tuple)):
@@ -81,10 +100,31 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
 
     def props(item: Any) -> dict[str, Any]:
         return {
-            k: (v is not None) if k in _PRESENCE_ONLY_KEYS else norm(v)
+            k: (v is not None) if k in _PRESENCE_ONLY_KEYS else norm(
+                v, instant=k in {"valid_at", "invalid_at", "reference_time", "last_traversed"}
+            )
             for k, v in sorted(dict(item).items())
             if not k.startswith(volatile) and k != "queued_at" and k not in _OTHER_STAGE_KEYS
         }
+
+    def edge_props(row: dict[str, Any]) -> dict[str, Any]:
+        values = props(row["rel"])
+        if row["type"] == "RELATES_TO":
+            # FalkorDBLite returns finite edge scores with 15 significant digits.
+            for key in ("similarity", "weight"):
+                score = values.get(key)
+                if isinstance(score, float):
+                    values[key] = float(format(score, ".15g"))
+        return values
+
+    def node_props(row: dict[str, Any]) -> dict[str, Any]:
+        values = props(row["node"])
+        stored_labels = values.get("labels")
+        # Neo4j may store the Graphiti labels as a redundant property; Falkor uses graph labels.
+        if isinstance(stored_labels, list) and all(isinstance(label, str) for label in stored_labels):
+            if set(stored_labels) == set(row["labels"]):
+                values.pop("labels")
+        return values
 
     nodes = [
         r for r in backend.replay_semantic_nodes(namespace)
@@ -97,11 +137,11 @@ def semantic_rows(graph: Any, namespace: str, *, migrate: bool = False) -> dict[
     ]
     return {
         "nodes": sorted(
-            json.dumps([sorted(r["labels"]), props(r["node"])], sort_keys=True, default=str)
+            json.dumps([sorted(r["labels"]), node_props(r)], sort_keys=True, default=str)
             for r in nodes
         ),
         "edges": sorted(
-            json.dumps([r["type"], r["a"], r["b"], props(r["rel"])], sort_keys=True, default=str)
+            json.dumps([r["type"], r["a"], r["b"], edge_props(r)], sort_keys=True, default=str)
             for r in edges
         ),
     }
@@ -115,13 +155,13 @@ def refuse_sidecar_writes(
     source sidecar, which must stay byte-identical."""
     from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
 
-    source_side = Path(sidecar).resolve()
+    source_side = Path(sidecar)
     for label, path in (
         ("the process telemetry DB", default_telemetry_db_path()),
         ("--journal-db", journal_db or default_telemetry_db_path()),
         *((("--run-db", run_db),) if run_db is not None else ()),
     ):
-        if Path(path).resolve() == source_side:
+        if same_path(Path(path), source_side):
             raise typer.BadParameter(
                 f"{label} is the source sidecar; point MENHIR_MCP_TELEMETRY_DB or --journal-db "
                 "elsewhere"
@@ -154,17 +194,55 @@ def hard_erasures(sidecar: Path, namespace: str) -> int:
     return int(row[0])
 
 
-def _store_id(backend: GraphBackend) -> str:
+def store_id(backend: GraphBackend) -> str:
     identity = backend.snapshot_store_identity()
     if identity is None:
         return "unknown"
     return f"{identity[0]}@{identity[1]}"
 
 
+def _check_embedded_endpoints(
+    source_bolt: str, target_bolt: str, offline_snapshot: bool,
+    others: tuple[Path | None, ...], offline_message: str, collision_message: str,
+) -> None:
+    """Require the offline attestation and distinct files for any embedded endpoint."""
+    embedded_paths = [
+        endpoint.embedded_path
+        for endpoint in (parse_replay_endpoint(source_bolt), parse_replay_endpoint(target_bolt))
+        if endpoint.embedded_path is not None
+    ]
+    if not embedded_paths:
+        return
+    if not offline_snapshot:
+        raise typer.BadParameter(offline_message)
+    from menhir.infrastructure.telemetry.helpers import default_telemetry_db_path
+
+    for path in embedded_paths:
+        for other in (*others, default_telemetry_db_path()):
+            if other is not None and same_path(path, other):
+                raise typer.BadParameter(collision_message)
+
+
+def _load_scoped_snapshot(source: Path, namespace: list[str]) -> tuple[Any, list[str]]:
+    """Load the exported snapshot and validate the requested namespaces against its scope."""
+    from menhir.domain.ingest_manifest import Snapshot, load_snapshot
+
+    try:
+        exported = load_snapshot(source)
+    except (OSError, ValueError, RecursionError) as error:
+        _invalid_manifest("source", error)
+    if not isinstance(exported, Snapshot):
+        raise typer.BadParameter("a legacy inventory has no snapshot identity", param_hint="source")
+    scope = sorted(set(namespace))
+    if not scope or not set(scope) <= set(exported.namespaces):
+        raise typer.BadParameter("every --namespace must be in the snapshot's scope")
+    return exported, scope
+
+
 def ingest_replay(
     source: Annotated[Path, typer.Argument(help="Exported source snapshot manifest.")],
-    source_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the SOURCE graph.")],
-    target_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the EMPTY target graph.")],
+    source_bolt: Annotated[str, typer.Argument(help="Source Bolt URI or falkor:<absolute .rdb path>.")],
+    target_bolt: Annotated[str, typer.Argument(help="Target Bolt URI or falkor:<absolute .rdb path>.")],
     namespace: Annotated[
         list[str], typer.Option("--namespace", help="Namespace in scope; repeat for more.")
     ],
@@ -184,19 +262,12 @@ def ingest_replay(
     ] = None,
 ) -> None:
     """Replay each captured episode in publish order; APPLIED only if every one is unchanged."""
-    from menhir.domain.ingest_manifest import Snapshot, load_snapshot
-
-    require_direct_bolt_uri(source_bolt)
-    require_direct_bolt_uri(target_bolt)
-    try:
-        exported = load_snapshot(source)
-    except (OSError, ValueError, RecursionError) as error:
-        _invalid_manifest("source", error)
-    if not isinstance(exported, Snapshot):
-        raise typer.BadParameter("a legacy inventory has no snapshot identity", param_hint="source")
-    scope = sorted(set(namespace))
-    if not scope or not set(scope) <= set(exported.namespaces):
-        raise typer.BadParameter("every --namespace must be in the snapshot's scope")
+    _check_embedded_endpoints(
+        source_bolt, target_bolt, offline_snapshot, (source, sidecar, journal_db),
+        "embedded replay requires --offline-snapshot for planning and apply",
+        "an RDB cannot also be the manifest, sidecar, or journal",
+    )
+    exported, scope = _load_scoped_snapshot(source, namespace)
     if apply_:
         missing = [
             flag for flag, value in (
@@ -220,24 +291,29 @@ def _run(
     from menhir.cli.ingest_apply import _check_store, _graph_error_message
     from menhir.config import MemorySettings
     from menhir.infrastructure import graphiti_replay_outcomes as outcomes
-    from menhir.infrastructure.graph_backend import graph_driver_errors, open_graph_store
+    from menhir.infrastructure.graph_backend import graph_driver_errors
     from menhir.infrastructure.ingest_apply_runs import IngestApplyRunError, IngestApplyRunStore
     from menhir.services import graphiti_replay as svc
     from menhir.services import ingest_apply as ia
 
     settings = MemorySettings.from_env()
 
-    def open_graph(uri: str) -> Any:
-        return open_graph_store(settings, uri=uri)
-
+    source_endpoint = parse_replay_endpoint(source_bolt)
+    target_endpoint = parse_replay_endpoint(target_bolt)
     try:
-        with open_graph(source_bolt) as source_store, open_graph(target_bolt) as target_store:
+        source_endpoint.reject_same_file(target_endpoint)
+        with ExitStack() as stores:
+            source_store = stores.enter_context(source_endpoint.open_store(settings, read_only=True))
+            target_preview = stores.enter_context(ExitStack())
+            target_store = target_preview.enter_context(target_endpoint.open_store(settings, read_only=True))
             src = build_graph_backend(source_store)
             tgt = build_graph_backend(target_store)
             snapshot = ia.snapshot_identity(
                 src, generation=exported.generation, dataset_sha256=exported.dataset_sha256,
                 database=settings.neo4j_database,
             )
+            if source_endpoint.embedded_path is not None and not exported.store_id:
+                raise svc.ReplayRefused("the embedded source manifest must declare its Falkor store identity")
             _check_store(exported, snapshot, ia.ApplyRefused)
             configured_models = svc.configured_model_identities(settings)
             sources: dict[str, svc.SourceEpisode] = {}
@@ -278,10 +354,22 @@ def _run(
                         twin.get("ingest_graphiti_observation_sha256"),
                     ))
             target_empty = tgt.replay_target_is_empty()
-            target_id = _store_id(tgt)
-            if target_id == _store_id(src):
+            target_id = store_id(tgt)
+            if target_id == store_id(src):
                 raise svc.ReplayRefused("the target is the source graph")
             build = svc.current_build()
+            if source_endpoint.embedded_path is not None:
+                build["source_rdb_sha256"] = embedded_snapshot_sha256(source_store)
+            if target_endpoint.embedded_path is not None:
+                # A paid migration seeds the same captured inputs as a replay: preflight every
+                # episode against the target's instant contract before any write or paid call.
+                for episode in sources.values():
+                    try:
+                        svc.prepare_seed(tgt, episode)
+                    except ValueError as error:
+                        raise svc.ReplayRefused(
+                            f"episode {episode.queue_uuid} cannot be represented in the embedded target: {error}"
+                        ) from error
             if migrate is not None:
                 from menhir.config.result_settings import result_settings_sha256
                 from menhir.infrastructure.embedding_dimensions import (
@@ -347,82 +435,120 @@ def _run(
                     "the approval SHA does not match the plan (the source, scope, build or "
                     "target changed since the dry run)"
                 )
+            if target_endpoint.embedded_path is not None:
+                target_preview.close()
+                target_store = stores.enter_context(target_endpoint.open_store(settings, read_only=False))
+                tgt = build_graph_backend(target_store)
+                if store_id(tgt) != target_id or tgt.replay_target_is_empty() != target_empty:
+                    raise svc.ReplayRefused("the embedded target changed while opening it for apply")
             owner = f"ingest-replay:{uuid.uuid4().hex}"
-            journal.begin(
+            claimed = journal.begin(
                 manifest_sha256=run_id, snapshot_sha256=run_id, model="none",
                 stage="graphiti_migrate" if migrate is not None else "graphiti_verify",
                 targets=[e.twin_uuid for e in entries], owner_token=owner,
+                resume_only=not target_empty,
             )
-            replay_settings = dataclasses.replace(
-                settings, neo4j_uri=target_bolt, graphiti_replay_capture=True
-            )
-            from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
-
-            artifacts = build_memory_services(replay_settings)
-            worker = artifacts.ingest_service
-
-            run: svc.MigrationRun | None = None
-            if migrate is not None:
-                from menhir.infrastructure.graphiti_migrate_paid_store import PaidAnswerStore
-
-                embed_model = build["embedding_model"]
-                run = svc.MigrationRun.open(
-                    run_id, PaidAnswerStore(migrate.run_db),
-                    max_spend_usd=migrate.max_spend_usd,
-                    settings_sha256=build["settings_sha256"], embedding_model=embed_model,
-                    embedding_dimensions=configured_embedding_dimension(embed_model),
-                    model_identities=frozenset(configured_models),
+            if claimed["state"] == "APPLIED":
+                raise svc.ReplayRefused("this run is already applied")
+            try:
+                replay_settings = dataclasses.replace(
+                    settings,
+                    neo4j_uri=target_bolt if target_endpoint.embedded_path is None else settings.neo4j_uri,
+                    graphiti_replay_capture=True,
                 )
+                from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
 
-            async def run_episode(entry: svc.PlanEntry) -> svc.ReplayResult:
-                if run is not None:
-                    return await svc.migrate_episode(
-                        sources[entry.queue_uuid], worker=worker,
-                        target_graph=worker.graph_adapter, source_sidecar=str(sidecar), run=run,
+                run: svc.MigrationRun | None = None
+                if migrate is not None:
+                    from menhir.infrastructure.graphiti_migrate_paid_store import PaidAnswerStore
+
+                    embed_model = build["embedding_model"]
+                    run = svc.MigrationRun.open(
+                        run_id, PaidAnswerStore(migrate.run_db),
+                        max_spend_usd=migrate.max_spend_usd,
+                        settings_sha256=build["settings_sha256"], embedding_model=embed_model,
+                        embedding_dimensions=configured_embedding_dimension(embed_model),
+                        model_identities=frozenset(configured_models),
                     )
-                return await svc.replay_episode(
-                    sources[entry.queue_uuid], worker=worker, target_graph=worker.graph_adapter,
-                    source_sidecar=str(sidecar),
-                )
 
-            def record(entry: svc.PlanEntry, outcome: str, reason: str | None) -> None:
-                outcomes.record_outcome(
-                    run_id=run_id, namespace=entry.namespace, queue_uuid=entry.queue_uuid,
-                    twin_uuid=entry.twin_uuid, seq=entry.seq, outcome=outcome, reason=reason,
-                    db_path=db,
-                )
+                async def run_episode(entry: svc.PlanEntry, worker: Any) -> svc.ReplayResult:
+                    if run is not None:
+                        return await svc.migrate_episode(
+                            sources[entry.queue_uuid], worker=worker,
+                            target_graph=worker.graph_adapter, source_sidecar=str(sidecar), run=run,
+                        )
+                    return await svc.replay_episode(
+                        sources[entry.queue_uuid], worker=worker, target_graph=worker.graph_adapter,
+                        source_sidecar=str(sidecar),
+                    )
 
-            def has_twin(twin_uuid: str) -> bool:
-                return tgt.replay_target_has_twin(twin_uuid, migrated=migrate is not None)
+                def record(entry: svc.PlanEntry, outcome: str, reason: str | None) -> None:
+                    outcomes.record_outcome(
+                        run_id=run_id, namespace=entry.namespace, queue_uuid=entry.queue_uuid,
+                        twin_uuid=entry.twin_uuid, seq=entry.seq, outcome=outcome, reason=reason,
+                        db_path=db,
+                    )
 
-            async def go() -> dict[str, Any]:
-                # Indexes and constraints only (no nodes): Graphiti's search needs them.
-                # No maintenance writes: a resume must see the target exactly as the run left it.
-                await prepare_memory_runtime(artifacts, sync_edge_counts=False)
-                return await svc.apply_replay(
-                    entries, run_episode=run_episode, target_has_twin=has_twin, record=record,
-                    heartbeat=lambda: journal.heartbeat(run_id, owner),
-                    semantic_digest_matches=lambda ns: semantic_digest(src, ns, migrate=run is not None)
-                    == semantic_digest(tgt, ns, migrate=run is not None),
-                    migrate=run is not None,
-                )
+                def has_twin(twin_uuid: str) -> bool:
+                    return tgt.replay_target_has_twin(twin_uuid, migrated=migrate is not None)
 
-            result = asyncio.run(go())
-            if run is not None and migrate is not None:
-                result["spent_usd"] = round(run.budget.spent_usd, 6)
-                result["max_spend_usd"] = migrate.max_spend_usd
-                result["left_source_identical"] = dict(run.left)
-                result["verbatim_carried"] = {
-                    ns: svc.carry_verbatim(src, tgt, ns)
-                    for ns in sorted({e.namespace for e in entries})
-                }
-                if result["state"] == "APPLIED":
-                    run.store.drop_run_answers(run.run_id)
-            journal.finish(run_id, owner, complete=result["state"] == "APPLIED")
+                async def go() -> dict[str, Any]:
+                    artifacts = build_memory_services(replay_settings, graph_repository=target_store)
+                    worker = artifacts.ingest_service
+                    failed = False
+                    try:
+                        await prepare_memory_runtime(artifacts, schema_only=True)
+                        return await svc.apply_replay(
+                            entries, run_episode=lambda entry: run_episode(entry, worker),
+                            target_has_twin=has_twin, record=record,
+                            heartbeat=lambda: journal.heartbeat(run_id, owner),
+                            semantic_digest_matches=lambda ns: semantic_digest(src, ns, migrate=run is not None)
+                            == semantic_digest(tgt, ns, migrate=run is not None),
+                            migrate=run is not None,
+                        )
+                    except BaseException:
+                        failed = True
+                        raise
+                    finally:
+                        try:
+                            try:
+                                await worker.shutdown()
+                            finally:
+                                await artifacts.graphiti_client.close()
+                        except Exception:
+                            if not failed:
+                                raise
+                            logging.getLogger(__name__).warning(
+                                "Could not close the replay runtime after failure", exc_info=True
+                            )
+
+                result = asyncio.run(go())
+                if run is not None and migrate is not None:
+                    result["spent_usd"] = round(run.budget.spent_usd, 6)
+                    result["max_spend_usd"] = migrate.max_spend_usd
+                    result["left_source_identical"] = dict(run.left)
+                    result["verbatim_carried"] = {
+                        ns: svc.carry_verbatim(src, tgt, ns)
+                        for ns in sorted({e.namespace for e in entries})
+                    }
+                    if result["state"] == "APPLIED":
+                        run.store.drop_run_answers(run.run_id)
+                if target_endpoint.embedded_path is not None:
+                    persist_embedded_snapshot(target_store)
+                journal.finish(run_id, owner, complete=result["state"] == "APPLIED")
+            except BaseException:
+                ia.release_on_error(journal, run_id, owner)
+                raise
             typer.echo(json.dumps(result, indent=2))
             return 0 if result["state"] == "APPLIED" else 3
     except (svc.ReplayRefused, ia.ApplyRefused, IngestApplyRunError) as refused:
         typer.echo(f"Refused: {refused}", err=True)
+        return 2
+    except (ImportError, ValueError) as error:
+        if source_endpoint.embedded_path is None and target_endpoint.embedded_path is None:
+            raise
+        detail = "install FalkorDBLite to use embedded endpoints" if isinstance(error, ImportError) else str(error)
+        typer.echo(f"Refused: {detail}", err=True)
         return 2
     except graph_driver_errors() as error:
         typer.echo(_graph_error_message(error), err=True)
@@ -431,8 +557,8 @@ def _run(
 
 def ingest_migrate(
     source: Annotated[Path, typer.Argument(help="Exported source snapshot manifest.")],
-    source_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the SOURCE graph.")],
-    target_bolt: Annotated[str, typer.Argument(help="Direct Bolt URI of the EMPTY target graph.")],
+    source_bolt: Annotated[str, typer.Argument(help="Source Bolt URI or falkor:<absolute .rdb path>.")],
+    target_bolt: Annotated[str, typer.Argument(help="Target Bolt URI or falkor:<absolute .rdb path> (empty).")],
     namespace: Annotated[
         list[str], typer.Option("--namespace", help="Namespace in scope; repeat for more.")
     ],
@@ -459,24 +585,18 @@ def ingest_migrate(
 ) -> None:
     """Migrate captured episodes to the current build in publish order, paying only for what
     changed. The dry run prints the approval SHA and a cost estimate. Rerunning the same apply
-    resumes a stopped run."""
-    from menhir.domain.ingest_manifest import Snapshot, load_snapshot
-
-    require_direct_bolt_uri(source_bolt)
-    require_direct_bolt_uri(target_bolt)
+    resumes a stopped run. Either graph may be an offline falkor:<absolute .rdb path>; an
+    embedded target preflights every captured timestamp before it is opened for writes."""
+    _check_embedded_endpoints(
+        source_bolt, target_bolt, offline_snapshot, (source, sidecar, journal_db, run_db),
+        "embedded migration requires --offline-snapshot for planning and apply",
+        "an RDB cannot also be the manifest, sidecar, journal, or run store",
+    )
     import math
 
     if not math.isfinite(max_spend) or max_spend < 0:
         raise typer.BadParameter("--max-spend must be a finite, non-negative amount")
-    try:
-        exported = load_snapshot(source)
-    except (OSError, ValueError, RecursionError) as error:
-        _invalid_manifest("source", error)
-    if not isinstance(exported, Snapshot):
-        raise typer.BadParameter("a legacy inventory has no snapshot identity", param_hint="source")
-    scope = sorted(set(namespace))
-    if not scope or not set(scope) <= set(exported.namespaces):
-        raise typer.BadParameter("every --namespace must be in the snapshot's scope")
+    exported, scope = _load_scoped_snapshot(source, namespace)
     if apply_:
         missing = [
             flag for flag, value in (

@@ -1532,7 +1532,8 @@ async def stamp_and_finalize(
             # usable edge was user->X echo suppressed by design, (c) any-source turn where
             # BOTH the initial and the repair extraction produced only self-labels with zero
             # edges (e.g. evidence projection of "Thanks again for your help!"), (d) a claimless
-            # question whose repair returned an empty payload.
+            # question whose repair returned an empty payload, (e) a turn that is only a name
+            # ("Paul Frankl") where both passes returned just that entity.
             logger.info(
                 "Policy-empty enrichment (success) episode_id=%s reason=%s "
                 "(raw_edges=%d suppressed=%d self_only_relationless=%s "

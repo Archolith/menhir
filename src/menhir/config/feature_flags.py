@@ -48,6 +48,8 @@ _SETTINGS = (
         'Configure agent-inferred user-inferred self node mode (off | observe | enforce).', True, ()),
     ('graphiti_replay_capture', 'MENHIR_GRAPHITI_REPLAY_CAPTURE', False, 'runtime',
         'Replay capture (#469): capture the candidate universe of each ingest unit, scan exactly, seed extracted uuids and stamp publish_seq, status and universe digest on the twin.', False, ()),
+    ('entity_types_mode', 'MENHIR_ENTITY_TYPES', 'off', 'runtime',
+        'Typed entity extraction (off | on): pass Menhir entity kinds to Graphiti extraction.', True, ()),
     ('anchored_time_resolver_enabled', 'MENHIR_ANCHORED_TIME_RESOLVER', True, 'runtime',
         'Anchored time: resolve valid_at on edges from user turns with temporal cues, blind-check each time before it is written, and keep world-ended facts live (labelled ended).', True, ()),
     ('personal_memory_consolidation_disable_reasoning', 'MENHIR_PERSONAL_MEMORY_CONSOLIDATION_DISABLE_REASONING',
@@ -183,6 +185,10 @@ _ENV_ONLY = (
         'Build metadata (not a feature flag): release git SHA reported by /readyz to a caller with a valid token; empty or invalid reports unknown.'),
     ('MENHIR_ENRICHMENT_P95_TARGET_SECONDS', None, 'telemetry',
         'Enrichment p95 target graded by get_memory_stats; absent or invalid uses 120, 0 turns the grade off.'),
+    ('MENHIR_GRAPH_BACKEND', '', 'runtime',
+        'Graph backend selector (neo4j or falkor); empty defaults to neo4j.'),
+    ('MENHIR_FALKOR_PATH', '', 'runtime',
+        'Embedded FalkorDBLite .rdb file path when MENHIR_GRAPH_BACKEND=falkor; empty defaults under MENHIR_STATE_DIR or ~/.menhir.'),
 )
 
 _REQUIRES = {

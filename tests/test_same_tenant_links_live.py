@@ -66,7 +66,7 @@ def _decay_gate(repo, uuid: str) -> dict:
         RETURN coalesce(n.type, 'SEMANTIC') AS read_type,
                coalesce(toInteger(n.edge_count), 0) AS read_edge_count,
                toFloat(n.sharpness) AS read_sharpness,
-               toString({memory_recency_cypher("n")}) AS read_recency,
+               toString({memory_recency_cypher("n", native=False)}) AS read_recency,
                count(r) AS read_rel_count,
                collect(CASE WHEN r IS NULL THEN NULL ELSE type(r) + '|'
                    + CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END + '|'

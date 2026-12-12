@@ -311,7 +311,7 @@ def test_reviewed_link_is_live_and_preserves_legacy_flag(
             )
             result = repo.execute(
                 f"MATCH (e:Entity {{uuid:$entity}}) RETURN "
-                f"{source_retention_protected_cypher('e')} AS protected, "
+                f"{source_retention_protected_cypher('e', native=False)} AS protected, "
                 "e.user_flagged AS direct, "
                 "[(s:Episodic)-[r:RETENTION_SOURCE]->(e) | r.direct] AS link_direct",
                 {"entity": entity},

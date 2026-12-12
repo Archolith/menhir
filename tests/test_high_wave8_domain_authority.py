@@ -102,7 +102,7 @@ def test_cf47_the_mutation_predicate_is_emitted_from_the_domain_constants() -> N
     the domain's sets now changes the mutation, which is the only version that stays fixed."""
     from menhir.domain import merge_eligibility as me
 
-    fragment = me.mutable_eligibility_cypher()
+    fragment = me.mutable_eligibility_cypher(native=False)
     assert "$mergeable_freshness" in fragment
     assert "$protected_conflict_states" in fragment
     assert set(me.MUTABLE_PREDICATE_PARAMS) == {
@@ -118,7 +118,7 @@ def test_cf47_the_repository_no_longer_hand_writes_the_predicates() -> None:
     source = (_SRC / "infrastructure/correlation_queries.py").read_text(encoding="utf-8")
     assert "coalesce(survivor.freshness, 'ACTIVE') IN ['ACTIVE']" not in source
     assert "coalesce(survivor.scope, '') <> 'PROMOTED'" not in source
-    assert "mutable_eligibility_cypher()" in source
+    assert "mutable_eligibility_cypher(native=native)" in source
     assert "MUTABLE_PREDICATE_PARAMS" in source
 
 
@@ -129,8 +129,9 @@ def test_cf47_the_emitted_predicate_binds_every_parameter_it_names() -> None:
 
     from menhir.domain import merge_eligibility as me
 
-    named = set(re.findall(r"\$([a-z_]+)", me.mutable_eligibility_cypher()))
-    assert named <= set(me.MUTABLE_PREDICATE_PARAMS)
+    for native in (False, True):  # the FalkorDB form is emitted from the same constants (#1215)
+        named = set(re.findall(r"\$([a-z_]+)", me.mutable_eligibility_cypher(native=native)))
+        assert named <= set(me.MUTABLE_PREDICATE_PARAMS), native
 
 
 @pytest.mark.parametrize("scope", ["PROMOTED", "promoted", " Promoted "])
@@ -143,7 +144,7 @@ def test_cf47_promoted_scope_is_case_insensitive_on_both_sides(scope: str) -> No
     verdict = evaluate(_signals(uuid="a", scope=scope), _signals(uuid="b"))
     assert verdict.allowed is False
     assert verdict.reason_code == PROMOTED_SCOPE
-    assert "toUpper(trim(coalesce(survivor.scope, ''))) <> 'PROMOTED'" in mutable_eligibility_cypher()
+    assert "toUpper(trim(coalesce(survivor.scope, ''))) <> 'PROMOTED'" in mutable_eligibility_cypher(native=False)
 
 
 def test_cf47_conflict_state_normalizes_on_both_sides() -> None:
@@ -155,7 +156,7 @@ def test_cf47_conflict_state_normalizes_on_both_sides() -> None:
 
     verdict = evaluate(_signals(uuid="a", conflict_status="  Unresolved "), _signals(uuid="b"))
     assert verdict.reason_code == PROTECTED_CONFLICT
-    assert "toLower(trim(coalesce(survivor.conflict_status" in mutable_eligibility_cypher()
+    assert "toLower(trim(coalesce(survivor.conflict_status" in mutable_eligibility_cypher(native=False)
 
 
 def test_cf47_freshness_is_an_allowlist_so_a_new_state_fails_closed() -> None:
@@ -223,7 +224,7 @@ def test_cf48_supersession_legality_is_emitted_from_the_domain() -> None:
 
 
 def test_cf48_the_repository_delegates_rather_than_deciding() -> None:
-    source = (_SRC / "infrastructure/work_artifact_repository.py").read_text(encoding="utf-8")
+    source = (_SRC / "infrastructure/base/work_artifact_base.py").read_text(encoding="utf-8")
     assert "resolve_registration(" in source
     assert "require_known_medium(" in source
     assert "supersession_cypher()" in source
@@ -234,7 +235,7 @@ def test_cf48_the_composed_supersession_query_still_interpolates_its_edge_type()
     """Splitting an f-string to concatenate the domain fragment silently drops interpolation in
     the trailing segment, and `MERGE (new)-[:{SUPERSEDES_EDGE}]->(old)` is not valid Cypher. The
     existing supersede tests caught it; this pins the property directly."""
-    source = (_SRC / "infrastructure/work_artifact_repository.py").read_text(encoding="utf-8")
+    source = (_SRC / "infrastructure/base/work_artifact_base.py").read_text(encoding="utf-8")
     assert '+ f"""\n            MERGE (new)-[:{SUPERSEDES_EDGE}]->(old)' in source
 
 

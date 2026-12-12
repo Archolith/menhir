@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from menhir.config.graph_backend_config import (
+    VALID_GRAPH_BACKENDS as VALID_GRAPH_BACKENDS,
+    resolve_effective_backend,
+)
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 
 if TYPE_CHECKING:
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
+    from menhir.infrastructure.falkor import FalkorLiteRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
+    from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 
@@ -43,6 +53,15 @@ class GraphBackend(ABC):
     @abstractmethod
     def store(self) -> Any:
         """Underlying graph driver/repository handle."""
+
+    @property
+    def dialect(self) -> CypherDialect:
+        """The Cypher dialect this backend's engine accepts (``dialect_for(self)``).
+
+        Reads the backend's ``cypher_engine`` marker, so it agrees with ``name`` and with
+        ``dialect_for(self.store)``; shared query code handed a backend uses this, not a second switch.
+        """
+        return dialect_for(self)
 
     def todos(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "todos")
@@ -84,7 +103,7 @@ class GraphBackend(ABC):
         """Run backend-specific recovery before starting graph writers."""
         raise GraphOperationNotImplemented(self.name, "prepare_runtime")
 
-    def scheduler_projection_lifecycle(self) -> Any:
+    def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         raise GraphOperationNotImplemented(self.name, "scheduler_projection_lifecycle")
 
     def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
@@ -192,6 +211,12 @@ class GraphBackend(ABC):
     def replay_semantic_edges(self, namespace: str) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "replay_semantic_edges")
 
+    def prepare_replay_seed(
+        self, episode: Mapping[str, Any], turns: tuple[Mapping[str, Any], ...]
+    ) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+        """Validate and encode worker replay input for this backend before resetting the queue."""
+        raise GraphOperationNotImplemented(self.name, "replay.prepare_seed")
+
     def replay_queue_link_state(self, queue_uuid: str) -> str | None:
         raise GraphOperationNotImplemented(self.name, "replay_queue_link_state")
 
@@ -205,6 +230,15 @@ class GraphBackend(ABC):
 
     def read_replay_output(self, queue_uuid: str, twin_uuid: str) -> tuple[str | None, str | None]:
         raise GraphOperationNotImplemented(self.name, "read_replay_output")
+
+    def reextract_queue_state(self, queue_uuid: str) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "reextract_queue_state")
+
+    def reextract_run_queues(self, namespace: str, run_id: str) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "reextract_run_queues")
+
+    def namespace_entity_scopes(self, namespace: str) -> dict[str, int]:
+        raise GraphOperationNotImplemented(self.name, "namespace_entity_scopes")
 
     def typed_assertion_repairs(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "typed_assertion_repairs")
@@ -235,7 +269,7 @@ class GraphBackend(ABC):
     def consolidation(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "consolidation")
 
-    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> Any:
+    def projection_lifecycle(self, *, commit_timeout_s: float | None = None) -> ProjectionLifecycle:
         raise GraphOperationNotImplemented(self.name, "projection_lifecycle")
 
     def read_snapshot_receipts(
@@ -246,6 +280,14 @@ class GraphBackend(ABC):
         embedding_model: str | None = None,
     ) -> tuple[Any, Any]:
         raise GraphOperationNotImplemented(self.name, "read_snapshot_receipts")
+
+    def read_graphiti_coverage(
+        self,
+        namespaces: list[str],
+        *,
+        declared_version: str,
+    ) -> Any:
+        raise GraphOperationNotImplemented(self.name, "read_graphiti_coverage")
 
     def resolve_structural_entities(
         self,
@@ -518,7 +560,7 @@ class GraphBackend(ABC):
     def typed_assertions(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "typed_assertions")
 
-    def phase_one_schema_ready(self, *, require_graphiti: bool = True) -> bool:
+    def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
         raise GraphOperationNotImplemented(self.name, "schema.phase_one_schema_ready")
 
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
@@ -527,7 +569,7 @@ class GraphBackend(ABC):
     def scalar_state_schema_ready(self) -> bool:
         raise GraphOperationNotImplemented(self.name, "schema.scalar_state_schema_ready")
 
-    def bootstrap_phase_one(self, *, require_graphiti: bool = False) -> Any:
+    def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
         raise GraphOperationNotImplemented(self.name, "schema.bootstrap_phase_one")
 
     def retire_obsolete_indexes(self) -> list[str]:
@@ -621,6 +663,54 @@ def is_server_rolled_back_error(exc: BaseException) -> bool:
     return isinstance(exc, (ClientError, TransientError))
 
 
+def is_store_busy_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` indicates an exclusive embedded store lock conflict."""
+    from menhir.infrastructure.falkor import FalkorStoreBusy
+
+    return isinstance(exc, FalkorStoreBusy)
+
+
+def selected_graph_backend(settings: object) -> str:
+    """Return the validated graph backend name from *settings* ('neo4j' or 'falkor')."""
+    return resolve_effective_backend(settings=settings, include_process_env=False)
+
+
+def resolve_falkor_db_path(settings: object) -> Path:
+    """Resolve the embedded FalkorDBLite .rdb path from *settings*.
+
+    Explicit ``MENHIR_FALKOR_PATH`` values must be absolute (after ``~`` expansion) so server
+    and hook processes with different working directories always open the same store. Without
+    one, the default is ``<state dir>/menhir.rdb``, matching
+    ``config.graph_backend_config.resolve_default_falkor_db_path`` used by ``menhir setup``.
+    """
+    raw = str(getattr(settings, "falkor_db_path", "") or "").strip()
+    if raw:
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            raise ValueError(
+                f"MENHIR_FALKOR_PATH must be an absolute path (got relative path {raw!r}); "
+                "relative paths resolve differently across server and hook working directories."
+            )
+        path = candidate.resolve()
+    else:
+        # Same state-dir precedence as setup and every other runtime state file (#1203):
+        # MENHIR_STATE_DIR, then legacy WORKSPACE_ROOT/.agent, then ~/.menhir.
+        from menhir.infrastructure.paths import state_dir
+
+        path = (state_dir() / "menhir.rdb").resolve()
+    if path.exists() and path.is_dir():
+        raise ValueError(f"MENHIR_FALKOR_PATH must point to a file, not a directory: {path}")
+    return path
+
+
+def resolve_falkor_database(settings: object, database: str | None = None) -> str:
+    """Resolve the canonical FalkorDBLite graph name (default 'menhir', independent of Neo4j)."""
+    if database is not None and database.strip():
+        return database.strip()
+    configured = str(getattr(settings, "falkor_database", "") or "").strip()
+    return configured or "menhir"
+
+
 def open_graph_store(
     settings: Any = None,
     *,
@@ -631,12 +721,60 @@ def open_graph_store(
     **kwargs: Any,
 ) -> Any:
     """Open the configured graph repository behind the backend boundary."""
+    if uri is None and settings is not None and selected_graph_backend(settings) == "falkor":
+        try:
+            import redislite.falkordb_client  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError(
+                "MENHIR_GRAPH_BACKEND=falkor requires the optional 'falkordblite' runtime "
+                "(pip install 'archolith-menhir[falkor]' on Linux/macOS/WSL), or set "
+                "MENHIR_GRAPH_BACKEND=neo4j."
+            ) from exc
+
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+
+        path = resolve_falkor_db_path(settings)
+        return FalkorLiteRepository(path=path, database=resolve_falkor_database(settings, database))
+
     from menhir.infrastructure.neo4j import Neo4jRepository
 
     return Neo4jRepository(
         **neo4j_connection_options(settings, uri=uri, database=database, user=user, password=password),
         **kwargs,
     )
+
+
+@contextmanager
+def open_graph_snapshot(
+    settings: Any, *, uri: str, embedded_path: Path | None, read_only: bool,
+) -> Iterator[Any]:
+    """Open an explicitly selected offline snapshot repository."""
+    if embedded_path is None:
+        with open_graph_store(settings, uri=uri) as graph:
+            yield graph
+        return
+
+    from menhir.infrastructure.falkor import open_embedded_snapshot
+
+    with open_embedded_snapshot(embedded_path, read_only=read_only) as graph:
+        yield graph
+
+
+def initialize_embedded_graph_snapshot(path: Path, *, source: Path | None = None) -> tuple[str, str]:
+    from menhir.infrastructure.falkor import initialize_embedded_snapshot
+
+    return initialize_embedded_snapshot(path, source=source)
+
+
+def embedded_snapshot_sha256(graph: FalkorLiteRepository) -> str:
+    import hashlib
+
+    with graph.path.open("rb") as snapshot_file:
+        return hashlib.file_digest(snapshot_file, "sha256").hexdigest()
+
+
+def persist_embedded_snapshot(graph: FalkorLiteRepository) -> None:
+    graph.persist_snapshot()
 
 
 def neo4j_connection_options(
@@ -656,11 +794,62 @@ def neo4j_connection_options(
     }
 
 
+def acquire_graph_store_ownership(store: object) -> None:
+    """Eagerly acquire exclusive ownership for an embedded store (no-op for Neo4j)."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(store, FalkorLiteRepository):
+        store.execute("RETURN 1 AS ok")
+
+
 def probe_neo4j_connection(uri: str, user: str, password: str) -> bool:
     """Check a configured Neo4j connection before the runtime is assembled."""
     from menhir.infrastructure.neo4j_backend import Neo4jBackend
 
     return Neo4jBackend._probe_connection(uri, user, password)
+
+
+def probe_falkor_connection(
+    path: Path,
+    *,
+    database: str = "menhir",
+    expected_embedding_dim: int | None = None,
+    health_out: dict[str, Any] | None = None,
+) -> bool:
+    """Check that an embedded FalkorDBLite store can open, answer a query, and close.
+
+    When ``expected_embedding_dim`` and ``health_out`` are supplied, also collects
+    ``embedding_dimension_health`` on the same embedded instance to avoid paying a second
+    FalkorDBLite startup/shutdown cycle during preflight.
+    """
+    try:
+        import redislite.falkordb_client  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError(
+            "MENHIR_GRAPH_BACKEND=falkor requires the optional 'falkordblite' runtime "
+            "(pip install 'archolith-menhir[falkor]' on Linux/macOS/WSL)."
+        ) from exc
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    with FalkorLiteRepository(path=path, database=database) as repo:
+        rows = repo.execute("RETURN 1 AS ok")
+        ok = bool(rows and rows[0].get("ok") == 1)
+        if ok and expected_embedding_dim is not None and health_out is not None:
+            try:
+                health_out["health"] = build_graph_backend(repo).embedding_dimension_health(
+                    expected_embedding_dim
+                )
+            except GraphOperationNotImplemented:
+                raise
+            except Exception:
+                import logging
+
+                logging.getLogger(__name__).debug(
+                    "Falkor embedding dimension health probe failed", exc_info=True
+                )
+                health_out["health"] = None
+        return ok
 
 
 def runtime_graph_backend(artifacts: Any) -> GraphBackend | None:
@@ -710,6 +899,13 @@ def build_graph_backend(store: Any) -> GraphBackend:
     """Return the self-contained ``GraphBackend`` matching ``store``."""
     if isinstance(store, GraphBackend):
         return store
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    if isinstance(store, FalkorLiteRepository):
+        from menhir.infrastructure.falkor_backend import FalkorBackend
+
+        return FalkorBackend(store)
 
     from menhir.infrastructure.neo4j_backend import Neo4jBackend
 

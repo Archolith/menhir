@@ -82,7 +82,8 @@ Add a dated line per platform to the results below:
 - PASS, FAIL or not measured per step;
 - every README gap, with the fix you used.
 
-Compare against the P2 target. Map each failure to an open issue (`gh issue list --state open`)
+Compare against the P2 target. Map each failure to an open issue (`tea issues --login agent-<client> --state open`;
+Menhir's issues are on Forgejo, git.archolith.dev)
 and propose new ones for the rest; file them only with the owner's yes.
 
 ## Results so far

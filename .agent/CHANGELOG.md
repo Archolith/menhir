@@ -4,6 +4,22 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-09 - #1220 the dialect follows GraphBackend; clock switches render through it
+
+- `Neo4jBackend.cypher_engine = "neo4j"` and `FalkorBackend.cypher_engine = "falkor"` (ClassVar), so `dialect_for(backend)` is right when shared code holds a backend. `GraphBackend.dialect` returns `dialect_for(self)`; `test_graph_backend_sync_guards.py` checks every concrete backend (`dialect_for(backend).engine == backend.name`, same dialect as its store) and that a backend without the marker is detected.
+- The hand-rolled `"$x" if native else "datetime()"` clocks now render through `dialect.now("<same param>")` and `now_params`: `episode_lifecycle._clock_expression`, `erasure_fence` (`_marker_cypher`, `_lock_and_bump`, `_release_memory_body`, the marker params), `memory_queries` (nine sites), `structure_queries._edge_clock_expression` and `_write_edges_batch`, `structure_write_fence.raise_fence`, `typed_assertion_models._record_cypher`. Rendered Cypher and bound parameters are unchanged on both engines. Kept as they were because the instant is shared or caller-set: `episode_lifecycle._native_params` (`episode_now` also derives the lease and cutoff instants), `memory_queries.requeue_failed_derived_rederive` (`now` also derives `cutoff`), `typed_assertion_write_repository` (sets `assertion_now` for every query).
+- Census: `_SHARED_CODE_BASELINE` `datetime(` lowered in episode_lifecycle (17 to 16), erasure_fence (5 to 2), memory_queries (32 to 23), typed_assertion_models (3 to 2); structure_queries and structure_write_fence leave the list. The quality-ratchet cycle list loses four modules.
+
+## 2026-12-09 - #1220 derived erasure renders its Cypher through the dialect
+
+- `infrastructure/cypher_dialect.py`: `CypherDialect` gains `to_string_or_null(expr)`, `remove_keys(var, keys)` (a static key list) and `keep_only_keys(var, keep, prefix=, prefixed=)`, each with a Neo4j and a FalkorDB form, offline tests and live cases.
+- `infrastructure/memory_queries.py`: the derived-erasure statements (`_derived_edge_body`, `_holder_scrub_fragment`, `_derived_entity_write`, the edge/entity CALL blocks and the target-absent statements) are builders cached per dialect. `_native_derived_cypher` (regex rewriting), the `//` comment stripping and the `NOT x IN` parenthesization in `_execute_erasure` are gone; the clock is `dialect.now("erasure_now")`, and every `isinstance(self.neo4j, FalkorLiteRepository)` test is `dialect_for(self.neo4j).native`. Neo4j text is unchanged apart from whitespace in the two key-removal `FOREACH` lines.
+
+## 2026-12-09 - CI installs with uv; online tests run in parallel
+
+- `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: every job installs with `uv pip install --system` (Beacon venvs with `uv pip install --python`), and an `actions/cache` step on `uv cache dir` replaces `setup-python`'s pip cache.
+- `online-tests` runs three Neo4j services (`neo4j`, `neo4j2`, `neo4j3`, 384m heap, 128m page cache) and `pytest -n 3 --dist loadfile`; `timing` online tests run serially afterwards. `tests/conftest.py` `pytest_configure` points each xdist worker at its own Neo4j from `MENHIR_TEST_NEO4J_URIS` (`tests/_neo4j_worker_uri.py`, tested in `tests/test_neo4j_worker_uri.py`).
+
 ## 2026-12-03 - #726 Phase 1 measurement; #727 A0 boxes ticked
 
 - `.agent/reports/menhir-726-phase1-measurement-2026-12-03.md` and the reproducible script `menhir-726-phase1-measure.py`, pinned to `495c9360`. `src` is 619 files and 184,768 physical lines, and the wheel ships all of it. Research and lab code is 24 files and 7,556 lines; 18 files (5,313 lines) are script- or test-only. The repeated-mechanism count includes 11 lease/claim mechanisms, 5 View write paths, 5 repair passes and 3 erasure inventories. The import graph reaches 561 of 619 modules. The timeline fold (`event_fold`/`windowed_fold`) has no production caller, and nothing creates `EVENT_HISTORY_ENTRY`.

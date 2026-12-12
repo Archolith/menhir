@@ -47,6 +47,9 @@ class _Backend:
         self.calls.append("replay_queue_link_state")
         return self.link
 
+    def prepare_replay_seed(self, episode: Any, turns: Any) -> tuple[Any, Any]:
+        return dict(episode), turns
+
     def reset_incomplete_replay_episode(self, _queue_uuid: str) -> None:
         self.calls.append("reset_incomplete_replay_episode")
 

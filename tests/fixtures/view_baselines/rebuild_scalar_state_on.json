@@ -104,7 +104,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "valid_at": "2026-01-12T00:00:00+00:00",
         "value": "23:00",
@@ -132,7 +132,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "usd",
         "valid_at": "2026-02-09T00:00:00+00:00",
         "value": "454.50",
@@ -163,7 +163,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "usd",
         "valid_at": "2026-01-29T00:00:00+00:00",
         "value": "135.50",
@@ -189,7 +189,7 @@
         "scope": "gym",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "valid_at": "2026-01-07T00:00:00+00:00",
         "value": 4,
@@ -215,7 +215,7 @@
         "scope": "run",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "valid_at": "2026-01-08T00:00:00+00:00",
         "value": 2,
@@ -241,7 +241,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "valid_at": "2026-01-26T00:00:00+00:00",
         "value": 10,
@@ -276,7 +276,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "valid_at": "2026-01-24T01:00:00+00:00",
         "value": 6,
@@ -304,7 +304,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "",
         "valid_at": "2026-03-01T00:00:00+00:00",
         "value": 40,
@@ -330,7 +330,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "kg",
         "valid_at": "2026-01-05T00:00:00+00:00",
         "value": 80,
@@ -356,7 +356,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+        "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "unit": "lb",
         "valid_at": "2026-01-06T00:00:00+00:00",
         "value": 176,
@@ -368,7 +368,7 @@
         {
           "reason": "routine_only",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "dog_walks",
             "",
             "count",
@@ -378,7 +378,7 @@
         {
           "reason": "no_anchor",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "savings",
             "",
             "count",
@@ -391,7 +391,7 @@
         {
           "expired_value": "07:30",
           "slot_key": [
-            "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+            "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
             "wake",
             "",
             "clock_time",
@@ -407,7 +407,7 @@
           ],
           "effective_tier": "agent",
           "value": "23:00",
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|bedtime||"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|bedtime||"
         },
         {
           "contributor_ids": [
@@ -416,7 +416,7 @@
           ],
           "effective_tier": "agent",
           "value": "454.50",
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|budget||usd"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|budget||usd"
         },
         {
           "contributor_ids": [
@@ -425,7 +425,7 @@
           ],
           "effective_tier": "agent",
           "value": "135.50",
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|concert_spend||usd"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|concert_spend||usd"
         },
         {
           "contributor_ids": [
@@ -433,7 +433,7 @@
           ],
           "effective_tier": "agent",
           "value": 4,
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|goal|gym|"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|goal|gym|"
         },
         {
           "contributor_ids": [
@@ -441,7 +441,7 @@
           ],
           "effective_tier": "agent",
           "value": 2,
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|goal|run|"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|goal|run|"
         },
         {
           "contributor_ids": [
@@ -449,7 +449,7 @@
           ],
           "effective_tier": "agent",
           "value": 10,
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|gym_sessions||"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|gym_sessions||"
         },
         {
           "contributor_ids": [
@@ -460,7 +460,7 @@
           ],
           "effective_tier": "agent",
           "value": 6,
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|museum_visits||"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|museum_visits||"
         },
         {
           "contributor_ids": [
@@ -469,7 +469,7 @@
           ],
           "effective_tier": "agent",
           "value": 40,
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|owned||"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|owned||"
         },
         {
           "contributor_ids": [
@@ -477,7 +477,7 @@
           ],
           "effective_tier": "agent",
           "value": 80,
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|weight||kg"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|weight||kg"
         },
         {
           "contributor_ids": [
@@ -485,12 +485,12 @@
           ],
           "effective_tier": "agent",
           "value": 176,
-          "view_key": "state|1c2a3813-e76a-536a-8b73-8f46408b6ca9|weight||lb"
+          "view_key": "state|2f8b77e9-a30b-54c1-8b91-37f3ff735ae6|weight||lb"
         }
       ],
       "retired": 0,
       "stale_skipped": [],
-      "subject_uuid": "1c2a3813-e76a-536a-8b73-8f46408b6ca9",
+      "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
       "written": 10
     }
   },
@@ -521,7 +521,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "unit": "",
         "valid_at": "2026-02-03T00:00:00+00:00",
         "value": 2,
@@ -550,7 +550,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "unit": "usd",
         "valid_at": "2026-02-06T00:00:00+00:00",
         "value": "20.00",
@@ -579,7 +579,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "unit": "",
         "valid_at": "2026-02-02T00:00:00+00:00",
         "value": 1,
@@ -610,7 +610,7 @@
         "scope": "",
         "source": "scalar-state",
         "subject": "me",
-        "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+        "subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
         "unit": "",
         "valid_at": "2026-02-05T00:00:00+00:00",
         "value": 2,
@@ -629,7 +629,7 @@
           ],
           "effective_tier": "agent",
           "value": 2,
-          "view_key": "state|e66b93cb-3843-5e6c-88a3-21c3f7ce7899|bought_kits||"
+          "view_key": "state|3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3|bought_kits||"
         },
         {
           "contributor_ids": [
@@ -637,7 +637,7 @@
           ],
           "effective_tier": "agent",
           "value": "20.00",
-          "view_key": "state|e66b93cb-3843-5e6c-88a3-21c3f7ce7899|concert_spend||usd"
+          "view_key": "state|3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3|concert_spend||usd"
         },
         {
           "contributor_ids": [
@@ -645,7 +645,7 @@
           ],
           "effective_tier": "agent",
           "value": 1,
-          "view_key": "state|e66b93cb-3843-5e6c-88a3-21c3f7ce7899|finished_kits||"
+          "view_key": "state|3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3|finished_kits||"
         },
         {
           "contributor_ids": [
@@ -654,12 +654,12 @@
           ],
           "effective_tier": "agent",
           "value": 2,
-          "view_key": "state|e66b93cb-3843-5e6c-88a3-21c3f7ce7899|museum_visits||"
+          "view_key": "state|3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3|museum_visits||"
         }
       ],
       "retired": 0,
       "stale_skipped": [],
-      "subject_uuid": "e66b93cb-3843-5e6c-88a3-21c3f7ce7899",
+      "subject_uuid": "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
       "written": 4
     }
   }

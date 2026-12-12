@@ -30,7 +30,7 @@ from menhir.domain.graphiti_replay_receipt import (
     receipt_from_twin,
 )
 from menhir.infrastructure import graphiti_observation_store as observation_store
-from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.graphiti_receipt_fields import (
     MENHIR_VERSION,
     _prompt_bundle_sha256,
@@ -498,16 +498,26 @@ _CARRIED = (
 )
 
 
+def prepare_seed(backend: GraphBackend, source: SourceEpisode) -> tuple[dict[str, Any], tuple[Mapping[str, Any], ...]]:
+    """Convert replay inputs to the target's supported representation before any writes."""
+    q = source.queue
+    carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
+    carried["reference_time"] = q.get("reference_time")
+    return backend.prepare_replay_seed(carried, source.turn_evidence)
+
+
 def seed_target(target_graph: Any, source: SourceEpisode) -> None:
     """Copy the queue node into the (empty) target as PENDING."""
-    q = dict(source.queue)
-    # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
+    q = source.queue
     backend = target_graph.backend
     # Its publish committed but READY did not: re-running would claim nothing (ENRICHING) or
     # finalize without the capture, so report it.
     linked = backend.replay_queue_link_state(source.queue_uuid)
     if linked is not None:
         raise ReplayInterrupted(linked)
+    carried, turns = prepare_seed(backend, source)
+    reference_time = carried.pop("reference_time")
+    # A crashed run can leave this queue node behind (its publish is atomic, so no twin): redo it.
     backend.reset_incomplete_replay_episode(source.queue_uuid)
     target_graph.create_pending_episode(
         episode_uuid=source.queue_uuid,
@@ -521,11 +531,10 @@ def seed_target(target_graph: Any, source: SourceEpisode) -> None:
         user_flagged=bool(q.get("user_flagged")),
         bootstrap_scope=q.get("bootstrap_scope"),
         namespace=source.namespace,
-        reference_time=q.get("reference_time"),
+        reference_time=reference_time,
         turn_role=q.get("turn_role"),
     )
-    carried = {k: q[k] for k in _CARRIED if q.get(k) is not None}
-    backend.restore_replay_episode_metadata(source.queue_uuid, carried, source.turn_evidence)
+    backend.restore_replay_episode_metadata(source.queue_uuid, carried, turns)
 
 
 def carry_verbatim(source_graph: Any, target_graph: Any, namespace: str) -> int:
@@ -637,7 +646,7 @@ class MigrationRun:
             embedding_dimensions=self.embedding_dimensions,
             model_identities=self.model_identities,
             source_identical=namespace not in self.left,
-            on_leave=lambda reason: self._left(namespace, reason),
+            on_leave=lambda reason: self.mark_left(namespace, reason),
             paid_sink=lambda ns, q: store.sink(run, ns, q),
             paid_answers=lambda ns, q: store.answers(run, ns, q),
             spend_sink=lambda ns, q: store.spend_sink(run, ns, q),
@@ -646,9 +655,10 @@ class MigrationRun:
     def note(self, namespace: str, context: ReplayContext) -> None:
         """Journal a namespace leaving the source-identical state (first reason kept)."""
         if not context.source_identical:
-            self._left(namespace, context.left_source_identical or "left")
+            self.mark_left(namespace, context.left_source_identical or "left")
 
-    def _left(self, namespace: str, reason: str) -> None:
+    def mark_left(self, namespace: str, reason: str) -> None:
+        """Journal that ``namespace`` left the source-identical state (first reason kept)."""
         if namespace not in self.left:
             self.left[namespace] = reason
             self.store.note_left_source_identical(self.run_id, namespace, reason)
@@ -674,16 +684,23 @@ async def migrate_episode(
     source_sidecar: Path | str,
     run: MigrationRun,
     seed: Callable[[Any, SourceEpisode], None] = seed_target,
+    twin_uuid: str | None = None,
 ) -> ReplayResult:
-    """Migrate one episode: run the current code with the source's answers, pay the rest."""
+    """Migrate one episode: run the current code with the source's answers, pay the rest.
+
+    ``twin_uuid``: the new twin's uuid (default: the source twin's); see ``ReplayContext``.
+    """
     from menhir.infrastructure.graphiti_replay_serving import ReplayBudgetExhausted
 
     try:
-        prepared = prepare(source, source_sidecar, mode=MODE_MIGRATE, migration=run.setup(source.namespace))
+        prepared = prepare(
+            source, source_sidecar, mode=MODE_MIGRATE, migration=run.setup(source.namespace)
+        )
     except ReplayBlocked as exc:
         outcome, reason = classify_blocked(str(exc))
         return ReplayResult(outcome, reason)
     ctx = prepared.context
+    ctx.twin_uuid = twin_uuid
     try:
         seed(target_graph, source)
     except ReplayInterrupted as exc:

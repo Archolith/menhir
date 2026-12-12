@@ -9,7 +9,12 @@ def _canonical_tenant_cypher(variable: str) -> str:
     return f"CASE WHEN {tenant} = '' THEN 'default' ELSE {tenant} END"
 
 
-def view_live_provenance_cypher(variable: str = "n") -> str:
+def view_live_provenance_cypher(
+    variable: str = "n",
+    *,
+    incoming_evidence: str | None = None,
+    native: bool,
+) -> str:
     """Return exact incoming-``MENTIONS``/receipt set equality for one View.
 
     UUID existence elsewhere in the graph is insufficient: lifecycle authority is the relationship
@@ -18,6 +23,9 @@ def view_live_provenance_cypher(variable: str = "n") -> str:
     the View may have no additional incoming ``MENTIONS`` relationships. Each evidence node must
     also belong to the View's canonical tenant; legacy ``''`` and ``'default'`` spellings are
     equivalent, but a cross-tenant relationship never establishes live provenance.
+
+    ``incoming_evidence`` names a code-owned collection bound by a native query. It must
+    include every incoming relationship, including duplicate and incorrectly typed endpoints.
     """
 
     contributors = f"coalesce({variable}.episode_uuids, [])"
@@ -27,6 +35,8 @@ def view_live_provenance_cypher(variable: str = "n") -> str:
         f"all(eid IN {contributors} WHERE "
         f"single(other IN {contributors} WHERE other = eid))"
     )
+    if incoming_evidence is None and native:
+        incoming_evidence = f"[(e)-[:MENTIONS]->({variable}) | e]"
     every_receipt_is_linked = (
         f"all(eid IN {contributors} WHERE EXISTS {{ "
         f"MATCH (e)-[:MENTIONS]->({variable}) "
@@ -35,6 +45,13 @@ def view_live_provenance_cypher(variable: str = "n") -> str:
         f"AND {evidence_tenant} = {view_tenant} }})"
     )
     incoming_mentions = f"COUNT {{ MATCH ()-[:MENTIONS]->({variable}) }}"
+    if incoming_evidence is not None:
+        every_receipt_is_linked = (
+            f"all(eid IN {contributors} WHERE any(e IN {incoming_evidence} WHERE "
+            f"((e:Episodic AND e.uuid = eid) OR (e:TurnEvidence AND e.turn_id = eid)) "
+            f"AND ({evidence_tenant} = {view_tenant})))"
+        )
+        incoming_mentions = f"size({incoming_evidence})"
     return (
         f"size({contributors}) > 0 "
         f"AND {every_receipt_is_unique} "
@@ -43,7 +60,14 @@ def view_live_provenance_cypher(variable: str = "n") -> str:
     )
 
 
-def memory_retired_cypher(variable: str = "n", *, protection_checked_by_caller: bool = False) -> str:
+def memory_retired_cypher(
+    variable: str = "n",
+    *,
+    protection_checked_by_caller: bool = False,
+    native: bool,
+    mentioning_episodes: str | None = None,
+    source_retention_protected: str | None = None,
+) -> str:
     """Single definition of memory-level RETIRED (distinct from the View ``retired`` flag).
 
     Retired = the stored ``memory_retired`` marker OR, for an ordinary ``:Entity``, the derived
@@ -54,6 +78,8 @@ def memory_retired_cypher(variable: str = "n", *, protection_checked_by_caller: 
 
     ``protection_checked_by_caller`` drops the flagged/retention terms for a caller whose own
     predicate already requires them (``mutable_eligibility_cypher``), so they are not stated twice.
+    A native caller can provide a bound collection of mentioning episodes and a bound
+    same-namespace retention predicate when its query cannot compile a pattern comprehension.
     """
 
     # Local imports: infrastructure.cypher imports this module at load time.
@@ -62,21 +88,44 @@ def memory_retired_cypher(variable: str = "n", *, protection_checked_by_caller: 
 
     v = variable
     ordinary = non_derived_view_cypher(v)
-    protection = "" if protection_checked_by_caller else (
-        f"AND NOT coalesce({v}.user_flagged, false) "
-        f"AND {destructive_retention_allowed_cypher(v)} "
-    )
+    protection = ""
+    if not protection_checked_by_caller:
+        retention_allowed = (
+            destructive_retention_allowed_cypher(v, native=native)
+            if source_retention_protected is None
+            else f"NOT ({source_retention_protected})"
+        )
+        protection = f"AND NOT coalesce({v}.user_flagged, false) AND {retention_allowed} "
+    if native:
+        episodes = mentioning_episodes or f"[(e:Episodic)-[:MENTIONS]->({v}) | e]"
+        mentions_clause = (
+            f"AND size({episodes}) > 0 "
+            f"AND NOT any(e IN {episodes} "
+            f"WHERE NOT coalesce(e.memory_retired, false))"
+        )
+    else:
+        mentions_clause = (
+            f"AND EXISTS {{ MATCH (:Episodic)-[:MENTIONS]->({v}) }} "
+            f"AND NOT EXISTS {{ MATCH (e:Episodic)-[:MENTIONS]->({v}) "
+            f"WHERE NOT coalesce(e.memory_retired, false) }}"
+        )
     return (
         f"(coalesce({v}.memory_retired, false) OR ({v}:Entity "
         f"AND {ordinary} "
         f"{protection}"
-        f"AND EXISTS {{ MATCH (:Episodic)-[:MENTIONS]->({v}) }} "
-        f"AND NOT EXISTS {{ MATCH (e:Episodic)-[:MENTIONS]->({v}) "
-        f"WHERE NOT coalesce(e.memory_retired, false) }}))"
+        f"{mentions_clause}))"
     )
 
 
-def default_recall_visibility_cypher(variable: str = "n", *, include_retired: bool = False) -> str:
+def default_recall_visibility_cypher(
+    variable: str = "n",
+    *,
+    include_retired: bool = False,
+    incoming_evidence: str | None = None,
+    mentioning_episodes: str | None = None,
+    protection_checked_by_caller: bool = False,
+    native: bool,
+) -> str:
     """Return the fail-closed predicate used by generic recall/listing surfaces.
 
     Ordinary memories remain visible unless they are candidates or gone. A materialized View has a
@@ -92,7 +141,18 @@ def default_recall_visibility_cypher(variable: str = "n", *, include_retired: bo
     """
 
     retired_clause = (
-        "" if include_retired else f"AND NOT {memory_retired_cypher(variable)} "
+        ""
+        if include_retired
+        else (
+            "AND NOT "
+            + memory_retired_cypher(
+                variable,
+                protection_checked_by_caller=protection_checked_by_caller,
+                native=native,
+                mentioning_episodes=mentioning_episodes,
+            )
+            + " "
+        )
     )
     return (
         f"coalesce({variable}.scope, 'PERSISTENT') <> 'CANDIDATE' "
@@ -103,7 +163,7 @@ def default_recall_visibility_cypher(variable: str = "n", *, include_retired: bo
         f"AND {variable}.view_audience = 'RECALL' "
         f"AND coalesce({variable}.view_current, {variable}.qs_current, false) "
         f"AND NOT coalesce({variable}.retired, false) "
-        f"AND {view_live_provenance_cypher(variable)}"
+        f"AND {view_live_provenance_cypher(variable, incoming_evidence=incoming_evidence, native=native)}"
         f"))"
     )
 

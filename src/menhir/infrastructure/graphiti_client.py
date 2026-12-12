@@ -18,6 +18,10 @@ from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
+_ENTITY_TYPES_UNSUPPORTED_WARNED = False
+# entity_role values of the canonical ('self') and inferred ('inferred_self') self tiers.
+_SELF_ENTITY_ROLES = frozenset({"self", "inferred_self"})
+
 try:
     from graphiti_core import Graphiti
     from graphiti_core.cross_encoder.client import CrossEncoderClient
@@ -61,6 +65,7 @@ else:
 
 from menhir.config import MemorySettings  # noqa: E402
 from menhir.config.settings_model import parse_extra_body  # noqa: E402
+from menhir.domain.entity_kinds import ENTITY_KINDS, kind_for_labels  # noqa: E402
 from menhir.infrastructure.circuit_breaker import (  # noqa: E402
     CircuitBreaker,
     CircuitOpenError,
@@ -110,7 +115,7 @@ from menhir.infrastructure.graphiti_llm_adapter import (  # noqa: E402
 )
 from menhir.infrastructure.model_profiles import resolve_model_profile  # noqa: E402
 from menhir.infrastructure.openai_calls import ResilientChatClient  # noqa: E402
-from menhir.infrastructure.publish_fence import MenhirPublishFence  # noqa: E402
+from menhir.infrastructure.publish_fence import AfterWriteExtra, MenhirPublishFence  # noqa: E402
 from menhir.infrastructure.graphiti_resolution_policy import (  # noqa: E402
     MenhirCandidateFilterHook,
     MenhirIdentityGateHook,
@@ -553,6 +558,7 @@ class GraphitiClient:
     llm_provider_kind: str = ""
     embed_provider_kind: str = ""
     reranker_provider_kind: str = ""
+    entity_types_mode: str = "off"
     llm_client_ref: Any | None = field(default=None, repr=False)
     embedder_ref: Any | None = field(default=None, repr=False)
     reranker_ref: Any | None = field(default=None, repr=False)
@@ -850,7 +856,9 @@ class GraphitiClient:
                 ),
                 identity_gate_hook=MenhirIdentityGateHook(),
                 candidate_filter_hook=MenhirCandidateFilterHook(),
-                node_pre_resolution_hook=MenhirNodePreResolutionHook(),
+                node_pre_resolution_hook=MenhirNodePreResolutionHook(
+                    entity_types_enabled=settings.entity_types_mode == "on"
+                ),
                 **edge_expiry_hook_kwargs(anchored_time_expiry, Graphiti),
                 **invalidation_hook_kwargs(Graphiti, graph_driver),
                 **guarded_preserved_edge_attributes_kwargs(
@@ -865,6 +873,7 @@ class GraphitiClient:
             llm_provider_kind=llm_provider.kind.value,
             embed_provider_kind=embed_provider.kind.value,
             reranker_provider_kind=reranker_provider.kind.value,
+            entity_types_mode=settings.entity_types_mode,
             llm_client_ref=llm_client,
             embedder_ref=embedder,
             reranker_ref=cross_encoder,
@@ -898,8 +907,14 @@ class GraphitiClient:
 
 
     async def _count_existing_indices(self) -> int:
-        """Query Neo4j for current index count."""
+        """Count native index records for startup diagnostics, not readiness evidence."""
+        from graphiti_core.driver.driver import GraphProvider
+
         try:
+            if getattr(self.client.driver, "provider", None) == GraphProvider.FALKORDB:
+                result = await self.client.driver.execute_query("CALL db.indexes() YIELD label RETURN count(label) AS cnt")
+                records = result[0] if result else []
+                return int(records[0]["cnt"]) if records else 0
             result = await self.client.driver.execute_query("SHOW INDEXES YIELD name RETURN count(*) AS cnt")
             return result.records[0]["cnt"] if result.records else 0
         except (OSError, RuntimeError, AttributeError) as exc:
@@ -969,6 +984,7 @@ class GraphitiClient:
         native_publish_kwargs = self._native_publish_kwargs(new_episode_uuid, publish_fence)
         receipt = get_extraction_receipt()
         native_publish_kwargs.update(self._replay_kwargs(new_episode_uuid, receipt))
+        native_publish_kwargs.update(self._entity_types_kwargs())
         # Only a report this invocation produced may be persisted: a reused receipt can hold an
         # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
         # The per-call slot keeps this call's report even after a concurrent call replaces the
@@ -981,10 +997,13 @@ class GraphitiClient:
         try:
             fenced = publish_fence is not None
             if publish_fence is not None:
-                native_publish_kwargs["publish_fence"] = publish_fence.with_extras(
+                extras: list[Any] = [
                     self._anchored_time_extra(receipt, owner, group_id, reference_time),
                     self._kept_conflicts_extra(state),
-                )
+                ]
+                if str(self.entity_types_mode).strip().lower() == "on":
+                    extras.append(self._entity_kind_extra())
+                native_publish_kwargs["publish_fence"] = publish_fence.with_extras(*extras)
             owned_extra: dict[str, Any] = (
                 {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
                 if native_publish_kwargs or fenced
@@ -1078,6 +1097,34 @@ class GraphitiClient:
                     kwargs["uuid_seed_preserve"] = reserved
         return kwargs
 
+    def _entity_types_kwargs(self) -> dict[str, Any]:
+        """Typed entity extraction kwargs the installed native ``add_episode`` accepts.
+
+        Nothing unless ``entity_types_mode`` is on: the mode is read once from
+        settings at client construction and carried on the instance, so a
+        mid-process environment change cannot flip extraction. With it on but no
+        ``entity_types`` parameter, warn once per process and pass nothing,
+        leaving the call exactly as before.
+        """
+        global _ENTITY_TYPES_UNSUPPORTED_WARNED
+        enabled = str(self.entity_types_mode).strip().lower() == "on"
+        if not enabled:
+            return {}
+        try:
+            params = inspect.signature(self.client.add_episode).parameters
+        except (AttributeError, TypeError, ValueError):
+            params = {}
+        accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if "entity_types" not in params and not accepts_kwargs:
+            if not _ENTITY_TYPES_UNSUPPORTED_WARNED:
+                _ENTITY_TYPES_UNSUPPORTED_WARNED = True
+                logger.warning(
+                    "MENHIR_ENTITY_TYPES is on but the installed graphiti_core "
+                    "add_episode has no entity_types parameter; not passing entity types."
+                )
+            return {}
+        return {"entity_types": ENTITY_KINDS}
+
     def _anchored_time_extra(
         self, receipt: Any, owner: str, group_id: str, reference_time: datetime
     ) -> Any:
@@ -1113,6 +1160,39 @@ class GraphitiClient:
             if state.kept:
                 await record_kept_conflicts_in_tx(
                     partial(_tx_run, tx), state.kept, cause_episode_uuid=episode_uuid
+                )
+
+        return extra
+
+    def _entity_kind_extra(self) -> AfterWriteExtra:
+        """Fence extra: mirror each mentioned entity's kind label onto ``entity_kind``."""
+
+        async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+            from menhir.infrastructure.publish_fence import _tx_run
+
+            rows = await _tx_run(
+                tx,
+                "MATCH (:Episodic {uuid:$episode_uuid})-[:MENTIONS]->(n:Entity) "
+                "RETURN n.uuid AS uuid, labels(n) AS labels, "
+                "coalesce(n.is_self, false) AS is_self, n.entity_role AS entity_role",
+                {"episode_uuid": episode_uuid},
+            )
+            grouped: dict[str, list[str]] = {}
+            for row in rows:
+                # Both self tiers are people; a resolved self node need not carry a Person label.
+                if row.get("is_self") is True or row.get("entity_role") in _SELF_ENTITY_ROLES:
+                    kind: str | None = "person"
+                else:
+                    kind = kind_for_labels(row.get("labels") or [])
+                uuid = row.get("uuid")
+                if kind is None or not uuid:
+                    continue
+                grouped.setdefault(kind, []).append(str(uuid))
+            for kind, uuids in grouped.items():
+                await _tx_run(
+                    tx,
+                    "UNWIND $uuids AS u MATCH (n:Entity {uuid:u}) SET n.entity_kind = $kind",
+                    {"uuids": uuids, "kind": kind},
                 )
 
         return extra

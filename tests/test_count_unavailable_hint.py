@@ -141,14 +141,14 @@ async def test_non_count_query_with_counting_enabled_has_no_hint(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_count_question_without_namespace_has_no_note(
+async def test_count_question_without_namespace_gets_note(
     stub_graphiti_client, stub_memory_graph_adapter,
 ) -> None:
-    # Fails if the note fires where recall never builds the authority layer (no namespace), so a
-    # total could never come back however long the client waits.
+    # Fails if a namespace-less recall skips the note: it now reads the default silo's totals
+    # (#1183), so with none back the client must still be told the mentions are not a total.
     res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, COUNT_QUERY,
                         namespace=None, counting_enabled=True)
-    assert res.query_hint is None or "No counted total" not in res.query_hint
+    assert res.query_hint is not None and "No counted total came back" in res.query_hint
 
 
 @pytest.mark.unit
