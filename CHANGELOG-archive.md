@@ -1,3 +1,17 @@
+## 2026-12-12 - Split the Falkor consolidation cypher module into topic modules
+
+- `src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py`
+  (1,612 lines) is now a facade re-exporting the full original surface
+  from `_consolidation_cypher_helpers.py` and six topic modules
+  (`_decay`, `_gates`, `_session`, `_conflicts`, `_resolution`, `_resolve`),
+  largest 395 lines (`resolve_conflict_group_falkor` alone). Bodies moved
+  verbatim; module namespace (59 names) and all 35 signatures unchanged.
+- Erasure copier registry and auto-mutation census entries retargeted to
+  the owning submodules. `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals unchanged (import-cycle modules +7: the
+  new submodules join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split anchored_time into core constants and topic modules
 
 - `src/menhir/infrastructure/anchored_time.py` (1,385 lines) is now a

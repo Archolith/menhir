@@ -1,3 +1,17 @@
+## 2026-12-12 - Split polyglot_treesitter into core and extraction modules (stacked)
+
+- `src/menhir/infrastructure/polyglot_treesitter.py` (1,029 lines) is
+  now a facade re-exporting the full original surface from
+  `polyglot_treesitter_core.py` (language tables, parser-cache globals
+  with their mutator, tree helpers; logger name preserved) and three
+  extraction modules (`_symbols`, `_imports`, `_resolve` incl. the
+  symbol index and call-edge extraction), largest 339 lines. Bodies
+  moved verbatim; module name set and all signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +4: the new submodules join the
+  existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split explorer/app into core, helpers, and router modules (stacked)
 
 - `src/menhir/explorer/app.py` (1,035 lines) is now a facade keeping
@@ -136,18 +150,4 @@
   bench-runs cache-reset fixture retargets there.
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split the Falkor consolidation cypher module into topic modules
-
-- `src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py`
-  (1,612 lines) is now a facade re-exporting the full original surface
-  from `_consolidation_cypher_helpers.py` and six topic modules
-  (`_decay`, `_gates`, `_session`, `_conflicts`, `_resolution`, `_resolve`),
-  largest 395 lines (`resolve_conflict_group_falkor` alone). Bodies moved
-  verbatim; module namespace (59 names) and all 35 signatures unchanged.
-- Erasure copier registry and auto-mutation census entries retargeted to
-  the owning submodules. `scripts/quality_ratchet_baseline.json`
-  redistributed with rule totals unchanged (import-cycle modules +7: the
-  new submodules join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
