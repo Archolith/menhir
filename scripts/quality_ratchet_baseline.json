@@ -485,7 +485,8 @@
     },
     "C901": {
       "src/menhir/access_contract.py": 1,
-      "src/menhir/api/auth.py": 2,
+      "src/menhir/api/auth_client_token.py": 1,
+      "src/menhir/api/auth_dispatch.py": 1,
       "src/menhir/api/client_policy.py": 1,
       "src/menhir/api/oauth_as_register.py": 1,
       "src/menhir/api/oauth_authorize.py": 1,
@@ -688,7 +689,8 @@
       "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py": 1
     },
     "PLR0915": {
-      "src/menhir/api/auth.py": 2,
+      "src/menhir/api/auth_client_token.py": 1,
+      "src/menhir/api/auth_dispatch.py": 1,
       "src/menhir/api/client_policy.py": 1,
       "src/menhir/api/oauth_preflight.py": 1,
       "src/menhir/cli/__init__.py": 1,

@@ -36,121 +36,81 @@ from menhir.mcp.service_access import (
     reset_request_tier,
 )
 
-type ASGIApp = Callable
-type Scope = dict
-type Receive = Callable
-type Send = Callable
-
-_EXEMPT_PATHS = frozenset({"/api/health", "/api/ready"})
-_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
-_EXEMPT_PATH_PREFIXES = frozenset({"/explorer/static"})
-_ADMIN_PATH_PREFIX = "/api/admin/"
-# The only admin capability an unauthenticated loopback caller may bootstrap.
-# Every other admin action (e.g. revoke) requires a real operator credential so
-# it always carries provenance.
-_ADMIN_MINT_PATH = "/api/admin/clients"
-# Sentinel identity bound for an unauthenticated loopback bootstrap mint. The
-# mint route keys the atomic empty-store guard (CT-003) on this value.
-LOOPBACK_BOOTSTRAP_ID = "loopback-bootstrap"
-
-# Reverse-proxy forwarding headers. Their presence means the request traversed a
-# proxy, so the peer socket address is the proxy's — not the real client's. Used
-# to deny the loopback bootstrap window behind a same-host proxy (CT-001).
-_PROXY_FORWARDING_HEADERS = (b"x-forwarded-for", b"x-real-ip", b"forwarded")
-
-# Human-readable labels for the auth error envelope's top-level ``error`` field.
-logger = logging.getLogger(__name__)
-
-_STATUS_ERROR_LABELS = {
-    400: "Bad Request",
-    401: "Unauthorized",
-    403: "Forbidden",
-    503: "Service Unavailable",
-}
-_SENSITIVE_SINGLETON_HEADERS = frozenset(
-    {
-        b"authorization",
-        *(f"x-menhir-{suffix}".encode() for suffix in (
-            "user-id",
-            "session-id",
-            "client-id",
-            "client-name",
-            "namespace",
-        )),
-    }
+# Compatibility re-exports: existing callers and tests import these names
+# (including privates) from menhir.api.auth.
+from menhir.api.auth_core import (
+    ASGIApp, Scope, Receive, Send, _EXEMPT_PATHS, _CONTROL_CHAR_RE, _EXEMPT_PATH_PREFIXES, _ADMIN_PATH_PREFIX, _ADMIN_MINT_PATH, LOOPBACK_BOOTSTRAP_ID, _PROXY_FORWARDING_HEADERS, logger, _STATUS_ERROR_LABELS, _SENSITIVE_SINGLETON_HEADERS, _duplicate_sensitive_headers, ClientPolicyDenied, authenticate_oauth_bearer, _identity_header, _is_mcp_path,
 )
+from menhir.api.auth_session import BearerAuthSessionMixin
+from menhir.api.auth_dispatch import BearerAuthDispatchMixin
+from menhir.api.auth_client_token import BearerAuthClientTokenMixin
+from menhir.api.auth_oauth import BearerAuthOAuthMixin
+
+__all__ = [
+    'ASGIApp',
+    'Scope',
+    'Receive',
+    'Send',
+    '_EXEMPT_PATHS',
+    '_CONTROL_CHAR_RE',
+    '_EXEMPT_PATH_PREFIXES',
+    '_ADMIN_PATH_PREFIX',
+    '_ADMIN_MINT_PATH',
+    'LOOPBACK_BOOTSTRAP_ID',
+    '_PROXY_FORWARDING_HEADERS',
+    'logger',
+    '_STATUS_ERROR_LABELS',
+    '_SENSITIVE_SINGLETON_HEADERS',
+    '_duplicate_sensitive_headers',
+    'ClientPolicyDenied',
+    'authenticate_oauth_bearer',
+    '_identity_header',
+    '_is_mcp_path',
+    'BearerAuthMiddleware',
+    'annotations',
+    'asyncio',
+    'hashlib',
+    'hmac',
+    'ipaddress',
+    'json',
+    'logging',
+    're',
+    'Callable',
+    'Sequence',
+    'Any',
+    'parse_qs',
+    'urlencode',
+    'urlsplit',
+    'ClientPolicyAuthority',
+    'ClientTokenStore',
+    'error_payload',
+    'request_id_for_scope',
+    'OAuthAuthenticationError',
+    'OAuthTokenVerifier',
+    'AuthMode',
+    'auth_mode_from',
+    'OAuthConfig',
+    'is_loopback_host',
+    'bind_request_tool_allowlist',
+    'reset_request_tool_allowlist',
+    'bind_request_auth_mode',
+    'bind_request_oauth_context',
+    'bind_request_session',
+    'bind_request_tier',
+    'require_trusted_client_identity',
+    'reset_request_auth_mode',
+    'reset_request_oauth_context',
+    'reset_request_session',
+    'reset_request_tier',
+]
 
 
-def _duplicate_sensitive_headers(headers: Sequence[tuple[bytes, bytes]]) -> list[str]:
-    """Return duplicated auth/identity header names.
-
-    Different HTTP stacks disagree about whether the first or last duplicate wins.
-    Rejecting ambiguity prevents a proxy and Menhir from authenticating or attributing
-    the same request differently.
-    """
-
-    counts: dict[bytes, int] = {}
-    for raw_name, _ in headers:
-        name = raw_name.lower()
-        if name in _SENSITIVE_SINGLETON_HEADERS:
-            counts[name] = counts.get(name, 0) + 1
-    return sorted(name.decode("ascii", errors="replace") for name, count in counts.items() if count > 1)
-
-
-class ClientPolicyDenied(PermissionError):
-    """The client policy refused a token that otherwise verified."""
-
-
-async def authenticate_oauth_bearer(
-    auth_value: str,
-    *,
-    verifier: OAuthTokenVerifier | None,
-    client_policy: ClientPolicyAuthority | None,
-) -> tuple[Any, Any]:
-    """Run the OAuth checks for one Authorization value; return (principal, policy entry).
-
-    BearerAuthMiddleware and /readyz both use this, so the public route cannot drift from the
-    protected one. Raises OAuthAuthenticationError for the verifier, scheme and token checks, and
-    ClientPolicyDenied when the policy refuses. With no policy it accepts, as the middleware
-    always has; a caller that needs a policy must check for one first.
-    """
-
-    if verifier is None:
-        raise OAuthAuthenticationError("server_error", "OAuth verifier is not configured")
-    if not auth_value.startswith("Bearer "):
-        raise OAuthAuthenticationError("invalid_token", "Missing bearer token")
-    principal = await verifier.verify_access_token(auth_value[7:])
-    if client_policy is None:
-        return principal, None
-    try:
-        policy = client_policy.require_client(
-            client_id=principal.client_id,
-            scopes=principal.scopes,
-            tier=principal.tier,
-        )
-    except PermissionError as exc:
-        raise ClientPolicyDenied(str(exc)) from exc
-    return principal, policy
-
-
-def _identity_header(headers: dict[bytes, bytes], suffix: bytes) -> str:
-    """Read a caller identity header.
-
-    ``x-menhir-*`` is the only accepted spelling. A deprecated ``x-yawn-*`` alias was
-    honoured while older client configurations still sent it; none do, and carrying a second
-    accepted spelling for caller identity means two ways to assert who you are. Callers must
-    apply the same trust gate to the result that they would to any identity header -- this
-    helper does no authorization.
-    """
-    return headers.get(b"x-menhir-" + suffix, b"").decode("latin-1").strip()
-
-
-def _is_mcp_path(path: str) -> bool:
-    """Return True when *path* is an MCP endpoint (SSE root, sub-path, or Streamable HTTP)."""
-    return path == "/mcp" or path.startswith("/mcp/") or path == "/mcp-http"
-
-
-class BearerAuthMiddleware:
+class BearerAuthMiddleware(
+    BearerAuthSessionMixin,
+    BearerAuthDispatchMixin,
+    BearerAuthClientTokenMixin,
+    BearerAuthOAuthMixin,
+):
     """Checks bearer credentials on protected API and MCP requests.
 
     Two authentication modes coexist:
@@ -369,629 +329,3 @@ class BearerAuthMiddleware:
     def _effective_tier(self, tier: str) -> str:
         """Clamp authenticated authority while the candidate fence is active."""
         return "readonly" if self._force_readonly else tier
-
-    @staticmethod
-    def _request_session_headers(
-        headers: dict[bytes, bytes],
-        *,
-        path: str,
-        api_key: str,
-        qs: dict[str, list[str]] | None = None,
-        default_user_id: str = "",
-        default_client_id: str = "",
-        default_client_name: str = "",
-        trust_identity_headers: bool = True,
-    ) -> tuple[str, str, str, str]:
-        """Return (user_id, session_id, client_id, client_name).
-
-        When *trust_identity_headers* is ``False`` (OAuth mode),
-        ``x-menhir-user-id`` and ``x-menhir-client-id`` headers are ignored so
-        that verified OAuth token claims cannot be overridden by caller
-        headers.  ``x-menhir-client-name`` is also ignored; the verified
-        ``client_name`` claim is used instead.
-        ``x-menhir-session-id`` is also ignored so session derivation is
-        rooted in the verified identity.
-
-        Only the ``x-menhir-*`` spellings are accepted. They are gated by
-        *trust_identity_headers*, so an identity header cannot be used to bypass
-        the OAuth-mode restriction above.
-        """
-        if trust_identity_headers:
-            user_id = _identity_header(headers, b"user-id")
-            client_id = _identity_header(headers, b"client-id")
-            session_id = _identity_header(headers, b"session-id")
-            client_name = _identity_header(headers, b"client-name")
-            if not client_name and qs:
-                client_name = (qs.get("client_name") or [None])[0] or ""
-        else:
-            user_id = ""
-            client_id = ""
-            session_id = ""
-            client_name = ""
-
-        if _is_mcp_path(path):
-            derived_user = user_id or default_user_id or "remote-mcp"
-            derived_name = client_name or default_client_name or "remote-mcp"
-        else:
-            derived_user = user_id or default_user_id or "remote-api"
-            derived_name = client_name or default_client_name or "remote-api"
-
-        # Derive a stable client_id from the static API key when none is provided.
-        # OAuth callers provide the IdP client_id instead; we intentionally do not
-        # persist raw OAuth access tokens in session identifiers.
-        if not client_id:
-            client_id = default_client_id
-        if not client_id and api_key:
-            client_id = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
-        # Lowest-priority fallback: derive a stable client_id from a real,
-        # non-default client_name (loopback no-auth / static self-declared
-        # identity). Gated on trust_identity_headers so it never fires on the
-        # OAuth path, where identity comes from the verified token and an empty
-        # principal.client_id must stay empty (byte-for-byte unchanged).
-        if (
-            not client_id
-            and trust_identity_headers
-            and derived_name not in ("remote-mcp", "remote-api")
-        ):
-            client_id = hashlib.sha256(derived_name.encode("utf-8")).hexdigest()[:16]
-
-        if not session_id:
-            seed_parts = [
-                derived_user,
-                path,
-                headers.get(b"user-agent", b"").decode("latin-1"),
-                client_id,
-            ]
-            if api_key:
-                seed_parts.append(api_key)
-            digest = hashlib.sha256("|".join(seed_parts).encode("utf-8")).hexdigest()[:16]
-            session_id = f"{derived_user}-{digest}"
-
-        return derived_user, session_id, client_id, derived_name
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] not in ("http", "websocket"):
-            await self.app(scope, receive, send)
-            return
-
-        path: str = scope.get("path", "")
-        # Route regexes end in `$`, which also matches before a trailing newline, so the
-        # router can match a path this gate did not recognise. Refuse control characters.
-        if _CONTROL_CHAR_RE.search(path):
-            await self._send_auth_error(
-                scope,
-                send,
-                status_code=400,
-                detail="Request path contains a control character",
-                code="invalid_path",
-            )
-            return
-        is_mcp = _is_mcp_path(path)
-        is_api = path.startswith("/api/")
-        is_explorer = path == "/explorer" or path.startswith("/explorer/")
-        raw_headers = list(scope.get("headers", []))
-        headers = dict(raw_headers)
-
-        # Exempt static assets from auth
-        if any(path.startswith(prefix) for prefix in _EXEMPT_PATH_PREFIXES):
-            await self.app(scope, receive, send)
-            return
-
-        if not is_api and not is_mcp and not is_explorer:
-            await self.app(scope, receive, send)
-            return
-
-        if path in _EXEMPT_PATHS:
-            await self.app(scope, receive, send)
-            return
-
-        duplicate_headers = _duplicate_sensitive_headers(raw_headers)
-        if duplicate_headers:
-            await self._send_auth_error(
-                scope,
-                send,
-                status_code=400,
-                detail=f"Duplicate security-sensitive header: {', '.join(duplicate_headers)}",
-                code="duplicate_header",
-            )
-            return
-
-        # Explorer is open to a direct loopback browser, whatever the auth mode. This
-        # covers both a loopback-only bind and a local connection to a LAN-bound server;
-        # browsers cannot attach a bearer token to ordinary navigation. Forwarded
-        # requests are excluded so a same-host reverse proxy cannot turn remote clients
-        # into apparent loopback callers.
-        #
-        # Remote clients remain enforced exactly like /api/* (graph reads AND candidate
-        # approve/reject writes), so LAN exposure still requires a credential.
-        # CF-8: the forwarding exclusion is now unconditional, which is what the comment above
-        # always claimed and the code did not do.
-        #
-        # It read `(self._loopback_admin_ok or direct_loopback)`. `_loopback_admin_ok` is
-        # `loopback_bound` -- a static SERVER-configuration boolean, permanently True on a
-        # loopback-bound server -- so the `or` short-circuited and `direct_loopback`, the only
-        # term excluding proxy-forwarded requests, was never evaluated. A same-host reverse proxy
-        # connects from 127.0.0.1, so it satisfies every remaining condition.
-        #
-        # Note what is NOT changed: on a loopback bind the BIND is still the boundary, and the
-        # peer is not separately required to be loopback. That is deliberate and documented --
-        # the explorer is a browser UI and a browser cannot attach a bearer token, so gating it
-        # on the peer would make it unreachable rather than hardened. Three existing tests
-        # encode that intent, and a first attempt at this fix that copied the admin-mint path's
-        # stricter three-way `and` broke all three. The mint path is stricter because it issues
-        # credentials; this one has a different contract, and the defect was only ever the
-        # unevaluated forwarding term.
-        # A loopback Host is also required: a DNS-rebound page is a loopback peer with no
-        # forwarding header, and only its Host names the attacker's domain.
-        explorer_loopback_ok = (
-            (self._loopback_admin_ok or self._client_is_loopback(scope))
-            and not self._has_proxy_forwarding_header(headers)
-            and self._host_header_is_loopback(headers)
-            and not self._is_cross_origin_browser_request(scope, headers)
-        )
-        if is_explorer and explorer_loopback_ok:
-            await self.app(scope, receive, send)
-            return
-
-        auth_value = headers.get(b"authorization", b"").decode("latin-1")
-        qs = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-
-        # CORS preflight: browsers send OPTIONS with an Origin header and never
-        # attach Authorization to a preflight. Let it through untouched so the
-        # inner CORSMiddleware (when MENHIR_CORS_ORIGINS is configured) can answer
-        # it. A preflight carries no data and no credentials, so this is not an
-        # auth bypass — without it the middleware would 401 every preflight before
-        # CORS could respond, blocking browser clients on protected routes (N-002).
-        if scope.get("method") == "OPTIONS" and b"origin" in headers:
-            await self.app(scope, receive, send)
-            return
-
-        # Single gate: dispatch on the one resolved auth mode. Only /api/* and
-        # /mcp* reach here (other paths returned above), so each mode fully owns
-        # protected auth for this request.
-        if self._auth_mode is AuthMode.OAUTH:
-            await self._call_with_oauth(scope, receive, send, headers=headers, auth_value=auth_value, qs=qs)
-            return
-
-        if self._auth_mode is AuthMode.CLIENT_TOKEN:
-            await self._call_with_client_token(
-                scope, receive, send, headers=headers, auth_value=auth_value, qs=qs, path=path, is_mcp=is_mcp
-            )
-            return
-
-        if self._auth_mode is AuthMode.NONE:
-            # CF-34: a loopback BIND is not proof the CALLER is local.
-            #
-            # This mode grants unauthenticated access on the reasoning that startup guarantees a
-            # loopback bind, so only a local process can connect. A same-host reverse proxy
-            # defeats that: it IS a local process, it connects from 127.0.0.1, and it forwards
-            # requests from anywhere. Every protected surface is then reachable with no
-            # credential at all -- the widest bypass in this cluster, because there is no
-            # credential to get wrong.
-            #
-            # CF-8 fixed the explorer half of exactly this assumption and its commit recorded
-            # that the no-auth half was left open. This is that half. A forwarding header is
-            # positive evidence the request was relayed, so the peer address proves nothing
-            # about the origin and the mode's own precondition does not hold.
-            #
-            # Refused rather than downgraded to another mode: there is no credential to fall
-            # back to, and silently serving a proxied caller is the defect. The message names
-            # the fix, because an operator who genuinely wants remote access needs to configure
-            # auth, not remove the header.
-            if self._has_proxy_forwarding_header(headers):
-                await self._send_auth_error(
-                    scope,
-                    send,
-                    status_code=401,
-                    detail=(
-                        "This server runs with authentication disabled, which is only safe for "
-                        "directly-connected local callers. This request carries a proxy "
-                        "forwarding header, so it was relayed and its origin cannot be "
-                        "established. Configure an API key or per-client tokens to serve "
-                        "proxied or remote clients."
-                    ),
-                    code="proxied_request_without_auth",
-                )
-                return
-            # DNS rebinding: a browser page can reach a loopback bind with a non-loopback Host.
-            if not self._host_header_is_loopback(headers):
-                await self._send_auth_error(
-                    scope,
-                    send,
-                    status_code=401,
-                    detail=(
-                        "This server runs with authentication disabled and only answers requests "
-                        "addressed to localhost, 127.0.0.1 or [::1]. This request names another "
-                        "host. Configure an API key or per-client tokens to serve other hosts."
-                    ),
-                    code="non_loopback_host_without_auth",
-                )
-                return
-            # A page on another site can reach a loopback bind from the user's browser with a
-            # loopback Host; only its Origin (or Sec-Fetch-Site) says where it came from.
-            if self._is_cross_origin_browser_request(scope, headers):
-                await self._send_auth_error(
-                    scope,
-                    send,
-                    status_code=403,
-                    detail=(
-                        "This server runs with authentication disabled and does not accept "
-                        "requests from web pages on other origins. Add the origin to "
-                        "MENHIR_CORS_ORIGINS, or configure an API key or per-client tokens."
-                    ),
-                    code="cross_origin_without_auth",
-                )
-                return
-
-            # Loopback no-auth: no tokens, but still capture self-declared per-client
-            # identity for provenance/telemetry. Safe because startup guarantees a
-            # loopback bind (bind-safety guard). Labels are cooperative, not an
-            # enforced security boundary.
-            user_id, session_id, client_id, client_name = self._request_session_headers(
-                headers, path=path, api_key="", qs=qs, trust_identity_headers=True
-            )
-            session_token = bind_request_session(
-                user_id, session_id, client_id=client_id, client_name=client_name
-            )
-            # Tool contracts refuse to run without a bound tier, so this mode must bind one
-            # or "open access on loopback" lists tools and then rejects every call. The
-            # unauthenticated loopback caller is the operator of a single-operator
-            # deployment -- the same authority the loopback bootstrap mint grants -- still
-            # clamped to readonly while the candidate fence is active.
-            tier_token = bind_request_tier(self._effective_tier("operator"))
-            # #439: on MCP paths a keyless caller gets the loopback tool set, not every tool.
-            # /api/* keeps the operator tier for the CLI and explorer.
-            allowlist_token = (
-                bind_request_tool_allowlist(self._loopback_tool_allowlist)
-                if is_mcp and self._loopback_tool_allowlist is not None
-                else None
-            )
-            try:
-                await self.app(scope, receive, send)
-            finally:
-                if allowlist_token is not None:
-                    reset_request_tool_allowlist(allowlist_token)
-                reset_request_tier(tier_token)
-                reset_request_session(session_token)
-            return
-
-        # AuthMode.STATIC — static bearer keys (header or ?api_key= on MCP paths).
-        # Query-string API key for MCP paths
-        used_query_api_key = False
-        if not auth_value.startswith("Bearer ") and is_mcp:
-            qs_key = (qs.get("api_key") or [None])[0]
-            if qs_key:
-                auth_value = f"Bearer {qs_key}"
-                used_query_api_key = True
-
-        token_str = auth_value[7:] if auth_value.startswith("Bearer ") else ""
-        tier = self._resolve_tier(token_str) if token_str else None
-        if tier is not None:
-            if used_query_api_key and "api_key" in qs:
-                sanitized_qs = {key: values for key, values in qs.items() if key != "api_key"}
-                scope = dict(scope)
-                scope["query_string"] = urlencode(sanitized_qs, doseq=True).encode("latin-1")
-            user_id, session_id, client_id, client_name = self._request_session_headers(
-                headers, path=path, api_key=token_str, qs=qs
-            )
-            auth_mode_token = bind_request_auth_mode("query" if used_query_api_key else "header")
-            session_token = bind_request_session(user_id, session_id, client_id=client_id, client_name=client_name)
-            tier_token = bind_request_tier(self._effective_tier(tier))
-            try:
-                # CF-32 at the TRANSPORT boundary, not per-tool. Under static-key auth the
-                # caller supplies `client_name`, and both the namespace pin and the tool
-                # allowlist key on it with an unknown name meaning "unrestricted" -- so the
-                # party being restricted chose whether the restriction applied.
-                #
-                # `BaseTool.execute` already refuses this, and that check STAYS as
-                # defense-in-depth. But it only covers MCP tools: MCP resources and every REST
-                # route reached this point with the name already bound and never validated. The
-                # boundary belongs here, above dispatch, because every surface passes through
-                # it and none of them can opt out.
-                try:
-                    require_trusted_client_identity()
-                except PermissionError as exc:
-                    await self._send_auth_error(
-                        scope, send, status_code=403, detail=str(exc),
-                        code="unknown_client",
-                    )
-                    return
-                await self.app(scope, receive, send)
-            finally:
-                reset_request_session(session_token)
-                reset_request_auth_mode(auth_mode_token)
-                reset_request_tier(tier_token)
-            return
-
-        await self._send_auth_error(
-            scope,
-            send,
-            status_code=401,
-            detail="Missing or invalid API key",
-            code="unauthorized",
-        )
-
-    async def _call_with_client_token(
-        self,
-        scope: Scope,
-        receive: Receive,
-        send: Send,
-        *,
-        headers: dict[bytes, bytes],
-        auth_value: str,
-        qs: dict[str, list[str]],
-        path: str,
-        is_mcp: bool,
-    ) -> None:
-        assert self._client_token_store is not None
-
-        # Admin endpoints need a bootstrap-capable gate because the token tier
-        # owns auth but on first use no client token exists yet. To preserve
-        # provenance, an unauthenticated loopback caller may ONLY bootstrap a
-        # token (mint); every other admin action requires a real operator
-        # credential (operator key, or an operator-tier minted token) so it
-        # always carries an identity.
-        if path.startswith(_ADMIN_PATH_PREFIX):
-            admin_token = auth_value[7:] if auth_value.startswith("Bearer ") else ""
-            # Bootstrap is POST-mint only; any other admin verb/path (e.g. GET
-            # list, revoke) always requires a real operator credential.
-            is_mint = path == _ADMIN_MINT_PATH and scope.get("method") == "POST"
-            # A forwarding header means the request came through a reverse proxy,
-            # so the loopback peer address is the proxy's, not the caller's. Deny
-            # bootstrap in that case so an internet caller behind a same-host
-            # proxy cannot mint an operator token during the empty-store window
-            # (CT-001).
-            loopback_ok = (
-                self._loopback_admin_ok
-                and self._client_is_loopback(scope)
-                and not self._has_proxy_forwarding_header(headers)
-                and self._host_header_is_loopback(headers)
-                and not self._is_cross_origin_browser_request(scope, headers)
-            )
-
-            admin_identity: tuple[str, str] | None = None  # (client_id, client_name)
-            if admin_token and self._token_matches(admin_token, self._operator_key):
-                admin_identity = ("operator-key", "operator-key")
-            elif admin_token:
-                # Blocking sqlite read on the auth hot path; `resolve` is a
-                # lock-free read-only SELECT, so it is safe off the loop.
-                record = await asyncio.to_thread(self._client_token_store.resolve, admin_token)
-                if record is not None and record.tier == "operator":
-                    admin_identity = (record.client_id, record.client_name)
-            if (
-                admin_identity is None
-                and loopback_ok
-                and is_mint
-                and not self._client_token_store.has_active()
-            ):
-                # Bootstrap (trust on first use): loopback-no-token can mint ONLY
-                # while no active token exists yet. Once bootstrapped, minting
-                # over HTTP requires a credential. Note the real boundary for a
-                # local process is filesystem access to client_tokens.db (a
-                # process that can write the DB can mint regardless, and the
-                # stdio MCP path is operator-tier by design — see CT-002); this
-                # gate stops *remote* credential-free minting, not local ones.
-                # Revoking the last active token re-opens bootstrap.
-                admin_identity = (LOOPBACK_BOOTSTRAP_ID, LOOPBACK_BOOTSTRAP_ID)
-
-            if admin_identity is None:
-                await self._send_auth_error(
-                    scope,
-                    send,
-                    status_code=401,
-                    detail=(
-                        "Admin access requires the operator key or an operator-tier "
-                        "token (loopback origin may only mint a bootstrap token while "
-                        "no active token exists)"
-                    ),
-                    code="unauthorized",
-                )
-                return
-
-            admin_cid, admin_name = admin_identity
-            session_token = bind_request_session(
-                admin_cid, admin_cid, client_id=admin_cid, client_name=admin_name
-            )
-            tier_token = bind_request_tier(self._effective_tier("operator"))
-            auth_mode_token = bind_request_auth_mode("admin")
-            try:
-                await self.app(scope, receive, send)
-            finally:
-                reset_request_session(session_token)
-                reset_request_tier(tier_token)
-                reset_request_auth_mode(auth_mode_token)
-            return
-
-        token_str = auth_value[7:] if auth_value.startswith("Bearer ") else ""
-        used_query = False
-        if not token_str and is_mcp:
-            qs_tok = (qs.get("api_key") or [None])[0]
-            if qs_tok:
-                token_str = qs_tok
-                used_query = True
-
-        record = (
-            await asyncio.to_thread(self._client_token_store.resolve, token_str)
-            if token_str
-            else None
-        )
-        if record is None:
-            await self._send_auth_error(
-                scope,
-                send,
-                status_code=401,
-                detail="Missing, invalid, or revoked client token",
-                code="unauthorized",
-            )
-            return
-
-        # Strip ?api_key= from the query string before the request reaches
-        # downstream handlers (mirror the static-key path).
-        if used_query and "api_key" in qs:
-            sanitized_qs = {key: values for key, values in qs.items() if key != "api_key"}
-            scope = dict(scope)
-            scope["query_string"] = urlencode(sanitized_qs, doseq=True).encode("latin-1")
-
-        # Bind the REGISTERED identity; do not trust self-declared headers so a
-        # caller cannot relabel itself (tamper-proof).
-        user_id, session_id, client_id, client_name = self._request_session_headers(
-            headers,
-            path=path,
-            api_key="",
-            qs=qs,
-            default_user_id=record.client_id,
-            default_client_id=record.client_id,
-            default_client_name=record.client_name,
-            trust_identity_headers=False,
-        )
-        auth_mode_token = bind_request_auth_mode("query" if used_query else "client_token")
-        session_token = bind_request_session(user_id, session_id, client_id=client_id, client_name=client_name)
-        tier_token = bind_request_tier(self._effective_tier(record.tier))
-        try:
-            await self.app(scope, receive, send)
-        finally:
-            reset_request_session(session_token)
-            reset_request_auth_mode(auth_mode_token)
-            reset_request_tier(tier_token)
-
-    async def _call_with_oauth(
-        self,
-        scope: Scope,
-        receive: Receive,
-        send: Send,
-        *,
-        headers: dict[bytes, bytes],
-        auth_value: str,
-        qs: dict[str, list[str]],
-    ) -> None:
-        try:
-            principal, policy = await authenticate_oauth_bearer(
-                auth_value,
-                verifier=self._oauth_verifier,
-                client_policy=self._client_policy,
-            )
-        except OAuthAuthenticationError as exc:
-            await self._send_oauth_error(scope, send, exc)
-            return
-        except ClientPolicyDenied as exc:
-            await self._send_auth_error(
-                scope,
-                send,
-                status_code=403,
-                detail=str(exc),
-                code="client_policy_denied",
-            )
-            return
-
-        user_id, session_id, client_id, client_name = self._request_session_headers(
-            headers,
-            path=scope.get("path", ""),
-            api_key="",
-            qs=qs,
-            default_user_id=principal.subject,
-            default_client_id=principal.client_id,
-            default_client_name=(
-                policy.label if policy is not None else principal.client_name
-            ),
-            trust_identity_headers=False,
-        )
-        auth_mode_token = bind_request_auth_mode("oauth")
-        oauth_context_token = bind_request_oauth_context(
-            self._oauth_config,
-            principal.scopes,
-        )
-        session_token = bind_request_session(user_id, session_id, client_id=client_id, client_name=client_name)
-        tier_token = bind_request_tier(self._effective_tier(principal.tier))
-        tool_policy_token = (
-            bind_request_tool_allowlist(policy.allowed_tools)
-            if policy is not None
-            else None
-        )
-        try:
-            await self.app(scope, receive, send)
-        finally:
-            if tool_policy_token is not None:
-                reset_request_tool_allowlist(tool_policy_token)
-            reset_request_session(session_token)
-            reset_request_oauth_context(oauth_context_token)
-            reset_request_auth_mode(auth_mode_token)
-            reset_request_tier(tier_token)
-
-    async def _send_oauth_error(self, scope: Scope, send: Send, exc: OAuthAuthenticationError) -> None:
-        # RFC 6750 defines only invalid_request / invalid_token / insufficient_scope
-        # as Bearer challenge error codes. ``server_error`` denotes an operational
-        # failure on our side — a JWKS/IdP outage or a server misconfiguration —
-        # not a caller credential problem. Surface it as 503 with no Bearer error
-        # challenge so clients treat it as a transient service failure to retry,
-        # rather than a 401 "re-authenticate" that sends them into a token-refresh
-        # loop during an outage (N-003).
-        if exc.error == "server_error":
-            # Log with the request id the client receives so a reported 503 can be
-            # found in the server log directly (not by timestamp matching).
-            cause = exc.__cause__
-            logger.warning(
-                "OAuth server_error -> 503: request_id=%s path=%s detail=%s cause=%s",
-                request_id_for_scope(scope),
-                scope.get("path", ""),
-                exc.description,
-                type(cause).__name__ if cause is not None else None,
-            )
-            await self._send_auth_error(
-                scope,
-                send,
-                status_code=503,
-                detail=exc.description,
-                code="server_error",
-            )
-            return
-        await self._send_auth_error(
-            scope,
-            send,
-            status_code=exc.status_code,
-            detail=exc.description,
-            code=exc.error,
-            www_authenticate=self._oauth_config.challenge(
-                error=exc.error,
-                description=exc.description,
-                scope=exc.scope,
-            ),
-        )
-
-    async def _send_auth_error(
-        self,
-        scope: Scope,
-        send: Send,
-        *,
-        status_code: int,
-        detail: str,
-        code: str,
-        www_authenticate: str | None = None,
-    ) -> None:
-        request_id = request_id_for_scope(scope)
-        body = json.dumps(
-            error_payload(
-                error=_STATUS_ERROR_LABELS.get(status_code, "Forbidden"),
-                detail=detail,
-                code=code,
-                request_id=request_id,
-            )
-        ).encode()
-        response_headers = [
-            [b"content-type", b"application/json"],
-            [b"content-length", str(len(body)).encode()],
-        ]
-        if www_authenticate:
-            response_headers.append([b"www-authenticate", www_authenticate.encode("latin-1")])
-        await send(
-            {
-                "type": "http.response.start",
-                "status": status_code,
-                "headers": response_headers,
-            }
-        )
-        await send(
-            {
-                "type": "http.response.body",
-                "body": body,
-            }
-        )

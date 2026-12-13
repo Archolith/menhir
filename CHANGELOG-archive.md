@@ -1,3 +1,17 @@
+## 2026-12-12 - Split bench_runs into core constants and topic modules
+
+- `src/menhir/explorer/bench_runs.py` (1,470 lines) is now a facade
+  re-exporting the full original surface from `bench_runs_core.py`
+  (module constants, logger name preserved) and seven topic modules
+  (`_helpers`, `_checkpoint`, `_identity`, `_audit`, `_catalog`,
+  `_reader`, `_outcomes`), largest 340 lines. Bodies moved verbatim;
+  module namespace (55 names) and all 31 signatures unchanged.
+  `_CACHED_CATALOG` lives with its only user in `_outcomes`; the
+  bench-runs cache-reset fixture retargets there.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split the Falkor consolidation cypher module into topic modules
 
 - `src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py`

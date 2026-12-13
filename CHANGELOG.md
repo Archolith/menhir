@@ -1,3 +1,18 @@
+## 2026-12-12 - Split api/auth into core and middleware mixins (stacked)
+
+- `src/menhir/api/auth.py` (997 lines) is now a facade keeping
+  `BearerAuthMiddleware.__init__` and its tier/loopback helpers,
+  composing `auth_core.py` (path/tier constants, duplicate-header and
+  identity/session helpers, `ClientPolicyDenied`, OAuth bearer —
+  logger name preserved) and four mixins (`_session`, `_dispatch`,
+  `_client_token`, `_oauth`), largest 331 lines. Bodies moved verbatim;
+  middleware attribute set and all signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged. No seam retargets were needed (the
+  cf27 `asyncio.to_thread` patch resolves through the stdlib module
+  object either way).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split polyglot_treesitter into core and extraction modules (stacked)
 
 - `src/menhir/infrastructure/polyglot_treesitter.py` (1,029 lines) is
@@ -136,18 +151,4 @@
   baselines redistributed to the owning submodules (totals preserved).
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   unchanged (import-cycle modules +1).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split bench_runs into core constants and topic modules
-
-- `src/menhir/explorer/bench_runs.py` (1,470 lines) is now a facade
-  re-exporting the full original surface from `bench_runs_core.py`
-  (module constants, logger name preserved) and seven topic modules
-  (`_helpers`, `_checkpoint`, `_identity`, `_audit`, `_catalog`,
-  `_reader`, `_outcomes`), largest 340 lines. Bodies moved verbatim;
-  module namespace (55 names) and all 31 signatures unchanged.
-  `_CACHED_CATALOG` lives with its only user in `_outcomes`; the
-  bench-runs cache-reset fixture retargets there.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
