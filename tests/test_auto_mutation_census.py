@@ -131,7 +131,7 @@ CLASSIFIED = {
         ("operator", "operator-requested erasure"),
     _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade":
         ("operator", "namespace delete"),
-    _I + "turn_evidence_repository.py::TurnEvidenceRepository.purge_namespace":
+    _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace":
         ("operator", "namespace purge"),
     _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
     _I + "base/work_artifact_base_declarations.py::DeclarationMixin.delete_artifact":
@@ -172,7 +172,7 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols":
         ("derived", "code index rebuild"),
-    _I + "turn_evidence_repository.py::TurnEvidenceRepository.retire_prior_version_occurrences":
+    _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
         ("derived", "evidence version retirement"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
         ("operator", "explicit scalar-state migration; no caller in src"),
