@@ -1,3 +1,20 @@
+## 2026-12-12 - Split view_models into core and kind modules
+
+- `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
+  re-exporting the full original surface from
+  `view_models_core.py` (constraint-error guard, `ViewKind` ABC base,
+  enums, shared stamps/helpers incl. tail normalization helpers; logger
+  name preserved) and two kind modules (`_basic`: Counter/Timeline/
+  AdmissionAudit kinds; `_scalar`: scalar-display helpers +
+  ScalarState/ScalarHistory kinds), largest 417 lines. Bodies moved
+  verbatim; all kind classes' attribute sets, names, and signatures
+  unchanged.
+- cf56 structural check retargeted to `view_models_scalar.py` (where
+  `ScalarStateKind.VALUE_KINDS` now lives).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split counting_consolidation into core and topic modules
 
 - `src/menhir/services/counting_consolidation.py` (981 lines) is now a

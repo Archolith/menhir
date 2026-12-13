@@ -1,3 +1,20 @@
+## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
+
+- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
+  process (once per xdist worker, no on-disk cache) and shared by the census
+  tests that used to re-walk and re-parse it. Assertions unchanged.
+- The `timing` lane collects only the files in `tests/timing_files.txt`
+  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
+  platform and online jobs of both workflows);
+  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
+  that list.
+- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
+  the per-test `DETACH DELETE` is unchanged.
+- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
+  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
+  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
+  bound) moved to the timing lane. No assertion changed.
+
 ## 2026-12-13 - CI: merge_group trigger and e2e_only dispatch
 
 - `.github/workflows/tests.yml` (and the synced `.forgejo` copy) gains a
@@ -141,22 +158,5 @@
   `RecallPendingMixin` (its owning class here) instead of the composed
   class name. All signatures unchanged.
 - `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split view_models into core and kind modules
-
-- `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
-  re-exporting the full original surface from
-  `view_models_core.py` (constraint-error guard, `ViewKind` ABC base,
-  enums, shared stamps/helpers incl. tail normalization helpers; logger
-  name preserved) and two kind modules (`_basic`: Counter/Timeline/
-  AdmissionAudit kinds; `_scalar`: scalar-display helpers +
-  ScalarState/ScalarHistory kinds), largest 417 lines. Bodies moved
-  verbatim; all kind classes' attribute sets, names, and signatures
-  unchanged.
-- cf56 structural check retargeted to `view_models_scalar.py` (where
-  `ScalarStateKind.VALUE_KINDS` now lives).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
