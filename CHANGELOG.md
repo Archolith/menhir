@@ -1,4 +1,4 @@
-## 2026-12-13 - Split recall_pipeline into core and topic modules (stacked)
+## 2026-12-13 - Split recall_pipeline into core and topic modules
 
 - `src/menhir/services/recall_pipeline.py` (2,549 lines) is now a
   facade re-exporting the full original surface (private names
