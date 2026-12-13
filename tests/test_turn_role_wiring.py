@@ -44,8 +44,8 @@ async def _role_passed_to_dispatch(monkeypatch: pytest.MonkeyPatch, claimed: dic
         seen.append(kwargs)
         return SimpleNamespace(episode=SimpleNamespace(uuid="remote-1"))
 
-    monkeypatch.setattr(steps, "add_episode_with_timeout", capture)
-    monkeypatch.setattr(steps, "record_lifecycle_event", lambda **_kwargs: None)
+    monkeypatch.setattr("menhir.services.enrichment_steps_extraction.add_episode_with_timeout", capture)
+    monkeypatch.setattr("menhir.services.enrichment_steps_extraction.record_lifecycle_event", lambda **_kwargs: None)
     base = _pipeline_context([])
     ctx = replace(base, claimed={**base.claimed, **claimed})
     await steps.run_graphiti_extraction(ctx, finalize_under_gate=False)

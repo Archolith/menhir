@@ -482,7 +482,7 @@ def test_census_follows_writer_through_repository_factory() -> None:
 
 def test_census_catches_the_602_on_loop_publication_intent(corpus: _Corpus) -> None:
     """Moving ``begin`` back onto the loop (the #602 example) must fail the census."""
-    path = ROOT / "src" / "menhir" / "services" / "enrichment_steps.py"
+    path = ROOT / "src" / "menhir" / "services" / "enrichment_steps_extraction.py"
     fixed = path.read_text(encoding="utf-8")
     on_loop = fixed.replace(
         "await asyncio.to_thread(\n                    ctx.evidence_publication_intents.begin,",

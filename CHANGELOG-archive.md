@@ -1,3 +1,11 @@
+## 2026-12-07 - CI Neo4j services publish no fixed host port
+
+- `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: `online-tests` and `stdio-e2e` publish the
+  service's 7687 on a Docker-chosen host port (`ports: - 7687`) instead of `7688:7687` / `7690:7687`. A first step
+  writes `TEST_NEO4J_URI` to `$GITHUB_ENV`: on GitHub `bolt://127.0.0.1:<job.services.neo4j.ports['7687']>`, on
+  Forgejo `bolt://neo4j:7687` (service name on the job network, as before). Two runs on one Forgejo runner host
+  collided on 7688 (PR #1212's online-tests failed to start while main's run held it).
+
 ## 2026-12-07 - The project index writer refuses the real path under pytest
 
 - `src/menhir/services/scheduler_tasks.py`: `_write_project_index` logs a warning and returns when
