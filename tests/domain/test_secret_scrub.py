@@ -86,6 +86,9 @@ def test_secret_hit_is_frozen() -> None:
         hit.value = "x"  # type: ignore[misc]
 
 
+# Asserts a real wall-clock bound (1.0 s), so it runs in the serial `timing` lane
+# (tests/timing_files.txt) and not beside xdist workers, where CPU contention made it take 1.5 s.
+@pytest.mark.timing
 def test_large_prose_scans_quickly() -> None:
     sentence = "The user prefers dark mode and lives in Paris, near the river. "
     text = (sentence * 800)[:48000]
