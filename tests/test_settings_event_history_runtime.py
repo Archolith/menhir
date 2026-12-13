@@ -37,7 +37,7 @@ def _capture_consolidate(monkeypatch) -> dict:
         captured.update(kwargs)
         return {}
 
-    monkeypatch.setattr("menhir.services.maintenance_scheduler.consolidate_personal_memory", _fake_consolidate)
+    monkeypatch.setattr("menhir.services.maintenance_scheduler_jobs.consolidate_personal_memory", _fake_consolidate)
     return captured
 
 

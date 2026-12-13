@@ -195,7 +195,7 @@ def test_scheduler_pass_forwards_the_frozen_profile(monkeypatch: pytest.MonkeyPa
         return {}
 
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.consolidate_personal_memory", _consolidate)
+        "menhir.services.maintenance_scheduler_jobs.consolidate_personal_memory", _consolidate)
     scheduler = MaintenanceScheduler(
         ingest_service=SimpleNamespace(get_queue_depth=lambda: 0),
         graph_adapter=object(),
