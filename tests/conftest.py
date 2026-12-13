@@ -384,31 +384,20 @@ def isolated_telemetry_db(tmp_path, monkeypatch):
         telemetry_store._initialized = False
 
 
-@pytest.fixture
-def test_neo4j_repo(isolated_telemetry_db):
-    """A Neo4j repository pointed at a STOOD-UP TEST INSTANCE -- never the real graph.
+@pytest.fixture(scope="session")
+def _session_neo4j_repo():
+    """One Neo4jRepository (one driver) per pytest process, i.e. per xdist worker.
 
-    Online tests execute unscoped, destructive queries against whatever database they are
-    handed. `apply_decay()` rewrites sharpness and edge counts across all nodes and can
-    compress across the entire database. Run against the operator's live instance, they
-    destroy real memories -- which is exactly what happened on 2026-07-12.
-
-    So this fixture does NOT fall back to MemorySettings.from_env(). It requires an
-    explicit test instance -- a SEPARATE Neo4j on port 7688, which docker-compose.test.yml
-    publishes on localhost -- refuses to run if that URI is the same as the configured
-    production URI, and skips when no test instance is reachable. A missing test database
-    must SKIP, never silently retarget prod.
+    `test_neo4j_repo` hands this to every online test instead of building and closing a driver per
+    test. Sharing is safe because `Neo4jRepository` opens its driver lazily and reopens it after
+    `close()` (`_get_driver`), and the only attribute tests replace on it (`_driver`, `execute`) they
+    restore themselves. Cleanup stays per test in `test_neo4j_repo`; see its docstring.
     """
     import os
 
     from menhir.config import MemorySettings
     from menhir.infrastructure.neo4j import Neo4jRepository
 
-    # Default: the throwaway instance published on 127.0.0.1:7688 by
-    # docker-compose.test.yml, a separate Neo4j from any real graph. Tests run destructive, unscoped
-    # queries, so they MUST hit their own instance, never prod's database.
-    # 127.0.0.1, not localhost: the container publishes on IPv4 only, and on Windows every
-    # connect to `localhost` waits out a ~21s [::1] timeout first -- 20s per online test.
     uri = os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688")
     user = os.getenv("MENHIR_TEST_NEO4J_USER", "neo4j")
     password = os.getenv("MENHIR_TEST_NEO4J_PASSWORD", "testpassword")
@@ -437,12 +426,35 @@ def test_neo4j_repo(isolated_telemetry_db):
         )
 
     yield repo
+    repo.close()
 
-    # Scratch instance: leave it empty for the next test.
-    try:
-        repo.execute("MATCH (n) DETACH DELETE n")
-    finally:
-        repo.close()
+
+@pytest.fixture
+def test_neo4j_repo(isolated_telemetry_db, _session_neo4j_repo):
+    """A Neo4j repository pointed at a STOOD-UP TEST INSTANCE -- never the real graph.
+
+    The repository (driver) is shared per worker (`_session_neo4j_repo`); the per-test
+    `MATCH (n) DETACH DELETE n` below is deliberately NOT narrowed to a namespace: online tests
+    run unscoped queries, plant nodes without a group_id, and several assert on global counts,
+    so per-test namespace isolation is not provable for the ~2,700 uses.
+
+    Online tests execute unscoped, destructive queries against whatever database they are
+    handed. `apply_decay()` rewrites sharpness and edge counts across all nodes and can
+    compress across the entire database. Run against the operator's live instance, they
+    destroy real memories -- which is exactly what happened on 2026-07-12.
+
+    So this fixture does NOT fall back to MemorySettings.from_env(). It requires an
+    explicit test instance -- a SEPARATE Neo4j on port 7688, which docker-compose.test.yml
+    publishes on localhost -- refuses to run if that URI is the same as the configured
+    production URI, and skips when no test instance is reachable. A missing test database
+    must SKIP, never silently retarget prod.
+    """
+    repo = _session_neo4j_repo
+    yield repo
+
+    # Scratch instance: leave it empty for the next test. The driver stays open for the next test;
+    # `_session_neo4j_repo` closes it at the end of the session.
+    repo.execute("MATCH (n) DETACH DELETE n")
 
 
 def _normalize_uri(uri: str) -> str:
