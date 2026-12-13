@@ -1,3 +1,18 @@
+## 2026-12-12 - Split counting_consolidation into core and topic modules
+
+- `src/menhir/services/counting_consolidation.py` (981 lines) is now a
+  facade re-exporting the full original surface from
+  `counting_consolidation_core.py` (prompt constants, graph protocols,
+  `CountingConsolidationConfig`, perceiver-version helpers; logger name
+  preserved) and three modules (`_run`, `_decide`, `_rebuild`), largest
+  379 lines. Bodies moved verbatim; module name set and all signatures
+  unchanged (facade `__all__` is a superset of the original 13-name
+  list, which is preserved verbatim as a subset).
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +3: the new run/decide/rebuild modules
+  join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split core/runtime into core and lifecycle modules
 
 - `src/menhir/core/runtime.py` (1,084 lines) is now a facade
