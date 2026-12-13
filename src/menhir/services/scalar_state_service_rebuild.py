@@ -1,0 +1,372 @@
+"""Scalar-state/history fold and rebuild.
+
+Part of ScalarStateService; composed by menhir.services.scalar_state_service.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+from menhir.domain.assertion_operations import is_counting_occurrence, is_listed_in_history
+from menhir.domain.scalar_history import build_history
+from menhir.infrastructure import consolidation_audit as _audit
+from menhir.services.scalar_state_service_core import (
+    logger, _slot_of_view, _retirement_reason, _blocked_slots, _count_match_audit, _evaluation_time, _projection_complete,
+)
+
+class ScalarRebuildMixin:
+    """Scalar-state/history fold and rebuild."""
+
+    def rebuild_scalar_state(
+        self, subject_uuid: str, *, namespace: str | None = None, source: str = "scalar-state",
+        as_of: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Rebuild every ScalarStateView for an entity from its durable assertions AND reconcile:
+        retire any current View whose slot is absent from the freshly-folded desired set (a slot
+        that vanished, moved via a semantic correction, or now abstains). `namespace` scopes BOTH the
+        fold read and the View write/retire to one silo (C.4.4), so a scoped rebuild never folds or
+        retires another tenant's state; None = all. `as_of` (Phase B) is the evaluation time, threaded
+        through the single fold so live and rebuild are identical for the same (rows, as_of). `None` =
+        now(UTC), exactly as the live fold (future-dated assertions are not folded). Returns
+        {written, retired, abstained, expired, results}. Idempotent."""
+        result = self.fold_entity(subject_uuid, namespace=namespace, as_of=_evaluation_time(as_of))
+
+        desired_slots: set[tuple[str, str, str, str]] = set()
+        written: list[dict[str, Any]] = []
+        stale_skipped: list[dict[str, Any]] = []
+        for state in result.states:
+            slot = (state.attribute, state.scope, state.value_kind, state.unit)
+            audit = {
+                "scalar_contributors": list(state.contributor_ids),
+                "scalar_effective_tier": state.effective_tier,
+                "scalar_anchor_value": str(state.anchor_value),
+                "scalar_delta_total": state.delta_total,
+            }
+            # Counted states carry the key. Stated states pass None: the create path drops None (new
+            # stated Views stay byte-identical) and the unchanged-value refresh (`SET n += $refresh`)
+            # removes a stale 'counted' mark left by an earlier counted version of the same value.
+            audit["scalar_basis"] = state.basis if state.basis != "stated" else None
+            if state.basis == "counted" and self._counting_enabled:
+                # Unit 4R fields; None outside match mode, so a match on->off rebuild clears them
+                # through the refresh path instead of leaving a stale uncertain count.
+                audit.update(_count_match_audit(state))
+            res = self._views.record_scalar_state(
+                subject=state.subject_display, subject_uuid=state.subject_uuid,
+                attribute=state.attribute, scope=state.scope, value_kind=state.value_kind,
+                unit=state.unit, value=state.value, display=None, namespace=namespace,
+                valid_at=state.valid_at, source=source, audit=audit,
+                episode_uuids=list(state.episode_uuids),
+            )
+            if res.get("stale_skipped"):
+                # Authoritative rebuild must never be LWW-rejected; if it somehow is, the slot is NOT
+                # correctly materialized, so it must NOT count as written and must NOT protect the
+                # (stale) View from retirement — surface it instead of concealing the failure.
+                stale_skipped.append({"slot_key": list(slot), "view_key": res.get("view_key")})
+                _audit.audit(
+                    "view_write", "stale_skipped", namespace=namespace,
+                    subject_uuid=subject_uuid, slot=slot,
+                    details={"value": state.value, "valid_at": state.valid_at,
+                             "view_key": res.get("view_key")},
+                )
+                continue
+            desired_slots.add(slot)
+            written.append({
+                "view_key": res.get("view_key"), "value": state.value,
+                "contributor_ids": list(state.contributor_ids),
+                "effective_tier": state.effective_tier,
+            })
+            # Distinguish every non-stale-skipped outcome: superseded (new current over old),
+            # created (first version), deduped (a concurrent worker won ss_view_key_current -> we
+            # CONVERGED on its node, which may or may not carry our value), else unchanged (sig match).
+            if res.get("superseded"):
+                _write_state = "superseded"
+            elif res.get("created"):
+                _write_state = "created"
+            elif res.get("deduped"):
+                _write_state = "deduped"
+            else:
+                _write_state = "unchanged"
+            _audit.audit(
+                "view_write", _write_state,
+                namespace=namespace, subject_uuid=subject_uuid, slot=slot,
+                details={"value": state.value, "valid_at": state.valid_at,
+                         "effective_tier": state.effective_tier, "view_key": res.get("view_key"),
+                         "uuid": res.get("uuid"), "winner_sig": res.get("winner_sig")},
+            )
+
+            # Phase 3 (7.D/G11): draw the View's provenance edges from the fold's algebra (anchor +
+            # live deltas + excluded prior anchors), atomically rewritten each rebuild so they never
+            # lie or double up. Guarded on the View uuid + an anchor; a mid-rebuild crash self-heals on
+            # the next rebuild's redraw. Best-effort: an edge-draw failure must not fail the rebuild
+            # (the View + its stamped provenance list are already durable).
+            # A counted View (basis="counted") has no anchor: its contributing occurrences are drawn
+            # as CONTRIBUTED_TO and the absorbed ones (double-count guard) as SUPERSEDED_ANCHOR.
+            # Stated Views pass empty occurrence lists, so their edges are unchanged.
+            view_uuid = res.get("uuid")
+            occurrence_ids = list(getattr(state, "contributed_occurrence_ids", ()) or ())
+            if (view_uuid
+                    and (state.anchor_id or occurrence_ids or state.basis == "counted")
+                    and hasattr(self._views, "draw_scalar_state_provenance_edges")):
+                try:
+                    self._views.draw_scalar_state_provenance_edges(
+                        view_uuid=str(view_uuid), anchor_id=state.anchor_id,
+                        contributed_delta_ids=(list(state.contributed_delta_ids)
+                                               + occurrence_ids),
+                        superseded_anchor_ids=(
+                            list(state.superseded_anchor_ids)
+                            + list(getattr(state, "absorbed_occurrence_ids", ()) or ())),
+                    )
+                except Exception:  # noqa: BLE001 - provenance edges are advisory; never fail a rebuild
+                    logger.exception(
+                        "scalar_state provenance-edge draw failed for view %s (non-fatal)", view_uuid)
+
+        # Reconcile: retire current scalar Views whose slot is no longer desired. This covers a
+        # vanished slot, an abstaining slot (its fold produced no state), a semantic correction that
+        # moved a claim to a different slot (owned -> sold), and an EXPIRED slot ("I used to X": the
+        # fold yields an Expiry, not a state, so the slot is absent from desired_slots and its View is
+        # retired with NO replacement — expired-with-current-unknown). Idempotent.
+        retired: list[str] = []
+        for view in self._views.list_scalar_state_views(subject_uuid=subject_uuid, namespace=namespace):
+            vslot = _slot_of_view(view)
+            if vslot not in desired_slots:
+                if self._views.retire_scalar_state(view_key=str(view.get("view_key"))):
+                    retired.append(str(view.get("view_key")))
+                    # The load-bearing "why did the current View vanish" signal: the slot folded to no
+                    # desired state (abstention / expiry / vanished / moved), so its View is retired with
+                    # NO replacement. Record the reason class so a replay explains it without log spelunk.
+                    _reason = _retirement_reason(vslot, result)
+                    _audit.audit(
+                        "reconcile_retire", _reason, namespace=namespace,
+                        subject_uuid=subject_uuid, slot=vslot,
+                        details={"view_key": view.get("view_key"), "retired_value": view.get("ss_value")},
+                    )
+
+        for _ab in result.abstentions:
+            _audit.audit("fold", "abstain", namespace=namespace, subject_uuid=subject_uuid,
+                         slot=_ab.slot_key, details={"reason": _ab.reason})
+        for _ex in result.expiries:
+            _audit.audit("fold", "expiry", namespace=namespace, subject_uuid=subject_uuid,
+                         slot=_ex.slot_key, details={"expired_value": _ex.expired_value, "valid_at": _ex.valid_at})
+        _audit.audit(
+            "rebuild", "done", namespace=namespace, subject_uuid=subject_uuid,
+            details={"written": len(written), "retired": len(retired),
+                     "abstained": len(result.abstentions), "expired": len(result.expiries),
+                     "stale_skipped": len(stale_skipped)},
+        )
+
+        return {
+            "subject_uuid": subject_uuid,
+            "complete": not stale_skipped,
+            "written": len(written),
+            "retired": len(retired),
+            "stale_skipped": stale_skipped,
+            "abstained": [{"slot_key": list(a.slot_key), "reason": a.reason} for a in result.abstentions],
+            "expired": [
+                {"slot_key": list(e.slot_key), "expired_value": e.expired_value, "valid_at": e.valid_at}
+                for e in result.expiries
+            ],
+            "results": written,
+        }
+
+    def rebuild_scalar_history(
+        self, subject_uuid: str, *, namespace: str | None = None,
+        source: str = "scalar-history", as_of: datetime | None = None,
+        max_entries: int = 16,
+    ) -> dict[str, Any]:
+        """Rebuild every scalar_history View for an entity from its durable assertions AND reconcile:
+        retire any current history View whose slot is absent from the freshly-projected desired set.
+
+        Advisory: never writes scalar_state, never enters the authority lane.
+
+        Completion is fail-closed: a write, normalization, edge-draw, or exact-count failure
+        returns ``complete=False`` and leaves the durable projection work retryable.  Existing
+        current Views are not reconciled away when a slot abstains for malformed source time.
+        """
+        if not hasattr(self._views, "record_scalar_history"):
+            return {
+                "subject_uuid": subject_uuid, "skipped": True,
+                "complete": False, "reason": "sink_unsupported",
+            }
+
+        try:
+            rows = self._assertions.materializable_assertions_for_entity(
+                subject_uuid, namespace=namespace)
+            if not self._counting_enabled:
+                # Counting off: history must not list occurrences either (same rule as fold_entity).
+                rows = [r for r in rows if is_listed_in_history(r.get("operation"))
+                        and not is_counting_occurrence(r.get("operation"))]
+            result = build_history(rows, as_of=_evaluation_time(as_of), max_entries=max_entries,
+                                   **({"count_match": True} if self._count_match else {}))
+        except Exception as exc:  # noqa: BLE001 - durable marker must remain retryable
+            logger.exception("scalar_history source/build failed for %s", subject_uuid)
+            return {
+                "subject_uuid": subject_uuid, "complete": False, "error": True,
+                "reason": f"{type(exc).__name__}: {exc}", "written": 0, "retired": 0,
+                "abstained": [], "results": [],
+            }
+
+        desired_slots: set[tuple[str, str, str, str]] = set()
+        written: list[dict[str, Any]] = []
+        failed_slots: list[dict[str, Any]] = []
+
+        for proj in result.projections:
+            slot = (proj.attribute, proj.scope, proj.value_kind, proj.unit)
+
+            audit = {
+                "scalar_history_entry_count": proj.entry_count,
+                "scalar_history_total_entry_count": proj.total_entry_count,
+                "scalar_history_payload_entry_count": proj.payload_entry_count,
+                "scalar_history_omitted_entry_count": proj.omitted_entry_count,
+                # ViewRepository applies audit_props with ``SET n += $extra``; Neo4j node
+                # properties cannot contain maps, so keep this duplicate audit snapshot scalar.
+                "scalar_history_ops": json.dumps(proj.operation_counts, sort_keys=True),
+            }
+
+            try:
+                res = self._views.record_scalar_history(
+                    subject=proj.subject_display, subject_uuid=proj.subject_uuid,
+                    attribute=proj.attribute, scope=proj.scope, value_kind=proj.value_kind,
+                    unit=proj.unit, entries=proj.entries,
+                    history_signature=proj.history_signature,
+                    operation_counts=proj.operation_counts, entry_count=proj.entry_count,
+                    payload_entry_count=proj.payload_entry_count,
+                    omitted_entry_count=proj.omitted_entry_count,
+                    first_valid_at=proj.first_valid_at, last_valid_at=proj.last_valid_at,
+                    namespace=namespace, source=source, audit=audit,
+                    recallable=self._scalar_history_enabled,
+                    episode_uuids=list(proj.episode_uuids),
+                )
+
+                # Draw HISTORY_ENTRY provenance edges from the FULL entry set (not the bounded
+                # recall payload) so truncated entries retain their assertion provenance.
+                view_uuid = res.get("uuid")
+                if not view_uuid or not hasattr(self._views, "draw_scalar_history_entries"):
+                    raise RuntimeError("scalar_history contributor edge sink is unavailable")
+                draw_result = self._views.draw_scalar_history_entries(
+                    view_uuid=str(view_uuid), entries=proj.all_entries,
+                )
+                drawn = int(draw_result.get("history_entries", 0)) if draw_result else 0
+                if drawn != proj.total_entry_count:
+                    raise RuntimeError(
+                        f"scalar_history contributor count mismatch: expected "
+                        f"{proj.total_entry_count}, drew {drawn}"
+                    )
+            except Exception as exc:  # noqa: BLE001 - preserve retryability and receipt markers
+                logger.exception("scalar_history projection incomplete for slot %s", slot)
+                failed_slots.append({
+                    "slot_key": list(proj.slot_key),
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+                continue
+
+            desired_slots.add(slot)
+            written.append({
+                "view_key": res.get("view_key"),
+                "entry_count": proj.entry_count,
+                "payload_entry_count": proj.payload_entry_count,
+                "omitted_entry_count": proj.omitted_entry_count,
+                "total_entry_count": proj.total_entry_count,
+                "signature": proj.history_signature,
+            })
+
+            _audit.audit(
+                "history_write", "created" if res.get("created") else "unchanged",
+                namespace=namespace, subject_uuid=subject_uuid, slot=proj.slot_key,
+                details={"entry_count": proj.entry_count,
+                         "payload_entry_count": proj.payload_entry_count,
+                         "omitted_entry_count": proj.omitted_entry_count,
+                         "view_key": res.get("view_key"),
+                         "uuid": res.get("uuid")},
+            )
+
+        # A malformed slot is an incomplete source projection, not evidence that an existing
+        # known-good View vanished.  Keep it current/stale for observability until the next retry;
+        # never delete it while claiming this rebuild complete.
+        blocked_slots = _blocked_slots(result)
+
+        # Reconcile only after every desired contributor set was durably written.  A partial
+        # failure must not retire unrelated current history while the repair marker is pending.
+        retired: list[str] = []
+        if not failed_slots and not blocked_slots and hasattr(self._views, "list_scalar_history_views"):
+            for view in self._views.list_scalar_history_views(
+                    subject_uuid=subject_uuid, namespace=namespace):
+                vslot = _slot_of_view(view)
+                if vslot not in desired_slots:
+                    if hasattr(self._views, "retire_scalar_history") and \
+                       self._views.retire_scalar_history(view_key=str(view.get("view_key"))):
+                        retired.append(str(view.get("view_key")))
+                        _audit.audit(
+                            "history_reconcile_retire", "vanished",
+                            namespace=namespace, subject_uuid=subject_uuid, slot=vslot,
+                            details={"view_key": view.get("view_key")},
+                        )
+
+        for _ab in result.abstentions:
+            _audit.audit("history_fold", "abstain", namespace=namespace,
+                         subject_uuid=subject_uuid, slot=_ab.slot_key,
+                         details={"reason": _ab.reason,
+                                  "malformed_assertion_ids": list(_ab.malformed_assertion_ids)})
+
+        complete = not failed_slots and not blocked_slots
+
+        _audit.audit(
+            "history_rebuild", "done" if complete else "incomplete",
+            namespace=namespace, subject_uuid=subject_uuid,
+            details={"written": len(written), "retired": len(retired),
+                     "abstained": len(result.abstentions), "failed_slots": failed_slots},
+        )
+
+        return {
+            "subject_uuid": subject_uuid,
+            "complete": complete,
+            "error": not complete,
+            "written": len(written),
+            "retired": len(retired),
+            "failed_slots": failed_slots,
+            "abstained": [{"slot_key": list(a.slot_key), "reason": a.reason}
+                          | ({"malformed_assertion_ids": list(a.malformed_assertion_ids)}
+                             if a.malformed_assertion_ids else {})
+                          for a in result.abstentions],
+            "results": written,
+        }
+
+    def rebuild_scalar_projections(
+        self, subject_uuid: str, *, namespace: str | None = None,
+        source: str = "scalar-state", as_of: datetime | None = None,
+        history_enabled: bool = False,
+    ) -> dict[str, Any]:
+        """Coordinator: rebuild both scalar_state and scalar_history (when enabled) for an entity.
+
+        This is the preferred entry point for callers that need all enabled projections rebuilt.
+        The individual `rebuild_scalar_state` and `rebuild_scalar_history` methods remain as
+        compatibility entrypoints.
+
+        `history_enabled` gates whether scalar_history is built. Callers should thread the
+        feature flag value from settings.
+        """
+        # One evaluation time for both projections.
+        as_of = _evaluation_time(as_of)
+        state_result = self.rebuild_scalar_state(
+            subject_uuid, namespace=namespace, source=source, as_of=as_of)
+
+        history_result: dict[str, Any] | None = None
+        if history_enabled:
+            try:
+                history_result = self.rebuild_scalar_history(
+                    subject_uuid, namespace=namespace, source="scalar-history", as_of=as_of)
+            except Exception:  # noqa: BLE001 - history is advisory; never fail a state rebuild
+                logger.exception(
+                    "scalar_history rebuild failed for %s (non-fatal; state projection succeeded)",
+                    subject_uuid)
+                history_result = {
+                    "subject_uuid": subject_uuid, "error": True, "complete": False,
+                    "reason": "unexpected history rebuild exception",
+                }
+
+        return {
+            "subject_uuid": subject_uuid,
+            "complete": _projection_complete({"history": history_result, **state_result}),
+            "state": state_result,
+            "history": history_result,
+        }

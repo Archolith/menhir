@@ -1,3 +1,18 @@
+## 2026-12-11 - Split backend_runtime_data_ops into topic sub-mixins
+
+- `src/menhir/core/backend_runtime_data_ops.py` (1,404 lines) is now a
+  70-line facade keeping the module imports/logger and composing seven
+  topic sub-mixins (`_queue`, `_admin`, `_delete`, `_recall`, `_records`,
+  `_ingest`, `_structure`), largest 309 lines. Bodies moved verbatim;
+  `RuntimeProviderDataOpsMixin` name, signatures, and instantiability
+  unchanged.
+- Test patch seams and source-reading tests retargeted to the owning
+  submodules (pinned-namespace/ownership patches, cf257 tier/error patches,
+  structure-writer census, cf98/cf103 source checks).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the graphiti_client god file into core and client mixins
 
 - `src/menhir/infrastructure/graphiti_client.py` (1,685 lines) is now a
