@@ -99,7 +99,7 @@ async def test_concurrent_call_cannot_flip_this_calls_expiry_or_drop_its_persist
 async def test_control_without_the_slot_the_shared_receipt_flips_a_to_expire(monkeypatch) -> None:
     """The counterexample is real: with no per-call slot A reads B's report and expires."""
     no_slot = SimpleNamespace(get=lambda: None, set=lambda value: None, reset=lambda token: None)
-    monkeypatch.setattr(policy, "anchored_time_slot", no_slot)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.anchored_time_slot", no_slot)
 
     outcome, driver, _ = await _run_two_calls()
 

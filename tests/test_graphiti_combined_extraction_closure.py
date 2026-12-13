@@ -388,7 +388,7 @@ async def test_endpoint_grounded_in_previous_episode_context_is_synthesized(
         )
         return obj.extracted_entities, obj.edges, {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-context"),
@@ -436,7 +436,7 @@ async def test_exact_app_turn_gets_one_relationless_repair(
         receipt.raw_edge_count = 1
         return [SimpleNamespace(name="user"), SimpleNamespace(name="new app")], [edge], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-exact-app"),
@@ -514,7 +514,7 @@ async def test_exact_parental_leave_interest_turn_gets_relationless_repair(
         )
         return obj.extracted_entities, obj.edges, {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-parental-leave-interest"),
@@ -556,7 +556,7 @@ async def test_bare_information_question_contract_does_not_infer_interest(
         obj = _build({"extracted_entities": [], "edges": []})
         return obj.extracted_entities, obj.edges, {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-bare-information-question"),
@@ -637,7 +637,7 @@ async def test_bare_numeric_reply_repairs_with_adjacent_transcript_context(
         )
         return obj.extracted_entities, obj.edges, {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="24bd4f72-0b8e-4b03-abeb-074b72250b8b"),
@@ -722,7 +722,7 @@ async def test_context_assisted_repair_suppresses_a_preceding_claim_copied_into_
         # Graphiti drops orphan entities after the sanitizer removes the only edge.
         return [], obj.edges, {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-context-copy-control"),
@@ -761,7 +761,7 @@ async def test_relationless_repair_is_bounded_to_one_extra_call(
         receipt.raw_edge_count = 0
         return [], [], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-still-relationless"),
@@ -809,7 +809,7 @@ async def test_relationship_bearing_first_pass_does_not_pay_for_repair(
         receipt.raw_edge_count = 1
         return [SimpleNamespace(name="user"), SimpleNamespace(name="grocery list app")], [edge], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     _, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-complete"),
@@ -846,7 +846,7 @@ async def test_assistant_self_only_relationless_is_policy_empty_without_repair(
         receipt.assistant_self_only_relationless = True
         return [], [], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="ep-assistant-boilerplate"),
@@ -937,7 +937,7 @@ async def _run_two_pass_extraction(
         calls += 1
         return [], [], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid=episode_key),
@@ -1534,7 +1534,7 @@ async def test_receipt_owned_subject_endpoint_binds_before_resolution(
             "postcards-node": [0],
         }
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, index_map = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="projection-1"),
@@ -1587,7 +1587,7 @@ async def test_subject_endpoint_corrective_retry_replaces_model_user_fallback(
         )
         return [marker, target], [edge], {"marker": [0], "postcards": [0]}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="projection-1"),
@@ -1621,7 +1621,7 @@ async def test_missing_marker_after_correction_withholds_only_ambiguous_output(
     async def fake_extract_nodes_and_edges(*args, **kwargs):
         return [ordinary, target], [edge], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, edges, indices = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(), episode=SimpleNamespace(uuid="projection-1"),
         previous_episodes=[], entity_types=None, excluded_entity_types=None,
@@ -1668,7 +1668,7 @@ async def test_third_person_and_named_reported_speakers_remain_ordinary(
         calls += 1
         return [self_like, target], [edge], {"ordinary": [0], "target": [0]}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, _, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(), episode=SimpleNamespace(uuid="projection-1"),
         previous_episodes=[], entity_types=None, excluded_entity_types=None,
@@ -1693,7 +1693,7 @@ async def test_subject_endpoint_refuses_reserved_prefix_in_previous_context(
         called = True
         return [], [], {}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     with pytest.raises(InvalidSelfSubjectDeclarationError, match="context"):
         await patches._run_graphiti_combined_extraction(
             clients=_FakeClients(),
@@ -1943,7 +1943,7 @@ async def test_subject_endpoint_is_reused_by_relationless_repair(
         receipt.raw_edge_count = 1
         return [marker_node, target], [edge], {"marker": [0], "postcards": [0]}
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, _, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="projection-1"),
@@ -1993,7 +1993,7 @@ async def test_subject_marker_and_qualified_application_user_remain_distinct(
             "role": [0],
         }
 
-    monkeypatch.setattr(patches, "extract_nodes_and_edges", fake_extract_nodes_and_edges)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract_nodes_and_edges)
     nodes, final_edges, _ = await patches._run_graphiti_combined_extraction(
         clients=_FakeClients(),
         episode=SimpleNamespace(uuid="projection-1"),

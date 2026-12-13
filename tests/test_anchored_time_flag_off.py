@@ -104,8 +104,8 @@ async def test_hook_without_resolver_never_touches_the_resolver_code(monkeypatch
     def _forbidden(*args, **kwargs):
         raise AssertionError("anchored-time code ran with the flag off")
 
-    monkeypatch.setattr(policy, "extract_nodes_and_edges", fake_extract)
-    monkeypatch.setattr(policy, "_apply_anchored_time", _forbidden)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients.extract_nodes_and_edges", fake_extract)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_extraction_policy_clients._apply_anchored_time", _forbidden)
     monkeypatch.setattr(anchored_time, "detect", _forbidden)
     monkeypatch.setattr(anchored_time, "plan_overlay", _forbidden)
 

@@ -1,3 +1,18 @@
+## 2026-12-11 - Split the graphiti_extraction_policy god file into topic modules
+
+- `src/menhir/infrastructure/graphiti_extraction_policy.py` (2,448 lines) is now a
+  facade re-exporting the original surface from nine topic modules: core (receipt
+  types/constants, logger name preserved), receipt, endpoints, payload,
+  instructions, repair_context, self_binding, clients, and anchored_time.
+  Bodies moved verbatim; the two naive import cycles were broken by ownership
+  (self-label constants and anchored-time attach helpers in core, apply helpers
+  with the clients runner).
+- Test patch seams retargeted to owning submodules (extract_nodes_and_edges,
+  anchored-time application, deepcopy); producer-census keys relocated.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (anchored_time joins the existing import-cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the enrichment_steps god file into pipeline-step modules
 
 - `src/menhir/services/enrichment_steps.py` (2,220 lines) is now a facade re-exporting
@@ -123,17 +138,3 @@
   (single memories and episode pairs, with an unrelated flagged source in the graph).
 - `tests/infrastructure/test_pattern_comprehension_lambda_guard.py`: offline guard that renders the FalkorDB builders
   and fails when a pattern comprehension names a lambda variable inside the lambda body.
-
-## 2026-12-09 - Engine argument of the shared Cypher fragment helpers is required (#1220)
-
-- `view_live_provenance_cypher`, `memory_retired_cypher`, `default_recall_visibility_cypher` (its `native=None`
-  inference from `incoming_evidence` is gone), `destructive_retention_allowed_cypher`,
-  `source_retention_protected_cypher`, `mutable_eligibility_cypher`, `memory_recency_cypher` and
-  `view_provenance_live_field` take a keyword-only `native: bool` with no default. Neo4j rendering is unchanged.
-- Fixes five operations that sent Neo4j-only Cypher to FalkorDB: `flag_memory`, `View list_views`,
-  `fetch_relevant_pending_episodes` (retired predicate), `promote_memory` and `record_stale_anchor_verification`
-  (literal `datetime()` replaced by `dialect.now`).
-- `tests/infrastructure/test_engine_argument_guard.py`: AST guard (every helper call passes `native=`; no new
-  defaulted `native` parameters, explicit allowlist that can only shrink). `tests/test_cypher_helper_rendering_stable.py`
-  pins the Neo4j rendering by digest. `tests/infrastructure/test_recall_visibility_engine_parity.py`: both-engine parity.
-- `_SHARED_CODE_BASELINE`: `datetime(` lowered in `memory_queries.py` (23 -> 22) and `tool_event_repository.py` (1 -> 0).
