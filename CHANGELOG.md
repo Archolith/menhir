@@ -1,3 +1,18 @@
+## 2026-12-13 - CI: merge_group trigger and e2e_only dispatch
+
+- `.github/workflows/tests.yml` (and the synced `.forgejo` copy) gains a
+  `merge_group` trigger: every job that runs on a pull request runs on a
+  merge-queue entry (`pr_scope.sh` already treats any non-PR event as a
+  full run; `stdio-e2e` stays skipped as on a PR). merge_group runs are
+  never cancelled (`cancel-in-progress` stays PR/push only).
+- `workflow_dispatch` input `e2e_only` (boolean, default false): true runs
+  only `stdio-e2e`; lint, quality-ratchet, offline-tests,
+  offline-tests-platforms and online-tests are skipped. Empty on every
+  other event, so push, pull_request, merge_group and schedule behave as
+  before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
+  merge_group.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Split recall_pipeline into core and topic modules
 
 - `src/menhir/services/recall_pipeline.py` (2,549 lines) is now a
@@ -144,19 +159,4 @@
   `ScalarStateKind.VALUE_KINDS` now lives).
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split counting_consolidation into core and topic modules
-
-- `src/menhir/services/counting_consolidation.py` (981 lines) is now a
-  facade re-exporting the full original surface from
-  `counting_consolidation_core.py` (prompt constants, graph protocols,
-  `CountingConsolidationConfig`, perceiver-version helpers; logger name
-  preserved) and three modules (`_run`, `_decide`, `_rebuild`), largest
-  379 lines. Bodies moved verbatim; module name set and all signatures
-  unchanged (facade `__all__` is a superset of the original 13-name
-  list, which is preserved verbatim as a subset).
-- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  unchanged (import-cycle modules +3: the new run/decide/rebuild modules
-  join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
