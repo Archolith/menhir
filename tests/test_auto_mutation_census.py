@@ -203,7 +203,7 @@ CLASSIFIED = {
         ("automatic", "native implementation behind the same gated orphan cleanup"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":
         ("derived", "retires superseded scalar projections"),
-    _I + "falkor_backend/projection_lifecycle.py::FalkorProjectionLifecycleRepository.record_preparation_report":
+    _I + "falkor_backend/projection_lifecycle_retained.py::ProjectionRetainedMixin.record_preparation_report":
         ("derived", "prunes per-host upgrade status reports untouched for 30 days"),
     _I + "falkor_backend/todos_and_artifacts.py::FalkorTodoRepository.delete_todo":
         ("operator", "explicit todo delete"),
