@@ -11,6 +11,10 @@
   unchanged.
 - Backend-choice test seams retargeted from the facade to the
   resolving submodules (`cli_setup_interactive`/`_apply`/`_falkor`).
+  Also fixed in this stack: the autouse saga-latch reset in
+  `tests/conftest.py` now clears `runtime_saga` (where the latch
+  lives post-#1286) instead of only the runtime facade's stale copy,
+  which had made refusal poisoning xdist-scheduling-dependent.
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals unchanged (import-cycle modules +1: `_command` joins the
   existing lazy component).

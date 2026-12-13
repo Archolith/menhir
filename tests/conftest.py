@@ -2095,11 +2095,17 @@ def _clear_saga_admission_refusal():
     so a test that legitimately triggers one does not leak it forward.
     """
     from menhir.core import runtime as _runtime
+    from menhir.core import runtime_saga as _runtime_saga
 
+    # The latch lives in runtime_saga (its mutator declares `global` there);
+    # the facade's re-exported name is a stale copy of the initial None, so
+    # resetting only the facade (pre-split behaviour) no longer clears it.
+    _runtime_saga._saga_admission_refusal = None
     _runtime._saga_admission_refusal = None
     try:
         yield
     finally:
+        _runtime_saga._saga_admission_refusal = None
         _runtime._saga_admission_refusal = None
 
 
