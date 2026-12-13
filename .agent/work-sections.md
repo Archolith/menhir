@@ -40,7 +40,7 @@ Owns how raw episodes, documents, and user prompts enter Menhir, pass secret scr
 
 ### S1.2 Async Enrichment & Graphiti Extraction (`enrichmentEngine`)
 - **Scope:** Durable Neo4j enrichment queue, worker leases/heartbeats, retry/manual-review classification, Graphiti combined extraction & edge invalidation policy, two-tier canonical self binding.
-- **Code:** `src/menhir/services/ingest_queue.py`, `src/menhir/services/ingest_worker.py`, `src/menhir/infrastructure/graphiti_extraction_policy.py`, `src/menhir/infrastructure/graphiti_edge_invalidation.py`, `src/menhir/domain/self_identity.py`, `src/menhir/infrastructure/self_binding.py`
+- **Code:** `src/menhir/services/ingest_queue.py`, `src/menhir/services/ingest_worker.py`, `src/menhir/infrastructure/graphiti_extraction_policy*.py`, `src/menhir/infrastructure/graphiti_edge_invalidation.py`, `src/menhir/domain/self_identity.py`, `src/menhir/infrastructure/self_binding.py`
 - **Tests:** `tests/test_heartbeat_lease_renewal.py`, `tests/test_graphiti_combined_extraction_patch.py`
 - **Docs / Plans:** `workflows/troubleshoot_enrichment_stalls.md`, `workflows/canonical-self-migration-runbook.md`, `adr/0010-deterministic-canonical-self-identity.md`, `plans/menhir-two-tier-self-identity-plan-2026-10-21.md`
 
@@ -58,19 +58,19 @@ Owns turning grounded statements into auditable, rebuildable typed state via the
 
 ### S2.1 Typed Scalar Perception & Grounding (`scalarPerception`)
 - **Scope:** K-sample span-grounded scalar perception, per-kind source-grounding guards (`#411`), approximate/hedged scalar abstention.
-- **Code:** `src/menhir/services/typed_scalar_perception.py`, `src/menhir/services/typed_scalar_rules.py`, `src/menhir/services/perception.py`, `src/menhir/domain/truth/assertion_spans.py`
+- **Code:** `src/menhir/services/typed_scalar_perception.py`, `src/menhir/services/typed_scalar_rules*.py`, `src/menhir/services/perception.py`, `src/menhir/domain/truth/assertion_spans.py`
 - **Tests:** `tests/test_typed_scalar_perception.py`, `tests/test_scalar_source_grounding_411.py`, `tests/test_scalar_hedged_abstention.py`
 - **Docs / Plans:** `../docs/personal-memory-readiness.md`, `plans/menhir-compositional-scalar-identity-2026-08-05.md`, `plans/menhir-deterministic-first-event-scalar-2026-07-30.md`
 
 ### S2.2 Deterministic Fold & Projections (`foldAndViews`)
 - **Scope:** Immutable `TypedAssertion` store, deterministic fold algebra, `ScalarStateView` & `ScalarHistoryView` rebuild/repair, counting consolidation, View-evidence lifecycle.
-- **Code:** `src/menhir/domain/typed_assertion.py`, `src/menhir/domain/fold_algebra.py`, `src/menhir/infrastructure/typed_assertion_repository.py`, `src/menhir/infrastructure/view_repository.py`, `src/menhir/services/scalar_state_service.py`, `src/menhir/services/scalar_consolidation.py`, `src/menhir/services/counting_consolidation.py`, `src/menhir/domain/count_decide.py`
+- **Code:** `src/menhir/domain/typed_assertion.py`, `src/menhir/domain/fold_algebra.py`, `src/menhir/infrastructure/typed_assertion_repository.py`, `src/menhir/infrastructure/view_repository.py`, `src/menhir/services/scalar_state_service*.py`, `src/menhir/services/scalar_consolidation.py`, `src/menhir/services/counting_consolidation*.py`, `src/menhir/domain/count_decide.py`
 - **Tests:** `tests/test_typed_assertion_repository.py`, `tests/test_scalar_state_view.py`, `tests/test_counting_consolidation.py`
 - **Docs / Plans:** `adr/0003-event-fold-view-projection-boundary.md`, `reference/fold-algebra.md`, `workflows/scalar_state_measurement.md`, `plans/menhir-projection-realization-coverage-implementation.md`, `plans/menhir-view-evidence-lifecycle-2026-08-28.md`, `plans/menhir-scalar-counting-plan-2026-10-15.md`
 
 ### S2.3 Anchored Time & Experience Counters (`temporalAndCounters`)
 - **Scope:** Anchored-time resolution & attachment, experience/failure counters, retrieval entropy probes (`view_entropy`).
-- **Code:** `src/menhir/infrastructure/anchored_time_resolver.py`, `src/menhir/infrastructure/anchored_time_attach.py`, `src/menhir/infrastructure/quantstate_repository.py`, `src/menhir/services/failure_counter_bridge.py`, `src/menhir/services/view_entropy.py`
+- **Code:** `src/menhir/infrastructure/anchored_time*.py`, `src/menhir/infrastructure/quantstate_repository.py`, `src/menhir/services/failure_counter_bridge.py`, `src/menhir/services/view_entropy.py`
 - **Tests:** `tests/test_anchored_time_attach.py`, `tests/test_experience_counters_task.py`, `tests/test_view_entropy.py`
 - **Docs / Plans:** `memory-aggregation-under-uncertainty.md`
 
@@ -139,7 +139,7 @@ Owns the deterministic structural code graph in Neo4j and its bridge to semantic
 
 ### S5.1 Deterministic Scanner & Watcher (`projectScanner`)
 - **Scope:** `ingest_project` repository scanning (files, AST symbols, imports, calls, endpoints, tests, deps), 30-minute incremental mtime watcher, project identity binding & write fence.
-- **Code:** `src/menhir/services/project_ingest.py`, `src/menhir/infrastructure/project_scanner.py`, `src/menhir/services/project_identity_service.py`, `src/menhir/infrastructure/structure_write_fence.py`
+- **Code:** `src/menhir/services/project_ingest.py`, `src/menhir/infrastructure/project_scanner*.py`, `src/menhir/services/project_identity_service.py`, `src/menhir/infrastructure/structure_write_fence.py`
 - **Tests:** `tests/test_project_ingest_service.py`, `tests/test_structure_watcher.py`
 
 ### S5.2 Structure Queries & Coverage-Aware Impact (`impactAnalysis`)
@@ -161,7 +161,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 
 ### S6.1 Single-Owner Runtime, MCP & REST (`runtimeAndSurfaces`)
 - **Scope:** `menhir serve` canonical runtime owner, `RuntimeProvider` / `BackendClient` protocol seam, Streamable HTTP (`/mcp-http`) and stdio MCP bridge, 9 MCP resources, 68 profiled tools, public REST API, Hermes adapter.
-- **Code:** `src/menhir/core/runtime*.py`, `src/menhir/core/backend_*.py`, `src/menhir/mcp/server.py`, `src/menhir/mcp/contracts.py`, `src/menhir/mcp/tool_profiles.py`, `src/menhir/mcp/resources.py`, `src/menhir/api/routes.py`, `src/menhir/api/mcp_remote.py`, `integrations/hermes/menhir/`
+- **Code:** `src/menhir/core/runtime*.py`, `src/menhir/core/backend_*.py`, `src/menhir/mcp/server.py`, `src/menhir/mcp/contracts*.py`, `src/menhir/mcp/tool_profiles.py`, `src/menhir/mcp/resources.py`, `src/menhir/api/routes*.py`, `src/menhir/api/mcp_remote.py`, `integrations/hermes/menhir/`
 - **Tests:** `tests/test_mcp_server.py`, `tests/test_tool_profiles.py`, `tests/test_hermes_memory_provider.py`
 - **Docs / Plans:** `endpoints.md`, `tasks-mcp.md`, `workflows/backend-first-mcp.md`, `adr/0004-single-runtime-owner-and-backend-first-access.md`
 
@@ -173,7 +173,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 
 ### S6.3 CLI, Explorer/Labs, Scheduler & Sagas (`opsCliAndExplorer`)
 - **Scope:** `menhir` CLI onboarding/ops commands (`up`, `setup`, `check`, `diagnostics`, `serve-watch`, `console`, `saga`, etc.), Explorer & Recall/Extraction Labs, SQLite-leased maintenance scheduler, recoverable cross-store sagas.
-- **Code:** `src/menhir/cli/`, `src/menhir/explorer/`, `src/menhir/services/maintenance_scheduler.py`, `src/menhir/services/scheduler_lease.py`, `src/menhir/services/scheduler_tasks.py`, `src/menhir/services/saga_reconcile_dispatcher.py`
+- **Code:** `src/menhir/cli/`, `src/menhir/explorer/`, `src/menhir/services/maintenance_scheduler*.py`, `src/menhir/services/scheduler_lease.py`, `src/menhir/services/scheduler_tasks*.py`, `src/menhir/services/saga_reconcile_dispatcher.py`
 - **Tests:** `tests/test_cli_up.py`, `tests/test_explorer_app.py`, `tests/test_feature_taxonomy.py`
 - **Docs / Plans:** `workflows/operations_runbook.md`, `workflows/logging-and-troubleshooting.md`, `adr/0006-recoverable-sagas-for-cross-store-mutations.md`, `plans/menhir-427-saga-journal-truth-plan-2026-11-12.md`
 
@@ -191,7 +191,7 @@ Owns shared infrastructure, storage engines, external-provider boundaries, confi
 
 ### S7.2 Model Providers, Graphiti Fork & Resilience
 - **Scope:** `archolith-graphiti-core` pin & extension hooks, LLM/embedding provider adapters (`openai`, `openai_compat`, `anthropic` scaffold), `EmbeddingCache`, `CircuitBreaker`, DNS/request guards, rolling LLM budgets.
-- **Code:** `src/menhir/infrastructure/graphiti_client.py`, `src/menhir/infrastructure/graphiti_llm_adapter.py`, `src/menhir/infrastructure/graphiti_resolution_policy.py`, `src/menhir/infrastructure/llm.py`, `src/menhir/infrastructure/sync_llm.py`, `src/menhir/infrastructure/embedding_cache.py`, `src/menhir/infrastructure/circuit_breaker.py`
+- **Code:** `src/menhir/infrastructure/graphiti_client*.py`, `src/menhir/infrastructure/graphiti_llm_adapter.py`, `src/menhir/infrastructure/graphiti_resolution_policy.py`, `src/menhir/infrastructure/llm.py`, `src/menhir/infrastructure/sync_llm.py`, `src/menhir/infrastructure/embedding_cache.py`, `src/menhir/infrastructure/circuit_breaker.py`
 - **Tests:** Provider/adapter unit tests + `smoke_test.py`
 - **Docs / Plans:** `architecture.md` (`runtime.providers`)
 

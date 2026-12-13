@@ -168,9 +168,9 @@ Paths are under `src/menhir/` unless they start with `scripts/` or `deploy/`, or
 
 - Locations: `infrastructure/paths.py`, `env_file.py`, `infrastructure/logging_config.py`,
   `config/settings_model.py`, `docker-compose.yml`
-- Memories and lifecycle: `infrastructure/episode_lifecycle.py`, `infrastructure/memory_queries.py`,
+- Memories and lifecycle: `infrastructure/episode_lifecycle*.py`, `infrastructure/memory_queries*.py`,
   `services/ingest_limits.py`, `services/lifecycle_decay.py`, `services/lifecycle_consolidation.py`
-- Erasure: `services/erasure_coordinator.py`, `core/backend_runtime_data_ops.py`,
+- Erasure: `services/erasure_coordinator.py`, `core/backend_runtime_data_ops*.py`,
   `infrastructure/telemetry/erasure_purge.py`, `infrastructure/telemetry/erasure_inventory.py`,
   `mcp/tools/ingest/delete_memory.py`, `mcp/tools/ops/delete_namespace.py`, `cli/__init__.py`
 - TurnEvidence and hooks: `infrastructure/turn_evidence_repository.py`,
@@ -179,8 +179,8 @@ Paths are under `src/menhir/` unless they start with `scripts/` or `deploy/`, or
   `infrastructure/work_artifact_repository.py`, `infrastructure/candidate_repository.py`,
   `infrastructure/structure_queries.py`
 - Telemetry sidecar and retention: `infrastructure/telemetry/store.py`,
-  `infrastructure/telemetry/lifecycle_store_stats.py`, `services/scheduler_tasks.py`,
-  `services/maintenance_scheduler.py`, `infrastructure/graph_operations_prepare.py`
+  `infrastructure/telemetry/lifecycle_store_stats.py`, `services/scheduler_tasks*.py`,
+  `services/maintenance_scheduler*.py`, `infrastructure/graph_operations_prepare.py`
 - OAuth: `api/client_token_store.py`, `api/oauth_refresh_store.py`, `api/auth_code_store.py`
 - Access tiers and tool profiles: `tiers.py`, `access_contract.py`, `mcp/tool_profiles.py`,
   `api/client_policy.py`

@@ -1,4 +1,15 @@
-## 2026-12-12 - Split mcp/contracts into core and topic modules (stacked)
+## 2026-12-13 - Docs: describe the code layout after the god-file decomposition
+
+- `.agent/work-sections.md`, `.agent/architecture.md`, `docs/your-data.md` and
+  `.agent/workflows/troubleshoot_enrichment_stalls.md` now name each split
+  facade together with its `<stem>_<topic>.py` submodule family (globs where
+  they match exactly the facade and its own modules), and architecture.md
+  explains the facade convention and that tests patch the owner submodule.
+- Removed the leftover "(stacked)" markers from the split entries in
+  `CHANGELOG.md` and `CHANGELOG-archive.md`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split mcp/contracts into core and topic modules
 
 - `src/menhir/mcp/contracts.py` (973 lines) is now a facade
   re-exporting the full original surface from `contracts_core.py`
@@ -17,7 +28,7 @@
   totals unchanged (import-cycle modules +2).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules (stacked)
+## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules
 
 - `src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py`
   (996 lines) is now a facade re-exporting the full original surface
@@ -33,7 +44,7 @@
   join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split backend_protocol into section protocols (stacked)
+## 2026-12-12 - Split backend_protocol into section protocols
 
 - `src/menhir/core/backend_protocol.py` (950 lines) is now a facade
   composing `MemoryBackend` from seven section protocols
@@ -45,7 +56,7 @@
   totals and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split cli/setup into core and topic modules (stacked)
+## 2026-12-12 - Split cli/setup into core and topic modules
 
 - `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting
   the full original surface from `cli_setup_core.py`
@@ -67,7 +78,7 @@
   existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split recall_support into core and topic mixins (stacked)
+## 2026-12-12 - Split recall_support into core and topic mixins
 
 - `src/menhir/services/recall_support.py` (964 lines) is now a facade
   keeping shutdown/task-tracking/scheduling, composing
@@ -81,7 +92,7 @@
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split view_models into core and kind modules (stacked)
+## 2026-12-12 - Split view_models into core and kind modules
 
 - `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
   re-exporting the full original surface from
@@ -98,7 +109,7 @@
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split counting_consolidation into core and topic modules (stacked)
+## 2026-12-12 - Split counting_consolidation into core and topic modules
 
 - `src/menhir/services/counting_consolidation.py` (981 lines) is now a
   facade re-exporting the full original surface from
@@ -113,7 +124,7 @@
   join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split core/runtime into core and lifecycle modules (stacked)
+## 2026-12-12 - Split core/runtime into core and lifecycle modules
 
 - `src/menhir/core/runtime.py` (1,084 lines) is now a facade
   re-exporting the full original surface from `runtime_core.py`
@@ -134,7 +145,7 @@
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split mcp/formatters into core and topic modules (stacked)
+## 2026-12-12 - Split mcp/formatters into core and topic modules
 
 - `src/menhir/mcp/formatters.py` (1,008 lines) is now a facade
   re-exporting the full original surface from
@@ -152,17 +163,3 @@
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split api/auth into core and middleware mixins (stacked)
-
-- `src/menhir/api/auth.py` (997 lines) is now a facade keeping
-  `BearerAuthMiddleware.__init__` and its tier/loopback helpers,
-  composing `auth_core.py` (path/tier constants, duplicate-header and
-  identity/session helpers, `ClientPolicyDenied`, OAuth bearer —
-  logger name preserved) and four mixins (`_session`, `_dispatch`,
-  `_client_token`, `_oauth`), largest 331 lines. Bodies moved verbatim;
-  middleware attribute set and all signatures unchanged.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged. No seam retargets were needed (the
-  cf27 `asyncio.to_thread` patch resolves through the stdlib module
-  object either way).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
