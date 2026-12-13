@@ -1,3 +1,24 @@
+## 2026-12-13 - One file-selection ruleset for local ingest and client scans
+
+- `ProjectScanner.scan` now selects files exactly as the client observation scan does, so
+  `ingest_project` and `menhir sync --observation` index the same files and report the same
+  `omitted_files`. Inside a Git work tree that does not ignore the directory (linked worktrees
+  included) the candidates are tracked files plus untracked files Git does not ignore
+  (`git ls-files`); elsewhere the walk applies the root's own `.gitignore`. Both modes omit
+  secret-named files (`.env`, keys), symlinks and junctions, reserved, `:` and case-colliding
+  names, and files over 2 MB, and count them. Git mode needs the git executable; without it
+  the scan uses the walk with the root `.gitignore`. Other git failures (timeout, non-zero
+  exit, unreadable index, unmerged entries) refuse the scan. Behaviour change for local ingest: secret-named and oversize files and
+  in-root file symlinks are no longer indexed, untracked files in a repository now are, and a
+  parent repository's ignore rules apply to a subdirectory scanned on its own.
+- `scan_observation` is the shared scan plus client-only refusals (transfer limits, missing
+  parser). `snapshot/observation_scan._Selector`, the tracked-files helper and the "no tracked
+  files" refusal are gone. A `go.mod` is read through the scan reader and only when selected.
+  Scanner schema version 14 invalidates stored fingerprints so projects re-scan.
+- `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
+  `test_local_scanning_is_untouched_by_this_work`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Preview and stage project structure from a local scanner
 
 - Added a standalone scanner and `menhir sync . --check --observation` for offline review.
@@ -138,26 +159,4 @@
   runtime-checkable `isinstance` semantics unchanged.
 - `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split cli/setup into core and topic modules
-
-- `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting
-  the full original surface from `cli_setup_core.py`
-  (`SetupError`/`SetupItem`, provider/compose key tables, and
-  `_restrict_secret_file` — moved here to break an apply/command
-  import cycle) and seven modules (`_env`, `_falkor`, `_envwrite`,
-  `_discovery`, `_apply`, `_interactive`, `_command`), largest 228
-  lines. Bodies moved verbatim; module name set (64), all 30
-  signatures, and the original 13-name `__all__` (as a subset)
-  unchanged.
-- Backend-choice test seams retargeted from the facade to the
-  resolving submodules (`cli_setup_interactive`/`_apply`/`_falkor`).
-  Also fixed in this stack: the autouse saga-latch reset in
-  `tests/conftest.py` now clears `runtime_saga` (where the latch
-  lives post-#1286) instead of only the runtime facade's stale copy,
-  which had made refusal poisoning xdist-scheduling-dependent.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +1: `_command` joins the
-  existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

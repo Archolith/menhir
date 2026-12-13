@@ -19,8 +19,14 @@ such as an interface method, keeps its first source line. Review the output befo
 sharing, because it may reveal sensitive project details. A scan with an oversized or
 control-character field is refused whole, never trimmed. A preview stays local even
 with server credentials configured. To save it, redirect stdout to a file outside the
-project. Git scans use the current contents of tracked files, including
-uncommitted edits. Other directories use the scanner's filesystem ignore rules.
+project. Inside a Git work tree that does not ignore the directory, the scan covers
+tracked files (with their uncommitted edits) and untracked files Git does not ignore.
+Elsewhere it walks the directory with the root's own `.gitignore`. Git mode needs the
+git executable; without it the scan uses the walk with the root `.gitignore`, and any
+other git failure (timeout, non-zero exit, unreadable index) refuses. Both modes omit
+secret-named files (`.env`, private keys), symlinks and junctions, names that cannot
+be represented on every platform, case-collision groups and files over 2 MB, and
+count them in `omitted_files`. Local `ingest_project` selects files the same way.
 
 For a Python application, use the same entry point directly.
 

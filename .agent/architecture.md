@@ -232,7 +232,13 @@ Direction:
 - future capacity control will reserve llama.cpp throughput for delegate versus memory workloads
 - live episode telemetry now carries a coarse `processing_stage` plus finer `processing_substage` and current LLM task metadata so stalled Graphiti calls can be correlated with the LLM task in flight
 - The standalone scanner wheel packages the same ProjectScanner sources as the server.
-  `snapshot/observation_scan.py` restricts file selection before parsing. `snapshot/observation.py`
+  File selection is one ruleset for local ingest and client scans, owned by
+  `infrastructure/project_scanner_selection.py` and applied inside `ProjectScanner.scan`: git
+  mode (`ls-files` tracked plus untracked-not-ignored, when the root is in a work tree that does
+  not ignore it) or walk mode (root's `.gitignore`), then symlink, secret-name, unrepresentable
+  name, collision and 2 MB rules, with `omitted_files` counted by the scanner.
+  `snapshot/observation_scan.py` is that scan plus client-only refusals (transfer limits, missing
+  parser, unmerged index, unsafe `.gitignore`). `snapshot/observation.py`
   carries every scan field except host-local and server-assigned ones, validates canonical JSON
   and safety bounds on both ends (refusing, never dropping) and `observation_to_scan` rebuilds
   the scan for the server. Observation uploads

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from menhir.infrastructure import project_scanner_core
+from menhir.infrastructure import project_scanner_core, project_scanner_selection
 from menhir.infrastructure.project_scanner import ProjectScanner
 from menhir.snapshot import observation_scan
 from menhir.snapshot.observation_scan import ObservationScanError, scan_observation
@@ -111,7 +111,7 @@ def test_colon_in_name_is_omitted(tmp_path: Path) -> None:
 
 
 def test_oversized_manifest_cannot_supply_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(observation_scan, "_MAX_FILE_BYTES", 12)
+    monkeypatch.setattr(project_scanner_selection, "_MAX_FILE_BYTES", 12)
     (tmp_path / "requirements.txt").write_text("excluded-dependency")
     result = scan_observation(tmp_path)
     assert not result.dependencies and not result.files
@@ -125,7 +125,7 @@ def test_missing_required_parser_refuses_scan(tmp_path: Path, monkeypatch: pytes
         scan_observation(tmp_path)
 
 
-def test_git_keeps_dirty_tracked_content_without_untracked_metadata(tmp_path: Path) -> None:
+def test_git_keeps_dirty_tracked_and_untracked_files_but_not_secrets(tmp_path: Path) -> None:
     def git(*args: str) -> None:
         subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
 
@@ -140,12 +140,15 @@ def test_git_keeps_dirty_tracked_content_without_untracked_metadata(tmp_path: Pa
     (tmp_path / "private/local.py").write_text("def untracked(): pass")
     result = scan_observation(tmp_path)
     assert result.indexed_dirty and result.indexed_commit
-    assert [s.name for s in result.symbols] == ["dirty"]
-    assert not result.directories and not result.dependencies
+    assert sorted(s.name for s in result.symbols) == ["dirty", "untracked"]
+    # Untracked, non-ignored files are observed; the untracked secret is omitted and counted.
+    assert {d.rel_path for d in result.directories} == {"private"}
+    assert "untracked-dependency" in result.dependencies
+    assert result.omitted_files == 1
     git("add", ".env")
     tracked_secret = scan_observation(tmp_path)
-    assert [f.rel_path for f in tracked_secret.files] == ["main.py"]
-    # The tracked secret is omitted and counted; the other untracked files are not.
+    assert sorted(f.rel_path for f in tracked_secret.files) == ["main.py", "private/local.py", "requirements.txt"]
+    # A tracked secret is omitted and counted exactly once, like an untracked one.
     assert tracked_secret.omitted_files == 1
 
 
@@ -157,13 +160,13 @@ def _git(root: Path, *args: str, stdin: str | None = None) -> str:
     return done.stdout.strip()
 
 
-def test_untracked_project_inside_parent_repo_refuses(tmp_path: Path) -> None:
+def test_untracked_project_inside_parent_repo_is_scanned(tmp_path: Path) -> None:
     _git(tmp_path, "init")
     project = tmp_path / "proj"
     project.mkdir()
     (project / "main.py").write_text("def visible(): pass")
-    with pytest.raises(ObservationScanError, match="none are tracked"):
-        scan_observation(project)
+    # Untracked, non-ignored files are part of the project: no refusal, tracked or not.
+    assert [f.rel_path for f in scan_observation(project).files] == ["main.py"]
     _git(tmp_path, "add", "proj/main.py")
     assert [f.rel_path for f in scan_observation(project).files] == ["main.py"]
 
@@ -248,6 +251,6 @@ def test_junction_directory_is_omitted_and_not_counted_as_a_file(tmp_path: Path)
 
 def test_failed_index_is_not_a_filesystem_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / ".git").mkdir()
-    monkeypatch.setattr(observation_scan, "_git", lambda *args: None)
+    monkeypatch.setattr(project_scanner_selection, "run_git", lambda *args: None)
     with pytest.raises(ObservationScanError, match="Git index"):
         scan_observation(tmp_path)

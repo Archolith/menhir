@@ -110,7 +110,7 @@ class IngestScanMixin:
         import asyncio
         import logging as _logging
         from menhir.core.ingest_guard import ensure_ingest_path_allowed
-        from menhir.infrastructure.project_scanner import ProjectScanner
+        from menhir.infrastructure.project_scanner import ProjectScanner, ScanSelectionRefused
         _log = _logging.getLogger(__name__)
         from menhir.domain.project_identity import ensure_scan_root_owns_identity
         from menhir.infrastructure.repo_topology import classify_root
@@ -184,7 +184,7 @@ class IngestScanMixin:
         scanner = ProjectScanner()
         try:
             scan = await asyncio.to_thread(scanner.scan, path, project_name)
-        except OSError as exc:
+        except (OSError, ScanSelectionRefused) as exc:
             # A failed walk leaves the existing index untouched. Give stdio callers
             # the reason through the backend refusal path instead of an opaque 500.
             raise ValueError(f"Project scan refused: {exc}") from exc

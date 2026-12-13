@@ -280,8 +280,12 @@ The preview carries the scan as the server would build it, including signatures,
 line of docstrings, file descriptions and the project description taken from your README.
 A signature ends where the declaration's body begins; a bodyless declaration keeps its first
 source line. No file contents, source bodies or absolute checkout paths are sent.
-Git checkouts use tracked files with local edits. Outside Git, the scanner walks the directory
-using its ignore rules. Keep redirected output outside the project.
+Inside a Git work tree (a linked worktree included) the scan covers tracked files with local
+edits plus untracked files Git does not ignore. Outside Git, or in a directory the enclosing
+work tree ignores, the scanner walks the directory using the root's own `.gitignore`. Secret-named
+files (`.env`, private keys), symlinks and junctions, unrepresentable or case-colliding names and
+files over 2 MB are omitted and counted, never sent, and the same rules apply to
+`ingest_project` on the server. Keep redirected output outside the project.
 
 To stage metadata on a server with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive`, configure
 `MENHIR_BACKEND_URL` and `MENHIR_OPERATOR_KEY` locally. Choose a project key with
