@@ -11,7 +11,12 @@ import pytest
 from menhir.config import MemorySettings
 from menhir.config.feature_flags import EXEMPT, FEATURES, RETIRED
 from menhir.config import feature_flags
-from tests._feature_flag_contract import DYNAMIC_READS, inspect_source, read_sources
+from tests._feature_flag_contract import (
+    DYNAMIC_READS,
+    SETTINGS_MODEL_PATHS,
+    inspect_source,
+    read_sources,
+)
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).parents[1]
@@ -57,7 +62,7 @@ def inventory_errors(features, evidence, model_type=MemorySettings) -> list[str]
                 errors.append(f"invalid emission requirement {key}")
         if not entry.description or not entry.category:
             errors.append(f"missing metadata {key}")
-    outside = {key for key, paths in evidence.reads.items() if paths - {"config/settings_model.py"}}
+    outside = {key for key, paths in evidence.reads.items() if paths - SETTINGS_MODEL_PATHS}
     errors += [f"unregistered env read {key}" for key in outside - envs.keys()]
     for key, entry in features.items():
         if entry.setting and entry.setting not in required and not any(

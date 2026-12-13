@@ -407,7 +407,8 @@ def test_identity_switches_are_wired_through_every_layer():
         "src/menhir/core/runtime.py", "src/menhir/api/routes_handlers.py",
         "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks_consolidate.py",
         "src/menhir/services/scalar_consolidation.py", "src/menhir/services/typed_scalar_service.py",
-        "src/menhir/config/settings_model.py",
+        "src/menhir/config/settings_model.py", "src/menhir/config/settings_model_core.py",
+        "src/menhir/config/settings_model_env.py", "src/menhir/config/settings_model_validation.py",
     ):
         source = (root / relative_path).read_text(encoding="utf-8")
         # Reconciliation is always on since the #168 freeze: settings, runtime and the API no longer
@@ -452,6 +453,8 @@ def test_align_spans_remains_internal_not_settings_reachable():
         "src/menhir/core/runtime.py", "src/menhir/api/routes_handlers.py",
         "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks_consolidate.py",
         "src/menhir/services/scalar_consolidation.py", "src/menhir/config/settings_model.py",
+        "src/menhir/config/settings_model_core.py", "src/menhir/config/settings_model_env.py",
+        "src/menhir/config/settings_model_validation.py",
     ):
         source = (root / relative_path).read_text(encoding="utf-8")
         assert "align_spans" not in source, f"{relative_path} exposes align_spans as a setting"

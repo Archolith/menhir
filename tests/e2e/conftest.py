@@ -100,7 +100,7 @@ def e2e_config() -> E2EConfig:
 
     # Fail at session setup, not mid-lane, if the feature registry has drifted from the
     # settings model: a stale registry silently toggles nothing.
-    validate_registry(REPO_ROOT / "src" / "menhir" / "config" / "settings_model.py")
+    validate_registry(REPO_ROOT / "src" / "menhir" / "config" / "settings_model.py")  # plus settings_model_*.py siblings
 
     # Keep release evidence outside pytest's session scratch tree, which the root
     # conftest removes at teardown. The default directory is gitignored.

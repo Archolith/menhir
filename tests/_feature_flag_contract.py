@@ -5,6 +5,12 @@ import ast
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# The settings model facade and the modules it was split into (core parsers, validation and env mixins).
+SETTINGS_MODEL_PATHS = frozenset({
+    "config/settings_model.py", "config/settings_model_core.py",
+    "config/settings_model_env.py", "config/settings_model_validation.py",
+})
+
 # Exact reviewed dynamic boundaries. Unknown expressions/functions fail closed for review.
 DYNAMIC_READS = {
     ("config/settings_helpers.py", "_getenv", "key"): "Canonical primary/alias wrapper; inspect its callers.",
@@ -119,7 +125,7 @@ def inspect_source(sources: dict[str, str]) -> SourceEvidence:
                         if isinstance(attr, ast.Constant) and all(isinstance(value(k), str) for k in keys):
                             evidence.legacy_bindings.setdefault(str(attr.value), set()).add(
                                 tuple(value(k) for k in keys))
-                if path != "config/settings_model.py":
+                if path not in SETTINGS_MODEL_PATHS:
                     if name == "getattr" and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant):
                         evidence.consumers.add(str(node.args[1].value))
                     if name == "_get_setting" and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant):
@@ -132,12 +138,12 @@ def inspect_source(sources: dict[str, str]) -> SourceEvidence:
                 self.generic_visit(node)
 
             def visit_Attribute(self, node: ast.Attribute) -> None:
-                if path != "config/settings_model.py" and isinstance(node.ctx, ast.Load):
+                if path not in SETTINGS_MODEL_PATHS and isinstance(node.ctx, ast.Load):
                     evidence.consumers.add(node.attr)
                 self.generic_visit(node)
 
         Visitor().visit(tree)
-        if path == "config/settings_model.py":
+        if path in SETTINGS_MODEL_PATHS:
             for node in ast.walk(tree):
                 if isinstance(node, ast.keyword):
                     calls = [c for c in ast.walk(node.value) if isinstance(c, ast.Call)
