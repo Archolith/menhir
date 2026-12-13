@@ -456,7 +456,7 @@ def test_pending_episode_has_exactly_one_production_writer():
                 continue
             rel = path.relative_to(_SRC).as_posix()
             # The adapter delegate forwards to the repository; it originates nothing.
-            if rel == "menhir/infrastructure/memory_graph_adapter.py":
+            if rel.startswith("menhir/infrastructure/memory_graph_adapter"):
                 continue
             callers.add(rel)
     # #469 replay seeding is the one other writer. Its contract: it copies, verbatim, a queue
