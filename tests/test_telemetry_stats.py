@@ -339,6 +339,13 @@ class TestGetMemoryStatsSinceHours:
             started_at=old_time,
             completed_at=old_time,
         )
+        # This test runs on the event loop, so store.record() queues both rows on the shared
+        # off-loop writer (async_writer.py OffLoopObservabilityWritesMixin.record). The reads below
+        # wait only _SQLITE_BUSY_TIMEOUT_S (5 s) for it (store.py _connect) and then proceed WITHOUT
+        # the queued rows; under CPU load that dropped the 50 ms event. Wait for the writer here.
+        from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
+
+        TELEMETRY_WRITER.drain_strict(60.0)
 
         mock_backend = MagicMock()
         mock_backend.fetch_memory_overview = AsyncMock(return_value={
