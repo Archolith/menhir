@@ -33,3 +33,6 @@ deploy/docker-compose.cloudflared.yml -text
 # Published release-note archives are digest-bound by publication-receipt.json.
 # Line-ending normalisation would change the bytes and fail _verify_publication.
 deploy/changes/releases/** -text
+
+# Concurrent changelog entries merge without conflicts
+.agent/CHANGELOG.md merge=union
