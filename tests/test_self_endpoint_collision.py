@@ -16,7 +16,7 @@ from menhir.domain.self_identity import self_subject_endpoint_for_claim
 from menhir.infrastructure.graphiti_extraction_policy import get_extraction_receipt
 from menhir.services import IngestService
 from menhir.services import enrichment_steps as steps
-from menhir.services import scheduler_tasks
+from menhir.services import scheduler_tasks, scheduler_tasks_conflicts
 from menhir.services.enrichment_failures import classify_enrichment_failure
 from tests.test_evidence_publication_intents import _pipeline_context
 
@@ -103,7 +103,7 @@ async def test_worker_collision_parks_evidence_without_any_semantic_dispatch(
     # Repeated scheduler polls must not turn the blocked episode back into pending work.
     retry_events: list[dict[str, object]] = []
     monkeypatch.setattr(
-        scheduler_tasks, "record_failure_event", lambda **data: retry_events.append(data)
+        scheduler_tasks_conflicts, "record_failure_event", lambda **data: retry_events.append(data)
     )
     requeue = AsyncMock(return_value=True)
     retry_service = SimpleNamespace(
