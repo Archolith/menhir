@@ -200,11 +200,25 @@ class _ChunkUploader:
 
         # "No such tool" arrives two different ways and both mean the same thing to a user. A
         # JSON-RPC `error` is the obvious one; the MCP server also answers with a normal result
-        # carrying `isError` and a plain-text body, which is NOT JSON and would otherwise be
-        # reported as an unreadable reply -- the least useful message available for the single
-        # most likely misconfiguration.
+        # carrying `isError` and a plain-text body, which is NOT JSON.
         result = parsed.get("result")
         is_error_result = isinstance(result, dict) and bool(result.get("isError"))
+        if is_error_result and "error" not in parsed:
+            # A real tool refusal arrives as isError with an {ok: false, error: {code, message}}
+            # envelope, either as the JSON text content or as structuredContent. Surface the
+            # server's own code and message instead of masking every refusal as tool_unavailable.
+            structured = result.get("structuredContent") if isinstance(result, dict) else None
+            for candidate in (payload, structured):
+                if (
+                    isinstance(candidate, dict)
+                    and candidate.get("ok") is False
+                    and isinstance(candidate.get("error"), dict)
+                ):
+                    error = candidate["error"]
+                    raise SnapshotUploadError(
+                        str(error.get("code") or "sync.server.refused"),
+                        str(error.get("message") or f"the server refused `{tool}`"),
+                    )
         if "error" in parsed or is_error_result:
             rpc_error = parsed.get("error")
             detail = (
@@ -280,12 +294,6 @@ class _ChunkUploader:
                 sent += len(data)
                 if progress is not None:
                     progress(index + 1, total_chunks)
-            final = self._call(f"get_project_{kind}_status", identity)
-            state = str(final.get("state") or "UNKNOWN")
-            if kind == "observation" and state != "VALIDATED":
-                raise SnapshotUploadError(
-                    "sync.observation.unvalidated", "the server did not validate this observation"
-                )
         except SnapshotUploadError:
             # Free the receiver slot without masking the original failure.
             try:
@@ -293,6 +301,19 @@ class _ChunkUploader:
             except SnapshotUploadError:
                 pass
             raise
+        # Every chunk was accepted, so the upload is SEALED on the server. A failing final
+        # status call must not abort it (the pre-PR archive behaviour): the error propagates
+        # and the sealed upload stays staged for the inactivity TTL.
+        final = self._call(f"get_project_{kind}_status", identity)
+        state = str(final.get("state") or "UNKNOWN")
+        if kind == "observation" and state != "VALIDATED":
+            try:
+                self._call(f"abort_project_{kind}", identity)
+            except SnapshotUploadError:
+                pass
+            raise SnapshotUploadError(
+                "sync.observation.unvalidated", "the server did not validate this observation"
+            )
         return UploadOutcome(
             upload_id=upload_id,
             state=state,
@@ -350,6 +371,7 @@ class ObservationUploader(_ChunkUploader):
             OBSERVATION_VERSION,
             ObservationError,
             decode_observation,
+            observation_contract,
         )
 
         if not isinstance(project_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_key):
@@ -358,9 +380,17 @@ class ObservationUploader(_ChunkUploader):
             decode_observation(payload)
         except ObservationError as exc:
             raise SnapshotUploadError("sync.observation.invalid", "invalid observation payload") from exc
+        contract = observation_contract()
         begun = self._call(
             "begin_project_observation",
-            {"project_key": project_key, "declared_bytes": len(payload), "schema": OBSERVATION_VERSION},
+            {
+                "project_key": project_key,
+                "declared_bytes": len(payload),
+                "schema": contract["schema"],
+                "scanner": contract["scanner"],
+                "policy": contract["policy"],
+                "languages": contract["languages"],
+            },
         )
         schema = begun.get("observation_schema")
         if type(schema) is not int or schema != OBSERVATION_VERSION:

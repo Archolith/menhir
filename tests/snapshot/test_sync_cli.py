@@ -196,12 +196,13 @@ def test_observation_never_falls_back_to_source(repo: Path, args: list[str], mon
     assert "No files sent" in result.stderr
 
 
-def test_observation_refuses_secret_without_partial_json(repo: Path) -> None:
+def test_observation_omits_secret_file_and_never_emits_its_content(repo: Path) -> None:
     (repo / ".env").write_bytes(b"TOKEN=private-value\n")
     _git(repo, "add", "-f", ".env")
     result = runner.invoke(app, ["sync", str(repo), "--observation", "--check"])
-    assert result.exit_code == 1
-    assert not result.stdout_bytes
+    assert result.exit_code == 0
+    assert b"private-value" not in result.stdout_bytes
+    assert b'".env"' not in result.stdout_bytes
     assert "private-value" not in result.stderr
 
 
@@ -215,6 +216,7 @@ def test_send_observation_stages_exact_preview_through_mcp(
 
     from menhir.mcp.tools import registered_tools
     from menhir.mcp.tools.ingest import observation_staging
+    from menhir.snapshot.observation import observation_contract
     from menhir.snapshot.upload_client import ObservationUploader
 
     monkeypatch.setenv("MENHIR_SNAPSHOT_RECEIVE_MODE", "receive")
@@ -227,6 +229,11 @@ def test_send_observation_stages_exact_preview_through_mcp(
 
     def dispatch(self: ObservationUploader, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if tool == "begin_project_observation":
+            contract = observation_contract()
+            assert arguments["schema"] == contract["schema"]
+            assert arguments["scanner"] == contract["scanner"]
+            assert arguments["policy"] == contract["policy"]
+            assert arguments["languages"] == contract["languages"]
             arguments["chunk_bytes"] = 128
         return json.loads(asyncio.run(handlers[tool]().endpoint(**arguments)))
 
@@ -239,3 +246,41 @@ def test_send_observation_stages_exact_preview_through_mcp(
     (blob,) = (tmp_path / "observation-staging").glob("*/blob")
     assert blob.read_bytes() == preview.stdout_bytes
     assert not (tmp_path / "snapshot-staging").exists()
+
+
+def test_send_observation_failure_shows_code_and_message(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from menhir.snapshot.upload_client import SnapshotUploadError
+
+    monkeypatch.setenv("MENHIR_BACKEND_URL", "https://example.invalid")
+    monkeypatch.setenv("MENHIR_OPERATOR_KEY", "test-only-operator")
+
+    def fail(self: object, payload: bytes, *, project_key: str) -> None:
+        raise SnapshotUploadError(
+            "observation.scanner_version",
+            "Server expects scanner 99. Set MENHIR_ALLOW_INSECURE_BACKEND_URL=1 or upgrade.",
+        )
+
+    monkeypatch.setattr(
+        "menhir.snapshot.upload_client.ObservationUploader.upload_bytes", fail
+    )
+    result = runner.invoke(app, ["sync", str(repo), "--send-observation", "widget"])
+    assert result.exit_code == 1
+    assert "observation.scanner_version" in result.stderr
+    assert "Server expects scanner 99" in result.stderr
+    assert "MENHIR_ALLOW_INSECURE_BACKEND_URL" in result.stderr
+
+
+def test_check_observation_bytes_match_preview_functions(repo: Path) -> None:
+    """CLI --check --observation bytes are the wheel preview() bytes.
+
+    scanner preview() is encode_observation(scan_observation(path)); the CLI must
+    print exactly those bytes for the same fixture in the same environment.
+    """
+    from menhir.snapshot.observation import encode_observation
+    from menhir.snapshot.observation_scan import scan_observation
+
+    result = runner.invoke(app, ["sync", str(repo), "--check", "--observation"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout_bytes == encode_observation(scan_observation(repo))

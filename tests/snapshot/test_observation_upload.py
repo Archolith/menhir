@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.project_scanner import ProjectScanResult
-from menhir.snapshot.observation import encode_observation
+from menhir.snapshot.observation import encode_observation, observation_contract
 from menhir.snapshot.protocol import PROVISIONAL_LIMITS, chunk_count, sha256_hex
 from menhir.snapshot.upload_client import (
     ObservationUploader,
@@ -28,7 +28,11 @@ class _Peer:
     def __call__(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(tool)
         if tool == "begin_project_observation":
-            assert args["schema"] == 1
+            contract = observation_contract()
+            assert args["schema"] == contract["schema"]
+            assert args["scanner"] == contract["scanner"]
+            assert args["policy"] == contract["policy"]
+            assert args["languages"] == contract["languages"]
             assert args["project_key"] == "project-1"
             return {
                 "upload_id": "opaque",

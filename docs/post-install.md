@@ -276,7 +276,10 @@ menhir sync . --check --observation
 ```
 
 Review the paths, symbol names, routes and dependencies for sensitive information.
-The preview excludes source bodies, comments, docstrings and absolute checkout paths.
+The preview carries the scan as the server would build it, including signatures, the first
+line of docstrings, file descriptions and the project description taken from your README.
+A signature is the declaration's first source line, so a one-line function can show its
+inline body. No file contents, source bodies or absolute checkout paths are sent.
 Git checkouts use tracked files with local edits. Outside Git, the scanner walks the directory
 using its ignore rules. Keep redirected output outside the project.
 

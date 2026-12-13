@@ -1,4 +1,4 @@
-"""Offline observation scan. The caller must explicitly encode the allowlisted projection."""
+"""Offline observation scan. The caller must explicitly encode the observation."""
 
 from __future__ import annotations
 
@@ -14,7 +14,13 @@ from menhir.infrastructure.project_scanner import (
     ScanReadError,
 )
 from menhir.snapshot.policy import Decision, SelectionPolicy
-from menhir.snapshot.protocol import PROVISIONAL_LIMITS, normalize_bundle_path
+from menhir.infrastructure.project_scanner_core import _ALWAYS_SKIP_DIRS
+from menhir.snapshot.protocol import (
+    PROVISIONAL_LIMITS,
+    BundlePathError,
+    collision_key,
+    normalize_bundle_path,
+)
 
 
 class ObservationScanError(ValueError):
@@ -45,6 +51,15 @@ def _tracked_paths(root: Path) -> tuple[set[str] | None, int]:
     return tracked, omitted
 
 
+def _has_disk_files(root: Path) -> bool:
+    """True when the project directory holds any file the scanner could consider."""
+    for _dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _ALWAYS_SKIP_DIRS]
+        if filenames:
+            return True
+    return False
+
+
 def scan_observation(path: Path) -> ProjectScanResult:
     """Run the shared scanner directly without staging source or contacting a server."""
     try:
@@ -58,19 +73,62 @@ def scan_observation(path: Path) -> ProjectScanResult:
         policy = SelectionPolicy(max_file_bytes=min(PROVISIONAL_LIMITS.max_file_bytes, _MAX_FILE_BYTES))
         omitted = count = total = 0
         directories = {parent.as_posix() for name in tracked or () for parent in Path(name).parents}
+        if tracked is not None and not tracked and not index_omissions and _has_disk_files(root):
+            raise ObservationScanError(
+                "This directory has files but none are tracked by the enclosing Git repository. "
+                "Run `git add` for the files to observe, or scan a tracked directory."
+            )
+        listings: dict[Path, dict[str, int]] = {}
+
+        def collides(file: Path, rel: str) -> bool:
+            # Two names that map to one collision key cannot both be represented. Omitting every
+            # member of the group keeps the result independent of directory enumeration order.
+            parent = file.parent
+            groups = listings.get(parent)
+            if groups is None:
+                groups = listings[parent] = {}
+                prefix = "" if parent == root else parent.relative_to(root).as_posix() + "/"
+                for name in os.listdir(parent):
+                    sibling = prefix + name
+                    if tracked is None or sibling in tracked or sibling in directories:
+                        key = collision_key(sibling)
+                        groups[key] = groups.get(key, 0) + 1
+            return groups.get(collision_key(rel), 0) > 1
 
         def select(file: Path, size: int | None) -> bool:
             nonlocal omitted, count, total
             rel = file.relative_to(root).as_posix()
             if tracked is not None and rel not in (directories if size is None else tracked):
                 return False
+            if size is None:
+                # Directories are never secrets: the file-name check does not apply to them.
+                # Junctions, unrepresentable names and collisions skip the subtree, and a
+                # skipped directory is not a skipped file.
+                if file.is_symlink() or file.is_junction() or ":" in rel:
+                    return False
+                try:
+                    normalize_bundle_path(rel)
+                except BundlePathError:
+                    return False
+                if collides(file, rel):
+                    return False
+                verdict = policy.classify(rel + "/.", 0)
+                return verdict.decision is Decision.INCLUDE
             if file.is_symlink() or file.is_junction():
                 omitted += 1
                 return False
-            verdict = policy.classify(normalize_bundle_path(rel), size or 0)
-            if verdict.decision is Decision.REFUSE:
-                raise ObservationScanError(f"Refused {rel}: {verdict.explanation}")
-            if verdict.decision is Decision.OMIT:
+            try:
+                normalized = normalize_bundle_path(rel)
+            except BundlePathError:
+                omitted += 1
+                return False
+            if ":" in rel or collides(file, rel):
+                omitted += 1
+                return False
+            verdict = policy.classify(normalized, size)
+            if verdict.decision is not Decision.INCLUDE:
+                # OMIT, and REFUSE for secret-named files: the file never leaves the machine
+                # and the scan still succeeds. Omissions are counted, not fatal.
                 omitted += 1
                 return False
             if size is not None:

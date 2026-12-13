@@ -3,6 +3,11 @@
 - Added a standalone scanner and `menhir sync . --check --observation` for offline review.
   Use `--send-observation PROJECT_KEY` to send structural metadata to an enabled MCP receiver.
   A validation receipt leaves the graph unchanged. Plain sync still uploads source archives.
+- The observation is lossless for the scan: it carries signatures, first docstring lines,
+  descriptions, decorators, overloads, every edge and all coverage lists, and
+  `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
+  same graph. Validation enforces safety bounds and refuses the whole observation instead of
+  dropping rows. No file contents or source bodies are sent.
 - Local `ingest_project` continues to use the shared scanner directly.
 
 ## 2026-12-13 - Split settings_model into core and topic modules

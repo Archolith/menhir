@@ -23,7 +23,8 @@ def _send(project_key: str, payload: bytes) -> None:
         )
     except SnapshotUploadError as exc:
         sys.exit(
-            f"Observation upload failed ({ascii(exc.code)}). No source archive sent."
+            f"Observation upload failed ({ascii(exc.code)}): {ascii(str(exc))}. "
+            "No source archive sent."
         )
     if outcome.state != "VALIDATED":
         sys.exit("Server did not confirm observation validation.")

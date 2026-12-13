@@ -8,8 +8,14 @@ python -m menhir_scanner /path/to/project
 ```
 
 A successful scan prints one JSON observation on stdout and its size on stderr.
-Review paths, dependency names and symbol names before sharing. They may reveal
-sensitive project details even when source bodies are excluded. A preview stays
+The observation carries everything the scanner extracts, so a server can rebuild the
+same scan: paths, directory purposes, file descriptions, the project description from
+your README, symbol names, signatures, the first line of each docstring, decorators,
+overloads as separate rows, dependency names, routes, imports, test and call edges.
+No file contents or source bodies are sent. A signature is the declaration's first
+source line, so a one-line function can show its inline body. Review the output
+before sharing, because it may reveal sensitive project details. A scan with an
+oversized or control-character field is refused whole, never trimmed. A preview stays
 local even with server credentials configured. To save it, redirect stdout to a file
 outside the project. Git scans use the current contents of tracked files, including
 uncommitted edits. Other directories use the scanner's filesystem ignore rules.

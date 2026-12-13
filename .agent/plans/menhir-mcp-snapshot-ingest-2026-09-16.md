@@ -57,9 +57,9 @@ server-local parity tests. Never serialize the dataclass wholesale.
 
 | Part | Contract |
 | --- | --- |
-| Envelope | Schema, scanner and selection-policy versions, parser versions, optional commit and dirty state, coverage and omission counts, digest over deterministic ordered records and metadata. |
-| Structure | Relative paths, file roles, symbol names, kinds, parents and lines, sanitized dependency names, endpoint identifiers and typed containment, declaration, import, test, call and exposure relationships. Use snapshot-local references. |
-| Excluded | Source bytes, absolute roots, Git URLs, arbitrary properties, descriptions, docstrings, signatures, decorator text, literal values and credentials. Omit unresolved external targets with counts. |
+| Envelope | Schema, scanner and selection-policy versions, parser versions, commit, normalised repository locator and dirty state, coverage counts (discovered, eligible, indexed, omitted files), digest over deterministic sorted records and metadata. |
+| Structure | Every `ProjectScanResult` field except `name`, `root_path`, `project_id` and the identity and scan generations: stack, descriptions, directory purposes, file roles, mtimes, stack roots and test runners, every symbol row (signature, first docstring line, decorator, parent, kind, line; overloads are separate rows), dependencies, endpoints, import, test and call edges (carried as the scanner produced them, including edges to unscanned targets), cross-project references, truncated and unread file lists and nested repositories. `observation_to_scan` rebuilds the scan so remote and local ingest write the same graph. |
+| Excluded | Source bytes and bodies, absolute roots, credentials in locators, server identity and generation fields. Validation checks bounds (length caps, control characters, non-negative ints, finite mtimes) and refuses the whole observation on any violation; it never drops or rewrites a row. |
 | Authority | Server-issued upload handle bound to authenticated owner, project, workspace, generation and expiry. Reject client authority fields, graph IDs, arbitrary labels and write instructions. |
 
 Names and paths can still be sensitive. The proposed sync --check runs offline and previews the

@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import re
 import threading
+import time
+from dataclasses import dataclass, replace
 from typing import Any
 
 from menhir.infrastructure.paths import state_dir
@@ -26,6 +29,7 @@ from menhir.snapshot.observation import (
     OBSERVATION_VERSION,
     ObservationError,
     decode_observation,
+    observation_contract,
 )
 from menhir.snapshot.protocol import (
     PROVISIONAL_LIMITS,
@@ -44,23 +48,91 @@ from menhir.snapshot.receive import (
 _LOCK = threading.Lock()
 
 
-def _validate(receiver: StagingReceiver, record: UploadRecord) -> None:
-    """Recheck persisted bytes on every SEALED read, including after a restart."""
+@dataclass(frozen=True)
+class _ValidatedRecord(UploadRecord):
+    """A SEALED record whose payload has been decoded exactly once.
+
+    ``validated`` and ``validation_digest`` are persisted on the record so later
+    status calls and byte-identical replays do not re-run ``decode_observation``.
+    """
+
+    validated: bool = False
+    validation_digest: str | None = None
+
+    def as_json(self) -> dict[str, Any]:
+        data = super().as_json()
+        data["validated"] = self.validated
+        data["validation_digest"] = self.validation_digest
+        return data
+
+
+def _read_validation_marker(receiver: StagingReceiver, record: UploadRecord) -> tuple[bool, str | None]:
+    """Read the persisted validation verdict from the record JSON.
+
+    The receiver itself parses ``UploadRecord`` and intentionally ignores these
+    extra fields, so this helper reads the sidecar record directly.
+    """
+    path = receiver.root / record.upload_id / "record.json"
     try:
-        with (receiver.root / record.upload_id / "blob").open("rb") as stream:
-            payload = stream.read(record.declared_bytes + 1)
-        if len(payload) != record.declared_bytes:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, None
+    if not isinstance(raw, dict):
+        return False, None
+    digest = raw.get("validation_digest")
+    return raw.get("validated") is True, digest if type(digest) is str else None
+
+
+def _check_blob_integrity(record: UploadRecord, payload: bytes) -> None:
+    """Cheap re-verification of staged bytes against the stored chunk digests."""
+    if len(payload) != record.declared_bytes:
+        raise ObservationError()
+    for i, digest in record.received.items():
+        start = i * record.chunk_bytes
+        if sha256_hex(payload[start : start + record.chunk_bytes]) != digest:
             raise ObservationError()
-        for i, digest in record.received.items():
-            start = i * record.chunk_bytes
-            if sha256_hex(payload[start : start + record.chunk_bytes]) != digest:
-                raise ObservationError()
-        decode_observation(payload)
+
+
+def _read_blob(receiver: StagingReceiver, record: UploadRecord) -> bytes:
+    with (receiver.root / record.upload_id / "blob").open("rb") as stream:
+        return stream.read(record.declared_bytes + 1)
+
+
+def _fail_sealed_record(receiver: StagingReceiver, record: UploadRecord) -> None:
+    """Rewrite a sealed-but-invalid record as FAILED and drop its blob immediately."""
+    failed = replace(
+        record,
+        state=UploadState.FAILED,
+        failure_code="observation.invalid",
+        updated_at=time.time(),
+    )
+    receiver._write_record(failed)
+    receiver._drop_blob(record.upload_id)
+
+
+def _validate_sealed_payload(
+    receiver: StagingReceiver, record: UploadRecord, *, decode: bool = True
+) -> tuple[bytes | None, ReceiveError | None, str | None]:
+    """Decode the sealed payload outside the lock.
+
+    Returns ``(payload, None, digest)`` on success or ``(None, error, None)`` on
+    refusal. The caller re-takes the lock to write the verdict and re-checks the
+    record state before mutating anything.
+    """
+    try:
+        payload = _read_blob(receiver, record)
+        _check_blob_integrity(record, payload)
+        if decode:
+            decode_observation(payload)
+        return payload, None, sha256_hex(payload)
     except (OSError, ObservationError):
-        raise ReceiveError(
+        error = ReceiveError(
             "observation.invalid",
-            "Observation validation failed. No graph changed. Abort and retry with a new scan.",
-        ) from None
+            "Observation validation failed. The payload was not produced by a compatible "
+            "scanner; upgrade the scanner (update menhir or archolith-menhir-scanner) to "
+            "match this server and re-scan. No graph changed.",
+        )
+        return None, error, None
 
 
 def _put(receiver: StagingReceiver, principal: str, **kwargs: Any) -> UploadRecord:
@@ -101,20 +173,57 @@ def _stage(operation: str, principal: str, **kwargs: Any) -> dict[str, Any]:
         receiver = StagingReceiver(state_dir() / "observation-staging")
         if operation == "begin":
             record = receiver.begin(principal=principal, **kwargs)
+            needs_validation = False
         else:
             receiver.sweep()
             if operation == "abort":
                 record = receiver.abort(principal=principal, **kwargs)
+                needs_validation = False
             elif operation == "put":
                 record = _put(receiver, principal, **kwargs)
+                needs_validation = record.state is UploadState.SEALED
             else:
                 record = receiver.status(principal=principal, **kwargs)
-        result = _record_json(record)
-        result["observation_schema"] = OBSERVATION_VERSION
-        if record.state is UploadState.SEALED:
-            _validate(receiver, record)
-            result["state"] = "VALIDATED"
-        return result
+                needs_validation = record.state is UploadState.SEALED
+            already_validated = needs_validation and _read_validation_marker(receiver, record)[0]
+
+    payload_digest: str | None = None
+    validation_error: ReceiveError | None = None
+    if needs_validation:
+        # Decode outside the process-global lock: a 32 MiB decode can allocate
+        # hundreds of megabytes and must not block every other observation call.
+        # The verdict is written below after re-taking the lock and re-checking
+        # the record state, so a concurrent abort or expiry cannot resurrect a
+        # terminal upload.
+        _, validation_error, payload_digest = _validate_sealed_payload(
+            receiver, record, decode=not already_validated
+        )
+
+    if validation_error is not None:
+        with _LOCK:
+            receiver = StagingReceiver(state_dir() / "observation-staging")
+            record = receiver.status(principal=principal, upload_id=record.upload_id)
+            if record.state is UploadState.SEALED:
+                _fail_sealed_record(receiver, record)
+        raise validation_error from None
+
+    if needs_validation and not already_validated:
+        with _LOCK:
+            receiver = StagingReceiver(state_dir() / "observation-staging")
+            record = receiver.status(principal=principal, upload_id=record.upload_id)
+            if record.state is UploadState.SEALED and not _read_validation_marker(receiver, record)[0]:
+                record = _ValidatedRecord(
+                    **record.__dict__,  # type: ignore[arg-type]
+                    validated=True,
+                    validation_digest=payload_digest,
+                )
+                receiver._write_record(record)
+
+    result = _record_json(record)
+    result["observation_schema"] = OBSERVATION_VERSION
+    if record.state is UploadState.SEALED:
+        result["state"] = "VALIDATED"
+    return result
 
 
 class _ObservationTool(_StagingTool):
@@ -160,6 +269,9 @@ class BeginProjectObservationTool(_ObservationTool):
         project_key: str,
         declared_bytes: int,
         schema: int,
+        scanner: int,
+        policy: int,
+        languages: str,
         chunk_bytes: int | None = None,
         namespace: str = "",
     ) -> str:
@@ -169,14 +281,39 @@ class BeginProjectObservationTool(_ObservationTool):
             project_key: Opaque quota key of 1–128 ASCII letters, digits, underscores or hyphens.
             declared_bytes: Exact payload length in bytes, up to 32 MiB.
             schema: Required observation version, currently 1.
+            scanner: Required scanner schema version from observation_contract().
+            policy: Required bundle policy version from observation_contract().
+            languages: Required language-set digest from observation_contract().
             chunk_bytes: Optional chunk size up to 2 MiB, at most 4096 chunks per observation.
             namespace: Empty uses the configured namespace. Grants no publication rights.
         """
         self._guard()
-        if type(schema) is not int or schema != OBSERVATION_VERSION:
+        contract = observation_contract()
+        if type(schema) is not int or schema != contract["schema"]:
             raise McpToolRefusal(
                 "Unsupported observation schema. Nothing reserved. Use v1.",
                 code="observation.schema",
+            )
+        if type(scanner) is not int or scanner != contract["scanner"]:
+            raise McpToolRefusal(
+                f"Server expects scanner {contract['scanner']}. Upgrade the scanner "
+                "(update menhir or archolith-menhir-scanner) to match this server; "
+                "re-scanning with the same version cannot succeed.",
+                code="observation.scanner_version",
+            )
+        if type(policy) is not int or policy != contract["policy"]:
+            raise McpToolRefusal(
+                f"Server expects policy {contract['policy']}. Upgrade the scanner "
+                "(update menhir or archolith-menhir-scanner) to match this server; "
+                "re-scanning with the same version cannot succeed.",
+                code="observation.policy_version",
+            )
+        if type(languages) is not str or languages != contract["languages"]:
+            raise McpToolRefusal(
+                f"Server expects languages digest {contract['languages']}. Upgrade the scanner "
+                "(update menhir or archolith-menhir-scanner) to match this server; "
+                "re-scanning with the same version cannot succeed.",
+                code="observation.languages",
             )
         size = PROVISIONAL_LIMITS.chunk_bytes if chunk_bytes is None else chunk_bytes
         if not (
@@ -229,7 +366,8 @@ class GetProjectObservationStatusTool(_ObservationTool):
     name = "get_project_observation_status"
     title = "Get Project Observation Status"
     scope = ToolScope.OBJECT
-    read_only_hint = True
+    # Not read-only: status sweeps the staging root, which can rewrite records to EXPIRED and
+    # delete terminal blobs, so clients must not auto-approve it as a read-only tool.
     description = "Check observation validation or resume a transfer. Recheck after filling the first 64 missing chunks."
 
     async def endpoint(self, upload_id: str) -> str:

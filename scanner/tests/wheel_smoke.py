@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from menhir_scanner import preview
 from menhir_scanner.__main__ import main
-from menhir_scanner.snapshot.observation import decode_observation
+from menhir_scanner.snapshot.observation import decode_observation, observation_contract
 from menhir_scanner.snapshot.upload_client import ObservationUploader
 
 
@@ -58,6 +58,12 @@ class InstalledScannerTest(unittest.TestCase):
                 self.assertEqual(
                     call.call_args_list[0].args[1]["project_key"], "sample"
                 )
+                contract = observation_contract()
+                begin_args = call.call_args_list[0].args[1]
+                self.assertEqual(begin_args["schema"], contract["schema"])
+                self.assertEqual(begin_args["scanner"], contract["scanner"])
+                self.assertEqual(begin_args["policy"], contract["policy"])
+                self.assertEqual(begin_args["languages"], contract["languages"])
                 self.assertEqual(
                     base64.b64decode(call.call_args_list[1].args[1]["data_b64"]),
                     payload,
@@ -67,6 +73,33 @@ class InstalledScannerTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "MENHIR_OPERATOR_KEY"):
                     main()
                 call.assert_not_called()
+
+    def test_expected_observation_matches_when_configured(self) -> None:
+        expected_path = os.environ.get("MENHIR_EXPECTED_OBSERVATION")
+        if not expected_path:
+            return
+        expected = Path(expected_path).read_bytes()
+        fixture = os.environ.get("MENHIR_EXPECTED_FIXTURE")
+        if fixture:
+            self.assertEqual(preview(Path(fixture)), expected)
+            return
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "app.py").write_text(
+                'def greet():\n    return "canary-private"\n', encoding="utf-8"
+            )
+            (root / "web.ts").write_text(
+                "export function hello() { return 42; }\n", encoding="utf-8"
+            )
+            try:
+                data = json.loads(expected)
+                for row in data.get("files", []):
+                    target = root / row[0]
+                    if target.is_file():
+                        os.utime(target, (row[4], row[4]))
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                pass
+            self.assertEqual(preview(root), expected)
 
     def test_offline_preview(self) -> None:
         self.assertIsNone(importlib.util.find_spec("menhir"))

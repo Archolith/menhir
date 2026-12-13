@@ -189,7 +189,7 @@ def _observation(path: Path, project_key: str | None) -> None:
     try:
         payload = encode_observation(scan_observation(path))
     except (ValueError, OSError) as exc:
-        typer.echo(f"Local observation failed: {exc}", err=True)
+        typer.echo(f"Local observation failed: {ascii(str(exc))}", err=True)
         raise typer.Exit(code=1) from exc
     if project_key is None:
         typer.echo(payload, nl=False)
@@ -202,7 +202,10 @@ def _observation(path: Path, project_key: str | None) -> None:
     try:
         result = ObservationUploader(url, auth_key=key).upload_bytes(payload, project_key=project_key)
     except SnapshotUploadError as exc:
-        typer.echo(f"Observation upload failed ({ascii(exc.code)}). No source archive sent.", err=True)
+        typer.echo(
+            f"Observation upload failed ({ascii(exc.code)}): {ascii(str(exc))}. No source archive sent.",
+            err=True,
+        )
         raise typer.Exit(code=1) from exc
     if result.state != "VALIDATED":
         typer.echo("Server did not confirm observation validation.", err=True)

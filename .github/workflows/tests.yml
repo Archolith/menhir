@@ -228,6 +228,20 @@ jobs:
         working-directory: menhir
         run: pytest -v -m timing
 
+      - name: Build scanner wheel and run its smoke test
+        working-directory: menhir
+        run: |
+          python -m pip install build
+          python -m build scanner --wheel --outdir "$RUNNER_TEMP/scanner-wheel"
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" "$RUNNER_TEMP"/scanner-wheel/*.whl
+          fixture="$RUNNER_TEMP/fixture"
+          mkdir -p "$fixture"
+          printf 'def greet():\n    return "canary-private"\n' > "$fixture/app.py"
+          printf 'export function hello() { return 42; }\n' > "$fixture/web.ts"
+          menhir sync "$fixture" --check --observation > "$RUNNER_TEMP/expected.bin"
+          MENHIR_EXPECTED_OBSERVATION="$RUNNER_TEMP/expected.bin" MENHIR_EXPECTED_FIXTURE="$fixture" "$RUNNER_TEMP/wheel-env/bin/python" -I scanner/tests/wheel_smoke.py
+
   # The same offline suite on the other supported platform and the newest Python that
   # `requires-python = ">=3.12"` admits. Windows 11 is a primary supported platform and was
   # otherwise only covered by manual runs. A separate job, so `offline-tests` keeps its name.

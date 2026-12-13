@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -38,20 +39,75 @@ def test_filesystem_selection_guards_fixed_reads_and_nested_repos(
     assert not result.dependencies and not result.imports
     assert [symbol.name for symbol in result.symbols] == ["visible"]
     assert [nested.name for nested in result.nested_repos] == ["child"]
-    assert result.omitted_files == 1
+    # `.menhir` is an omitted directory, not an omitted file: only files are counted.
+    assert result.omitted_files == 0
     assert not any(d.rel_path == ".menhir" for d in result.directories)
 
 
-def test_refusal_precedes_parsing_and_does_not_change_local_scan(
+def test_secret_named_file_is_omitted_before_parsing_and_scan_succeeds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     (tmp_path / "main.py").write_text("def visible(): pass")
     (tmp_path / ".env.py").write_text("def forbidden(): pass")
-    with monkeypatch.context() as scoped:
-        scoped.setattr(project_scanner_core, "read_text_utf8", lambda _: pytest.fail("parsed before refusal"))
-        with pytest.raises(ObservationScanError, match="dotenv"):
-            scan_observation(tmp_path)
+    reads: set[str] = set()
+    real_read = project_scanner_core.read_text_utf8
+
+    def record(path: str | Path) -> str:
+        reads.add(Path(path).name)
+        return real_read(path)
+
+    monkeypatch.setattr(project_scanner_core, "read_text_utf8", record)
+    result = scan_observation(tmp_path)
+    assert ".env.py" not in reads
+    assert [f.rel_path for f in result.files] == ["main.py"]
+    assert [s.name for s in result.symbols] == ["visible"]
+    assert result.omitted_files == 1
+    monkeypatch.undo()
     assert "visible" in {s.name for s in ProjectScanner().scan(tmp_path).symbols}
+
+
+def test_secret_like_directory_name_is_not_refused(tmp_path: Path) -> None:
+    (tmp_path / ".env").mkdir()
+    (tmp_path / ".env/pyvenv.cfg").write_text("home = x")
+    (tmp_path / "main.py").write_text("def visible(): pass")
+    result = scan_observation(tmp_path)
+    assert ".env" in {d.rel_path for d in result.directories}
+    assert result.omitted_files == 0
+    # The whole observation must also encode and decode: the server applies the same rule.
+    from menhir.snapshot.observation import decode_observation, encode_observation
+
+    decode_observation(encode_observation(result))
+
+
+def test_unrepresentable_and_colliding_names_are_omitted_not_fatal(tmp_path: Path) -> None:
+    (tmp_path / "main.py").write_text("def visible(): pass")
+    (tmp_path / "Readme.md").write_text("a")
+    (tmp_path / "README.md").write_text("b")
+    expected = 2
+    if os.name != "nt":
+        (tmp_path / "aux.c").write_text("int x;")  # reserved device name on Windows
+        expected += 1
+    if len({p.name for p in tmp_path.iterdir()}) < 3:
+        pytest.skip("case-insensitive filesystem cannot hold a case collision")
+    result = scan_observation(tmp_path)
+    assert [f.rel_path for f in result.files] == ["main.py"]
+    # Every member of a collision group is omitted, independent of enumeration order.
+    assert result.omitted_files == expected
+    from menhir.snapshot.observation import decode_observation, encode_observation
+
+    decode_observation(encode_observation(result))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="NTFS treats a colon as an alternate data stream")
+def test_colon_in_name_is_omitted(tmp_path: Path) -> None:
+    (tmp_path / "main.py").write_text("def visible(): pass")
+    try:
+        (tmp_path / "t:1.md").write_text("x")
+    except OSError:
+        pytest.skip("filesystem forbids ':' in names")
+    result = scan_observation(tmp_path)
+    assert [f.rel_path for f in result.files] == ["main.py"]
+    assert result.omitted_files == 1
 
 
 def test_oversized_manifest_cannot_supply_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -87,8 +143,102 @@ def test_git_keeps_dirty_tracked_content_without_untracked_metadata(tmp_path: Pa
     assert [s.name for s in result.symbols] == ["dirty"]
     assert not result.directories and not result.dependencies
     git("add", ".env")
-    with pytest.raises(ObservationScanError, match="dotenv"):
+    tracked_secret = scan_observation(tmp_path)
+    assert [f.rel_path for f in tracked_secret.files] == ["main.py"]
+    # The tracked secret is omitted and counted; the other untracked files are not.
+    assert tracked_secret.omitted_files == 1
+
+
+def _git(root: Path, *args: str, stdin: str | None = None) -> str:
+    done = subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", *args],
+        cwd=root, check=True, capture_output=True, text=True, input=stdin,
+    )
+    return done.stdout.strip()
+
+
+def test_untracked_project_inside_parent_repo_refuses(tmp_path: Path) -> None:
+    _git(tmp_path, "init")
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "main.py").write_text("def visible(): pass")
+    with pytest.raises(ObservationScanError, match="none are tracked"):
+        scan_observation(project)
+    _git(tmp_path, "add", "proj/main.py")
+    assert [f.rel_path for f in scan_observation(project).files] == ["main.py"]
+
+
+def test_empty_git_checkout_without_files_does_not_refuse(tmp_path: Path) -> None:
+    _git(tmp_path, "init")
+    assert scan_observation(tmp_path).files == []
+
+
+def test_unmerged_index_refuses(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "a.py").write_text("def a(): pass\n")
+    _git(tmp_path, "add", "a.py")
+    _git(tmp_path, "commit", "-m", "base")
+    _git(tmp_path, "checkout", "-b", "other")
+    (tmp_path / "a.py").write_text("def other(): pass\n")
+    _git(tmp_path, "commit", "-am", "other")
+    _git(tmp_path, "checkout", "main")
+    (tmp_path / "a.py").write_text("def mine(): pass\n")
+    _git(tmp_path, "commit", "-am", "mine")
+    merge = subprocess.run(["git", "merge", "other"], cwd=tmp_path, capture_output=True)
+    assert merge.returncode != 0
+    with pytest.raises(ObservationScanError, match="merge conflicts"):
         scan_observation(tmp_path)
+
+
+def test_index_symlink_and_gitlink_entries_are_omitted_even_as_plain_files(tmp_path: Path) -> None:
+    _git(tmp_path, "init")
+    (tmp_path / "main.py").write_text("def visible(): pass\n")
+    (tmp_path / "link.py").write_text("def hidden(): pass\n")  # plain file on disk
+    _git(tmp_path, "add", "main.py")
+    blob = _git(tmp_path, "hash-object", "-w", "--stdin", stdin="main.py")
+    _git(tmp_path, "update-index", "--add", "--cacheinfo", f"120000,{blob},link.py")
+    sub = tmp_path / "sub"
+    _git(tmp_path, "init", str(sub))
+    (sub / "inner.py").write_text("def inner(): pass\n")
+    _git(sub, "add", "inner.py")
+    _git(sub, "commit", "-m", "inner")
+    commit = _git(sub, "rev-parse", "HEAD")
+    _git(tmp_path, "update-index", "--add", "--cacheinfo", f"160000,{commit},sub")
+    result = scan_observation(tmp_path)
+    assert [f.rel_path for f in result.files] == ["main.py"]
+    assert result.omitted_files == 2  # one 120000 entry, one 160000 entry
+    assert [s.name for s in result.symbols] == ["visible"]
+
+
+def test_nested_repo_is_recorded_identically_by_plain_and_observation_scans(tmp_path: Path) -> None:
+    _git(tmp_path, "init")
+    (tmp_path / "main.py").write_text("def visible(): pass\n")
+    _git(tmp_path, "add", "main.py")
+    sub = tmp_path / "sub"
+    _git(tmp_path, "init", str(sub))
+    (sub / "inner.py").write_text("def inner(): pass\n")
+    _git(sub, "add", "inner.py")
+    _git(sub, "commit", "-m", "inner")
+    commit = _git(sub, "rev-parse", "HEAD")
+    _git(tmp_path, "update-index", "--add", "--cacheinfo", f"160000,{commit},sub")
+    plain = ProjectScanner().scan(tmp_path)
+    observed = scan_observation(tmp_path)
+    assert [n.rel_path for n in plain.nested_repos] == ["sub"]
+    assert observed.nested_repos == plain.nested_repos
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS junctions are Windows-only")
+def test_junction_directory_is_omitted_and_not_counted_as_a_file(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real/a.py").write_text("def a(): pass\n")
+    made = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(tmp_path / "jn"), str(tmp_path / "real")],
+        capture_output=True,
+    )
+    assert made.returncode == 0
+    result = scan_observation(tmp_path)
+    assert [f.rel_path for f in result.files] == ["real/a.py"]
+    assert result.omitted_files == 0
 
 
 def test_failed_index_is_not_a_filesystem_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

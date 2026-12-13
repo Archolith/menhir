@@ -280,8 +280,9 @@ class ProjectScanner:
                 full_d = os.path.join(dirpath, d)
                 if d in _ALWAYS_SKIP_DIRS or (at_root and d in _ROOT_ONLY_SKIP_DIRS):
                     continue
-                if select is not None and not select(Path(full_d), None):
-                    continue
+                # The select hook runs AFTER the nested-repo boundary check below, so a
+                # submodule or clone the hook would reject (for example a gitlink absent from
+                # a Git index) is still recorded as containment exactly as a plain scan does.
                 if _is_nested_repo(full_d):
                     # Boundary, not a subtree: record the containment, do not descend.
                     #
@@ -302,6 +303,8 @@ class ProjectScanner:
                         nested_repos.append(
                             NestedRepo(rel_path=rel, name=os.path.basename(rel))
                         )
+                    continue
+                if select is not None and not select(Path(full_d), None):
                     continue
                 if _matches_gitignore(full_d, root, gitignore_patterns):
                     continue
