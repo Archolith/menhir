@@ -155,7 +155,7 @@ Deferred enrichment now runs behind a persistent backend runtime, with MCP stdio
 Direction:
 
 - plain reads stay side-effect free
-- `core/runtime.py` is now the canonical runtime owner for init, shutdown, and runtime state; `mcp/lifecycle.py` is a thin stdio-client lifespan wrapper plus a small compatibility surface for flagged-memory bootstrap helpers
+- `core/runtime.py` (a facade; the code lives in `core/runtime_init.py` for init/start/stop and lifespan, `core/runtime_shutdown.py` for shutdown, `core/runtime_support.py` for runtime state, plus `runtime_core.py`, `runtime_preflight*.py`, `runtime_saga.py`, `runtime_scheduler.py` and `runtime_startup.py`) is now the canonical runtime owner for init, shutdown, and runtime state; `mcp/lifecycle.py` is a thin stdio-client lifespan wrapper plus a small compatibility surface for flagged-memory bootstrap helpers
 - runtime preflight now produces an explicit capability snapshot (`neo4j_ready`, `embedder_ready`, `llm_ready`) that the HTTP surface exposes directly for readiness and debugging
 - `menhir serve` constructs one immutable `MemorySettings` snapshot and shares it with HTTP auth, the embedded OAuth AS, client-token storage, and the backend runtime; request handlers do not reread OAuth/HTTP environment variables
   - `config/oauth.py` owns `OAuthConfig` and its snapshot/legacy-environment builder
@@ -191,7 +191,7 @@ Direction:
   atomically commits or restores the prior image and release authority
 - all 54 MCP tools declare a title, reviewed safety annotations, and a minimum OAuth scope; startup
   rejects an incomplete or tier-incoherent declaration before the catalog is served
-- `core/backend_protocol.py` + `core/backend_impl.py` now define the backend-first MCP contract
+- `core/backend_protocol.py` (a facade composing the section protocols in `core/backend_protocol_{ingest,ops,recall,structure,telemetry,temporal,todos}.py`) + `core/backend_impl.py` now define the backend-first MCP contract
   - `RuntimeProvider` wraps in-process `BuildArtifacts` + telemetry into serializable backend operations
   - `BackendClient` maps the same protocol onto an internal-only HTTP transport at `/api/internal/backend/{operation}`
   - `core/backend_config.py` resolves backend transport credentials without depending on MCP
@@ -214,13 +214,13 @@ Direction:
   - `api/mcp_remote.py` now builds the remote transport through a dedicated tool-only constructor so the public remote contract is narrow by design, not just by omission
 - runtime state is tracked through an explicit typed lifecycle state container instead of an ad hoc dict-only bag
   - owned runtime state fields: `built`, `session`, `scheduler`, `init_task`, `startup_runtime_task`, `shutdown_task`, `flagged_bootstrap_reads`
-- MCP contract cleanup now has a shared class-based endpoint layer in `mcp/contracts.py`
+- MCP contract cleanup now has a shared class-based endpoint layer in `mcp/contracts.py` (a facade; `BaseJsonResource` lives in `mcp/contracts_resource.py`, `BaseTextTool` / `BaseJsonTool` in `mcp/contracts_tool.py`)
   - JSON resources register through `BaseJsonResource`, which centralizes telemetry wrapping, JSON rendering, and structured JSON error envelopes
   - all MCP tools now register through explicit `BaseTextTool` / `BaseJsonTool` contracts instead of ad hoc per-file telemetry and formatting
   - `mcp/server.py` and `mcp/tools/__init__.py` are now wiring modules, not compatibility barrels for individual tool handlers
 - each bot/client can spawn its own `menhir.mcp.server` process in multi-bot environments, but those stdio processes are now backend clients rather than independent runtime owners
 - scheduler-owned jobs now handle stale lease recovery and bounded failed-retry sweeps
-- `services/scheduler_tasks.py` retains the stable personal-memory scheduler entry point, while
+- `services/scheduler_tasks.py` (a facade; `consolidate_personal_memory` now lives in `services/scheduler_tasks_consolidate.py`) retains the stable personal-memory scheduler entry point, while
   `services/scalar_consolidation.py` owns typed-scalar dirty selection, paged perception/cursors,
   duplicate-counter retirement, and scalar repair/reconciliation; both counter and scalar phases
   receive the same per-run LLM call counter and budget
@@ -269,7 +269,8 @@ src/menhir/
 |                     WardenLabel, ANCHOR_KINDS, KIND_TO_SIGNAL, DIVERSITY_FAMILY, SOURCE_CONFIDENCE_* constants
 |- infrastructure/    GraphBackend, Neo4jRepository, GraphitiClient, MemoryGraphAdapter, schema bootstrap
 |   |- neo4j_backend/  Implements backend operations through the Neo4j repositories
-|   |- graphiti_extraction_policy.py  Menhir extraction-receipt/payload/binding policy on the fork's extraction hook
+|   |- graphiti_extraction_policy.py  facade; topic modules graphiti_extraction_policy_{anchored_time,clients,core,endpoints,instructions,payload,receipt,repair_context,self_binding}.py
+|                                  Menhir extraction-receipt/payload/binding policy on the fork's extraction hook
 |   |- graphiti_resolution_policy.py  Menhir identity-gate / candidate-filter / pre-resolution adapters + resolver seam
 |   |- graphiti_llm_adapter.py        Menhir LLM retry/strict-schema/RequestGuard adapter subclass
 |   |- telemetry/store.py  SQLite connection and schema owner
@@ -281,7 +282,8 @@ src/menhir/
 |   |- view_query_repository.py  event-lane timeline View methods: record/fetch/list/retire + exact EVENT_HISTORY_ENTRY draw
 |- services/          IngestService, RecallService, ScoringService, LifecycleService, MaintenanceScheduler
 |   |- scalar_consolidation.py  Typed-scalar backfill, cursor, retirement, and repair runner
-|   |- typed_scalar_rules.py  Deterministic scalar extraction, gating, temporal, and binding rules
+|   |- typed_scalar_rules.py  facade; topic modules typed_scalar_rules_{binding,commit,gate,grounding,parse,prompt,proposal,semantics,source,temporal}.py
+|                            Deterministic scalar extraction, gating, temporal, and binding rules
 |   |- typed_scalar_persistence.py  Assertion persistence and pending-binding repair
 |   |- typed_scalar_service.py  Stateful scalar activation and perception coordinator
 |   |- event_history_service.py  Deterministic exact-lane event timeline rebuild from the durable assertion log (Phase 2)
@@ -292,7 +294,8 @@ src/menhir/
 |   |- event_history_authority.py  Event History Phase 4: structured EventAuthorityVerdict for conservative first-person queries
 |   |- recall_service.py  Public RecallService dataclass and API facade (conditional event-history authority layer)
 |   |- recall_policies.py  Pure retrieval, temporal, and authority policy helpers
-|   |- recall_support.py  Rehydration, facet/frontier, adjacency, and post-recall operations
+|   |- recall_support.py  facade; topic modules recall_support_{adjacency,core,frontier,pending,rehydration}.py
+|                        Rehydration, facet/frontier, adjacency, and post-recall operations
 |   |- recall_pipeline.py  Candidate acquisition, scoring, enrichment, and result assembly (source memories ranked by cosine, returned oldest first)
 |   |- context_builder.py  build_context: ranked memories first, then source memories admitted one at a time by rank within max_tokens
 |   |- ingest_service.py  Public IngestService dataclass and composition facade
@@ -308,6 +311,16 @@ Project tooling:
 |- smoke_test.py          Quick Neo4j connectivity check (no LLM)
 |- tests/                 Pytest suite (unit + online markers)
 ```
+
+Large modules are split into a facade plus topic modules. The facade stays at the original path and re-exports the
+original surface, so import paths are unchanged; the code lives in sibling files named `<stem>_<topic>.py`
+(for example `infrastructure/graphiti_extraction_policy.py` plus `graphiti_extraction_policy_core.py`). The
+same families exist for `memory_queries`, `memory_graph_adapter`, `episode_lifecycle`, `graphiti_client`,
+`anchored_time`, `scheduler_tasks`, `maintenance_scheduler`, `api/routes`, `api/auth`, `core/runtime` and others;
+list the directory (`<stem>*.py`) to find a family. The moved code reads its own module's globals, so a test that
+patches a name must patch the owner submodule, not the facade; patching the facade does not affect code that now
+lives in a submodule. Two families use a longer prefix: `cli/setup.py` uses `cli/cli_setup_*.py` and
+`explorer/app.py` uses `explorer/explorer_app_*.py`.
 
 ## Current Runtime Shape
 
@@ -578,7 +591,7 @@ The system has a working ingestion pipeline:
    - SQLite sidecar expansion: `lifecycle_actions` and `memory_revisions` tables
    - Telemetry aggregation: p50/p95 latency, failure summaries, enrichment rate, lifecycle stats
 
-7. **Explorer** (`explorer/app.py`, `explorer/integration.py`)
+7. **Explorer** (`explorer/app.py` facade over `explorer/explorer_app_{core,helpers,router}.py`, `explorer/integration.py`)
     - Mounted at `/explorer` on the main FastAPI app for inspecting the memory graph
     - Shares the backend's Neo4j pool and supervised lifecycle (single process, one port)
     - Recent episodes, sessions, flagged nodes, entity search
@@ -591,7 +604,7 @@ The system has a working ingestion pipeline:
       persistent/promoted entities touched by a session (but not stamped with its
       session_id due to conservative stamping) will not appear. "Session graph"
       means "records stamped with this session," not "everything this session touched."
-    - **Bench-run explorer** (`explorer/bench_runs.py`): filesystem catalog + read-only task
+    - **Bench-run explorer** (`explorer/bench_runs.py` facade; code in `explorer/bench_runs_{audit,catalog,checkpoint,core,helpers,identity,outcomes,reader}.py`): filesystem catalog + read-only task
       projection for LongMemEval benchmark runs. Routes under `/explorer/recall-lab/bench-runs/`.
       Reads manifests/checkpoints from `MENHIR_BENCH_RESULTS_ROOT`. Only the configured active
       run (`MENHIR_BENCH_ACTIVE_RUN_ID`) joins artifact data with live graph projections.
@@ -662,7 +675,7 @@ ingestion boundary owns:
 |---|---|
 | `domain/self_identity.py` | the ONE UUID formula, the evidence contract, node-level subject authority |
 | `services/ingest_intake.py` | admission gate decides whether a `user`/`manual` claim is grounded |
-| `services/enrichment_steps.py` | reconstructs the identity context from the claimed episode |
+| `services/enrichment_steps.py` (facade; code in `enrichment_steps_extraction.py`) | reconstructs the identity context from the claimed episode |
 | `infrastructure/self_binding.py` | rewrites the proven human across the extraction payload |
 | `infrastructure/graphiti_resolution_policy.py` | withholds a bound self and, in `enforce`, isolates canonical self from ordinary resolution |
 

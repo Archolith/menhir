@@ -1,4 +1,19 @@
-## 2026-12-12 - Split polyglot_treesitter into core and extraction modules (stacked)
+## 2026-12-12 - Split api/auth into core and middleware mixins
+
+- `src/menhir/api/auth.py` (997 lines) is now a facade keeping
+  `BearerAuthMiddleware.__init__` and its tier/loopback helpers,
+  composing `auth_core.py` (path/tier constants, duplicate-header and
+  identity/session helpers, `ClientPolicyDenied`, OAuth bearer —
+  logger name preserved) and four mixins (`_session`, `_dispatch`,
+  `_client_token`, `_oauth`), largest 331 lines. Bodies moved verbatim;
+  middleware attribute set and all signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged. No seam retargets were needed (the
+  cf27 `asyncio.to_thread` patch resolves through the stdlib module
+  object either way).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split polyglot_treesitter into core and extraction modules
 
 - `src/menhir/infrastructure/polyglot_treesitter.py` (1,029 lines) is
   now a facade re-exporting the full original surface from
@@ -12,7 +27,7 @@
   existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split explorer/app into core, helpers, and router modules (stacked)
+## 2026-12-12 - Split explorer/app into core, helpers, and router modules
 
 - `src/menhir/explorer/app.py` (1,035 lines) is now a facade keeping
   `create_app` (and its no-module-level-app rationale comment),
@@ -28,7 +43,7 @@
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split scalar_state_service into core and topic mixins (stacked)
+## 2026-12-12 - Split scalar_state_service into core and topic mixins
 
 - `src/menhir/services/scalar_state_service.py` (1,034 lines) is now a
   facade keeping construction, mode properties, and fold/current reads,
@@ -40,7 +55,7 @@
   and import-cycle count unchanged. No census retargets were needed.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split routes_support into core helpers and model modules (stacked)
+## 2026-12-12 - Split routes_support into core helpers and model modules
 
 - `src/menhir/api/routes_support.py` (1,047 lines) is now a facade
   re-exporting the full original surface from `routes_support_core.py`
@@ -56,7 +71,7 @@
   redistributed with rule totals and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split scheduler_tasks into core and job-area modules (stacked)
+## 2026-12-12 - Split scheduler_tasks into core and job-area modules
 
 - `src/menhir/services/scheduler_tasks.py` (1,055 lines) is now a facade
   re-exporting the full original surface from
@@ -74,15 +89,15 @@
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split backend_client_ops into topic mixins (stacked on #1277)
+## 2026-12-12 - Split backend_client_ops into topic mixins
 
 - `src/menhir/core/backend_client_ops.py` (1,062 lines) is now a facade
   composing seven topic mixins (`_queue`, `_recall`, `_records`,
   `_conflicts`, `_operator`, `_todos`, `_candidates`) over the original
   imports, largest 219 lines. Bodies moved verbatim; the composed
   `BackendClientOpsMixin` attribute set and all 100 signatures
-  unchanged. First split stacked on the previous decomp PR (#1277)
-  instead of branching off main, so CI validates on this tip.
+  unchanged. Split verified on its own PR tip
+  in CI.
 - `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

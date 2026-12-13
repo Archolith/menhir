@@ -183,6 +183,6 @@ An open proxy request for hours is not a valid reason to inflate the enrichment 
 ## Related Files
 
 - `src/menhir/services/ingest_service.py`
-- `src/menhir/infrastructure/graphiti_client.py`
+- `src/menhir/infrastructure/graphiti_client*.py` (facade plus `graphiti_client_*` topic modules)
 - `src/menhir/infrastructure/observability.py`
-- `src/menhir/infrastructure/memory_graph_adapter.py`
+- `src/menhir/infrastructure/memory_graph_adapter*.py` (facade plus `memory_graph_adapter_*` topic modules)
