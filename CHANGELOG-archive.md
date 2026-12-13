@@ -1,3 +1,21 @@
+## 2026-12-12 - Split maintenance_scheduler into core and lifecycle mixins
+
+- `src/menhir/services/maintenance_scheduler.py` (1,222 lines) is now a
+  facade keeping the `@dataclass MaintenanceScheduler` field block
+  verbatim (84 fields, order/defaults unchanged) and `_ProjectionLane`,
+  composing `maintenance_scheduler_core.py` (constants,
+  `_LeaseLostDuringJob`, `_JobState`, logger name preserved) and four
+  mixins: `_startup` (incl. `__post_init__`), `_lease`, `_runloop`,
+  `_jobs`. Largest module is 403 lines.
+- Patch seams and source-reading tests retargeted to owning submodules
+  (telemetry patches → runloop, job-factory patches → jobs, erasure-job
+  patch → runloop, cf100 renewal count / cf166 registration / plumbing /
+  reserved-key census across the split). OpenAI timeout allowlist
+  redistributed (lease 1 + runloop 2).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split view_write_repository into core and writer mixins
 
 - `src/menhir/infrastructure/view_write_repository.py` (1,245 lines) is

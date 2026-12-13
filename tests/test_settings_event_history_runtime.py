@@ -92,10 +92,12 @@ def test_runtime_threads_scalar_settings_when_scalar_on(monkeypatch) -> None:
         def status_snapshot(self):
             return {"running": True}
 
-    monkeypatch.setattr(runtime, "MaintenanceScheduler", _FakeScheduler)
-    monkeypatch.setattr(runtime, "_state", SimpleNamespace(scheduler=None))
-    monkeypatch.setattr(runtime, "make_view_embedder", lambda settings: None)
-    monkeypatch.setattr(runtime, "view_embedder_version", lambda settings: "test")
+    monkeypatch.setattr("menhir.core.runtime_scheduler.MaintenanceScheduler", _FakeScheduler)
+    _fake_state = SimpleNamespace(scheduler=None)
+    monkeypatch.setattr("menhir.core.runtime_init._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.make_view_embedder", lambda settings: None)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.view_embedder_version", lambda settings: "test")
     monkeypatch.setattr(
         "menhir.infrastructure.sync_llm.make_sync_chat",
         lambda *a, **k: _llm,
@@ -145,10 +147,12 @@ def test_runtime_off_path_does_not_create_sync_chat_for_these_paths(monkeypatch)
             return {"running": True}
 
     monkeypatch.setattr("menhir.infrastructure.sync_llm.make_sync_chat", _fake_make_sync_chat)
-    monkeypatch.setattr(runtime, "MaintenanceScheduler", _FakeScheduler)
-    monkeypatch.setattr(runtime, "_state", SimpleNamespace(scheduler=None))
-    monkeypatch.setattr(runtime, "make_view_embedder", lambda settings: None)
-    monkeypatch.setattr(runtime, "view_embedder_version", lambda settings: "test")
+    monkeypatch.setattr("menhir.core.runtime_scheduler.MaintenanceScheduler", _FakeScheduler)
+    _fake_state = SimpleNamespace(scheduler=None)
+    monkeypatch.setattr("menhir.core.runtime_init._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.make_view_embedder", lambda settings: None)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.view_embedder_version", lambda settings: "test")
     settings = MemorySettings(
         personal_memory_scalar_state_enabled=False,
         personal_memory_counting_enabled=False,
@@ -191,9 +195,11 @@ def test_runtime_registers_only_requested_personal_memory_lanes(
     monkeypatch.setattr("menhir.infrastructure.sync_llm.make_sync_chat", _make_chat)
     monkeypatch.setattr(MaintenanceScheduler, "start", _start_without_lease)
     monkeypatch.setattr(MaintenanceScheduler, "status_snapshot", lambda self: {"running": True})
-    monkeypatch.setattr(runtime, "_state", SimpleNamespace(scheduler=None))
-    monkeypatch.setattr(runtime, "make_view_embedder", lambda settings: None)
-    monkeypatch.setattr(runtime, "view_embedder_version", lambda settings: "test")
+    _fake_state = SimpleNamespace(scheduler=None)
+    monkeypatch.setattr("menhir.core.runtime_init._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.make_view_embedder", lambda settings: None)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.view_embedder_version", lambda settings: "test")
     captured = _capture_consolidate(monkeypatch)
     settings = MemorySettings(
         personal_memory_scalar_state_enabled=scalar,
@@ -230,9 +236,11 @@ def test_scalar_only_without_chat_provider_does_not_register_job(monkeypatch) ->
     monkeypatch.setattr("menhir.infrastructure.sync_llm.make_sync_chat", lambda *a, **k: None)
     monkeypatch.setattr(MaintenanceScheduler, "start", _start_without_lease)
     monkeypatch.setattr(MaintenanceScheduler, "status_snapshot", lambda self: {"running": True})
-    monkeypatch.setattr(runtime, "_state", SimpleNamespace(scheduler=None))
-    monkeypatch.setattr(runtime, "make_view_embedder", lambda settings: None)
-    monkeypatch.setattr(runtime, "view_embedder_version", lambda settings: "test")
+    _fake_state = SimpleNamespace(scheduler=None)
+    monkeypatch.setattr("menhir.core.runtime_init._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler._state", _fake_state)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.make_view_embedder", lambda settings: None)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.view_embedder_version", lambda settings: "test")
     settings = MemorySettings(
         personal_memory_scalar_state_enabled=True,
         verifier_sync_enabled=False,

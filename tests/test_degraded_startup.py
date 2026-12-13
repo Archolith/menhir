@@ -382,12 +382,12 @@ class TestInitializeServicesDegradedMode:
         try:
             runtime_mod._state.clear_all()
             monkeypatch.setattr(runtime_mod.MemorySettings, "from_env", classmethod(lambda cls: settings))
-            monkeypatch.setattr(runtime_mod, "collect_runtime_capabilities", lambda *args, **kwargs: caps)
-            monkeypatch.setattr(runtime_mod, "build_memory_services", lambda *args, **kwargs: built)
-            monkeypatch.setattr(runtime_mod, "prepare_memory_runtime", _fake_prepare)
-            monkeypatch.setattr(runtime_mod, "new_session", lambda user_id: session)
+            monkeypatch.setattr("menhir.core.runtime_init.collect_runtime_capabilities", lambda *args, **kwargs: caps)
+            monkeypatch.setattr("menhir.core.runtime_init.build_memory_services", lambda *args, **kwargs: built)
+            monkeypatch.setattr("menhir.core.runtime_init.prepare_memory_runtime", _fake_prepare)
+            monkeypatch.setattr("menhir.core.runtime_init.new_session", lambda user_id: session)
             start_scheduler = AsyncMock()
-            monkeypatch.setattr(runtime_mod, "_start_scheduler", start_scheduler)
+            monkeypatch.setattr("menhir.core.runtime_init._start_scheduler", start_scheduler)
 
             resolved_built, resolved_session = await runtime_mod._initialize_services()
 
@@ -438,12 +438,12 @@ class TestInitializeServicesDegradedMode:
         try:
             runtime_mod._state.clear_all()
             monkeypatch.setattr(runtime_mod.MemorySettings, "from_env", classmethod(lambda cls: settings))
-            monkeypatch.setattr(runtime_mod, "collect_runtime_capabilities", lambda *args, **kwargs: caps)
-            monkeypatch.setattr(runtime_mod, "build_memory_services", lambda *args, **kwargs: built)
-            monkeypatch.setattr(runtime_mod, "prepare_memory_runtime", _fake_prepare)
-            monkeypatch.setattr(runtime_mod, "new_session", lambda user_id: session)
+            monkeypatch.setattr("menhir.core.runtime_init.collect_runtime_capabilities", lambda *args, **kwargs: caps)
+            monkeypatch.setattr("menhir.core.runtime_init.build_memory_services", lambda *args, **kwargs: built)
+            monkeypatch.setattr("menhir.core.runtime_init.prepare_memory_runtime", _fake_prepare)
+            monkeypatch.setattr("menhir.core.runtime_init.new_session", lambda user_id: session)
             start_scheduler = AsyncMock()
-            monkeypatch.setattr(runtime_mod, "_start_scheduler", start_scheduler)
+            monkeypatch.setattr("menhir.core.runtime_init._start_scheduler", start_scheduler)
 
             resolved_built, resolved_session = await runtime_mod._initialize_services()
 

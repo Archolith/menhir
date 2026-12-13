@@ -1,3 +1,24 @@
+## 2026-12-12 - Split core/runtime into core and lifecycle modules (stacked)
+
+- `src/menhir/core/runtime.py` (1,084 lines) is now a facade
+  re-exporting the full original surface from `runtime_core.py`
+  (logger name preserved, init/saga-gate timeouts) and five modules:
+  `_startup` (initial scan + artifact reconcile), `_saga` (dispatcher,
+  admission refusal global with its mutators, backlog recovery),
+  `_scheduler` (scheduler start/stop, orphan recovery), `_shutdown`
+  (cleanup/shutdown), `_init` (service initialization, bootstrap,
+  MCP lifespan, start/stop). Largest module is 363 lines. Bodies moved
+  verbatim; module name set and all signatures unchanged.
+- Patch seams retargeted to owning modules: scheduler construction
+  patches → scheduler module, `_state` replacements → the same fake
+  object installed in both init and scheduler modules (they read the
+  singleton through separate bindings), saga-observe/capabilities/
+  build/prepare/session patches → init module; OpenAI timeout
+  allowlist entry → `runtime_init.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split mcp/formatters into core and topic modules (stacked)
 
 - `src/menhir/mcp/formatters.py` (1,008 lines) is now a facade
@@ -133,24 +154,6 @@
 - Backend/tier/runtime-context patch seams in tests retargeted to the
   owning handler modules (whole-file fixtures patch every module that
   resolves `_get_backend`).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split maintenance_scheduler into core and lifecycle mixins
-
-- `src/menhir/services/maintenance_scheduler.py` (1,222 lines) is now a
-  facade keeping the `@dataclass MaintenanceScheduler` field block
-  verbatim (84 fields, order/defaults unchanged) and `_ProjectionLane`,
-  composing `maintenance_scheduler_core.py` (constants,
-  `_LeaseLostDuringJob`, `_JobState`, logger name preserved) and four
-  mixins: `_startup` (incl. `__post_init__`), `_lease`, `_runloop`,
-  `_jobs`. Largest module is 403 lines.
-- Patch seams and source-reading tests retargeted to owning submodules
-  (telemetry patches → runloop, job-factory patches → jobs, erasure-job
-  patch → runloop, cf100 renewal count / cf166 registration / plumbing /
-  reserved-key census across the split). OpenAI timeout allowlist
-  redistributed (lease 1 + runloop 2).
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
