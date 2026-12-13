@@ -176,7 +176,7 @@ CLASSIFIED = {
         ("operator", "explicit scalar-state migration; no caller in src"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.restore_rebound_assertions":
         ("derived", "assertion rebind"),
-    _I + "view_write_repository.py::ViewWriteRepositoryMixin._replace_fact_provenance":
+    _I + "view_write_repository_fact_provenance.py::ViewWriteFactProvenanceMixin._replace_fact_provenance":
         ("derived", "view provenance rewrite"),
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
     _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":

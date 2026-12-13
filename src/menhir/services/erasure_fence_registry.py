@@ -199,19 +199,19 @@ COPIERS: tuple[CopierEntry, ...] = (
         "puts rederive under G-copy",
     ),
     CopierEntry(
-        _I + "view_write_repository", "ViewWriteRepositoryMixin._write_version",
+        _I + "view_write_repository_write", "ViewWriteVersionMixin._write_version",
         "view text derived from live evidence episodes", Gate.UNFENCED,
         "P5 lane G O-3: gated by the namespace fence lock (generation) plus a live-evidence "
         "recheck, not erasing_ops/epoch/marker; empty $eps passes vacuously. Decide whether that "
         "satisfies G-copy",
     ),
     CopierEntry(
-        _I + "view_write_repository", "ViewWriteRepositoryMixin._refresh_fact_provenance",
+        _I + "view_write_repository_fact_provenance", "ViewWriteFactProvenanceMixin._refresh_fact_provenance",
         "view provenance refresh (n += $refresh)", Gate.UNFENCED,
         "P5 lane G O-3: same fence-lock (generation) + live-evidence gating as _write_version",
     ),
     CopierEntry(
-        _I + "view_write_repository", "ViewWriteRepositoryMixin._replace_fact_provenance",
+        _I + "view_write_repository_fact_provenance", "ViewWriteFactProvenanceMixin._replace_fact_provenance",
         "view provenance replace (n += $refresh)", Gate.UNFENCED,
         "P5 lane G O-3: same fence-lock (generation) + live-evidence gating as _write_version",
     ),

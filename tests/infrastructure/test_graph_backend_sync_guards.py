@@ -269,7 +269,9 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/vector_indexes.py", "db.index.vector."): 5,
     ("infrastructure/verifier_repository.py", "datetime("): 7,
     ("infrastructure/view_projection_repair.py", "datetime("): 12,
-    ("infrastructure/view_write_repository.py", "datetime("): 5,
+    ("infrastructure/view_write_repository.py", "datetime("): 2,
+    ("infrastructure/view_write_repository_fact_provenance.py", "datetime("): 1,
+    ("infrastructure/view_write_repository_write.py", "datetime("): 2,
     ("infrastructure/work_artifact_repository.py", "EXISTS {"): 1,
     ("infrastructure/work_artifact_repository.py", "elementId("): 4,
 }
@@ -487,7 +489,8 @@ _ENGINE_SWITCH_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/typed_assertion_write_repository.py", "isinstance-falkor"): 5,
     ("infrastructure/vector_indexes.py", "isinstance-falkor"): 2,
     ("infrastructure/view_write_repository.py", "_is_falkor"): 2,
-    ("infrastructure/view_write_repository.py", "_is_falkor_write_plan"): 4,
+    ("infrastructure/view_write_repository.py", "_is_falkor_write_plan"): 1,
+    ("infrastructure/view_write_repository_write.py", "_is_falkor_write_plan"): 3,
     ("infrastructure/view_write_repository.py", "isinstance-falkor"): 2,
 }
 

@@ -1,3 +1,19 @@
+## 2026-12-12 - Split view_write_repository into core and writer mixins
+
+- `src/menhir/infrastructure/view_write_repository.py` (1,245 lines) is
+  now a facade keeping `KINDS`, `__init__`, and the small execution
+  helpers, composing `view_write_repository_core.py` (constraint-error
+  guard, logger name preserved, lost-update prefix,
+  `ViewWriteConflict`) and four mixins (`_anchors`, `_write`,
+  `_provenance`, `_fact_provenance`), largest 446 lines
+  (`_write_version` alone). Bodies moved verbatim; repository attribute
+  set, signatures, and `KINDS` unchanged.
+- Erasure copier registry, auto-mutation census, and sync-guard
+  baselines redistributed to the owning submodules (totals preserved).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +1).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split bench_runs into core constants and topic modules
 
 - `src/menhir/explorer/bench_runs.py` (1,470 lines) is now a facade
@@ -129,18 +145,4 @@
   timeout); source-text tests read the owning step modules.
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
   and no new import-cycle modules.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split the episode_lifecycle god file into core and repository mixins
-
-- `src/menhir/infrastructure/episode_lifecycle.py` (2,777 lines) is now a facade
-  composing eight mixins over `episode_lifecycle_core.py` (shared constants,
-  helpers, and the `_EpisodeGraphTime` clock base; logger name preserved):
-  pending, twins, embedding, evidence, claim, ready, processing, and self.
-  Bodies moved verbatim; construction and signatures unchanged.
-- Census/registry relocations: erasure-fence registry, auto-mutation and retire
-  censuses, cf127/sync-guard baselines (totals preserved), Graphiti coverage
-  ratchet (writers counted across the family), cf158 converted sites, and the
-  cf200 call-site list. `scripts/quality_ratchet_baseline.json` redistributed
-  with rule totals unchanged (nine modules join the existing cycle component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

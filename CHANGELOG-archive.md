@@ -1,3 +1,17 @@
+## 2026-12-11 - Split the episode_lifecycle god file into core and repository mixins
+
+- `src/menhir/infrastructure/episode_lifecycle.py` (2,777 lines) is now a facade
+  composing eight mixins over `episode_lifecycle_core.py` (shared constants,
+  helpers, and the `_EpisodeGraphTime` clock base; logger name preserved):
+  pending, twins, embedding, evidence, claim, ready, processing, and self.
+  Bodies moved verbatim; construction and signatures unchanged.
+- Census/registry relocations: erasure-fence registry, auto-mutation and retire
+  censuses, cf127/sync-guard baselines (totals preserved), Graphiti coverage
+  ratchet (writers counted across the family), cf158 converted sites, and the
+  cf200 call-site list. `scripts/quality_ratchet_baseline.json` redistributed
+  with rule totals unchanged (nine modules join the existing cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the memory_graph_adapter god file into delegate mixins
 
 - `src/menhir/infrastructure/memory_graph_adapter.py` (2,803 lines, 317 methods) is now a
