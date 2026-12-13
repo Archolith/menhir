@@ -1,3 +1,24 @@
+## 2026-12-12 - Split core/runtime into core and lifecycle modules
+
+- `src/menhir/core/runtime.py` (1,084 lines) is now a facade
+  re-exporting the full original surface from `runtime_core.py`
+  (logger name preserved, init/saga-gate timeouts) and five modules:
+  `_startup` (initial scan + artifact reconcile), `_saga` (dispatcher,
+  admission refusal global with its mutators, backlog recovery),
+  `_scheduler` (scheduler start/stop, orphan recovery), `_shutdown`
+  (cleanup/shutdown), `_init` (service initialization, bootstrap,
+  MCP lifespan, start/stop). Largest module is 363 lines. Bodies moved
+  verbatim; module name set and all signatures unchanged.
+- Patch seams retargeted to owning modules: scheduler construction
+  patches → scheduler module, `_state` replacements → the same fake
+  object installed in both init and scheduler modules (they read the
+  singleton through separate bindings), saga-observe/capabilities/
+  build/prepare/session patches → init module; OpenAI timeout
+  allowlist entry → `runtime_init.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split mcp/formatters into core and topic modules
 
 - `src/menhir/mcp/formatters.py` (1,008 lines) is now a facade
