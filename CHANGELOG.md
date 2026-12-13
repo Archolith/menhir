@@ -1,3 +1,19 @@
+## 2026-12-11 - Split the typed_scalar_rules god file into topic modules
+
+- `src/menhir/services/typed_scalar_rules.py` (3,145 lines) is now a facade re-exporting
+  the original module surface from ten topic modules: `typed_scalar_rules_source.py`,
+  `_prompt`, `_proposal`, `_grounding`, `_parse`, `_gate`, `_commit`, `_semantics`,
+  `_temporal`, and `_binding`. Function bodies moved verbatim; imports and signatures
+  unchanged, including the private names tests import from the facade.
+- Two import cycles in the naive slicing were broken by ownership, not lazy imports:
+  `_req_episode_index` moved to the proposal module, the gate decision types/constants
+  to the gate module, `_occurrence_count_value` to parse, and binding's
+  `TypedScalarProposal` import is TYPE_CHECKING-only (annotation-only use).
+- `tests/test_high_wave5_explorer_domain.py` — the normalized-frequency source check now
+  reads `typed_scalar_rules_parse.py`. `scripts/quality_ratchet_baseline.json` —
+  redistributed per file with rule totals unchanged and no new import-cycle modules.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the memory_queries god file into topic modules
 
 - `src/menhir/infrastructure/memory_queries.py` (4,074 lines) is now a short facade:
@@ -91,16 +107,3 @@
 ## 2026-12-07 - Bare entity mention completes READY as policy-empty
 
 - `src/menhir/infrastructure/graphiti_extraction_policy.py`: a turn that is only a name (e.g. `Paul Frankl`) with one entity and no edge in both passes (or an empty repair) now completes READY labelled `bare_entity_mention` instead of a non-retryable relationless failure.
-
-## 2026-12-06 - A replay-served chat answer leaves no usage row or spend (#469)
-
-- `src/menhir/infrastructure/openai_calls.py`: `acreate_chat_completion` / `create_chat_completion` take an
-  optional `on_send` hook, run once only when a provider call is about to be made (never for a served answer).
-- `src/menhir/infrastructure/providers.py`: `OpenAIStyleChatBackend` announces its `llm_usage_events` call
-  (and the report-only budget charge) from `on_send`, so an answer served by replay no longer shows up as
-  paid spend. Paid and non-replay calls are unchanged. A verify-mode miss now leaves no started row.
-- `src/menhir/infrastructure/sync_llm.py`: `make_sync_chat` announces usage from `on_send` the same way.
-- `tests/test_replay_served_usage.py` (new): served, migrate-miss, no-context, failure and verify-miss cases,
-  plus served and no-context `sync_chat` cases. `test_cf190_sync_llm_fail_fast.py`: its fake
-  `create_chat_completion` now runs `on_send` like the real seam; no assertion changed.
-
