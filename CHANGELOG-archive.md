@@ -1,3 +1,21 @@
+## 2026-12-12 - Split mcp/formatters into core and topic modules
+
+- `src/menhir/mcp/formatters.py` (1,008 lines) is now a facade
+  re-exporting the full original surface from
+  `formatters_core.py` (datetime coercion; logger name preserved) and
+  five topic modules (`_queue`, `_memory`, `_episode`, `_warnings`
+  plus scored-item helpers inside `_memory` -- the memory/scored pair
+  cross-call, so they share one module). Largest module is 355 lines.
+  Bodies moved verbatim; module name set and all signatures unchanged.
+  `_stuck_count_cache` stays in `_warnings` with its only user.
+- Patch seams retargeted to owning submodules (stuck-count cache
+  resets/reads → warnings, retry telemetry → conflicts module via the
+  scheduler-tasks split, effective-row patch → episode module, cf62
+  index-write patch → structure module).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split api/auth into core and middleware mixins
 
 - `src/menhir/api/auth.py` (997 lines) is now a facade keeping
