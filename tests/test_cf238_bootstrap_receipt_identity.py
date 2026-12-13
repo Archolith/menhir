@@ -172,7 +172,7 @@ def rest_client():
     app.state.runtime_ctx = SimpleNamespace(
         capabilities=SimpleNamespace(reads_ready=True), failures=[]
     )
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_bootstrap._get_backend", return_value=backend):
         yield TestClient(app), backend
 
 

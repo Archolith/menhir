@@ -239,7 +239,7 @@ def test_phase3_run_forwards_the_frozen_profile() -> None:
     app = FastAPI()
     app.include_router(router)
     app.state.runtime_ctx = runtime_ctx
-    with patch.object(api_routes, "_get_backend", return_value=SimpleNamespace()), patch(
+    with patch("menhir.api.routes_mutations._get_backend", return_value=SimpleNamespace()), patch(
         "menhir.infrastructure.sync_llm.make_sync_chat", return_value=lambda s, u: "[]",
     ), patch(
         "menhir.infrastructure.view_embedder.make_view_embedder", return_value=None,
@@ -287,7 +287,7 @@ def test_counting_version_stamp_agrees_between_api_dirty_check_and_scheduler() -
     app.include_router(router)
     app.state.runtime_ctx = runtime_ctx
     consolidate = AsyncMock(return_value={})
-    with patch.object(api_routes, "_get_backend", return_value=SimpleNamespace()), patch(
+    with patch("menhir.api.routes_mutations._get_backend", return_value=SimpleNamespace()), patch(
         "menhir.infrastructure.sync_llm.make_sync_chat", return_value=lambda s, u: "[]",
     ), patch(
         "menhir.infrastructure.view_embedder.make_view_embedder", return_value=None,

@@ -167,7 +167,7 @@ def rest_client():
         session=SimpleNamespace(session_id="s", user_id="u"),
         capabilities=SimpleNamespace(startup_mode="full"),
     )
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_recall._get_backend", return_value=backend):
         yield TestClient(app)
 
 

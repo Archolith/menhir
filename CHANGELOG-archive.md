@@ -1,3 +1,18 @@
+## 2026-12-11 - Split the graphiti_extraction_policy god file into topic modules
+
+- `src/menhir/infrastructure/graphiti_extraction_policy.py` (2,448 lines) is now a
+  facade re-exporting the original surface from nine topic modules: core (receipt
+  types/constants, logger name preserved), receipt, endpoints, payload,
+  instructions, repair_context, self_binding, clients, and anchored_time.
+  Bodies moved verbatim; the two naive import cycles were broken by ownership
+  (self-label constants and anchored-time attach helpers in core, apply helpers
+  with the clients runner).
+- Test patch seams retargeted to owning submodules (extract_nodes_and_edges,
+  anchored-time application, deepcopy); producer-census keys relocated.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (anchored_time joins the existing import-cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the enrichment_steps god file into pipeline-step modules
 
 - `src/menhir/services/enrichment_steps.py` (2,220 lines) is now a facade re-exporting

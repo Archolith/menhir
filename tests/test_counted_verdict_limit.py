@@ -141,7 +141,7 @@ def test_route_passes_counted_verdict_limit_only_when_set():
         "query": "q", "preset": "knowledge", "results": [], "candidates_evaluated": 0}))
     app = FastAPI()
     app.include_router(router)
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_recall._get_backend", return_value=backend):
         http = TestClient(app)
         assert http.post("/api/recall", json={"query": "q"}).status_code == 200
         assert "counted_verdict_limit" not in backend.recall.call_args.kwargs

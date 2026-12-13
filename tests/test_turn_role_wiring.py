@@ -144,7 +144,7 @@ def client(fake_backend, fake_runtime_ctx):  # noqa: F811
     app = FastAPI()
     app.include_router(router)
     app.state.runtime_ctx = fake_runtime_ctx
-    with patch.object(api_routes, "_get_backend", return_value=fake_backend):
+    with patch("menhir.api.routes_ingest._get_backend", return_value=fake_backend):
         yield TestClient(app)
 
 

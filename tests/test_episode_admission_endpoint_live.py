@@ -39,7 +39,7 @@ def live_client(test_neo4j_repo):
         session=SimpleNamespace(session_id="s", user_id="u"),
         capabilities=SimpleNamespace(startup_mode="full", failures=[]),
     )
-    with patch.object(api_routes, "_require_tier", lambda *_a, **_k: None):
+    with patch("menhir.api.routes_ingest._require_tier", lambda *_a, **_k: None):
         yield TestClient(app), adapter
 
 

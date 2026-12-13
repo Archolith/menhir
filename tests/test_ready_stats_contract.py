@@ -238,7 +238,7 @@ class TestStats:
         """Returns 200 with expected fields when runtime and backend are ready."""
         app = app_with_runtime
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(app)
             resp = client.get("/api/stats")
 
@@ -273,7 +273,7 @@ class TestStats:
         app.state.runtime_ctx = _fake_runtime_ctx()
         wrapped = BearerAuthMiddleware(app)
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(wrapped, base_url="http://127.0.0.1")
             resp = client.get("/api/stats")
 
@@ -298,7 +298,7 @@ class TestStats:
         app = app_with_runtime
         wrapped = BearerAuthMiddleware(app, api_key="valid-key")
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(wrapped)
             resp = client.get(
                 "/api/stats",
@@ -318,7 +318,7 @@ class TestStats:
             readonly_key="ro-key",
         )
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(wrapped)
             resp = client.get(
                 "/api/stats",
@@ -345,7 +345,7 @@ class TestStats:
         """Response is JSON-serializable (no unserializable objects)."""
         app = app_with_runtime
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(app)
             resp = client.get("/api/stats")
 
@@ -370,7 +370,7 @@ class TestStats:
             readonly_key=settings.readonly_key,
         )
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(wrapped)
             resp = client.get(
                 "/api/stats",
@@ -384,7 +384,7 @@ class TestStats:
         """Stats services payload contains expected service keys."""
         app = app_with_runtime
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(app)
             resp = client.get("/api/stats")
 
@@ -401,7 +401,7 @@ class TestStats:
         """Stats response contains only the expected top-level fields."""
         app = app_with_runtime
         backend = _fake_backend()
-        with patch.object(api_routes, "_get_backend", return_value=backend):
+        with patch("menhir.api.routes_mutations._get_backend", return_value=backend):
             client = TestClient(app)
             resp = client.get("/api/stats")
 

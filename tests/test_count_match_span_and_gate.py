@@ -247,7 +247,7 @@ def client():
     app = FastAPI()
     app.include_router(router)
     app.state.runtime_ctx = ctx
-    with patch.object(api_routes, "_get_backend", return_value=SimpleNamespace()):
+    with patch("menhir.api.routes_mutations._get_backend", return_value=SimpleNamespace()):
         yield TestClient(app)
 
 

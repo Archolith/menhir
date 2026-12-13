@@ -47,7 +47,7 @@ def client(graph_adapter):
         session=SimpleNamespace(session_id="process-session", user_id="claude-code"),
         capabilities=SimpleNamespace(startup_mode="full", failures=[]),
     )
-    with patch.object(api_routes, "_require_tier", lambda *_a, **_k: None):
+    with patch("menhir.api.routes_ingest._require_tier", lambda *_a, **_k: None):
         yield TestClient(app)
 
 

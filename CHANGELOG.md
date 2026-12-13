@@ -1,3 +1,20 @@
+## 2026-12-12 - Split api/routes into core router and handler modules
+
+- `src/menhir/api/routes.py` (1,204 lines) is now a facade re-exporting
+  the full original surface from `routes_core.py` (shared `router`,
+  logger name preserved, internal-backend prefix) and seven handler
+  modules (`_system`, `_recall`, `_bootstrap`, `_ingest`,
+  `_tool_events`, `_mutations`, `_admin`) imported in original file
+  order, so route registration order is unchanged — verified: all 31
+  routes (path/methods/endpoint, in order) identical pre/post. Bodies
+  moved verbatim.
+- Backend/tier/runtime-context patch seams in tests retargeted to the
+  owning handler modules (whole-file fixtures patch every module that
+  resolves `_get_backend`).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split maintenance_scheduler into core and lifecycle mixins
 
 - `src/menhir/services/maintenance_scheduler.py` (1,222 lines) is now a
@@ -132,19 +149,4 @@
   host-system-path check, key-file cap). No census baselines changed
   (scanner files score zero there); `scripts/quality_ratchet_baseline.json`
   redistributed with rule totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split the graphiti_extraction_policy god file into topic modules
-
-- `src/menhir/infrastructure/graphiti_extraction_policy.py` (2,448 lines) is now a
-  facade re-exporting the original surface from nine topic modules: core (receipt
-  types/constants, logger name preserved), receipt, endpoints, payload,
-  instructions, repair_context, self_binding, clients, and anchored_time.
-  Bodies moved verbatim; the two naive import cycles were broken by ownership
-  (self-label constants and anchored-time attach helpers in core, apply helpers
-  with the clients runner).
-- Test patch seams retargeted to owning submodules (extract_nodes_and_edges,
-  anchored-time application, deepcopy); producer-census keys relocated.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  unchanged (anchored_time joins the existing import-cycle component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

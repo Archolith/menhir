@@ -146,7 +146,7 @@ def _post_recall(store) -> None:
     app = FastAPI()
     app.include_router(router)
     with (
-        patch.object(api_routes, "_get_backend", return_value=backend),
+        patch("menhir.api.routes_recall._get_backend", return_value=backend),
         patch("menhir.mcp.telemetry.telemetry_store", store),
     ):
         resp = TestClient(app).post(
