@@ -1,3 +1,15 @@
+## 2026-12-12 - Split scalar_state_service into core and topic mixins (stacked)
+
+- `src/menhir/services/scalar_state_service.py` (1,034 lines) is now a
+  facade keeping construction, mode properties, and fold/current reads,
+  composing `scalar_state_service_core.py` (assertion/view protocols,
+  slot/audit helpers, logger name preserved) and three mixins
+  (`_rebuild`, `_repair`, `_reconcile`), largest 372 lines. Bodies moved
+  verbatim; service attribute set and all signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged. No census retargets were needed.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split routes_support into core helpers and model modules (stacked)
 
 - `src/menhir/api/routes_support.py` (1,047 lines) is now a facade
