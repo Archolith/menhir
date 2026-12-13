@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from menhir.config import MemorySettings
-from menhir.services import maintenance_scheduler as scheduler_module
 from menhir.services import maintenance_scheduler_jobs as scheduler_jobs
 from menhir.services.maintenance_scheduler import MaintenanceScheduler
 
