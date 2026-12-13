@@ -8,7 +8,7 @@ import pytest
 from menhir.domain import recall as recall_mod
 from menhir.domain.recall import RecallResult, ScoredMemory, SourceMemory, TemporalFact
 from menhir.domain.recall_secret_guard import WITHHELD_NOTE, scrub_recall_result
-from menhir.services import recall_pipeline
+from menhir.services import recall_pipeline, recall_pipeline_run
 
 CANARY = "AKIAIOSFODNN7EXAMPLE"
 GH = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
@@ -71,7 +71,7 @@ def test_run_recall_scrubs_regardless_of_inner_path(monkeypatch: pytest.MonkeyPa
     async def fake_inner(service, query, *, owned_tasks, **kwargs):
         return _result(results=[_memory(f"leak {CANARY}")])
 
-    monkeypatch.setattr(recall_pipeline, "_run_recall", fake_inner)
+    monkeypatch.setattr(recall_pipeline_run, "_run_recall", fake_inner)
     out = asyncio.run(recall_pipeline.run_recall(object(), "q"))
     assert CANARY not in repr(out)
     assert replace(out).results[0].content.startswith("leak [REDACTED:")
