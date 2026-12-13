@@ -17,7 +17,6 @@ import asyncio
 import pytest
 
 from menhir.config.settings import parse_client_tools
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseTextTool
 
 

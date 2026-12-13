@@ -365,7 +365,6 @@ async def test_context_supporting_reads_keep_effective_namespace(
     import json
 
     from menhir.core.backend_runtime import RuntimeProvider
-    from menhir.mcp import contracts
     from menhir.mcp.tools.recall.recall_context_memories import RecallContextMemoriesTool
 
     node_uuid = "shared-source-id"

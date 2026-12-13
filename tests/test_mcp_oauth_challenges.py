@@ -18,7 +18,6 @@ from menhir.core.request_context import (
     reset_request_session,
     reset_request_tier,
 )
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseTool, ToolScope
 from menhir.mcp.service_access import (
     bind_request_oauth_context,

@@ -25,7 +25,6 @@ from menhir.api.routes_support import _BACKEND_METHODS, _required_tier_for_opera
 from menhir.core.backend_impl import RuntimeProvider
 from menhir.core.backend_protocol import MemoryBackend
 from menhir.core.backend_scrub import wrap_backend
-from menhir.mcp import contracts
 from menhir.mcp import resources as resources_module
 from menhir.mcp.contracts import BaseJsonResource
 from menhir.mcp.resources import (

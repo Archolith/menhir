@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from menhir.core.request_context import bind_request_tier, reset_request_tier
-from menhir.mcp import contracts
 from menhir.mcp.contracts import assert_tool_scopes_declared, validate_tool_metadata
 from menhir.mcp.tools import registered_tools
 from menhir.mcp.tools.ops import review_inbox as review_inbox_module

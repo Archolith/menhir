@@ -331,7 +331,6 @@ async def test_review_reports_a_missing_candidate_as_not_found() -> None:
 @pytest.mark.unit
 @pytest.mark.parametrize("tool_cls", [ReviewCandidateTool, ListCandidatesTool])
 def test_the_tool_pin_reaches_both_candidate_tools(monkeypatch, tool_cls: type) -> None:
-    from menhir.mcp import contracts
 
     monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "tenant-a")
     monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "tenant-a")
@@ -343,7 +342,6 @@ def test_the_tool_pin_reaches_both_candidate_tools(monkeypatch, tool_cls: type) 
 
 @pytest.mark.asyncio
 async def test_review_through_execute_writes_only_in_the_pinned_silo(monkeypatch) -> None:
-    from menhir.mcp import contracts
 
     monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "tenant-a")
     monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "tenant-a")

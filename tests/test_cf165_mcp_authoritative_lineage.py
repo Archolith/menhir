@@ -42,7 +42,6 @@ class _Backend:
 
 
 def _install_capture(monkeypatch, *, store: _CaptureStore) -> None:
-    import menhir.mcp.contracts as contracts
     import menhir.mcp.telemetry.tracker as tracker
 
     real_track = tracker.track_mcp_call
@@ -61,7 +60,6 @@ def _install_capture(monkeypatch, *, store: _CaptureStore) -> None:
 
 @pytest.mark.asyncio
 async def test_add_memory_telemetry_uses_server_pinned_namespace_after_policy(monkeypatch) -> None:
-    import menhir.mcp.contracts as contracts
     import menhir.mcp.service_access as service_access
 
     add_memory_mod = importlib.import_module("menhir.mcp.tools.ingest.add_memory")
@@ -104,7 +102,6 @@ async def test_add_memory_telemetry_uses_server_pinned_namespace_after_policy(mo
 
 @pytest.mark.asyncio
 async def test_denied_add_memory_does_not_treat_raw_namespace_as_ownership(monkeypatch) -> None:
-    import menhir.mcp.contracts as contracts
     import menhir.mcp.service_access as service_access
 
     store = _CaptureStore()

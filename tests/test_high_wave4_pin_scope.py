@@ -222,7 +222,6 @@ def test_cf217_the_pin_actually_forces_the_namespace_on_this_tool() -> None:
     Both directions matter: a pinned client that OMITS the argument (the small-model case the pin
     exists for) and one that passes a different silo.
     """
-    from menhir.mcp import contracts as _contracts
     from menhir.mcp import contracts_tool as _contracts_tool
     from menhir.mcp.tools.ops.close_stale_todos import CloseStaleTodosTool
 
@@ -245,7 +244,6 @@ def test_cf217_an_unpinned_client_is_still_unscoped_by_design() -> None:
     every silo, which is the opt-in isolation contract in `domain/namespace.py`, not an oversight.
 
     Whether that contract is right is CF-127's question, not this entry's."""
-    from menhir.mcp import contracts as _contracts
     from menhir.mcp import contracts_tool as _contracts_tool
     from menhir.mcp.tools.ops.close_stale_todos import CloseStaleTodosTool
 

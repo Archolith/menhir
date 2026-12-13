@@ -27,7 +27,6 @@ from menhir.core.request_context import (
     bind_request_tool_allowlist,
     reset_request_tool_allowlist,
 )
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseJsonTool, BaseTextTool
 from menhir.mcp.tools.ops.review_inbox import ReviewInboxTool
 

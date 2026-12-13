@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 from menhir.config.settings import parse_client_namespaces
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseTextTool
 
 

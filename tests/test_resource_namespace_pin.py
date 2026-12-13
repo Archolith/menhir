@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseJsonResource
 from menhir.mcp.resources import (
     MemoriesByScopeResource,

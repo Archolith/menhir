@@ -95,7 +95,6 @@ async def test_public_mcp_recall_keeps_effective_session_identity(
     from datetime import datetime, timezone
 
     from menhir.core.backend_runtime import RuntimeProvider
-    from menhir.mcp import contracts
     from menhir.services.recall_service import RecallService
     from menhir.services.scoring_service import ScoringService
 

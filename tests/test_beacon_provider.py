@@ -447,7 +447,6 @@ def test_a_refusal_reaches_the_caller_as_an_mcp_error(monkeypatch: pytest.Monkey
     from mcp.types import CallToolResult
 
     from menhir.core.request_context import bind_request_tier, reset_request_tier
-    from menhir.mcp import contracts
     from menhir.mcp.telemetry.tracker import track_mcp_call
     from menhir.mcp.tools.ops.get_beacon_evidence import GetBeaconEvidenceTool
 

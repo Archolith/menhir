@@ -20,7 +20,6 @@ from menhir.api.route_tools import (
     enforce_route_tool_allowlist,
 )
 from menhir.api.routes import router
-from menhir.mcp import contracts
 
 pytestmark = pytest.mark.unit
 
