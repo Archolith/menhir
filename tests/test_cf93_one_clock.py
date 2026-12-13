@@ -22,6 +22,7 @@ from datetime import datetime
 import pytest
 
 from menhir.clock import utc_now_iso
+from tests import _census_corpus
 
 pytestmark = pytest.mark.unit
 
@@ -52,16 +53,12 @@ def test_microseconds_are_retained() -> None:
 def test_no_module_declares_its_own_copy() -> None:
     """The structural half: sixteen copies became one, and a seventeenth must not appear."""
     offenders: list[str] = []
-    for path in _SRC.rglob("*.py"):
-        if path.name == "clock.py":
-            continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:  # pragma: no cover
+    for rel, tree in _census_corpus.iter_trees():
+        if pathlib.PurePosixPath(rel).name == "clock.py":
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef) and node.name in ("_utc_now_iso", "utc_now_iso"):
-                offenders.append(f"{path.relative_to(_SRC)}:{node.lineno}")
+                offenders.append(f"{pathlib.Path(rel)}:{node.lineno}")
     assert offenders == [], f"re-declared instead of imported from menhir.clock: {offenders}"
 
 

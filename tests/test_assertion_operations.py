@@ -17,6 +17,7 @@ import pytest
 
 from menhir.domain import assertion_operations as ops
 from menhir.domain import typed_assertion
+from tests import _census_corpus
 
 pytestmark = pytest.mark.unit
 
@@ -44,7 +45,7 @@ def _literal_names(node: ast.AST) -> list[str]:
 def _scan(source: str) -> list[int]:
     """Line numbers where ``source`` decides by an operation name."""
     lines: list[int] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(_census_corpus.parse(source)):
         if isinstance(node, ast.Compare):
             if any(_literal_names(part) for part in (node.left, *node.comparators)):
                 lines.append(node.lineno)
@@ -61,10 +62,9 @@ def _scan(source: str) -> list[int]:
 
 def _operation_name_sites() -> list[str]:
     sites: list[str] = []
-    for path in sorted(_SRC.rglob("*.py")):
-        rel = path.relative_to(_SRC).as_posix()
+    for rel, source, _tree in _census_corpus.iter_sources():
         if rel != _TABLE_MODULE:
-            sites += [f"{rel}:{line}" for line in _scan(path.read_text(encoding="utf-8"))]
+            sites += [f"{rel}:{line}" for line in _scan(source)]
     return sites
 
 

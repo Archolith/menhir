@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import _census_corpus
+
 pytestmark = pytest.mark.unit
 
 SRC = Path(__file__).parents[1] / "src" / "menhir"
@@ -289,7 +291,7 @@ def _call_targets(call: ast.Call) -> set[str]:
 def find_mutation_calls(source: str, rel: str) -> list[tuple[str, str, ast.AST]]:
     """(target, 'rel::qualname', function node) for each census call in this source."""
     out = []
-    for qualname, func in _functions(ast.parse(source)):
+    for qualname, func in _functions(_census_corpus.parse(source)):
         for node in _own_nodes(func):
             if isinstance(node, ast.Call):
                 for target in _call_targets(node):
@@ -319,7 +321,7 @@ def is_pure_delegate(func: ast.AST) -> bool:
 
 def find_delete_scopes(source: str, rel: str) -> set[str]:
     """'rel::scope' for each function or module/class constant with a Cypher node delete."""
-    tree = ast.parse(source)
+    tree = _census_corpus.parse(source)
     docs = _docstring_ids(tree)
     hits: set[str] = set()
 
@@ -353,8 +355,8 @@ def find_delete_scopes(source: str, rel: str) -> set[str]:
 
 
 def _sources():
-    for path in sorted(SRC.rglob("*.py")):
-        yield path.relative_to(SRC).as_posix(), path.read_text(encoding="utf-8")
+    for rel, source, _tree in _census_corpus.iter_sources():
+        yield rel, source
 
 
 def _all_calls():
@@ -367,7 +369,7 @@ def _all_calls():
 def _function_nodes():
     nodes = {}
     for rel, source in _sources():
-        for qualname, func in _functions(ast.parse(source)):
+        for qualname, func in _functions(_census_corpus.parse(source)):
             nodes[f"{rel}::{qualname}"] = func
     return nodes
 
@@ -418,7 +420,7 @@ def test_cleanup_orphan_episodes_call_sites():
     # Live deletion goes through the one gated helper; the only other call is the dry-run preview.
     rel = "services/lifecycle_consolidation.py"
     source = dict(_sources())[rel]
-    tree = ast.parse(source)
+    tree = _census_corpus.parse(source)
     for qualname, func in _functions(tree):
         for node in _own_nodes(func):
             if isinstance(node, ast.Call) and "cleanup_orphan_episodes" in _call_targets(node):
@@ -432,7 +434,7 @@ def test_cleanup_orphan_episodes_call_sites():
 def test_delete_coordinator_run_graph():
     """_run is reached only from delete_entity (operator) and the gated TTL entry."""
     rel = "services/delete_coordinator.py"
-    tree = ast.parse(dict(_sources())[rel])
+    tree = _census_corpus.parse(dict(_sources())[rel])
     run_sites, mutate_sites = set(), set()
     for qualname, func in _functions(tree):
         for node in _own_nodes(func):
@@ -456,7 +458,7 @@ def test_merge_coordinator_merge_is_the_only_caller_of_prepare_for_entity_merge(
     assert calls_gate(nodes[f"{_MC}.merge"], "merge")
     sites = []
     for rel, source in _sources():
-        for qualname, func in _functions(ast.parse(source)):
+        for qualname, func in _functions(_census_corpus.parse(source)):
             for node in _own_nodes(func):
                 if isinstance(node, ast.Call) and _attr_or_name(node.func) == "prepare":
                     for kw in node.keywords:

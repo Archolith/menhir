@@ -5,6 +5,8 @@ import ast
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tests import _census_corpus
+
 # The settings model facade and the modules it was split into (core parsers, validation and env mixins).
 SETTINGS_MODEL_PATHS = frozenset({
     "config/settings_model.py", "config/settings_model_core.py",
@@ -38,7 +40,7 @@ class SourceEvidence:
 def inspect_source(sources: dict[str, str]) -> SourceEvidence:
     evidence = SourceEvidence()
     for path, source in sources.items():
-        tree = ast.parse(source)
+        tree = _census_corpus.parse(source)
         constants = {}
         imports = {"os": "os"}
         for node in tree.body:
@@ -158,5 +160,8 @@ def inspect_source(sources: dict[str, str]) -> SourceEvidence:
 
 
 def read_sources(root: Path) -> dict[str, str]:
+    if root.resolve() == _census_corpus.SRC_ROOT.resolve():
+        return {rel: source for rel, source, _tree in _census_corpus.iter_sources()
+                if rel != "config/feature_flags.py"}
     return {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
             for p in root.rglob("*.py") if p.relative_to(root).as_posix() != "config/feature_flags.py"}

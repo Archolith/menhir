@@ -238,7 +238,7 @@ jobs:
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
         working-directory: menhir
-        run: pytest -v -m timing
+        run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
   # The same offline suite on the other supported platform and the newest Python that
   # `requires-python = ">=3.12"` admits. Windows 11 is a primary supported platform and was
@@ -331,7 +331,7 @@ jobs:
       - name: Run timing tests serially
         if: steps.scope.outputs.code == 'true'
         working-directory: menhir
-        run: pytest -v -m timing
+        run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
   # The unit job cannot see the behaviour this project actually depends on: supersession under
   # the real uniqueness constraint, provenance edges, TurnEvidence grounding and deletion repair
@@ -510,7 +510,7 @@ jobs:
           MENHIR_TEST_NEO4J_USER: neo4j
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
-        run: pytest -m "online and not needs_llm and timing" --run-online -v -rs
+        run: pytest -m "online and not needs_llm and timing" --run-online -v -rs $(tr -d '\r' < tests/timing_files.txt)
 
   # The black-box stdio E2E campaign (tests/e2e). This is the gate that exercises the
   # SHIPPED shape: a wheel built from the candidate, installed non-editable into a clean

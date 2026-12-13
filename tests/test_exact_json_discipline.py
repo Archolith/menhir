@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import _census_corpus
+
 pytestmark = pytest.mark.unit
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "menhir"
@@ -52,11 +54,9 @@ def hand_rolled_encoders(tree: ast.Module) -> list[str]:
 
 def test_decimal_json_encoding_goes_through_dumps_exact() -> None:
     offenders = {}
-    for path in sorted(SRC.rglob("*.py")):
-        rel = path.relative_to(SRC).as_posix()
+    for rel, tree in _census_corpus.iter_trees():
         if rel == _API_FILE:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         if hits := hand_rolled_encoders(tree):
             offenders[rel] = hits
     assert not offenders, (
