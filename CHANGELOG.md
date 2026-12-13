@@ -1,3 +1,19 @@
+## 2026-12-12 - Split routes_support into core helpers and model modules (stacked)
+
+- `src/menhir/api/routes_support.py` (1,047 lines) is now a facade
+  re-exporting the full original surface from `routes_support_core.py`
+  (tier/backend/session helpers, logger name preserved) and five model
+  modules (`_recall`, `_context`, `_tool_events`, `_status`, `_admin` --
+  the last keeping the backend-method tier tables with their
+  module-level assert). Largest module is 262 lines. Bodies moved
+  verbatim; module name set, all 44 pydantic model field sets, and
+  helper signatures unchanged.
+- Backend-scrub and pin-scope patch seams retargeted to the core module
+  (where `_get_backend`/`_resolve_namespace` now resolve their
+  collaborators). `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split scheduler_tasks into core and job-area modules (stacked)
 
 - `src/menhir/services/scheduler_tasks.py` (1,055 lines) is now a facade
@@ -137,18 +153,4 @@
   structure-writer census, cf98/cf103 source checks).
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split the graphiti_client god file into core and client mixins
-
-- `src/menhir/infrastructure/graphiti_client.py` (1,685 lines) is now a
-  `@dataclass` facade owning fields, `__post_init__`, and breaker properties,
-  composing construction/add-episode/search mixins, plus
-  `graphiti_client_core.py` (fork import guard, constants, helpers; logger
-  name preserved) and `graphiti_client_breakers.py` (guarded embedder/
-  cross-encoder wrappers). Bodies moved verbatim; signatures unchanged.
-- Test patch seams retargeted to owning submodules (construction collaborators,
-  entity-types warning flag, lifecycle-event recording).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals and
-  import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

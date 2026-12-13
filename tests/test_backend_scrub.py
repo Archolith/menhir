@@ -82,7 +82,7 @@ def test_wrap_is_idempotent():
 
 
 def test_get_backend_returns_wrapped(monkeypatch):
-    from menhir.api import routes_support
+    from menhir.api import routes_support_core as routes_support
 
     monkeypatch.setattr(
         routes_support, "_require_runtime_context",

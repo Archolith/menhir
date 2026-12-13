@@ -41,14 +41,14 @@ def test_cf30_pin_overrides_the_request_body(monkeypatch) -> None:
     """A credential restricted to one namespace through MCP reached every namespace through
     REST by putting one in the request body. Same client, same server-side policy, one
     transport enforcing it."""
-    from menhir.api import routes_support
+    from menhir.api import routes_support_core as routes_support
 
     monkeypatch.setattr(routes_support, "get_pinned_namespace", lambda: "tenant-a")
     assert routes_support._resolve_namespace(_Req(), "tenant-b") == "tenant-a"
 
 
 def test_cf30_pin_overrides_the_header(monkeypatch) -> None:
-    from menhir.api import routes_support
+    from menhir.api import routes_support_core as routes_support
 
     monkeypatch.setattr(routes_support, "get_pinned_namespace", lambda: "tenant-a")
     assert routes_support._resolve_namespace(_Req("tenant-b"), None) == "tenant-a"
@@ -58,7 +58,7 @@ def test_cf30_pin_applies_when_the_caller_omits_the_namespace(monkeypatch) -> No
     """The pin's stated guarantee covers omission, not just substitution: a small model
     'cannot escape it, whether by passing another namespace or by omitting the argument
     entirely'."""
-    from menhir.api import routes_support
+    from menhir.api import routes_support_core as routes_support
 
     monkeypatch.setattr(routes_support, "get_pinned_namespace", lambda: "tenant-a")
     assert routes_support._resolve_namespace(_Req(), None) == "tenant-a"
@@ -66,7 +66,7 @@ def test_cf30_pin_applies_when_the_caller_omits_the_namespace(monkeypatch) -> No
 
 def test_cf30_unpinned_client_is_unaffected(monkeypatch) -> None:
     """Default behaviour must be byte-identical for the unpinned case."""
-    from menhir.api import routes_support
+    from menhir.api import routes_support_core as routes_support
 
     monkeypatch.setattr(routes_support, "get_pinned_namespace", lambda: "")
     assert routes_support._resolve_namespace(_Req(), "tenant-b") == "tenant-b"
