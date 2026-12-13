@@ -144,7 +144,7 @@ def pinned_to():
     """
     from contextlib import contextmanager
 
-    from menhir.api import routes_support
+    from menhir.api import routes_support_core as routes_support
 
     @contextmanager
     def _pin(namespace: str | None):
