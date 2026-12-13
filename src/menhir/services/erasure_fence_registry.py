@@ -176,13 +176,13 @@ COPIERS: tuple[CopierEntry, ...] = (
         "P5 lane G G-3 (not an R2 row): no rederive_pending guard, no lock; check-then-act",
     ),
     CopierEntry(
-        _I + "correlation_queries", "CorrelationRepository.merge_entity",
+        _I + "correlation_queries_merge", "CorrelationMergeMixin.merge_entity",
         "absorbed entity summary/content/merge_audit read in phase 1", Gate.UNFENCED,
         "P5 lane G G-4 / plan 3.6 correlation merge needs G-copy; phase 2 re-checks neither "
         "rederive_pending nor a marker",
     ),
     CopierEntry(
-        _I + "correlation_queries", "CorrelationRepository.restore_merge_snapshot",
+        _I + "correlation_queries_snapshots", "CorrelationSnapshotMixin.restore_merge_snapshot",
         "merge snapshot (properties of absorbed node and moved edges)", Gate.UNFENCED,
         "P5 lane G G-10 / plan 3.6 unmerge needs G-copy; refuses only an already-erased snapshot",
     ),

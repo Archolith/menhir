@@ -119,11 +119,11 @@ CLASSIFIED = {
         ("automatic", "TTL sweep and delete_entity; TTL entry gated"),
     _I + "consolidation_queries_session.py::SessionMixin.delete_session_nodes":
         ("automatic", "session purge; no caller beyond the adapter delegate"),
-    _I + "correlation_queries.py::CorrelationRepository.merge_entity":
+    _I + "correlation_queries_merge.py::CorrelationMergeMixin.merge_entity":
         ("automatic", "entity merge; gated in MergeCoordinator"),
     _I + "episode_maintenance.py::EpisodeMaintenanceRepository.cleanup_orphan_episodes":
         ("automatic", "orphan episode cleanup; gated helper"),
-    _I + "correlation_queries.py::CorrelationRepository.restore_merge_snapshot":
+    _I + "correlation_queries_snapshots.py::CorrelationSnapshotMixin.restore_merge_snapshot":
         ("replay-only", "unmerge restores a prior merge"),
     _I + "candidate_repository.py::CandidateRepository.reject_candidate":
         ("operator", "candidate rejection"),
