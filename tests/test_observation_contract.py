@@ -110,7 +110,7 @@ def test_real_mixed_scan_parity(tmp_path: Path) -> None:
     (tmp_path / "pkg/mod.py").write_text(
         '"""Module doc"""\ndef f(a="BODY_CANARY"):\n    """First line."""\n    return "BODY_CANARY"\ndef g():\n    f()\n'
     )
-    (tmp_path / "app.ts").write_text('function greet() {\n  return "BODY_CANARY";\n}\n')
+    (tmp_path / "app.ts").write_text('function greet() { return "BODY_CANARY"; }\n')
     scan = ProjectScanner().scan(tmp_path)
     payload = encode_observation(scan)
     assert b"BODY_CANARY" not in payload

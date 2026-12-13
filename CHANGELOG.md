@@ -7,7 +7,10 @@
   descriptions, decorators, overloads, every edge and all coverage lists, and
   `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
   same graph. Validation enforces safety bounds and refuses the whole observation instead of
-  dropping rows. No file contents or source bodies are sent.
+  dropping rows. No file contents or source bodies are sent. A signature ends where the
+  declaration's body begins (tree-sitter languages cut at the body node, whitespace collapsed,
+  160 characters at most); a declaration with no body keeps its first source line. Scanner
+  schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
 
 ## 2026-12-13 - Split settings_model into core and topic modules

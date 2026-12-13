@@ -12,12 +12,14 @@ The observation carries everything the scanner extracts, so a server can rebuild
 same scan: paths, directory purposes, file descriptions, the project description from
 your README, symbol names, signatures, the first line of each docstring, decorators,
 overloads as separate rows, dependency names, routes, imports, test and call edges.
-No file contents or source bodies are sent. A signature is the declaration's first
-source line, so a one-line function can show its inline body. Review the output
-before sharing, because it may reveal sensitive project details. A scan with an
-oversized or control-character field is refused whole, never trimmed. A preview stays
-local even with server credentials configured. To save it, redirect stdout to a file
-outside the project. Git scans use the current contents of tracked files, including
+No file contents or source bodies are sent. A signature ends where the declaration's
+body begins (Python uses the unparsed header; tree-sitter languages cut at the body
+node, collapsed to one line and capped at 160 characters). A declaration with no body,
+such as an interface method, keeps its first source line. Review the output before
+sharing, because it may reveal sensitive project details. A scan with an oversized or
+control-character field is refused whole, never trimmed. A preview stays local even
+with server credentials configured. To save it, redirect stdout to a file outside the
+project. Git scans use the current contents of tracked files, including
 uncommitted edits. Other directories use the scanner's filesystem ignore rules.
 
 For a Python application, use the same entry point directly.

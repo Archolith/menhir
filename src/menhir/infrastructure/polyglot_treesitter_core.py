@@ -140,6 +140,42 @@ def _first_line(node: Any, data: bytes) -> str:
     return line[:160]
 
 
+_BODY_NODE_TYPES = (
+    "block", "statement_block", "function_body", "class_body", "enum_class_body",
+    "field_declaration_list", "declaration_list", "enum_body", "interface_body",
+    "compound_statement", "body",
+)
+
+
+def _body_node(node: Any) -> Any | None:
+    """Return the declaration's body node, looking through a declarator's value."""
+    for _ in range(3):
+        body = node.child_by_field_name("body")
+        if body is None:
+            body = _first_child_of_types(node, _BODY_NODE_TYPES)
+        if body is not None:
+            return body
+        value = node.child_by_field_name("value")
+        if value is None:
+            return None
+        node = value
+    return None
+
+
+def _signature(node: Any, data: bytes) -> str:
+    """Source text from the declaration start up to the start of its body.
+
+    Uses the parsed node's byte offsets, so a ``{`` inside a default argument cannot cut it
+    early. Whitespace runs collapse to one space. A declaration with no body node keeps the
+    first-line rule, which sends no later line.
+    """
+    body = _body_node(node)
+    if body is None or body.start_byte <= node.start_byte or body.start_byte > node.end_byte:
+        return _first_line(node, data)
+    raw = data[node.start_byte : body.start_byte].decode("utf-8", errors="replace")
+    return " ".join(raw.split())[:160]
+
+
 def _child_text_by_field(node: Any, field: str, data: bytes) -> str:
     child = node.child_by_field_name(field)
     return _node_text(child, data).strip() if child is not None else ""

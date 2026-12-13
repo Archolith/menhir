@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from menhir.infrastructure.project_scanner import SymbolEntry
 from menhir.infrastructure.polyglot_treesitter_core import (
-    _MAX_SYMBOLS_PER_FILE, _TS_JS_LANGS, _C_CPP_LANGS, _parse_tree, _node_text, _first_line, _child_text_by_field, _first_child_of_types,
+    _MAX_SYMBOLS_PER_FILE, _TS_JS_LANGS, _C_CPP_LANGS, _parse_tree, _node_text, _signature, _child_text_by_field, _first_child_of_types,
 )
 
 def extract_polyglot_symbols(
@@ -39,7 +39,7 @@ def extract_polyglot_symbols(
                 name=name,
                 kind=kind,
                 line_no=node.start_point[0] + 1,
-                signature=_first_line(node, data),
+                signature=_signature(node, data),
                 docstring="",
                 parent=parent,
             )
