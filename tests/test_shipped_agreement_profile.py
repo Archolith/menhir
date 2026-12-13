@@ -168,7 +168,7 @@ def test_runtime_scheduler_receives_the_frozen_profile(monkeypatch: pytest.Monke
         chat_kwargs.update(kwargs)
         return lambda system, user: "[]"
 
-    monkeypatch.setattr(runtime, "MaintenanceScheduler", _Scheduler)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.MaintenanceScheduler", _Scheduler)
     monkeypatch.setattr(runtime._state, "scheduler", None)
     monkeypatch.setattr("menhir.infrastructure.sync_llm.make_sync_chat", _chat)
     built = SimpleNamespace(

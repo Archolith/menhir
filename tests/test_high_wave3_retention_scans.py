@@ -232,7 +232,7 @@ def test_cf166_job_is_registered_and_disablable() -> None:
 
 
 def test_cf166_setting_reaches_the_scheduler() -> None:
-    source = (_SRC / "core/runtime.py").read_text(encoding="utf-8")
+    source = (_SRC / "core/runtime_scheduler.py").read_text(encoding="utf-8")
     assert "revision_retention_days=getattr(settings" in source
 
 

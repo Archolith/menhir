@@ -108,13 +108,14 @@ def test_duplicate_extension_fails_before_server_resources(monkeypatch) -> None:
 def graph_only_runtime_settings(test_neo4j_repo, monkeypatch, tmp_path) -> MemorySettings:
     monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path))
     runtime._state.clear_all()
-    monkeypatch.setattr(
-        "menhir.core.runtime_init.collect_runtime_capabilities",
-        lambda *_a, **_kw: RuntimeCapabilities(
+    def _fake_collect(*_a, **_kw):
+        return RuntimeCapabilities(
             venv_ready=True, neo4j_ready=True, graphiti_dependency_ready=True,
             graphiti_llm_ready=True, reranker_ready=True, embedder_ready=True, failures=(),
-        ),
-    )
+        )
+
+    monkeypatch.setattr("menhir.core.runtime_init.collect_runtime_capabilities", _fake_collect)
+    monkeypatch.setattr(runtime, "collect_runtime_capabilities", _fake_collect)
     monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
     # This example has no model calls. Give the runtime its regular maintenance
     # capability while keeping external model clients out of the fixture.

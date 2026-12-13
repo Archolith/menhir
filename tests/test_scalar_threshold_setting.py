@@ -47,7 +47,7 @@ def test_scalar_threshold_rejects_invalid_values(
 
 
 PLUMBING = [
-    ("src/menhir/core/runtime.py", "scalar_threshold=getattr("),
+    ("src/menhir/core/runtime_scheduler.py", "scalar_threshold=getattr("),
     ("src/menhir/api/routes_handlers.py", "scalar_threshold=getattr("),
     (
         "src/menhir/services/maintenance_scheduler_jobs.py",
