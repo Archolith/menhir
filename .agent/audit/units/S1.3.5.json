@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S1.3.5",
   "title": "Derived memory reconstruction",
-  "responsibility": "Repair shared claims after a source is erased: rewrite each flagged derived item from its remaining sources or delete it when unsupported, fail-closed for recall.",
+  "responsibility": "Repair shared claims after a source is erased: rewrite each flagged derived item from its remaining sources, delete unsupported facts and clear unsupported entities to empty text, fail-closed for recall.",
   "parent": "S1.3",
   "risk": "high",
   "owns": [
@@ -10,10 +10,12 @@
   ],
   "watches": [
     "src/menhir/infrastructure/memory_queries.py",
+    "src/menhir/infrastructure/memory_queries_rederive.py",
     "src/menhir/services/erasure_coordinator.py",
     "src/menhir/services/erasure_veto.py",
     "src/menhir/services/maintenance_scheduler.py",
-    "src/menhir/services/scheduler_tasks.py"
+    "src/menhir/services/scheduler_tasks.py",
+    "src/menhir/services/scheduler_tasks_telemetry.py"
   ],
   "entry_points": [
     "src/menhir/services/derived_rederive.py#run_derived_rederive"
@@ -33,11 +35,15 @@
     },
     {
       "id": "I3",
-      "text": "An item with no remaining supporting source is deleted rather than rewritten from erased text."
+      "text": "A fact with no remaining supporting source is deleted and an entity with none is rewritten with empty text, never reconstructed from erased text."
     },
     {
       "id": "I4",
-      "text": "A provider or embedder failure does not clear the pending flag and logs no item text, source text or erased content."
+      "text": "A provider failure leaves the item pending (deferred, no attempt spent) and logs no item text, source text or erased content."
+    },
+    {
+      "id": "I5",
+      "text": "An embedder failure on a rewritten fact keeps the rewrite, queues the fact for re-embedding (embedding_missing), and logs no item text."
     }
   ],
   "audits": [

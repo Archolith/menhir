@@ -211,5 +211,16 @@ CI status: branch is local/unpushed, no PR opened, so no CI has run on
    commands with the synthetic three-commit staleness proofs. A tool must
    never certify a review because it discovered the files.
 4. Then P3 runs the three pilots in plan order (`S8.1.1`, `S1.3.5`,
-   `S3.5.1`) before any map expansion, and P4 adds reporting-only Forgejo
+   `S3.5.1`) before any map expansion, and P4 adds reporting-only CI
    checks before any gate.
+
+## Addendum 2026-12-13 (wrapup review remediation)
+
+The wrapup for this work was reviewed with findings (implementation 86/B,
+wrapup 90/A). The godfile decomposition has since merged and Archolith repos
+moved back to GitHub, so the Forgejo instructions above are superseded: the
+PR is GitHub `Archolith/menhir#1224`. The branch was rebased onto the
+godfile-merged `main`, `baseline.json` regenerated at that base (884
+unassigned + 3 owned = 887 tracked source files), unit watches refreshed to
+the concrete split modules, and S1.3.5 invariants I3–I5 corrected against
+`derived_rederive.py`. P2 steps above are unchanged.

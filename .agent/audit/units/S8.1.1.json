@@ -11,9 +11,11 @@
   "watches": [
     "src/menhir/config/feature_flags.py",
     "src/menhir/config/settings_model.py",
-    "src/menhir/core/runtime.py",
+    "src/menhir/config/settings_model_env.py",
+    "src/menhir/core/runtime_scheduler.py",
     "src/menhir/services/maintenance_scheduler.py",
-    "src/menhir/services/scheduler_tasks.py"
+    "src/menhir/services/scheduler_tasks.py",
+    "src/menhir/services/scheduler_tasks_counters.py"
   ],
   "entry_points": [
     "src/menhir/services/verifier_sync.py#seed_default_verifiers",

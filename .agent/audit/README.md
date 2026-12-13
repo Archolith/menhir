@@ -217,6 +217,12 @@ separate reviewed edit. No command in P1 enables a blocking CI workflow (P4).
 
 P0 (survey/inventory) and P1 (registry, validation, three seeded pilot units
 `S1.3.5`, `S8.1.1`, `S3.5.1`, baseline seeded from the audited base) are
-implemented. P2 (evidence snapshots, staleness and reports), P3 (pilot
-reviews), P4 (Forgejo checks) and P5 (complete ownership) are not implemented
+implemented. After the godfile decomposition merged, the branch was rebased,
+the baseline regenerated at the new base, and watches refreshed to the
+concrete split modules (`memory_queries_rederive.py`,
+`recall_pipeline_run.py`, `runtime_scheduler.py`, and peers). The
+live-tree registry checks are marker-gated (`section_audit_live`) and
+deselected in CI until a P4 gate decision, so P1 still enables no blocking
+workflow. P2 (evidence snapshots, staleness and reports), P3 (pilot
+reviews), P4 (CI checks) and P5 (complete ownership) are not implemented
 yet; do not claim review coverage from this registry alone.

@@ -10,8 +10,8 @@
   ],
   "watches": [
     "src/menhir/domain/scalar_view_suppression.py",
-    "src/menhir/services/recall_pipeline.py",
-    "src/menhir/services/recall_support.py"
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_support_frontier.py"
   ],
   "entry_points": [
     "src/menhir/domain/scalar_view_authority.py#decide_view_authority"
