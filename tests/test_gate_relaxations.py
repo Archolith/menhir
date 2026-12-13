@@ -223,7 +223,7 @@ def test_align_leaves_unrelated_claims_separate():
 # runtime.py and routes_handlers.py no longer pass the reconcile switches since the #168 freeze
 # (always on); the scheduler and consolidation defaults carry them.
 PLUMBING = [
-    ("src/menhir/services/maintenance_scheduler.py",
+    ("src/menhir/services/maintenance_scheduler_jobs.py",
      "scalar_reconcile_attribute=self.scalar_reconcile_attribute"),
     ("src/menhir/services/scheduler_tasks.py",
      "reconcile_attribute=scalar_reconcile_attribute"),

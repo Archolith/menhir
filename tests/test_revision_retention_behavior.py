@@ -63,7 +63,9 @@ def test_configured_window_reaches_task_and_store_through_dispatch(monkeypatch) 
         task_calls.append(retention_days)
         return await real_task(retention_days=retention_days)
 
-    monkeypatch.setattr(ms, "prune_telemetry_revisions", _recording_task)
+    from menhir.services import maintenance_scheduler_jobs as ms_jobs
+
+    monkeypatch.setattr(ms_jobs, "prune_telemetry_revisions", _recording_task)
 
     scheduler = _scheduler(revision_retention_days=WINDOW)
     assert JOB in scheduler._jobs

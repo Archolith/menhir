@@ -32,11 +32,12 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "menhir"
 # --------------------------------------------------------------------------- scheduler hook
 def _scheduler(monkeypatch):
     from menhir.services import maintenance_scheduler as ms
+    from menhir.services import maintenance_scheduler_runloop as ms_runloop
 
     events: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
-    monkeypatch.setattr(ms, "record_mcp_event", lambda **kw: events.append(kw))
-    monkeypatch.setattr(ms, "record_failure_event", lambda **kw: failures.append(kw))
+    monkeypatch.setattr(ms_runloop, "record_mcp_event", lambda **kw: events.append(kw))
+    monkeypatch.setattr(ms_runloop, "record_failure_event", lambda **kw: failures.append(kw))
 
     class _Ingest:
         def get_queue_depth(self):
@@ -114,6 +115,7 @@ def test_only_derived_rederive_uses_the_reserved_key():
     assert users == [
         "services/derived_rederive.py",
         "services/maintenance_scheduler.py",
+        "services/maintenance_scheduler_runloop.py",
         "services/scheduler_protocols.py",
     ]
 

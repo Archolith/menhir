@@ -1996,7 +1996,7 @@ async def test_maintenance_scheduler_runs_phase_one_jobs(monkeypatch: pytest.Mon
             ]
 
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.record_mcp_event",
+        "menhir.services.maintenance_scheduler_runloop.record_mcp_event",
         fake_record_mcp_event,
     )
 
@@ -2650,11 +2650,11 @@ async def test_maintenance_scheduler_requeues_only_retryable_failed_episodes(
             ]
 
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.record_mcp_event",
+        "menhir.services.maintenance_scheduler_runloop.record_mcp_event",
         fake_record_mcp_event,
     )
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.record_failure_event",
+        "menhir.services.maintenance_scheduler_runloop.record_failure_event",
         fake_record_failure_event,
     )
     monkeypatch.setattr(
@@ -2792,11 +2792,11 @@ async def test_maintenance_scheduler_reconciles_silent_completed_failed_episode(
             return True
 
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.record_mcp_event",
+        "menhir.services.maintenance_scheduler_runloop.record_mcp_event",
         lambda **_: None,
     )
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.record_failure_event",
+        "menhir.services.maintenance_scheduler_runloop.record_failure_event",
         lambda **_: None,
     )
 
@@ -3011,11 +3011,11 @@ async def test_maintenance_scheduler_reconciliation_skips_when_row_is_no_longer_
             return False
 
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.record_mcp_event",
+        "menhir.services.maintenance_scheduler_runloop.record_mcp_event",
         lambda **_: None,
     )
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.record_failure_event",
+        "menhir.services.maintenance_scheduler_runloop.record_failure_event",
         lambda **_: None,
     )
 
@@ -3073,8 +3073,8 @@ async def test_auto_resolve_conflicts_resolves_stale_groups(monkeypatch: pytest.
         def auto_resolve_stale_conflicts(self, *, max_age_days: int, limit: int) -> int:
             return 3
 
-    monkeypatch.setattr("menhir.services.maintenance_scheduler.record_mcp_event", lambda **_: None)
-    monkeypatch.setattr("menhir.services.maintenance_scheduler.record_failure_event", lambda **_: None)
+    monkeypatch.setattr("menhir.services.maintenance_scheduler_runloop.record_mcp_event", lambda **_: None)
+    monkeypatch.setattr("menhir.services.maintenance_scheduler_runloop.record_failure_event", lambda **_: None)
     monkeypatch.setattr("menhir.services.scheduler_tasks.record_failure_event", lambda **_: None)
 
     scheduler = MaintenanceScheduler(

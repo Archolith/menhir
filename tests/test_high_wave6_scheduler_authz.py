@@ -172,7 +172,10 @@ def test_cf100_the_deadline_is_dated_from_before_the_store_call() -> None:
 def test_cf100_every_renewal_goes_through_the_one_deadline_stamping_seam() -> None:
     """`lease_store.renew` must not be reachable except through `_renew_lease`, or a path could
     refresh the lease without refreshing the fact that authorizes mutation."""
-    source = (_SRC / "services/maintenance_scheduler.py").read_text(encoding="utf-8")
+    source = "".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((_SRC / "services").glob("maintenance_scheduler*.py"))
+    )
     assert source.count("self.lease_store.renew(") == 1
 
 

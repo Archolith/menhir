@@ -1,3 +1,21 @@
+## 2026-12-12 - Split maintenance_scheduler into core and lifecycle mixins
+
+- `src/menhir/services/maintenance_scheduler.py` (1,222 lines) is now a
+  facade keeping the `@dataclass MaintenanceScheduler` field block
+  verbatim (84 fields, order/defaults unchanged) and `_ProjectionLane`,
+  composing `maintenance_scheduler_core.py` (constants,
+  `_LeaseLostDuringJob`, `_JobState`, logger name preserved) and four
+  mixins: `_startup` (incl. `__post_init__`), `_lease`, `_runloop`,
+  `_jobs`. Largest module is 403 lines.
+- Patch seams and source-reading tests retargeted to owning submodules
+  (telemetry patches → runloop, job-factory patches → jobs, erasure-job
+  patch → runloop, cf100 renewal count / cf166 registration / plumbing /
+  reserved-key census across the split). OpenAI timeout allowlist
+  redistributed (lease 1 + runloop 2).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split view_write_repository into core and writer mixins
 
 - `src/menhir/infrastructure/view_write_repository.py` (1,245 lines) is
@@ -129,20 +147,4 @@
   anchored-time application, deepcopy); producer-census keys relocated.
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   unchanged (anchored_time joins the existing import-cycle component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split the enrichment_steps god file into pipeline-step modules
-
-- `src/menhir/services/enrichment_steps.py` (2,220 lines) is now a facade re-exporting
-  the original module surface from eight step modules: `enrichment_steps_context.py`
-  (EnrichmentContext, shared logger), `_helpers`, `_early` (steps 1-2), `_extraction`
-  (step 3 + source-memory embedding), `_repair` (edge-fact repair + anchoring),
-  `_finalize` (step-4 fenced-write/mark-ready helpers), `_stamp`, and `_failure`
-  (step 5 + timeout-bounded add_episode). Bodies moved verbatim; the logger keeps its
-  original name. `stamp_and_finalize` remains one 487-line function (follow-up).
-- Tests patching names on the old module now patch the owning submodule(s)
-  (telemetry seams, extraction-receipt and fence helpers, capture helpers, embed
-  timeout); source-text tests read the owning step modules.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
-  and no new import-cycle modules.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

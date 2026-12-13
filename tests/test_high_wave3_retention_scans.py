@@ -219,7 +219,10 @@ def test_cf166_pruner_has_a_production_caller() -> None:
 def test_cf166_job_is_registered_and_disablable() -> None:
     import menhir.services.maintenance_scheduler as ms
 
-    source = pathlib.Path(ms.__file__).read_text(encoding="utf-8")
+    source = "".join(
+        (_SRC / "services" / name).read_text(encoding="utf-8")
+        for name in ("maintenance_scheduler_startup.py", "maintenance_scheduler_runloop.py")
+    )
     assert '"prune_telemetry_revisions"' in source
     assert "if self.revision_retention_days > 0:" in source
     # and the dispatch chain can actually reach it
