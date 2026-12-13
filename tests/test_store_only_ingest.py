@@ -16,7 +16,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.domain import MemorySession
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY, episode_request_digest

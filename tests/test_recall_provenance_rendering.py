@@ -11,7 +11,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.domain.recall import RecallResult, ScoredMemory
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown

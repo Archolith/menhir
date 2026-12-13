@@ -12,7 +12,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.infrastructure.telemetry.erasure_purge import ErasureSubjects, purge_content
 from menhir.infrastructure.telemetry.store import McpTelemetryStore

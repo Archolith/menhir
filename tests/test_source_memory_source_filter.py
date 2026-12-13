@@ -16,7 +16,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.api.routes_support import RecallRequest
 from menhir.core.backend_client_ops import BackendClientOpsMixin

@@ -853,7 +853,6 @@ def test_rest_invalid_timeline_start_returns_422() -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from menhir.api import routes as api_routes
     from menhir.api.routes import router
 
     backend = SimpleNamespace()
@@ -1004,7 +1003,6 @@ async def test_mcp_timeline_note_present_when_nothing_matched(
 async def test_mcp_timeline_value_error_returns_error_json(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
 
     from menhir.mcp.tools.recall.recall_timeline import RecallTimelineTool
 

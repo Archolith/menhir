@@ -44,7 +44,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.core.runtime_support import (
     _bootstrap_receipt_key,

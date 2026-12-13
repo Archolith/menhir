@@ -88,7 +88,6 @@ def test_health_and_ready_expose_the_rejection() -> None:
     from fastapi.testclient import TestClient
     from types import SimpleNamespace
 
-    from menhir.api import routes as api_routes
     from menhir.api.routes import router
 
     caps = RuntimeCapabilities(
