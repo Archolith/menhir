@@ -1,3 +1,16 @@
+## 2026-12-12 - Split backend_client_ops into topic mixins (stacked on #1277)
+
+- `src/menhir/core/backend_client_ops.py` (1,062 lines) is now a facade
+  composing seven topic mixins (`_queue`, `_recall`, `_records`,
+  `_conflicts`, `_operator`, `_todos`, `_candidates`) over the original
+  imports, largest 219 lines. Bodies moved verbatim; the composed
+  `BackendClientOpsMixin` attribute set and all 100 signatures
+  unchanged. First split stacked on the previous decomp PR (#1277)
+  instead of branching off main, so CI validates on this tip.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split api/routes into core router and handler modules
 
 - `src/menhir/api/routes.py` (1,204 lines) is now a facade re-exporting

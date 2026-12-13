@@ -1,3 +1,20 @@
+## 2026-12-12 - Split view_models into core and kind modules (stacked)
+
+- `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
+  re-exporting the full original surface from
+  `view_models_core.py` (constraint-error guard, `ViewKind` ABC base,
+  enums, shared stamps/helpers incl. tail normalization helpers; logger
+  name preserved) and two kind modules (`_basic`: Counter/Timeline/
+  AdmissionAudit kinds; `_scalar`: scalar-display helpers +
+  ScalarState/ScalarHistory kinds), largest 417 lines. Bodies moved
+  verbatim; all kind classes' attribute sets, names, and signatures
+  unchanged.
+- cf56 structural check retargeted to `view_models_scalar.py` (where
+  `ScalarStateKind.VALUE_KINDS` now lives).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split counting_consolidation into core and topic modules (stacked)
 
 - `src/menhir/services/counting_consolidation.py` (981 lines) is now a
@@ -140,18 +157,5 @@
   fixture) → telemetry, cf99 AST scans across the split, cf257
   structure-writer census, and gate/scalar plumbing paths → consolidate.
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split backend_client_ops into topic mixins (stacked on #1277)
-
-- `src/menhir/core/backend_client_ops.py` (1,062 lines) is now a facade
-  composing seven topic mixins (`_queue`, `_recall`, `_records`,
-  `_conflicts`, `_operator`, `_todos`, `_candidates`) over the original
-  imports, largest 219 lines. Bodies moved verbatim; the composed
-  `BackendClientOpsMixin` attribute set and all 100 signatures
-  unchanged. First split stacked on the previous decomp PR (#1277)
-  instead of branching off main, so CI validates on this tip.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
