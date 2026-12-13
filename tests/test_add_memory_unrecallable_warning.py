@@ -16,6 +16,7 @@ from __future__ import annotations
 import pytest
 
 from menhir.mcp import formatters
+from menhir.mcp import formatters_warnings
 from menhir.mcp.formatters import _queue_summary, _standing_unrecallable_count
 
 
@@ -46,9 +47,9 @@ class _Backend:
 
 @pytest.fixture(autouse=True)
 def _clear_cache():
-    formatters._stuck_count_cache = None
+    formatters_warnings._stuck_count_cache = None
     yield
-    formatters._stuck_count_cache = None
+    formatters_warnings._stuck_count_cache = None
 
 
 @pytest.mark.unit

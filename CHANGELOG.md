@@ -1,3 +1,21 @@
+## 2026-12-12 - Split mcp/formatters into core and topic modules (stacked)
+
+- `src/menhir/mcp/formatters.py` (1,008 lines) is now a facade
+  re-exporting the full original surface from
+  `formatters_core.py` (datetime coercion; logger name preserved) and
+  five topic modules (`_queue`, `_memory`, `_episode`, `_warnings`
+  plus scored-item helpers inside `_memory` -- the memory/scored pair
+  cross-call, so they share one module). Largest module is 355 lines.
+  Bodies moved verbatim; module name set and all signatures unchanged.
+  `_stuck_count_cache` stays in `_warnings` with its only user.
+- Patch seams retargeted to owning submodules (stuck-count cache
+  resets/reads → warnings, retry telemetry → conflicts module via the
+  scheduler-tasks split, effective-row patch → episode module, cf62
+  index-write patch → structure module).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split api/auth into core and middleware mixins (stacked)
 
 - `src/menhir/api/auth.py` (997 lines) is now a facade keeping
@@ -135,20 +153,4 @@
   redistributed (lease 1 + runloop 2).
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split view_write_repository into core and writer mixins
-
-- `src/menhir/infrastructure/view_write_repository.py` (1,245 lines) is
-  now a facade keeping `KINDS`, `__init__`, and the small execution
-  helpers, composing `view_write_repository_core.py` (constraint-error
-  guard, logger name preserved, lost-update prefix,
-  `ViewWriteConflict`) and four mixins (`_anchors`, `_write`,
-  `_provenance`, `_fact_provenance`), largest 446 lines
-  (`_write_version` alone). Bodies moved verbatim; repository attribute
-  set, signatures, and `KINDS` unchanged.
-- Erasure copier registry, auto-mutation census, and sync-guard
-  baselines redistributed to the owning submodules (totals preserved).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  unchanged (import-cycle modules +1).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

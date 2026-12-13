@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from menhir.mcp import formatters
+from menhir.mcp import formatters_warnings
 from menhir.mcp.formatters import (
     _coerce_iso,
     _parse_graph_datetime,
@@ -44,9 +45,9 @@ def _isolate_stuck_count_cache():
     Reset on both sides: entering, so an earlier module cannot bias these assertions, and leaving, so
     these cannot bias anything after them.
     """
-    formatters._stuck_count_cache = None
+    formatters_warnings._stuck_count_cache = None
     yield
-    formatters._stuck_count_cache = None
+    formatters_warnings._stuck_count_cache = None
 
 
 def test_coerce_iso():
@@ -432,7 +433,7 @@ def test_queue_summary():
         assert "scheduler=running" in summary1
         assert "WARNING" not in summary1
 
-        formatters._stuck_count_cache = None    # the second backend must be measured, not cached
+        formatters_warnings._stuck_count_cache = None    # the second backend must be measured, not cached
 
         backend2 = MagicMock(spec=["ingest_service", "graph_adapter", "scheduler"])
         backend2.ingest_service.get_queue_depth.return_value = 5
@@ -462,10 +463,10 @@ def test_queue_summary_leaves_no_fabricated_stuck_count_behind():
             (_async_backend(failed_count=0), 0),
             (_sync_backend(failed_count=7), 7),
         ):
-            formatters._stuck_count_cache = None
+            formatters_warnings._stuck_count_cache = None
             await _queue_summary(backend)
-            assert formatters._stuck_count_cache is not None
-            assert formatters._stuck_count_cache[1] == expected
+            assert formatters_warnings._stuck_count_cache is not None
+            assert formatters_warnings._stuck_count_cache[1] == expected
 
     asyncio.run(_test())
 

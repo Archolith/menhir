@@ -1,3 +1,19 @@
+## 2026-12-12 - Split view_write_repository into core and writer mixins
+
+- `src/menhir/infrastructure/view_write_repository.py` (1,245 lines) is
+  now a facade keeping `KINDS`, `__init__`, and the small execution
+  helpers, composing `view_write_repository_core.py` (constraint-error
+  guard, logger name preserved, lost-update prefix,
+  `ViewWriteConflict`) and four mixins (`_anchors`, `_write`,
+  `_provenance`, `_fact_provenance`), largest 446 lines
+  (`_write_version` alone). Bodies moved verbatim; repository attribute
+  set, signatures, and `KINDS` unchanged.
+- Erasure copier registry, auto-mutation census, and sync-guard
+  baselines redistributed to the owning submodules (totals preserved).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +1).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split bench_runs into core constants and topic modules
 
 - `src/menhir/explorer/bench_runs.py` (1,470 lines) is now a facade

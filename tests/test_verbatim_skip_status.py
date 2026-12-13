@@ -224,7 +224,7 @@ def test_mcp_wait_times_out_enriching_when_projection_never_finishes():
 
 def test_mcp_wait_counterexample_bites_without_fix(monkeypatch):
     """With the identity function (old behaviour) the wait returns after the first poll."""
-    monkeypatch.setattr(formatters, "effective_processing_row", lambda row: row)
+    monkeypatch.setattr("menhir.mcp.formatters_episode.effective_processing_row", lambda row: row)
     backend = _SeqBackend(_ready_sequence())
     current, history, timed_out = _run_collect(backend)
     assert backend.polls == 1
