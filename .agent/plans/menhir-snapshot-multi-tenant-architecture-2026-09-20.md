@@ -4,7 +4,13 @@ artifact_type: plan
 artifact_status: PROPOSED
 ---
 
-# Designing snapshot ingest for wide deployment, not for one operator
+# Ownership for remote project observations
+
+The [December 13 parent plan](menhir-mcp-snapshot-ingest-2026-09-16.md) moves parsing to the client. Ownership remains a server responsibility. Resolve #127 before durable remote writes. Test the same project name under two owners, two worktrees under one owner, revoked credentials and cross-owner receipt replay. Apply isolation to reads, publication, rollback and garbage collection. Keep hosted publication disabled until those checks pass.
+
+---
+
+## September 2026 design record
 
 Parent plan: `.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md`
 P4 design: `.agent/plans/menhir-snapshot-p4-graph-write-design-2026-09-17.md`

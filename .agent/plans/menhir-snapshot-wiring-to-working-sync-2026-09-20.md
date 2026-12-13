@@ -4,7 +4,26 @@ artifact_type: plan
 artifact_status: PROPOSED
 ---
 
-# From built to working: wiring remote sync end to end
+# Wire private scanner observations end to end
+
+## Revised sequence · December 13, 2026
+
+Follow the [December 13 parent plan](menhir-mcp-snapshot-ingest-2026-09-16.md). The September work packages below are historical.
+
+1. Resolve authorized workspace reads against a synthetic root first. Return view identity,
+   provenance, coverage and freshness. Never silently substitute a different workspace.
+2. Accept an observation session through MCP. Seal and validate bounded records, then adapt
+   them to the snapshot writer. Skip ZIP extraction, extraction leases and shadow scanning.
+   A sealed upload is a receipt for transfer only.
+3. Build an isolated root and verify row and edge counts. Publish only to the authorized
+   pointer under a generation check. Return a separate publication receipt. Keep partial roots
+   inspection-only. Exercise query, retry, rollback and scheduled orphan cleanup together.
+4. Gate shared CI publication separately. Keep legacy receiver modes isolated and never
+   reinterpret a staged archive as an observation.
+
+---
+
+## September 2026 design record
 
 Parent plan: `.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md`
 P3 design: `.agent/plans/menhir-snapshot-p3-extraction-design-2026-09-17.md`
