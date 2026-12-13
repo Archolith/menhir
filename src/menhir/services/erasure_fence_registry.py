@@ -323,7 +323,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "new caller-supplied text with a fresh uuid (lane G class 2 #29)",
     ),
     CopierEntry(
-        _I + "todo_repository", "TodoRepository.create_todo",
+        _I + "todo_repository_create", "TodoCreateMixin.create_todo",
         "todo text from the caller", Gate.EXEMPT,
         "new caller-supplied text with a fresh uuid; no erased source",
     ),

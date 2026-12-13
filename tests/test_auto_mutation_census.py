@@ -133,7 +133,7 @@ CLASSIFIED = {
         ("operator", "namespace delete"),
     _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace":
         ("operator", "namespace purge"),
-    _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
+    _I + "todo_repository_read.py::TodoReadMixin.delete_todo": ("operator", "explicit todo delete"),
     _I + "base/work_artifact_base_declarations.py::DeclarationMixin.delete_artifact":
         ("operator", "explicit artifact delete"),
     _I + "typed_assertion_models.py::_record_cypher":
