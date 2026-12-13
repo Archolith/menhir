@@ -1,3 +1,17 @@
+## 2026-12-12 - Split bench_runs into core constants and topic modules
+
+- `src/menhir/explorer/bench_runs.py` (1,470 lines) is now a facade
+  re-exporting the full original surface from `bench_runs_core.py`
+  (module constants, logger name preserved) and seven topic modules
+  (`_helpers`, `_checkpoint`, `_identity`, `_audit`, `_catalog`,
+  `_reader`, `_outcomes`), largest 340 lines. Bodies moved verbatim;
+  module namespace (55 names) and all 31 signatures unchanged.
+  `_CACHED_CATALOG` lives with its only user in `_outcomes`; the
+  bench-runs cache-reset fixture retargets there.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split the Falkor consolidation cypher module into topic modules
 
 - `src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py`
@@ -129,25 +143,4 @@
   ratchet (writers counted across the family), cf158 converted sites, and the
   cf200 call-site list. `scripts/quality_ratchet_baseline.json` redistributed
   with rule totals unchanged (nine modules join the existing cycle component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split the memory_graph_adapter god file into delegate mixins
-
-- `src/menhir/infrastructure/memory_graph_adapter.py` (2,803 lines, 317 methods) is now a
-  387-line `@dataclass` facade composing 17 delegate mixins
-  (`memory_graph_adapter_<topic>.py`): episode intake/pending/links, memory queries,
-  consolidation, episode reset, conflicts, structure, personal memory, counting,
-  turn evidence, tool events, work artifacts, temporal/candidates, L4 artifacts,
-  views, and merge. The facade keeps the dataclass fields (including
-  `STRUCTURE_QUERY_TYPES`), backend wiring in `__post_init__`, the schema-bootstrap
-  section, and `record_admission_audit` (its `_sleep` seam stays monkeypatchable
-  on this module). Method bodies moved verbatim; signatures and imports unchanged.
-- Census tests relocated to the owning mixins: `tests/test_auto_mutation_census.py`,
-  `tests/test_memory_retire_census.py`,
-  `tests/infrastructure/test_cf257_identity_transfer.py`;
-  `test_graph_access_boundary.py` and `test_high_wave1_remediation.py` now scan/count
-  over all `memory_graph_adapter*.py` modules; `test_merge_proposal_offloop_872.py`
-  and `test_self_identity.py` exempt the adapter module family by prefix.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
-  (two new modules join the adapter's existing import-cycle component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

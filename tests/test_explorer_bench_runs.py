@@ -888,7 +888,7 @@ class TestEdgeCases:
 @pytest.fixture(autouse=True)
 def _reset_cache():
     """Reset _CACHED_CATALOG before each test."""
-    import menhir.explorer.bench_runs as m
+    import menhir.explorer.bench_runs_outcomes as m
     m._CACHED_CATALOG = None
 
 
