@@ -40,7 +40,7 @@ def test_query_auth_row_keeps_tool_name(tmp_path, monkeypatch) -> None:
 
     store = McpTelemetryStore(tmp_path / "t.db")
     real = record_mcp_event
-    monkeypatch.setattr(contracts, "record_mcp_event", lambda **kw: real(store=store, **kw))
+    monkeypatch.setattr("menhir.mcp.contracts_query_auth.record_mcp_event", lambda **kw: real(store=store, **kw))
     contracts._try_log_query_auth_usage("recall_memories")
     assert _persisted(store, "query_auth_usage")["operation"] == "recall_memories"
 

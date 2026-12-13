@@ -1,0 +1,169 @@
+"""Subject rebuild helpers and flag-state sweep.
+
+Part of menhir.services.counting_consolidation; re-exported by that facade.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+from menhir.services.counting_consolidation_core import logger, CountingConsolidationGraph
+
+def _rebuild_incomplete(result: Any) -> bool:
+    """True when a rebuild result explicitly reports an incomplete projection (a dict failing
+    `_rebuild_succeeded`). Unlike `_rebuild_succeeded` (a missing dict counts as failed), a result
+    that is not a dict is not treated as failed: result-less test sinks; the real service returns one."""
+    from menhir.services.typed_scalar_persistence import _rebuild_succeeded
+
+    return isinstance(result, dict) and not _rebuild_succeeded(result)
+
+
+def _rebuild_subject(state_service: Any, subject: str, namespace: str, *, history: bool) -> Any:
+    """Rebuild one subject's projections; history Views too when that lane is on, since they also
+    list occurrences."""
+    if history:
+        return state_service.rebuild_scalar_projections(
+            subject, namespace=namespace, history_enabled=True)
+    return state_service.rebuild_scalar_state(subject, namespace=namespace)
+
+
+def _overlaps(row: dict[str, Any], span: Any) -> bool:
+    """A claim span (episode, start, end) overlaps a prior row on the same turn; a row with no
+    stored span overlaps any claim on its turn."""
+    episode, start, end = span
+    if str(row.get("episode_uuid") or "") != str(episode or ""):
+        return False
+    r_start, r_end = row.get("span_start"), row.get("span_end")
+    if r_start is None or r_end is None:
+        return True
+    return int(r_start) < int(end) and int(start) < int(r_end)
+
+
+def reversion_carried(
+    prior: list[dict[str, Any]], spans: dict[str, Any], stored: list[dict[str, Any]],
+) -> list[str]:
+    """Re-version rule B: the prior-version rows on a re-read page that stay current. A row is
+    replaced when a bound current-version row stored on its turn (`stored`, read back from the
+    graph) overlaps it, and dropped when every sample read its turn in full and none proposed
+    anything overlapping it. Otherwise (a gate veto, a committed row that was not stored, or a
+    sample that could not read the turn) it is carried with its old version stamp."""
+    replacements = [(r.get("episode_uuid"), r.get("span_start"), r.get("span_end"))
+                    for r in stored if r.get("span_start") is not None
+                    and r.get("span_end") is not None]
+    proposed = list(spans.get("proposed") or [])
+    clean = {str(t) for t in spans.get("clean_turns") or []}
+    carry: list[str] = []
+    for row in prior:
+        if any(_overlaps(row, s) for s in replacements):
+            continue
+        if str(row.get("episode_uuid") or "") in clean and not any(
+                _overlaps(row, s) for s in proposed):
+            continue
+        carry.append(str(row.get("assertion_id") or ""))
+    return [c for c in carry if c]
+
+
+def _rebuild_subjects(
+    state_service: Any, namespace: str, subjects: set[str], *, history: bool,
+) -> set[str]:
+    """Rebuild each subject once; returns those whose rebuild completed."""
+    from menhir.services.typed_scalar_persistence import _rebuild_succeeded
+
+    done: set[str] = set()
+    for s in sorted(set(subjects) - {""}):
+        try:
+            if _rebuild_succeeded(_rebuild_subject(state_service, s, namespace, history=history)):
+                done.add(s)
+        except Exception:
+            logger.exception("counting: owed rebuild failed for %s in %s", s, namespace)
+    return done
+
+
+def _rebuild_page(
+    graph: Any, state_service: Any, namespace: str, retired_subjects: set[str],
+    page_rows: list[dict[str, Any]], *, history: bool,
+) -> set[str]:
+    """Rebuild every subject a page touched, once, then clear projection_pending on its new rows.
+    A failed rebuild leaves the marker for the repair pass. Returns the subjects rebuilt."""
+    from menhir.services.typed_scalar_persistence import _rebuild_succeeded
+
+    new_ids: dict[str, list[str]] = {}
+    for r in page_rows:
+        new_ids.setdefault(str(r.get("subject_uuid") or ""), []).append(str(r["assertion_id"]))
+    rebuilt: set[str] = set()
+    for subject in sorted((set(retired_subjects) | set(new_ids)) - {""}):
+        result = _rebuild_subject(state_service, subject, namespace, history=history)
+        if not _rebuild_succeeded(result):
+            continue
+        rebuilt.add(subject)
+        if new_ids.get(subject):
+            graph.mark_projection_complete(new_ids[subject])
+    return rebuilt
+
+
+def sweep_counting_flag_state(
+    graph_adapter: CountingConsolidationGraph,
+    *,
+    enabled: bool,
+    namespaces: list[str] | None,
+    scalar_history_enabled: bool,
+    match: bool = False,
+    limit: int = 50,
+    subject_limit: int = 500,
+) -> dict[str, int]:
+    """Rebuild Views for namespaces whose counting flag marker disagrees with the current flag
+    or match fold mode. Subjects are paged (`subject_limit` per page) until exhausted; the marker
+    is set only after every page rebuilt, so a crash leaves it for the next pass. Makes no LLM
+    calls. With match off every graph call is exactly as before (the defaults mean match off)."""
+    swept = 0
+    rebuilt = 0
+    failed = 0
+    match = bool(match and enabled)
+    match_kwargs: dict[str, Any] = {"match": True} if match else {}
+    targets = graph_adapter.counting_flag_sweep_targets(
+        enabled=enabled, namespaces=namespaces, limit=limit, **match_kwargs)
+    for namespace in targets:
+        try:
+            svc = graph_adapter.scalar_state_service(
+                scalar_history_enabled=scalar_history_enabled, counting_enabled=enabled,
+                **({"count_match": True} if match else {}))
+            after = ""
+            ns_failed = 0
+            while True:
+                subjects = graph_adapter.counting_sweep_subjects(
+                    namespace, limit=subject_limit, after=after)
+                for subject in subjects:
+                    try:
+                        result = _rebuild_subject(
+                            svc, subject, namespace, history=scalar_history_enabled)
+                    except Exception:
+                        logger.exception("counting: flag sweep rebuild failed for %s in %s",
+                                         subject, namespace)
+                        ns_failed += 1
+                        continue
+                    if _rebuild_incomplete(result):
+                        ns_failed += 1
+                    else:
+                        rebuilt += 1
+                if len(subjects) < subject_limit:
+                    break
+                after = subjects[-1]
+            if ns_failed:
+                # A View built under the old flag may remain: leave the marker so the next pass retries.
+                failed += 1
+                logger.warning(
+                    "counting: flag sweep for %s left unmarked; %d subject rebuild(s) incomplete",
+                    namespace, ns_failed)
+                continue
+            graph_adapter.mark_counting_flag_state(
+                namespace, enabled=enabled, at=datetime.now(timezone.utc).isoformat(),
+                **match_kwargs)
+            swept += 1
+        except Exception:
+            failed += 1
+            logger.exception("counting: flag sweep failed for %s", namespace)
+    return {
+        "counting_sweep_namespaces": swept,
+        "counting_sweep_subjects_rebuilt": rebuilt,
+        "counting_sweep_failed": failed,
+    }

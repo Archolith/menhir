@@ -853,7 +853,6 @@ def test_rest_invalid_timeline_start_returns_422() -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from menhir.api import routes as api_routes
     from menhir.api.routes import router
 
     backend = SimpleNamespace()
@@ -862,7 +861,7 @@ def test_rest_invalid_timeline_start_returns_422() -> None:
     )
     app = FastAPI()
     app.include_router(router)
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_recall._get_backend", return_value=backend):
         resp = TestClient(app).post("/api/recall/timeline", json={"subject": "ghost"})
     assert resp.status_code == 422
     assert "unknown subject" in resp.json()["detail"]
@@ -1004,7 +1003,6 @@ async def test_mcp_timeline_note_present_when_nothing_matched(
 async def test_mcp_timeline_value_error_returns_error_json(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
 
     from menhir.mcp.tools.recall.recall_timeline import RecallTimelineTool
 

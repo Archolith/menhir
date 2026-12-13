@@ -1,0 +1,88 @@
+"""Turn-evidence recording and loading cypher builders.
+
+Part of menhir.infrastructure.falkor_backend._turn_evidence_cypher; re-exported by that facade.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+from menhir.infrastructure.base.graph_writes import write_turn_evidence
+from menhir.infrastructure.falkor_backend.clock import falkor_now
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import _norm_instant
+
+def evaluation_receipt_cypher_falkor(te_in_keys: str) -> str:
+    """FalkorDBLite equivalent of ``turn_evidence_repository.evaluation_receipt_cypher``."""
+    return f"""
+    WITH count(*) AS _advanced
+    CALL {{
+        WITH _advanced
+        UNWIND $evaluated AS e
+        MATCH (t:TurnEvidence {{turn_id: e.turn_id}})
+        WHERE {te_in_keys} AND t.recorded_at = e.recorded_at
+        SET t.scalar_evaluated_perceiver_version = $pv,
+            t.scalar_evaluated_inputs_sha256 = e.inputs_sha256,
+            t.scalar_evaluated_receipt_version = $evaluation_receipt_version,
+            t.scalar_evaluated_at = $at
+        RETURN count(t) AS _stamped
+    }}
+"""
+
+
+def record_turn_evidence_falkor(repo: Any, params: dict[str, Any]) -> list[dict[str, Any]]:
+    now = falkor_now()
+    occ = _norm_instant(params.get("occurred_at"))
+    out_params = {
+        **params,
+        "now": now,
+        "turn_id": uuid4().hex,
+        "occurred_at": occ,
+    }
+    return write_turn_evidence(
+        repo.execute,
+        now_expression="$now",
+        turn_id_expression="$turn_id",
+        occurred_at_expression="$occurred_at",
+        params=out_params,
+    )
+
+
+def sanitize_silo_params_falkor(params: dict[str, Any]) -> dict[str, Any]:
+    """Replace NUL-containing sentinel keys that FalkorDB's C parameter parser rejects."""
+    out: dict[str, Any] = {}
+    for k, v in params.items():
+        if isinstance(v, str) and "\x00" in v:
+            out[k] = v.replace("\x00", "__nul__")
+        elif isinstance(v, list):
+            out[k] = [
+                item.replace("\x00", "__nul__") if isinstance(item, str) and "\x00" in item else item
+                for item in v
+            ]
+        else:
+            out[k] = v
+    return out
+
+
+def load_user_evidence_falkor(
+    repo: Any, *, te_in_keys: str, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    clean = sanitize_silo_params_falkor(params)
+    clean.pop("null_key", None)
+    clean.pop("keys", None)
+    rows = repo.execute(
+        f"""
+        MATCH (t:TurnEvidence)
+        WHERE {te_in_keys}
+              AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+        WITH collect(t) AS ts, max(t.recorded_at) AS newest
+        UNWIND ts AS t
+        RETURN t.turn_id AS uuid,
+               toString(coalesce(t.occurred_at, t.recorded_at, $now)) AS valid_at,
+               t.text AS content,
+               toString(newest) AS newest_recorded_at
+        ORDER BY coalesce(t.occurred_at, t.recorded_at), t.recorded_at, t.turn_id
+        LIMIT $limit
+        """,
+        params={**clean, "now": falkor_now()},
+    )
+    return [dict(r) for r in rows]

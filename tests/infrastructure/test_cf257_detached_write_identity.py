@@ -28,7 +28,8 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 def ops(monkeypatch, tmp_path):
     """A data-ops mixin wired to stubs, scanning a real (plain) directory."""
     from menhir.core.backend_runtime_data_ops import RuntimeProviderDataOpsMixin
-    import menhir.core.backend_runtime_data_ops as mod
+    import menhir.core.backend_runtime_data_ops_ingest as mod
+    import menhir.core.backend_runtime_data_ops_structure as mod_structure
     import menhir.infrastructure.project_scanner as scanner_module
 
     root = tmp_path / "proj"
@@ -59,8 +60,12 @@ def ops(monkeypatch, tmp_path):
     # otherwise rebind a project it has no relationship to. These tests are about the
     # detached write, not about tiering; the tier rules have their own tests.
     monkeypatch.setattr(mod, "get_request_tier", lambda: "operator")
+    monkeypatch.setattr(mod_structure, "get_request_tier", lambda: "operator")
     monkeypatch.setattr(
         mod, "_push_background_error", lambda session_id, msg: errors.append(msg)
+    )
+    monkeypatch.setattr(
+        mod_structure, "_push_background_error", lambda session_id, msg: errors.append(msg)
     )
 
     class _Neo4j:
@@ -176,8 +181,10 @@ def test_the_directory_becoming_a_worktree_during_the_scan_stops_the_write(ops, 
 def test_the_operator_override_still_reaches_the_detached_write(ops, monkeypatch):
     """The override must survive into the detached task, or forcing would work at the entry and
     then silently fail minutes later -- the worst of both."""
-    import menhir.core.backend_runtime_data_ops as mod
+    import menhir.core.backend_runtime_data_ops_ingest as mod
+    import menhir.core.backend_runtime_data_ops_structure as mod_structure
     monkeypatch.setattr(mod, "get_request_tier", lambda: "operator")
+    monkeypatch.setattr(mod_structure, "get_request_tier", lambda: "operator")
     ops.adapter.get_project_root_path = lambda name: "C:/somewhere/else/proj"
 
     asyncio.run(_run_and_drain(ops, force_identity=True))
@@ -192,10 +199,12 @@ def test_an_empty_tier_cannot_force_a_colliding_root_at_the_runtime_boundary(ops
     ``identity_action`` is deliberately omitted so this cannot pass through the separate transfer
     gate. The refusal must come from the force-identity guard before scanning or writing.
     """
-    import menhir.core.backend_runtime_data_ops as mod
+    import menhir.core.backend_runtime_data_ops_ingest as mod
+    import menhir.core.backend_runtime_data_ops_structure as mod_structure
     from menhir.domain.project_identity import ProjectIdentityRefused
 
     monkeypatch.setattr(mod, "get_request_tier", lambda: "")
+    monkeypatch.setattr(mod_structure, "get_request_tier", lambda: "")
     ops.adapter.get_project_root_path = lambda name: "C:/somewhere/else/proj"
 
     with pytest.raises(ProjectIdentityRefused, match="identity override requires operator tier"):
@@ -292,11 +301,13 @@ def test_measurement_failure_never_breaks_the_request(monkeypatch):
 def _compat_ops(monkeypatch, *, bound_id, root):
     """A data-ops mixin whose graph reports `bound_id` as the binding for `root`, or none."""
     from menhir.core.backend_runtime_data_ops import RuntimeProviderDataOpsMixin
-    import menhir.core.backend_runtime_data_ops as mod
+    import menhir.core.backend_runtime_data_ops_ingest as mod
+    import menhir.core.backend_runtime_data_ops_structure as mod_structure
     from menhir.core import ingest_guard
 
     monkeypatch.setattr(ingest_guard, "allowed_ingest_roots", lambda: [root.parent])
     monkeypatch.setattr(mod, "get_request_tier", lambda: "operator")
+    monkeypatch.setattr(mod_structure, "get_request_tier", lambda: "operator")
     monkeypatch.setattr(
         "menhir.infrastructure.project_identity_binding._host", lambda: "h1"
     )
@@ -458,10 +469,12 @@ def test_an_identity_transfer_is_refused_for_every_non_operator_tier(ops, monkey
     """`tier and tier != OPERATOR` let an UNBOUND tier straight through, and `get_request_tier()`
     returns "" whenever auth is not configured -- so the gate was open on exactly the deployments
     least able to notice. Presence of the tier is now part of the check."""
-    import menhir.core.backend_runtime_data_ops as mod
+    import menhir.core.backend_runtime_data_ops_ingest as mod
+    import menhir.core.backend_runtime_data_ops_structure as mod_structure
     from menhir.domain.project_identity import ProjectIdentityRefused
 
     monkeypatch.setattr(mod, "get_request_tier", lambda: tier)
+    monkeypatch.setattr(mod_structure, "get_request_tier", lambda: tier)
     with pytest.raises(ProjectIdentityRefused, match="requires operator tier"):
         asyncio.run(_run_and_drain(ops, identity_action="new"))
     assert ops.written == []
@@ -474,11 +487,13 @@ def test_an_identity_transfer_is_refused_for_every_non_operator_tier(ops, monkey
 def _document_ops(monkeypatch, tmp_path, *, recorded_root, claim, resolution):
     from menhir.core import ingest_guard
     from menhir.core.backend_runtime_data_ops import RuntimeProviderDataOpsMixin
-    import menhir.core.backend_runtime_data_ops as mod
+    import menhir.core.backend_runtime_data_ops_ingest as mod
+    import menhir.core.backend_runtime_data_ops_structure as mod_structure
     import menhir.services.project_identity_service as identity_service
 
     monkeypatch.setattr(ingest_guard, "allowed_ingest_roots", lambda: [tmp_path])
     monkeypatch.setattr(mod, "get_request_tier", lambda: "operator")
+    monkeypatch.setattr(mod_structure, "get_request_tier", lambda: "operator")
 
     settled: list[dict] = []
     written: list[dict] = []

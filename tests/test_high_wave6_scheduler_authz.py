@@ -172,7 +172,10 @@ def test_cf100_the_deadline_is_dated_from_before_the_store_call() -> None:
 def test_cf100_every_renewal_goes_through_the_one_deadline_stamping_seam() -> None:
     """`lease_store.renew` must not be reachable except through `_renew_lease`, or a path could
     refresh the lease without refreshing the fact that authorizes mutation."""
-    source = (_SRC / "services/maintenance_scheduler.py").read_text(encoding="utf-8")
+    source = "".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((_SRC / "services").glob("maintenance_scheduler*.py"))
+    )
     assert source.count("self.lease_store.renew(") == 1
 
 
@@ -222,7 +225,7 @@ def test_cf99_no_blocking_graph_call_remains_on_the_event_loop() -> None:
     loop" has to model SCOPE: a plain `def` nested inside an `async def` runs on whatever
     thread dispatched it, and an earlier count of eight was wrong for exactly that reason.
     """
-    tree = ast.parse((_SRC / "services/scheduler_tasks.py").read_text(encoding="utf-8"))
+    tree = ast.parse("".join(p.read_text(encoding="utf-8") for p in sorted((_SRC / "services").glob("scheduler_tasks*.py"))))
 
     offenders: list[str] = []
 
@@ -252,7 +255,7 @@ def test_cf99_no_blocking_graph_call_remains_on_the_event_loop() -> None:
 def test_cf99_to_thread_receives_the_callable_not_its_result() -> None:
     """`to_thread(f(x))` type-checks, reads correctly, and still runs `f` on the event loop --
     it hands the thread the already-computed result. Every conversion must pass a reference."""
-    tree = ast.parse((_SRC / "services/scheduler_tasks.py").read_text(encoding="utf-8"))
+    tree = ast.parse("".join(p.read_text(encoding="utf-8") for p in sorted((_SRC / "services").glob("scheduler_tasks*.py"))))
     bad: list[int] = []
     for node in ast.walk(tree):
         if (
@@ -430,7 +433,7 @@ def test_cf115_no_duplication_when_the_two_strings_agree() -> None:
 
 
 def test_cf115_registration_passes_the_description_through() -> None:
-    tree = ast.parse((_SRC / "mcp/contracts.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_SRC / "mcp/contracts_tool.py").read_text(encoding="utf-8"))
     cls = next(
         n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "BaseTool"
     )

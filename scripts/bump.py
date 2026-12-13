@@ -63,7 +63,7 @@ FORK_VERSION_FILES: dict[str, int] = {
     "docs/post-install.md": 1,
     "pyproject.toml": 1,
     "sbom.json": 5,
-    "src/menhir/infrastructure/graphiti_client.py": 3,
+    "src/menhir/infrastructure/graphiti_client_core.py": 3,
     "src/menhir/infrastructure/graphiti_llm_adapter.py": 1,
     "tests/e2e/test_e2e_06_graphiti_fork.py": 1,
     "tests/e2e/test_e2e_08_isolation_adversarial.py": 1,

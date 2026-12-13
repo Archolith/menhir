@@ -14,7 +14,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 
 NS = "ns-dirty"
@@ -69,7 +68,7 @@ def _dirty(client: TestClient) -> bool:
 
 @pytest.fixture(autouse=True)
 def _backend():
-    with patch.object(api_routes, "_get_backend", return_value=SimpleNamespace()):
+    with patch("menhir.api.routes_mutations._get_backend", return_value=SimpleNamespace()):
         yield
 
 

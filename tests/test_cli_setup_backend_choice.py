@@ -39,7 +39,8 @@ def test_apply_setup_backend_falkor_uses_state_dir_and_is_idempotent(
     repo = _make_checkout(tmp_path / "menhir")
     state = tmp_path / "menhir-state"
     monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
 
     first = apply_setup(repo, configure_git_hooks=False, backend="falkor")
     parsed = dotenv_values(repo / ".env", interpolate=False)
@@ -67,7 +68,8 @@ def test_apply_setup_normalizes_relative_falkor_path_and_rejects_invalid_combina
 
     repo = _make_checkout(tmp_path / "menhir")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
 
     apply_setup(repo, configure_git_hooks=False, backend="falkor", falkor_path="data/local.rdb")
     expected_abs = (tmp_path / "data" / "local.rdb").resolve()
@@ -99,7 +101,8 @@ def test_apply_setup_clean_wheel_install_in_state_dir(
     state = tmp_path / "wheel-state"
     state.mkdir()
     monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
 
     changes = apply_setup(state, configure_git_hooks=False, backend="falkor")
     assert any("created" in c for c in changes)
@@ -116,10 +119,12 @@ def test_cli_setup_interactive_fresh_install_prompts_and_offers_falkor_install(
     monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
     installed_calls: list[bool] = []
 
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, None))
-    monkeypatch.setattr(cli_setup, "_install_falkor_runtime", lambda: installed_calls.append(True))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (False, None))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (False, None))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._install_falkor_runtime", lambda: installed_calls.append(True))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
@@ -142,8 +147,9 @@ def test_cli_setup_preserves_existing_neo4j_install_and_requires_confirmation_to
     # Pre-existing Neo4j .env predating #109 (no MENHIR_GRAPH_BACKEND key).
     (repo / ".env").write_text("NEO4J_URI=bolt://localhost:7687\nNEO4J_USER=neo4j\n", encoding="utf-8")
 
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
     monkeypatch.setattr(
         typer,
         "prompt",
@@ -168,7 +174,8 @@ def test_cli_setup_preserves_existing_neo4j_install_and_requires_confirmation_to
     assert "MENHIR_GRAPH_BACKEND=falkor" not in (repo / ".env").read_text(encoding="utf-8")
 
     # 3. Confirming the switch proceeds cleanly.
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
     res_confirm = CliRunner().invoke(
         app,
         ["setup", "--repo", str(repo), "--no-git-hooks", "--backend", "falkor"],
@@ -189,9 +196,10 @@ def test_cli_setup_recovers_incomplete_falkor_runtime_and_detects_version_mismat
     )
     installed_calls: list[bool] = []
 
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, "0.9.0"))
-    monkeypatch.setattr(cli_setup, "_install_falkor_runtime", lambda: installed_calls.append(True))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (False, "0.9.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (False, "0.9.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._install_falkor_runtime", lambda: installed_calls.append(True))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
@@ -222,9 +230,11 @@ def test_cli_setup_to_readiness_report_is_backend_aware_for_falkor(
     monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
     monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
 
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: False)
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, None))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: False)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (False, None))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (False, None))
 
     fake_caps = SimpleNamespace(
         graphiti_dependency_ready=True,
@@ -283,7 +293,8 @@ def test_setup_uses_dotenv_parsing_process_env_precedence_and_conservative_exist
     monkeypatch.setenv("ENV_FILE", str(custom_env))
     monkeypatch.delenv("MENHIR_STATE_DIR", raising=False)
     monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
 
     # P2 #3: --compose-neo4j must reject an existing quoted Falkor config WITHOUT mutating it.
     before = custom_env.read_text(encoding="utf-8")
@@ -309,7 +320,7 @@ def test_setup_uses_dotenv_parsing_process_env_precedence_and_conservative_exist
     repo_default_neo4j = _make_checkout(tmp_path / "menhir-default-neo4j")
     (repo_default_neo4j / ".env").write_text("OPENAI_API_KEY=sk-test\n", encoding="utf-8")
     monkeypatch.delenv("ENV_FILE", raising=False)
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
     monkeypatch.setattr(
         typer,
         "prompt",
@@ -444,10 +455,12 @@ def test_falkor_path_conflict_dotenv_roundtrip_inspect_platform_and_pip_verify(
     monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
 
     # #6: explicit --backend falkor on unsupported platform fails before mutation.
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: "Unsupported platform test note")
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: "Unsupported platform test note")
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: "Unsupported platform test note")
     with pytest.raises(SetupError, match="Unsupported platform test note"):
         apply_setup(repo, configure_git_hooks=False, backend="falkor")
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
 
     # #4: paths with spaces and duplicate/export lines round-trip cleanly via python-dotenv.
     spaced_path = (tmp_path / "my memories" / "menhir #1.rdb").resolve()
@@ -462,7 +475,8 @@ def test_falkor_path_conflict_dotenv_roundtrip_inspect_platform_and_pip_verify(
         "run",
         lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="", stderr=""),
     )
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, "0.9.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (False, "0.9.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (False, "0.9.0"))
     with pytest.raises(SetupError, match="runtime verification failed"):
         cli_setup._install_falkor_runtime()
 
@@ -503,9 +517,11 @@ def test_noninteractive_backend_switch_requires_explicit_flag(
     env_file.write_text(original, encoding="utf-8")
 
     monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: False)
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: False)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
@@ -557,12 +573,13 @@ def test_pip_install_failure_leaves_env_unchanged(
 ) -> None:
     repo = _make_checkout(tmp_path / "menhir")
     monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
-    monkeypatch.setattr(cli_setup, "_falkor_platform_note", lambda: None)
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (False, None))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (False, None))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (False, None))
     monkeypatch.setattr(
-        cli_setup,
-        "_install_falkor_runtime",
+        "menhir.cli.cli_setup_interactive._install_falkor_runtime",
         lambda: (_ for _ in ()).throw(SetupError("pip failed: network unreachable")),
     )
 
@@ -586,8 +603,9 @@ def test_cli_setup_macos_offers_falkor_with_untested_warning(
     monkeypatch.delenv("ENV_FILE", raising=False)
     monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
     monkeypatch.setattr(cli_setup.sys, "platform", "darwin")
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: False)
-    monkeypatch.setattr(cli_setup, "_falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: False)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
@@ -611,7 +629,7 @@ def test_cli_setup_macos_offers_falkor_with_untested_warning(
     assert "not tested or supported on macOS" not in res_neo4j.output
 
     # Interactive fresh install on macOS warns before prompting, defaults to neo4j, and still accepts falkor.
-    monkeypatch.setattr(cli_setup, "_is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
     repo_interactive = _make_checkout(tmp_path / "menhir-interactive")
     res_interactive = CliRunner().invoke(
         app,

@@ -280,7 +280,10 @@ def _rest_app(runtime: Any, monkeypatch) -> FastAPI:
     # Substituted: `_get_backend` returns the real-graph mixin above instead of building a
     # RuntimeProvider from a runtime context. Routing, tier checks, the pin injection and
     # exception mapping are the production code.
-    monkeypatch.setattr(routes, "_get_backend", lambda request: runtime)
+    from menhir.api import routes_admin, routes_mutations
+
+    monkeypatch.setattr(routes_mutations, "_get_backend", lambda request: runtime)
+    monkeypatch.setattr(routes_admin, "_get_backend", lambda request: runtime)
     app = FastAPI()
     app.include_router(routes.router)
     return app

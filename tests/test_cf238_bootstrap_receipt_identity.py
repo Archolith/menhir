@@ -44,7 +44,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.core.runtime_support import (
     _bootstrap_receipt_key,
@@ -145,7 +144,7 @@ def pinned_to():
     """
     from contextlib import contextmanager
 
-    from menhir.api import routes_support
+    from menhir.api import routes_support_core as routes_support
 
     @contextmanager
     def _pin(namespace: str | None):
@@ -172,7 +171,7 @@ def rest_client():
     app.state.runtime_ctx = SimpleNamespace(
         capabilities=SimpleNamespace(reads_ready=True), failures=[]
     )
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_bootstrap._get_backend", return_value=backend):
         yield TestClient(app), backend
 
 
@@ -366,7 +365,6 @@ async def test_context_supporting_reads_keep_effective_namespace(
     import json
 
     from menhir.core.backend_runtime import RuntimeProvider
-    from menhir.mcp import contracts
     from menhir.mcp.tools.recall.recall_context_memories import RecallContextMemoriesTool
 
     node_uuid = "shared-source-id"
@@ -389,11 +387,19 @@ async def test_context_supporting_reads_keep_effective_namespace(
     backend.recall = AsyncMock(return_value={"results": [{"uuid": node_uuid, "name": "Scoped fact"}]})
     _remember_flagged_bootstrap_read("scope-reader", _version(namespace=effective), namespace=effective)
 
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: pin)
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
-    monkeypatch.setattr(contracts, "require_trusted_client_identity", lambda: None)
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: False)
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: set())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: pin)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: pin)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: pin)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.require_trusted_client_identity", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.require_trusted_client_identity", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: set())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: set())
     tool = RecallContextMemoriesTool()
     with patch.object(type(tool), "get_backend", return_value=backend):
         payload = json.loads(await tool.execute(reader_id="scope-reader", query="fact", namespace=requested))

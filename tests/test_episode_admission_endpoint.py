@@ -18,7 +18,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 
 
@@ -47,7 +46,7 @@ def client(graph_adapter):
         session=SimpleNamespace(session_id="process-session", user_id="claude-code"),
         capabilities=SimpleNamespace(startup_mode="full", failures=[]),
     )
-    with patch.object(api_routes, "_require_tier", lambda *_a, **_k: None):
+    with patch("menhir.api.routes_ingest._require_tier", lambda *_a, **_k: None):
         yield TestClient(app)
 
 

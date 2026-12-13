@@ -104,7 +104,7 @@ def test_value_kinds_sets_are_equal() -> None:
 
 
 def _view_models_tree() -> ast.AST:
-    path = Path(__file__).resolve().parents[1] / "src/menhir/infrastructure/view_models.py"
+    path = Path(__file__).resolve().parents[1] / "src/menhir/infrastructure/view_models_scalar.py"
     return ast.parse(path.read_text(encoding="utf-8"))
 
 

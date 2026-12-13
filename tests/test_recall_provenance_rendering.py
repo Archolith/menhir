@@ -11,7 +11,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.domain.recall import RecallResult, ScoredMemory
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
@@ -167,7 +166,7 @@ def rest_client():
         session=SimpleNamespace(session_id="s", user_id="u"),
         capabilities=SimpleNamespace(startup_mode="full"),
     )
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_recall._get_backend", return_value=backend):
         yield TestClient(app)
 
 

@@ -1,0 +1,129 @@
+"""Runtime cleanup and shutdown.
+
+Part of menhir.core.runtime; re-exported by that facade.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import suppress
+from menhir.infrastructure.graph_backend import runtime_graph_backend
+from menhir.infrastructure.telemetry import record_lifecycle_event
+from .runtime_support import _state
+from menhir.core.runtime_core import logger
+from menhir.core.runtime_scheduler import _stop_scheduler
+
+def _clear_runtime_state() -> None:
+    _state.clear_all()
+
+
+async def _cleanup_built_artifacts(built: object) -> None:
+    """Stop workers and release Graphiti + graph backend in canonical shutdown order."""
+    if built is None:
+        return
+    if hasattr(built, "ingest_service"):
+        try:
+            released = await built.ingest_service.shutdown()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="ingest_service_shutdown",
+                state="completed",
+                details={"released": released},
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="ingest_service_shutdown",
+                state="failed",
+            )
+            logger.exception("ingest_service shutdown failed")
+    if hasattr(built, "recall_service"):
+        try:
+            await built.recall_service.shutdown()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="recall_service_shutdown",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="recall_service_shutdown",
+                state="failed",
+            )
+            logger.exception("recall_service shutdown failed")
+    if hasattr(built, "graphiti_client"):
+        try:
+            await built.graphiti_client.close()
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="graphiti_client_close",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="graphiti_client_close",
+                state="failed",
+            )
+            logger.exception("Graphiti client close failed")
+    backend = runtime_graph_backend(built)
+    if backend is not None:
+        try:
+            await asyncio.to_thread(backend.close)
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="neo4j_driver_close",
+                state="completed",
+            )
+        except Exception:
+            record_lifecycle_event(
+                component="runtime_shutdown",
+                event="neo4j_driver_close",
+                state="failed",
+            )
+            logger.exception("Neo4j driver close failed")
+
+
+async def _shutdown_runtime() -> None:
+    built = _state.built
+    try:
+        orphan_task = _state.orphan_recovery_task
+        if isinstance(orphan_task, asyncio.Task) and not orphan_task.done():
+            orphan_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await orphan_task
+            _state.orphan_recovery_task = None
+        await _stop_scheduler()
+        await _cleanup_built_artifacts(built)
+    finally:
+        _clear_runtime_state()
+
+
+def _schedule_shutdown_runtime(loop: asyncio.AbstractEventLoop) -> None:
+    existing = _state.shutdown_task
+    if isinstance(existing, asyncio.Task) and not existing.done():
+        return
+    task = loop.create_task(_shutdown_runtime())
+    _state.shutdown_task = task
+
+
+def _shutdown_runtime_sync() -> None:
+    existing_shutdown = _state.shutdown_task
+    if isinstance(existing_shutdown, asyncio.Task) and not existing_shutdown.done():
+        return
+    built = _state.built
+    scheduler = _state.scheduler
+    if built is None and scheduler is None:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_shutdown_runtime())
+        except RuntimeError:
+            logger.warning("Cannot run async shutdown — no accessible event loop")
+            _clear_runtime_state()
+    else:
+        _schedule_shutdown_runtime(loop)
+        logger.debug("Scheduled async shutdown hook on the active event loop")

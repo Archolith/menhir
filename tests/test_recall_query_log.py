@@ -12,7 +12,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.infrastructure.telemetry.erasure_purge import ErasureSubjects, purge_content
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
@@ -146,7 +145,7 @@ def _post_recall(store) -> None:
     app = FastAPI()
     app.include_router(router)
     with (
-        patch.object(api_routes, "_get_backend", return_value=backend),
+        patch("menhir.api.routes_recall._get_backend", return_value=backend),
         patch("menhir.mcp.telemetry.telemetry_store", store),
     ):
         resp = TestClient(app).post(

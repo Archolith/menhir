@@ -17,6 +17,19 @@ pytestmark = pytest.mark.unit
 _SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "menhir"
 
 
+def _app_source() -> str:
+    """The explorer app split across facade/core/helpers/router modules."""
+    return "".join(
+        (_SRC / "explorer" / name).read_text(encoding="utf-8")
+        for name in (
+            "app.py",
+            "explorer_app_core.py",
+            "explorer_app_helpers.py",
+            "explorer_app_router.py",
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # CF-70 -- 36 explorer routes mounted with no tier enforcement at all
 # ---------------------------------------------------------------------------
@@ -26,14 +39,14 @@ def test_cf70_every_explorer_route_inherits_a_tier_floor() -> None:
     """The same FastAPI app enforced tier 23 times on its own routes and zero times on the
     explorer's. Enforcement is on the ROUTER so a new route cannot be added without it --
     a per-route fix would have covered the 36 that existed and exempted the 37th."""
-    source = (_SRC / "explorer/app.py").read_text(encoding="utf-8")
+    source = _app_source()
     assert "APIRouter(dependencies=[Depends(_require_explorer_readonly)])" in source
 
 
 def test_cf70_readonly_floor_delegates_to_the_api_tier_check() -> None:
     """Reusing api.routes_support._require_tier keeps the two surfaces from drifting apart in
     how they rank tiers or shape the 403."""
-    source = (_SRC / "explorer/app.py").read_text(encoding="utf-8")
+    source = _app_source()
     tree = ast.parse(source)
     fn = next(
         n for n in ast.walk(tree)
@@ -47,7 +60,7 @@ def test_cf70_readonly_floor_delegates_to_the_api_tier_check() -> None:
 def test_cf70_mutating_routes_are_escalated_above_the_floor() -> None:
     """The floor is readonly. Routes that mutate graph state or spend LLM budget re-assert
     agent in their own bodies."""
-    tree = ast.parse((_SRC / "explorer/app.py").read_text(encoding="utf-8"))
+    tree = ast.parse(_app_source())
     escalated = {
         n.name
         for n in ast.walk(tree)
@@ -71,7 +84,7 @@ def test_cf70_set_privacy_stays_at_the_floor_deliberately() -> None:
     """It mutates a per-browser cookie, not server state, and the direction that matters --
     reveal -- is independently gated on a loopback bind. Escalating it would restrict turning
     redaction ON, which is the safe direction. Pinned so the reasoning is not lost."""
-    tree = ast.parse((_SRC / "explorer/app.py").read_text(encoding="utf-8"))
+    tree = ast.parse(_app_source())
     fn = next(
         n for n in ast.walk(tree)
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "set_privacy"
@@ -94,7 +107,7 @@ def test_cf13_no_module_level_app_instance() -> None:
     """`app = create_app()` at module scope built a full FastAPI application on every import,
     and the import chain runs on every production start -- so the `explorer_enabled` gate 176
     lines later could not prevent it."""
-    tree = ast.parse((_SRC / "explorer/app.py").read_text(encoding="utf-8"))
+    tree = ast.parse(_app_source())
     module_level_assigns = {
         t.id
         for node in tree.body

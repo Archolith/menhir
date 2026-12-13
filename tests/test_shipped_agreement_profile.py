@@ -20,7 +20,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.config.settings_model import MemorySettings
 from menhir.core import runtime
@@ -169,7 +168,7 @@ def test_runtime_scheduler_receives_the_frozen_profile(monkeypatch: pytest.Monke
         chat_kwargs.update(kwargs)
         return lambda system, user: "[]"
 
-    monkeypatch.setattr(runtime, "MaintenanceScheduler", _Scheduler)
+    monkeypatch.setattr("menhir.core.runtime_scheduler.MaintenanceScheduler", _Scheduler)
     monkeypatch.setattr(runtime._state, "scheduler", None)
     monkeypatch.setattr("menhir.infrastructure.sync_llm.make_sync_chat", _chat)
     built = SimpleNamespace(
@@ -195,7 +194,7 @@ def test_scheduler_pass_forwards_the_frozen_profile(monkeypatch: pytest.MonkeyPa
         return {}
 
     monkeypatch.setattr(
-        "menhir.services.maintenance_scheduler.consolidate_personal_memory", _consolidate)
+        "menhir.services.maintenance_scheduler_jobs.consolidate_personal_memory", _consolidate)
     scheduler = MaintenanceScheduler(
         ingest_service=SimpleNamespace(get_queue_depth=lambda: 0),
         graph_adapter=object(),
@@ -239,7 +238,7 @@ def test_phase3_run_forwards_the_frozen_profile() -> None:
     app = FastAPI()
     app.include_router(router)
     app.state.runtime_ctx = runtime_ctx
-    with patch.object(api_routes, "_get_backend", return_value=SimpleNamespace()), patch(
+    with patch("menhir.api.routes_mutations._get_backend", return_value=SimpleNamespace()), patch(
         "menhir.infrastructure.sync_llm.make_sync_chat", return_value=lambda s, u: "[]",
     ), patch(
         "menhir.infrastructure.view_embedder.make_view_embedder", return_value=None,
@@ -287,7 +286,7 @@ def test_counting_version_stamp_agrees_between_api_dirty_check_and_scheduler() -
     app.include_router(router)
     app.state.runtime_ctx = runtime_ctx
     consolidate = AsyncMock(return_value={})
-    with patch.object(api_routes, "_get_backend", return_value=SimpleNamespace()), patch(
+    with patch("menhir.api.routes_mutations._get_backend", return_value=SimpleNamespace()), patch(
         "menhir.infrastructure.sync_llm.make_sync_chat", return_value=lambda s, u: "[]",
     ), patch(
         "menhir.infrastructure.view_embedder.make_view_embedder", return_value=None,

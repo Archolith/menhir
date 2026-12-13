@@ -1,0 +1,128 @@
+"""Temporal and candidate delegates.
+
+Part of BackendClientOpsMixin; composed by menhir.core.backend_client_ops.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+class BackendTemporalCandidateMixin:
+    """Temporal and candidate delegates."""
+
+    async def create_temporal(
+        self,
+        *,
+        content: str,
+        target_date: str,
+        source: str = "claude-code",
+        name: str | None = None,
+        flagged: bool = False,
+        bootstrap_scope: str | None = None,
+        namespace: str | None = None,
+        turn_evidence_uuid: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._request(
+            "create_temporal",
+            {
+                "content": content,
+                "target_date": target_date,
+                "source": source,
+                "name": name,
+                "flagged": flagged,
+                "bootstrap_scope": bootstrap_scope,
+                "namespace": namespace,
+                "turn_evidence_uuid": turn_evidence_uuid,
+            },
+        )
+
+    async def list_temporal_in_window(
+        self,
+        *,
+        window_days: int = 30,
+        namespace: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        payload: dict[str, Any] = {"window_days": window_days, "namespace": namespace}
+        if limit is not None:
+            payload["limit"] = limit
+        return await self._request("list_temporal_in_window", payload)
+
+    async def complete_temporal(self, uuid: str) -> bool:
+        return bool(await self._request("complete_temporal", {"uuid": uuid}))
+
+    async def create_candidate(
+        self,
+        *,
+        content: str,
+        source: str,
+        cluster_id: str,
+        label: str,
+        kind: str = "memory",
+        candidate_type: str = "other",
+        type: str = "SEMANTIC",
+        evidence_strength: str = "REPEATED",
+        distinct_sessions: int = 0,
+        first_seen: str | None = None,
+        last_seen: str | None = None,
+        notes: list[str] | None = None,
+        source_confidence: float = 0.5,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._request(
+            "create_candidate",
+            {
+                "content": content,
+                "source": source,
+                "cluster_id": cluster_id,
+                "label": label,
+                "kind": kind,
+                "candidate_type": candidate_type,
+                "type": type,
+                "evidence_strength": evidence_strength,
+                "distinct_sessions": distinct_sessions,
+                "first_seen": first_seen,
+                "last_seen": last_seen,
+                "notes": notes,
+                "source_confidence": source_confidence,
+                "namespace": namespace,
+            },
+        )
+
+    async def list_candidates(
+        self, *, source: str | None = None, limit: int = 100, namespace: str | None = None
+    ) -> list[dict[str, Any]]:
+        # `namespace` is sent only when set: a server that predates the parameter still answers
+        # an unscoped call, and a pinned caller gets its silo forced server-side either way.
+        payload: dict[str, Any] = {"source": source, "limit": limit}
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("list_candidates", payload)
+
+    @staticmethod
+    def _candidate_payload(uuid: str, namespace: str | None) -> dict[str, Any]:
+        # Sent only when set, like list_candidates: an older server still answers.
+        payload: dict[str, Any] = {"uuid": uuid}
+        if namespace:
+            payload["namespace"] = namespace
+        return payload
+
+    async def fetch_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        return await self._request("fetch_candidate", self._candidate_payload(uuid, namespace))
+
+    async def promote_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+        return bool(
+            await self._request("promote_candidate", self._candidate_payload(uuid, namespace))
+        )
+
+    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+        return bool(
+            await self._request("reject_candidate", self._candidate_payload(uuid, namespace))
+        )
+
+    async def approve_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        return await self._request("approve_candidate", self._candidate_payload(uuid, namespace))

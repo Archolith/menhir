@@ -72,11 +72,12 @@ async def _drive_initialize_services(
     try:
         runtime_mod._state.clear_all()
         monkeypatch.setattr(runtime_mod.MemorySettings, "from_env", classmethod(lambda cls: settings))
-        monkeypatch.setattr(runtime_mod, "collect_runtime_capabilities", lambda *a, **k: caps)
-        monkeypatch.setattr(runtime_mod, "build_memory_services", capturing_build)
-        monkeypatch.setattr(runtime_mod, "prepare_memory_runtime", fake_prepare)
-        monkeypatch.setattr(runtime_mod, "new_session", lambda user_id: session)
-        monkeypatch.setattr(runtime_mod, "_start_scheduler", AsyncMock())
+        monkeypatch.setattr("menhir.core.runtime_init.collect_runtime_capabilities", lambda *a, **k: caps)
+        monkeypatch.setattr("menhir.core.runtime_init.build_memory_services", capturing_build)
+        monkeypatch.setattr("menhir.core.runtime_init.prepare_memory_runtime", fake_prepare)
+        monkeypatch.setattr("menhir.core.runtime_init.new_session", lambda user_id: session)
+        monkeypatch.setattr("menhir.core.runtime_init._start_scheduler", AsyncMock())
+        monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
         monkeypatch.setattr(
             "menhir.services.cross_encoder_rerank.start_model_fetch", lambda *a, **k: None
         )

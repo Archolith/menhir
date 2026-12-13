@@ -1,3 +1,386 @@
+## 2026-12-12 - Split polyglot_treesitter into core and extraction modules (stacked)
+
+- `src/menhir/infrastructure/polyglot_treesitter.py` (1,029 lines) is
+  now a facade re-exporting the full original surface from
+  `polyglot_treesitter_core.py` (language tables, parser-cache globals
+  with their mutator, tree helpers; logger name preserved) and three
+  extraction modules (`_symbols`, `_imports`, `_resolve` incl. the
+  symbol index and call-edge extraction), largest 339 lines. Bodies
+  moved verbatim; module name set and all signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +4: the new submodules join the
+  existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split explorer/app into core, helpers, and router modules (stacked)
+
+- `src/menhir/explorer/app.py` (1,035 lines) is now a facade keeping
+  `create_app` (and its no-module-level-app rationale comment),
+  re-exporting the full original surface from `explorer_app_core.py`
+  (scrubbing response/templates, static dir, packet request model),
+  `explorer_app_helpers.py` (backend delegations, redaction, guards),
+  and `explorer_app_router.py` (`create_explorer_router` whole — the
+  single 574-line registration function). Bodies moved verbatim;
+  module name set and the ordered 36-route table verified identical.
+- Explorer patch seams retargeted to owning modules (pending/telemetry
+  stores → router/helpers, recall-lab runner → router).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split scalar_state_service into core and topic mixins (stacked)
+
+- `src/menhir/services/scalar_state_service.py` (1,034 lines) is now a
+  facade keeping construction, mode properties, and fold/current reads,
+  composing `scalar_state_service_core.py` (assertion/view protocols,
+  slot/audit helpers, logger name preserved) and three mixins
+  (`_rebuild`, `_repair`, `_reconcile`), largest 372 lines. Bodies moved
+  verbatim; service attribute set and all signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged. No census retargets were needed.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split routes_support into core helpers and model modules (stacked)
+
+- `src/menhir/api/routes_support.py` (1,047 lines) is now a facade
+  re-exporting the full original surface from `routes_support_core.py`
+  (tier/backend/session helpers, logger name preserved) and five model
+  modules (`_recall`, `_context`, `_tool_events`, `_status`, `_admin` --
+  the last keeping the backend-method tier tables with their
+  module-level assert). Largest module is 262 lines. Bodies moved
+  verbatim; module name set, all 44 pydantic model field sets, and
+  helper signatures unchanged.
+- Backend-scrub and pin-scope patch seams retargeted to the core module
+  (where `_get_backend`/`_resolve_namespace` now resolve their
+  collaborators). `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split scheduler_tasks into core and job-area modules (stacked)
+
+- `src/menhir/services/scheduler_tasks.py` (1,055 lines) is now a facade
+  re-exporting the full original surface from
+  `scheduler_tasks_core.py` (logger name preserved, classification
+  constants) and six job-area modules (`_queue`, `_conflicts`,
+  `_counters`, `_consolidate`, `_structure`, `_telemetry`), largest 257
+  lines. Bodies moved verbatim; `_PROJECT_INDEX_PATH` stays with its
+  only writer in `_telemetry`.
+- Patch seams and source-reading tests retargeted to owning submodules:
+  `record_failure_event` → conflicts, counting-consolidation runners →
+  consolidate, project-index path patches (incl. the autouse conftest
+  fixture) → telemetry, cf99 AST scans across the split, cf257
+  structure-writer census, and gate/scalar plumbing paths → consolidate.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split backend_client_ops into topic mixins (stacked on #1277)
+
+- `src/menhir/core/backend_client_ops.py` (1,062 lines) is now a facade
+  composing seven topic mixins (`_queue`, `_recall`, `_records`,
+  `_conflicts`, `_operator`, `_todos`, `_candidates`) over the original
+  imports, largest 219 lines. Bodies moved verbatim; the composed
+  `BackendClientOpsMixin` attribute set and all 100 signatures
+  unchanged. First split stacked on the previous decomp PR (#1277)
+  instead of branching off main, so CI validates on this tip.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split api/routes into core router and handler modules
+
+- `src/menhir/api/routes.py` (1,204 lines) is now a facade re-exporting
+  the full original surface from `routes_core.py` (shared `router`,
+  logger name preserved, internal-backend prefix) and seven handler
+  modules (`_system`, `_recall`, `_bootstrap`, `_ingest`,
+  `_tool_events`, `_mutations`, `_admin`) imported in original file
+  order, so route registration order is unchanged — verified: all 31
+  routes (path/methods/endpoint, in order) identical pre/post. Bodies
+  moved verbatim.
+- Backend/tier/runtime-context patch seams in tests retargeted to the
+  owning handler modules (whole-file fixtures patch every module that
+  resolves `_get_backend`).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split maintenance_scheduler into core and lifecycle mixins
+
+- `src/menhir/services/maintenance_scheduler.py` (1,222 lines) is now a
+  facade keeping the `@dataclass MaintenanceScheduler` field block
+  verbatim (84 fields, order/defaults unchanged) and `_ProjectionLane`,
+  composing `maintenance_scheduler_core.py` (constants,
+  `_LeaseLostDuringJob`, `_JobState`, logger name preserved) and four
+  mixins: `_startup` (incl. `__post_init__`), `_lease`, `_runloop`,
+  `_jobs`. Largest module is 403 lines.
+- Patch seams and source-reading tests retargeted to owning submodules
+  (telemetry patches → runloop, job-factory patches → jobs, erasure-job
+  patch → runloop, cf100 renewal count / cf166 registration / plumbing /
+  reserved-key census across the split). OpenAI timeout allowlist
+  redistributed (lease 1 + runloop 2).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split view_write_repository into core and writer mixins
+
+- `src/menhir/infrastructure/view_write_repository.py` (1,245 lines) is
+  now a facade keeping `KINDS`, `__init__`, and the small execution
+  helpers, composing `view_write_repository_core.py` (constraint-error
+  guard, logger name preserved, lost-update prefix,
+  `ViewWriteConflict`) and four mixins (`_anchors`, `_write`,
+  `_provenance`, `_fact_provenance`), largest 446 lines
+  (`_write_version` alone). Bodies moved verbatim; repository attribute
+  set, signatures, and `KINDS` unchanged.
+- Erasure copier registry, auto-mutation census, and sync-guard
+  baselines redistributed to the owning submodules (totals preserved).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +1).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split bench_runs into core constants and topic modules
+
+- `src/menhir/explorer/bench_runs.py` (1,470 lines) is now a facade
+  re-exporting the full original surface from `bench_runs_core.py`
+  (module constants, logger name preserved) and seven topic modules
+  (`_helpers`, `_checkpoint`, `_identity`, `_audit`, `_catalog`,
+  `_reader`, `_outcomes`), largest 340 lines. Bodies moved verbatim;
+  module namespace (55 names) and all 31 signatures unchanged.
+  `_CACHED_CATALOG` lives with its only user in `_outcomes`; the
+  bench-runs cache-reset fixture retargets there.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split the Falkor consolidation cypher module into topic modules
+
+- `src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py`
+  (1,612 lines) is now a facade re-exporting the full original surface
+  from `_consolidation_cypher_helpers.py` and six topic modules
+  (`_decay`, `_gates`, `_session`, `_conflicts`, `_resolution`, `_resolve`),
+  largest 395 lines (`resolve_conflict_group_falkor` alone). Bodies moved
+  verbatim; module namespace (59 names) and all 35 signatures unchanged.
+- Erasure copier registry and auto-mutation census entries retargeted to
+  the owning submodules. `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals unchanged (import-cycle modules +7: the
+  new submodules join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split anchored_time into core constants and topic modules
+
+- `src/menhir/infrastructure/anchored_time.py` (1,385 lines) is now a
+  facade re-exporting the full original surface from
+  `anchored_time_core.py` (all module-level constants, logger name
+  preserved) and seven topic modules (`_prompt`, `_calendar`,
+  `_placement`, `_clause`, `_since`, `_items`, `_planning`), largest 311
+  lines. Bodies moved verbatim; `_two_options` moved to placement with its
+  only caller. Module namespace (142 names) and all 64 signatures
+  unchanged.
+- Item-isolation/overflow patch seams retargeted to the planning/since
+  submodules; the planning-error frame assert follows the moved code.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split backend_runtime_data_ops into topic sub-mixins
+
+- `src/menhir/core/backend_runtime_data_ops.py` (1,404 lines) is now a
+  70-line facade keeping the module imports/logger and composing seven
+  topic sub-mixins (`_queue`, `_admin`, `_delete`, `_recall`, `_records`,
+  `_ingest`, `_structure`), largest 309 lines. Bodies moved verbatim;
+  `RuntimeProviderDataOpsMixin` name, signatures, and instantiability
+  unchanged.
+- Test patch seams and source-reading tests retargeted to the owning
+  submodules (pinned-namespace/ownership patches, cf257 tier/error patches,
+  structure-writer census, cf98/cf103 source checks).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the graphiti_client god file into core and client mixins
+
+- `src/menhir/infrastructure/graphiti_client.py` (1,685 lines) is now a
+  `@dataclass` facade owning fields, `__post_init__`, and breaker properties,
+  composing construction/add-episode/search mixins, plus
+  `graphiti_client_core.py` (fork import guard, constants, helpers; logger
+  name preserved) and `graphiti_client_breakers.py` (guarded embedder/
+  cross-encoder wrappers). Bodies moved verbatim; signatures unchanged.
+- Test patch seams retargeted to owning submodules (construction collaborators,
+  entity-types warning flag, lifecycle-event recording).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals and
+  import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the work_artifact_base god file into core and repository mixins
+
+- `src/menhir/infrastructure/base/work_artifact_base.py` (1,872 lines) is now a
+  facade composing eight mixins over `work_artifact_base_core.py`
+  (`_safe_namespace_filter`): write, snapshots, sources, register,
+  relationships, questions, declarations, and reads (including the abstract
+  backend surface, still registered via ABC mixins). The facade keeps the
+  docstring, `_CONSTRAINT_ERRORS`, field annotation, and `__init__` verbatim;
+  bodies moved verbatim and the write↔register cycle was broken by moving
+  `_write_locations` ownership to the write module.
+- Census relocations: auto-mutation, cf127 baseline (8 redistributed), cf150
+  consumer list (five modules), cf48 source checks (family-wide read).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals and
+  import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the project_scanner god file into core and section modules
+
+- `src/menhir/infrastructure/project_scanner.py` (1,923 lines) is now a facade
+  owning `ProjectScanner`, plus six section modules: `project_scanner_core.py`
+  (dataclasses, constants, contained-read helpers; logger name preserved),
+  `_classification`, `_dependencies`, `_imports`, `_edges`, and `_symbols`.
+  Bodies moved verbatim; signatures and imports unchanged.
+- Test patch seams retargeted to owning submodules (contained-read text,
+  host-system-path check, key-file cap). No census baselines changed
+  (scanner files score zero there); `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the graphiti_extraction_policy god file into topic modules
+
+- `src/menhir/infrastructure/graphiti_extraction_policy.py` (2,448 lines) is now a
+  facade re-exporting the original surface from nine topic modules: core (receipt
+  types/constants, logger name preserved), receipt, endpoints, payload,
+  instructions, repair_context, self_binding, clients, and anchored_time.
+  Bodies moved verbatim; the two naive import cycles were broken by ownership
+  (self-label constants and anchored-time attach helpers in core, apply helpers
+  with the clients runner).
+- Test patch seams retargeted to owning submodules (extract_nodes_and_edges,
+  anchored-time application, deepcopy); producer-census keys relocated.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (anchored_time joins the existing import-cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the enrichment_steps god file into pipeline-step modules
+
+- `src/menhir/services/enrichment_steps.py` (2,220 lines) is now a facade re-exporting
+  the original module surface from eight step modules: `enrichment_steps_context.py`
+  (EnrichmentContext, shared logger), `_helpers`, `_early` (steps 1-2), `_extraction`
+  (step 3 + source-memory embedding), `_repair` (edge-fact repair + anchoring),
+  `_finalize` (step-4 fenced-write/mark-ready helpers), `_stamp`, and `_failure`
+  (step 5 + timeout-bounded add_episode). Bodies moved verbatim; the logger keeps its
+  original name. `stamp_and_finalize` remains one 487-line function (follow-up).
+- Tests patching names on the old module now patch the owning submodule(s)
+  (telemetry seams, extraction-receipt and fence helpers, capture helpers, embed
+  timeout); source-text tests read the owning step modules.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
+  and no new import-cycle modules.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the episode_lifecycle god file into core and repository mixins
+
+- `src/menhir/infrastructure/episode_lifecycle.py` (2,777 lines) is now a facade
+  composing eight mixins over `episode_lifecycle_core.py` (shared constants,
+  helpers, and the `_EpisodeGraphTime` clock base; logger name preserved):
+  pending, twins, embedding, evidence, claim, ready, processing, and self.
+  Bodies moved verbatim; construction and signatures unchanged.
+- Census/registry relocations: erasure-fence registry, auto-mutation and retire
+  censuses, cf127/sync-guard baselines (totals preserved), Graphiti coverage
+  ratchet (writers counted across the family), cf158 converted sites, and the
+  cf200 call-site list. `scripts/quality_ratchet_baseline.json` redistributed
+  with rule totals unchanged (nine modules join the existing cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the memory_graph_adapter god file into delegate mixins
+
+- `src/menhir/infrastructure/memory_graph_adapter.py` (2,803 lines, 317 methods) is now a
+  387-line `@dataclass` facade composing 17 delegate mixins
+  (`memory_graph_adapter_<topic>.py`): episode intake/pending/links, memory queries,
+  consolidation, episode reset, conflicts, structure, personal memory, counting,
+  turn evidence, tool events, work artifacts, temporal/candidates, L4 artifacts,
+  views, and merge. The facade keeps the dataclass fields (including
+  `STRUCTURE_QUERY_TYPES`), backend wiring in `__post_init__`, the schema-bootstrap
+  section, and `record_admission_audit` (its `_sleep` seam stays monkeypatchable
+  on this module). Method bodies moved verbatim; signatures and imports unchanged.
+- Census tests relocated to the owning mixins: `tests/test_auto_mutation_census.py`,
+  `tests/test_memory_retire_census.py`,
+  `tests/infrastructure/test_cf257_identity_transfer.py`;
+  `test_graph_access_boundary.py` and `test_high_wave1_remediation.py` now scan/count
+  over all `memory_graph_adapter*.py` modules; `test_merge_proposal_offloop_872.py`
+  and `test_self_identity.py` exempt the adapter module family by prefix.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
+  (two new modules join the adapter's existing import-cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the typed_scalar_rules god file into topic modules
+
+- `src/menhir/services/typed_scalar_rules.py` (3,145 lines) is now a facade re-exporting
+  the original module surface from ten topic modules: `typed_scalar_rules_source.py`,
+  `_prompt`, `_proposal`, `_grounding`, `_parse`, `_gate`, `_commit`, `_semantics`,
+  `_temporal`, and `_binding`. Function bodies moved verbatim; imports and signatures
+  unchanged, including the private names tests import from the facade.
+- Two import cycles in the naive slicing were broken by ownership, not lazy imports:
+  `_req_episode_index` moved to the proposal module, the gate decision types/constants
+  to the gate module, `_occurrence_count_value` to parse, and binding's
+  `TypedScalarProposal` import is TYPE_CHECKING-only (annotation-only use).
+- `tests/test_high_wave5_explorer_domain.py` — the normalized-frequency source check now
+  reads `typed_scalar_rules_parse.py`. `scripts/quality_ratchet_baseline.json` —
+  redistributed per file with rule totals unchanged and no new import-cycle modules.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Split the memory_queries god file into topic modules
+
+- `src/menhir/infrastructure/memory_queries.py` (4,074 lines) is now a short facade:
+  `MemoryQueryRepository` composes the topic mixins and re-exports the module-level
+  constants and helpers other code imports from it, so public signatures and import
+  paths are unchanged.
+- New `memory_queries_core.py` (shared constants/helpers and `MemoryQueryBase`) and the
+  topic modules `memory_queries_overview.py`, `memory_queries_flagged.py`,
+  `memory_queries_episode_search.py`, `memory_queries_timeline.py`,
+  `memory_queries_candidate.py`, `memory_queries_provenance.py`,
+  `memory_queries_retention.py`, `memory_queries_derived.py`,
+  `memory_queries_rederive.py`, `memory_queries_erasure.py`, and
+  `memory_queries_namespace_erase.py` — method bodies moved verbatim. The largest
+  remaining file is the erasure module (597 lines, dominated by the scalar-cascade
+  method, a follow-up extraction).
+- Census/ratchet tests updated for the new locations with totals preserved:
+  `tests/test_cf127_tenancy_scope_predicate.py` (23 hand-written predicates redistributed;
+  reads 21 because the scanner's SET-clause state no longer spans the old boundaries),
+  `tests/infrastructure/test_graph_backend_sync_guards.py`, `tests/test_auto_mutation_census.py`,
+  `tests/infrastructure/test_engine_argument_guard.py`, `tests/test_memory_retire_census.py`,
+  `tests/test_memory_retired_reads.py`, `tests/test_counting_consolidation.py`,
+  `tests/test_graphiti_coverage_ratchet.py`, and `scripts/quality_ratchet_baseline.json`
+  (rule totals unchanged; the new modules join the import-cycle component `memory_queries`
+  was already in).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-11 - Structure publication uses the shared graph dialect (#1220)
+
+- `src/menhir/infrastructure/structure_queries.py` — select the dialect for document publication and indexed-binding refresh while preserving the Falkor identity and scan-generation guards.
+- `tests/test_structure_queries.py` — verify that the Falkor dialect selects guarded writes and rejects stale claims.
+- `tests/infrastructure/test_graph_backend_sync_guards.py` — remove the three retired backend-type checks from the baseline.
+- `CHANGELOG-archive.md` — move older entries out of the active changelog.
+
+## 2026-12-11 - Graph backend preflight expands dotenv references (#1234)
+
+- `src/menhir/config/graph_backend_config.py`: honor the runtime dotenv expansion and shell precedence when selecting a graph backend.
+- `tests/test_cli_setup_backend_choice.py`: cover interpolated backend values and shell precedence.
+- `.agent/workflows/operations_runbook.md`, `.agent/workflows/backend-first-mcp.md`: document how startup selects the backend.
+
+## 2026-12-09 - Engine-switch ratchet for shared code (#1220)
+
+- `tests/infrastructure/test_graph_backend_sync_guards.py`: `_ENGINE_SWITCH_BASELINE` freezes today's ad-hoc engine
+  switches per module (AST census: `isinstance(x, FalkorLiteRepository)`, the private `_is_falkor*` probe helpers,
+  and `native` parameters; the engine-owning modules are exempt). New or grown entries fail with a pointer to
+  `dialect_for(repo)` / `GraphBackend.dialect`; removed ones fail until the baseline is lowered. Tests only.
+
+## 2026-12-09 - FalkorDB: retention pattern comprehensions no longer sit inside list-predicate lambdas (#1229)
+
+- FalkorDB evaluates a pattern comprehension inside `any/all/none(x IN list WHERE ...)` without binding `x`, so the
+  retention-source pattern matched graph-wide: one flagged source episode anywhere made every candidate look
+  retention-protected. Fixed with the per-node projection shape (`UNWIND nodes AS x WITH n, x, (<guard x>) AS r WITH n,
+  collect(r)`, then fold the list) in `nominate_retire_candidates_falkor` (retire nomination found nothing) and in the
+  native branch of `retire_memory` (probe and write refused every retire as `retention_protected`). Neo4j rendering is
+  unchanged.
+- `tests/infrastructure/test_retire_lambda_pattern_parity.py`: both-engine parity for nomination and `retire_memory`
+  (single memories and episode pairs, with an unrelated flagged source in the graph).
+- `tests/infrastructure/test_pattern_comprehension_lambda_guard.py`: offline guard that renders the FalkorDB builders
+  and fails when a pattern comprehension names a lambda variable inside the lambda body.
+
 ## 2026-12-09 - Engine argument of the shared Cypher fragment helpers is required (#1220)
 
 - `view_live_provenance_cypher`, `memory_retired_cypher`, `default_recall_visibility_cypher` (its `native=None`

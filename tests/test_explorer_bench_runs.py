@@ -888,7 +888,7 @@ class TestEdgeCases:
 @pytest.fixture(autouse=True)
 def _reset_cache():
     """Reset _CACHED_CATALOG before each test."""
-    import menhir.explorer.bench_runs as m
+    import menhir.explorer.bench_runs_outcomes as m
     m._CACHED_CATALOG = None
 
 
@@ -1032,7 +1032,7 @@ class TestRoutes:
             ]
         }
         with patch(
-            "menhir.explorer.app.run_recall_lab",
+            "menhir.explorer.explorer_app_router.run_recall_lab",
             new=AsyncMock(return_value=recall_payload),
         ) as run_mock:
             with TestClient(app) as client:

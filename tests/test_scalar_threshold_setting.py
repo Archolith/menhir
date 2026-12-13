@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from menhir.config import MemorySettings
-from menhir.services import maintenance_scheduler as scheduler_module
+from menhir.services import maintenance_scheduler_jobs as scheduler_jobs
 from menhir.services.maintenance_scheduler import MaintenanceScheduler
 
 
@@ -47,14 +47,14 @@ def test_scalar_threshold_rejects_invalid_values(
 
 
 PLUMBING = [
-    ("src/menhir/core/runtime.py", "scalar_threshold=getattr("),
+    ("src/menhir/core/runtime_scheduler.py", "scalar_threshold=getattr("),
     ("src/menhir/api/routes_handlers.py", "scalar_threshold=getattr("),
     (
-        "src/menhir/services/maintenance_scheduler.py",
+        "src/menhir/services/maintenance_scheduler_jobs.py",
         "scalar_threshold=self.scalar_threshold",
     ),
     (
-        "src/menhir/services/scheduler_tasks.py",
+        "src/menhir/services/scheduler_tasks_consolidate.py",
         "threshold=(threshold if scalar_threshold is None else scalar_threshold)",
     ),
 ]
@@ -82,7 +82,7 @@ async def test_scheduler_forwards_scalar_threshold_without_changing_counter_thre
         return {}
 
     monkeypatch.setattr(
-        scheduler_module,
+        scheduler_jobs,
         "consolidate_personal_memory",
         fake_consolidate,
     )

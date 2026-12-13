@@ -19,7 +19,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
@@ -39,7 +38,7 @@ def live_client(test_neo4j_repo):
         session=SimpleNamespace(session_id="s", user_id="u"),
         capabilities=SimpleNamespace(startup_mode="full", failures=[]),
     )
-    with patch.object(api_routes, "_require_tier", lambda *_a, **_k: None):
+    with patch("menhir.api.routes_ingest._require_tier", lambda *_a, **_k: None):
         yield TestClient(app), adapter
 
 

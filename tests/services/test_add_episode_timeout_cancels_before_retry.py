@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from menhir.infrastructure import graphiti_client as graphiti_client_module
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.services.enrichment_steps import add_episode_with_timeout
 
@@ -35,7 +34,7 @@ async def test_timed_out_attempt_is_cancelled_and_finished_before_the_retry_begi
 ) -> None:
     # Telemetry commits run inside the deadline and can exceed 0.1 s on Windows, so they are
     # stubbed here. Only attempt 1 needs a short deadline; the retry must not time out.
-    monkeypatch.setattr(graphiti_client_module, "record_lifecycle_event", lambda **_: None)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_add_episode.record_lifecycle_event", lambda **_: None)
     events: list[str] = []
 
     async def native_add_episode(**kwargs) -> None:

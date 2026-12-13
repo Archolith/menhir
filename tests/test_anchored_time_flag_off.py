@@ -56,7 +56,7 @@ def _captured_hook(monkeypatch, settings: MemorySettings, **kwargs):
             seen.update(graphiti_kwargs, edge_expiry_hook=edge_expiry_hook,
                         preserved_edge_attributes=preserved_edge_attributes)
 
-    monkeypatch.setattr(graphiti_client, "Graphiti", _CapturingGraphiti)
+    monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", _CapturingGraphiti)
     graphiti_client.GraphitiClient.from_settings_with_capabilities(settings, **kwargs)
     hook = seen["single_episode_extraction_hook"]
     assert isinstance(hook, policy.MenhirExtractionHook)

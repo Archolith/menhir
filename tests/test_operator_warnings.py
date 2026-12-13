@@ -16,7 +16,7 @@ from menhir.infrastructure.telemetry.operator_warnings_store import (
     build_operator_warnings,
 )
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
-from menhir.mcp import formatters
+from menhir.mcp import formatters_warnings
 from menhir.mcp.formatters import _queue_summary, session_start_warning_lines
 from tests.mcp.error_contract import error_of, text_of
 
@@ -33,7 +33,7 @@ def _reset():
         obs.clear_provider_auth_failure()
         obs.clear_provider_quota_exhaustion()
         obs.set_provider_warning_sink(None)
-        formatters._stuck_count_cache = None
+        formatters_warnings._stuck_count_cache = None
 
     _clean()
     yield

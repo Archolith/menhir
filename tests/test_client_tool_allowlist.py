@@ -17,7 +17,6 @@ import asyncio
 import pytest
 
 from menhir.config.settings import parse_client_tools
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseTextTool
 
 
@@ -52,15 +51,15 @@ class _Tool(BaseTextTool):
 @pytest.mark.unit
 def test_unrestricted_client_can_call_any_tool(monkeypatch: pytest.MonkeyPatch) -> None:
     # Empty allowlist = no restriction (the default for every client).
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
     assert asyncio.run(_Tool().execute()) == "ran"
 
 
 @pytest.mark.unit
 def test_allowlisted_tool_is_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        contracts, "get_client_tool_allowlist", lambda: frozenset({"recall_memories"})
-    )
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset({"recall_memories"}))
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset({"recall_memories"}))
     assert asyncio.run(_Tool().execute()) == "ran"
 
 
@@ -68,9 +67,8 @@ def test_allowlisted_tool_is_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_tool_outside_allowlist_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     # The client is allowed add_memory only; recall_memories must be refused even
     # though it exists and the tier would otherwise permit it.
-    monkeypatch.setattr(
-        contracts, "get_client_tool_allowlist", lambda: frozenset({"add_memory"})
-    )
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
     result = asyncio.run(_Tool().execute())
     # #503: the refusal is an MCP error result carrying the same text as before.
     assert result.isError is True

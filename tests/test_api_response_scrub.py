@@ -102,7 +102,7 @@ def test_real_bootstrap_flagged_scrubbed():
         fetch_flagged_memory_bootstrap_version=AsyncMock(return_value="v1"),
     )
     app, _ = _real_client(backend)
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_bootstrap._get_backend", return_value=backend):
         resp = TestClient(app).get("/api/bootstrap/flagged")
     assert resp.status_code == 200, resp.text
     assert GH not in resp.text

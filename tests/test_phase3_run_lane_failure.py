@@ -60,10 +60,10 @@ def test_counting_failure_inside_consolidation_is_reported_not_ok():
     stub_service = MagicMock()
     with patch("menhir.services.typed_scalar_perception.TypedScalarPerceptionService",
                return_value=stub_service), \
-         patch("menhir.services.scheduler_tasks.select_scalar_targets",
+         patch("menhir.services.scheduler_tasks_consolidate.select_scalar_targets",
                new=AsyncMock(return_value=[])), \
-         patch("menhir.services.scheduler_tasks.run_scalar_consolidation", return_value={}), \
-         patch("menhir.services.scheduler_tasks.sweep_counting_flag_state", return_value={}):
+         patch("menhir.services.scheduler_tasks_consolidate.run_scalar_consolidation", return_value={}), \
+         patch("menhir.services.scheduler_tasks_consolidate.sweep_counting_flag_state", return_value={}):
         resp = _post(_client(adapter))
     assert resp.status_code == 200
     data = resp.json()

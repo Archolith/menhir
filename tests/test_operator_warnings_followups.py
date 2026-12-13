@@ -22,6 +22,7 @@ from menhir.infrastructure import observability as obs
 from menhir.infrastructure.telemetry.operator_warnings_store import OperatorWarningSink
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.mcp import formatters
+from menhir.mcp import formatters_warnings
 from menhir.mcp.formatters import _queue_summary, session_start_warning_lines
 from menhir.mcp.tools.ops.get_memory_stats import _warning_section
 
@@ -40,7 +41,7 @@ def _reset(monkeypatch):
         obs.clear_provider_auth_failure()
         obs.clear_provider_quota_exhaustion()
         obs.set_provider_warning_sink(None)
-        formatters._stuck_count_cache = None
+        formatters_warnings._stuck_count_cache = None
         admin_ops._failed_overview_cache = None
 
     monkeypatch.delenv("MENHIR_BENCHMARK_MODE", raising=False)
@@ -391,7 +392,7 @@ def test_a_raising_renderer_is_contained(monkeypatch) -> None:
     def _boom(entry: Any) -> str:
         raise RuntimeError("render bug")
 
-    monkeypatch.setattr(formatters, "_operator_warning_line", _boom)
+    monkeypatch.setattr(formatters_warnings, "_operator_warning_line", _boom)
     payload = [{"kind": "provider_auth", "summary": "x"}]
     assert asyncio.run(_queue_summary(_Writer(_Payload(payload)))) == BASE
     assert asyncio.run(session_start_warning_lines(_Payload(payload))) == []

@@ -331,9 +331,10 @@ async def test_review_reports_a_missing_candidate_as_not_found() -> None:
 @pytest.mark.unit
 @pytest.mark.parametrize("tool_cls", [ReviewCandidateTool, ListCandidatesTool])
 def test_the_tool_pin_reaches_both_candidate_tools(monkeypatch, tool_cls: type) -> None:
-    from menhir.mcp import contracts
 
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "tenant-a")
     tool = tool_cls()
     assert tool._apply_pinned_namespace({"namespace": "tenant-b"})["namespace"] == "tenant-a"
     assert tool._apply_pinned_namespace({})["namespace"] == "tenant-a"
@@ -341,9 +342,10 @@ def test_the_tool_pin_reaches_both_candidate_tools(monkeypatch, tool_cls: type) 
 
 @pytest.mark.asyncio
 async def test_review_through_execute_writes_only_in_the_pinned_silo(monkeypatch) -> None:
-    from menhir.mcp import contracts
 
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "tenant-a")
     backend = _review_backend(scoped={"uuid": "c-a"}, unscoped={"uuid": "c-a"})
     await _review(backend).execute(uuid="c-a", decision="reject", namespace="tenant-b")
     backend.reject_candidate.assert_awaited_once_with("c-a", namespace="tenant-a")

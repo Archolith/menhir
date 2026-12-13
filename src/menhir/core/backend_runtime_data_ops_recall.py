@@ -1,0 +1,231 @@
+"""Recall, timeline, scalar-view, and context reads.
+
+Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_data_ops.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from menhir.domain.recall import normalize_source_memory_sources, parse_query_preset
+from .backend_shared import _to_jsonable
+
+
+class RecallReadsMixin:
+    """Recall, timeline, scalar-view, and context reads."""
+
+    async def recall(
+        self,
+        query: str,
+        *,
+        preset: str = "knowledge",
+        limit: int = 10,
+        limit_is_explicit: bool = False,
+        include_session: bool = False,
+        include_superseded: bool = False,
+        wait_for_pending: bool = False,
+        file_context: str | None = None,
+        file_context_project: str | None = None,
+        namespace: str | None = None,
+        include_invalidated: bool = False,
+        trace: bool = False,
+        source_memory_limit: int | None = None,
+        counted_verdict_limit: int | None = None,
+        include_warden_status: bool = False,
+        source_memory_sources: list[str] | None = None,
+    ) -> dict[str, Any]:
+        # Map the env-driven frontier portions into the recall call. With no
+        # MENHIR_FRONTIER_* set this is all-off -> today's ScoringService path; trace is
+        # driven by the shadow flag so the observe-only pass becomes reachable in prod.
+        # Defensive: a settings object without the frontier surface (older stubs) falls
+        # back to default tuning (all portions off) so recall behaves exactly as before.
+        settings = getattr(self.built, "settings", None)
+        tuning = settings.retrieval_tuning() if hasattr(settings, "retrieval_tuning") else None
+        trace = trace or bool(getattr(settings, "frontier_shadow", False))
+        # Only thread the frontier params when there is config to pass, so the call shape
+        # is unchanged (and older recall stubs keep working) when no portion is enabled.
+        frontier_kwargs: dict[str, Any] = {}
+        if limit_is_explicit:
+            frontier_kwargs["limit_is_explicit"] = True
+        if tuning is not None:
+            frontier_kwargs["tuning"] = tuning
+        if trace:
+            frontier_kwargs["trace"] = trace
+        if include_warden_status:
+            frontier_kwargs["include_warden_status"] = True
+        if source_memory_limit is not None:
+            frontier_kwargs["source_memory_limit"] = int(source_memory_limit)
+        if counted_verdict_limit is not None:
+            frontier_kwargs["counted_verdict_limit"] = int(counted_verdict_limit)
+        if source_memory_sources is not None:
+            # The internal backend route skips RecallRequest, so validate here too.
+            frontier_kwargs["source_memory_sources"] = normalize_source_memory_sources(
+                source_memory_sources
+            )
+        result = await self.built.recall_service.recall(
+            query,
+            preset=parse_query_preset(preset),
+            limit=limit,
+            include_session=include_session,
+            session_id=self._effective_session_id(),
+            include_superseded=include_superseded,
+            wait_for_pending=wait_for_pending,
+            file_context=file_context,
+            file_context_project=file_context_project,
+            namespace=namespace,
+            include_invalidated=include_invalidated,
+            **frontier_kwargs,
+        )
+        payload = _to_jsonable(result)
+        # 7.J flag-off wire compatibility: RecallResult carries optional structured layers
+        # internally, but disabled/no-verdict responses retain the historical JSON shape.
+        if not include_warden_status or payload.get("warden_status") is None:
+            payload.pop("warden_status", None)
+        if payload.get("warden_notice") is None:
+            payload.pop("warden_notice", None)
+        if payload.get("authority_layer") is None:
+            payload.pop("authority_layer", None)
+        if payload.get("source_memories") is None:
+            payload.pop("source_memories", None)
+        if payload.get("query_hint") is None:
+            payload.pop("query_hint", None)
+        return payload
+
+    async def recall_history(
+        self,
+        query: str,
+        *,
+        namespace: str | None = None,
+        limit: int = 30,
+    ) -> dict[str, Any]:
+        from dataclasses import asdict
+
+        result = await self.built.recall_service.recall_history(
+            query, namespace=namespace, limit=limit
+        )
+        payload = _to_jsonable(asdict(result))
+        if payload.get("note") is None:
+            payload.pop("note", None)
+        return payload
+
+    async def get_scalar_view_items(
+        self,
+        *,
+        view_uuid: str,
+        namespace: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        import asyncio
+
+        from menhir.services.scalar_view_items import fetch_scalar_view_items
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("scalar view items unavailable: no graph adapter")
+        return await asyncio.to_thread(
+            fetch_scalar_view_items, adapter,
+            view_uuid=view_uuid, namespace=namespace, offset=offset, limit=limit,
+        )
+
+    async def recall_timeline(
+        self,
+        *,
+        namespace: str | None = None,
+        query: str | None = None,
+        subject: str | None = None,
+        at: str | None = None,
+        window_from: str | None = None,
+        window_to: str | None = None,
+        around: str | None = None,
+        cursor: str | None = None,
+        direction: str = "both",
+        limit: int = 10,
+        detail: str = "headline",
+        facts: bool = False,
+        history_view: str | None = None,
+        history_offset: int | None = None,
+        history_limit: int = 10,
+    ) -> dict[str, Any]:
+        from dataclasses import asdict
+
+        result = await self.built.recall_service.recall_timeline(
+            namespace=namespace,
+            query=query,
+            subject=subject,
+            at=at,
+            window_from=window_from,
+            window_to=window_to,
+            around=around,
+            cursor=cursor,
+            direction=direction,
+            limit=limit,
+            detail=detail,
+            facts=facts,
+            history_view=history_view,
+            history_offset=history_offset,
+            history_limit=history_limit,
+        )
+        payload = _to_jsonable(asdict(result))
+        if payload.get("note") is None:
+            payload.pop("note", None)
+        return payload
+
+    async def view_entropy(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        top_k: int = 20,
+        max_views: int = 50,
+    ) -> dict[str, Any]:
+        from menhir.services.view_entropy import probe_view_reachability
+
+        result = await probe_view_reachability(
+            recall_service=self.built.recall_service,
+            graph_adapter=self.built.graph_adapter,
+            namespace=namespace,
+            kind=kind,
+            top_k=top_k,
+            max_views=max_views,
+        )
+        return _to_jsonable(result)
+
+    async def build_context(
+        self,
+        query: str,
+        *,
+        max_tokens: int = 4000,
+        preset: str = "knowledge",
+        session_id: str | None = None,
+        include_scores: bool = False,
+        namespace: str | None = None,
+        include_warden_status: bool = False,
+        exclude_todo_uuids: list[str] | set[str] | None = None,
+    ) -> dict[str, Any]:
+        context_kwargs: dict[str, Any] = {}
+        if include_warden_status:
+            context_kwargs["include_warden_status"] = True
+        if exclude_todo_uuids:
+            context_kwargs["exclude_todo_uuids"] = {str(u) for u in exclude_todo_uuids}
+        result = await self.built.context_builder.build_context(
+            query,
+            max_tokens=max_tokens,
+            preset=parse_query_preset(preset),
+            session_id=session_id or self._effective_session_id(),
+            include_scores=include_scores,
+            namespace=namespace,
+            **context_kwargs,
+        )
+        return _to_jsonable(result)
+
+    async def fetch_memory_by_uuid(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        kwargs: dict[str, Any] = {}
+        if namespace is not None:
+            kwargs["namespace"] = namespace
+        return _to_jsonable(
+            await self._off_loop(
+                self.built.graph_adapter.fetch_memory_by_uuid, node_uuid, **kwargs
+            )
+        )

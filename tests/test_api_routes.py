@@ -11,7 +11,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.domain.recall import InvalidQueryPresetError
 
@@ -160,8 +159,19 @@ def client(fake_backend, fake_runtime_ctx):
     app = FastAPI()
     app.include_router(router)
     app.state.runtime_ctx = fake_runtime_ctx
-    with patch.object(api_routes, "_get_backend", return_value=fake_backend):
+    from menhir.api import routes_bootstrap, routes_ingest, routes_mutations, routes_recall
+
+    _patches = [
+        patch.object(m, "_get_backend", return_value=fake_backend)
+        for m in (routes_bootstrap, routes_ingest, routes_mutations, routes_recall)
+    ]
+    for _patch in _patches:
+        _patch.start()
+    try:
         yield TestClient(app)
+    finally:
+        for _patch in _patches:
+            _patch.stop()
 
 
 class TestHealth:
@@ -851,10 +861,21 @@ class TestBackendRefusalsOnNamedRoutes:
         register_exception_handlers(app)
         app.include_router(router)
         app.state.runtime_ctx = fake_runtime_ctx
-        with patch.object(api_routes, "_get_backend", return_value=fake_backend):
+        from menhir.api import routes_bootstrap, routes_ingest, routes_mutations, routes_recall
+
+        _patches = [
+            patch.object(m, "_get_backend", return_value=fake_backend)
+            for m in (routes_bootstrap, routes_ingest, routes_mutations, routes_recall)
+        ]
+        for _patch in _patches:
+            _patch.start()
+        try:
             # raise_server_exceptions=False: behave like uvicorn and return the 500 the
             # catch-all produces, instead of re-raising into the test.
             yield TestClient(app, raise_server_exceptions=False)
+        finally:
+            for _patch in _patches:
+                _patch.stop()
 
     def test_flag_structural_refusal_is_400_with_the_message(self, app_client, fake_backend):
         fake_backend.flag_memory = AsyncMock(

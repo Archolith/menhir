@@ -53,8 +53,8 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
     INFRA + "openai_rate_limit.py": (1, "implements await_with_backoff_aware_timeout"),
     "mcp/tools/ingest/ingest_document.py": (1, "enqueue only (queue_episode)"),
     "services/project_ingest.py": (1, "enqueue only (queue_episode)"),
-    "core/runtime.py": (1, "startup resume of pending episodes (enqueue)"),
-    INFRA + "graphiti_client.py": (1, "Neo4j index build"),
+    "core/runtime_init.py": (1, "startup resume of pending episodes (enqueue)"),
+    INFRA + "graphiti_client_add_episode.py": (1, "Neo4j index build"),
     INFRA + "anchored_time_persist.py": (1, "Neo4j anchored-time contract write"),
     INFRA + "graphiti_edge_invalidation.py": (
         2, "Neo4j stored-edge source lookup and kept-conflict write (no OpenAI)"),
@@ -63,7 +63,8 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
         "idle queue poll; enrichment hard ceiling, wall-clock on purpose so the attempt ends "
         "before its lease stops renewing (backoff-aware would outlive the lease)",
     ),
-    "services/maintenance_scheduler.py": (3, "stop / lease-lost event waits"),
+    "services/maintenance_scheduler_lease.py": (1, "stop / lease-lost event waits"),
+    "services/maintenance_scheduler_runloop.py": (2, "stop / lease-lost event waits"),
     INFRA + "dns_cache.py": (1, "connect-timeout bound on a getaddrinfo lookup (no OpenAI call)"),
     INFRA + "circuit_breaker.py": (
         1, "bounded wait on another call's half-open probe event (#640); no call of its own"),

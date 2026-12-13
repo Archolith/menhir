@@ -28,10 +28,17 @@ def listed(monkeypatch):
         env: frozenset[str] = frozenset(),
         pin: str = "",
     ) -> set[str]:
-        monkeypatch.setattr(contracts, "get_request_tier", lambda: tier)
-        monkeypatch.setattr(contracts, "get_request_tool_allowlist", lambda: policy)
-        monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: env)
-        monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: pin)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: tier)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: tier)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: tier)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: env)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: env)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: pin)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: pin)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: pin)
         server = mcp_remote.TierFilteredFastMCP("menhir-test")
         register_memory_resources(server)
         resources = await server.list_resources()
@@ -85,10 +92,17 @@ async def test_an_entry_with_no_resource_class_is_dropped(monkeypatch, listed) -
 
 
 def test_the_census_every_resource_type_is_visible_to_an_unrestricted_operator(monkeypatch) -> None:
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "operator")
-    monkeypatch.setattr(contracts, "get_request_tool_allowlist", lambda: None)
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "operator")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "operator")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "operator")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tool_allowlist", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tool_allowlist", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tool_allowlist", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "")
     mapping = mcp_remote._resource_type_by_uri()
     assert set(mapping) == ALL_URIS
     assert all(contracts.resource_listed_for_request(t) for t in RESOURCE_TYPES)
@@ -97,5 +111,7 @@ def test_the_census_every_resource_type_is_visible_to_an_unrestricted_operator(m
 @pytest.mark.asyncio
 async def test_a_query_auth_caller_is_listed_nothing(listed, monkeypatch) -> None:
     # Every resource read refuses query auth, so listing must not advertise any.
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: True)
     assert await listed() == set()

@@ -25,7 +25,6 @@ from menhir.api.routes_support import _BACKEND_METHODS, _required_tier_for_opera
 from menhir.core.backend_impl import RuntimeProvider
 from menhir.core.backend_protocol import MemoryBackend
 from menhir.core.backend_scrub import wrap_backend
-from menhir.mcp import contracts
 from menhir.mcp import resources as resources_module
 from menhir.mcp.contracts import BaseJsonResource
 from menhir.mcp.resources import (
@@ -78,12 +77,22 @@ def caller(monkeypatch):
     def _bind(session_id: str | None, backend: _RowBackend | None = None) -> _RowBackend:
         backend = backend or _RowBackend()
         monkeypatch.setattr(BaseJsonResource, "get_backend", lambda _self: backend)
-        monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: False)
-        monkeypatch.setattr(contracts, "get_request_tier", lambda: "operator")
-        monkeypatch.setattr(contracts, "get_request_tool_allowlist", lambda: None)
-        monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
-        monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "")
-        monkeypatch.setattr(contracts, "require_trusted_client_identity", lambda: None)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: False)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: False)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: False)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "operator")
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "operator")
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "operator")
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tool_allowlist", lambda: None)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tool_allowlist", lambda: None)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tool_allowlist", lambda: None)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "")
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "")
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "")
+        monkeypatch.setattr("menhir.mcp.contracts_tool.require_trusted_client_identity", lambda: None)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.require_trusted_client_identity", lambda: None)
         monkeypatch.setattr(
             resources_module, "get_mcp_session", lambda: SimpleNamespace(session_id=session_id)
         )

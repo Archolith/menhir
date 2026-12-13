@@ -95,7 +95,6 @@ async def test_public_mcp_recall_keeps_effective_session_identity(
     from datetime import datetime, timezone
 
     from menhir.core.backend_runtime import RuntimeProvider
-    from menhir.mcp import contracts
     from menhir.services.recall_service import RecallService
     from menhir.services.scoring_service import ScoringService
 
@@ -121,11 +120,19 @@ async def test_public_mcp_recall_keeps_effective_session_identity(
     )
     tool = RecallMemoriesTool()
     tool.get_backend = MagicMock(return_value=runtime)
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "tenant-a")
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
-    monkeypatch.setattr(contracts, "require_trusted_client_identity", lambda: None)
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: False)
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: set())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.require_trusted_client_identity", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.require_trusted_client_identity", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: set())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: set())
 
     payload = json.loads(await tool.execute(query="memory", compact=compact, namespace="tenant-b"))
     returned = {row["uuid"] for row in payload.get("items", payload.get("results", []))}

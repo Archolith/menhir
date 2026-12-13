@@ -419,7 +419,7 @@ def test_cf66_raw_capture_for_is_indexed() -> None:
 
 
 def test_cf103_symbol_rescan_path_is_guarded_at_both_sites() -> None:
-    source = (_SRC / "core/backend_runtime_data_ops.py").read_text(encoding="utf-8")
+    source = (_SRC / "core/backend_runtime_data_ops_structure.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     for fname in ("write_project_structure", "_background_symbol_rescan"):
         fn = next(
@@ -779,7 +779,7 @@ async def test_three_retryable_failures_leave_the_episode_claimable_not_parked()
     for name in ("get_queue_depth", "get_context_window_retry_attempts", "get_llm_session_window_seconds"):
         setattr(ingest, name, getattr(_RequeueIngest(), name))
     ingest.requeue_failed_episode = _RequeueIngest.requeue_failed_episode.__get__(ingest)
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         action = await retry_process_candidate(
             SimpleNamespace(linked_twin_artifact=lambda *a, **k: None),
             ingest,
@@ -827,7 +827,7 @@ async def test_three_manual_review_failures_still_consume_attempts_and_park() ->
     for name in ("get_queue_depth", "get_context_window_retry_attempts", "get_llm_session_window_seconds"):
         setattr(ingest, name, getattr(_RequeueIngest(), name))
     ingest.requeue_failed_episode = _RequeueIngest.requeue_failed_episode.__get__(ingest)
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         action = await retry_process_candidate(
             SimpleNamespace(linked_twin_artifact=lambda *a, **k: None),
             ingest,
@@ -909,7 +909,7 @@ async def test_scheduler_exhausts_on_the_transient_cap_for_retryable_rows() -> N
     for name in ("get_queue_depth", "get_context_window_retry_attempts", "get_llm_session_window_seconds"):
         setattr(ingest, name, getattr(_RequeueIngest(), name))
     ingest.requeue_failed_episode = _RequeueIngest.requeue_failed_episode.__get__(ingest)
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         action = await retry_process_candidate(
             SimpleNamespace(linked_twin_artifact=lambda *a, **k: None),
             ingest,

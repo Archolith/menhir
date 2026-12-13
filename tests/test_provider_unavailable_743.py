@@ -145,10 +145,11 @@ async def test_phase3_run_other_errors_still_raise(monkeypatch: pytest.MonkeyPat
 
 async def _run_scheduler_job(monkeypatch: pytest.MonkeyPatch, error: Exception):
     from menhir.services import maintenance_scheduler as ms
+    from menhir.services import maintenance_scheduler_runloop as ms_runloop
 
     failures: list[dict[str, Any]] = []
-    monkeypatch.setattr(ms, "record_failure_event", lambda **kw: failures.append(kw))
-    monkeypatch.setattr(ms, "record_mcp_event", lambda **kw: None)
+    monkeypatch.setattr(ms_runloop, "record_failure_event", lambda **kw: failures.append(kw))
+    monkeypatch.setattr(ms_runloop, "record_mcp_event", lambda **kw: None)
 
     class _Ingest:
         def get_queue_depth(self):

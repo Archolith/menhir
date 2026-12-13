@@ -480,7 +480,7 @@ class TestBackendRoundTrip:
     async def test_delete_namespace_pin_refusal_is_a_permission_error_over_http(self, backend_client_like_uvicorn):
         bc, ctx = backend_client_like_uvicorn
         with patch(
-            "menhir.core.backend_runtime_data_ops.pinned_namespace", return_value="mine"
+            "menhir.core.backend_runtime_data_ops_delete.pinned_namespace", return_value="mine"
         ):
             with pytest.raises(PermissionError, match=r"pinned to namespace 'mine'"):
                 await bc.delete_namespace("theirs", max_nodes=1, force=False)
@@ -546,7 +546,7 @@ class TestBackendRoundTrip:
         async def refuse(**kwargs):
             raise PermissionError("Refused: memory node-uuid-1 belongs to another namespace.")
 
-        with patch("menhir.core.backend_runtime_data_ops.require_own_object", side_effect=refuse):
+        with patch("menhir.core.backend_runtime_data_ops_admin.require_own_object", side_effect=refuse):
             with pytest.raises(PermissionError, match="belongs to another namespace"):
                 await bc.unflag_memory("node-uuid-1")
 

@@ -252,13 +252,13 @@ def test_a_superseded_identity_cannot_quietly_resume_writing(fake_identity_graph
 EXPECTED_STRUCTURE_WRITERS = {
     "menhir/infrastructure/memory_graph_adapter_structure.py::write_project_structure",
     # settles identity before scanning; re-checks inside the detached write
-    "menhir/core/backend_runtime_data_ops.py::_do_write",
+    "menhir/core/backend_runtime_data_ops_ingest.py::_do_write",
     # DEPRECATED bridge: validates a caller-supplied id against the authoritative binding
-    "menhir/core/backend_runtime_data_ops.py::write_project_structure",
+    "menhir/core/backend_runtime_data_ops_structure.py::write_project_structure",
     # produces its own scan, so it settles its own identity (no action: it cannot hold authority)
-    "menhir/core/backend_runtime_data_ops.py::_background_symbol_rescan",
+    "menhir/core/backend_runtime_data_ops_structure.py::_background_symbol_rescan",
     # the unattended watcher; settles and reports rather than writing id-less nodes
-    "menhir/services/scheduler_tasks.py::refresh_structure_graphs",
+    "menhir/services/scheduler_tasks_structure.py::refresh_structure_graphs",
 }
 # Deliberately NOT listed: the choke point's own definition
 # (`memory_graph_adapter.write_project_structure`) and the protocol/client declarations that

@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+import inspect
 import logging
 
 import pytest
@@ -21,7 +22,7 @@ def _uninspectable(monkeypatch) -> None:
     def _raise(obj, *args, **kwargs):
         raise ValueError("no signature found")
 
-    monkeypatch.setattr(graphiti_client.inspect, "signature", _raise)
+    monkeypatch.setattr(inspect, "signature", _raise)
 
 
 def test_uninspectable_constructor_refuses_with_expiry_on(monkeypatch) -> None:

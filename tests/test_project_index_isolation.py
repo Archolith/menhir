@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from menhir.services import scheduler_tasks
+from menhir.services import scheduler_tasks_telemetry as scheduler_tasks
 
 
 def test_project_index_path_points_into_the_test_tmp_dir(tmp_path: Path) -> None:

@@ -139,7 +139,7 @@ def test_both_readonly_routes_and_recall_pass_a_namespace() -> None:
     import ast
     import inspect
 
-    from menhir.api import routes
+    from menhir.api import routes_tool_events as routes
     from menhir.services import recall_pipeline
 
     methods = {

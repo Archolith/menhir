@@ -142,7 +142,7 @@ def _row(error: str, *, completed_ago_s: int, attempts: int = 1) -> dict:
 async def _run(row: dict, ingest: _Ingest) -> str:
     from menhir.services.scheduler_tasks import retry_process_candidate
 
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         return await retry_process_candidate(
             _Adapter(), ingest, row, max_attempts=5, now=datetime.now(timezone.utc),
         )

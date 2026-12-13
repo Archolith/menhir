@@ -350,7 +350,7 @@ def isolated_project_index(tmp_path, monkeypatch):
     ~/.claude/hooks/project-index.json, fixed at import) with whatever projects it scanned;
     test_beacon_provider's watcher test once replaced it with a single temp "shop" entry.
     """
-    from menhir.services import scheduler_tasks
+    from menhir.services import scheduler_tasks_telemetry as scheduler_tasks
 
     index = tmp_path / "project-index.json"
     monkeypatch.setattr(scheduler_tasks, "_PROJECT_INDEX_PATH", index)
@@ -2095,11 +2095,17 @@ def _clear_saga_admission_refusal():
     so a test that legitimately triggers one does not leak it forward.
     """
     from menhir.core import runtime as _runtime
+    from menhir.core import runtime_saga as _runtime_saga
 
+    # The latch lives in runtime_saga (its mutator declares `global` there);
+    # the facade's re-exported name is a stale copy of the initial None, so
+    # resetting only the facade (pre-split behaviour) no longer clears it.
+    _runtime_saga._saga_admission_refusal = None
     _runtime._saga_admission_refusal = None
     try:
         yield
     finally:
+        _runtime_saga._saga_admission_refusal = None
         _runtime._saga_admission_refusal = None
 
 

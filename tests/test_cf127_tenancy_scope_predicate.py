@@ -82,7 +82,12 @@ BASELINE: dict[str, int] = {
     # Existing cross-silo audit and caller-scoped context moved to shared queries.
     "infrastructure/base/graph_reads.py": 7,
     # This class moved verbatim from work_artifact_repository.py during backend extraction.
-    "infrastructure/base/work_artifact_base.py": 8,
+    # work_artifact_base.py split into topic modules (2026-12-12): redistributed, total unchanged.
+    "infrastructure/base/work_artifact_base_declarations.py": 1,
+    "infrastructure/base/work_artifact_base_questions.py": 1,
+    "infrastructure/base/work_artifact_base_reads.py": 2,
+    "infrastructure/base/work_artifact_base_register.py": 1,
+    "infrastructure/base/work_artifact_base_snapshots.py": 3,
     # episode_lifecycle.py split into topic modules (2026-12-11): redistributed, total unchanged.
     "infrastructure/episode_lifecycle_evidence.py": 3,
     "infrastructure/episode_lifecycle_processing.py": 1,

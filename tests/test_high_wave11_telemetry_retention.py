@@ -221,7 +221,6 @@ def test_cf171_the_job_is_registered_and_the_settings_are_threaded() -> None:
     reproduce that exactly, so both halves are pinned here."""
     import inspect
 
-    from menhir.core import runtime
     from menhir.services.maintenance_scheduler import MaintenanceScheduler
 
     scheduler = MaintenanceScheduler(
@@ -240,6 +239,8 @@ def test_cf171_the_job_is_registered_and_the_settings_are_threaded() -> None:
     )
     assert "prune_telemetry_tables" not in disabled._jobs
 
-    source = inspect.getsource(runtime)
+    from menhir.core import runtime_scheduler as _runtime_scheduler
+
+    source = inspect.getsource(_runtime_scheduler)
     assert "telemetry_observability_retention_days=getattr(" in source
     assert "telemetry_diagnostic_retention_days=getattr(" in source

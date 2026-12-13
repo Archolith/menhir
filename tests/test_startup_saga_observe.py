@@ -50,7 +50,7 @@ class _Run:
 
 async def test_off_mode_does_not_observe_at_all(monkeypatch):
     called = []
-    monkeypatch.setattr(runtime, "_observe_saga_backlog", lambda a: called.append(a))
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: called.append(a))
 
     await runtime._run_startup_saga_observe(_Built(adapter=object()), _Settings(mode="off"))
 
@@ -59,7 +59,7 @@ async def test_off_mode_does_not_observe_at_all(monkeypatch):
 
 async def test_missing_graph_adapter_is_a_no_op(monkeypatch):
     called = []
-    monkeypatch.setattr(runtime, "_observe_saga_backlog", lambda a: called.append(a))
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: called.append(a))
 
     await runtime._run_startup_saga_observe(_Built(adapter=None), _Settings())
 
@@ -69,7 +69,7 @@ async def test_missing_graph_adapter_is_a_no_op(monkeypatch):
 async def test_observe_mode_is_the_default_when_the_setting_is_absent(monkeypatch):
     """A settings object predating this flag must still get the pass, not silently skip it."""
     called = []
-    monkeypatch.setattr(runtime, "_observe_saga_backlog", lambda a: called.append(a) or _Run())
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: called.append(a) or _Run())
 
     await runtime._run_startup_saga_observe(_Built(adapter=object()), object())
 
@@ -84,7 +84,7 @@ async def test_a_failing_observation_never_breaks_boot(monkeypatch, caplog):
     def _boom(_adapter):
         raise RuntimeError("observation exploded")
 
-    monkeypatch.setattr(runtime, "_observe_saga_backlog", _boom)
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", _boom)
 
     with caplog.at_level(logging.WARNING):
         await runtime._run_startup_saga_observe(_Built(adapter=object()), _Settings())
@@ -96,7 +96,7 @@ async def test_a_failing_observation_never_breaks_boot(monkeypatch, caplog):
 
 
 async def test_a_clean_empty_backlog_does_not_log_an_alarming_summary(monkeypatch, caplog):
-    monkeypatch.setattr(runtime, "_observe_saga_backlog", lambda a: _Run(scanned=0))
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: _Run(scanned=0))
 
     with caplog.at_level(logging.INFO):
         await runtime._run_startup_saga_observe(_Built(adapter=object()), _Settings())
@@ -107,7 +107,7 @@ async def test_a_clean_empty_backlog_does_not_log_an_alarming_summary(monkeypatc
 
 
 async def test_a_backlog_is_summarised_at_info(monkeypatch, caplog):
-    monkeypatch.setattr(runtime, "_observe_saga_backlog", lambda a: _Run(scanned=3))
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: _Run(scanned=3))
 
     with caplog.at_level(logging.INFO):
         await runtime._run_startup_saga_observe(_Built(adapter=object()), _Settings())
@@ -120,8 +120,7 @@ async def test_a_backlog_is_summarised_at_info(monkeypatch, caplog):
 async def test_not_write_ready_warns_but_states_nothing_is_blocked(monkeypatch, caplog):
     """The verdict is advisory in CF-20b. The log must not imply recovery ran or writes stopped."""
     monkeypatch.setattr(
-        runtime,
-        "_observe_saga_backlog",
+        "menhir.core.runtime_saga._observe_saga_backlog",
         lambda a: _Run(scanned=2, write_ready=False, reasons=["2 row(s) with unprovable ownership"]),
     )
 

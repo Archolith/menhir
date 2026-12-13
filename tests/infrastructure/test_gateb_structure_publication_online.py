@@ -215,6 +215,8 @@ def test_traversal_failure_after_prior_index_leaves_graph_unchanged(
     graph, tmp_path: Path, monkeypatch,
 ):
     from menhir.core import backend_runtime_data_ops as runtime_module
+    from menhir.core import backend_runtime_data_ops_ingest as ingest_ops_module
+    from menhir.core import backend_runtime_data_ops_structure as structure_ops_module
     from menhir.core import ingest_guard
     from menhir.domain import project_identity as identity_module
     from menhir.infrastructure import project_scanner as scanner_module
@@ -254,6 +256,8 @@ def test_traversal_failure_after_prior_index_leaves_graph_unchanged(
     with monkeypatch.context() as patch:
         patch.setattr(scanner_module.os, "walk", denied_walk)
         patch.setattr(runtime_module, "get_request_tier", lambda: "agent")
+        patch.setattr(ingest_ops_module, "get_request_tier", lambda: "agent")
+        patch.setattr(structure_ops_module, "get_request_tier", lambda: "agent")
         patch.setattr(ingest_guard, "ensure_ingest_path_allowed", lambda path, **kw: Path(path))
         patch.setattr(repo_topology, "classify_root", lambda path: None)
         patch.setattr(identity_module, "ensure_scan_root_owns_identity", lambda **kw: None)

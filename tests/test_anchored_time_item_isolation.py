@@ -15,6 +15,8 @@ import pytest
 pytest.importorskip("graphiti_core")
 
 import menhir.infrastructure.anchored_time as at  # noqa: E402
+import menhir.infrastructure.anchored_time_planning as at_planning  # noqa: E402
+import menhir.infrastructure.anchored_time_since as at_since  # noqa: E402
 import menhir.infrastructure.graphiti_extraction_policy as policy  # noqa: E402
 from menhir.infrastructure.anchored_time import (  # noqa: E402
     EdgeTimeInput,
@@ -137,7 +139,7 @@ def test_planning_error_is_distinct_logged_without_message_and_not_persisted(mon
             raise RuntimeError("secret fact text")
         return real(ref, items, i, n, depth)
 
-    monkeypatch.setattr(at, "_place", boom)
+    monkeypatch.setattr(at_planning, "_place", boom)
     with caplog.at_level(logging.DEBUG):
         report, edges = _apply(_content(GOOD))
     assert report.status == "ok" and report.planning_errors == 1
@@ -148,7 +150,7 @@ def test_planning_error_is_distinct_logged_without_message_and_not_persisted(mon
     assert "secret" not in text
     planning = [r.getMessage() for r in caplog.records if "planning_error" in r.getMessage()
                 and r.levelno == logging.WARNING and "item 0" in r.getMessage()]
-    assert len(planning) == 1 and "RuntimeError" in planning[0] and "anchored_time.py:" in planning[0]
+    assert len(planning) == 1 and "RuntimeError" in planning[0] and "anchored_time_planning.py:" in planning[0]
 
 
 def test_s1_nonscalar_nested_values_stay_unplaceable() -> None:
@@ -216,7 +218,7 @@ def test_s3_guard_failure_is_planning_error_not_a_state_start_contract(monkeypat
             raise RuntimeError("secret fact text")
         return real(turn, low, pos, expr, it, fact)
 
-    monkeypatch.setattr(at, "_start_reason", boom)
+    monkeypatch.setattr(at_since, "_start_reason", boom)
     item0 = {"expression": "September 3rd", "basis": "explicit_date", "kind": "point_event", "date": "--09-03"}
     report, edges = _apply(_content(item0))
     assert report.status == "ok" and report.planning_errors == 1
@@ -227,7 +229,7 @@ def test_s3_guard_failure_is_planning_error_not_a_state_start_contract(monkeypat
 
 
 def test_plan_overlay_marks_planning_error_reason(monkeypatch) -> None:
-    monkeypatch.setattr(at, "_place", lambda *a, **k: (_ for _ in ()).throw(KeyError("x")))
+    monkeypatch.setattr(at_planning, "_place", lambda *a, **k: (_ for _ in ()).throw(KeyError("x")))
     edge = EdgeTimeInput(uuid="a", fact="f", valid_at=None, invalid_at=None)
     [res] = plan_overlay([edge], {0: dict(GOOD)}, date(2024, 6, 15), log_errors=False)
     assert res.reason == "planning_error" and not res.written and res.new_valid_at is None

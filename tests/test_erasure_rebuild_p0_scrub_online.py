@@ -285,7 +285,7 @@ def _pinned_runtime(adapter: Any, coord: ErasureCoordinator, ns: str):
         def __enter__(self_inner):
             self_inner.patches = [
                 patch("menhir.core.tenancy.pinned_namespace", return_value=ns),
-                patch("menhir.core.backend_runtime_data_ops.pinned_namespace", return_value=ns),
+                patch("menhir.core.backend_runtime_data_ops_admin.pinned_namespace", return_value=ns),
             ]
             for p in self_inner.patches:
                 p.start()

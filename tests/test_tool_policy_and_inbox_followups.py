@@ -27,7 +27,6 @@ from menhir.core.request_context import (
     bind_request_tool_allowlist,
     reset_request_tool_allowlist,
 )
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseJsonTool, BaseTextTool
 from menhir.mcp.tools.ops.review_inbox import ReviewInboxTool
 
@@ -60,7 +59,8 @@ def _denial_text(result) -> str:
 
 
 def test_policy_refusal_names_the_client_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
     out = _denial_text(_run_with_policy(frozenset({"add_memory"})))
     assert "PermissionError" in out
     assert "client policy" in out
@@ -69,25 +69,29 @@ def test_policy_refusal_names_the_client_policy(monkeypatch: pytest.MonkeyPatch)
 
 def test_policy_allows_its_own_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     # The env allowlist would refuse; a bound policy decides alone.
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
     assert _run_with_policy(frozenset({"recall_memories"})) == "ran"
 
 
 def test_empty_bound_policy_denies_every_tool(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
     out = _denial_text(_run_with_policy(frozenset()))
     assert "PermissionError" in out and "client policy" in out
 
 
 def test_env_allowlist_refusal_still_names_menhir_client_tools(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset({"add_memory"}))
     out = _denial_text(asyncio.run(_Tool().execute()))
     assert "MENHIR_CLIENT_TOOLS" in out
 
 
 def test_policy_refusal_text_is_unchanged_for_text_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     # menhir-deploy's smoke probe accepts isError or exactly this text; keep both.
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
     assert _denial_text(_run_with_policy(frozenset({"add_memory"}))) == (
         "Error: PermissionError: Client is not permitted to invoke `recall_memories` "
         "(restricted by the server's client policy)"
@@ -104,7 +108,8 @@ class _JsonTool(BaseJsonTool):
 
 
 def test_json_tool_refusal_keeps_its_envelope_and_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
     token = bind_request_tool_allowlist(frozenset({"add_memory"}))
     try:
         result = asyncio.run(_JsonTool().execute())
@@ -117,7 +122,9 @@ def test_json_tool_refusal_keeps_its_envelope_and_is_an_error(monkeypatch: pytes
 
 def test_tier_refusal_is_still_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
     # Only the tool-allowlist gate changed; other gate refusals keep their earlier form.
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
     out = asyncio.run(_Tool().execute())
     # #669: every failure is an isError result; the wording is unchanged.
     error_of(out, code="access_denied")

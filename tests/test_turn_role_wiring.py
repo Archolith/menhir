@@ -15,7 +15,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.core.backend_client_ops import BackendClientOpsMixin
 from menhir.services import enrichment_steps as steps
@@ -144,7 +143,7 @@ def client(fake_backend, fake_runtime_ctx):  # noqa: F811
     app = FastAPI()
     app.include_router(router)
     app.state.runtime_ctx = fake_runtime_ctx
-    with patch.object(api_routes, "_get_backend", return_value=fake_backend):
+    with patch("menhir.api.routes_ingest._get_backend", return_value=fake_backend):
         yield TestClient(app)
 
 

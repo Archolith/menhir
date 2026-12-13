@@ -34,7 +34,11 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 CONSUMERS = (
     "src/menhir/domain/merge_eligibility.py",
     "src/menhir/infrastructure/todo_repository.py",
-    "src/menhir/infrastructure/base/work_artifact_base.py",
+    "src/menhir/infrastructure/base/work_artifact_base_write.py",
+    "src/menhir/infrastructure/base/work_artifact_base_register.py",
+    "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+    "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+    "src/menhir/infrastructure/base/work_artifact_base_reads.py",
 )
 
 

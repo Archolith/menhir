@@ -1,0 +1,158 @@
+"""Language tables, parser cache, and tree helpers for the polyglot modules.
+
+Part of menhir.infrastructure.polyglot_treesitter; re-exported by that facade.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+from menhir.infrastructure.project_scanner import SymbolEntry
+
+logger = logging.getLogger("menhir.infrastructure.polyglot_treesitter")
+
+
+_MAX_SYMBOLS_PER_FILE = 60
+
+
+EXT_TO_LANG: dict[str, str] = {
+    ".ts": "typescript",
+    ".mts": "typescript",
+    ".cts": "typescript",
+    ".tsx": "tsx",
+    ".js": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
+    ".jsx": "javascript",
+    ".kt": "kotlin",
+    ".kts": "kotlin",
+    ".java": "java",
+    ".go": "go",
+    ".rs": "rust",
+    ".c": "c",
+    ".h": "c",
+    ".cc": "cpp",
+    ".cpp": "cpp",
+    ".cxx": "cpp",
+    ".hpp": "cpp",
+    ".hh": "cpp",
+    ".hxx": "cpp",
+}
+
+
+_TS_JS_LANGS = frozenset({"typescript", "tsx", "javascript"})
+
+
+_JVM_LANGS = frozenset({"kotlin", "java"})
+
+
+_C_CPP_LANGS = frozenset({"c", "cpp"})
+
+
+_SELF_RECEIVERS = frozenset({"this", "self", "Self"})
+
+
+_IMPLICIT_THIS_LANGS = frozenset({"java", "kotlin", "c", "cpp"})
+
+
+_MINIFIED_SUFFIXES = (".min.js", ".min.mjs", ".min.cjs", ".bundle.js")
+
+
+_MINIFIED_MIN_CHARS = 20_000
+
+
+_MINIFIED_MEAN_LINE = 300
+
+
+_PARSERS: dict[str, Any] = {}
+
+
+_TS_AVAILABLE: bool | None = None
+
+
+def is_treesitter_available() -> bool:
+    """True when `tree_sitter_language_pack` is importable in this environment."""
+    global _TS_AVAILABLE
+    if _TS_AVAILABLE is None:
+        try:
+            import tree_sitter_language_pack  # noqa: F401
+
+            _TS_AVAILABLE = True
+        except ImportError:
+            _TS_AVAILABLE = False
+    return _TS_AVAILABLE
+
+
+def lang_for_path(rel_path: str) -> str | None:
+    """Return the Tree-sitter language id for *rel_path*, or None if unsupported."""
+    if rel_path.lower().endswith(_MINIFIED_SUFFIXES):
+        return None
+    ext = os.path.splitext(rel_path)[1].lower()
+    return EXT_TO_LANG.get(ext)
+
+
+def _get_parser(lang: str) -> Any | None:
+    if not is_treesitter_available():
+        return None
+    if lang in _PARSERS:
+        return _PARSERS[lang]
+    try:
+        from tree_sitter_language_pack import get_parser
+
+        parser = get_parser(lang)
+        _PARSERS[lang] = parser
+        return parser
+    except Exception as exc:  # pragma: no cover - defensive guard
+        logger.debug("tree-sitter parser unavailable for %s: %s", lang, exc)
+        _PARSERS[lang] = None
+        return None
+
+
+def _looks_minified(text: str) -> bool:
+    return (
+        len(text) >= _MINIFIED_MIN_CHARS
+        and len(text) / (text.count("\n") + 1) >= _MINIFIED_MEAN_LINE
+    )
+
+
+def _parse_tree(text: str, lang: str) -> tuple[Any | None, bytes]:
+    if _looks_minified(text):
+        return None, b""
+    parser = _get_parser(lang)
+    if parser is None:
+        return None, b""
+    data = text.encode("utf-8", errors="replace")
+    try:
+        return parser.parse(data), data
+    except Exception as exc:  # pragma: no cover
+        logger.debug("tree-sitter parse failed for %s: %s", lang, exc)
+        return None, b""
+
+
+def _node_text(node: Any, data: bytes) -> str:
+    return data[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
+
+
+def _first_line(node: Any, data: bytes) -> str:
+    raw = _node_text(node, data)
+    line = raw.splitlines()[0].strip() if raw else ""
+    return line[:160]
+
+
+def _child_text_by_field(node: Any, field: str, data: bytes) -> str:
+    child = node.child_by_field_name(field)
+    return _node_text(child, data).strip() if child is not None else ""
+
+
+def _first_child_of_types(node: Any, types: tuple[str, ...]) -> Any | None:
+    for child in node.children:
+        if child.type in types:
+            return child
+    return None
+
+
+def _sym_path(sym: SymbolEntry) -> str:
+    if sym.parent:
+        return f"{sym.file_path}::{sym.parent}.{sym.name}"
+    return f"{sym.file_path}::{sym.name}"

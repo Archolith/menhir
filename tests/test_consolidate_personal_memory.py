@@ -620,7 +620,7 @@ def test_scheduler_factory_wires_scalar_state_flag_and_version(monkeypatch) -> N
         captured.update(kw)
         return {}
 
-    monkeypatch.setattr(ms, "consolidate_personal_memory", _fake_consolidate)
+    monkeypatch.setattr("menhir.services.maintenance_scheduler_jobs.consolidate_personal_memory", _fake_consolidate)
 
     class _Ingest:
         def get_queue_depth(self):
@@ -646,7 +646,7 @@ def test_scheduler_factory_defaults_scalar_state_off(monkeypatch) -> None:
         captured.update(kw)
         return {}
 
-    monkeypatch.setattr(ms, "consolidate_personal_memory", _fake_consolidate)
+    monkeypatch.setattr("menhir.services.maintenance_scheduler_jobs.consolidate_personal_memory", _fake_consolidate)
 
     class _Ingest:
         def get_queue_depth(self):

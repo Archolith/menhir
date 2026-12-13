@@ -16,7 +16,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from menhir.api import routes as api_routes
 from menhir.api.routes import router
 from menhir.domain import MemorySession
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY, episode_request_digest
@@ -288,7 +287,7 @@ def test_late_admission_of_a_store_only_episode_links_but_does_not_project() -> 
     adapter.link_episode_admission.return_value = True
     adapter.create_evidence_projection.return_value = "proj-1"
     adapter.episode_is_store_only.return_value = True
-    with patch.object(api_routes, "_require_tier", lambda *_a, **_k: None):
+    with patch("menhir.api.routes_ingest._require_tier", lambda *_a, **_k: None):
         resp = _app(adapter).post("/api/episode-admission",
                                   json={"episode_uuid": "ep-1", "turn_evidence_uuid": "turn-1"})
     assert resp.status_code == 200, resp.text
@@ -301,7 +300,7 @@ def test_late_admission_of_a_normal_episode_still_projects() -> None:
     adapter.link_episode_admission.return_value = True
     adapter.create_evidence_projection.return_value = "proj-1"
     adapter.episode_is_store_only.return_value = False
-    with patch.object(api_routes, "_require_tier", lambda *_a, **_k: None):
+    with patch("menhir.api.routes_ingest._require_tier", lambda *_a, **_k: None):
         resp = _app(adapter).post("/api/episode-admission",
                                   json={"episode_uuid": "ep-1", "turn_evidence_uuid": "turn-1"})
     assert resp.json()["projection_uuid"] == "proj-1"

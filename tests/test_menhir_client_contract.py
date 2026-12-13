@@ -166,7 +166,7 @@ async def test_client_round_trips_todos_through_the_http_runtime(test_neo4j_repo
         lambda *_a, **_kw: bootstrap.UnavailableLLMAdapter("client contract test"),
     )
     monkeypatch.setattr("menhir.services.cross_encoder_rerank.start_model_fetch", lambda *_a, **_kw: None)
-    monkeypatch.setattr(runtime, "_run_startup_saga_observe", AsyncMock())
+    monkeypatch.setattr("menhir.core.runtime_init._run_startup_saga_observe", AsyncMock())
     settings = replace(
         MemorySettings.from_env(), artifact_reconcile_mode="off", structure_watcher_enabled=False,
         experience_counter_enabled=False, personal_memory_scalar_state_enabled=False,

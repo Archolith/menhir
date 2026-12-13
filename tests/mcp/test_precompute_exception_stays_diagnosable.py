@@ -38,6 +38,7 @@ import pytest
 from menhir.core.request_context import bind_request_tier, reset_request_tier
 from tests.mcp.error_contract import error_of, text_of
 from menhir.mcp import contracts as C
+from menhir.mcp import contracts_tool as _contracts_tool
 
 pytestmark = pytest.mark.unit
 
@@ -79,8 +80,8 @@ class _CallPayloadBoom(C.BaseTool):
 def _drive_tool(tool: C.BaseTool, **kwargs: Any) -> str:
     token = bind_request_tier("agent")
     try:
-        with patch.object(C, "require_trusted_client_identity", lambda *a, **k: None), patch.object(
-            C, "get_pinned_namespace", return_value=""
+        with patch.object(_contracts_tool, "require_trusted_client_identity", lambda *a, **k: None), patch.object(
+            _contracts_tool, "get_pinned_namespace", return_value=""
         ):
             return asyncio.run(tool.execute(**kwargs))
     finally:
@@ -133,8 +134,12 @@ def test_resource_call_payload_that_raises_produces_a_diagnosed_error_not_a_raw_
     preview, once inside _run() for telemetry), so a permanently broken call_payload still fails
     the read -- but as a diagnosed JSON error envelope via the resource's own error_mapper, not
     as a raw exception escaping to FastMCP/MCP-SDK's generic fallback."""
-    monkeypatch.setattr(C, "request_uses_query_auth", lambda: False)
-    monkeypatch.setattr(C, "get_request_tier", lambda: "readonly")
+    from menhir.mcp import contracts_resource
+
+    # contracts_resource owns the tier and query-auth reads on the resource path.
+    for owner in (C, contracts_resource):
+        monkeypatch.setattr(owner, "request_uses_query_auth", lambda: False)
+        monkeypatch.setattr(owner, "get_request_tier", lambda: "readonly")
 
     result = asyncio.run(_ResourceCallPayloadBoom().execute())
     payload = json.loads(result)

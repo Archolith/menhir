@@ -23,7 +23,7 @@ def test_scheduler_tasks_delegate_scalar_consolidation() -> None:
         / "src"
         / "menhir"
         / "services"
-        / "scheduler_tasks.py"
+        / "scheduler_tasks_consolidate.py"
     )
     source = scheduler_path.read_text(encoding="utf-8")
 

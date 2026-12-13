@@ -132,7 +132,7 @@ CLASSIFIED = {
     _I + "turn_evidence_repository.py::TurnEvidenceRepository.purge_namespace":
         ("operator", "namespace purge"),
     _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
-    _I + "base/work_artifact_base.py::BaseWorkArtifactRepository.delete_artifact":
+    _I + "base/work_artifact_base_declarations.py::DeclarationMixin.delete_artifact":
         ("operator", "explicit artifact delete"),
     _I + "typed_assertion_models.py::_record_cypher":
         ("derived", "replaces superseded typed assertion link"),
@@ -176,24 +176,24 @@ CLASSIFIED = {
         ("operator", "explicit scalar-state migration; no caller in src"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.restore_rebound_assertions":
         ("derived", "assertion rebind"),
-    _I + "view_write_repository.py::ViewWriteRepositoryMixin._replace_fact_provenance":
+    _I + "view_write_repository_fact_provenance.py::ViewWriteFactProvenanceMixin._replace_fact_provenance":
         ("derived", "view provenance rewrite"),
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
     _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":
         ("derived", "removes a rejected Graphiti twin during fenced publish compensation"),
     _I + "falkor_backend/__init__.py::FalkorBackend.reset_incomplete_replay_episode":
         ("replay-only", "clears an unpublished queue node before replay into the target"),
-    _I + "falkor_backend/_consolidation_cypher.py::bridge_and_delete_falkor":
+    _I + "falkor_backend/_consolidation_cypher_gates.py::bridge_and_delete_falkor":
         ("automatic", "native decay deletion behind the same _run_decay switch"),
-    _I + "falkor_backend/_consolidation_cypher.py::delete_entities_returning_uuids_falkor":
+    _I + "falkor_backend/_consolidation_cypher_session.py::delete_entities_returning_uuids_falkor":
         ("automatic", "native TTL sweep and operator delete behind the same coordinator"),
-    _I + "falkor_backend/_consolidation_cypher.py::delete_session_nodes_falkor":
+    _I + "falkor_backend/_consolidation_cypher_session.py::delete_session_nodes_falkor":
         ("automatic", "native session purge behind the same adapter delegate"),
     _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
         ("derived", "clears an unlinked empty twin before re-extraction"),
-    _I + "falkor_backend/_turn_evidence_cypher.py::purge_namespace_falkor":
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::purge_namespace_falkor":
         ("operator", "explicit namespace purge"),
-    _I + "falkor_backend/_turn_evidence_cypher.py::retire_prior_version_occurrences_falkor":
+    _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
         ("derived", "retires superseded evidence projections"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
         ("operator", "explicit candidate rejection"),

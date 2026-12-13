@@ -169,14 +169,13 @@ def test_rest_whitespace_query_returns_422() -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from menhir.api import routes as api_routes
     from menhir.api.routes import router
 
     backend = SimpleNamespace()
     backend.recall_history = AsyncMock(side_effect=ValueError("query must not be empty"))
     app = FastAPI()
     app.include_router(router)
-    with patch.object(api_routes, "_get_backend", return_value=backend):
+    with patch("menhir.api.routes_recall._get_backend", return_value=backend):
         resp = TestClient(app).post("/api/recall/history", json={"query": "   "})
     assert resp.status_code == 422
     assert "non-empty" in resp.json()["detail"] or "empty" in resp.json()["detail"]

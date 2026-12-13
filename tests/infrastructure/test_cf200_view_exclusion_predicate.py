@@ -166,15 +166,27 @@ def test_every_call_site_interpolates_inside_an_f_string() -> None:
     for path in root.rglob("*.py"):
         lines = path.read_text(encoding="utf-8").split("\n")
         for i, line in enumerate(lines):
-            if "{non_derived_view_cypher(" not in line:
+            token = "{non_derived_view_cypher("
+            if token not in line:
                 continue
-            # Walk back to the opening triple quote of the literal this line sits in.
+            # A single-line f-string on this very line interpolates for real.
+            if re.search(r"f[\"']", line[: line.index(token)]):
+                continue
+            # Walk back to the nearest lone triple quote above. It is the opener
+            # of the enclosing literal only at odd parity from the top of the
+            # file; at even parity it is a closer (e.g. a docstring's), and this
+            # line sits outside any triple-quoted literal. One-line strings carry
+            # two triple quotes and do not affect parity.
             for j in range(i, max(-1, i - 40), -1):
+                if lines[j].count('"""') != 1:
+                    continue
                 match = re.search(r'(f?)"""\s*$', lines[j])
-                if match:
-                    if match.group(1) != "f":
-                        offenders.append(f"{path.name}:{i + 1}")
-                    break
+                if not match:
+                    continue
+                parity = sum(1 for ln in lines[: j + 1] if ln.count('"""') == 1)
+                if parity % 2 == 1 and match.group(1) != "f":
+                    offenders.append(f"{path.name}:{i + 1}")
+                break
 
     assert offenders == [], (
         "these interpolate the helper inside a NON-f string, so Neo4j receives literal braces: "

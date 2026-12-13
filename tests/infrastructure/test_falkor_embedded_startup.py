@@ -361,7 +361,7 @@ async def test_initialize_services_awaits_async_graphiti_cleanup_on_build_failur
         benchmark_mode=True,
     )
 
-    monkeypatch.setattr(core_runtime, "collect_runtime_capabilities", lambda *_a, **_kw: fake_caps)
+    monkeypatch.setattr("menhir.core.runtime_init.collect_runtime_capabilities", lambda *_a, **_kw: fake_caps)
     monkeypatch.setattr(core_bootstrap, "open_graph_store", lambda _s: _FakeStore())
     monkeypatch.setattr(core_bootstrap, "build_graph_backend", lambda _store: _FakeBackend())
     monkeypatch.setattr(
@@ -427,6 +427,7 @@ async def test_embedded_falkor_full_runtime_lifecycle_degraded_failure_cleanup_a
        stop_runtime() -> restart start_runtime() -> public recall persistence.
     """
     pytest.importorskip("redislite.falkordb_client")
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
 
     db_file = tmp_path / "menhir-embedded.rdb"
     ns = f"ns-lifecycle-{uuid4().hex[:8]}"
@@ -473,12 +474,12 @@ async def test_embedded_falkor_full_runtime_lifecycle_degraded_failure_cleanup_a
     async def _boom_prepare(_built: Any) -> None:
         raise RuntimeError("injected prepare_memory_runtime failure")
 
-    monkeypatch.setattr(core_runtime, "prepare_memory_runtime", _boom_prepare)
+    monkeypatch.setattr("menhir.core.runtime_init.prepare_memory_runtime", _boom_prepare)
     try:
         with pytest.raises(RuntimeError, match="injected prepare_memory_runtime failure"):
             await start_runtime(base_settings)
     finally:
-        monkeypatch.setattr(core_runtime, "prepare_memory_runtime", real_prepare)
+        monkeypatch.setattr("menhir.core.runtime_init.prepare_memory_runtime", real_prepare)
         await stop_runtime()
 
     # 4. Degraded normal startup via start_runtime() -> public ingest_service admission ->

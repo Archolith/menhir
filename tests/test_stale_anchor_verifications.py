@@ -507,7 +507,7 @@ class TestAPIRoutes:
     def test_server_verified_at_keeps_subseconds_and_caller_value_is_untouched(self, monkeypatch):
         """Fixed clock: a server-assigned receipt keeps microseconds and ends in Z, while a
         caller-supplied verified_at is forwarded verbatim."""
-        from menhir.api import routes as routes_module
+        from menhir.api import routes_tool_events as routes_module
 
         monkeypatch.setattr(
             routes_module, "utc_now_iso", lambda: "2026-07-09T12:34:56.123456+00:00",

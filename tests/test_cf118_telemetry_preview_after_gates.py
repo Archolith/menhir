@@ -35,6 +35,7 @@ import pytest
 
 from menhir.core.request_context import bind_request_tier, reset_request_tier
 from menhir.mcp import contracts as C
+from menhir.mcp import contracts_tool as _contracts_tool
 from menhir.mcp.telemetry import tracker as T
 
 pytestmark = pytest.mark.unit
@@ -78,13 +79,13 @@ def _run(tool: C.BaseTool, *, tier: str, pin: str = "", **kwargs: object) -> dic
 
     token = bind_request_tier(tier)
     try:
-        # `contracts` does `from ... import get_pinned_namespace` at module scope, so the name is
+        # `contracts_tool` does `from ... import get_pinned_namespace` at module scope, so the name is
         # bound in ITS namespace -- patching `service_access` alone leaves `_apply_pinned_namespace`
         # on the real function and the pin silently does nothing. `_lineage_from_payload` imports it
         # lazily inside the call, so THAT one does need the source module patched. Both, therefore.
-        with patch.object(C, "track_mcp_call", spy), patch.object(
-            C, "require_trusted_client_identity", lambda *a, **k: None
-        ), patch.object(C, "get_pinned_namespace", return_value=pin), patch(
+        with patch.object(_contracts_tool, "track_mcp_call", spy), patch.object(
+            _contracts_tool, "require_trusted_client_identity", lambda *a, **k: None
+        ), patch.object(_contracts_tool, "get_pinned_namespace", return_value=pin), patch(
             "menhir.mcp.service_access.get_pinned_namespace", return_value=pin
         ):
             asyncio.run(tool.execute(**kwargs))

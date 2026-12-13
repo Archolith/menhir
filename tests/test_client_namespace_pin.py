@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 from menhir.config.settings import parse_client_namespaces
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseTextTool
 
 
@@ -48,7 +47,9 @@ def test_parse_client_namespaces_pairs_and_junk() -> None:
 
 @pytest.mark.unit
 def test_unpinned_client_is_untouched(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "")
     tool = _NamespacedTool()
     assert tool._apply_pinned_namespace({"namespace": "whatever"}) == {
         "namespace": "whatever"
@@ -60,7 +61,9 @@ def test_unpinned_client_is_untouched(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_pinned_client_namespace_is_injected_when_omitted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "palworld-rp")
     tool = _NamespacedTool()
     # The model omits `namespace` entirely -- the pin supplies it.
     assert tool._apply_pinned_namespace({"text": "hi"}) == {
@@ -73,7 +76,9 @@ def test_pinned_client_namespace_is_injected_when_omitted(
 def test_pinned_client_cannot_override_namespace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "palworld-rp")
     tool = _NamespacedTool()
     # The model tries to write to the default graph. The pin wins.
     forced = tool._apply_pinned_namespace({"text": "hi", "namespace": "default"})
@@ -84,7 +89,9 @@ def test_pinned_client_cannot_override_namespace(
 def test_tool_without_namespace_param_is_not_given_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "palworld-rp")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "palworld-rp")
     tool = _NoNamespaceTool()
     # Injecting `namespace` here would be a TypeError at call time.
     assert tool._apply_pinned_namespace({"text": "hi"}) == {"text": "hi"}

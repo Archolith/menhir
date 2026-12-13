@@ -59,7 +59,7 @@ async def test_scheduler_registers_and_dispatches_the_fence_orphan_job(
         calls.append(adapter)
         return {"released": ["op-x"]}
 
-    monkeypatch.setattr("menhir.services.maintenance_scheduler.erasure_fence_orphans", fake_job)
+    monkeypatch.setattr("menhir.services.maintenance_scheduler_runloop.erasure_fence_orphans", fake_job)
     only = sched._jobs["erasure_fence_orphans"]
     sched._jobs.clear()
     sched._jobs["erasure_fence_orphans"] = only

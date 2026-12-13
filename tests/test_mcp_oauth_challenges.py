@@ -18,7 +18,6 @@ from menhir.core.request_context import (
     reset_request_session,
     reset_request_tier,
 )
-from menhir.mcp import contracts
 from menhir.mcp.contracts import BaseTool, ToolScope
 from menhir.mcp.service_access import (
     bind_request_oauth_context,
@@ -84,7 +83,8 @@ async def _execute_with_oauth_context(
     async def tracked(**kwargs: Any) -> Any:
         return await track_mcp_call(**kwargs, store=store)
 
-    monkeypatch.setattr(contracts, "track_mcp_call", tracked)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.track_mcp_call", tracked)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.track_mcp_call", tracked)
     auth_token = bind_request_auth_mode("oauth")
     oauth_token = bind_request_oauth_context(_oauth_config(), scopes)
     session_token = bind_request_session(
@@ -135,7 +135,8 @@ async def test_registered_fastmcp_tool_preserves_auth_challenge_meta(monkeypatch
     async def tracked(**kwargs: Any) -> Any:
         return await track_mcp_call(**kwargs, store=store)
 
-    monkeypatch.setattr(contracts, "track_mcp_call", tracked)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.track_mcp_call", tracked)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.track_mcp_call", tracked)
     mcp = FastMCP("oauth-challenge-wire")
     _AgentTool().register(mcp)
     auth_token = bind_request_auth_mode("oauth")
