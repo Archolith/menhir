@@ -32,6 +32,8 @@ from menhir.infrastructure.graph_text_inventory import (
     is_text_property,
 )
 
+from tests import _census_corpus
+
 pytestmark = [pytest.mark.unit]
 
 REPO = Path(__file__).resolve().parents[1]
@@ -88,18 +90,28 @@ def _iter_py(root: Path):
         yield p
 
 
+def _parsed(root: Path):
+    """``(path, source, tree)`` for every .py under ``root``; src/menhir comes from the shared corpus."""
+    if root.resolve() == _census_corpus.SRC_ROOT.resolve():
+        for rel, source, tree in _census_corpus.iter_sources():
+            yield _census_corpus.abs_path(rel), source, tree  # trees are shared: never mutated here
+        return
+    for p in _iter_py(root):
+        try:
+            source = p.read_text(encoding="utf-8")
+            tree = ast.parse(source)
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        yield p, source, tree
+
+
 def _build_index(roots) -> dict[str, _Mod]:
     index: dict[str, _Mod] = {}
     for root in roots:
         root = Path(root)
         if not root.exists():
             continue
-        for p in _iter_py(root):
-            try:
-                source = p.read_text(encoding="utf-8")
-                tree = ast.parse(source)
-            except (SyntaxError, UnicodeDecodeError):
-                continue
+        for p, source, tree in _parsed(root):
             relp = p.relative_to(root.parent).as_posix()
             try:
                 rel = p.resolve().relative_to(REPO).as_posix()

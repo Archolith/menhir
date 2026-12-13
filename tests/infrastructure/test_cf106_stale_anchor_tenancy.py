@@ -140,7 +140,7 @@ def test_both_readonly_routes_and_recall_pass_a_namespace() -> None:
     import inspect
 
     from menhir.api import routes_tool_events as routes
-    from menhir.services import recall_pipeline
+    from menhir.services import recall_pipeline_run
 
     methods = {
         "adapter.stale_anchored_memories",
@@ -179,7 +179,7 @@ def test_both_readonly_routes_and_recall_pass_a_namespace() -> None:
         ("list_stale_anchor_verifications", "adapter.list_stale_anchor_verifications"),
     }
 
-    recall_src = inspect.getsource(recall_pipeline)
+    recall_src = inspect.getsource(recall_pipeline_run)
     assert "service.graph_adapter.stale_anchored_memories," in recall_src
     idx = recall_src.index("service.graph_adapter.stale_anchored_memories,")
     assert "namespace=namespace," in recall_src[idx : idx + 260], (

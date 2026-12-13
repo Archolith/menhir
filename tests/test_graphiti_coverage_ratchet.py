@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import _census_corpus
+
 SRC = Path(__file__).resolve().parents[1] / "src" / "menhir"
 
 # processing_state = 'READY' | 'FAILED'  or  processing_state = CASE ... 'READY'|'FAILED' ...
@@ -65,13 +67,10 @@ def _is_set_assignment(text: str, start: int, in_set_call: bool, in_where_call: 
 
 def _writers() -> Iterator[tuple[str, int, str]]:
     """Yield (relative file, line, region text) for each READY/FAILED SET assignment."""
-    for path in sorted(SRC.rglob("*.py")):
-        source = path.read_text(encoding="utf-8")
+    for rel, source, tree in _census_corpus.iter_sources():
         if "processing_state" not in source:
             continue
-        tree = ast.parse(source)
         parents = _parents(tree)
-        rel = path.relative_to(SRC).as_posix()
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
                 continue

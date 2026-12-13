@@ -13,6 +13,57 @@
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
 
+## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
+
+- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
+  process (once per xdist worker, no on-disk cache) and shared by the census
+  tests that used to re-walk and re-parse it. Assertions unchanged.
+- The `timing` lane collects only the files in `tests/timing_files.txt`
+  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
+  platform and online jobs of both workflows);
+  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
+  that list.
+- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
+  the per-test `DETACH DELETE` is unchanged.
+- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
+  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
+  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
+  bound) moved to the timing lane. No assertion changed.
+
+## 2026-12-13 - CI: merge_group trigger and e2e_only dispatch
+
+- `.github/workflows/tests.yml` (and the synced `.forgejo` copy) gains a
+  `merge_group` trigger: every job that runs on a pull request runs on a
+  merge-queue entry (`pr_scope.sh` already treats any non-PR event as a
+  full run; `stdio-e2e` stays skipped as on a PR). merge_group runs are
+  never cancelled (`cancel-in-progress` stays PR/push only).
+- `workflow_dispatch` input `e2e_only` (boolean, default false): true runs
+  only `stdio-e2e`; lint, quality-ratchet, offline-tests,
+  offline-tests-platforms and online-tests are skipped. Empty on every
+  other event, so push, pull_request, merge_group and schedule behave as
+  before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
+  merge_group.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-13 - Split recall_pipeline into core and topic modules
+
+- `src/menhir/services/recall_pipeline.py` (2,549 lines) is now a
+  facade re-exporting the full original surface (private names
+  included) from `recall_pipeline_core.py` (constants, `_LaneSnapshot`,
+  slot/lane helpers; logger name preserved), `_notes`, `_sources`,
+  `_history` and `_run` (`run_recall` + `_run_recall`). Bodies moved
+  verbatim. `_run_recall` is a single ~1,870-line function, so
+  `recall_pipeline_run.py` stays near 1,970 lines; decomposing it needs
+  body edits and is left for a separate change.
+- Test seams retargeted to the owner module: `days_ago`,
+  `_run_recall` and `_STALE_LEAD_ATTR_LIMIT` patches now target
+  `recall_pipeline_run`; the cf106 and self-identity source scans read
+  `recall_pipeline_run.py`; the memory-retire census keys point at
+  `recall_pipeline_sources.py` / `recall_pipeline_history.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Split settings_model into core and topic modules
 
 - `src/menhir/config/settings_model.py` (1,261 lines) is now a facade
@@ -109,71 +160,4 @@
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals unchanged (import-cycle modules +1: `_command` joins the
   existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split recall_support into core and topic mixins
-
-- `src/menhir/services/recall_support.py` (964 lines) is now a facade
-  keeping shutdown/task-tracking/scheduling, composing
-  `recall_support_core.py` (logger only, name preserved) and four
-  mixins (`_rehydration`, `_pending`, `_adjacency`, `_frontier`),
-  largest 410 lines. Bodies moved verbatim except one documented
-  word: `_pending_fallback_results` reaches its static sibling through
-  `RecallPendingMixin` (its owning class here) instead of the composed
-  class name. All signatures unchanged.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split view_models into core and kind modules
-
-- `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
-  re-exporting the full original surface from
-  `view_models_core.py` (constraint-error guard, `ViewKind` ABC base,
-  enums, shared stamps/helpers incl. tail normalization helpers; logger
-  name preserved) and two kind modules (`_basic`: Counter/Timeline/
-  AdmissionAudit kinds; `_scalar`: scalar-display helpers +
-  ScalarState/ScalarHistory kinds), largest 417 lines. Bodies moved
-  verbatim; all kind classes' attribute sets, names, and signatures
-  unchanged.
-- cf56 structural check retargeted to `view_models_scalar.py` (where
-  `ScalarStateKind.VALUE_KINDS` now lives).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split counting_consolidation into core and topic modules
-
-- `src/menhir/services/counting_consolidation.py` (981 lines) is now a
-  facade re-exporting the full original surface from
-  `counting_consolidation_core.py` (prompt constants, graph protocols,
-  `CountingConsolidationConfig`, perceiver-version helpers; logger name
-  preserved) and three modules (`_run`, `_decide`, `_rebuild`), largest
-  379 lines. Bodies moved verbatim; module name set and all signatures
-  unchanged (facade `__all__` is a superset of the original 13-name
-  list, which is preserved verbatim as a subset).
-- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  unchanged (import-cycle modules +3: the new run/decide/rebuild modules
-  join the existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split core/runtime into core and lifecycle modules
-
-- `src/menhir/core/runtime.py` (1,084 lines) is now a facade
-  re-exporting the full original surface from `runtime_core.py`
-  (logger name preserved, init/saga-gate timeouts) and five modules:
-  `_startup` (initial scan + artifact reconcile), `_saga` (dispatcher,
-  admission refusal global with its mutators, backlog recovery),
-  `_scheduler` (scheduler start/stop, orphan recovery), `_shutdown`
-  (cleanup/shutdown), `_init` (service initialization, bootstrap,
-  MCP lifespan, start/stop). Largest module is 363 lines. Bodies moved
-  verbatim; module name set and all signatures unchanged.
-- Patch seams retargeted to owning modules: scheduler construction
-  patches → scheduler module, `_state` replacements → the same fake
-  object installed in both init and scheduler modules (they read the
-  singleton through separate bindings), saga-observe/capabilities/
-  build/prepare/session patches → init module; OpenAI timeout
-  allowlist entry → `runtime_init.py`.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

@@ -10,14 +10,26 @@ on:
     # Docs-only pushes skip CI; their PR already ran the docs-reading offline suite (pr_scope.sh rules).
     paths-ignore: ["docs/**", ".agent/**", "*.md"]
   pull_request:
+  # GitHub merge queue: runs every job a pull_request runs (pr_scope.sh treats any non-PR event as a
+  # full run, and stdio-e2e is skipped as on a PR). Forgejo never emits this event.
+  merge_group:
   # Manual runs; also the way to run stdio-e2e outside a release (see that job).
   workflow_dispatch:
+    inputs:
+      # true: run ONLY stdio-e2e (a batch e2e on main or a release branch without repeating jobs CI
+      # already ran). false (default): same as before. `inputs.e2e_only` is empty on other events.
+      e2e_only:
+        description: Run only stdio-e2e and skip every other job
+        type: boolean
+        default: false
   # Nightly stdio-e2e on main. The other jobs already ran on the push that landed each commit.
   schedule:
     - cron: "23 7 * * *"
 
 # A new push or PR update cancels the older run of the same event on the same ref. Grouping by
 # event keeps a push from cancelling the nightly schedule run on main.
+# A merge_group run is never cancelled: its ref (gh-readonly-queue/...) is unique per queue entry and
+# cancelling it would eject the PR from the queue.
 concurrency:
   group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
@@ -60,7 +72,7 @@ jobs:
   # method duplicates are confirmed defects (CF-65 Critical, CF-66 High) and CI going red is the
   # signal that was missing. Do not silence it by dropping F811; fix the code.
   lint:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -118,7 +130,7 @@ jobs:
   # C901 254, PLR0915 93, import-cycle modules 161 in 13 cycles. Ruff is pinned: an upgrade can
   # move counts, so bump it together with --update.
   quality-ratchet:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -143,7 +155,7 @@ jobs:
         run: python scripts/quality_ratchet.py
 
   offline-tests:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
     # Hard ceiling independent of pytest-timeout's per-test guard: if the known
     # suite-hang issue (2026-07-11 SSOT review) isn't actually being caught by
@@ -226,7 +238,7 @@ jobs:
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
         working-directory: menhir
-        run: pytest -v -m timing
+        run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
       - name: Build scanner wheel and run its smoke test
         working-directory: menhir
@@ -247,7 +259,7 @@ jobs:
   # otherwise only covered by manual runs. A separate job, so `offline-tests` keeps its name.
   offline-tests-platforms:
     name: offline-tests (${{ matrix.os }}, py${{ matrix.python }})
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ${{ matrix.os }}
     # Windows runners are slower than Linux ones; the Linux job takes about 6 minutes.
     timeout-minutes: 30
@@ -333,7 +345,7 @@ jobs:
       - name: Run timing tests serially
         if: steps.scope.outputs.code == 'true'
         working-directory: menhir
-        run: pytest -v -m timing
+        run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
   # The unit job cannot see the behaviour this project actually depends on: supersession under
   # the real uniqueness constraint, provenance edges, TurnEvidence grounding and deletion repair
@@ -342,7 +354,7 @@ jobs:
   # so it reported supersession as working while production silently failed -- a green unit run
   # is not evidence for these paths. This job runs them against a real, throwaway Neo4j.
   online-tests:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -512,7 +524,7 @@ jobs:
           MENHIR_TEST_NEO4J_USER: neo4j
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
-        run: pytest -m "online and not needs_llm and timing" --run-online -v -rs
+        run: pytest -m "online and not needs_llm and timing" --run-online -v -rs $(tr -d '\r' < tests/timing_files.txt)
 
   # The black-box stdio E2E campaign (tests/e2e). This is the gate that exercises the
   # SHIPPED shape: a wheel built from the candidate, installed non-editable into a clean

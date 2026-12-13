@@ -205,7 +205,7 @@ async def test_freshness_gate_then_related_check(
 @pytest.mark.asyncio
 async def test_full_page_is_advisory(stub_graphiti_client, stub_memory_graph_adapter, monkeypatch) -> None:
     # Fails if a possibly truncated read (the related slot could be past the page) lets the count lead.
-    import menhir.services.recall_pipeline as rp
+    import menhir.services.recall_pipeline_run as rp
     monkeypatch.setattr(rp, "_STALE_LEAD_ATTR_LIMIT", 2)
     svc, calls = _service(stub_graphiti_client, stub_memory_graph_adapter, newer_rows=[
         {"attribute": "owned_car_count", "valid_at": OCT},

@@ -77,7 +77,10 @@ async def _add(client: GraphitiClient) -> None:
         source_description="s",
         reference_time=_WHEN,
         episode_uuid="ep-1",
-        timeout_s=5.0,
+        # Wall-clock bound (loop.time, which the `clock` fixture does not patch). The hard-open
+        # transition awaits asyncio.to_thread(record_lifecycle_event) -- a SQLite write -- inside it,
+        # so 5 s expired under CPU contention. No test asserts on the value.
+        timeout_s=60.0,
     )
 
 

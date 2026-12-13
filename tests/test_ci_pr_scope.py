@@ -83,7 +83,7 @@ def test_anything_else_runs_everything(tmp_path: Path, changed: list[str]) -> No
     assert _scope(_merge_repo(tmp_path, changed), tmp_path) == "code=true"
 
 
-@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", ""])
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", "merge_group", ""])
 def test_non_pr_events_run_everything(tmp_path: Path, event: str) -> None:
     assert _scope(_merge_repo(tmp_path, ["docs/guide.md"]), tmp_path, event=event) == "code=true"
 

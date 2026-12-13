@@ -1,3 +1,70 @@
+## 2026-12-12 - Split recall_support into core and topic mixins
+
+- `src/menhir/services/recall_support.py` (964 lines) is now a facade
+  keeping shutdown/task-tracking/scheduling, composing
+  `recall_support_core.py` (logger only, name preserved) and four
+  mixins (`_rehydration`, `_pending`, `_adjacency`, `_frontier`),
+  largest 410 lines. Bodies moved verbatim except one documented
+  word: `_pending_fallback_results` reaches its static sibling through
+  `RecallPendingMixin` (its owning class here) instead of the composed
+  class name. All signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split view_models into core and kind modules
+
+- `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
+  re-exporting the full original surface from
+  `view_models_core.py` (constraint-error guard, `ViewKind` ABC base,
+  enums, shared stamps/helpers incl. tail normalization helpers; logger
+  name preserved) and two kind modules (`_basic`: Counter/Timeline/
+  AdmissionAudit kinds; `_scalar`: scalar-display helpers +
+  ScalarState/ScalarHistory kinds), largest 417 lines. Bodies moved
+  verbatim; all kind classes' attribute sets, names, and signatures
+  unchanged.
+- cf56 structural check retargeted to `view_models_scalar.py` (where
+  `ScalarStateKind.VALUE_KINDS` now lives).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split counting_consolidation into core and topic modules
+
+- `src/menhir/services/counting_consolidation.py` (981 lines) is now a
+  facade re-exporting the full original surface from
+  `counting_consolidation_core.py` (prompt constants, graph protocols,
+  `CountingConsolidationConfig`, perceiver-version helpers; logger name
+  preserved) and three modules (`_run`, `_decide`, `_rebuild`), largest
+  379 lines. Bodies moved verbatim; module name set and all signatures
+  unchanged (facade `__all__` is a superset of the original 13-name
+  list, which is preserved verbatim as a subset).
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +3: the new run/decide/rebuild modules
+  join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split core/runtime into core and lifecycle modules
+
+- `src/menhir/core/runtime.py` (1,084 lines) is now a facade
+  re-exporting the full original surface from `runtime_core.py`
+  (logger name preserved, init/saga-gate timeouts) and five modules:
+  `_startup` (initial scan + artifact reconcile), `_saga` (dispatcher,
+  admission refusal global with its mutators, backlog recovery),
+  `_scheduler` (scheduler start/stop, orphan recovery), `_shutdown`
+  (cleanup/shutdown), `_init` (service initialization, bootstrap,
+  MCP lifespan, start/stop). Largest module is 363 lines. Bodies moved
+  verbatim; module name set and all signatures unchanged.
+- Patch seams retargeted to owning modules: scheduler construction
+  patches → scheduler module, `_state` replacements → the same fake
+  object installed in both init and scheduler modules (they read the
+  singleton through separate bindings), saga-observe/capabilities/
+  build/prepare/session patches → init module; OpenAI timeout
+  allowlist entry → `runtime_init.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split mcp/formatters into core and topic modules
 
 - `src/menhir/mcp/formatters.py` (1,008 lines) is now a facade
