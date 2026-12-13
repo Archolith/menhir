@@ -107,8 +107,9 @@ def test_duplicate_extension_fails_before_server_resources(monkeypatch) -> None:
 @pytest.fixture
 def graph_only_runtime_settings(test_neo4j_repo, monkeypatch, tmp_path) -> MemorySettings:
     monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path))
+    runtime._state.clear_all()
     monkeypatch.setattr(
-        runtime, "collect_runtime_capabilities",
+        "menhir.core.runtime_init.collect_runtime_capabilities",
         lambda *_a, **_kw: RuntimeCapabilities(
             venv_ready=True, neo4j_ready=True, graphiti_dependency_ready=True,
             graphiti_llm_ready=True, reranker_ready=True, embedder_ready=True, failures=(),
