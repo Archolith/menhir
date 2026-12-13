@@ -73,7 +73,7 @@ class _Scanner:
 @pytest.mark.asyncio
 async def test_project_index_write_runs_off_the_event_loop(monkeypatch) -> None:
     rec = _Recorder()
-    monkeypatch.setattr(st, "_write_project_index", rec.index)
+    monkeypatch.setattr("menhir.services.scheduler_tasks_structure._write_project_index", rec.index)
     monkeypatch.setattr(_project_scanner, "ProjectScanner", lambda: _Scanner(rec))
 
     loop_thread = threading.get_ident()

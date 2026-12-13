@@ -2658,7 +2658,7 @@ async def test_maintenance_scheduler_requeues_only_retryable_failed_episodes(
         fake_record_failure_event,
     )
     monkeypatch.setattr(
-        "menhir.services.scheduler_tasks.record_failure_event",
+        "menhir.services.scheduler_tasks_conflicts.record_failure_event",
         fake_record_failure_event,
     )
 
