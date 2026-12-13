@@ -520,7 +520,9 @@ def test_startup_wires_the_real_dispatcher_rather_than_a_coordinator(monkeypatch
     assert "build_default_dispatcher" in source
     assert "ReconciliationGate" in source
 
-    caller = inspect.getsource(runtime)
+    from menhir.core import runtime_saga as _runtime_saga
+
+    caller = inspect.getsource(_runtime_saga)
     assert "_recover_saga_backlog(" in caller, "nothing calls the recovery barrier at startup"
 
     built = build_default_dispatcher(object())

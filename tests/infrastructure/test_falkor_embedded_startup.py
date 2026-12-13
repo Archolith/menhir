@@ -427,6 +427,7 @@ async def test_embedded_falkor_full_runtime_lifecycle_degraded_failure_cleanup_a
        stop_runtime() -> restart start_runtime() -> public recall persistence.
     """
     pytest.importorskip("redislite.falkordb_client")
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
 
     db_file = tmp_path / "menhir-embedded.rdb"
     ns = f"ns-lifecycle-{uuid4().hex[:8]}"

@@ -160,8 +160,8 @@ def _built():
 @pytest.mark.unit
 def test_off_mode_runs_nothing(monkeypatch):
     called = []
-    monkeypatch.setattr(rt, "_recover_saga_backlog", lambda a: called.append("live"))
-    monkeypatch.setattr(rt, "_observe_saga_backlog", lambda a: called.append("observe"))
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", lambda a: called.append("live"))
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: called.append("observe"))
 
     asyncio.run(rt._run_startup_saga_observe(_built(), _settings("off")))
 
@@ -172,8 +172,8 @@ def test_off_mode_runs_nothing(monkeypatch):
 def test_observe_mode_does_not_reach_the_live_path(monkeypatch):
     """The default. An upgrade must never start replaying by itself."""
     called = []
-    monkeypatch.setattr(rt, "_recover_saga_backlog", lambda a: called.append("live"))
-    monkeypatch.setattr(rt, "_observe_saga_backlog", lambda a: (called.append("observe"), _Run())[1])
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", lambda a: called.append("live"))
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: (called.append("observe"), _Run())[1])
 
     asyncio.run(rt._run_startup_saga_observe(_built(), _settings("observe")))
 
@@ -188,7 +188,7 @@ def test_live_mode_reaches_the_recovery_path(monkeypatch):
         called.append("live")
         return _Run()
 
-    monkeypatch.setattr(rt, "_recover_saga_backlog", _recover)
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", _recover)
 
     asyncio.run(rt._run_startup_saga_observe(_built(), _settings("live")))
 
@@ -209,8 +209,8 @@ def test_a_mode_typo_can_never_arm_replay(monkeypatch, mode):
     on read, so that one SHOULD arm replay, and it is asserted separately below.
     """
     called = []
-    monkeypatch.setattr(rt, "_recover_saga_backlog", lambda a: called.append("live"))
-    monkeypatch.setattr(rt, "_observe_saga_backlog", lambda a: (called.append("observe"), _Run())[1])
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", lambda a: called.append("live"))
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", lambda a: (called.append("observe"), _Run())[1])
 
     asyncio.run(rt._run_startup_saga_observe(_built(), _settings(mode)))
 
@@ -252,7 +252,7 @@ def test_a_peer_holding_the_gate_is_waited_out_not_treated_as_readiness(monkeypa
 
     monkeypatch.setattr(ReconciliationGate, "acquire", _acquire)
     monkeypatch.setattr(ReconciliationGate, "release", lambda self: None)
-    monkeypatch.setattr(rt, "_SAGA_GATE_POLL_SECONDS", 0.01)
+    monkeypatch.setattr("menhir.core.runtime_saga._SAGA_GATE_POLL_SECONDS", 0.01)
 
     built = []
 
@@ -286,8 +286,8 @@ def test_a_gate_never_released_refuses_startup_rather_than_admitting_writers(mon
 
     monkeypatch.setattr(ReconciliationGate, "acquire", lambda self: False)
     monkeypatch.setattr(ReconciliationGate, "release", lambda self: None)
-    monkeypatch.setattr(rt, "_SAGA_GATE_POLL_SECONDS", 0.01)
-    monkeypatch.setattr(rt, "SAGA_GATE_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr("menhir.core.runtime_saga._SAGA_GATE_POLL_SECONDS", 0.01)
+    monkeypatch.setattr("menhir.core.runtime_saga.SAGA_GATE_WAIT_SECONDS", 0.05)
     import menhir.services.saga_preflight as _pf
 
     monkeypatch.setattr(_pf, "build_default_dispatcher", lambda a: None)
@@ -303,7 +303,7 @@ def test_a_verdict_of_none_refuses_startup(monkeypatch):
     Unreachable today, and that is the point: if it ever becomes reachable, admitting writers on no
     evidence at all is the one outcome that must not happen quietly.
     """
-    monkeypatch.setattr(rt, "_recover_saga_backlog", lambda a: None)
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", lambda a: None)
 
     with pytest.raises(rt.SagaRecoveryNotWriteReady, match="no verdict"):
         asyncio.run(rt._run_startup_saga_recovery(object()))
@@ -313,7 +313,7 @@ def test_a_verdict_of_none_refuses_startup(monkeypatch):
 def test_a_not_write_ready_recovery_refuses_to_finish_booting(monkeypatch):
     """The circuit breaker. Never "stop recovery and start normally"."""
     monkeypatch.setattr(
-        rt, "_recover_saga_backlog",
+        "menhir.core.runtime_saga._recover_saga_backlog",
         lambda a: _Run(write_ready=False, blocking_reasons=["2 rows with unprovable ownership"]),
     )
 
@@ -327,7 +327,7 @@ def test_an_observation_failure_never_breaks_boot(monkeypatch):
     def _boom(adapter):
         raise RuntimeError("observation exploded")
 
-    monkeypatch.setattr(rt, "_observe_saga_backlog", _boom)
+    monkeypatch.setattr("menhir.core.runtime_saga._observe_saga_backlog", _boom)
 
     asyncio.run(rt._run_startup_saga_observe(_built(), _settings("observe")))  # must not raise
 
@@ -338,7 +338,7 @@ def test_a_recovery_failure_is_fatal_unlike_an_observation_failure(monkeypatch):
     def _boom(adapter):
         raise RuntimeError("recovery exploded")
 
-    monkeypatch.setattr(rt, "_recover_saga_backlog", _boom)
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", _boom)
 
     with pytest.raises(RuntimeError, match="recovery exploded"):
         asyncio.run(rt._run_startup_saga_recovery(object()))
@@ -359,9 +359,9 @@ def test_a_refusal_latches_this_process_out_of_every_later_initialisation(monkey
 
     So the refusal has to outlive the attempt that produced it.
     """
-    monkeypatch.setattr(rt, "_saga_admission_refusal", None)
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
     monkeypatch.setattr(
-        rt, "_recover_saga_backlog",
+        "menhir.core.runtime_saga._recover_saga_backlog",
         lambda a: _Run(write_ready=False, blocking_reasons=["1 row whose replay failed"]),
     )
 
@@ -369,7 +369,7 @@ def test_a_refusal_latches_this_process_out_of_every_later_initialisation(monkey
         asyncio.run(rt._run_startup_saga_recovery(object()))
 
     reached = []
-    monkeypatch.setattr(rt, "_run_startup_saga_observe", lambda *a: reached.append("barrier"))
+    monkeypatch.setattr("menhir.core.runtime_init._run_startup_saga_observe", lambda *a: reached.append("barrier"))
 
     with pytest.raises(rt.SagaRecoveryNotWriteReady, match="already refused"):
         asyncio.run(rt._initialize_services(_settings("live")))
@@ -380,7 +380,7 @@ def test_a_refusal_latches_this_process_out_of_every_later_initialisation(monkey
 @pytest.mark.unit
 def test_the_refusal_names_the_condition_that_actually_broke_readiness(monkeypatch):
     """The first reason is kept; a later one is a consequence of already being latched."""
-    monkeypatch.setattr(rt, "_saga_admission_refusal", None)
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
 
     rt._refuse_saga_write_admission("the original blocker")
     rt._refuse_saga_write_admission("a later consequence")
@@ -396,13 +396,13 @@ def test_mcp_lifespan_never_yields_a_service_after_a_refusal(monkeypatch):
     for observe mode where the pass is advisory. In live mode the bootstrap IS the write-readiness
     barrier, so yielding before it resolves serves a process that never established one.
     """
-    monkeypatch.setattr(rt, "_saga_admission_refusal", None)
-    monkeypatch.setattr(rt, "_saga_recovery_is_armed", lambda: True)
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
+    monkeypatch.setattr("menhir.core.runtime_init._saga_recovery_is_armed", lambda: True)
 
     async def _refuse():
         raise rt.SagaRecoveryNotWriteReady("recovery refused")
 
-    monkeypatch.setattr(rt, "_bootstrap_runtime_on_startup", _refuse)
+    monkeypatch.setattr("menhir.core.runtime_init._bootstrap_runtime_on_startup", _refuse)
 
     async def _drive():
         yielded = False
@@ -421,8 +421,8 @@ def test_observe_mode_still_starts_without_waiting_for_the_bootstrap(monkeypatch
     Observe mode has no readiness verdict to wait for, so its bootstrap stays in the background
     and startup is not held behind a full init.
     """
-    monkeypatch.setattr(rt, "_saga_admission_refusal", None)
-    monkeypatch.setattr(rt, "_saga_recovery_is_armed", lambda: False)
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
+    monkeypatch.setattr("menhir.core.runtime_init._saga_recovery_is_armed", lambda: False)
 
     started = asyncio.Event()
 
@@ -430,7 +430,7 @@ def test_observe_mode_still_starts_without_waiting_for_the_bootstrap(monkeypatch
         started.set()
         await asyncio.sleep(3600)
 
-    monkeypatch.setattr(rt, "_bootstrap_runtime_on_startup", _slow)
+    monkeypatch.setattr("menhir.core.runtime_init._bootstrap_runtime_on_startup", _slow)
 
     async def _drive():
         async with rt.mcp_lifespan(object()):

@@ -114,6 +114,7 @@ def graph_only_runtime_settings(test_neo4j_repo, monkeypatch, tmp_path) -> Memor
             graphiti_llm_ready=True, reranker_ready=True, embedder_ready=True, failures=(),
         ),
     )
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
     # This example has no model calls. Give the runtime its regular maintenance
     # capability while keeping external model clients out of the fixture.
     monkeypatch.setattr(
@@ -125,7 +126,7 @@ def graph_only_runtime_settings(test_neo4j_repo, monkeypatch, tmp_path) -> Memor
         lambda *_a, **_kw: bootstrap.UnavailableLLMAdapter("synthetic example"),
     )
     monkeypatch.setattr("menhir.services.cross_encoder_rerank.start_model_fetch", lambda *_a, **_kw: None)
-    monkeypatch.setattr(runtime, "_run_startup_saga_observe", AsyncMock())
+    monkeypatch.setattr("menhir.core.runtime_init._run_startup_saga_observe", AsyncMock())
     return replace(
         MemorySettings.from_env(), artifact_reconcile_mode="off", structure_watcher_enabled=False,
         experience_counter_enabled=False, personal_memory_scalar_state_enabled=False,
@@ -297,7 +298,7 @@ async def test_http_projection_lifecycle_after_failed_startup_and_on_standby(
     rejected = server.create_app(settings=settings).app.app
     healthy_preflight = runtime.collect_runtime_capabilities()
     with monkeypatch.context() as failing:
-        failing.setattr(runtime, "collect_runtime_capabilities", lambda *_a, **_kw: replace(
+        failing.setattr("menhir.core.runtime_init.collect_runtime_capabilities", lambda *_a, **_kw: replace(
             healthy_preflight, neo4j_ready=False, failures=("probe failed",),
         ))
         with pytest.raises(RuntimeError, match="probe failed"):
