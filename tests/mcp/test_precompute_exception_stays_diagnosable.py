@@ -38,6 +38,7 @@ import pytest
 from menhir.core.request_context import bind_request_tier, reset_request_tier
 from tests.mcp.error_contract import error_of, text_of
 from menhir.mcp import contracts as C
+from menhir.mcp import contracts_tool as _contracts_tool
 
 pytestmark = pytest.mark.unit
 
@@ -79,8 +80,8 @@ class _CallPayloadBoom(C.BaseTool):
 def _drive_tool(tool: C.BaseTool, **kwargs: Any) -> str:
     token = bind_request_tier("agent")
     try:
-        with patch.object(C, "require_trusted_client_identity", lambda *a, **k: None), patch.object(
-            C, "get_pinned_namespace", return_value=""
+        with patch.object(_contracts_tool, "require_trusted_client_identity", lambda *a, **k: None), patch.object(
+            _contracts_tool, "get_pinned_namespace", return_value=""
         ):
             return asyncio.run(tool.execute(**kwargs))
     finally:

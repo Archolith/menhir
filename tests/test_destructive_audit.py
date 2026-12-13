@@ -52,7 +52,7 @@ def test_readonly_mcp_tool_does_not_emit_audit_log(monkeypatch):
     """Readonly MCP tool execution should not trigger audit log."""
     mock_record_destructive_op = MagicMock()
     monkeypatch.setattr(
-        "menhir.mcp.contracts.record_destructive_op",
+        "menhir.mcp.contracts_query_auth.record_destructive_op",
         mock_record_destructive_op,
     )
 
@@ -73,7 +73,7 @@ def test_agent_mcp_tool_does_not_emit_audit_log(monkeypatch):
     """Agent-tier MCP tool execution should not trigger audit log."""
     mock_record_destructive_op = MagicMock()
     monkeypatch.setattr(
-        "menhir.mcp.contracts.record_destructive_op",
+        "menhir.mcp.contracts_query_auth.record_destructive_op",
         mock_record_destructive_op,
     )
 
@@ -94,7 +94,7 @@ def test_operator_mcp_tool_emits_audit_log(monkeypatch):
     """Operator-tier MCP tool execution should emit audit log."""
     mock_record_destructive_op = MagicMock()
     monkeypatch.setattr(
-        "menhir.mcp.contracts.record_destructive_op",
+        "menhir.mcp.contracts_query_auth.record_destructive_op",
         mock_record_destructive_op,
     )
 
@@ -121,7 +121,7 @@ def test_query_auth_logs_usage(monkeypatch):
     """Query-auth tool invocation should log usage."""
     mock_record_mcp_event = MagicMock()
     monkeypatch.setattr(
-        "menhir.mcp.contracts.record_mcp_event",
+        "menhir.mcp.contracts_query_auth.record_mcp_event",
         mock_record_mcp_event,
     )
 

@@ -9,9 +9,10 @@
   moved verbatim; module name set (68) and all signatures unchanged.
 - Test seams retargeted from the facade to the resolving
   submodules (81 `monkeypatch.setattr(contracts, ...)` sites across
-  20 files, plus the cf89 sweep-cursor assignments and cf115 source
-  scan); the REST-route bind fixture also patches the facade names
-  `route_tools` resolves at call time.
+  20 files, plus `patch.object`/string-target forms in the
+  cf118/precompute/destructive-audit tests, the cf89 sweep-cursor
+  assignments and cf115 source scan); the REST-route bind fixture
+  also patches the facade names `route_tools` resolves at call time.
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals unchanged (import-cycle modules +2).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
