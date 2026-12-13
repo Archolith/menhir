@@ -1,3 +1,17 @@
+## 2026-12-11 - Split the episode_lifecycle god file into core and repository mixins
+
+- `src/menhir/infrastructure/episode_lifecycle.py` (2,777 lines) is now a facade
+  composing eight mixins over `episode_lifecycle_core.py` (shared constants,
+  helpers, and the `_EpisodeGraphTime` clock base; logger name preserved):
+  pending, twins, embedding, evidence, claim, ready, processing, and self.
+  Bodies moved verbatim; construction and signatures unchanged.
+- Census/registry relocations: erasure-fence registry, auto-mutation and retire
+  censuses, cf127/sync-guard baselines (totals preserved), Graphiti coverage
+  ratchet (writers counted across the family), cf158 converted sites, and the
+  cf200 call-site list. `scripts/quality_ratchet_baseline.json` redistributed
+  with rule totals unchanged (nine modules join the existing cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the memory_graph_adapter god file into delegate mixins
 
 - `src/menhir/infrastructure/memory_graph_adapter.py` (2,803 lines, 317 methods) is now a
@@ -115,12 +129,3 @@
   writes `TEST_NEO4J_URI` to `$GITHUB_ENV`: on GitHub `bolt://127.0.0.1:<job.services.neo4j.ports['7687']>`, on
   Forgejo `bolt://neo4j:7687` (service name on the job network, as before). Two runs on one Forgejo runner host
   collided on 7688 (PR #1212's online-tests failed to start while main's run held it).
-
-## 2026-12-07 - The project index writer refuses the real path under pytest
-
-- `src/menhir/services/scheduler_tasks.py`: `_write_project_index` logs a warning and returns when
-  `PYTEST_CURRENT_TEST` is set and the target is the real `~/.claude/hooks/project-index.json`
-  (`_REAL_PROJECT_INDEX_PATH`). A backstop for the conftest fixture: the hook index was found
-  clobbered with a pytest-tmp "shop" entry again on 2026-12-07, from a checkout predating the fixture.
-- `tests/test_project_index_isolation.py`: refusal under pytest, normal write outside pytest, other
-  paths unaffected.
