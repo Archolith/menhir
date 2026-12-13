@@ -1,3 +1,21 @@
+## 2026-12-12 - Split cli/setup into core and topic modules (stacked)
+
+- `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting
+  the full original surface from `cli_setup_core.py`
+  (`SetupError`/`SetupItem`, provider/compose key tables, and
+  `_restrict_secret_file` — moved here to break an apply/command
+  import cycle) and seven modules (`_env`, `_falkor`, `_envwrite`,
+  `_discovery`, `_apply`, `_interactive`, `_command`), largest 228
+  lines. Bodies moved verbatim; module name set (64), all 30
+  signatures, and the original 13-name `__all__` (as a subset)
+  unchanged.
+- Backend-choice test seams retargeted from the facade to the
+  resolving submodules (`cli_setup_interactive`/`_apply`/`_falkor`).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals unchanged (import-cycle modules +1: `_command` joins the
+  existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split recall_support into core and topic mixins (stacked)
 
 - `src/menhir/services/recall_support.py` (964 lines) is now a facade
@@ -138,20 +156,4 @@
   verbatim; service attribute set and all signatures unchanged.
 - `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged. No census retargets were needed.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split routes_support into core helpers and model modules (stacked)
-
-- `src/menhir/api/routes_support.py` (1,047 lines) is now a facade
-  re-exporting the full original surface from `routes_support_core.py`
-  (tier/backend/session helpers, logger name preserved) and five model
-  modules (`_recall`, `_context`, `_tool_events`, `_status`, `_admin` --
-  the last keeping the backend-method tier tables with their
-  module-level assert). Largest module is 262 lines. Bodies moved
-  verbatim; module name set, all 44 pydantic model field sets, and
-  helper signatures unchanged.
-- Backend-scrub and pin-scope patch seams retargeted to the core module
-  (where `_get_backend`/`_resolve_namespace` now resolve their
-  collaborators). `scripts/quality_ratchet_baseline.json`
-  redistributed with rule totals and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
