@@ -350,7 +350,7 @@ def isolated_project_index(tmp_path, monkeypatch):
     ~/.claude/hooks/project-index.json, fixed at import) with whatever projects it scanned;
     test_beacon_provider's watcher test once replaced it with a single temp "shop" entry.
     """
-    from menhir.services import scheduler_tasks
+    from menhir.services import scheduler_tasks_telemetry as scheduler_tasks
 
     index = tmp_path / "project-index.json"
     monkeypatch.setattr(scheduler_tasks, "_PROJECT_INDEX_PATH", index)

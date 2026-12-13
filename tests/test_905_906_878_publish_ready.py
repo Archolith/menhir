@@ -173,7 +173,7 @@ def _failed_row(
 
 def _retry(adapter: Any, error: str, attempts: int = 1, **row: Any) -> tuple[str, _Ingest]:
     ingest = _Ingest()
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         action = asyncio.run(retry_process_candidate(
             adapter, ingest, _failed_row(error, attempts, **row), 3, datetime.now(timezone.utc)
         ))
@@ -332,7 +332,7 @@ def test_completed_link_without_an_attempt_left_is_parked_as_exhausted() -> None
     ]
     ingest = _Ingest()
     ingest.get_max_enrichment_attempts = lambda: 3
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         result = asyncio.run(retry_failed_enrichments(ingest, adapter, failed_retry_limit=5))
     assert result["exhausted"] == 1
     assert ingest.requeued == []
@@ -657,7 +657,7 @@ async def test_finished_link_failed_row_reaches_ready_only_through_the_worker(
 
     # 1. The scheduler: requeue only. Nothing is stamped or marked READY here.
     ingest = _Ingest()
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         action = await retry_process_candidate(
             adapter, ingest, {**_failed_row(row["processing_error"]), "uuid": q}, 3,
             datetime.now(timezone.utc),

@@ -225,7 +225,7 @@ def test_align_leaves_unrelated_claims_separate():
 PLUMBING = [
     ("src/menhir/services/maintenance_scheduler_jobs.py",
      "scalar_reconcile_attribute=self.scalar_reconcile_attribute"),
-    ("src/menhir/services/scheduler_tasks.py",
+    ("src/menhir/services/scheduler_tasks_consolidate.py",
      "reconcile_attribute=scalar_reconcile_attribute"),
     # The scalar pass sits behind ScalarConsolidationConfig since the wave-4 split.
     ("src/menhir/services/scalar_consolidation.py",
@@ -248,7 +248,7 @@ def test_align_spans_is_not_an_operator_setting():
     root = pathlib.Path(__file__).parent.parent
     for relative_path in (
         "src/menhir/core/runtime.py", "src/menhir/api/routes_handlers.py",
-        "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks.py",
+        "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks_consolidate.py",
     ):
         assert "align_spans" not in (root / relative_path).read_text(encoding="utf-8"), (
             f"{relative_path} exposes align_spans; canonical grounding must not be run-tunable")
@@ -405,7 +405,7 @@ def test_identity_switches_are_wired_through_every_layer():
     root = pathlib.Path(__file__).parent.parent
     for relative_path in (
         "src/menhir/core/runtime.py", "src/menhir/api/routes_handlers.py",
-        "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks.py",
+        "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks_consolidate.py",
         "src/menhir/services/scalar_consolidation.py", "src/menhir/services/typed_scalar_service.py",
         "src/menhir/config/settings_model.py",
     ):
@@ -450,7 +450,7 @@ def test_align_spans_remains_internal_not_settings_reachable():
     root = pathlib.Path(__file__).parent.parent
     for relative_path in (
         "src/menhir/core/runtime.py", "src/menhir/api/routes_handlers.py",
-        "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks.py",
+        "src/menhir/services/maintenance_scheduler.py", "src/menhir/services/scheduler_tasks_consolidate.py",
         "src/menhir/services/scalar_consolidation.py", "src/menhir/config/settings_model.py",
     ):
         source = (root / relative_path).read_text(encoding="utf-8")

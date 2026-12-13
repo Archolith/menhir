@@ -18,6 +18,7 @@ from menhir.domain.scalar_state_fold import BASIS_COUNTED, fold_assertions
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services import scheduler_tasks
+from menhir.services import scheduler_tasks_consolidate as _sched_consolidate
 from menhir.services.counting_consolidation import (
     CountingConsolidationConfig,
     run_counting_consolidation,
@@ -576,8 +577,8 @@ def _patch_phases(monkeypatch, order):
         order.append("counting")
         return {"counting_namespaces_dirty": 0}
 
-    monkeypatch.setattr(scheduler_tasks, "run_scalar_consolidation", _scalar)
-    monkeypatch.setattr(scheduler_tasks, "run_counting_consolidation", _counting)
+    monkeypatch.setattr(_sched_consolidate, "run_scalar_consolidation", _scalar)
+    monkeypatch.setattr(_sched_consolidate, "run_counting_consolidation", _counting)
 
 
 @pytest.mark.unit

@@ -54,7 +54,7 @@ PLUMBING = [
         "scalar_threshold=self.scalar_threshold",
     ),
     (
-        "src/menhir/services/scheduler_tasks.py",
+        "src/menhir/services/scheduler_tasks_consolidate.py",
         "threshold=(threshold if scalar_threshold is None else scalar_threshold)",
     ),
 ]

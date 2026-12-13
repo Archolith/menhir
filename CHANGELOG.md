@@ -1,3 +1,21 @@
+## 2026-12-12 - Split scheduler_tasks into core and job-area modules (stacked)
+
+- `src/menhir/services/scheduler_tasks.py` (1,055 lines) is now a facade
+  re-exporting the full original surface from
+  `scheduler_tasks_core.py` (logger name preserved, classification
+  constants) and six job-area modules (`_queue`, `_conflicts`,
+  `_counters`, `_consolidate`, `_structure`, `_telemetry`), largest 257
+  lines. Bodies moved verbatim; `_PROJECT_INDEX_PATH` stays with its
+  only writer in `_telemetry`.
+- Patch seams and source-reading tests retargeted to owning submodules:
+  `record_failure_event` → conflicts, counting-consolidation runners →
+  consolidate, project-index path patches (incl. the autouse conftest
+  fixture) → telemetry, cf99 AST scans across the split, cf257
+  structure-writer census, and gate/scalar plumbing paths → consolidate.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split backend_client_ops into topic mixins (stacked on #1277)
 
 - `src/menhir/core/backend_client_ops.py` (1,062 lines) is now a facade
@@ -131,22 +149,6 @@
   cross-encoder wrappers). Bodies moved verbatim; signatures unchanged.
 - Test patch seams retargeted to owning submodules (construction collaborators,
   entity-types warning flag, lifecycle-event recording).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals and
-  import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split the work_artifact_base god file into core and repository mixins
-
-- `src/menhir/infrastructure/base/work_artifact_base.py` (1,872 lines) is now a
-  facade composing eight mixins over `work_artifact_base_core.py`
-  (`_safe_namespace_filter`): write, snapshots, sources, register,
-  relationships, questions, declarations, and reads (including the abstract
-  backend surface, still registered via ABC mixins). The facade keeps the
-  docstring, `_CONSTRAINT_ERRORS`, field annotation, and `__init__` verbatim;
-  bodies moved verbatim and the write↔register cycle was broken by moving
-  `_write_locations` ownership to the write module.
-- Census relocations: auto-mutation, cf127 baseline (8 redistributed), cf150
-  consumer list (five modules), cf48 source checks (family-wide read).
   `scripts/quality_ratchet_baseline.json` redistributed with rule totals and
   import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

@@ -138,7 +138,7 @@ class _Ingest:
 
 
 async def _tick(graph: _Graph, ingest: _Ingest) -> dict:
-    with patch("menhir.services.scheduler_tasks.record_failure_event"):
+    with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
         return await retry_failed_enrichments(ingest, graph, failed_retry_limit=50)
 
 

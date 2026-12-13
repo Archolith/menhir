@@ -258,7 +258,7 @@ EXPECTED_STRUCTURE_WRITERS = {
     # produces its own scan, so it settles its own identity (no action: it cannot hold authority)
     "menhir/core/backend_runtime_data_ops_structure.py::_background_symbol_rescan",
     # the unattended watcher; settles and reports rather than writing id-less nodes
-    "menhir/services/scheduler_tasks.py::refresh_structure_graphs",
+    "menhir/services/scheduler_tasks_structure.py::refresh_structure_graphs",
 }
 # Deliberately NOT listed: the choke point's own definition
 # (`memory_graph_adapter.write_project_structure`) and the protocol/client declarations that

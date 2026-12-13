@@ -225,7 +225,7 @@ def test_cf99_no_blocking_graph_call_remains_on_the_event_loop() -> None:
     loop" has to model SCOPE: a plain `def` nested inside an `async def` runs on whatever
     thread dispatched it, and an earlier count of eight was wrong for exactly that reason.
     """
-    tree = ast.parse((_SRC / "services/scheduler_tasks.py").read_text(encoding="utf-8"))
+    tree = ast.parse("".join(p.read_text(encoding="utf-8") for p in sorted((_SRC / "services").glob("scheduler_tasks*.py"))))
 
     offenders: list[str] = []
 
@@ -255,7 +255,7 @@ def test_cf99_no_blocking_graph_call_remains_on_the_event_loop() -> None:
 def test_cf99_to_thread_receives_the_callable_not_its_result() -> None:
     """`to_thread(f(x))` type-checks, reads correctly, and still runs `f` on the event loop --
     it hands the thread the already-computed result. Every conversion must pass a reference."""
-    tree = ast.parse((_SRC / "services/scheduler_tasks.py").read_text(encoding="utf-8"))
+    tree = ast.parse("".join(p.read_text(encoding="utf-8") for p in sorted((_SRC / "services").glob("scheduler_tasks*.py"))))
     bad: list[int] = []
     for node in ast.walk(tree):
         if (

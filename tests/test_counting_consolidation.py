@@ -19,6 +19,7 @@ import pytest
 from menhir.domain.typed_assertion import COUNTING_OPERATIONS
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services import scheduler_tasks
+from menhir.services import scheduler_tasks_consolidate as _sched_consolidate
 from menhir.services import counting_consolidation as cc
 from menhir.services.counting_consolidation import (
     COUNTING_CLAIM_ORDINAL,
@@ -81,7 +82,7 @@ def _noop_llm(system: str, user: str) -> str:
 
 def _patch_scalar(monkeypatch):
     monkeypatch.setattr(
-        scheduler_tasks, "run_scalar_consolidation", lambda *a, **kw: {"scalar_namespaces_dirty": 0})
+        _sched_consolidate, "run_scalar_consolidation", lambda *a, **kw: {"scalar_namespaces_dirty": 0})
 
 
 def _patch_counting_runner(monkeypatch):
@@ -91,7 +92,7 @@ def _patch_counting_runner(monkeypatch):
         seen.append(kwargs)
         return {"counting_namespaces_dirty": 0}
 
-    monkeypatch.setattr(scheduler_tasks, "run_counting_consolidation", _fake)
+    monkeypatch.setattr(_sched_consolidate, "run_counting_consolidation", _fake)
     return seen
 
 
@@ -140,8 +141,8 @@ def test_counting_runs_after_scalar_sharing_counter_budget_and_versions(monkeypa
         seen.append(kw)
         return {"counting_namespaces_dirty": 7}
 
-    monkeypatch.setattr(scheduler_tasks, "run_scalar_consolidation", _scalar)
-    monkeypatch.setattr(scheduler_tasks, "run_counting_consolidation", _counting)
+    monkeypatch.setattr(_sched_consolidate, "run_scalar_consolidation", _scalar)
+    monkeypatch.setattr(_sched_consolidate, "run_counting_consolidation", _counting)
     out = asyncio.run(scheduler_tasks.consolidate_personal_memory(
         _CounterGraph(), llm_complete=_noop_llm, namespaces=["a"], k=1, call_budget=9,
         enable_scalar_state=True, scalar_state_perceiver_version="sv2",

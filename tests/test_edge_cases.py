@@ -1190,7 +1190,7 @@ class TestRetryDeletedEpisode:
             "processing_completed_at": "2026-01-01T00:00:00+00:00",
         }
 
-        with patch("menhir.services.scheduler_tasks.record_failure_event"):
+        with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
             result = await retry_process_candidate(
                 _MinimalAdapter(), _MinimalIngest(), row,
                 max_attempts=3, now=datetime.now(timezone.utc),
@@ -1224,7 +1224,7 @@ class TestRetryDeletedEpisode:
             "processing_completed_at": "2026-01-01T00:00:00+00:00",
         }
 
-        with patch("menhir.services.scheduler_tasks.record_failure_event"):
+        with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
             result = await retry_process_candidate(
                 _MinimalAdapter(), _MinimalIngest(), row,
                 max_attempts=3, now=datetime.now(timezone.utc),
@@ -1264,7 +1264,7 @@ class TestRetryDeletedEpisode:
             "processing_completed_at": "2025-01-01T00:00:00+00:00",
         }
 
-        with patch("menhir.services.scheduler_tasks.record_failure_event"):
+        with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
             result = await retry_process_candidate(
                 _MinimalAdapter(), _MinimalIngest(), row,
                 max_attempts=3, now=datetime.now(timezone.utc),
@@ -1299,7 +1299,7 @@ class TestRetryDeletedEpisode:
             "processing_completed_at": "2025-01-01T00:00:00+00:00",
         }
 
-        with patch("menhir.services.scheduler_tasks.record_failure_event"):
+        with patch("menhir.services.scheduler_tasks_conflicts.record_failure_event"):
             result = await retry_process_candidate(
                 _MinimalAdapter(), _MinimalIngest(), row,
                 max_attempts=3, now=datetime.now(timezone.utc),

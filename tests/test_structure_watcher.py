@@ -149,7 +149,7 @@ class _FakeScan:
 def _redirect_project_index(tmp_path):
     """Prevent tests from overwriting the real project-index.json."""
     fake_path = tmp_path / "project-index.json"
-    with patch("menhir.services.scheduler_tasks._PROJECT_INDEX_PATH", fake_path):
+    with patch("menhir.services.scheduler_tasks_telemetry._PROJECT_INDEX_PATH", fake_path):
         yield fake_path
 
 
