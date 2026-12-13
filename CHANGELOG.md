@@ -1,3 +1,19 @@
+## 2026-12-12 - Split explorer/app into core, helpers, and router modules (stacked)
+
+- `src/menhir/explorer/app.py` (1,035 lines) is now a facade keeping
+  `create_app` (and its no-module-level-app rationale comment),
+  re-exporting the full original surface from `explorer_app_core.py`
+  (scrubbing response/templates, static dir, packet request model),
+  `explorer_app_helpers.py` (backend delegations, redaction, guards),
+  and `explorer_app_router.py` (`create_explorer_router` whole — the
+  single 574-line registration function). Bodies moved verbatim;
+  module name set and the ordered 36-route table verified identical.
+- Explorer patch seams retargeted to owning modules (pending/telemetry
+  stores → router/helpers, recall-lab runner → router).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split scalar_state_service into core and topic mixins (stacked)
 
 - `src/menhir/services/scalar_state_service.py` (1,034 lines) is now a
@@ -134,20 +150,4 @@
   the owning submodules. `scripts/quality_ratchet_baseline.json`
   redistributed with rule totals unchanged (import-cycle modules +7: the
   new submodules join the existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Split anchored_time into core constants and topic modules
-
-- `src/menhir/infrastructure/anchored_time.py` (1,385 lines) is now a
-  facade re-exporting the full original surface from
-  `anchored_time_core.py` (all module-level constants, logger name
-  preserved) and seven topic modules (`_prompt`, `_calendar`,
-  `_placement`, `_clause`, `_since`, `_items`, `_planning`), largest 311
-  lines. Bodies moved verbatim; `_two_options` moved to placement with its
-  only caller. Module namespace (142 names) and all 64 signatures
-  unchanged.
-- Item-isolation/overflow patch seams retargeted to the planning/since
-  submodules; the planning-error frame assert follows the moved code.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

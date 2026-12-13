@@ -20,7 +20,7 @@ def _fs_row(operation, kind="tool", total=10, successes=10, p50=100, p95=200,
 
 
 def _run(feature_rows, usefulness):
-    with patch("menhir.explorer.app.telemetry_store") as store:
+    with patch("menhir.explorer.explorer_app_helpers.telemetry_store") as store:
         store.fetch_feature_stats.return_value = feature_rows
         store.fetch_usefulness_stats.return_value = usefulness
         return _feature_report("all")

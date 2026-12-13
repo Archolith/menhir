@@ -120,8 +120,8 @@ def test_explorer_llm_tracking_panels() -> None:
     mock_pending = [{"node_uuid": "node-123", "action": "compress", "attempts": 2, "created_at": "2026-03-08T12:00:00Z", "failure_reason": "timeout"}]
     mock_events = [{"operation": "episode_enrichment", "kind": "background", "duration_ms": 1500, "success": True, "error": None, "started_at": "2026-03-08T12:05:00Z"}]
     
-    with patch("menhir.explorer.app.PendingActionStore.fetch_pending", return_value=mock_pending):
-        with patch("menhir.explorer.app.telemetry_store.fetch_recent", return_value=mock_events):
+    with patch("menhir.explorer.explorer_app_router.PendingActionStore.fetch_pending", return_value=mock_pending):
+        with patch("menhir.explorer.explorer_app_router.telemetry_store.fetch_recent", return_value=mock_events):
             with TestClient(app) as client:
                 response = client.get("/explorer")
                 

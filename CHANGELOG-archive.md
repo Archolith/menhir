@@ -1,3 +1,19 @@
+## 2026-12-11 - Split anchored_time into core constants and topic modules
+
+- `src/menhir/infrastructure/anchored_time.py` (1,385 lines) is now a
+  facade re-exporting the full original surface from
+  `anchored_time_core.py` (all module-level constants, logger name
+  preserved) and seven topic modules (`_prompt`, `_calendar`,
+  `_placement`, `_clause`, `_since`, `_items`, `_planning`), largest 311
+  lines. Bodies moved verbatim; `_two_options` moved to placement with its
+  only caller. Module namespace (142 names) and all 64 signatures
+  unchanged.
+- Item-isolation/overflow patch seams retargeted to the planning/since
+  submodules; the planning-error frame assert follows the moved code.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split backend_runtime_data_ops into topic sub-mixins
 
 - `src/menhir/core/backend_runtime_data_ops.py` (1,404 lines) is now a
