@@ -626,8 +626,20 @@
   "src/menhir/infrastructure/falkor_backend/timeline_replay.py": {
     "query": 18
   },
-  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py": {
-    "query": 30
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py": {
+    "query": 5
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py": {
+    "query": 5
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py": {
+    "query": 8
   },
   "src/menhir/infrastructure/falkor_backend/turn_evidence.py": {
     "query": 20

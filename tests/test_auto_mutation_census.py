@@ -205,7 +205,7 @@ CLASSIFIED = {
         ("derived", "retires superseded scalar projections"),
     _I + "falkor_backend/projection_lifecycle_retained.py::ProjectionRetainedMixin.record_preparation_report":
         ("derived", "prunes per-host upgrade status reports untouched for 30 days"),
-    _I + "falkor_backend/todos_and_artifacts.py::FalkorTodoRepository.delete_todo":
+    _I + "falkor_backend/todos_and_artifacts_todo_read.py::FalkorTodoReadMixin.delete_todo":
         ("operator", "explicit todo delete"),
     _I + "neo4j_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),

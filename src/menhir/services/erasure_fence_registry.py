@@ -135,12 +135,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "the node's own existing name, so no text is copied from another node or a memory source",
     ),
     CopierEntry(
-        _I + "falkor_backend.todos_and_artifacts", "FalkorArtifactRepository.create_artifact",
+        _I + "falkor_backend.todos_and_artifacts_artifacts", "FalkorArtifactRepository.create_artifact",
         "artifact summary and body supplied by the caller", Gate.EXEMPT,
         "fresh caller-supplied text with a new identifier and no graph source",
     ),
     CopierEntry(
-        _I + "falkor_backend.todos_and_artifacts", "FalkorTodoRepository.create_todo",
+        _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin.create_todo",
         "todo text supplied by the caller", Gate.EXEMPT,
         "fresh caller-supplied text with a new identifier and no graph source",
     ),

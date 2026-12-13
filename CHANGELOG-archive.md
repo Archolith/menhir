@@ -1,3 +1,7 @@
+## 2026-12-12 - GraphBackend contracts and execution visibility (#1257)
+
+- Typed all 26 repository factories and checked call compatibility on both engines. Repository calls now publish operation names. Logging failures cannot mask graph results. Added a graph access inventory and an artifact review workflow test. Aligned Falkor promotion confidence with the domain default of 0.9.
+
 ## 2026-12-11 - Split the FalkorBackend god file into core and topic mixins
 
 - `src/menhir/infrastructure/falkor_backend/__init__.py` (1,842 lines) is now
