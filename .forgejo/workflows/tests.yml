@@ -7,12 +7,20 @@ name: tests
 on:
   push:
     branches: [main, master]
+    # Docs-only pushes skip CI; their PR already ran the docs-reading offline suite (pr_scope.sh rules).
+    paths-ignore: ["docs/**", ".agent/**", "*.md"]
   pull_request:
   # Manual runs; also the way to run stdio-e2e outside a release (see that job).
   workflow_dispatch:
   # Nightly stdio-e2e on main. The other jobs already ran on the push that landed each commit.
   schedule:
     - cron: "23 7 * * *"
+
+# A new push or PR update cancels the older run of the same event on the same ref. Grouping by
+# event keeps a push from cancelling the nightly schedule run on main.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 # Git's detached auto-maintenance after a test's commit writes .git/objects/maintenance.lock
 # mid-test, which raced test_sync_cli::test_check_writes_no_archive under parallel runs.
