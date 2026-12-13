@@ -176,7 +176,10 @@ def validate_registry(settings_model_path: Path) -> None:
     that it had tested the feature disabled.
     """
 
-    source = settings_model_path.read_text(encoding="utf-8")
+    source = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (settings_model_path, *sorted(settings_model_path.parent.glob("settings_model_*.py")))
+    )
     known = set(re.findall(r'"(MENHIR_[A-Z0-9_]+)"', source))
     missing = sorted(flag.env_var for flag in FEATURE_REGISTRY if flag.env_var not in known)
     if missing:
