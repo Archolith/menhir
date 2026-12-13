@@ -1,3 +1,19 @@
+## 2026-12-12 - Split explorer/app into core, helpers, and router modules (stacked)
+
+- `src/menhir/explorer/app.py` (1,035 lines) is now a facade keeping
+  `create_app` (and its no-module-level-app rationale comment),
+  re-exporting the full original surface from `explorer_app_core.py`
+  (scrubbing response/templates, static dir, packet request model),
+  `explorer_app_helpers.py` (backend delegations, redaction, guards),
+  and `explorer_app_router.py` (`create_explorer_router` whole — the
+  single 574-line registration function). Bodies moved verbatim;
+  module name set and the ordered 36-route table verified identical.
+- Explorer patch seams retargeted to owning modules (pending/telemetry
+  stores → router/helpers, recall-lab runner → router).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split scalar_state_service into core and topic mixins (stacked)
 
 - `src/menhir/services/scalar_state_service.py` (1,034 lines) is now a

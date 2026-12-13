@@ -1,3 +1,19 @@
+## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules (stacked)
+
+- `src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py`
+  (996 lines) is now a facade re-exporting the full original surface
+  from `_turn_evidence_cypher_core.py` (time helpers,
+  `advance_keys_cypher_falkor`) and four modules (`_evidence`,
+  `_counting`, `_purge`, `_receipts`), largest 320 lines. Bodies
+  moved verbatim; module name set (45) and all 19 signatures
+  unchanged.
+- Auto-mutation census keys and the sync-guard `EXISTS {` count
+  retargeted to the owning submodules (purge/counting/receipts).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals unchanged (import-cycle modules +5: the new submodules
+  join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split backend_protocol into section protocols (stacked)
 
 - `src/menhir/core/backend_protocol.py` (950 lines) is now a facade
@@ -144,20 +160,4 @@
 - `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   unchanged (import-cycle modules +4: the new submodules join the
   existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split explorer/app into core, helpers, and router modules (stacked)
-
-- `src/menhir/explorer/app.py` (1,035 lines) is now a facade keeping
-  `create_app` (and its no-module-level-app rationale comment),
-  re-exporting the full original surface from `explorer_app_core.py`
-  (scrubbing response/templates, static dir, packet request model),
-  `explorer_app_helpers.py` (backend delegations, redaction, guards),
-  and `explorer_app_router.py` (`create_explorer_router` whole — the
-  single 574-line registration function). Bodies moved verbatim;
-  module name set and the ordered 36-route table verified identical.
-- Explorer patch seams retargeted to owning modules (pending/telemetry
-  stores → router/helpers, recall-lab runner → router).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

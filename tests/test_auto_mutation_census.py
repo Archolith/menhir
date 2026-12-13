@@ -191,9 +191,9 @@ CLASSIFIED = {
         ("automatic", "native session purge behind the same adapter delegate"),
     _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
         ("derived", "clears an unlinked empty twin before re-extraction"),
-    _I + "falkor_backend/_turn_evidence_cypher.py::purge_namespace_falkor":
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::purge_namespace_falkor":
         ("operator", "explicit namespace purge"),
-    _I + "falkor_backend/_turn_evidence_cypher.py::retire_prior_version_occurrences_falkor":
+    _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
         ("derived", "retires superseded evidence projections"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
         ("operator", "explicit candidate rejection"),
