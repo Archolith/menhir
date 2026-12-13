@@ -16,7 +16,6 @@ from menhir.infrastructure.telemetry.operator_warnings_store import (
     build_operator_warnings,
 )
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
-from menhir.mcp import formatters
 from menhir.mcp import formatters_warnings
 from menhir.mcp.formatters import _queue_summary, session_start_warning_lines
 from tests.mcp.error_contract import error_of, text_of

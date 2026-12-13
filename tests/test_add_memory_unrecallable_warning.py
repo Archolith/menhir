@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import pytest
 
-from menhir.mcp import formatters
 from menhir.mcp import formatters_warnings
 from menhir.mcp.formatters import _queue_summary, _standing_unrecallable_count
 

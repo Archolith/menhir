@@ -1,4 +1,3 @@
-import json
 import asyncio
 from datetime import datetime, timezone
 from uuid import UUID
@@ -7,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from menhir.mcp import formatters
 from menhir.mcp import formatters_warnings
 from menhir.mcp.formatters import (
     _coerce_iso,
@@ -29,7 +27,6 @@ from menhir.mcp.formatters import (
     _collect_episode_status,
     _queue_summary,
 )
-from menhir.domain.models import ProcessingState
 
 
 @pytest.fixture(autouse=True)
