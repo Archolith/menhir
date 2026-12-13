@@ -1,3 +1,18 @@
+## 2026-12-12 - Split counting_consolidation into core and topic modules (stacked)
+
+- `src/menhir/services/counting_consolidation.py` (981 lines) is now a
+  facade re-exporting the full original surface from
+  `counting_consolidation_core.py` (prompt constants, graph protocols,
+  `CountingConsolidationConfig`, perceiver-version helpers; logger name
+  preserved) and three modules (`_run`, `_decide`, `_rebuild`), largest
+  379 lines. Bodies moved verbatim; module name set and all signatures
+  unchanged (facade `__all__` is a superset of the original 13-name
+  list, which is preserved verbatim as a subset).
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +3: the new run/decide/rebuild modules
+  join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split core/runtime into core and lifecycle modules (stacked)
 
 - `src/menhir/core/runtime.py` (1,084 lines) is now a facade
@@ -138,22 +153,5 @@
   unchanged. First split stacked on the previous decomp PR (#1277)
   instead of branching off main, so CI validates on this tip.
 - `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split api/routes into core router and handler modules
-
-- `src/menhir/api/routes.py` (1,204 lines) is now a facade re-exporting
-  the full original surface from `routes_core.py` (shared `router`,
-  logger name preserved, internal-backend prefix) and seven handler
-  modules (`_system`, `_recall`, `_bootstrap`, `_ingest`,
-  `_tool_events`, `_mutations`, `_admin`) imported in original file
-  order, so route registration order is unchanged — verified: all 31
-  routes (path/methods/endpoint, in order) identical pre/post. Bodies
-  moved verbatim.
-- Backend/tier/runtime-context patch seams in tests retargeted to the
-  owning handler modules (whole-file fixtures patch every module that
-  resolves `_get_backend`).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
