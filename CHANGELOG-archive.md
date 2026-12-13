@@ -1,3 +1,16 @@
+## 2026-12-11 - Split the project_scanner god file into core and section modules
+
+- `src/menhir/infrastructure/project_scanner.py` (1,923 lines) is now a facade
+  owning `ProjectScanner`, plus six section modules: `project_scanner_core.py`
+  (dataclasses, constants, contained-read helpers; logger name preserved),
+  `_classification`, `_dependencies`, `_imports`, `_edges`, and `_symbols`.
+  Bodies moved verbatim; signatures and imports unchanged.
+- Test patch seams retargeted to owning submodules (contained-read text,
+  host-system-path check, key-file cap). No census baselines changed
+  (scanner files score zero there); `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the graphiti_extraction_policy god file into topic modules
 
 - `src/menhir/infrastructure/graphiti_extraction_policy.py` (2,448 lines) is now a
