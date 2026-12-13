@@ -221,7 +221,6 @@ def test_cf171_the_job_is_registered_and_the_settings_are_threaded() -> None:
     reproduce that exactly, so both halves are pinned here."""
     import inspect
 
-    from menhir.core import runtime
     from menhir.services.maintenance_scheduler import MaintenanceScheduler
 
     scheduler = MaintenanceScheduler(
