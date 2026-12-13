@@ -15,15 +15,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from menhir.mcp import contracts, service_access
+from menhir.mcp import contracts, contracts_query_auth, service_access
 
 
 def _set_key(monkeypatch, key: str) -> None:
-    monkeypatch.setattr(
-        contracts,
-        "get_request_session",
-        lambda: SimpleNamespace(client_id=key, session_id=key, user_id=key),
-    )
+    monkeypatch.setattr("menhir.mcp.contracts_query_auth.get_request_session", lambda: SimpleNamespace(client_id=key, session_id=key, user_id=key))
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +83,7 @@ def test_session_cache_still_returns_same_object_for_same_key() -> None:
 @pytest.mark.unit
 def test_query_add_memory_events_do_not_grow_unbounded(monkeypatch) -> None:
     contracts._query_add_memory_events.clear()
-    contracts._query_add_memory_sweep_cursor = 0
+    contracts_query_auth._query_add_memory_sweep_cursor = 0
     try:
         n = 100
         # Create many distinct keys spread across time.
@@ -113,7 +109,7 @@ def test_query_add_memory_events_do_not_grow_unbounded(monkeypatch) -> None:
 def test_sweep_does_not_evict_live_rate_limited_key(monkeypatch) -> None:
     """The rate-limit bypass guard: a live key must never be freed by eviction."""
     contracts._query_add_memory_events.clear()
-    contracts._query_add_memory_sweep_cursor = 0
+    contracts_query_auth._query_add_memory_sweep_cursor = 0
     try:
         base = 1000.0
         # Consume the full budget for key "A".
@@ -141,7 +137,7 @@ def test_sweep_does_not_evict_live_rate_limited_key(monkeypatch) -> None:
 def test_fully_expired_key_is_allowed_again(monkeypatch) -> None:
     """Positive control: the limiter still resets once a window fully expires."""
     contracts._query_add_memory_events.clear()
-    contracts._query_add_memory_sweep_cursor = 0
+    contracts_query_auth._query_add_memory_sweep_cursor = 0
     try:
         base = 1000.0
         _set_key(monkeypatch, "A")

@@ -464,7 +464,8 @@ def test_a_refusal_reaches_the_caller_as_an_mcp_error(monkeypatch: pytest.Monkey
     async def tracked(**kwargs: Any) -> Any:
         return await track_mcp_call(**kwargs, store=Store())
 
-    monkeypatch.setattr(contracts, "track_mcp_call", tracked)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.track_mcp_call", tracked)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.track_mcp_call", tracked)
     tool = GetBeaconEvidenceTool()
     monkeypatch.setattr(tool, "get_backend", lambda: Backend())
     token = bind_request_tier("readonly")

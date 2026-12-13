@@ -39,8 +39,14 @@ def _route_keys() -> set[tuple[str, str]]:
 @pytest.fixture
 def bind(monkeypatch):
     def _bind(policy=None, env=frozenset()) -> None:
-        monkeypatch.setattr(contracts, "get_request_tool_allowlist", lambda: policy)
-        monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: env)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: env)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: env)
+        # route_tools resolves both names through the contracts facade module.
+        monkeypatch.setattr("menhir.mcp.contracts.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts.get_client_tool_allowlist", lambda: env)
 
     return _bind
 

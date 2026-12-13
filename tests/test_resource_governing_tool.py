@@ -86,12 +86,22 @@ def gate(monkeypatch: pytest.MonkeyPatch):
     ) -> _RecordingBackend:
         backend = _RecordingBackend()
         monkeypatch.setattr(BaseJsonResource, "get_backend", lambda _self: backend)
-        monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: False)
-        monkeypatch.setattr(contracts, "get_request_tier", lambda: tier)
-        monkeypatch.setattr(contracts, "get_request_tool_allowlist", lambda: policy)
-        monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: env)
-        monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: pin or "")
-        monkeypatch.setattr(contracts, "require_trusted_client_identity", lambda: None)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: False)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: False)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: False)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: tier)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: tier)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: tier)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tool_allowlist", lambda: policy)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: env)
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: env)
+        monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: pin or "")
+        monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: pin or "")
+        monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: pin or "")
+        monkeypatch.setattr("menhir.mcp.contracts_tool.require_trusted_client_identity", lambda: None)
+        monkeypatch.setattr("menhir.mcp.contracts_resource.require_trusted_client_identity", lambda: None)
         monkeypatch.setattr(resources_module, "_neo4j_dependency_snapshot", lambda: {})
         monkeypatch.setattr(
             resources_module,
@@ -191,7 +201,8 @@ def test_identity_is_checked_before_the_read(gate, monkeypatch) -> None:
     def _untrusted() -> None:
         raise PermissionError("unrecognized client name")
 
-    monkeypatch.setattr(contracts, "require_trusted_client_identity", _untrusted)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.require_trusted_client_identity", _untrusted)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.require_trusted_client_identity", _untrusted)
     payload = _read(RecentMemoriesResource)
     assert _denied(payload) and "unrecognized client name" in payload["error"]["message"]
     assert backend.calls == []

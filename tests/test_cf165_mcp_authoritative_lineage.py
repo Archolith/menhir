@@ -50,9 +50,13 @@ def _install_capture(monkeypatch, *, store: _CaptureStore) -> None:
     async def _track(**kwargs):
         return await real_track(**kwargs, store=store)
 
-    monkeypatch.setattr(contracts, "track_mcp_call", _track)
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: False)
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.track_mcp_call", _track)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.track_mcp_call", _track)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: frozenset())
 
 
 @pytest.mark.asyncio
@@ -65,8 +69,12 @@ async def test_add_memory_telemetry_uses_server_pinned_namespace_after_policy(mo
     backend = _Backend()
     _install_capture(monkeypatch, store=store)
 
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "agent")
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "server-tenant")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "agent")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "agent")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "agent")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "server-tenant")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "server-tenant")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "server-tenant")
     monkeypatch.setattr(service_access, "get_pinned_namespace", lambda: "server-tenant")
     monkeypatch.setattr(AddMemoryTool, "get_backend", lambda self: backend)
     monkeypatch.setattr(
@@ -104,8 +112,12 @@ async def test_denied_add_memory_does_not_treat_raw_namespace_as_ownership(monke
     _install_capture(monkeypatch, store=store)
 
     # Denied by tier before _apply_pinned_namespace and before the endpoint is entered.
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: None)
     monkeypatch.setattr(service_access, "get_pinned_namespace", lambda: None)
     monkeypatch.setattr(AddMemoryTool, "get_backend", lambda self: backend)
 

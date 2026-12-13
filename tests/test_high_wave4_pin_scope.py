@@ -223,10 +223,11 @@ def test_cf217_the_pin_actually_forces_the_namespace_on_this_tool() -> None:
     exists for) and one that passes a different silo.
     """
     from menhir.mcp import contracts as _contracts
+    from menhir.mcp import contracts_tool as _contracts_tool
     from menhir.mcp.tools.ops.close_stale_todos import CloseStaleTodosTool
 
-    original = _contracts.get_pinned_namespace
-    _contracts.get_pinned_namespace = lambda: "tenant-a"
+    original = _contracts_tool.get_pinned_namespace
+    _contracts_tool.get_pinned_namespace = lambda: "tenant-a"
     try:
         tool = CloseStaleTodosTool()
         omitted = tool._apply_pinned_namespace({"older_than_days": 60, "dry_run": False})
@@ -235,7 +236,7 @@ def test_cf217_the_pin_actually_forces_the_namespace_on_this_tool() -> None:
         overridden = tool._apply_pinned_namespace({"dry_run": False, "namespace": "tenant-b"})
         assert overridden["namespace"] == "tenant-a", "pinned client escaped its silo"
     finally:
-        _contracts.get_pinned_namespace = original
+        _contracts_tool.get_pinned_namespace = original
 
 
 def test_cf217_an_unpinned_client_is_still_unscoped_by_design() -> None:
@@ -245,15 +246,16 @@ def test_cf217_an_unpinned_client_is_still_unscoped_by_design() -> None:
 
     Whether that contract is right is CF-127's question, not this entry's."""
     from menhir.mcp import contracts as _contracts
+    from menhir.mcp import contracts_tool as _contracts_tool
     from menhir.mcp.tools.ops.close_stale_todos import CloseStaleTodosTool
 
-    original = _contracts.get_pinned_namespace
-    _contracts.get_pinned_namespace = lambda: ""
+    original = _contracts_tool.get_pinned_namespace
+    _contracts_tool.get_pinned_namespace = lambda: ""
     try:
         tool = CloseStaleTodosTool()
         assert "namespace" not in tool._apply_pinned_namespace({"dry_run": False})
     finally:
-        _contracts.get_pinned_namespace = original
+        _contracts_tool.get_pinned_namespace = original
 
     query, params = _close_stale_call(None)[0]
     assert "n.namespace" not in query and "namespace" not in params

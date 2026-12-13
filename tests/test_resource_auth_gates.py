@@ -39,8 +39,12 @@ def _payload(result: str) -> dict[str, Any]:
 @pytest.mark.unit
 def test_query_string_auth_refuses_readonly_resource(monkeypatch: pytest.MonkeyPatch) -> None:
     """Gate 1: readonly classification must not auto-admit resources to query auth."""
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: True)
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
 
     result = asyncio.run(_StubResource().execute())
     payload = _payload(result)
@@ -55,13 +59,17 @@ def test_resource_query_auth_refusal_does_not_consume_add_memory_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Gate 2 is N/A: the add_memory query-auth rate limiter is tool-only and unreachable."""
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: True)
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: True)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
 
     def _unexpected_budget_call(*_args: Any, **_kwargs: Any) -> tuple[int, float]:
         raise AssertionError("resource reads must never enter the add_memory rate budget")
 
-    monkeypatch.setattr(contracts, "_consume_query_add_memory_budget", _unexpected_budget_call)
+    monkeypatch.setattr("menhir.mcp.contracts_tool._consume_query_add_memory_budget", _unexpected_budget_call)
 
     result = asyncio.run(_StubResource().execute())
     payload = _payload(result)
@@ -75,16 +83,24 @@ def test_resource_consults_the_allowlist_for_its_governing_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Gate 4: MENHIR_CLIENT_TOOLS applies through the resource's governing tool."""
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: False)
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
-    monkeypatch.setattr(contracts, "get_request_tool_allowlist", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tool_allowlist", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tool_allowlist", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tool_allowlist", lambda: None)
 
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: {"recall_memories"})
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: {"recall_memories"})
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: {"recall_memories"})
     payload = _payload(asyncio.run(_StubResource().execute()))
     assert payload["ok"] is True
     assert payload["value"] == 42
 
-    monkeypatch.setattr(contracts, "get_client_tool_allowlist", lambda: {"add_memory"})
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: {"add_memory"})
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_client_tool_allowlist", lambda: {"add_memory"})
     payload = _payload(asyncio.run(_StubResource().execute()))
     assert payload["ok"] is False
     assert "needs `recall_memories`" in payload["error"]["message"]

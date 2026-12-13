@@ -275,7 +275,9 @@ async def test_whitespace_namespace_is_unscoped_everywhere() -> None:
 async def test_pinned_caller_through_execute_pins_every_read(monkeypatch, passed) -> None:
     """The real gate: tier check, then `_apply_pinned_namespace`, then the endpoint. A pinned
     caller who omits the namespace, blanks it, or names another silo reads only its own."""
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "tenant-a")
     backend = _full_backend()
     monkeypatch.setattr(ReviewInboxTool, "get_backend", lambda self: backend)
     token = bind_request_tier("readonly")

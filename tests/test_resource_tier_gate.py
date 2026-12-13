@@ -45,7 +45,9 @@ def _payload(result: str) -> dict[str, Any]:
 
 @pytest.mark.unit
 def test_unknown_tier_refuses_resource_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "bogus")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "bogus")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "bogus")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "bogus")
     result = asyncio.run(_StubResource().execute())
     payload = _payload(result)
     assert payload["ok"] is False
@@ -56,7 +58,9 @@ def test_unknown_tier_refuses_resource_read(monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.mark.unit
 def test_valid_tier_serves_resource(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
     result = asyncio.run(_StubResource().execute())
     payload = _payload(result)
     assert payload["ok"] is True
@@ -69,7 +73,9 @@ def test_no_tier_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     fail-open. An authorization check that cannot determine the subject must deny, and this one
     admitted. Every production reader binds a tier (HTTP via the auth middleware, stdio via
     `bind_stdio_local_trust()`), so nothing legitimate reaches this branch."""
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: None)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: None)
     result = asyncio.run(_StubResource().execute())
     payload = _payload(result)
     assert payload["ok"] is False
@@ -80,7 +86,9 @@ def test_no_tier_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_resource_that_raises_its_bar_is_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
     # A resource declaring a higher required_tier is refused for a lower tier,
     # proving the attribute is actually consulted rather than hardcoded.
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
     result = asyncio.run(_OperatorResource().execute())
     payload = _payload(result)
     assert payload["ok"] is False

@@ -433,7 +433,7 @@ def test_cf115_no_duplication_when_the_two_strings_agree() -> None:
 
 
 def test_cf115_registration_passes_the_description_through() -> None:
-    tree = ast.parse((_SRC / "mcp/contracts.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_SRC / "mcp/contracts_tool.py").read_text(encoding="utf-8"))
     cls = next(
         n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "BaseTool"
     )

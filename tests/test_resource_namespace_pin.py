@@ -80,9 +80,15 @@ def test_pinned_client_scopes_all_content_reading_resources(
     """The five content-reading resources must propagate the server-side pin."""
     backend = _RecordingBackend()
     monkeypatch.setattr(BaseJsonResource, "get_backend", lambda _self: backend)
-    monkeypatch.setattr(contracts, "get_pinned_namespace", lambda: "tenant-a")
-    monkeypatch.setattr(contracts, "get_request_tier", lambda: "readonly")
-    monkeypatch.setattr(contracts, "request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "tenant-a")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_request_tier", lambda: "readonly")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_resource.request_uses_query_auth", lambda: False)
+    monkeypatch.setattr("menhir.mcp.contracts_scope.request_uses_query_auth", lambda: False)
 
     async def _read_all() -> None:
         await RecentMemoriesResource().execute()
