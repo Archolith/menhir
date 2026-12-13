@@ -39,11 +39,21 @@ class ScanPathRefused(OSError):
 # The root of the scan in progress. Every scanner read checks against it, including fixed-name
 # reads (README.md, pyproject.toml) and files swapped after the walk.
 _SCAN_ROOT: ContextVar[Path | None] = ContextVar("menhir_scan_root", default=None)
+# A filtered walk also controls fixed-name reads (README, dependencies, etc.).
+# None leaves ordinary server-local scans unchanged.
+_SELECTED_FILES: ContextVar[dict[Path, int] | None] = ContextVar("menhir_selected_files", default=None)
 
 
 def _refuse_uncontained(path: str | Path) -> None:
     if not os.path.lexists(path):
         return  # a missing file keeps its ordinary read error
+    selected = _SELECTED_FILES.get()
+    if selected is not None:
+        file = Path(path)
+        if file not in selected:
+            raise ScanPathRefused("File excluded by scan selection")
+        if file.resolve() != file or file.stat().st_size != selected[file]:
+            raise ScanReadError("Selected file changed during scan")
     root = _SCAN_ROOT.get()
     if root is not None:
         try:
@@ -204,6 +214,8 @@ class ProjectScanResult:
     indexed_commit: str = ""
     indexed_repository: str = ""
     indexed_dirty: bool = False
+    # Policy omissions precede the scanner's discovery / eligibility / cap counts.
+    omitted_files: int = 0
 
     @property
     def partial_index(self) -> bool:

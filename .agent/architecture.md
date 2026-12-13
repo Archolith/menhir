@@ -231,6 +231,10 @@ Direction:
 - malformed Graphiti JSON/schema output is now classified as `manual_review` instead of being blindly retried until the normal attempt cap is exhausted
 - future capacity control will reserve llama.cpp throughput for delegate versus memory workloads
 - live episode telemetry now carries a coarse `processing_stage` plus finer `processing_substage` and current LLM task metadata so stalled Graphiti calls can be correlated with the LLM task in flight
+- The standalone scanner wheel packages the same ProjectScanner sources as the server.
+  `snapshot/observation_scan.py` restricts file selection before parsing. `snapshot/observation.py`
+  projects explicit fields and validates canonical JSON on both ends. Observation uploads
+  use separate MCP tool names and storage from archives. Validation cannot publish or prune.
 - `ingest_project` now writes a deterministic structural graph directly into Neo4j and then queues a best-effort semantic narrative episode for the same project
   - `services/project_ingest.py` owns path validation, scan/write orchestration, bounded narrative
     construction, best-effort episode queueing, and transport-neutral outcomes

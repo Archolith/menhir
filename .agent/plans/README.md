@@ -36,7 +36,7 @@ This index routes the current execution owners listed below exactly once.
 
 | Document | Implemented | Remaining owner work |
 |---|---|---|
-| [`menhir-mcp-snapshot-ingest-2026-09-16.md`](menhir-mcp-snapshot-ingest-2026-09-16.md) | Client-side scanning selected December 13. Archive transport is deferred. | Start S0 with a local metadata preview and parity fixtures. Prove isolated reads before remote publication. |
+| [`menhir-mcp-snapshot-ingest-2026-09-16.md`](menhir-mcp-snapshot-ingest-2026-09-16.md) | Client-side scanning selected December 13. Archive transport is deferred. | Local preview and operator staging implemented. Prove isolated reads and ownership before graph publication. |
 | [`menhir-compositional-scalar-identity-2026-08-05.md`](menhir-compositional-scalar-identity-2026-08-05.md) | Phases 1–4 and bounded panels. | Preregistered larger-population evidence and any promotion decision. |
 | [`menhir-deterministic-first-event-scalar-2026-07-30.md`](menhir-deterministic-first-event-scalar-2026-07-30.md) | Phase 1/2A and bounded smoke. | Population gates, frozen evaluation, and class-level promotion decisions. |
 | [`menhir-scalar-default-enablement-plan.md`](menhir-scalar-default-enablement-plan.md) | Steps 1–5 (agent-quoted evidence, value-in-quote, decimal equality, evidence-only input, lenient defaults; PRs #195–#199). | Steps 6–7 are marked not started in the plan and the perceiver-version rule for existing graphs is open; later #168 freeze commits (e.g. `cc931186`) changed defaults, so the plan's status line is unconfirmed against main. |

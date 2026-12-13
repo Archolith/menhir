@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from menhir.infrastructure.git_binding import read_git_binding as _read_git_binding
@@ -22,6 +23,7 @@ from menhir.infrastructure.project_scanner_core import (
     ScanReadError,
     ScanPathRefused,
     _SCAN_ROOT,
+    _SELECTED_FILES,
     _refuse_uncontained,
     _is_dir_link,
     _read_text_for_scan,
@@ -234,15 +236,23 @@ __all__ = [
 class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
-    def scan(self, root: str | Path, name: str | None = None) -> ProjectScanResult:
+    def scan(
+        self, root: str | Path, name: str | None = None, *,
+        select: Callable[[Path, int | None], bool] | None = None,
+    ) -> ProjectScanResult:
+        """Optional predicate receives the absolute path and size (None for directories)."""
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
+        selection = _SELECTED_FILES.set({} if select is not None else None)
         try:
-            return self._scan(root, name)
+            return self._scan(root, name, select)
         finally:
+            _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
-    def _scan(self, root: Path, name: str | None) -> ProjectScanResult:
+    def _scan(
+        self, root: Path, name: str | None, select: Callable[[Path, int | None], bool] | None,
+    ) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
 
@@ -269,6 +279,8 @@ class ProjectScanner:
             for d in dirnames:
                 full_d = os.path.join(dirpath, d)
                 if d in _ALWAYS_SKIP_DIRS or (at_root and d in _ROOT_ONLY_SKIP_DIRS):
+                    continue
+                if select is not None and not select(Path(full_d), None):
                     continue
                 if _is_nested_repo(full_d):
                     # Boundary, not a subtree: record the containment, do not descend.
@@ -323,6 +335,13 @@ class ProjectScanner:
                     # A symlink out of the root, or a FIFO/device: never index or read it.
                     logger.info("Project scan skipped %s: not a regular file inside the root", rel)
                     continue
+                if select is not None:
+                    size = os.path.getsize(full)
+                    if not select(Path(full), size):
+                        continue
+                    selected = _SELECTED_FILES.get()
+                    assert selected is not None
+                    selected[Path(full)] = size
                 all_rel_paths.append(rel)
 
         # Build per-file mtime map + project fingerprint (single walk)

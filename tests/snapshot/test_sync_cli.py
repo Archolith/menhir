@@ -166,3 +166,76 @@ def test_outside_a_repository_fails_cleanly(tmp_path: Path) -> None:
     result = runner.invoke(app, ["sync", str(plain), "--check"])
     assert result.exit_code == 1
     assert "git repositor" in result.output
+
+def test_observation_matches_wire_bytes_without_upload(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+    from menhir.snapshot.observation import decode_observation, encode_observation
+    from menhir.snapshot.observation_scan import scan_observation
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("Metadata preview entered the archive or network path")
+
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+    monkeypatch.setattr("menhir.cli.sync.build_plan", forbidden)
+    monkeypatch.setattr("menhir.cli.sync._upload", forbidden)
+    (repo / "src" / "main.py").write_text("def demo():\n    return 'private-value'\n")
+    result = runner.invoke(app, ["sync", str(repo), "--check", "--observation"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout_bytes == encode_observation(scan_observation(repo))
+    assert decode_observation(result.stdout_bytes)["symbols"][0][1] == "demo"
+    assert "private-value" not in result.output
+    assert str(len(result.stdout_bytes)) in result.stderr
+
+
+@pytest.mark.parametrize("args", [[], ["--check", "--allow-path", ".env"], ["--check", "--name", "x"]])
+def test_observation_never_falls_back_to_source(repo: Path, args: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("menhir.cli.sync.build_plan", lambda *_a, **_k: pytest.fail("Archive fallback"))
+    result = runner.invoke(app, ["sync", str(repo), "--observation", *args])
+    assert result.exit_code == 2
+    assert not result.stdout_bytes
+    assert "No files sent" in result.stderr
+
+
+def test_observation_refuses_secret_without_partial_json(repo: Path) -> None:
+    (repo / ".env").write_bytes(b"TOKEN=private-value\n")
+    _git(repo, "add", "-f", ".env")
+    result = runner.invoke(app, ["sync", str(repo), "--observation", "--check"])
+    assert result.exit_code == 1
+    assert not result.stdout_bytes
+    assert "private-value" not in result.stderr
+
+
+def test_send_observation_stages_exact_preview_through_mcp(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bridge just the transport. Exercise real command, chunk negotiation, handlers and storage."""
+    import asyncio
+    import json
+    from typing import Any
+
+    from menhir.mcp.tools import registered_tools
+    from menhir.mcp.tools.ingest import observation_staging
+    from menhir.snapshot.upload_client import ObservationUploader
+
+    monkeypatch.setenv("MENHIR_SNAPSHOT_RECEIVE_MODE", "receive")
+    monkeypatch.setenv("MENHIR_BACKEND_URL", "https://example.invalid")
+    monkeypatch.setenv("MENHIR_OPERATOR_KEY", "test-only-operator")
+    monkeypatch.setattr(observation_staging, "_principal", lambda: "operator-A")
+    monkeypatch.setattr(observation_staging, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr("menhir.cli.sync.build_plan", lambda *_a, **_k: pytest.fail("Archive fallback"))
+    handlers = {tool.name: tool for tool in registered_tools() if "project_observation" in tool.name}
+
+    def dispatch(self: ObservationUploader, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if tool == "begin_project_observation":
+            arguments["chunk_bytes"] = 128
+        return json.loads(asyncio.run(handlers[tool]().endpoint(**arguments)))
+
+    monkeypatch.setattr(ObservationUploader, "_call", dispatch)
+    preview = runner.invoke(app, ["sync", str(repo), "--check", "--observation"])
+    assert preview.exit_code == 0, preview.output
+    result = runner.invoke(app, ["sync", str(repo), "--send-observation", "widget"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert "Validated" in result.output and "No graph changes" in result.output
+    (blob,) = (tmp_path / "observation-staging").glob("*/blob")
+    assert blob.read_bytes() == preview.stdout_bytes
+    assert not (tmp_path / "snapshot-staging").exists()

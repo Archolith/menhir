@@ -1,0 +1,97 @@
+"""Run this test in a clean environment after installing the scanner wheel."""
+
+import base64
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from menhir_scanner import preview
+from menhir_scanner.__main__ import main
+from menhir_scanner.snapshot.observation import decode_observation
+from menhir_scanner.snapshot.upload_client import ObservationUploader
+
+
+class InstalledScannerTest(unittest.TestCase):
+    def test_explicit_staging_only(self) -> None:
+        env = {
+            "MENHIR_BACKEND_URL": "https://example.invalid",
+            "MENHIR_OPERATOR_KEY": "private-key",
+        }
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, env):
+            root = Path(folder)
+            (root / "app.py").write_text("def f(): pass\n", encoding="utf-8")
+            payload = preview(root)
+            begin = {
+                "observation_schema": 1,
+                "upload_id": "receipt-1",
+                "chunk_bytes": 1024,
+                "total_chunks": 1,
+            }
+            args = ["menhir_scanner", folder, "--send-observation", "sample"]
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(sys, "stdout", io.StringIO()) as output,
+                patch.object(
+                    ObservationUploader,
+                    "_call",
+                    side_effect=[begin, {}, {"state": "VALIDATED"}],
+                ) as call,
+            ):
+                main()
+                self.assertIn("receipt-1", output.getvalue())
+                self.assertNotIn("private-key", output.getvalue())
+                self.assertEqual(
+                    [item.args[0] for item in call.call_args_list],
+                    [
+                        "begin_project_observation",
+                        "put_project_observation_chunk",
+                        "get_project_observation_status",
+                    ],
+                )
+                self.assertEqual(
+                    call.call_args_list[0].args[1]["project_key"], "sample"
+                )
+                self.assertEqual(
+                    base64.b64decode(call.call_args_list[1].args[1]["data_b64"]),
+                    payload,
+                )
+                call.reset_mock()
+                os.environ.pop("MENHIR_OPERATOR_KEY")
+                with self.assertRaisesRegex(SystemExit, "MENHIR_OPERATOR_KEY"):
+                    main()
+                call.assert_not_called()
+
+    def test_offline_preview(self) -> None:
+        self.assertIsNone(importlib.util.find_spec("menhir"))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "app.py").write_text(
+                'def greet():\n    return "canary-private"\n', encoding="utf-8"
+            )
+            (root / "web.ts").write_text(
+                "export function hello() { return 42; }\n", encoding="utf-8"
+            )
+            payload = preview(root)
+            result = subprocess.run(
+                [sys.executable, "-I", "-m", "menhir_scanner", str(root)],
+                capture_output=True,
+                check=True,
+                timeout=30,
+            )
+        self.assertEqual(result.stdout, payload)
+        self.assertIn(f"{len(payload)} bytes".encode(), result.stderr)
+        self.assertNotIn(b"canary-private", payload)
+        data = decode_observation(payload)
+        self.assertEqual(data, json.loads(payload))
+        self.assertEqual({symbol[1] for symbol in data["symbols"]}, {"greet", "hello"})
+
+
+if __name__ == "__main__":
+    unittest.main()

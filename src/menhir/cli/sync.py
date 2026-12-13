@@ -1,18 +1,7 @@
-"""`menhir sync`: send this machine's project structure to a remote Menhir.
+"""Local project preview and explicit metadata staging alongside legacy archive sync.
 
-Plan: ``.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md``.
-
-``--check`` runs entirely locally: it reads the repository, applies the selection policy, and
-prints what a sync WOULD upload, making no network call and writing no archive. Without it the
-same plan is built and then uploaded, which became possible once P2A measured the transport and
-P2B built the client.
-
-**A refusal stops a send, structurally.** The blocked check runs before the upload branch rather
-than inside it, so while a secret-risk path stands there is no code path that reaches the network.
-
-The report deliberately prints full paths for refusals and omissions. That is safe precisely
-because it never leaves the user's machine; the same strings are forbidden in anything the server
-logs or emits (plan invariant 5).
+Observation commands never enter the archive path. Local diagnostics and JSON may
+contain sensitive project names. Keep both out of server telemetry.
 """
 
 from __future__ import annotations
@@ -193,6 +182,34 @@ def _upload(plan: BundlePlan, *, settings: MemorySettings) -> None:
     echo("graph: that arrives with later phases of the snapshot plan.")
 
 
+def _observation(path: Path, project_key: str | None) -> None:
+    from menhir.snapshot.observation import encode_observation
+    from menhir.snapshot.observation_scan import scan_observation
+
+    try:
+        payload = encode_observation(scan_observation(path))
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Local observation failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    if project_key is None:
+        typer.echo(payload, nl=False)
+        typer.echo(f"Local preview only. Review {len(payload)} bytes for sensitive names.", err=True)
+        return
+
+    from menhir.snapshot.upload_client import ObservationUploader
+
+    url, key = _remote_target(MemorySettings.from_env())
+    try:
+        result = ObservationUploader(url, auth_key=key).upload_bytes(payload, project_key=project_key)
+    except SnapshotUploadError as exc:
+        typer.echo(f"Observation upload failed ({ascii(exc.code)}). No source archive sent.", err=True)
+        raise typer.Exit(code=1) from exc
+    if result.state != "VALIDATED":
+        typer.echo("Server did not confirm observation validation.", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"Validated {len(payload)} bytes. Staging receipt {ascii(result.upload_id)}. No graph changes.")
+
+
 def sync(
     path: Annotated[
         Path | None, typer.Argument(help="Project directory (default: current directory).")
@@ -203,6 +220,14 @@ def sync(
             "--check", help="Report what would be uploaded. Local only: no network, no archive."
         ),
     ] = False,
+    observation: Annotated[
+        bool,
+        typer.Option("--observation", help="With --check, print structural JSON locally. Never upload."),
+    ] = False,
+    send_observation: Annotated[
+        str | None,
+        typer.Option("--send-observation", metavar="PROJECT_KEY", help="Stage structural JSON only."),
+    ] = None,
     name: Annotated[
         str | None, typer.Option("--name", help="Project display name (default: directory name).")
     ] = None,
@@ -214,12 +239,23 @@ def sync(
         ),
     ] = None,
 ) -> None:
-    """Send this repository's structure to a remote Menhir, or report what would be sent.
+    """Preview structural metadata or send a source archive to a remote Menhir.
 
-    `--check` is local only: it reads the repository, applies the selection policy and prints the
-    plan, making no network call and writing no archive. Without it, the same plan is built and
-    then actually uploaded.
+    Use --check --observation for an offline metadata preview. Use --check alone
+    to inspect the source archive plan. Plain sync uploads selected source files.
     """
+    if observation or send_observation is not None:
+        preview = observation and check and send_observation is None
+        send = bool(send_observation) and not observation and not check
+        if not (preview or send) or name is not None or allow_path:
+            typer.echo(
+                "Choose --check --observation or --send-observation PROJECT_KEY. "
+                "Omit --name and --allow-path. No files sent.",
+                err=True,
+            )
+            raise typer.Exit(code=2)
+        return _observation(path or Path.cwd(), send_observation)
+
     policy = SelectionPolicy(
         max_file_bytes=PROVISIONAL_LIMITS.max_file_bytes,
         allowed_secret_paths=frozenset(allow_path or ()),

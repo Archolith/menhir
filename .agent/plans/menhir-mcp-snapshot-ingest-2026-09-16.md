@@ -17,7 +17,22 @@ A remote MCP endpoint cannot read a developer's local path.
 This section replaces the September P0–P6 execution order and the earlier decision to defer
 client-produced scans. The September material below preserves the archive protocol and experiments
 for maintainers. Its milestones, open decisions and upload instructions no longer drive delivery.
-This is a planning change. The existing sync command can still send source archives today.
+The CLI now supports local preview and explicit metadata staging. Plain sync still sends source archives.
+
+### Implementation checkpoint
+
+S0 and the transfer portion of S2 are available for operator testing. The standalone wheel and
+server share scanner sources. Use [the CLI instructions](../../docs/post-install.md#send-structural-metadata-only)
+to preview or stage an observation. Validation checks shape and integrity only. S1 remains
+the gate for durable graph publication. No workspace pointers, shared promotion or CI trust
+are enabled by this change.
+
+One local Windows measurement used a temporary Git repository containing the 20 Python files
+from src/menhir/snapshot, including the new scanner modules. With Python allocation tracing
+enabled, scan, encode and decode took 1.00 s and peaked at 1.67 MB for 18,861 bytes of JSON.
+Planning and writing the same files to an in-memory ZIP took 0.20 s and peaked at 0.42 MB for
+80,172 bytes. Both paths selected all 20 files. This is a single fixture, excluding transport
+and server parsing. It demonstrates a bandwidth saving at a local CPU and memory cost.
 
 ## Why and scope
 

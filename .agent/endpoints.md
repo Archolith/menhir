@@ -253,6 +253,15 @@ Queue one memory and return enrichment status updates until `READY`, `FAILED`, o
 - **`diff`** (str, optional): Git diff to attach as code-change context — same semantics as `add_memory`. Use when you want live enrichment tracking alongside the code change that motivated the memory.
 - Diffs are appended to the episode body with a separator before Graphiti extraction; very large diffs are truncated before send.
 
+### Staging structural observations
+
+The operator tools `begin_project_observation`, `put_project_observation_chunk`,
+`get_project_observation_status` and `abort_project_observation` use the snapshot receive
+gate and separate staging storage. Begin negotiates schema 1 before the client sends bytes.
+The server binds the handle to the authenticated caller. VALIDATED confirms the sealed JSON
+passed schema and digest checks. The project key only groups uploads for quotas.
+See [remote sync](../docs/post-install.md#send-structural-metadata-only).
+
 ### `ingest_project`
 Concept id: `mcp.tool.ingest_project`
 

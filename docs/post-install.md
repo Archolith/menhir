@@ -263,11 +263,39 @@ Remove it with `.\scripts\start-server.ps1 uninstall-task`.
 
 ## 5b. Remote structure sync (code the server cannot see)
 
-`ingest_project` scans its path in the server process, so it only works when the code and the
-server are on the same machine. If your Menhir runs elsewhere, `menhir sync` is the path being
-built for that -- a sanitized snapshot of your repository, uploaded over MCP.
+When the server can read your checkout, use `ingest_project` directly. The server scans
+in process and writes the local structure graph without uploading anything.
 
-Preview first; this is local only:
+### Send structural metadata only
+
+For a remote server, preview the JSON locally before you send it. You can also use the
+[standalone scanner](../scanner/README.md) without installing the server.
+
+```powershell
+menhir sync . --check --observation
+```
+
+Review the paths, symbol names, routes and dependencies for sensitive information.
+The preview excludes source bodies, comments, docstrings and absolute checkout paths.
+Git checkouts use tracked files with local edits. Outside Git, the scanner walks the directory
+using its ignore rules. Keep redirected output outside the project.
+
+To stage metadata on a server with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive`, configure
+`MENHIR_BACKEND_URL` and `MENHIR_OPERATOR_KEY` locally. Choose a project key with
+1 to 128 ASCII letters, digits, underscores or hyphens.
+
+```powershell
+menhir sync . --send-observation my_project
+```
+
+This scans again, so changes since preview are included. The server checks the format and
+digest and returns a staging receipt. The staged data is temporary and does not change the
+searchable graph. If the server lacks observation support, the command stops. It never
+retries with a source archive.
+
+### Send a source archive
+
+**Plain `menhir sync` sends source files.** To preview that separate workflow locally, run
 
 ```powershell
 menhir sync . --check

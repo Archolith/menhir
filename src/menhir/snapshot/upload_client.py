@@ -1,4 +1,4 @@
-"""Client half of the snapshot receive protocol: send a bundle to a remote Menhir.
+"""MCP clients for two separate protocols: source archives and structural observations.
 
 Plan: ``.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md`` (P2B).
 
@@ -19,21 +19,24 @@ and is silently wrong.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, Literal
 
-from menhir.config.settings_helpers import is_loopback_host
-from menhir.snapshot.protocol import sha256_hex
+from menhir.config.loopback import is_loopback_host
+from menhir.snapshot.protocol import PROVISIONAL_LIMITS, chunk_count, sha256_hex
 
 __all__ = [
+    "ObservationUploader",
     "SnapshotUploadError",
     "SnapshotUploader",
     "UploadOutcome",
@@ -133,7 +136,7 @@ def _open_no_redirect(request: urllib.request.Request, *, timeout: float):
     return urllib.request.build_opener(_RejectRedirect()).open(request, timeout=timeout)
 
 
-class SnapshotUploader:
+class _ChunkUploader:
     """Drives begin -> chunk* -> status against one remote Menhir."""
 
     def __init__(
@@ -172,6 +175,10 @@ class SnapshotUploader:
         try:
             with _open_no_redirect(request, timeout=self.timeout_s) as response:
                 raw = response.read().decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise SnapshotUploadError(
+                "sync.server.unreadable_reply", "the server sent invalid UTF-8"
+            ) from exc
         except urllib.error.HTTPError as exc:
             if 300 <= exc.code < 400:
                 raise SnapshotUploadError(
@@ -199,9 +206,10 @@ class SnapshotUploader:
         result = parsed.get("result")
         is_error_result = isinstance(result, dict) and bool(result.get("isError"))
         if "error" in parsed or is_error_result:
+            rpc_error = parsed.get("error")
             detail = (
-                str((parsed.get("error") or {}).get("message", "")).strip()
-                if "error" in parsed
+                str(rpc_error.get("message", "")).strip()
+                if isinstance(rpc_error, dict)
                 else (payload if isinstance(payload, str) else "")
             ).strip()
             raise SnapshotUploadError(
@@ -216,14 +224,87 @@ class SnapshotUploader:
                 "sync.server.unreadable_reply", f"could not read the reply to `{tool}`"
             )
         if payload.get("ok") is False:
-            error = payload.get("error") or {}
+            error = payload.get("error")
+            if not isinstance(error, dict):
+                error = {}
             raise SnapshotUploadError(
                 str(error.get("code") or "sync.server.refused"),
                 str(error.get("message") or f"the server refused `{tool}`"),
             )
         return payload
 
-    # -- the upload -----------------------------------------------------------------------------
+    def _send(
+        self,
+        handle: BinaryIO,
+        *,
+        kind: Literal["snapshot", "observation"],
+        begun: dict[str, Any],
+        size: int,
+        max_chunks: int | None = None,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> UploadOutcome:
+        """Only the local caller selects the protocol. Server replies cannot switch it."""
+        upload_id = begun.get("upload_id")
+        if not isinstance(upload_id, str) or not upload_id:
+            raise SnapshotUploadError("sync.server.unreadable_reply", "missing upload identifier")
+        identity = {"upload_id": upload_id}
+        try:
+            negotiated = begun.get("chunk_bytes")
+            total_chunks = begun.get("total_chunks")
+            if (
+                type(negotiated) is not int
+                or not 0 < negotiated <= PROVISIONAL_LIMITS.max_chunk_bytes
+                or type(total_chunks) is not int
+                or total_chunks != chunk_count(size, negotiated)
+                or (max_chunks is not None and total_chunks > max_chunks)
+            ):
+                raise SnapshotUploadError(
+                    "sync.server.unreadable_reply", "the server did not return a usable chunk plan"
+                )
+
+            sent = 0
+            for index in range(total_chunks):
+                data = handle.read(negotiated)
+                if len(data) != min(size - sent, negotiated):
+                    raise SnapshotUploadError("sync.source.changed", "upload size changed during transfer")
+                self._call(
+                    f"put_project_{kind}_chunk",
+                    {
+                        **identity,
+                        "index": index,
+                        "data_b64": base64.b64encode(data).decode("ascii"),
+                        "declared_len": len(data),
+                        "digest": sha256_hex(data),
+                    },
+                )
+                sent += len(data)
+                if progress is not None:
+                    progress(index + 1, total_chunks)
+            final = self._call(f"get_project_{kind}_status", identity)
+            state = str(final.get("state") or "UNKNOWN")
+            if kind == "observation" and state != "VALIDATED":
+                raise SnapshotUploadError(
+                    "sync.observation.unvalidated", "the server did not validate this observation"
+                )
+        except SnapshotUploadError:
+            # Free the receiver slot without masking the original failure.
+            try:
+                self._call(f"abort_project_{kind}", identity)
+            except SnapshotUploadError:
+                pass
+            raise
+        return UploadOutcome(
+            upload_id=upload_id,
+            state=state,
+            chunk_bytes=negotiated,
+            total_chunks=total_chunks,
+            sent_chunks=total_chunks,
+            bytes_sent=sent,
+        )
+
+
+class SnapshotUploader(_ChunkUploader):
+    """Legacy archive upload. No observation tool accepts this format."""
 
     def upload(
         self,
@@ -255,58 +336,42 @@ class SnapshotUploader:
                 "begin_project_snapshot",
                 {"project_key": project_key, "declared_bytes": size, "chunk_bytes": None},
             )
-        upload_id = str(begun.get("upload_id") or "")
-        negotiated = int(begun.get("chunk_bytes") or 0)
-        total_chunks = int(begun.get("total_chunks") or 0)
-        if not upload_id or negotiated <= 0:
-            raise SnapshotUploadError(
-                "sync.server.unreadable_reply", "the server did not return a usable chunk plan"
-            )
+        with archive.open("rb") as handle:
+            return self._send(handle, kind="snapshot", begun=begun, size=size, progress=progress)
 
-        sent = 0
-        bytes_sent = 0
-        try:
-            with archive.open("rb") as handle:
-                for index in range(total_chunks):
-                    # Read sequentially rather than seeking: the file is ours, the chunk size is
-                    # fixed, and a seek per chunk would invite the same offset mistake on this
-                    # side that using a local chunk size would.
-                    data = handle.read(negotiated)
-                    if not data:
-                        break
-                    self._call(
-                        "put_project_snapshot_chunk",
-                        {
-                            "upload_id": upload_id,
-                            "index": index,
-                            "data_b64": base64.b64encode(data).decode("ascii"),
-                            "declared_len": len(data),
-                            "digest": sha256_hex(data),
-                        },
-                    )
-                    sent += 1
-                    bytes_sent += len(data)
-                    if progress is not None:
-                        progress(sent, total_chunks)
-        except SnapshotUploadError:
-            # Give the slot back rather than leaving it to the inactivity TTL. Best effort: the
-            # original failure is the one worth reporting, and an abort that also fails must not
-            # replace it.
-            try:
-                self._call("abort_project_snapshot", {"upload_id": upload_id})
-            except SnapshotUploadError:
-                pass
-            raise
 
-        final = self._call("get_project_snapshot_status", {"upload_id": upload_id})
-        return UploadOutcome(
-            upload_id=upload_id,
-            state=str(final.get("state") or "UNKNOWN"),
-            chunk_bytes=negotiated,
-            total_chunks=total_chunks,
-            sent_chunks=sent,
-            bytes_sent=bytes_sent,
+class ObservationUploader(_ChunkUploader):
+    """Send a canonical observation only to a peer explicitly accepting its schema."""
+
+    def upload_bytes(self, payload: bytes, *, project_key: str) -> UploadOutcome:
+        """VALIDATED means accepted for staging, never published to a graph."""
+        from menhir.snapshot.observation import (
+            MAX_OBSERVATION_CHUNKS,
+            OBSERVATION_VERSION,
+            ObservationError,
+            decode_observation,
         )
+
+        if not isinstance(project_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_key):
+            raise SnapshotUploadError("sync.observation.project_key", "expected an opaque project key")
+        try:
+            decode_observation(payload)
+        except ObservationError as exc:
+            raise SnapshotUploadError("sync.observation.invalid", "invalid observation payload") from exc
+        begun = self._call(
+            "begin_project_observation",
+            {"project_key": project_key, "declared_bytes": len(payload), "schema": OBSERVATION_VERSION},
+        )
+        schema = begun.get("observation_schema")
+        if type(schema) is not int or schema != OBSERVATION_VERSION:
+            raise SnapshotUploadError(
+                "sync.observation.incompatible",
+                "server did not confirm observation v1 support. No project records were sent.",
+            )
+        with io.BytesIO(payload) as handle:
+            return self._send(
+                handle, kind="observation", begun=begun, size=len(payload), max_chunks=MAX_OBSERVATION_CHUNKS,
+            )
 
 
 def _parse_mcp_body(body: str) -> dict[str, Any]:
@@ -320,10 +385,13 @@ def _parse_mcp_body(body: str) -> dict[str, Any]:
     if not text:
         raise SnapshotUploadError("sync.server.unreadable_reply", "the server sent an empty reply")
     try:
-        return json.loads(text)
-    except ValueError as exc:
+        parsed = json.loads(text)
+        if not isinstance(parsed, dict):
+            raise ValueError("expected a JSON object")
+        return parsed
+    except (ValueError, RecursionError) as exc:
         raise SnapshotUploadError(
-            "sync.server.unreadable_reply", "the server sent a reply that is not JSON"
+            "sync.server.unreadable_reply", "the server did not send a JSON object"
         ) from exc
 
 

@@ -14,6 +14,15 @@ Use this file when the work is about tool selection, resource usage, bootstrap r
   - [endpoints.md](endpoints.md)
   - [mcp-tools.yaml](mcp-tools.yaml)
 
+### Stage a local observation for validation
+
+Operators can run `menhir sync --check --observation` locally to inspect structural metadata
+before opting into `menhir sync --send-observation PROJECT_KEY`. The latter requires a server
+with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive` and operator access. Use an opaque quota key of
+1–128 ASCII letters, digits, underscores or hyphens. The CLI handles observation chunks.
+Never send source as a fallback. A `VALIDATED` result confirms the staged metadata passed
+validation. It does not publish the project or make it searchable.
+
 ### Query project structure safely
 - start with `query_structure("projects")`
 - if the target repo is not listed, run `ingest_project(path="<absolute repo path>", name="<project-name>")` before using `overview`, `files`, `tests`, or `blast_radius`
