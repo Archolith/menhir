@@ -143,18 +143,22 @@ competing publishers; refresh/retirement and native View temporals remain unqual
 `validate_phase3_realdata.py` (hook triage -> TurnEvidence -> Views -> recall),
 `probe/probe_sharpness_cosine_floor.py`, `run_suburbs_extraction_gate.py`.
 
-### Section audit tooling (offline, P0/P1)
+### Section audit tooling (offline, P0–P2)
 
-`section_audit/` — permanent section-audit registry and Git inventory
-(`python -m scripts.section_audit inventory|validate|scope|baseline-proposal`).
+`section_audit/` — permanent section-audit registry, Git inventory, evidence
+records and impact reports
+(`python -m scripts.section_audit inventory|validate|scope|baseline-proposal|snapshot|report|impact`).
 `inventory.py` computes the tracked source denominator from Git (working index
 or a pinned `--ref` tree), `registry.py` validates `.agent/audit/` strict-JSON
 units/baseline/taxonomy/history and derives scope callers by static `ast`
-import scan (never imports code under review). Synthetic-repo tests live in
+import scan (never imports code under review), `evidence.py` validates
+`.agent/audit/records/` and derives per-unit/per-audit coverage and staleness
+from Git blob IDs and definition digests, and `report.py` renders coverage
+reports and cross-commit impact. Synthetic-repo tests live in
 `tests/section_audit/`. Contract and current status: `.agent/audit/README.md`,
 section "Permanent section audits". The live-tree checks in that suite are
 marker-gated (`section_audit_live`, deselected in CI until a P4 gate
-decision). Evidence records/reports are P2 and are not implemented yet.
+decision).
 
 ### Surviving `_` scripts (cited by a doc or another script -- do not delete blindly)
 `_calibrate_combiner.py`, `_clone_to_dummy.py`, `_dump_residual_losses.py` (used by

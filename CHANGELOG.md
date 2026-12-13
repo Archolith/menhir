@@ -1,3 +1,12 @@
+## 2026-12-13 - Section audits P2: evidence records, coverage reports and impact
+
+- `scripts/section_audit/evidence.py` (new): strict evidence-record schema and validation under `.agent/audit/records/`, human-completed `snapshot` templates (never certifying), Git blob and canonical-JSON digest fingerprints, and derived per-unit/per-audit coverage (`current`/`stale`/`unknown`/`never_reviewed`/`justified_na`) with superseding-link, partial-rerun and stale-plus-open finding handling. Records are appended, never edited.
+- `scripts/section_audit/report.py` (new): deterministic coverage reports (Markdown/JSON, no timestamp; issue state labelled last observed) and `impact --base/--head` comparison (renames, affected units, ownership changes, new static callers, registration-point flags; dynamic-caller limits stated, never claimed complete).
+- `scripts/section_audit/__main__.py`: `snapshot`, `report` and `impact` commands wired into the existing 0/1/2 exit-code CLI.
+- `scripts/section_audit/inventory.py`: tracked blob OIDs recorded alongside modes for evidence fingerprints; `try_resolve_ref` helper for historical-commit freshness checks.
+- `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py` (new): synthetic three-commit proofs (watched change stales only affected cells, pure rename visibility, partial re-review, competing records, stale-plus-open findings, archived lookup by UUID, historical deletion, new callers, byte-identical reports) plus a marker-gated live-tree evidence check.
+- `.agent/audit/README.md`, `.agent/scripts-index.md`: P2 contract, commands and status recorded; P3/P4/P5 remain unimplemented.
+
 ## 2026-12-13 - Section audits: rebase onto god-file main, gate live registry checks
 
 - Rebased `feat/section-audits-p0-p1` onto the god-file-merged `main` (`64bbb3b8`); `.agent/audit/baseline.json` regenerated at that base (884 unassigned + 3 owned = 887 tracked source files) and unit watches refreshed to the concrete split modules (`memory_queries_rederive.py`, `recall_pipeline_run.py`, `runtime_scheduler.py`, scheduler-task splits).
@@ -134,26 +143,4 @@
   runtime-checkable `isinstance` semantics unchanged.
 - `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split cli/setup into core and topic modules
-
-- `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting
-  the full original surface from `cli_setup_core.py`
-  (`SetupError`/`SetupItem`, provider/compose key tables, and
-  `_restrict_secret_file` — moved here to break an apply/command
-  import cycle) and seven modules (`_env`, `_falkor`, `_envwrite`,
-  `_discovery`, `_apply`, `_interactive`, `_command`), largest 228
-  lines. Bodies moved verbatim; module name set (64), all 30
-  signatures, and the original 13-name `__all__` (as a subset)
-  unchanged.
-- Backend-choice test seams retargeted from the facade to the
-  resolving submodules (`cli_setup_interactive`/`_apply`/`_falkor`).
-  Also fixed in this stack: the autouse saga-latch reset in
-  `tests/conftest.py` now clears `runtime_saga` (where the latch
-  lives post-#1286) instead of only the runtime facade's stale copy,
-  which had made refusal poisoning xdist-scheduling-dependent.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +1: `_command` joins the
-  existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

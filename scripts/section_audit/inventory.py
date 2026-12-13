@@ -14,7 +14,7 @@ are sorted by the CLI encoder, and no host-specific path is included.
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 SOURCE_PREFIX = "src/menhir/"
@@ -37,6 +37,7 @@ class Inventory:
     ref: str | None
     tracked: dict[str, str]
     untracked_source_candidates: tuple[str, ...] = ()
+    blobs: dict[str, str] = field(default_factory=dict)
 
     def source_python(self) -> list[str]:
         return sorted(
@@ -129,8 +130,16 @@ def resolve_ref(root: Path, ref: str) -> str:
     return sha
 
 
-def _parse_ls_tree(data: bytes) -> dict[str, str]:
-    entries: dict[str, str] = {}
+def try_resolve_ref(root: Path, ref: str) -> str | None:
+    try:
+        return resolve_ref(root, ref)
+    except GitEvidenceError:
+        return None
+
+
+def _parse_ls_tree(data: bytes) -> tuple[dict[str, str], dict[str, str]]:
+    modes: dict[str, str] = {}
+    blobs: dict[str, str] = {}
     for record in data.split(b"\0"):
         if not record:
             continue
@@ -138,19 +147,26 @@ def _parse_ls_tree(data: bytes) -> dict[str, str]:
         parts = meta.decode("utf-8", errors="replace").split()
         if len(parts) < 1:
             continue
-        entries[raw_path.decode("utf-8", errors="surrogateescape")] = parts[0]
-    return dict(sorted(entries.items()))
+        path = raw_path.decode("utf-8", errors="surrogateescape")
+        modes[path] = parts[0]
+        if len(parts) >= 3:
+            blobs[path] = parts[2]
+    return dict(sorted(modes.items())), dict(sorted(blobs.items()))
 
 
-def _parse_ls_files(data: bytes) -> dict[str, str]:
-    entries: dict[str, str] = {}
+def _parse_ls_files(data: bytes) -> tuple[dict[str, str], dict[str, str]]:
+    modes: dict[str, str] = {}
+    blobs: dict[str, str] = {}
     for record in data.split(b"\0"):
         if not record:
             continue
         meta, _, raw_path = record.partition(b"\t")
-        mode = meta.decode("utf-8", errors="replace").split()[0] if meta.split() else "100644"
-        entries[raw_path.decode("utf-8", errors="surrogateescape")] = mode
-    return dict(sorted(entries.items()))
+        parts = meta.decode("utf-8", errors="replace").split()
+        path = raw_path.decode("utf-8", errors="surrogateescape")
+        modes[path] = parts[0] if parts else "100644"
+        if len(parts) >= 2:
+            blobs[path] = parts[1]
+    return dict(sorted(modes.items())), dict(sorted(blobs.items()))
 
 
 def _untracked_source_candidates(root: Path, tracked: dict[str, str]) -> tuple[str, ...]:
@@ -174,14 +190,15 @@ def build_inventory(root: Path, ref: str | None = None) -> Inventory:
     resolved = resolve_root(root)
     if ref is not None:
         sha = resolve_ref(resolved, ref)
-        tracked = _parse_ls_tree(_git_bytes(resolved, ["ls-tree", "-r", "-z", sha]))
-        return Inventory(root=resolved, ref=sha, tracked=tracked)
-    tracked = _parse_ls_files(_git_bytes(resolved, ["ls-files", "-s", "-z"]))
+        tracked, blobs = _parse_ls_tree(_git_bytes(resolved, ["ls-tree", "-r", "-z", sha]))
+        return Inventory(root=resolved, ref=sha, tracked=tracked, blobs=blobs)
+    tracked, blobs = _parse_ls_files(_git_bytes(resolved, ["ls-files", "-s", "-z"]))
     return Inventory(
         root=resolved,
         ref=None,
         tracked=tracked,
         untracked_source_candidates=_untracked_source_candidates(resolved, tracked),
+        blobs=blobs,
     )
 
 

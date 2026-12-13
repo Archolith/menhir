@@ -133,7 +133,8 @@ this section is the operating contract for the registry that P0/P1 built.
 | `units/Sx.y.z.json` | One review unit: responsibility, risk, parent, `owns`/`watches`/`entry_points`, tests, invariants, assigned audits and exclusions |
 | `baseline.json` | Temporary sorted list of tracked source paths not yet assigned to a unit, each with a reason. Seeded once from the audited base in `base_ref`; never rewritten by `validate` |
 | `history.json` | Retired unit IDs with last parent, reason and successors. IDs are never reused |
-| `../reviews/` | Human review over the existing artifact workflow, linked by UUID (evidence records under `records/` arrive in P2) |
+| `records/<review-uuid>.json` | Immutable evidence record for one review (P2): verdicts, evidence blob IDs, digests and findings. Records are appended, never edited; re-reviews supersede them explicitly |
+| `../reviews/` | Human review over the existing artifact workflow, linked by UUID from the record's `linked_review_path` |
 | `scripts/section_audit/` | Offline tooling: Git inventory, registry validation, scope lookup and baseline proposals |
 | `tests/section_audit/` | Synthetic-Git-repository contract tests plus current-registry checks |
 
@@ -149,6 +150,9 @@ python -m scripts.section_audit validate
 python -m scripts.section_audit scope S1.3.5
 python -m scripts.section_audit --ref <commit> validate
 python -m scripts.section_audit baseline-proposal --format json
+python -m scripts.section_audit snapshot S1.3.5 --audit A05 --format json
+python -m scripts.section_audit report --format markdown
+python -m scripts.section_audit impact --base <sha> --head <sha>
 python -m pytest -q tests/section_audit/
 python -m pytest -q -m section_audit_live tests/section_audit/  # live-tree checks; deselected in CI until P4
 ```
@@ -159,7 +163,8 @@ unavailable Git evidence. Diagnostics are sorted and carry filename, ID,
 offending value and suggested action. JSON output is deterministic (sorted
 keys and lists, no host paths). `baseline-proposal` only prints
 add/remove/stale changes to stdout; applying it to `baseline.json` is a
-separate reviewed edit. No command in P1 enables a blocking CI workflow (P4).
+separate reviewed edit. No command in P1/P2 enables a blocking CI workflow (P4
+decides gates later; reports are advisory and issue state is last observed).
 
 ### Registry semantics
 
@@ -224,6 +229,12 @@ concrete split modules (`memory_queries_rederive.py`,
 `recall_pipeline_run.py`, `runtime_scheduler.py`, and peers). The
 live-tree registry checks are marker-gated (`section_audit_live`) and
 deselected in CI until a P4 gate decision, so P1 still enables no blocking
-workflow. P2 (evidence snapshots, staleness and reports), P3 (pilot
+workflow. P2 is implemented: `snapshot` prints a record template for human
+completion (it never certifies a review), filed records under `records/`
+derive per-unit/per-audit coverage (`current` / `stale` / `unknown` /
+`never_reviewed` / `justified_na`, with competing records requiring an
+explicit superseding link), `report` renders that coverage and findings
+(byte-identical, no timestamp), and `impact` compares two pinned trees for
+changed paths, affected units and new callers to inspect. P3 (pilot
 reviews), P4 (CI checks) and P5 (complete ownership) are not implemented
 yet; do not claim review coverage from this registry alone.
