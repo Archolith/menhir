@@ -154,7 +154,8 @@ class _ChunkUploader:
 
     # -- transport ------------------------------------------------------------------------------
 
-    def _call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def _post(self, tool: str, arguments: dict[str, Any]) -> str:
+        """POST one tool call and return the raw response body, mapping transport failures."""
         body = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -194,7 +195,30 @@ class _ChunkUploader:
             raise SnapshotUploadError(
                 "sync.transport.unreachable", f"could not reach {self.endpoint}: {exc}"
             ) from exc
+        return raw
 
+    @staticmethod
+    def _raise_tool_refusal(tool: str, result: object, payload: object) -> None:
+        """Surface the server's own code and message from an isError result envelope.
+
+        The envelope is {ok: false, error: {code, message}}, either as the JSON text content or
+        as structuredContent. Anything else returns so the caller reports tool_unavailable.
+        """
+        structured = result.get("structuredContent") if isinstance(result, dict) else None
+        for candidate in (payload, structured):
+            if (
+                isinstance(candidate, dict)
+                and candidate.get("ok") is False
+                and isinstance(candidate.get("error"), dict)
+            ):
+                error = candidate["error"]
+                raise SnapshotUploadError(
+                    str(error.get("code") or "sync.server.refused"),
+                    str(error.get("message") or f"the server refused `{tool}`"),
+                )
+
+    def _call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        raw = self._post(tool, arguments)
         parsed = _parse_mcp_body(raw)
         payload = _tool_payload(parsed)
 
@@ -204,21 +228,7 @@ class _ChunkUploader:
         result = parsed.get("result")
         is_error_result = isinstance(result, dict) and bool(result.get("isError"))
         if is_error_result and "error" not in parsed:
-            # A real tool refusal arrives as isError with an {ok: false, error: {code, message}}
-            # envelope, either as the JSON text content or as structuredContent. Surface the
-            # server's own code and message instead of masking every refusal as tool_unavailable.
-            structured = result.get("structuredContent") if isinstance(result, dict) else None
-            for candidate in (payload, structured):
-                if (
-                    isinstance(candidate, dict)
-                    and candidate.get("ok") is False
-                    and isinstance(candidate.get("error"), dict)
-                ):
-                    error = candidate["error"]
-                    raise SnapshotUploadError(
-                        str(error.get("code") or "sync.server.refused"),
-                        str(error.get("message") or f"the server refused `{tool}`"),
-                    )
+            self._raise_tool_refusal(tool, result, payload)
         if "error" in parsed or is_error_result:
             rpc_error = parsed.get("error")
             detail = (

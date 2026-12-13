@@ -184,8 +184,13 @@ def test_unmerged_index_refuses(tmp_path: Path) -> None:
     _git(tmp_path, "checkout", "main")
     (tmp_path / "a.py").write_text("def mine(): pass\n")
     _git(tmp_path, "commit", "-am", "mine")
-    merge = subprocess.run(["git", "merge", "other"], cwd=tmp_path, capture_output=True)
+    merge = subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", "merge", "other"],
+        cwd=tmp_path, capture_output=True,
+    )
     assert merge.returncode != 0
+    # The merge must have stopped on a conflict, not on a missing identity (CI has none).
+    assert _git(tmp_path, "ls-files", "-u")
     with pytest.raises(ObservationScanError, match="merge conflicts"):
         scan_observation(tmp_path)
 

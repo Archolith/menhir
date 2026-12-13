@@ -161,6 +161,7 @@
     "menhir.mcp.tools.ingest.ingest_document",
     "menhir.mcp.tools.ingest.ingest_project",
     "menhir.mcp.tools.ingest.list_candidates",
+    "menhir.mcp.tools.ingest.observation_staging",
     "menhir.mcp.tools.ingest.promote_memory",
     "menhir.mcp.tools.ingest.restore_memory",
     "menhir.mcp.tools.ingest.retire_memory",

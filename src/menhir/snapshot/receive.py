@@ -112,6 +112,14 @@ class StagingReceiver:
             raise ReceiveError(ERR_NOT_FOUND, "no such upload")
         return self.root / upload_id
 
+    def write_record(self, record: UploadRecord) -> None:
+        """Public atomic record write for callers that settle a verdict on a staged upload."""
+        self._write_record(record)
+
+    def drop_blob(self, upload_id: str) -> None:
+        """Public blob removal for callers that settle a verdict on a staged upload."""
+        self._drop_blob(upload_id)
+
     def _write_record(self, record: UploadRecord) -> None:
         """Write the record atomically: a torn record is indistinguishable from a lost one."""
         target = self._dir(record.upload_id)

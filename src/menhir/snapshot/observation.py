@@ -136,7 +136,7 @@ def _require(condition: bool) -> None:
         raise ObservationError("observation.invalid")
 
 
-def _text_ok(value: Any, cap: int) -> bool:
+def _text_ok(value: object, cap: int) -> bool:
     return (
         type(value) is str
         and len(value) <= cap
@@ -144,7 +144,7 @@ def _text_ok(value: Any, cap: int) -> bool:
     )
 
 
-def _cell_ok(value: Any, kind: Any) -> bool:
+def _cell_ok(value: object, kind: str) -> bool:
     if kind == "b":
         return type(value) is bool
     if kind == "i":

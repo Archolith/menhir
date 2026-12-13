@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.project_scanner import SymbolEntry
+
+if TYPE_CHECKING:
+    from tree_sitter import Node
 
 logger = logging.getLogger("menhir.infrastructure.polyglot_treesitter")
 
@@ -147,7 +150,7 @@ _BODY_NODE_TYPES = (
 )
 
 
-def _body_node(node: Any) -> Any | None:
+def _body_node(node: Node) -> Node | None:
     """Return the declaration's body node, looking through a declarator's value."""
     for _ in range(3):
         body = node.child_by_field_name("body")
@@ -162,7 +165,7 @@ def _body_node(node: Any) -> Any | None:
     return None
 
 
-def _signature(node: Any, data: bytes) -> str:
+def _signature(node: Node, data: bytes) -> str:
     """Source text from the declaration start up to the start of its body.
 
     Uses the parsed node's byte offsets, so a ``{`` inside a default argument cannot cut it

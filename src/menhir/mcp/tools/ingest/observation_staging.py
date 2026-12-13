@@ -44,6 +44,8 @@ from menhir.snapshot.receive import (
     UploadState,
 )
 
+_Arg = str | int
+
 # Serialize sidecar updates and bound concurrent JSON expansion on this operator instance.
 _LOCK = threading.Lock()
 
@@ -106,8 +108,8 @@ def _fail_sealed_record(receiver: StagingReceiver, record: UploadRecord) -> None
         failure_code="observation.invalid",
         updated_at=time.time(),
     )
-    receiver._write_record(failed)
-    receiver._drop_blob(record.upload_id)
+    receiver.write_record(failed)
+    receiver.drop_blob(record.upload_id)
 
 
 def _validate_sealed_payload(
@@ -135,7 +137,7 @@ def _validate_sealed_payload(
         return None, error, None
 
 
-def _put(receiver: StagingReceiver, principal: str, **kwargs: Any) -> UploadRecord:
+def _put(receiver: StagingReceiver, principal: str, **kwargs: _Arg) -> UploadRecord:
     record = receiver.status(principal=principal, upload_id=kwargs["upload_id"])
     index = kwargs["index"]
     expected = min(
@@ -168,7 +170,7 @@ def _put(receiver: StagingReceiver, principal: str, **kwargs: Any) -> UploadReco
     return receiver.put_chunk(principal=principal, **kwargs)
 
 
-def _stage(operation: str, principal: str, **kwargs: Any) -> dict[str, Any]:
+def _stage(operation: str, principal: str, **kwargs: _Arg) -> dict[str, Any]:
     with _LOCK:
         receiver = StagingReceiver(state_dir() / "observation-staging")
         if operation == "begin":
@@ -217,7 +219,7 @@ def _stage(operation: str, principal: str, **kwargs: Any) -> dict[str, Any]:
                     validated=True,
                     validation_digest=payload_digest,
                 )
-                receiver._write_record(record)
+                receiver.write_record(record)
 
     result = _record_json(record)
     result["observation_schema"] = OBSERVATION_VERSION
@@ -230,7 +232,7 @@ class _ObservationTool(_StagingTool):
     def timeout_for(self, **_unused: object) -> int:
         return 60
 
-    async def _run(self, operation: str, **kwargs: Any) -> str:
+    async def _run(self, operation: str, **kwargs: _Arg) -> str:
         self._guard()
         if "upload_id" in kwargs and not re.fullmatch(
             r"[a-f0-9]{32}", kwargs["upload_id"]
@@ -246,7 +248,7 @@ class _ObservationTool(_StagingTool):
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
 
-    def call_payload(self, *_args: Any, **kwargs: Any) -> dict[str, Any]:
+    def call_payload(self, *_args: object, **kwargs: _Arg) -> dict[str, Any]:
         # Even identifiers and digests are caller-controlled until validation succeeds.
         return {
             key: kwargs[key]
