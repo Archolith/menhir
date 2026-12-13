@@ -12,7 +12,7 @@ informs: 592f642b-c71d-417d-84c8-5538208bdf0b
 **Repository:** `Archolith/menhir`
 **Plan:** `.agent/plans/menhir-section-audits-2026-12-11.md` (`592f642b-c71d-417d-84c8-5538208bdf0b`, left `PROPOSED`; no graph transition was performed in this offline tooling change)
 **Branch:** `feat/section-audits-p0-p1`
-**Worktree:** `C:\Users\thron\IdeaProjects\.agent\worktrees\menhir-section-audits`
+**Worktree:** dedicated worktree for this branch (absolute local path omitted; see the workspace wrapup)
 **Base:** `e1c3cfeadf1213f978df6b40a93b1dd59354c79b` (= `origin/main` after `git fetch origin main`)
 **Implementation head:** `2892810acae5510f835d97cd36e16a25e8f7a92d` (`feat(section-audits): add P0 inventory and P1 registry with three pilot units`)
 **This handoff:** a docs-only commit on top of the implementation head; it changes no code or registry data.
