@@ -17,6 +17,7 @@ import ast
 import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .inventory import SOURCE_PREFIX, SYMLINK_MODE, GitEvidenceError, Inventory, read_tracked_text
 
@@ -132,6 +133,15 @@ def _path_format_reason(value: object, *, suffix: str | None = None, prefix: str
     if prefix is not None and not value.startswith(prefix):
         return f"path must be under {prefix}"
     return None
+
+
+def _is_missing_on_disk(inventory: Inventory, rel_path: str) -> bool:
+    """Tracked in the index but deleted from the working tree (local runs only)."""
+    return (
+        inventory.ref is None
+        and rel_path in inventory.tracked
+        and not (inventory.root / Path(rel_path)).exists()
+    )
 
 
 def _string_list(value: object) -> list[str]:
@@ -516,15 +526,19 @@ def validate_registry(inventory: Inventory) -> list[Diagnostic]:
         clean_watches = check_path_list(watches, "watches", under=SOURCE_PREFIX)
         for path in clean_owns:
             owned_by_path.setdefault(path, []).append(uid_str)
-            if path not in source_set:
-                _diag(diags, rel, ident, path, "Owned path is not a tracked source Python file (exact, case-sensitive match required)")
-            elif inventory.tracked.get(path) == SYMLINK_MODE:
+            if inventory.tracked.get(path) == SYMLINK_MODE:
                 _diag(diags, rel, ident, path, "Owned path is a symlink; own the regular tracked file instead")
+            elif path not in source_set:
+                _diag(diags, rel, ident, path, "Owned path is not a tracked source Python file (exact, case-sensitive match required)")
+            elif _is_missing_on_disk(inventory, path):
+                _diag(diags, rel, ident, path, "Owned path is tracked but deleted in the working tree; restore it or stage its deletion (git rm)")
         for path in clean_watches:
-            if path not in source_set:
-                _diag(diags, rel, ident, path, "Watched path is not a tracked source Python file (exact, case-sensitive match required)")
-            elif inventory.tracked.get(path) == SYMLINK_MODE:
+            if inventory.tracked.get(path) == SYMLINK_MODE:
                 _diag(diags, rel, ident, path, "Watched path is a symlink; watch the regular tracked file instead")
+            elif path not in source_set:
+                _diag(diags, rel, ident, path, "Watched path is not a tracked source Python file (exact, case-sensitive match required)")
+            elif _is_missing_on_disk(inventory, path):
+                _diag(diags, rel, ident, path, "Watched path is tracked but deleted in the working tree; restore it or stage its deletion (git rm)")
         for path in sorted(set(clean_owns) & set(clean_watches)):
             _diag(diags, rel, ident, path, "A path cannot be both owned and watched by the same unit; keep it in owns only")
 
@@ -550,6 +564,9 @@ def validate_registry(inventory: Inventory) -> list[Diagnostic]:
                 if not SYMBOL_RE.match(symbol):
                     _diag(diags, rel, ident, entry, "Symbol must match #function or #Class.method")
                     continue
+                if _is_missing_on_disk(inventory, base):
+                    _diag(diags, rel, ident, entry, "Entry-point file is tracked but deleted in the working tree; restore it or stage its deletion (git rm)")
+                    continue
                 if base not in symbol_cache:
                     try:
                         symbol_cache[base] = _collect_symbols(read_tracked_text(inventory, base))
@@ -568,6 +585,8 @@ def validate_registry(inventory: Inventory) -> list[Diagnostic]:
                 _diag(diags, rel, ident, path, "Test path is not tracked in this snapshot; point tests at a tracked test file")
             elif inventory.tracked.get(path) == SYMLINK_MODE:
                 _diag(diags, rel, ident, path, "Test path is a symlink; list the regular tracked test file instead")
+            elif _is_missing_on_disk(inventory, path):
+                _diag(diags, rel, ident, path, "Test path is tracked but deleted in the working tree; restore it or stage its deletion (git rm)")
         tests_reason = obj.get("tests_reason")
         if not clean_tests and tests_raw == []:
             if not _is_nonempty_str(tests_reason):

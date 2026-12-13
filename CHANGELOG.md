@@ -1,3 +1,14 @@
+## 2026-12-13 - Section audits: rebase onto god-file main, gate live registry checks
+
+- Rebased `feat/section-audits-p0-p1` onto the god-file-merged `main` (`64bbb3b8`); `.agent/audit/baseline.json` regenerated at that base (884 unassigned + 3 owned = 887 tracked source files) and unit watches refreshed to the concrete split modules (`memory_queries_rederive.py`, `recall_pipeline_run.py`, `runtime_scheduler.py`, scheduler-task splits).
+- `.agent/audit/units/S1.3.5.json`: invariants I3-I5 corrected against `derived_rederive.py` — deletion applies to facts (entities are cleared to empty text), and provider failures (leave pending) are split from embedder failures (keep the rewrite, queue `embedding_missing`).
+- `scripts/section_audit/inventory.py`: regular-file-only denominator (symlinks/gitlinks excluded), gitignore-aware untracked candidates, and missing-`git` now exits 2 via `GitEvidenceError` instead of a traceback.
+- `scripts/section_audit/__main__.py`: CLI output written as bytes so JSON stays LF-only on Windows.
+- `scripts/section_audit/registry.py`: tracked-but-deleted-in-worktree files get an explicit diagnostic for owns/watches/tests/entry points; symlink mode is reported regardless of denominator membership.
+- `pytest.ini`, `.github/workflows/tests.yml`, `.forgejo/workflows/tests.yml`: live-tree registry checks moved behind the `section_audit_live` marker and deselected in CI until a P4 gate decision, so P1 remains non-blocking.
+- `tests/section_audit/`: cacheinfo-based symlink tests (no longer skipped on Windows), gitignore and missing-git tests, subprocess byte-determinism, pinned-`--ref` CLI, deleted-file, and space/non-ASCII path coverage.
+- `.agent/audit/README.md`, `.agent/scripts-index.md`, `.agent/plans/README.md`, `.agent/handoffs/HANDOFF-2026-12-11-section-audits-p0-p1.md`: post-godfile/GitHub state and marker gating recorded.
+
 ## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
 
 - `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
@@ -145,18 +156,4 @@
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals unchanged (import-cycle modules +1: `_command` joins the
   existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split recall_support into core and topic mixins
-
-- `src/menhir/services/recall_support.py` (964 lines) is now a facade
-  keeping shutdown/task-tracking/scheduling, composing
-  `recall_support_core.py` (logger only, name preserved) and four
-  mixins (`_rehydration`, `_pending`, `_adjacency`, `_frontier`),
-  largest 410 lines. Bodies moved verbatim except one documented
-  word: `_pending_fallback_results` reaches its static sibling through
-  `RecallPendingMixin` (its owning class here) instead of the composed
-  class name. All signatures unchanged.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

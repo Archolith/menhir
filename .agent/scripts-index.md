@@ -152,8 +152,9 @@ or a pinned `--ref` tree), `registry.py` validates `.agent/audit/` strict-JSON
 units/baseline/taxonomy/history and derives scope callers by static `ast`
 import scan (never imports code under review). Synthetic-repo tests live in
 `tests/section_audit/`. Contract and current status: `.agent/audit/README.md`,
-section "Permanent section audits". Evidence records/reports are P2 and are
-not implemented yet.
+section "Permanent section audits". The live-tree checks in that suite are
+marker-gated (`section_audit_live`, deselected in CI until a P4 gate
+decision). Evidence records/reports are P2 and are not implemented yet.
 
 ### Surviving `_` scripts (cited by a doc or another script -- do not delete blindly)
 `_calibrate_combiner.py`, `_clone_to_dummy.py`, `_dump_residual_losses.py` (used by

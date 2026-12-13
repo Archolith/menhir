@@ -1,3 +1,17 @@
+## 2026-12-12 - Split recall_support into core and topic mixins
+
+- `src/menhir/services/recall_support.py` (964 lines) is now a facade
+  keeping shutdown/task-tracking/scheduling, composing
+  `recall_support_core.py` (logger only, name preserved) and four
+  mixins (`_rehydration`, `_pending`, `_adjacency`, `_frontier`),
+  largest 410 lines. Bodies moved verbatim except one documented
+  word: `_pending_fallback_results` reaches its static sibling through
+  `RecallPendingMixin` (its owning class here) instead of the composed
+  class name. All signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split view_models into core and kind modules
 
 - `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade

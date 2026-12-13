@@ -150,6 +150,7 @@ python -m scripts.section_audit scope S1.3.5
 python -m scripts.section_audit --ref <commit> validate
 python -m scripts.section_audit baseline-proposal --format json
 python -m pytest -q tests/section_audit/
+python -m pytest -q -m section_audit_live tests/section_audit/  # live-tree checks; deselected in CI until P4
 ```
 
 `--ref` and `--root` are global options and precede the subcommand. Exit

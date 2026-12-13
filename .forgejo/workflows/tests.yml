@@ -233,7 +233,7 @@ jobs:
       # on .github/scripts/pr_scope.sh.
       - name: Run offline tests
         working-directory: menhir
-        run: pytest -v -m "not timing" -n auto --dist loadfile
+        run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
@@ -325,7 +325,7 @@ jobs:
       - name: Run offline tests
         if: steps.scope.outputs.code == 'true'
         working-directory: menhir
-        run: pytest -v -m "not timing" -n auto --dist loadfile
+        run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially

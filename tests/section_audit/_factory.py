@@ -19,9 +19,10 @@ AUTHORITY = "src/menhir/domain/authority.py"
 BASELINE_REASON = "Unassigned pending subsection mapping (P5)."
 
 
-def run_git(root: Path, *args: str) -> str:
+def run_git(root: Path, *args: str, input_text: str | None = None) -> str:
     result = subprocess.run(
         ["git", "-C", str(root), *args],
+        input=input_text,
         capture_output=True,
         text=True,
         encoding="utf-8",

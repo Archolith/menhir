@@ -13,7 +13,6 @@ are sorted by the CLI encoder, and no host-specific path is included.
 
 from __future__ import annotations
 
-import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +22,7 @@ SCRIPTS_PREFIX = "scripts/"
 TESTS_PREFIX = "tests/"
 WORKFLOW_PREFIXES = (".github/workflows/", ".forgejo/workflows/")
 SYMLINK_MODE = "120000"
+REGULAR_MODES = frozenset({"100644", "100755"})
 
 
 class GitEvidenceError(Exception):
@@ -40,7 +40,11 @@ class Inventory:
 
     def source_python(self) -> list[str]:
         return sorted(
-            path for path in self.tracked if path.startswith(SOURCE_PREFIX) and path.endswith(".py")
+            path
+            for path in self.tracked
+            if path.startswith(SOURCE_PREFIX)
+            and path.endswith(".py")
+            and self.tracked[path] in REGULAR_MODES
         )
 
     def package_initializers(self) -> list[str]:
@@ -50,7 +54,9 @@ class Inventory:
         return sorted(
             path
             for path in self.tracked
-            if path.startswith(prefix) and (suffix is None or path.endswith(suffix))
+            if path.startswith(prefix)
+            and self.tracked[path] in REGULAR_MODES
+            and (suffix is None or path.endswith(suffix))
         )
 
     def workflow_files(self) -> list[str]:
@@ -95,9 +101,12 @@ class Inventory:
 
 
 def _git_bytes(root: Path, args: list[str]) -> bytes:
-    result = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, check=False
-    )
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, check=False
+        )
+    except OSError as exc:
+        raise GitEvidenceError(f"cannot run git: {exc}") from exc
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", errors="replace").strip()
         raise GitEvidenceError(f"git {' '.join(args)} failed: {detail or 'no stderr'}")
@@ -145,20 +154,19 @@ def _parse_ls_files(data: bytes) -> dict[str, str]:
 
 
 def _untracked_source_candidates(root: Path, tracked: dict[str, str]) -> tuple[str, ...]:
-    base = root / "src" / "menhir"
-    if not base.is_dir():
-        return ()
-    found: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
-        dirnames.sort()
-        for name in sorted(filenames):
-            if not name.endswith(".py"):
-                continue
-            full = Path(dirpath) / name
-            rel = full.relative_to(root).as_posix()
-            if rel not in tracked:
-                found.append(rel)
-    return tuple(sorted(found))
+    # --exclude-standard honours .gitignore, so ignored scratch files are not
+    # reported as untracked source candidates.
+    data = _git_bytes(
+        root,
+        ["ls-files", "--others", "--exclude-standard", "-z", "--full-name", "--", SOURCE_PREFIX],
+    )
+    return tuple(
+        sorted(
+            path
+            for path in data.decode("utf-8", errors="surrogateescape").split("\0")
+            if path.endswith(".py") and path not in tracked
+        )
+    )
 
 
 def build_inventory(root: Path, ref: str | None = None) -> Inventory:

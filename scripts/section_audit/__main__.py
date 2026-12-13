@@ -25,8 +25,18 @@ from .registry import (
 )
 
 
+def _write(text: str) -> None:
+    # Write bytes so LF stays LF on Windows instead of being translated to
+    # CRLF by text-mode stdout; JSON output is byte-deterministic cross-platform.
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is not None:
+        buffer.write(text.encode("utf-8"))
+    else:
+        print(text, end="")
+
+
 def _dump_json(payload: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    _write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
 def _print_diags(diags: list[Diagnostic], fmt: str, payload_extra: dict[str, Any]) -> None:
@@ -39,18 +49,18 @@ def _print_diags(diags: list[Diagnostic], fmt: str, payload_extra: dict[str, Any
         _dump_json(payload)
         return
     for diag in diags:
-        sys.stdout.write(diag.line() + "\n")
+        _write(diag.line() + "\n")
 
 
 def _inventory_text(payload: dict[str, Any]) -> None:
     counts = payload["counts"]
     for key in sorted(counts):
-        sys.stdout.write(f"{key}: {counts[key]}\n")
-    sys.stdout.write(f"ref: {payload['ref'] if payload['ref'] is not None else '-'}\n")
+        _write(f"{key}: {counts[key]}\n")
+    _write(f"ref: {payload['ref'] if payload['ref'] is not None else '-'}\n")
     untracked = payload["untracked_source_candidates"]
-    sys.stdout.write(f"untracked_source_candidates: {len(untracked)}\n")
+    _write(f"untracked_source_candidates: {len(untracked)}\n")
     for path in untracked:
-        sys.stdout.write(f"  untracked: {path}\n")
+        _write(f"  untracked: {path}\n")
 
 
 def _scope_text(scope: dict[str, Any]) -> None:
@@ -80,7 +90,7 @@ def _scope_text(scope: dict[str, Any]) -> None:
     ]
     if scope["unassessed_audits"]:
         lines.append(f"unassessed_audits: {', '.join(scope['unassessed_audits'])}")
-    sys.stdout.write("\n".join(lines) + "\n")
+    _write("\n".join(lines) + "\n")
 
 
 def _proposal_text(payload: dict[str, Any]) -> None:
@@ -89,7 +99,7 @@ def _proposal_text(payload: dict[str, Any]) -> None:
         lines.append(f"{heading}: {len(payload[key])}")
         lines.extend(f"  {path}" for path in payload[key])
     lines.append("Note: proposal only; no file was written. Review and apply it explicitly to .agent/audit/baseline.json.")
-    sys.stdout.write("\n".join(lines) + "\n")
+    _write("\n".join(lines) + "\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -185,16 +195,16 @@ def main(argv: list[str] | None = None) -> int:
         _print_diags(diags, args.format, extra)
         if not diags:
             counts = inventory.category_counts()
-            sys.stdout.write(
+            _write(
                 "valid: source_python={source} untracked_source_candidates={untracked}\n".format(
                     source=counts["source_python"],
                     untracked=len(inventory.untracked_source_candidates),
                 )
             )
         if inventory.untracked_source_candidates:
-            sys.stdout.write("note: untracked source candidates are not in the tracked denominator:\n")
+            _write("note: untracked source candidates are not in the tracked denominator:\n")
             for path in inventory.untracked_source_candidates:
-                sys.stdout.write(f"  untracked: {path}\n")
+                _write(f"  untracked: {path}\n")
     return 1 if diags else 0
 
 

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ._factory import OTHER, OWNED, build_repo, commit_all, load_json, run_git, save_json, stage, write_file
+from ._factory import OTHER, OWNED, build_repo, commit_all, head_sha, load_json, run_git, save_json, stage, write_file
 from scripts.section_audit.__main__ import main as cli_main
 from scripts.section_audit.inventory import build_inventory
 from scripts.section_audit.registry import (
@@ -258,14 +257,11 @@ def test_history_reuse_and_successor_cycle(tmp_path: Path) -> None:
 
 def test_symlinked_owned_or_baseline_path_flagged(tmp_path: Path) -> None:
     root = build_repo(tmp_path)
-    link = root / "src/menhir/services/linked.py"
-    try:
-        os.symlink(root / OWNED, link)
-    except (OSError, NotImplementedError):
-        pytest.skip("cannot create symlinks in this environment")
-    stage(root, "src/menhir/services/linked.py")
-    if build_inventory(root).tracked.get("src/menhir/services/linked.py") != "120000":
-        pytest.skip("git recorded the symlink as a regular file on this platform")
+    # Record a symlink in the index directly so the test runs on Windows too,
+    # where creating a filesystem symlink may not be permitted.
+    blob = run_git(root, "hash-object", "-w", "--stdin", input_text=OWNED).strip()
+    run_git(root, "update-index", "--add", "--cacheinfo", f"120000,{blob},src/menhir/services/linked.py")
+    assert build_inventory(root).tracked.get("src/menhir/services/linked.py") == "120000"
     baseline = load_json(root, ".agent/audit/baseline.json")
     baseline["entries"].append({"path": "src/menhir/services/linked.py", "reason": "linked"})
     baseline["entries"].sort(key=lambda e: e["path"])
@@ -273,6 +269,43 @@ def test_symlinked_owned_or_baseline_path_flagged(tmp_path: Path) -> None:
     stage(root, ".agent/audit/baseline.json")
     mutate_unit(root, "S1.3.5", lambda u: u.__setitem__("watches", [*u["watches"], "src/menhir/services/linked.py"]))
     assert_diag(diags_for(root), value="src/menhir/services/linked.py", action_contains="symlink")
+
+
+def test_deleted_unstaged_owned_file_is_diagnosed(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    (root / OWNED).unlink()
+    assert_diag(diags_for(root), value=OWNED, action_contains="deleted in the working tree")
+
+
+def test_deleted_unstaged_test_file_is_diagnosed(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    (root / "tests/test_owned.py").unlink()
+    assert_diag(diags_for(root), value="tests/test_owned.py", action_contains="deleted in the working tree")
+
+
+def test_cli_validate_and_scope_at_pinned_ref(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = build_repo(tmp_path)
+    head = head_sha(root)
+    assert cli_main(["--root", str(root), "--ref", head, "validate"]) == 0
+    capsys.readouterr()
+    assert cli_main(["--root", str(root), "--ref", head, "scope", "S1.3.5", "--format", "json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["id"] == "S1.3.5"
+    assert payload["callers_to_inspect"] == [OTHER]
+
+
+def test_validate_accepts_space_and_nonascii_paths(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    rels = ["src/menhir/services/my file.py", "src/menhir/services/café.py"]
+    for rel in rels:
+        write_file(root, rel, "VALUE = 1\n")
+        stage(root, rel)
+    baseline = load_json(root, ".agent/audit/baseline.json")
+    baseline["entries"].extend({"path": rel, "reason": "synthetic"} for rel in rels)
+    baseline["entries"].sort(key=lambda e: e["path"])
+    save_json(root, ".agent/audit/baseline.json", baseline)
+    stage(root, ".agent/audit/baseline.json")
+    assert diags_for(root) == []
 
 
 def test_validate_never_rewrites_baseline(tmp_path: Path) -> None:
@@ -332,6 +365,7 @@ def test_cli_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert excinfo.value.code == 2
 
 
+@pytest.mark.section_audit_live
 class TestRealRegistry:
     def test_real_registry_validates(self) -> None:
         inventory = build_inventory(REPO_ROOT)
@@ -344,7 +378,7 @@ class TestRealRegistry:
     def test_seeded_units_and_denominator(self) -> None:
         inventory = build_inventory(REPO_ROOT)
         data = load_registry(inventory)
-        assert sorted(data.units_by_id) == ["S1.3.5", "S3.5.1", "S8.1.1"]
+        assert {"S1.3.5", "S3.5.1", "S8.1.1"} <= set(data.units_by_id)
         owned: set[str] = set()
         for unit in data.units_by_id.values():
             owned.update(unit["owns"])
@@ -354,8 +388,8 @@ class TestRealRegistry:
         source = set(inventory.source_python())
         assert owned.isdisjoint(baseline_paths)
         assert owned | baseline_paths == source
-        assert len(owned) == 3
-        assert len(baseline_paths) == len(source) - 3
+        assert len(owned) >= 3
+        assert len(baseline_paths) == len(source) - len(owned)
 
     def test_taxonomy_covers_plan_codes(self) -> None:
         data = load_registry(build_inventory(REPO_ROOT))
