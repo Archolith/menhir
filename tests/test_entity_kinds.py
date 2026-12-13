@@ -25,7 +25,6 @@ from menhir.domain.entity_kinds import (
     kind_for_labels,
 )
 from menhir.infrastructure.graphiti_client import GraphitiClient
-import menhir.infrastructure.graphiti_client as graphiti_client_module
 
 pytestmark = pytest.mark.unit
 

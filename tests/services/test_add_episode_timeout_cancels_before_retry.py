@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from menhir.infrastructure import graphiti_client as graphiti_client_module
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.services.enrichment_steps import add_episode_with_timeout
 

@@ -17,7 +17,6 @@ import pytest
 pytest.importorskip("graphiti_core")
 
 from menhir.infrastructure import circuit_breaker as cb  # noqa: E402
-from menhir.infrastructure import graphiti_client as gc  # noqa: E402
 from menhir.infrastructure.circuit_breaker import (  # noqa: E402
     CircuitBreaker,
     CircuitOpenError,
