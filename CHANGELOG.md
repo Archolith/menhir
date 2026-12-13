@@ -1,3 +1,22 @@
+## 2026-12-13 - Split recall_pipeline into core and topic modules
+
+- `src/menhir/services/recall_pipeline.py` (2,549 lines) is now a
+  facade re-exporting the full original surface (private names
+  included) from `recall_pipeline_core.py` (constants, `_LaneSnapshot`,
+  slot/lane helpers; logger name preserved), `_notes`, `_sources`,
+  `_history` and `_run` (`run_recall` + `_run_recall`). Bodies moved
+  verbatim. `_run_recall` is a single ~1,870-line function, so
+  `recall_pipeline_run.py` stays near 1,970 lines; decomposing it needs
+  body edits and is left for a separate change.
+- Test seams retargeted to the owner module: `days_ago`,
+  `_run_recall` and `_STALE_LEAD_ATTR_LIMIT` patches now target
+  `recall_pipeline_run`; the cf106 and self-identity source scans read
+  `recall_pipeline_run.py`; the memory-retire census keys point at
+  `recall_pipeline_sources.py` / `recall_pipeline_history.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Split settings_model into core and topic modules
 
 - `src/menhir/config/settings_model.py` (1,261 lines) is now a facade
@@ -140,25 +159,4 @@
 - `scripts/quality_ratchet_baseline.json` redistributed with rule totals
   unchanged (import-cycle modules +3: the new run/decide/rebuild modules
   join the existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split core/runtime into core and lifecycle modules
-
-- `src/menhir/core/runtime.py` (1,084 lines) is now a facade
-  re-exporting the full original surface from `runtime_core.py`
-  (logger name preserved, init/saga-gate timeouts) and five modules:
-  `_startup` (initial scan + artifact reconcile), `_saga` (dispatcher,
-  admission refusal global with its mutators, backlog recovery),
-  `_scheduler` (scheduler start/stop, orphan recovery), `_shutdown`
-  (cleanup/shutdown), `_init` (service initialization, bootstrap,
-  MCP lifespan, start/stop). Largest module is 363 lines. Bodies moved
-  verbatim; module name set and all signatures unchanged.
-- Patch seams retargeted to owning modules: scheduler construction
-  patches → scheduler module, `_state` replacements → the same fake
-  object installed in both init and scheduler modules (they read the
-  singleton through separate bindings), saga-observe/capabilities/
-  build/prepare/session patches → init module; OpenAI timeout
-  allowlist entry → `runtime_init.py`.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

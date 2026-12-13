@@ -57,7 +57,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_SV, _SVM + "_view_visibility", VISIBILITY): "DEFAULT",
     (_I + "view_query_repository.py", "ViewQueryRepositoryMixin.list_views", VISIBILITY): "DEFAULT",
     # The source-memory lane of ranked recall, and its same-session neighbor window (#1057).
-    ("services/recall_pipeline.py", "_build_source_memories", SEARCH): "DEFAULT",
+    ("services/recall_pipeline_sources.py", "_build_source_memories", SEARCH): "DEFAULT",
     (_ES, _ESM + "_get_session_episode_neighbors_neo4j", VISIBILITY): "DEFAULT",
     # --- DELEGATE: threads the caller's choice through ------------------------------------------
     (_ES, _ESM + "_append_resolved_episode_filter", VISIBILITY): "DELEGATE",
@@ -72,7 +72,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_TL, _TLM + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
     (_TL, _TLM + "_timeline_anchor_neo4j", VISIBILITY): "HISTORICAL",
     (_I + "neo4j_backend/__init__.py", "Neo4jBackend.resolve_timeline_subject", VISIBILITY): "HISTORICAL",
-    ("services/recall_pipeline.py", "run_recall_history", SEARCH): "HISTORICAL",
+    ("services/recall_pipeline_history.py", "run_recall_history", SEARCH): "HISTORICAL",
     ("services/timeline_service.py", "run_recall_timeline", SEARCH): "HISTORICAL",
 }
 
@@ -175,4 +175,4 @@ def test_default_surfaces_never_opt_in() -> None:
     # The recall pipeline's source lane is the one DEFAULT caller of the search; it must not
     # pass include_retired at all.
     sites = _all_sites()
-    assert sites[("services/recall_pipeline.py", "_build_source_memories", SEARCH)] == {"DEFAULT"}
+    assert sites[("services/recall_pipeline_sources.py", "_build_source_memories", SEARCH)] == {"DEFAULT"}
