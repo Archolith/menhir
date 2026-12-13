@@ -1,3 +1,17 @@
+## 2026-12-12 - Split recall_support into core and topic mixins (stacked)
+
+- `src/menhir/services/recall_support.py` (964 lines) is now a facade
+  keeping shutdown/task-tracking/scheduling, composing
+  `recall_support_core.py` (logger only, name preserved) and four
+  mixins (`_rehydration`, `_pending`, `_adjacency`, `_frontier`),
+  largest 410 lines. Bodies moved verbatim except one documented
+  word: `_pending_fallback_results` reaches its static sibling through
+  `RecallPendingMixin` (its owning class here) instead of the composed
+  class name. All signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split view_models into core and kind modules (stacked)
 
 - `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
@@ -140,22 +154,4 @@
   (where `_get_backend`/`_resolve_namespace` now resolve their
   collaborators). `scripts/quality_ratchet_baseline.json`
   redistributed with rule totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split scheduler_tasks into core and job-area modules (stacked)
-
-- `src/menhir/services/scheduler_tasks.py` (1,055 lines) is now a facade
-  re-exporting the full original surface from
-  `scheduler_tasks_core.py` (logger name preserved, classification
-  constants) and six job-area modules (`_queue`, `_conflicts`,
-  `_counters`, `_consolidate`, `_structure`, `_telemetry`), largest 257
-  lines. Bodies moved verbatim; `_PROJECT_INDEX_PATH` stays with its
-  only writer in `_telemetry`.
-- Patch seams and source-reading tests retargeted to owning submodules:
-  `record_failure_event` → conflicts, counting-consolidation runners →
-  consolidate, project-index path patches (incl. the autouse conftest
-  fixture) → telemetry, cf99 AST scans across the split, cf257
-  structure-writer census, and gate/scalar plumbing paths → consolidate.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
-  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

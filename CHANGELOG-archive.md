@@ -1,3 +1,21 @@
+## 2026-12-12 - Split scheduler_tasks into core and job-area modules (stacked)
+
+- `src/menhir/services/scheduler_tasks.py` (1,055 lines) is now a facade
+  re-exporting the full original surface from
+  `scheduler_tasks_core.py` (logger name preserved, classification
+  constants) and six job-area modules (`_queue`, `_conflicts`,
+  `_counters`, `_consolidate`, `_structure`, `_telemetry`), largest 257
+  lines. Bodies moved verbatim; `_PROJECT_INDEX_PATH` stays with its
+  only writer in `_telemetry`.
+- Patch seams and source-reading tests retargeted to owning submodules:
+  `record_failure_event` → conflicts, counting-consolidation runners →
+  consolidate, project-index path patches (incl. the autouse conftest
+  fixture) → telemetry, cf99 AST scans across the split, cf257
+  structure-writer census, and gate/scalar plumbing paths → consolidate.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split backend_client_ops into topic mixins (stacked on #1277)
 
 - `src/menhir/core/backend_client_ops.py` (1,062 lines) is now a facade
