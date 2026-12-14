@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.namespace import (
@@ -243,6 +244,7 @@ def derive_prompt_hash(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8", "replace")).hexdigest()
 
 
+@graph_operations("turn_evidence")
 class TurnEvidenceRepository:
     """Write and read selectively-captured `:TurnEvidence`, plus the Phase 3 debug-report stats."""
 

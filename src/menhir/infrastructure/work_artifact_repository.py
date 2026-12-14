@@ -12,6 +12,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - import guard
     _Neo4jConstraintError = ()  # type: ignore[assignment]
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.artifact_reconciliation import (
     ARTIFACT_SOURCE_SCHEMA_VERSION,
     INTEGRITY_ALGORITHM,
@@ -32,6 +33,7 @@ from menhir.infrastructure.schema import (
 __all__ = ["WorkArtifactRepository", "_safe_namespace_filter"]
 
 
+@graph_operations("work_artifacts")
 class WorkArtifactRepository(BaseWorkArtifactRepository):
     """Direct Neo4j CRUD for :WorkArtifact nodes and their owned subordinates."""
 
@@ -187,12 +189,28 @@ class WorkArtifactRepository(BaseWorkArtifactRepository):
                 WITH c.repository AS value, count(*) AS n WHERE n > 1
                 RETURN count(*) AS duplicate_cursor_repositories
             }
+            CALL () {
+                MATCH (s:ArtifactSource)
+                WHERE coalesce(s.schema_version, 1) < $schema_version
+                RETURN count(s) AS stale_schema_versions
+            }
+            CALL () {
+                MATCH (s:ArtifactSource)
+                WHERE s.version IS NOT NULL AND s.version_kind IS NULL
+                RETURN count(s) AS missing_version_kinds
+            }
+            CALL () {
+                MATCH (s:ArtifactSource)
+                WHERE s.integrity IS NOT NULL AND s.integrity_algorithm IS NULL
+                RETURN count(s) AS missing_integrity_algorithms
+            }
             RETURN sources, missing_source_uuids, missing_locator_keys,
                    duplicate_artifact_uuids, duplicate_source_uuids,
                    duplicate_raw_locators, duplicate_locator_keys,
-                   duplicate_cursor_repositories
+                   duplicate_cursor_repositories, stale_schema_versions,
+                   missing_version_kinds, missing_integrity_algorithms
             """,
-            {},
+            {"schema_version": ARTIFACT_SOURCE_SCHEMA_VERSION},
         )
         keys = (
             "sources",
@@ -203,17 +221,26 @@ class WorkArtifactRepository(BaseWorkArtifactRepository):
             "duplicate_raw_locators",
             "duplicate_locator_keys",
             "duplicate_cursor_repositories",
+            "stale_schema_versions",
+            "missing_version_kinds",
+            "missing_integrity_algorithms",
         )
         row = rows[0] if rows else {}
         return {key: int(row.get(key, 0) or 0) for key in keys}
 
     def activate_artifact_reconciliation_schema(self) -> dict[str, Any]:
-        """Install reconciliation constraints and verify their indexes ONLINE."""
+        """Install reconciliation constraints and verify them ONLINE (#1256).
+
+        Readiness requires both halves by *constraint name*: the backing index ONLINE
+        and the constraint itself present in ``SHOW CONSTRAINTS``. An index alone does
+        not enforce uniqueness -- a same-named plain index would otherwise report
+        ready while duplicates pass silently.
+        """
         queries = get_artifact_reconciliation_schema_queries()
         for query in queries:
             self.neo4j.execute(query, {})
         required = list(ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS)
-        rows = self.neo4j.execute(
+        index_rows = self.neo4j.execute(
             """
             SHOW INDEXES YIELD name, state
             WHERE name IN $names AND state = 'ONLINE'
@@ -221,7 +248,22 @@ class WorkArtifactRepository(BaseWorkArtifactRepository):
             """,
             {"names": required},
         )
-        online = sorted(str(name) for name in (rows[0].get("names", []) if rows else []))
+        constraint_rows = self.neo4j.execute(
+            """
+            SHOW CONSTRAINTS YIELD name
+            WHERE name IN $names
+            RETURN collect(name) AS names
+            """,
+            {"names": required},
+        )
+        online_indexes = {
+            str(name) for name in (index_rows[0].get("names", []) if index_rows else [])
+        }
+        present_constraints = {
+            str(name)
+            for name in (constraint_rows[0].get("names", []) if constraint_rows else [])
+        }
+        online = sorted(online_indexes & present_constraints)
         missing = sorted(set(required) - set(online))
         return {
             "queries_executed": len(queries),

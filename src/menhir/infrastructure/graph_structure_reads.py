@@ -15,9 +15,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
 
 
+@graph_operations("structure_reads")
 class GraphStructureReads:
     """Read helpers over the structural project graph.
 

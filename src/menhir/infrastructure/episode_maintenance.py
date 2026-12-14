@@ -311,7 +311,11 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
     def _orphan_episode_query(
         self, session_id: str | None, min_age_days: int = _ORPHAN_EPISODE_MIN_AGE_DAYS
     ) -> tuple[Cypher, dict[str, Any]]:
-        """The one predicate for orphan-episode eligibility, shared by the sweep and its preview."""
+        """The one predicate for orphan-episode eligibility, shared by the sweep and its preview.
+
+        An episode carrying an :ErasureMarker is never eligible (#1255): the erasure saga
+        owns it, and deleting its queue node out from under the saga would strand the marker.
+        """
         params: dict[str, Any] = {}
         if session_id is not None:
             params["session_id"] = session_id
@@ -325,6 +329,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                 "coalesce(n.user_flagged, false) = false",
                 "NOT EXISTS { MATCH (n)-[]-(e:Entity) }",
                 "coalesce(trim(n.content), '') = ''",
+                EPISODE_NOT_MARKED,
                 f"n.created_at < datetime() - duration({{days: {age_days}}})",
             )
             .where_if(session_id is not None, "n.session_id = $session_id")
@@ -370,6 +375,8 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         import logging
 
         query_builder, params = self._orphan_episode_query(session_id, min_age_days)
+        # The bound _orphan_episode_query inlined, for the journal line below.
+        age_days = max(_ORPHAN_EPISODE_MIN_AGE_DAYS, int(min_age_days))
         if dry_run:
             query = query_builder.return_raw("count(n) AS eligible").build()
             rows = self._execute(query, params=params)
@@ -389,7 +396,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             logging.getLogger(__name__).info(
                 "cleanup_orphan_episodes deleted %d empty orphan episode(s) older than %d days: %s",
                 deleted,
-                _ORPHAN_EPISODE_MIN_AGE_DAYS,
+                age_days,
                 rows[0].get("deleted_uuids") or [],
             )
         return deleted

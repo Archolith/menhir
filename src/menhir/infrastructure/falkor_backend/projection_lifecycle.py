@@ -25,6 +25,7 @@ from menhir.infrastructure.falkor_atomic import (
     compose_atomic_write,
 )
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.graph_tx_types import GraphExecutor
 from menhir.infrastructure.projection_lifecycle_repository_encoding import (
     MaterializationCallback,
@@ -823,9 +824,10 @@ class FalkorProjectionLifecycleRepository:
         from menhir.infrastructure.falkor_atomic import FalkorWritePlan
 
         if not isinstance(tx, FalkorWritePlan):
-            raise NotImplementedError(
-                "FalkorProjectionLifecycleRepository.dirty_target_in_transaction requires "
-                "the write plan from FalkorLiteRepository.execute_atomic_writes"
+            # Named missing-operation error (#1254) so capability-gap handling upstream
+            # can distinguish it from transient failures.
+            raise GraphOperationNotImplemented(
+                "falkor", "projection_lifecycle.dirty_target_in_transaction"
             )
         if not isinstance(definition, ProjectionDefinition):
             raise TypeError("definition must be a ProjectionDefinition")

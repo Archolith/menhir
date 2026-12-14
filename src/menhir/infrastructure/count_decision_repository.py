@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
 from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
 
@@ -112,6 +113,7 @@ def _payload(d: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@graph_operations("count_decisions")
 class CountDecisionRepository:
     """Reads and fenced writes for occurrence count decisions."""
 

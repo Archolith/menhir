@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
+
+from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.domain.artifact_reconciliation import (
+    ARTIFACT_SOURCE_SCHEMA_VERSION,
+    INTEGRITY_ALGORITHM,
+    ResolutionStatus,
+    VersionKind,
+    locator_key,
+)
 
 from menhir.domain.namespace import (
     DEFAULT_NAMESPACE,
@@ -18,7 +28,7 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import code_ref_file_predicate, parse_code_ref
-from menhir.domain.work_artifact import ARTIFACT_SCHEMA_VERSION
+from menhir.domain.work_artifact import ArtifactMedium
 from menhir.infrastructure.base.artifact_create import (
     artifact_create_params,
     artifact_create_result,
@@ -27,6 +37,7 @@ from menhir.infrastructure.base.work_artifact_base import BaseWorkArtifactReposi
 from menhir.infrastructure.falkor import decode_instant, encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.paths import default_workspace_marker
+from menhir.infrastructure.schema import ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS
 
 _TODO_NAMESPACE = tenant_scope_cypher("n", scheme=TenancyScheme.NAMESPACE_PROPERTY)
 
@@ -63,18 +74,26 @@ def _query_words(text: str) -> list[str]:
     ]
 
 
-def _canonical_locator_key(*, repository: str, medium: str, path: str) -> str:
-    return f"{repository.strip()}|{medium.strip()}|{path.strip()}"
-
 _TODO_STALE_DAYS = 30
 _SUPERSESSION_EDGE = "SUPERSEDED_BY"
 _VALID_PRIORITIES = frozenset({"high", "normal", "low"})
-_ARTIFACT_TRUSTED_CONFIDENCE = 0.85
-_REQUIRED_WORK_ARTIFACT_CONSTRAINTS = (
-    "work_artifact_uuid_unique",
-    "artifact_source_uuid_unique",
-    "artifact_source_current_locator_unique",
-    "artifact_reconciliation_cursor_repo_unique",
+_ARTIFACT_TRUSTED_CONFIDENCE = 0.9
+
+#: Canonical constraint name -> FalkorDBLite UNIQUE node tuple it must enforce (#1256).
+#: Names come from ``schema.ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS`` so the two
+#: engines report readiness under the same names; Falkor constraints are unnamed, so
+#: readiness is decided by inspecting ``CALL db.constraints()`` for these tuples.
+_ARTIFACT_RECONCILIATION_CONSTRAINTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "work_artifact_uuid_unique": ("WorkArtifact", ("artifact_uuid",)),
+    "artifact_source_uuid_unique": ("ArtifactSource", ("source_uuid",)),
+    "artifact_source_locator_unique": ("ArtifactSource", ("current_locator_key",)),
+    "artifact_reconcile_cursor_repository_unique": (
+        "ArtifactReconciliationCursor",
+        ("repository",),
+    ),
+}
+assert set(_ARTIFACT_RECONCILIATION_CONSTRAINTS) == set(
+    ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS
 )
 
 
@@ -89,6 +108,7 @@ def _age_days(created_at: Any, *, now: datetime | None = None) -> int:
     return int((ref - created_dt).total_seconds() // 86400)
 
 
+@graph_operations("todos")
 class FalkorTodoRepository:
     """Self-contained FalkorDBLite implementation of the Todo repository."""
 
@@ -200,7 +220,7 @@ class FalkorTodoRepository:
         *,
         code_ref: str | None = None,
         priority: str = "normal",
-        source: str = "agent",
+        source: str = "claude-code",
         namespace: str | None = None,
         due_date: str | None = None,
         episode_uuid: str | None = None,
@@ -440,6 +460,12 @@ class FalkorTodoRepository:
         return row
 
     def close_todo(self, uuid: str, *, namespace: str | None = None) -> bool:
+        """Mark an open todo as closed and complete its linked open reminder.
+
+        The status change and the reminder completion are one statement, so a closed
+        todo never leaves a linked TEMPORAL reminder open behind it. Returns True only
+        when an open todo passing the namespace filter was actually closed.
+        """
         namespaces = namespace_spellings(namespace) if namespace is not None else None
         now = falkor_now()
         rows = self._repo.execute(
@@ -448,24 +474,38 @@ class FalkorTodoRepository:
             WHERE n.status = 'open'
               AND {_TODO_NAMESPACE}
             SET n.status = 'closed', n.closed_at = $now
+            WITH n
+            OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {{type: 'TEMPORAL'}})
+            WHERE r.status = 'open'
+            SET r.status = 'completed', r.last_accessed = $now
             RETURN count(n) AS closed
             """,
             {"uuid": uuid, "tenant_namespaces": namespaces, "now": now},
         )
-        return bool(rows and int(rows[0].get("closed") or 0) > 0)
-
+        return bool(rows and int(rows[0].get("closed", 0) or 0) > 0)
     def close_stale_todos(
         self,
         *,
-        older_than_days: int = 30,
+        older_than_days: int = 60,
         dry_run: bool = True,
         namespace: str | None = None,
     ) -> dict[str, Any]:
+        """Close open todos older than N days, optionally restricted to one namespace.
+
+        Mirrors the Neo4j repository's preview shape: ``preview`` lists the stale
+        uuids, ``preview_count`` is its length, and ``closed_count`` is the count
+        returned by the closing statement itself -- not the number of stale uuids
+        selected. With ``dry_run=True`` nothing is closed and ``closed_count`` is 0.
+
+        The namespace filter is the same tenant-silo predicate used by the other
+        Todo reads/writes: requested namespace plus the persisted default spellings,
+        or no filter when ``namespace`` is None.
+        """
         namespaces = namespace_spellings(namespace) if namespace is not None else None
-        cutoff = encode_instant(datetime.now(UTC) - timedelta(days=int(older_than_days)))
+        safe_days = max(1, min(int(older_than_days), 365))
+        cutoff = encode_instant(datetime.now(UTC) - timedelta(days=safe_days))
         ns_filter = f"AND {_TODO_NAMESPACE}"
-        params: dict[str, Any] = {"cutoff": cutoff}
-        params["tenant_namespaces"] = namespaces
+        params: dict[str, Any] = {"cutoff": cutoff, "tenant_namespaces": namespaces}
         rows = self._repo.execute(
             f"""
             MATCH (n:Todo {{status: 'open'}})
@@ -480,25 +520,35 @@ class FalkorTodoRepository:
         if dry_run or not uuids:
             return {
                 "dry_run": dry_run,
-                "closed_count": 0 if dry_run else len(uuids),
-                "stale_count": len(uuids),
-                "uuids": uuids,
+                "closed_count": 0,
+                "preview_count": len(uuids),
+                "preview": uuids,
+                "older_than_days": safe_days,
             }
         now = falkor_now()
-        self._repo.execute(
-            """
+        close_rows = self._repo.execute(
+            f"""
             MATCH (n:Todo)
             WHERE n.uuid IN $uuids AND n.status = 'open'
+              {ns_filter}
             SET n.status = 'closed', n.closed_at = $now
+            WITH n
+            OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {{type: 'TEMPORAL'}})
+            WHERE r.status = 'open'
+            SET r.status = 'completed', r.last_accessed = $now
+            RETURN count(n) AS closed
             """,
-            {"uuids": uuids, "now": now},
+            {"uuids": uuids, "now": now, "tenant_namespaces": namespaces},
         )
+        closed_count = int(close_rows[0].get("closed", 0) or 0) if close_rows else 0
         return {
             "dry_run": False,
-            "closed_count": len(uuids),
-            "stale_count": len(uuids),
-            "uuids": uuids,
+            "closed_count": closed_count,
+            "preview_count": len(uuids),
+            "preview": uuids,
+            "older_than_days": safe_days,
         }
+
 
     def delete_todo(self, uuid: str) -> bool:
         rows = self._repo.execute(
@@ -774,6 +824,7 @@ class FalkorTodoRepository:
         return out
 
 
+@graph_operations("artifacts")
 class FalkorArtifactRepository:
     """Self-contained FalkorDBLite implementation of the L4 institutional Artifact repository."""
 
@@ -791,7 +842,7 @@ class FalkorArtifactRepository:
         source: str = "agent",
         anchors: list[str] | None = None,
         evidence: list[dict[str, Any]] | None = None,
-        source_confidence: float | None = None,
+        source_confidence: float | None = 0.5,
     ) -> dict[str, Any]:
         params = artifact_create_params(
             artifact_id=artifact_id,
@@ -968,6 +1019,7 @@ class FalkorArtifactRepository:
         return dict(rows[0]) if rows else None
 
 
+@graph_operations("work_artifacts")
 class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
     """Self-contained FalkorDBLite implementation of WorkArtifact reconciliation storage."""
 
@@ -975,7 +1027,68 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
         super().__init__(repo)
         self._repo = repo
 
+    def _artifact_constraint_names_online(self) -> set[str]:
+        """Canonical names whose UNIQUE tuple Falkor reports OPERATIONAL right now."""
+        rows = self._repo.execute("CALL db.constraints()", {})
+        online: set[str] = set()
+        for name, (label, properties) in _ARTIFACT_RECONCILIATION_CONSTRAINTS.items():
+            if any(
+                row.get("type") == "UNIQUE"
+                and row.get("entitytype") == "NODE"
+                and row.get("label") == label
+                and set(row.get("properties", [])) == set(properties)
+                and row.get("status") == "OPERATIONAL"
+                for row in rows or []
+            ):
+                online.add(name)
+        return online
+
+    def _install_missing_artifact_constraints(
+        self, missing_tuples: list[tuple[str, tuple[str, ...]]]
+    ) -> int:
+        """Create the missing UNIQUE constraints natively; 0 when no client is reachable.
+
+        A store without a reachable Falkor client (e.g. a stub) installs nothing and
+        the caller honestly reports those constraints missing. Install failures on a
+        reachable client propagate.
+        """
+        if not missing_tuples:
+            return 0
+        get_db = getattr(self._repo, "_get_db", None)
+        client = None
+        if callable(get_db):
+            try:
+                client = get_db().client
+            except Exception:  # noqa: BLE001 - reported honestly as not-ready by the caller
+                client = None
+        if client is None:
+            return 0
+        installed = 0
+        for label, properties in missing_tuples:
+            client.execute_command(
+                "GRAPH.CONSTRAINT",
+                "CREATE",
+                self._repo.database,
+                "UNIQUE",
+                "NODE",
+                label,
+                "PROPERTIES",
+                len(properties),
+                *properties,
+            )
+            installed += 1
+        return installed
+
     def activate_artifact_reconciliation_schema(self) -> dict[str, Any]:
+        """Install reconciliation constraints and verify them by introspection (#1256).
+
+        Readiness is earned, not assumed: plain indexes do not enforce uniqueness, so
+        after creating the supporting indexes this installs any missing UNIQUE
+        constraints (native ``GRAPH.CONSTRAINT CREATE``, the same mechanism
+        ``bootstrap_phase_one`` uses) and then re-inspects ``CALL db.constraints()``.
+        A store that cannot report a tuple OPERATIONAL is reported missing, and
+        ``ready`` stays False -- the service gate in ``prepare_sources`` depends on it.
+        """
         ddl = (
             "CREATE INDEX FOR (a:WorkArtifact) ON (a.artifact_uuid)",
             "CREATE INDEX FOR (s:ArtifactSource) ON (s.source_uuid)",
@@ -990,11 +1103,32 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
             except Exception as exc:
                 if "already indexed" not in str(exc).lower():
                     raise
+        required = set(_ARTIFACT_RECONCILIATION_CONSTRAINTS)
+        online = self._artifact_constraint_names_online()
+        missing_tuples = [
+            _ARTIFACT_RECONCILIATION_CONSTRAINTS[name]
+            for name in sorted(required - online)
+        ]
+        installed_count = self._install_missing_artifact_constraints(missing_tuples)
+        executed += installed_count
+        installed = installed_count > 0
+        if installed:
+            # Constraints become OPERATIONAL asynchronously; poll briefly like the
+            # phase-one bootstrap does, then report whatever introspection shows.
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                online = self._artifact_constraint_names_online()
+                if required <= online:
+                    break
+                time.sleep(0.02)
+        else:
+            online = self._artifact_constraint_names_online()
+        missing = sorted(required - online)
         return {
             "queries_executed": executed,
-            "constraints_online": sorted(_REQUIRED_WORK_ARTIFACT_CONSTRAINTS),
-            "constraints_missing": [],
-            "ready": True,
+            "constraints_online": sorted(online),
+            "constraints_missing": missing,
+            "ready": not missing,
         }
 
     def backfill_source_uuids(self, *, batch_size: int = 200) -> int:
@@ -1011,7 +1145,7 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
             )
             if not rows:
                 break
-            updates = [{"node_id": int(r["node_id"]), "uid": uuid4().hex} for r in rows]
+            updates = [{"node_id": int(r["node_id"]), "uid": str(uuid4())} for r in rows]
             self._repo.execute(
                 """
                 UNWIND $updates AS u
@@ -1025,42 +1159,85 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
         return updated
 
     def backfill_current_locator_keys(self, *, batch_size: int = 200) -> int:
+        """Port of the Neo4j backfill (#1256): one predicate, one atomic SET per row.
+
+        Selects every legacy leg -- pre-v2 schema, unstamped resolution, a ``version``
+        without ``version_kind``, an ``integrity`` without ``integrity_algorithm``, or a
+        resolved source without a locator key -- and stamps all v2 fields together, so a
+        resumed run re-selects only unstamped rows and recomputes the same deterministic
+        domain ``locator_key``. An unresolved source's key is cleared, never stamped.
+        """
         updated = 0
         while True:
             rows = self._repo.execute(
                 """
                 MATCH (s:ArtifactSource)
-                WHERE s.current_locator_key IS NULL
-                  AND coalesce(s.resolution_status, 'resolved') <> 'unresolved'
+                WHERE coalesce(s.schema_version, 1) < $schema_version
+                   OR s.resolution_status IS NULL
+                   OR (s.version IS NOT NULL AND s.version_kind IS NULL)
+                   OR (s.integrity IS NOT NULL AND s.integrity_algorithm IS NULL)
+                   OR (
+                        coalesce(s.resolution_status, $resolved) = $resolved
+                        AND s.current_locator_key IS NULL
+                   )
                 RETURN toString(id(s)) AS node_id,
-                       s.locator_repository AS repo,
-                       coalesce(s.medium, 'markdown') AS medium,
-                       s.locator_path AS path
+                       s.locator_repository AS repository,
+                       s.medium AS medium,
+                       s.locator_path AS path,
+                       s.version AS version,
+                       s.version_kind AS version_kind,
+                       s.resolution_status AS resolution_status
                 LIMIT $limit
                 """,
-                {"limit": int(batch_size)},
+                {
+                    "limit": int(batch_size),
+                    "schema_version": ARTIFACT_SOURCE_SCHEMA_VERSION,
+                    "resolved": ResolutionStatus.RESOLVED,
+                },
             )
             if not rows:
                 break
-            updates = [
-                {
-                    "node_id": int(r["node_id"]),
-                    "key": _canonical_locator_key(
-                        repository=str(r.get("repo") or ""),
-                        medium=str(r.get("medium") or "markdown"),
-                        path=str(r.get("path") or ""),
-                    ),
-                }
-                for r in rows
-            ]
+            updates = []
+            for r in rows:
+                resolution_status = r.get("resolution_status") or ResolutionStatus.RESOLVED
+                version_kind = r.get("version_kind")
+                if version_kind is None and r.get("version"):
+                    version_kind = VersionKind.LEGACY_COMMIT_SHA
+                updates.append(
+                    {
+                        "node_id": int(r["node_id"]),
+                        "key": (
+                            None
+                            if resolution_status == ResolutionStatus.UNRESOLVED
+                            else locator_key(
+                                r.get("repository"),
+                                r.get("medium") or ArtifactMedium.MARKDOWN,
+                                r.get("path"),
+                            )
+                        ),
+                        "version_kind": version_kind,
+                    }
+                )
             self._repo.execute(
                 """
                 UNWIND $updates AS u
                 MATCH (s:ArtifactSource)
-                WHERE id(s) = u.node_id AND s.current_locator_key IS NULL
-                SET s.current_locator_key = u.key
+                WHERE id(s) = u.node_id
+                SET s.current_locator_key = u.key,
+                    s.version_kind = coalesce(s.version_kind, u.version_kind),
+                    s.resolution_status = coalesce(s.resolution_status, $resolved),
+                    s.integrity_algorithm = CASE
+                        WHEN s.integrity IS NULL THEN s.integrity_algorithm
+                        ELSE coalesce(s.integrity_algorithm, $integrity_algorithm)
+                    END,
+                    s.schema_version = $schema_version
                 """,
-                {"updates": updates},
+                {
+                    "updates": updates,
+                    "resolved": ResolutionStatus.RESOLVED,
+                    "integrity_algorithm": INTEGRITY_ALGORITHM,
+                    "schema_version": ARTIFACT_SOURCE_SCHEMA_VERSION,
+                },
             )
             updated += len(updates)
         return updated
@@ -1109,12 +1286,28 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
                 WITH c.repository AS value, count(*) AS n WHERE n > 1
                 RETURN count(*) AS duplicate_cursor_repositories
             }
+            CALL {
+                MATCH (s:ArtifactSource)
+                WHERE coalesce(s.schema_version, 1) < $schema_version
+                RETURN count(s) AS stale_schema_versions
+            }
+            CALL {
+                MATCH (s:ArtifactSource)
+                WHERE s.version IS NOT NULL AND s.version_kind IS NULL
+                RETURN count(s) AS missing_version_kinds
+            }
+            CALL {
+                MATCH (s:ArtifactSource)
+                WHERE s.integrity IS NOT NULL AND s.integrity_algorithm IS NULL
+                RETURN count(s) AS missing_integrity_algorithms
+            }
             RETURN sources, missing_source_uuids, missing_locator_keys,
                    duplicate_artifact_uuids, duplicate_source_uuids,
                    duplicate_raw_locators, duplicate_locator_keys,
-                   duplicate_cursor_repositories
+                   duplicate_cursor_repositories, stale_schema_versions,
+                   missing_version_kinds, missing_integrity_algorithms
             """,
-            {},
+            {"schema_version": ARTIFACT_SOURCE_SCHEMA_VERSION},
         )
         keys = (
             "sources",
@@ -1125,6 +1318,9 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
             "duplicate_raw_locators",
             "duplicate_locator_keys",
             "duplicate_cursor_repositories",
+            "stale_schema_versions",
+            "missing_version_kinds",
+            "missing_integrity_algorithms",
         )
         row = rows[0] if rows else {}
         return {key: int(row.get(key, 0) or 0) for key in keys}
@@ -1176,7 +1372,7 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
             """,
             {
                 "source_uuid": source_uuid,
-                "lock_token": uuid4().hex,
+                "lock_token": str(uuid4()),
                 "expected_artifact_uuid": expected_artifact_uuid,
                 "expected_repository": expected_repository,
                 "expected_medium": expected_medium,
@@ -1189,9 +1385,11 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
                 "reason": reason,
                 "observed_commit": observed_commit,
                 "now": falkor_now(),
-                "schema_version": ARTIFACT_SCHEMA_VERSION,
+                "schema_version": ARTIFACT_SOURCE_SCHEMA_VERSION,
             },
         )
         if not rows:
-            return {"updated": False, "artifact_uuid": None}
-        return {"updated": bool(rows[0].get("fresh")), "artifact_uuid": rows[0].get("artifact_uuid")}
+            return {"applied": False, "reason": "source_not_found"}
+        if not rows[0].get("fresh"):
+            return {"applied": False, "reason": "stale_source_snapshot"}
+        return {"applied": True, "artifact_uuid": rows[0].get("artifact_uuid")}

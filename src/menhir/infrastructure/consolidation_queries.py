@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from collections.abc import Callable
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.recall_visibility import memory_retired_cypher
@@ -201,6 +202,7 @@ def _content_overlap_ratio(left: str | None, right: str | None) -> float:
 
 
 @dataclass
+@graph_operations("consolidation")
 class ConsolidationRepository:
     """Encapsulates Entity decay, session promotion, and conflict resolution."""
 
