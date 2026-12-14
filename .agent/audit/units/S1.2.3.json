@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "S1.2.3",
+  "title": "Failure classification, retry and budgets",
+  "responsibility": "Classify an enrichment failure as retryable, terminal or manual review, and drive backoff, parking, the retry poller and queue-health observation.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/enrichment_failures.py",
+    "src/menhir/services/scheduler_tasks_conflicts.py",
+    "src/menhir/services/scheduler_tasks_core.py",
+    "src/menhir/services/scheduler_tasks_queue.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+    "src/menhir/infrastructure/episode_lifecycle_processing.py",
+    "src/menhir/infrastructure/openai_rate_limit.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/ingest_worker.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/scheduler_protocols.py",
+    "src/menhir/services/scheduler_tasks.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/enrichment_failures.py#classify_enrichment_failure",
+    "src/menhir/services/enrichment_failures.py#persisted_failure_text",
+    "src/menhir/services/scheduler_tasks_conflicts.py#retry_failed_enrichments",
+    "src/menhir/services/scheduler_tasks_conflicts.py#retry_process_candidate",
+    "src/menhir/services/scheduler_tasks_queue.py#observe_queue_health",
+    "src/menhir/services/scheduler_tasks_queue.py#recover_stale_leases"
+  ],
+  "tests": [
+    "tests/test_enrichment_failures.py",
+    "tests/test_budget_refusal_disposition.py",
+    "tests/test_cf251_session_budget_refusal_is_retryable.py",
+    "tests/test_cf307_wrapped_rate_limit_retryable.py",
+    "tests/infrastructure/test_provider_402_billing.py",
+    "tests/infrastructure/test_provider_402_transient.py",
+    "tests/infrastructure/test_provider_quota_exhaustion.py",
+    "tests/test_925_failed_retry_parking.py",
+    "tests/test_1007_retry_parking_recheck.py",
+    "tests/test_queue_health_surfacing.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Budget refusals are manual review, except session-window refusals, which are retryable."
+    },
+    {
+      "id": "I2",
+      "text": "A quota exhaustion is never retried; a transient provider refusal (402 with a retry hint) is."
+    },
+    {
+      "id": "I3",
+      "text": "Only a retryable failure marks the episode for transient requeue."
+    },
+    {
+      "id": "I4",
+      "text": "Terminal and manual-review failures are not requeued by the retry poller, except an operator-clearable context-window mismatch or a completed twin link."
+    },
+    {
+      "id": "I5",
+      "text": "A deadline overrun is manual review."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

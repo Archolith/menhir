@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "S1.2.6",
+  "title": "Canonical self binding",
+  "responsibility": "Rewrite the proven human self node to its deterministic per-namespace identity before dedup, only on declared subject authority.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/infrastructure/episode_lifecycle_self.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+    "src/menhir/infrastructure/self_binding.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/typed_scalar_rules_binding.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/self_binding.py#bind_canonical_self",
+    "src/menhir/infrastructure/self_binding.py#bind_inferred_self",
+    "src/menhir/infrastructure/self_binding.py#resolve_bind_mode",
+    "src/menhir/domain/self_identity.py#proves_self_subject"
+  ],
+  "tests": [
+    "tests/test_self_binding.py",
+    "tests/test_self_binding_corpus.py",
+    "tests/test_self_resolver_bypass.py",
+    "tests/test_inferred_self_tier.py",
+    "tests/test_canonical_self_automatic_memory.py",
+    "tests/test_self_endpoint_collision.py",
+    "tests/test_self_identity_producer_census.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An unrecognized binding mode fails safe to off."
+    },
+    {
+      "id": "I2",
+      "text": "No name shape promotes a node; only an exact node uuid selected by a structured declaration proves self."
+    },
+    {
+      "id": "I3",
+      "text": "Two proving nodes, a proving node outside the namespace group, or a non-proving holder of the canonical identity raise rather than guess."
+    },
+    {
+      "id": "I4",
+      "text": "Observe mode reports what it would bind and mutates nothing."
+    },
+    {
+      "id": "I5",
+      "text": "A self-subject endpoint is dispatched only in enforce mode, for its own episode and namespace."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

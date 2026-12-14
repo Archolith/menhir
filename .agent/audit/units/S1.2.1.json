@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "S1.2.1",
+  "title": "Enrichment queue, claims, leases and operator tools",
+  "responsibility": "Keep the durable PENDING/ENRICHING/FAILED/READY queue: worker claim, heartbeat, stale-lease recovery, shutdown release, and the operator tools that inspect and force it.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/episode_nodes.py",
+    "src/menhir/domain/verbatim_skip_status.py",
+    "src/menhir/infrastructure/episode_lifecycle.py",
+    "src/menhir/infrastructure/episode_lifecycle_claim.py",
+    "src/menhir/infrastructure/episode_lifecycle_core.py",
+    "src/menhir/infrastructure/episode_lifecycle_processing.py",
+    "src/menhir/infrastructure/episode_lifecycle_ready.py",
+    "src/menhir/infrastructure/episode_maintenance.py",
+    "src/menhir/infrastructure/episode_repository.py",
+    "src/menhir/infrastructure/episode_stamping.py",
+    "src/menhir/mcp/formatters_episode.py",
+    "src/menhir/mcp/formatters_queue.py",
+    "src/menhir/mcp/tools/ops/force_reenrich.py",
+    "src/menhir/mcp/tools/ops/force_release_lease.py",
+    "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+    "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+    "src/menhir/mcp/tools/ops/repair_stale_enrichment.py",
+    "src/menhir/mcp/tools/ops/watch_enrichment.py",
+    "src/menhir/services/ingest_gate.py",
+    "src/menhir/services/ingest_queue.py",
+    "src/menhir/services/ingest_service.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+    "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/episode_lifecycle_twins.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/mcp/tool_profiles.py",
+    "src/menhir/services/scheduler_lease.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.resume_pending_episodes",
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.enqueue_pending_episode",
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.shutdown",
+    "src/menhir/services/ingest_worker.py#IngestWorkerMixin._process_pending_episode",
+    "src/menhir/infrastructure/episode_lifecycle_claim.py#EpisodeClaimMixin.claim_pending_episode",
+    "src/menhir/infrastructure/episode_stamping.py#EpisodeStampingRepository.touch_episode_processing_heartbeat",
+    "src/menhir/mcp/tools/ops/force_reenrich.py#ForceReenrichTool.endpoint",
+    "src/menhir/mcp/tools/ops/force_release_lease.py#ForceReleaseEnrichmentLeaseTool.endpoint",
+    "src/menhir/mcp/tools/ops/get_enrichment_status.py#GetEnrichmentStatusTool.endpoint",
+    "src/menhir/mcp/tools/ops/list_enrichment_queue.py#ListEnrichmentQueueTool.endpoint",
+    "src/menhir/mcp/tools/ops/repair_stale_enrichment.py#RepairStaleEnrichmentTool.endpoint",
+    "src/menhir/mcp/tools/ops/watch_enrichment.py#WatchEnrichmentTool.endpoint"
+  ],
+  "tests": [
+    "tests/test_heartbeat_lease_renewal.py",
+    "tests/test_regression_state_machines.py",
+    "tests/test_episode_lifecycle.py",
+    "tests/test_ingest_gate.py",
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_verbatim_skip_worker.py",
+    "tests/test_high_wave1_remediation.py",
+    "tests/test_mcp_server.py",
+    "tests/test_verbatim_skip_status.py",
+    "tests/test_cf261_verbatim_skip_reporters.py",
+    "tests/test_intake_status_880_879.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A claim succeeds only from PENDING or FAILED, for a non-erased and unmarked episode, after its retry time and below the attempt cap (a context-window failure may use a larger cap)."
+    },
+    {
+      "id": "I2",
+      "text": "The heartbeat renews only the owning claim in ENRICHING and does not extend the lease once the enrichment window is over."
+    },
+    {
+      "id": "I3",
+      "text": "A lost publish fence requeues the episode without spending an attempt or writing FAILED."
+    },
+    {
+      "id": "I4",
+      "text": "Enrichment and lease recovery run only in the scheduler-lease holder; an enqueue in a process with no consumer reports False and leaves the durable row for recovery."
+    },
+    {
+      "id": "I5",
+      "text": "The in-memory queue deduplicates episode ids, and shutdown cancels workers before releasing their leases."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

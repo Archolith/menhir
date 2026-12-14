@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "id": "S1.2.4",
+  "title": "Graphiti combined-extraction policy",
+  "responsibility": "Adapt the fork's single-episode extraction hook: instructions, payload sanitizing, receipts, edge containment and relationless repair.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/edge_containment.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_payload.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_client_construction.py",
+    "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+    "src/menhir/infrastructure/graphiti_helpers.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/infrastructure/model_profiles.py",
+    "src/menhir/services/enrichment_steps_extraction.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_extraction_policy_clients.py#_run_graphiti_combined_extraction",
+    "src/menhir/infrastructure/graphiti_extraction_policy_clients.py#_PayloadSanitizingLLMClient.generate_response",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py#begin_extraction_receipt",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py#get_extraction_receipt",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py#clear_extraction_receipt",
+    "src/menhir/infrastructure/edge_containment.py#prune_contained_edges"
+  ],
+  "tests": [
+    "tests/test_graphiti_combined_extraction_patch.py",
+    "tests/test_combined_extraction_shape_483.py",
+    "tests/test_graphiti_combined_extraction_closure.py",
+    "tests/infrastructure/test_edge_containment.py",
+    "tests/infrastructure/test_edge_containment_polarity.py",
+    "tests/infrastructure/test_edge_containment_subject.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An extraction receipt is begun before the Graphiti call for each job and cleared when the job ends, including on timeout, failure and the worker's final cleanup."
+    },
+    {
+      "id": "I2",
+      "text": "A combined-extraction response that is not a JSON object raises a shape error rather than writing a partial result."
+    },
+    {
+      "id": "I3",
+      "text": "When the model profile enables pruning (off by default), an edge restated inside a fuller edge is dropped from the extraction output before it reaches the graph, and synthetic membership edges are neither pruned nor used as keepers."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

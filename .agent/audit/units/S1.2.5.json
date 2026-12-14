@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "id": "S1.2.5",
+  "title": "Edge invalidation guard",
+  "responsibility": "Veto an edge invalidation that would end a stored human edge, and record the conflicts it keeps.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_client_construction.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py#MenhirEdgeInvalidationHook.decide_edge_invalidation",
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py#invalidation_hook_kwargs",
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py#record_kept_conflicts"
+  ],
+  "tests": [
+    "tests/test_edge_invalidation_guard.py",
+    "tests/test_edge_invalidation_guard_online.py",
+    "tests/test_edge_invalidation_statement_order.py",
+    "tests/test_edge_invalidation_statement_order_online.py",
+    "tests/test_edge_invalidation_statement_order_records.py",
+    "tests/test_edge_invalidation_statement_order_records_online.py",
+    "tests/test_edge_source_preserved_live.py",
+    "tests/infrastructure/test_falkor_tier1.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Any exception in the decision keeps the edge."
+    },
+    {
+      "id": "I2",
+      "text": "A non-human cause never ends a stored human edge; an edge created by the same call is not protected."
+    },
+    {
+      "id": "I3",
+      "text": "The statement-order check can only keep an edge, never end one."
+    },
+    {
+      "id": "I4",
+      "text": "Each stored-edge lookup is bounded by a timeout, and the conflict write is bounded by its own timeout."
+    },
+    {
+      "id": "I5",
+      "text": "Every kept edge is recorded as one conflict row per kept edge and cause edge, with a derived uuid so a repeat write is idempotent."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

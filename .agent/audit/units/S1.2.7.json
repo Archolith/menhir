@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "id": "S1.2.7",
+  "title": "Protocol-2 publish fence",
+  "responsibility": "Fence every enrichment publish to the claim that owns it, so a writer that lost its claim or gate can never publish, and requeue fenced work.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/publish_fence.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/services/enrichment_steps_finalize.py",
+    "src/menhir/services/ingest_worker.py",
+    "src/menhir/services/lifecycle_decay.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/publish_fence.py#MenhirPublishFence.before_write",
+    "src/menhir/infrastructure/publish_fence.py#MenhirPublishFence.after_write",
+    "src/menhir/infrastructure/publish_fence.py#run_fenced_call",
+    "src/menhir/infrastructure/publish_fence.py#check_fence",
+    "src/menhir/infrastructure/publish_fence.py#requeue_fenced",
+    "src/menhir/infrastructure/publish_fence.py#execute_copy_fenced"
+  ],
+  "tests": [
+    "tests/test_menhir_publish_fence_online.py",
+    "tests/test_fence_lock_off_event_loop.py",
+    "tests/test_fence_lock_off_event_loop_online.py",
+    "tests/test_erasure_r2_post_publish_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A publish or fenced write proceeds only while the queue node is ENRICHING under the same owner and claim instant, carries no erasure marker, and (when a gate is given) the erasure epoch is unchanged with no erase in flight; a failed check aborts it."
+    },
+    {
+      "id": "I2",
+      "text": "A fenced-out episode is requeued with its attempt refunded and a backoff, not failed, and nothing is written when its queue node is erased."
+    },
+    {
+      "id": "I3",
+      "text": "A fenced write that runs on an event-loop thread is logged as an error, and the enrichment steps run fenced writes on a worker thread."
+    },
+    {
+      "id": "I4",
+      "text": "The copy fence used by consolidation (execute_copy_fenced) refuses a copy when the erasure epoch moved since it was read, an erase is in flight, or a source carries an erasure marker (a stray: consolidation-owned behaviour)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

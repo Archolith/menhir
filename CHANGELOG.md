@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S1.2 ownership mapping
+
+- Section-audit registry: new units S1.2.1 (enrichment queue, claims, leases, operator tools), S1.2.2 (pipeline steps), S1.2.3 (failure classification, retry, budgets), S1.2.4 (combined-extraction policy), S1.2.5 (edge invalidation guard), S1.2.6 (canonical self binding) and S1.2.7 (protocol-2 publish fence). 49 paths left `baseline.json` (882 to 833). Mapping only: no source behaviour changes.
+- `enrichment_steps_failure.py` and `episode_lifecycle_evidence.py` stay in the baseline: their dominant content (Graphiti dispatch with receipt; evidence-projection minting) does not match the planned unit.
+
 ## 2026-12-14 - Section audits P5: S2.3 ownership mapping
 
 - Section-audit registry: S2.3.1 additionally owns `verifier_repository.py`; new units S2.3.2 (anchored-time resolution and placement), S2.3.3 (blind attach check), S2.3.4 (contract persistence and world-end stamp), S2.3.5 (experience counters and Metric write saga) and S2.3.6 (view-reachability probe). 25 paths left `baseline.json` (907 to 882). Mapping only: no source behaviour changes.
@@ -74,14 +79,3 @@
 - `scripts/section_audit/inventory.py`: tracked blob OIDs recorded alongside modes for evidence fingerprints; `try_resolve_ref` helper for historical-commit freshness checks.
 - `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py` (new): synthetic three-commit proofs (watched change stales only affected cells, pure rename visibility, partial re-review, competing records, stale-plus-open findings, archived lookup by UUID, historical deletion, new callers, byte-identical reports) plus a marker-gated live-tree evidence check.
 - `.agent/audit/README.md`, `.agent/scripts-index.md`: P2 contract, commands and status recorded; P3/P4/P5 remain unimplemented.
-
-## 2026-12-13 - Section audits: rebase onto god-file main, gate live registry checks
-
-- Rebased `feat/section-audits-p0-p1` onto the god-file-merged `main` (`64bbb3b8`); `.agent/audit/baseline.json` regenerated at that base (884 unassigned + 3 owned = 887 tracked source files) and unit watches refreshed to the concrete split modules (`memory_queries_rederive.py`, `recall_pipeline_run.py`, `runtime_scheduler.py`, scheduler-task splits).
-- `.agent/audit/units/S1.3.5.json`: invariants I3-I5 corrected against `derived_rederive.py` — deletion applies to facts (entities are cleared to empty text), and provider failures (leave pending) are split from embedder failures (keep the rewrite, queue `embedding_missing`).
-- `scripts/section_audit/inventory.py`: regular-file-only denominator (symlinks/gitlinks excluded), gitignore-aware untracked candidates, and missing-`git` now exits 2 via `GitEvidenceError` instead of a traceback.
-- `scripts/section_audit/__main__.py`: CLI output written as bytes so JSON stays LF-only on Windows.
-- `scripts/section_audit/registry.py`: tracked-but-deleted-in-worktree files get an explicit diagnostic for owns/watches/tests/entry points; symlink mode is reported regardless of denominator membership.
-- `pytest.ini`, `.github/workflows/tests.yml`, `.forgejo/workflows/tests.yml`: live-tree registry checks moved behind the `section_audit_live` marker and deselected in CI until a P4 gate decision, so P1 remains non-blocking.
-- `tests/section_audit/`: cacheinfo-based symlink tests (no longer skipped on Windows), gitignore and missing-git tests, subprocess byte-determinism, pinned-`--ref` CLI, deleted-file, and space/non-ASCII path coverage.
-- `.agent/audit/README.md`, `.agent/scripts-index.md`, `.agent/plans/README.md`, `.agent/handoffs/HANDOFF-2026-12-11-section-audits-p0-p1.md`: post-godfile/GitHub state and marker gating recorded.

@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "S1.2.2",
+  "title": "Enrichment pipeline steps",
+  "responsibility": "Run one episode's steps under the worker deadline: preflight, embed, verbatim skip, Graphiti extraction, stamping and the READY write.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/enrichment_steps.py",
+    "src/menhir/services/enrichment_steps_context.py",
+    "src/menhir/services/enrichment_steps_early.py",
+    "src/menhir/services/enrichment_steps_extraction.py",
+    "src/menhir/services/enrichment_steps_finalize.py",
+    "src/menhir/services/enrichment_steps_helpers.py",
+    "src/menhir/services/enrichment_steps_repair.py",
+    "src/menhir/services/enrichment_steps_stamp.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/episode_lifecycle_ready.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/ingest_queue.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/enrichment_steps_extraction.py#run_graphiti_extraction",
+    "src/menhir/services/enrichment_steps_extraction.py#embed_episode_content",
+    "src/menhir/services/enrichment_steps_early.py#finalize_from_link",
+    "src/menhir/services/enrichment_steps_early.py#run_preflight_rejection",
+    "src/menhir/services/enrichment_steps_stamp.py#stamp_and_finalize"
+  ],
+  "tests": [
+    "tests/test_issue_876_preflight_budget.py",
+    "tests/test_combined_extraction_shape_483.py",
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_structural_anchoring.py",
+    "tests/test_services_pipeline.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Every step of one episode runs inside a single worker deadline, and an overrun raises the deadline error."
+    },
+    {
+      "id": "I2",
+      "text": "A session-budget refusal requeues the episode as PENDING with a retry delay before extraction starts."
+    },
+    {
+      "id": "I3",
+      "text": "The READY write is conditioned on the worker still owning the claim (owner and claim instant), and the post-publish stamping writes run through the claim fence."
+    },
+    {
+      "id": "I4",
+      "text": "A verbatim skip happens before extraction, only in enforce mode, and spends no extraction call."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
