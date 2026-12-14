@@ -9,7 +9,6 @@ from menhir.domain.projection import ProjectionDefinition, ProjectionTarget
 from menhir.domain.projection_lifecycle import (
     ProjectionFreshnessAssessment, ProjectionLifecycleCorruptionError, ProjectionWorkToken,
 )
-from menhir.infrastructure.falkor_atomic import FalkorWritePlan
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.graph_tx_types import GraphExecutor
@@ -129,6 +128,7 @@ class ProjectionFreshnessMixin:
         The generation is only assigned server-side, so the returned token is deferred: it
         raises if read. Hosts that need the token must queue through ``dirty_targets``.
         """
+        from menhir.infrastructure.falkor_atomic import FalkorWritePlan
 
         if not isinstance(tx, FalkorWritePlan):
             # Named missing-operation error (#1254) so capability-gap handling upstream

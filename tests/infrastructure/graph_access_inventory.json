@@ -574,7 +574,25 @@
     "query": 4
   },
   "src/menhir/infrastructure/falkor_backend/projection_lifecycle.py": {
-    "query": 27
+    "query": 1
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py": {
+    "query": 6
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py": {
+    "query": 2
   },
   "src/menhir/infrastructure/falkor_backend/publication_and_counting.py": {
     "query": 9

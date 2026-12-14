@@ -78,6 +78,23 @@
   `CHANGELOG.md` and `CHANGELOG-archive.md`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
+## 2026-12-12 - Split Falkor projection_lifecycle into core, tx, and mixins
+
+- `src/menhir/infrastructure/falkor_backend/projection_lifecycle.py`
+  (1,424 lines) is now a facade keeping construction/`activate` and
+  composing `projection_lifecycle_core.py` (module constants, logger name
+  preserved), `projection_lifecycle_tx.py` (tx adapter, deferred-work
+  token, retained-version guard), and five repository mixins
+  (`_definition`, `_pending`, `_freshness`, `_retained`, `_reconcile`),
+  largest 305 lines. Bodies moved verbatim; repository attribute set and
+  all 27 signatures unchanged.
+- Auto-mutation census entry for `record_preparation_report` retargeted
+  to `ProjectionRetainedMixin` in `projection_lifecycle_retained.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +5: the new mixin modules join the
+  existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split todo_repository into core and topic mixins
 
 - `src/menhir/infrastructure/todo_repository.py` (1,104 lines) is now a
@@ -130,15 +147,3 @@
 ## 2026-12-12 - GraphBackend contracts and execution visibility (#1257)
 
 - Typed all 26 repository factories and checked call compatibility on both engines. Repository calls now publish operation names. Logging failures cannot mask graph results. Added a graph access inventory and an artifact review workflow test. Aligned Falkor promotion confidence with the domain default of 0.9.
-
-## 2026-12-12 - GraphBackend repository parity: candidates, verifiers, TODOs, repairs, orphans, artifacts (#1251-#1257)
-
-- `src/menhir/infrastructure/candidate_repository.py` (#1251): one `normalize_candidate_inputs` (secret scrub of content/label/notes, notes cap/truncation, 120-char name fallback, namespace stamping) now feeds both writers; the Falkor writer previously stored the raw label as the name capped at 200 and never capped notes. Falkor `create_candidate` defaults aligned to the Neo4j contract.
-- `src/menhir/infrastructure/verifier_repository.py`, `falkor_backend/lifecycle_and_repairs.py` (#1252): Falkor verifiers now write the canonical Neo4j shape (`:Entity` + `is_verifier`, `verifier_kind`/`verifier_params`, shared human key, dashed uuid), the `REFERENCES` edge, recall's `needs_review` props, refreshed probe stamps, and the same namespace fences on link/edge/flag writes; `upsert_verifier` on both engines adopts legacy nodes (unstamped Neo4j, legacy Falkor `:Verifier`) in place. Falkor verifies the binding and edge safety in the same write, preserving the node, observations and all relationship metadata across retries. Adoption recognizes both historical default-namespace hashes and refuses a competing canonical binding in the same silo.
-- `src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py` (#1253): `close_todo` and bulk stale-close complete linked open TEMPORAL reminders in the same statement (no orphaned reminders); `close_stale_todos` returns the Neo4j preview shape (`preview`/`preview_count`/`older_than_days`, actual `closed_count` from the closing statement, 1..365 clamp, default 60d, namespace exact-silo filter) so MCP dry-run counts match committed state. `create_todo` source default aligned to `claude-code`.
-- `src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py` (#1254): scalar-rebuild receipts use the canonical `scalar_rebuild_repair_key`, synthetic view key, operation kind and `ingest_apply` source family; unscoped claims exclude operation-scoped kinds; claim/complete keep lease, token, fence-generation and current-version identity guards. Missing operations surface separately: `services/derived_rederive.py` no longer classifies `GraphOperationNotImplemented` as a provider fault (batch stops, item stays pending, no attempt spent), the two plain Falkor `NotImplementedError` raises became named GONIs, and the `erasure.fence` operation name is `erasure_fence` on both backends.
-- `src/menhir/infrastructure/episode_maintenance.py`, `falkor_backend/lifecycle_and_repairs.py` (#1255): the seven-day orphan eligibility floor is clamped inside both backends (Falkor previously passed the caller's value through), `:ErasureMarker`-carrying episodes are never eligible, Falkor deletions journal the actually-deleted uuids captured from the mutation (Neo4j log now reports the actual bound), and the Falkor `dry_run` default/keyword shape matches Neo4j.
-- `src/menhir/infrastructure/work_artifact_repository.py`, `falkor_backend/todos_and_artifacts.py`, `services/artifact_reconciliation_service.py` (#1256): activation verifies constraints by name (`SHOW CONSTRAINTS` on Neo4j; `CALL db.constraints()` introspection plus native UNIQUE install on Falkor, which previously reported ready unconditionally under wrong constraint names); the Falkor locator backfill ports the Neo4j legacy legs (version_kind, integrity_algorithm, resolution_status, schema_version=2, domain `locator_key`, unresolved keys cleared); preflight on both engines counts stale schema versions and missing version-kind/integrity-algorithm, gated in `prepare_sources`; Falkor mark-unresolved stamps schema v2 and returns the `applied` contract; source uuids are dashed on both engines.
-- `src/menhir/infrastructure/graph_repository_contracts.py` (new), `graph_backend.py`, `neo4j_backend/__init__.py`, `falkor_backend/__init__.py` (#1257, integrated Codex implementation above): typed `Protocol` contracts for the todos/candidates/verifiers/view-projection-repairs accessors on the base class and both concrete backends, guarded by signature-parity tests. `src/menhir/infrastructure/graph_telemetry.py` (new) emits backend/operation/query-fingerprint/outcome/rows at DEBUG from both store `execute` boundaries (never query text or params). `tests/infrastructure/test_graph_access_boundary.py` derives the GraphBackend operation inventory from source and fails CI on undeclared operations invoked from proven backend receivers.
-- Review fixes on this branch (#1252/#1254 + CI guards): verifier adoption selection runs in Python before any mutation (conflicting stored key disqualifies even an old `:Verifier`, keyless fallback requires the complete normalized binding including params, canonical identity preferred, ambiguity fails closed, Falkor copy-adoption refuses cross-silo/unexpected edges and preserves edge `created_at`); `ViewProjectionRepairService` surfaces `GraphOperationNotImplemented` instead of recording it as a dispatch failure; neo4j `ANN401` and Falkor artifact `C901` ratchet violations fixed without raising baselines, adoption uses the dialect clock, and the census classifies the adoption delete.
-- Tests: offline stub parity suites per repository plus `tests/infrastructure/test_repository_backend_parity.py`, one parametrized both-engine workflow suite (TODO preview/reminder, candidate promotion, verifier evidence + legacy adoption, repair fencing, orphan safeguards, artifact prepare-twice) that runs on disposable Neo4j/FalkorDBLite in CI. Two existing Neo4j tests updated for the stricter activation verification and new preflight counters.
