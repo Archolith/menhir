@@ -16,6 +16,7 @@ import uuid
 from typing import Any
 
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason, should_trip_circuit
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.observability import LlmUsageControlSignal
 from menhir.infrastructure.openai_rate_limit import (
     await_with_backoff_aware_timeout,
@@ -47,7 +48,14 @@ async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
 
 def _is_provider_fault(exc: Exception) -> bool:
     """True when a failed rederive call says nothing about the item: timeout, connection, 429/5xx,
-    open breaker, billing, rejected credentials, an unknown model, or an unimplemented backend."""
+    open breaker, billing, rejected credentials, an unknown model, or an unimplemented backend.
+
+    A missing *graph* operation is none of those (#1254): it is a backend capability gap, not a
+    transient provider fault, and callers surface it separately instead of deferring/spending
+    attempts as if the item had failed.
+    """
+    if isinstance(exc, GraphOperationNotImplemented):
+        return False
     if isinstance(exc, NotImplementedError):
         return True
     if should_trip_circuit(exc) or rate_limit_category(exc) is not None:
@@ -306,6 +314,12 @@ async def run_derived_rederive(
                     counts["stopped"] = "llm_usage_control"
                     break
                 except Exception as exc:  # error class only; never the message (may echo content)
+                    if isinstance(exc, GraphOperationNotImplemented):
+                        # Capability gap, named by backend+operation and carrying no content:
+                        # stop the batch, leave the item pending, spend no attempt (#1254).
+                        counts["stopped"] = "missing_operation"
+                        logger.warning("derived_rederive stopped: missing graph operation %s", exc)
+                        break
                     if _is_provider_fault(exc):
                         # Outage, throttling, billing or config: not the item's fault. Stop, leave
                         # pending, no attempt (#874). Defer the item so a call that always times out
@@ -381,6 +395,12 @@ async def run_derived_rederive(
         except LlmUsageControlSignal:
             counts["stopped"] = "llm_usage_control"
             break
+        except GraphOperationNotImplemented as exc:
+            # Missing operation (backend + operation names only, no graph data): surface it
+            # separately -- stop the batch, leave the item pending, spend no attempt (#1254).
+            counts["stopped"] = "missing_operation"
+            logger.warning("derived_rederive stopped: missing graph operation %s", exc)
+            break
         except Exception as exc:  # one item's graph fault must not end the batch; class name only
             counts["errors"] += 1
             logger.warning(
@@ -399,7 +419,7 @@ async def run_derived_rederive(
     # #1005: an outage stop or any spent attempt makes the run unsuccessful in the scheduler's
     # record. A budget refusal (llm_usage_control) is a decision, not a failure.
     if (
-        counts.get("stopped") == "provider_unavailable"
+        counts.get("stopped") in {"provider_unavailable", "missing_operation"}
         or counts.get("stopped_embedding")
         or counts["errors"]
     ):

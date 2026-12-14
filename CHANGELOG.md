@@ -1,3 +1,141 @@
+## 2026-12-13 - Observation tools move to agent tier; held-bytes quotas; write attribution (P4)
+
+- The five observation tools (`begin_project_observation`, `put_project_observation_chunk`,
+  `get_project_observation_status`, `abort_project_observation`, `apply_project_observation`) are
+  now agent tier (OAuth scope `menhir:write`). The snapshot staging tools, `host_repository` and
+  `unhost_repository` stay operator tier; `list_hosted_repositories` stays readonly. The receive-mode
+  gate still applies.
+- Staging quotas count held bytes: a RECEIVING upload counts its declared size, any other staged
+  upload counts the bytes still on disk (zero once dropped). New `max_staged_bytes_per_principal`
+  (default 512 MiB, never above `disk_budget_bytes`; an explicit larger value is refused at
+  construction) and the instance `disk_budget_bytes` are both enforced at begin and re-checked after
+  the reservation is written, so concurrent begins cannot both be admitted. The refusal code is
+  `snapshot.upload.staged_bytes_for_principal`. Sealed-but-unapplied uploads no longer escape the
+  caps.
+- Every structure publication records who wrote it on the project identity, in the same statement
+  as the publication check (`last_write_by`, `last_write_source`, `last_write_auth`,
+  `last_write_at`). A refused write leaves the previous attribution untouched.
+  `query_structure(query_type="projects")` rows carry a `last_write` object (null if never
+  attributed). Source is `observation:<upload_id>` for remote applies, the session id for local
+  ingest, and `system:watcher` / `system:rescan` for background writes.
+- Under the shared static key the principal is the self-declared `x-menhir-user-id`, so the
+  per-principal cap is fairness, not isolation, and attribution reports `auth: self_declared`.
+  Registered client tokens and OAuth report `verified`; background writes report `system`.
+- `menhir sync --send-observation` and the standalone `menhir-scanner --send-observation` now accept
+  an agent key: `MENHIR_AGENT_KEY`, then (CLI only) `MENHIR_API_KEY`, then `MENHIR_OPERATOR_KEY`.
+  Plain `menhir sync` (source-archive upload) still requires `MENHIR_OPERATOR_KEY`.
+- `menhir-scanner --send-observation` now prints the same success line as `menhir sync`:
+  `Applied observation: <outcome> (project <id>, scan generation <n>)`.
+- `pip install -e scanner` now stops with a message to use `pip install ./scanner` (the build
+  vendors menhir modules into the wheel, so an editable install could not import them).
+
+## 2026-12-13 - Apply client observations to remote projects (P3b)
+
+- `begin_project_observation` now requires `host_label`, `root_path` and `scan_started_at`
+  (positive integer, Unix nanoseconds) and takes optional `name`, defaulting to the last
+  component of `root_path`. The envelope is validated before anything is reserved
+  (`snapshot/observation_envelope.py`); invalid fields are refused with
+  `observation.host_label`, `observation.root_path`, `observation.name` or
+  `observation.scan_started_at`.
+- New operator-tier tool `apply_project_observation`, taking `upload_id`: it applies a
+  validated, sealed observation to the structure graph without reading the client
+  checkout (`services/observation_apply.py` settles the remote identity from the envelope
+  and the observation's repository, then writes the supplied scan). It is idempotent per
+  upload — repeating the call returns the stored outcome without applying again. Refusals
+  carry `observation.unhosted`, `observation.stale_order`, `observation.name_owned`,
+  `observation.stale_scan`, `observation.frozen`, `observation.invalid`,
+  `observation.not_validated` or `observation.apply_in_progress`.
+- `menhir sync --send-observation PROJECT_KEY` now sends that envelope, accepts `--name`
+  and `--host-label` (default: sanitized hostname), and applies the observation after
+  validation. It no longer leaves the graph unchanged: a validated send publishes the
+  project structure. It still never falls back to a source archive.
+- Ordering is never-backwards: an applied observation records its `scan_started_at` as
+  the identity's `last_observation_at`, and a later apply whose start is not after the
+  stored value is refused (`StaleObservation`, surfaced as `observation.stale_order`).
+  Local ingest passes no observation time and is unaffected.
+- The standalone scanner (`python -m menhir_scanner PATH --send-observation KEY`) sends the same
+  envelope, accepts `--name` and `--host-label`, and applies after validation, like `menhir sync`.
+- FalkorDB: the name-ownership check in the publication guard collects owner ids before matching
+  rival identities. The previous form failed with "No record was given to locate a value with
+  alias owner" when no project entity matched the name yet.
+- An apply whose scan generation is superseded by a concurrent write is retried, up to three
+  attempts in all; the result reports `attempts`.
+- The remote-project lookup fails closed: when the graph cannot answer it, local ingest and
+  the symbol rescan refuse, and the watcher reports every project as
+  `remote_check_unavailable` and scans none.
+- Remote projects — identity host `remote:<host_label>` — are skipped by the structure
+  watcher (status `remote`), the background symbol rescan and Beacon evidence capture,
+  and are refused by local ingest; they are updated only by observation upload
+  (`services/remote_projects.py`).
+- Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`,
+  `tests/infrastructure/test_p3b_observation_order.py` and
+  `tests/mcp/test_observation_apply_tool.py`.
+- Staging fixes: the staging sweep now actually protects an in-flight apply (a terminal
+  record whose apply is `applying`, started under an hour ago, keeps its record and bytes
+  past `terminal_retention_s`); and `apply_project_observation` decodes the staged
+  observation on a worker thread instead of blocking the event loop.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-13 - Hosted repositories, remote binding hosts and one identity per structure name
+
+- Operators can register a repository the server hosts: `host_repository(remote_url)` and
+  `unhost_repository(remote_url)` (operator tier) and `list_hosted_repositories`. The registry is
+  the Part 1 repository subset in the graph on both backends: `(:Repository {hosted})` with a
+  `(:RepositoryAlias {kind:'remote', key})` keyed by `remote_key`, uniquely constrained. Hosting is
+  idempotent; unhosting leaves existing projects alone.
+- Identity bindings can now live on a remote host: `remote_host(label)` returns `remote:<label>`
+  (label `[a-z0-9][a-z0-9.-]{0,63}`), which can never equal a server hostname. The host is threaded
+  through `bind_project_identity`, `lookup_project_root_binding`, `active_project_id_for_root` and
+  the backends' `write_project_structure`; every existing caller keeps the server host.
+- `settle_remote_checkout` binds a client checkout without reading the filesystem or running git:
+  only a hosted repository, a new `(host, root)` is minted, a binding naming another repository is
+  refused and never rebound. Nothing calls it yet; applying observations is the next phase.
+- Behaviour change for every structure write, local included: a structure name belongs to one
+  active identity. A write is refused with `StructureNameOwned` when another project id whose
+  binding is still `bound` already owns the name; a superseded owner (after `identity_action=new`)
+  may be replaced.
+- Concurrency fix: on Neo4j two different identities publishing the same unclaimed structure name
+  at once could both commit a project entity (each locked only its own identity). A name-bearing
+  write now first takes an exclusive `(:StructureNameLock {name})` (unique constraint
+  `structure_name_lock_unique`, created by the schema bootstrap), then the identity guard, so the
+  loser is refused with `StructureNameOwned`. Lock order is name, then identity.
+- Tests: `test_p3a_remote_identity.py` (offline) and `test_p3a_remote_identity_online.py` (CI
+  online job), `test_hosted_repository_registry*.py`; tool inventory lists gained the three tools.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-13 - A linked Git worktree can be ingested as its own project
+
+- `ingest_project` (and the structure watcher) now accept a live linked worktree as a project of its
+  own. The first ingest returns `needs_decision`, like any new directory; an operator
+  `identity_action=new` gives it its own identity bound to that directory. Nothing adopts or touches
+  the primary checkout's project, and a worktree whose folder name matches an already-recorded
+  project still needs a distinct `name`.
+- Submodules, stale or unresolvable worktrees and directories missing on the host are still refused.
+  A write whose directory changed kind since the scan started is refused.
+- `normalize_repository` moved to `domain/repository_identity.py` as `remote_key` (same behaviour;
+  the old name remains an alias).
+
+## 2026-12-13 - One file-selection ruleset for local ingest and client scans
+
+- `ProjectScanner.scan` now selects files exactly as the client observation scan does, so
+  `ingest_project` and `menhir sync --observation` index the same files and report the same
+  `omitted_files`. Inside a Git work tree that does not ignore the directory (linked worktrees
+  included) the candidates are tracked files plus untracked files Git does not ignore
+  (`git ls-files`); elsewhere the walk applies the root's own `.gitignore`. Both modes omit
+  secret-named files (`.env`, keys), symlinks and junctions, reserved, `:` and case-colliding
+  names, and files over 2 MB, and count them. Git mode needs the git executable; without it
+  the scan uses the walk with the root `.gitignore`. Other git failures (timeout, non-zero
+  exit, unreadable index, unmerged entries) refuse the scan. Behaviour change for local ingest: secret-named and oversize files and
+  in-root file symlinks are no longer indexed, untracked files in a repository now are, and a
+  parent repository's ignore rules apply to a subdirectory scanned on its own.
+- `scan_observation` is the shared scan plus client-only refusals (transfer limits, missing
+  parser). `snapshot/observation_scan._Selector`, the tracked-files helper and the "no tracked
+  files" refusal are gone. A `go.mod` is read through the scan reader and only when selected.
+  Scanner schema version 14 invalidates stored fingerprints so projects re-scan.
+- `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
+  `test_local_scanning_is_untouched_by_this_work`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Preview and stage project structure from a local scanner
 
 - Added a standalone scanner and `menhir sync . --check --observation` for offline review.
@@ -80,84 +218,4 @@
   `test_gate_relaxations` source scans retargeted to the settings_model
   module set. `scripts/quality_ratchet_baseline.json` regenerated with
   rule totals unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Docs: describe the code layout after the god-file decomposition
-
-- `.agent/work-sections.md`, `.agent/architecture.md`, `docs/your-data.md` and
-  `.agent/workflows/troubleshoot_enrichment_stalls.md` now name each split
-  facade together with its `<stem>_<topic>.py` submodule family (globs where
-  they match exactly the facade and its own modules), and architecture.md
-  explains the facade convention and that tests patch the owner submodule.
-- Removed the leftover "(stacked)" markers from the split entries in
-  `CHANGELOG.md` and `CHANGELOG-archive.md`.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split mcp/contracts into core and topic modules
-
-- `src/menhir/mcp/contracts.py` (973 lines) is now a facade
-  re-exporting the full original surface from `contracts_core.py`
-  (JSON helpers, `ToolScope`, tier allow; logger name preserved)
-  and five modules (`_query_auth` — allowlist cache/proxy and the
-  mutable add_memory rate-limit state with its mutators, `_scope`,
-  `_resource`, `_metadata`, `_tool`), largest 390 lines. Bodies
-  moved verbatim; module name set (68) and all signatures unchanged.
-- Test seams retargeted from the facade to the resolving
-  submodules (81 `monkeypatch.setattr(contracts, ...)` sites across
-  20 files, plus `patch.object`/string-target forms in the
-  cf118/precompute/destructive-audit tests, the cf89 sweep-cursor
-  assignments and cf115 source scan); the REST-route bind fixture
-  also patches the facade names `route_tools` resolves at call time.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +2).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules
-
-- `src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py`
-  (996 lines) is now a facade re-exporting the full original surface
-  from `_turn_evidence_cypher_core.py` (time helpers,
-  `advance_keys_cypher_falkor`) and four modules (`_evidence`,
-  `_counting`, `_purge`, `_receipts`), largest 320 lines. Bodies
-  moved verbatim; module name set (45) and all 19 signatures
-  unchanged.
-- Auto-mutation census keys and the sync-guard `EXISTS {` count
-  retargeted to the owning submodules (purge/counting/receipts).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +5: the new submodules
-  join the existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split backend_protocol into section protocols
-
-- `src/menhir/core/backend_protocol.py` (950 lines) is now a facade
-  composing `MemoryBackend` from seven section protocols
-  (`_ingest`, `_recall`, `_structure`, `_ops`, `_telemetry`,
-  `_todos`, `_temporal`), largest 204 lines. All 99 method
-  signatures moved verbatim; `dir(MemoryBackend)`, signatures, and
-  runtime-checkable `isinstance` semantics unchanged.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split cli/setup into core and topic modules
-
-- `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting
-  the full original surface from `cli_setup_core.py`
-  (`SetupError`/`SetupItem`, provider/compose key tables, and
-  `_restrict_secret_file` — moved here to break an apply/command
-  import cycle) and seven modules (`_env`, `_falkor`, `_envwrite`,
-  `_discovery`, `_apply`, `_interactive`, `_command`), largest 228
-  lines. Bodies moved verbatim; module name set (64), all 30
-  signatures, and the original 13-name `__all__` (as a subset)
-  unchanged.
-- Backend-choice test seams retargeted from the facade to the
-  resolving submodules (`cli_setup_interactive`/`_apply`/`_falkor`).
-  Also fixed in this stack: the autouse saga-latch reset in
-  `tests/conftest.py` now clears `runtime_saga` (where the latch
-  lives post-#1286) instead of only the runtime facade's stale copy,
-  which had made refusal poisoning xdist-scheduling-dependent.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +1: `_command` joins the
-  existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

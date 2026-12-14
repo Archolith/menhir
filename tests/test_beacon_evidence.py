@@ -177,6 +177,22 @@ def test_unindexed_project_fails_closed(tmp_path: Path) -> None:
         dump_evidence(_reader(root=None), "fixture", tmp_path)
 
 
+def test_remote_project_is_refused_without_touching_disk(tmp_path: Path, monkeypatch) -> None:
+    """A remote checkout's root text may exist on the server; it must never be scanned or git-read."""
+    import menhir.services.beacon_evidence as evidence
+
+    reader = _reader(root=str(tmp_path), fingerprint="fp")
+    reader._guard_state["remote"] = True
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("disk was touched for a remote project")
+
+    monkeypatch.setattr(evidence, "read_git_state", _boom)
+    monkeypatch.setattr(evidence, "ProjectScanner", _boom)
+    with pytest.raises(BeaconEvidenceError, match="remote project"):
+        dump_evidence(reader, "fixture", tmp_path)
+
+
 def test_root_mismatch_fails_closed(tmp_path: Path) -> None:
     with pytest.raises(BeaconEvidenceError, match="does not match"):
         dump_evidence(_reader(root="C:/somewhere/else"), "fixture", tmp_path)

@@ -705,7 +705,14 @@ class ArtifactReconciliationService:
                 f"{schema.get('constraints_missing', [])}"
             )
         after = self.source_preflight()
-        if after.get("missing_source_uuids") or after.get("missing_locator_keys"):
+        incomplete_keys = (
+            "missing_source_uuids",
+            "missing_locator_keys",
+            "stale_schema_versions",
+            "missing_version_kinds",
+            "missing_integrity_algorithms",
+        )
+        if any(after.get(key) for key in incomplete_keys):
             raise RuntimeError(f"artifact reconciliation preparation incomplete: {after}")
         return {
             "preflight": preflight,

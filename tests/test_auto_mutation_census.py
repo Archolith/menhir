@@ -75,7 +75,7 @@ ALLOWED = {
     ("cleanup_orphan_episodes", f"{_ADAPTER_RESET}.cleanup_orphan_episodes"): (
         "delegate", "adapter forwards to the repository"),
     ("cleanup_orphan_episodes",
-     "infrastructure/neo4j_backend/__init__.py::Neo4jBackend.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
+     "infrastructure/neo4j_backend/factories.py::FactoriesMixin.episode_maintenance._Neo4jEpisodeMaintenanceFacade.cleanup_orphan_episodes"): (
         "delegate", "Neo4jBackend facade forwards to EpisodeMaintenanceRepository"),
     ("bridge_and_delete_falkor",
      "infrastructure/falkor_backend/consolidation.py::FalkorConsolidationRepository.bridge_and_delete"):
@@ -113,17 +113,17 @@ GATED_FUNCTIONS = {
 #: reachable only from a journal replay or an unmerge.
 _I = "infrastructure/"
 CLASSIFIED = {
-    _I + "consolidation_queries.py::ConsolidationRepository.bridge_and_delete":
+    _I + "consolidation_queries_decay.py::DecayMixin.bridge_and_delete":
         ("automatic", "decay deletion; gated in _run_decay"),
-    _I + "consolidation_queries.py::ConsolidationRepository.delete_entities_returning_uuids":
+    _I + "consolidation_queries_session.py::SessionMixin.delete_entities_returning_uuids":
         ("automatic", "TTL sweep and delete_entity; TTL entry gated"),
-    _I + "consolidation_queries.py::ConsolidationRepository.delete_session_nodes":
+    _I + "consolidation_queries_session.py::SessionMixin.delete_session_nodes":
         ("automatic", "session purge; no caller beyond the adapter delegate"),
-    _I + "correlation_queries.py::CorrelationRepository.merge_entity":
+    _I + "correlation_queries_merge.py::CorrelationMergeMixin.merge_entity":
         ("automatic", "entity merge; gated in MergeCoordinator"),
     _I + "episode_maintenance.py::EpisodeMaintenanceRepository.cleanup_orphan_episodes":
         ("automatic", "orphan episode cleanup; gated helper"),
-    _I + "correlation_queries.py::CorrelationRepository.restore_merge_snapshot":
+    _I + "correlation_queries_snapshots.py::CorrelationSnapshotMixin.restore_merge_snapshot":
         ("replay-only", "unmerge restores a prior merge"),
     _I + "candidate_repository.py::CandidateRepository.reject_candidate":
         ("operator", "candidate rejection"),
@@ -131,9 +131,9 @@ CLASSIFIED = {
         ("operator", "operator-requested erasure"),
     _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade":
         ("operator", "namespace delete"),
-    _I + "turn_evidence_repository.py::TurnEvidenceRepository.purge_namespace":
+    _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace":
         ("operator", "namespace purge"),
-    _I + "todo_repository.py::TodoRepository.delete_todo": ("operator", "explicit todo delete"),
+    _I + "todo_repository_read.py::TodoReadMixin.delete_todo": ("operator", "explicit todo delete"),
     _I + "base/work_artifact_base_declarations.py::DeclarationMixin.delete_artifact":
         ("operator", "explicit artifact delete"),
     _I + "typed_assertion_models.py::_record_cypher":
@@ -158,21 +158,21 @@ CLASSIFIED = {
         ("derived", "scalar projection rebuild"),
     _I + "schema.py::get_scalar_state_activation_queries":
         ("derived", "scalar state activation"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_file_entities":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_contains_repo_edges":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_derived_edges":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_derived_edges":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_directories":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_role_entities":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._delete_stale_role_entities_multi":
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi":
         ("derived", "code index rebuild"),
-    _I + "structure_queries.py::StructureGraphWriter._write_symbols":
+    _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols":
         ("derived", "code index rebuild"),
-    _I + "turn_evidence_repository.py::TurnEvidenceRepository.retire_prior_version_occurrences":
+    _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
         ("derived", "evidence version retirement"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
         ("operator", "explicit scalar-state migration; no caller in src"),
@@ -183,7 +183,7 @@ CLASSIFIED = {
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
     _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":
         ("derived", "removes a rejected Graphiti twin during fenced publish compensation"),
-    _I + "falkor_backend/__init__.py::FalkorBackend.reset_incomplete_replay_episode":
+    _I + "falkor_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
         ("replay-only", "clears an unpublished queue node before replay into the target"),
     _I + "falkor_backend/_consolidation_cypher_gates.py::bridge_and_delete_falkor":
         ("automatic", "native decay deletion behind the same _run_decay switch"),
@@ -203,11 +203,11 @@ CLASSIFIED = {
         ("automatic", "native implementation behind the same gated orphan cleanup"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":
         ("derived", "retires superseded scalar projections"),
-    _I + "falkor_backend/projection_lifecycle.py::FalkorProjectionLifecycleRepository.record_preparation_report":
+    _I + "falkor_backend/projection_lifecycle_retained.py::ProjectionRetainedMixin.record_preparation_report":
         ("derived", "prunes per-host upgrade status reports untouched for 30 days"),
-    _I + "falkor_backend/todos_and_artifacts.py::FalkorTodoRepository.delete_todo":
+    _I + "falkor_backend/todos_and_artifacts_todo_read.py::FalkorTodoReadMixin.delete_todo":
         ("operator", "explicit todo delete"),
-    _I + "neo4j_backend/__init__.py::Neo4jBackend.reset_incomplete_replay_episode":
+    _I + "neo4j_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
         ("replay-only", "#469 ingest-replay redoes a crashed run's unpublished queue node in the target"),
     _I + "namespace_rebuild_erase.py::EDGE_CYPHER":
         ("replay-only", "#469 ingest-reextract drops edges only the erased twins supported"),

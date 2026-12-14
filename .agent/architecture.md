@@ -232,7 +232,13 @@ Direction:
 - future capacity control will reserve llama.cpp throughput for delegate versus memory workloads
 - live episode telemetry now carries a coarse `processing_stage` plus finer `processing_substage` and current LLM task metadata so stalled Graphiti calls can be correlated with the LLM task in flight
 - The standalone scanner wheel packages the same ProjectScanner sources as the server.
-  `snapshot/observation_scan.py` restricts file selection before parsing. `snapshot/observation.py`
+  File selection is one ruleset for local ingest and client scans, owned by
+  `infrastructure/project_scanner_selection.py` and applied inside `ProjectScanner.scan`: git
+  mode (`ls-files` tracked plus untracked-not-ignored, when the root is in a work tree that does
+  not ignore it) or walk mode (root's `.gitignore`), then symlink, secret-name, unrepresentable
+  name, collision and 2 MB rules, with `omitted_files` counted by the scanner.
+  `snapshot/observation_scan.py` is that scan plus client-only refusals (transfer limits, missing
+  parser, unmerged index, unsafe `.gitignore`). `snapshot/observation.py`
   carries every scan field except host-local and server-assigned ones, validates canonical JSON
   and safety bounds on both ends (refusing, never dropping) and `observation_to_scan` rebuilds
   the scan for the server. Observation uploads
@@ -623,6 +629,7 @@ The system has a working ingestion pipeline:
    - the deterministic scan is intentionally heuristic and currently strongest for Python projects; parser depth for other languages is present but shallower
    - symbol extraction uses the AST; each `:Symbol` node carries `name`, `kind`, `line_no`, `signature`, `docstring`, `parent`, and `decorator`; capped at 200 symbols per file
    - after the structural write, a best-effort narrative episode is queued so Graphiti can extract a semantic overview of the same project
+   - scan roots are classified from files (`infrastructure/repo_topology.classify_root`, never `git`). A clone, a plain directory and a live linked worktree are scannable; each is its own project with its own `:ProjectIdentity` (first ingest returns `needs_decision`; only an operator `identity_action=new` mints). Submodules, stale/unresolvable `.git` pointers and missing roots are refused. A worktree sharing a basename with a project recorded at another root is refused unless given a distinct `name` (fork rule). Checkouts of one repository share `domain/repository_identity.remote_key`; no parent pointer is stored. A write whose root kind changed since scan start is refused (`expected_kind`)
    - **incremental diff**: on re-scan, stored `file_mtime` values are compared to current mtimes; only files with changed mtimes have their symbols deleted and rewritten — unchanged files are skipped entirely
    - **heat tracking**: `hot_count` on file/entrypoint/config/test nodes is incremented each time a file appears in the incremental diff; surfaces as `[hot:N]` in `query_structure("files")`
    - **background error surfacing**: fire-and-forget background writes (`_do_write`, `_background_symbol_rescan`) push errors to a server-side deque; `routes.backend_invoke` drains and attaches as `x-yawn-bg-warnings` header; `BackendClient` reads and stores; `BaseTool.execute` appends `[background-error]` lines to the next MCP tool response

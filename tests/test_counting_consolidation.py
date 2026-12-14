@@ -560,7 +560,7 @@ def _wipe_label_counts(path: Path) -> tuple[int, int]:
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "fname",
-    ["memory_queries_erasure.py", "memory_queries_namespace_erase.py", "turn_evidence_repository.py"],
+    ["memory_queries_erasure.py", "memory_queries_namespace_erase.py", "turn_evidence_repository_purge.py"],
 )
 def test_every_watermark_wipe_site_that_names_event_also_names_counting(fname):
     # Fails if a namespace-delete / watermark-reset query is added or edited without the new label:

@@ -14,6 +14,8 @@ where its catalog put it. Release notes list every bump.
 Catalog 2: ``get_client_context`` moved from operate to core.
 Catalog 3: ``delete_memories`` and ``list_namespace_memories`` added to curate (#476).
 Catalog 4: ``list_candidates`` and ``review_candidate`` added to curate (#431).
+Catalog 5: ``host_repository`` and ``unhost_repository`` added to curate,
+``list_hosted_repositories`` added to core (P3a hosted-repository registry).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from dataclasses import dataclass
 
 from menhir.tiers import TIER_RANK, tier_allows
 
-CATALOG_VERSION = 4
+CATALOG_VERSION = 5
 
 CORE = "core"
 CURATE = "curate"
@@ -51,6 +53,7 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "add_todo": (CORE, 1),
     "close_todo": (CORE, 1),
     "close_stale_todos": (CORE, 1),
+    "list_hosted_repositories": (CORE, 5),
     # curate: shaping memory, conflicts, artifacts, todos and ingest
     "flag_memory": (CURATE, 1),
     "unflag_memory": (CURATE, 1),
@@ -88,6 +91,8 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "link_memory_to_todo": (CURATE, 1),
     "ingest_document": (CURATE, 1),
     "ingest_project": (CURATE, 1),
+    "host_repository": (CURATE, 5),
+    "unhost_repository": (CURATE, 5),
     # operate: runtime health, enrichment and scheduler control
     "get_memory_stats": (OPERATE, 1),
     "view_entropy": (OPERATE, 1),

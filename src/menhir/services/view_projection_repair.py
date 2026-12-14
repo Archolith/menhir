@@ -10,10 +10,15 @@ is retried on later passes.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any, Protocol
 
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
+
+logger = logging.getLogger(__name__)
 
 
 class RepairStore(Protocol):
@@ -25,6 +30,10 @@ class RepairStore(Protocol):
     def complete(self, claim: ViewProjectionRepairClaim) -> bool: ...
 
     def fail(self, claim: ViewProjectionRepairClaim, error: str) -> bool: ...
+
+    def release(self, claim: ViewProjectionRepairClaim) -> bool:
+        """Return a claim to pending without recording a failure (optional capability)."""
+        ...
 
     def terminal_not_rebuildable(
         self, claim: ViewProjectionRepairClaim, reason: str
@@ -74,6 +83,11 @@ class ViewProjectionRepairService:
         finalize after lease loss because every transition is token- and lease-conditional.
         ``namespaces`` limits the pass to those namespaces' receipts, ``operation_id`` to one
         producer's. ``as_of`` pins the scalar evaluation time (default: now, as the live fold).
+
+        A rebuild raising ``GraphOperationNotImplemented`` propagates out of the pass
+        (#1254): the current and all undispatched claims are first released back to
+        pending (claim-time attempt increment undone, no failure recorded), so the
+        abort neither burns retry budget nor leaves the batch leased until expiry.
         """
         claim_kwargs: dict[str, Any] = {
             "owner_id": owner_id, "limit": limit, "lease_seconds": lease_seconds,
@@ -92,9 +106,15 @@ class ViewProjectionRepairService:
             "lost_claim": 0,
             "results": [],
         }
-        for claim in claims:
-            outcome, detail = self._dispatch(claim, pinned)
-            transitioned = self._transition(claim, outcome, detail)
+        for index, claim in enumerate(claims):
+            try:
+                outcome, detail = self._dispatch(claim, pinned)
+                transitioned = self._transition(claim, outcome, detail)
+            except GraphOperationNotImplemented:
+                # Permanent capability gap (#1254): release this claim and every
+                # undispatched one still leased by this pass, then surface the error.
+                self._release_claims(claims[index:])
+                raise
             if transitioned:
                 summary[outcome] += 1
             else:
@@ -106,6 +126,20 @@ class ViewProjectionRepairService:
                 "detail": detail,
             })
         return summary
+
+    def _release_claims(self, claims: Iterable[ViewProjectionRepairClaim]) -> None:
+        """Best-effort release of leased claims; never masks the error being surfaced."""
+        release = getattr(self._store, "release", None)
+        if release is None:
+            return
+        for claim in claims:
+            try:
+                release(claim)
+            except Exception:  # noqa: BLE001 - the GONI being surfaced must not be masked
+                logger.warning(
+                    "view_projection_repair: could not release claim %s",
+                    getattr(claim, "repair_key", "<unknown>"),
+                )
 
     def _dispatch(
         self, claim: ViewProjectionRepairClaim, pinned: dict[str, Any] | None = None
@@ -157,6 +191,11 @@ class ViewProjectionRepairService:
                 "terminal_not_rebuildable",
                 f"unsupported View projection kind: {kind or '<missing>'}",
             )
+        except GraphOperationNotImplemented:
+            # Permanent capability gap, not a dispatch failure (#1254): surface it before
+            # the broad catch so the claim is neither failed (no retry budget burned) nor
+            # completed. The claim stays leased until expiry, then is reclaimable.
+            raise
         except Exception as exc:  # noqa: BLE001 - durable queue must record dispatch failures
             return "failed", f"dispatch failed: {type(exc).__name__}: {exc}"
 

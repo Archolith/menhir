@@ -177,7 +177,10 @@ def test_cf168_blast_radius_and_capture_name_the_same_set() -> None:
 
     assert "TurnEvidence" in NAMESPACE_ERASE_PREDICATE
     assert "ScalarConsolidationWatermark" in NAMESPACE_ERASE_PREDICATE
-    source = (_SRC / "infrastructure/neo4j_backend/__init__.py").read_text(encoding="utf-8")
+    source = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((_SRC / "infrastructure/neo4j_backend").glob("*.py"))
+    )
     assert source.count("+ NAMESPACE_ERASE_PREDICATE") >= 2
     inline = [
         line
@@ -359,7 +362,7 @@ def test_cf142_predicate_anchors_a_basename_on_a_path_boundary() -> None:
 def test_cf142_no_unanchored_ends_with_survives_in_the_resolver() -> None:
     """The invariant: one decision, five implementations, and it was the odd one out that wrote
     the edge a user-facing tool reads back."""
-    source = (_SRC / "infrastructure/todo_repository.py").read_text(encoding="utf-8")
+    source = (_SRC / "infrastructure/todo_repository_create.py").read_text(encoding="utf-8")
     assert "structure_path ENDS WITH $file_path" not in source
 
 
@@ -367,7 +370,7 @@ def test_cf142_create_todo_still_issues_the_same_calls() -> None:
     """The narrower fix was chosen deliberately: existing tests pin the number and order of the
     neo4j calls create_todo makes, so the predicate is corrected in place rather than the writer
     being deleted in favour of deriving from :TodoLocation."""
-    tree = ast.parse((_SRC / "infrastructure/todo_repository.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_SRC / "infrastructure/todo_repository_create.py").read_text(encoding="utf-8"))
     fn = next(
         n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "create_todo"
     )
@@ -384,7 +387,7 @@ def test_cf142_every_copy_routes_through_the_shared_predicate() -> None:
     )
     offenders = []
     for rel in (
-        "infrastructure/todo_repository.py",
+        "infrastructure/todo_repository_create.py",
         "infrastructure/work_artifact_repository.py",
     ):
         if inline.search((_SRC / rel).read_text(encoding="utf-8")):

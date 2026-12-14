@@ -39,8 +39,8 @@ class ScanPathRefused(OSError):
 # The root of the scan in progress. Every scanner read checks against it, including fixed-name
 # reads (README.md, pyproject.toml) and files swapped after the walk.
 _SCAN_ROOT: ContextVar[Path | None] = ContextVar("menhir_scan_root", default=None)
-# A filtered walk also controls fixed-name reads (README, dependencies, etc.).
-# None leaves ordinary server-local scans unchanged.
+# The files the walk selected also control fixed-name reads (README, dependencies, go.mod).
+# None only outside a scan (direct calls to the read helpers).
 _SELECTED_FILES: ContextVar[dict[Path, int] | None] = ContextVar("menhir_selected_files", default=None)
 
 
@@ -52,7 +52,9 @@ def _refuse_uncontained(path: str | Path) -> None:
         file = Path(path)
         if file not in selected:
             raise ScanPathRefused("File excluded by scan selection")
-        if file.resolve() != file or file.stat().st_size != selected[file]:
+        # An edit during the scan is normal for a live checkout (the binding marks it dirty); a
+        # swap for a link or a growth past the size limit would void the selection decision.
+        if file.resolve() != file or file.stat().st_size > _MAX_FILE_BYTES:
             raise ScanReadError("Selected file changed during scan")
     root = _SCAN_ROOT.get()
     if root is not None:
@@ -264,7 +266,10 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-SCANNER_SCHEMA_VERSION = 13  # v13: tree-sitter signatures end where the body starts (v12: ast imports, per-directory stack, ranked test links #681)
+# v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
+# secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
+# where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
+SCANNER_SCHEMA_VERSION = 14
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

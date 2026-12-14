@@ -41,11 +41,20 @@ class InstalledScannerTest(unittest.TestCase):
                 patch.object(
                     ObservationUploader,
                     "_call",
-                    side_effect=[begin, {}, {"state": "VALIDATED"}],
+                    side_effect=[
+                        begin,
+                        {},
+                        {"state": "VALIDATED"},
+                        {"applied": True, "outcome": "written", "project_id": "p-1"},
+                    ],
                 ) as call,
             ):
                 main()
                 self.assertIn("receipt-1", output.getvalue())
+                self.assertIn(
+                    "Applied observation: written (project p-1, scan generation unknown)",
+                    output.getvalue(),
+                )
                 self.assertNotIn("private-key", output.getvalue())
                 self.assertEqual(
                     [item.args[0] for item in call.call_args_list],
@@ -53,10 +62,17 @@ class InstalledScannerTest(unittest.TestCase):
                         "begin_project_observation",
                         "put_project_observation_chunk",
                         "get_project_observation_status",
+                        "apply_project_observation",
                     ],
                 )
                 self.assertEqual(
                     call.call_args_list[0].args[1]["project_key"], "sample"
+                )
+                self.assertEqual(
+                    call.call_args_list[0].args[1]["root_path"], str(root.resolve())
+                )
+                self.assertEqual(
+                    call.call_args_list[3].args[1], {"upload_id": "receipt-1"}
                 )
                 contract = observation_contract()
                 begin_args = call.call_args_list[0].args[1]
@@ -73,6 +89,43 @@ class InstalledScannerTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "MENHIR_OPERATOR_KEY"):
                     main()
                 call.assert_not_called()
+
+    def test_agent_key_alone_is_accepted(self) -> None:
+        env = {
+            "MENHIR_BACKEND_URL": "https://example.invalid",
+            "MENHIR_AGENT_KEY": "agent-private-key",
+        }
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, env):
+            os.environ.pop("MENHIR_OPERATOR_KEY", None)
+            (Path(folder) / "app.py").write_text("def f(): pass\n", encoding="utf-8")
+            begin = {
+                "observation_schema": 1,
+                "upload_id": "receipt-2",
+                "chunk_bytes": 1024,
+                "total_chunks": 1,
+            }
+            args = ["menhir_scanner", folder, "--send-observation", "sample"]
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(sys, "stdout", io.StringIO()) as output,
+                patch.object(
+                    ObservationUploader,
+                    "_call",
+                    side_effect=[
+                        begin,
+                        {},
+                        {"state": "VALIDATED"},
+                        {"applied": True, "outcome": "written", "project_id": "p-2"},
+                    ],
+                ) as call,
+            ):
+                main()
+                self.assertIn(
+                    "Applied observation: written (project p-2, scan generation unknown)",
+                    output.getvalue(),
+                )
+                self.assertNotIn("agent-private-key", output.getvalue())
+                self.assertEqual(call.call_count, 4)
 
     def test_expected_observation_matches_when_configured(self) -> None:
         expected_path = os.environ.get("MENHIR_EXPECTED_OBSERVATION")

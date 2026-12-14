@@ -16,6 +16,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 MODULES = (
     "config.loopback",
     "domain.belief",
+    "domain.remote_host",
     "domain.truth.kinds",
     "domain.utils",
     "infrastructure.git_binding",
@@ -31,9 +32,11 @@ MODULES = (
     "infrastructure.project_scanner_dependencies",
     "infrastructure.project_scanner_edges",
     "infrastructure.project_scanner_imports",
+    "infrastructure.project_scanner_selection",
     "infrastructure.project_scanner_symbols",
     "infrastructure.text_io",
     "snapshot.observation",
+    "snapshot.observation_envelope",
     "snapshot.observation_scan",
     "snapshot.policy",
     "snapshot.protocol",
@@ -65,6 +68,14 @@ def relocate(path: Path) -> str:
 
 class ScannerBuildHook(BuildHookInterface):
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
+        if version == "editable":
+            # The vendored modules exist only as rewritten copies made at wheel build time;
+            # an editable install would silently lack menhir_scanner.snapshot and friends.
+            raise RuntimeError(
+                "The scanner cannot be installed in editable mode: its menhir modules are "
+                "vendored at build time. Use 'pip install ./scanner' instead of "
+                "'pip install -e scanner'."
+            )
         root = Path(self.root)
         # The source distribution carries the unchanged allowlist under shared/.
         shared = root / "shared"
