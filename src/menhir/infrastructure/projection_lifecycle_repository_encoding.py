@@ -16,7 +16,7 @@ from menhir.domain.projection_lifecycle import (
     ProjectionLifecycleCorruptionError,
     ProjectionWorkToken,
 )
-from menhir.infrastructure.neo4j import Neo4jTransaction
+from menhir.infrastructure.graph_tx_types import GraphExecutor
 
 
 def _require_nonblank(name: str, value: object) -> str:
@@ -133,4 +133,4 @@ def _work_token_from_row(row: dict[str, Any]) -> ProjectionWorkToken:
         ) from exc
 
 
-MaterializationCallback = Callable[[Neo4jTransaction, ProjectionWorkToken], str]
+MaterializationCallback = Callable[[GraphExecutor, ProjectionWorkToken], str]

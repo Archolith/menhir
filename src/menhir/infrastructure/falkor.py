@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock, RLock
+from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
@@ -113,12 +114,15 @@ class NamespaceFenceLocks:
             return [self._locks.setdefault(key, Lock()) for key in ordered_keys]
 
     @contextmanager
-    def hold(self, keys: Iterable[str | None]) -> Iterator[tuple[str, ...]]:
+    def hold(self, keys: Iterable[str | None], *, deadline: float | None = None) -> Iterator[tuple[str, ...]]:
         ordered = self.normalize_keys(keys)
         acquired: list[Lock] = []
         try:
             for lock in self._locks_for(ordered):
-                lock.acquire()
+                if deadline is None:
+                    lock.acquire()
+                elif not lock.acquire(timeout=max(0.0, deadline - monotonic())):
+                    raise TimeoutError("Falkor fence deadline expired")
                 acquired.append(lock)
             yield ordered
         finally:

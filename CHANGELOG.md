@@ -17,6 +17,12 @@
 - `query_structure(query_type="projects")` shows each project's last write, e.g.
   `[last write: by=alice auth=verified source=observation:<id>]`, when one is recorded.
 
+## 2026-12-14 - FalkorDB projection queue and certification parity (#1284)
+
+- `projection_queue_reads.py` shares scoped pending scans and receipt validation across both backends. Malformed generations are quarantined while workers continue to valid work.
+- `projection_lifecycle_pending.py` and `falkor.py` apply one commit deadline to fence acquisition, reads and the final atomic command. A slow Python callback must return before the deadline can be checked again.
+- Added offline and embedded FalkorDB tests for corrupt work, stale receipts, review holds and timeouts.
+
 ## 2026-12-14 - Preserve default namespace in isolated search lanes (#1281)
 
 - `graphiti_client_search.py` keeps explicit default searches scoped during fallback and rank tracing.
@@ -195,18 +201,3 @@
   off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
   bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
   bound) moved to the timing lane. No assertion changed.
-
-## 2026-12-13 - CI: merge_group trigger and e2e_only dispatch
-
-- `.github/workflows/tests.yml` (and the synced `.forgejo` copy) gains a
-  `merge_group` trigger: every job that runs on a pull request runs on a
-  merge-queue entry (`pr_scope.sh` already treats any non-PR event as a
-  full run; `stdio-e2e` stays skipped as on a PR). merge_group runs are
-  never cancelled (`cancel-in-progress` stays PR/push only).
-- `workflow_dispatch` input `e2e_only` (boolean, default false): true runs
-  only `stdio-e2e`; lint, quality-ratchet, offline-tests,
-  offline-tests-platforms and online-tests are skipped. Empty on every
-  other event, so push, pull_request, merge_group and schedule behave as
-  before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
-  merge_group.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

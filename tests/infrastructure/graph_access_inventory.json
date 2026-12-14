@@ -587,13 +587,13 @@
     "query": 1
   },
   "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py": {
-    "query": 4
+    "query": 3
   },
   "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py": {
-    "query": 2
+    "query": 1
   },
   "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py": {
-    "query": 6
+    "query": 5
   },
   "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py": {
     "query": 4
@@ -803,12 +803,15 @@
     "query": 2
   },
   "src/menhir/infrastructure/projection_lifecycle_repository_reads.py": {
-    "query": 14,
+    "query": 11,
     "transaction": 3
   },
   "src/menhir/infrastructure/projection_lifecycle_repository_writes.py": {
     "query": 8,
     "transaction": 5
+  },
+  "src/menhir/infrastructure/projection_queue_reads.py": {
+    "query": 3
   },
   "src/menhir/infrastructure/publish_fence.py": {
     "query": 20,
