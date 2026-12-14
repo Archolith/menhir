@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S2.1 ownership mapping
+
+- Section-audit registry: new units S2.1.1 (row extraction, parsing, prompt and canonicalization), S2.1.2 (source-grounding guards, hedged/approximate abstention, temporal disposition), S2.1.3 (K-sample gate), S2.1.4 (perception coordinator and public facades), S2.1.5 (subject binding and assertion construction) and S2.1.6 (compositional scalar identity, unwired). 20 paths left `baseline.json` (661 to 641). Mapping only: no source behaviour changes.
+- Left in the baseline with the units watching them where relevant: `domain/truth/assertion_spans.py` (admission-gate splitter, S4.1), `services/assertion_pipeline.py` (S3.4), `domain/count_anchor_hint.py` (S3.1), `services/occurrence_event_time.py` and `services/grounded_event_time.py` (S3.6) and `services/seam_types.py` (cross-cutting). `typed_scalar_persistence.py` stays with S2.2.3. S2.1.6 is research code with no production caller and records the grep. The other unwired research modules (`research_scalar_*`, `scalar_dependency_evidence*`, `typed_scalar_proposer_reviewer.py`) stay in the baseline until placement of unwired code is decided.
+
 ## 2026-12-14 - Section audits P5: S2.2 ownership mapping
 
 - Section-audit registry: new units S2.2.1 (typed assertion model and store), S2.2.2 (scalar fold, history and fold algebra), S2.2.3 (ScalarState/History rebuild, reconcile and repair service), S2.2.4 (consolidation pass), S2.2.5 (counting consolidation), S2.2.6 (View write core and evidence provenance), S2.2.7 (scalar View write and read), S2.2.8 (View projection repair), S2.2.9 (generic projection framework and lifecycle) and S2.2.10 (projection and realization coverage, scalar projection adapter). 84 paths left `baseline.json` (745 to 661). Mapping only: no source behaviour changes.
@@ -54,14 +59,3 @@
   jobs, leases, sagas; split from S6.3).
 - Registry: S8.1.1 -> S2.3.1 and S3.5.1 -> S3.6.1, old IDs retired in `history.json` with successors; records
   and findings stay as history and the successors start `never_reviewed`.
-
-## 2026-12-14 - Section audits: cross-cutting X audit codes (erasure fence, namespace isolation, effective time)
-
-- Audit codes may now be `A\d{2}` or `X\d{2}` (`AUDIT_CODE_RE` in `scripts/section_audit/registry.py`, shared with
-  `evidence.py`); diagnostics name both forms. X codes follow the A-code rules: every unit assigns or excludes
-  them with a reason.
-- `.agent/audit/taxonomy.json` adds X01 Erasure fence, X02 Namespace isolation and X03 Effective time; the three
-  pilot units (S8.1.1, S1.3.5, S3.5.1) assign them. Filed records are untouched; their taxonomy digest no longer
-  matches, so their cells read stale and the X cells read `never_reviewed`.
-- Tests cover assign-or-exclude, malformed codes, pre-X records and snapshot rows.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

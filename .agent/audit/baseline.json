@@ -654,10 +654,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/scalar_identity.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/scope.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2258,10 +2254,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/compositional_scalar_identity.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/context_builder.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2375,10 +2367,6 @@
     },
     {
       "path": "src/menhir/services/oracle_executor.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/perception.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2566,79 +2554,11 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/structural_scalar_composer.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/structural_scalar_composer_constants.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/structural_scalar_composer_rules.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/structural_scalar_composer_safety.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/timeline_service.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/typed_scalar_perception.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/typed_scalar_proposer_reviewer.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_binding.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_commit.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_gate.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_grounding.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_parse.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_prompt.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_proposal.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_semantics.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_source.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_rules_temporal.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/typed_scalar_service.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {

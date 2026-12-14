@@ -545,7 +545,7 @@ class TestRealEvidenceLive:
         filed = list((ROOT / ".agent" / "audit" / "records").glob("*.json"))
         assert payload["coverage"]["counts"]["records"] == len(filed)
         units = payload["coverage"]["units"]
-        assert {u["id"] for u in units} == {"S1.1.1", "S1.1.2", "S1.1.3", "S1.1.4", "S1.1.5", "S1.1.6", "S1.2.1", "S1.2.2", "S1.2.3", "S1.2.4", "S1.2.5", "S1.2.6", "S1.2.7", "S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.2.1", "S2.2.2", "S2.2.3", "S2.2.4", "S2.2.5", "S2.2.6", "S2.2.7", "S2.2.8", "S2.2.9", "S2.2.10", "S2.3.1", "S2.3.2", "S2.3.3", "S2.3.4", "S2.3.5", "S2.3.6", "S3.6.1", "S3.6.2", "S3.6.3", "S6.2.1", "S6.2.2", "S6.2.3", "S6.2.4", "S6.2.5"}
+        assert {u["id"] for u in units} == {"S1.1.1", "S1.1.2", "S1.1.3", "S1.1.4", "S1.1.5", "S1.1.6", "S1.2.1", "S1.2.2", "S1.2.3", "S1.2.4", "S1.2.5", "S1.2.6", "S1.2.7", "S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.1.1", "S2.1.2", "S2.1.3", "S2.1.4", "S2.1.5", "S2.1.6", "S2.2.1", "S2.2.2", "S2.2.3", "S2.2.4", "S2.2.5", "S2.2.6", "S2.2.7", "S2.2.8", "S2.2.9", "S2.2.10", "S2.3.1", "S2.3.2", "S2.3.3", "S2.3.4", "S2.3.5", "S2.3.6", "S3.6.1", "S3.6.2", "S3.6.3", "S6.2.1", "S6.2.2", "S6.2.3", "S6.2.4", "S6.2.5"}
         record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01", "A05"])
         files = {f["path"]: f["blob"] for f in record["evidence"]["files"]}
         real_owned = "src/menhir/services/derived_rederive.py"

@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "S2.1.4",
+  "title": "Perception coordinator and public facades",
+  "responsibility": "Coordinate typed-scalar perception end to end (validate k/threshold, enforce scalar-state activation, extract and gate k samples, bind/persist and rebuild under one as_of, repair pending bindings) and provide the public typed-scalar re-export facades and the shared Episode type.",
+  "parent": "S2.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/perception.py",
+    "src/menhir/services/typed_scalar_perception.py",
+    "src/menhir/services/typed_scalar_rules.py",
+    "src/menhir/services/typed_scalar_service.py"
+  ],
+  "watches": [
+    "src/menhir/services/counting_consolidation_run.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/scalar_consolidation.py",
+    "src/menhir/services/scheduler_tasks_consolidate.py",
+    "src/menhir/services/seam_types.py",
+    "src/menhir/services/typed_scalar_persistence.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/typed_scalar_service.py#TypedScalarPerceptionService.perceive_and_persist",
+    "src/menhir/services/typed_scalar_service.py#TypedScalarPerceptionService.repair_pending_bindings",
+    "src/menhir/services/typed_scalar_service.py#ensure_scalar_state_activated"
+  ],
+  "tests": [
+    "tests/services/test_cf77_seam_types_single_source.py",
+    "tests/test_counting_extract_v2.py",
+    "tests/test_counting_extraction.py",
+    "tests/test_counting_occurrence_fields.py",
+    "tests/test_large_module_boundaries.py",
+    "tests/test_phase3_run_lane_failure.py",
+    "tests/test_scalar_evaluation_receipt.py",
+    "tests/test_typed_scalar_bind_persist.py",
+    "tests/test_typed_scalar_perception.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "perceive_and_persist validates k (non-bool int >= 1) and threshold (via _validate_threshold) before activation, extraction or any write, and repair_pending_bindings validates limit (non-bool int >= 0) likewise; both then call ensure_activated() once per service instance, which always calls adapter.activate_scalar_state() (never a schema_ready precheck) and raises ScalarStateNotActivatedError if scalar_state_schema_ready() is false afterwards, so no assertion is recorded into an unactivated or legacy store."
+    },
+    {
+      "id": "I2",
+      "text": "Each perceive_and_persist run captures exactly one as_of (datetime.now(timezone.utc)) after activation and threads that same value into every rebuild_scalar_state/rebuild_scalar_projections call; each repair_pending_bindings pass likewise captures one as_of for all its rebuilds. With defer_rebuild=True the rebuild is deferred (projection_pending retained) and no as_of is consumed by a rebuild in that run."
+    },
+    {
+      "id": "I3",
+      "text": "When write_guard is supplied to perceive_and_persist, record_assertion is wrapped so write_guard() runs before every record_typed_assertion call forwarded to bind_and_persist_typed_scalars (the counting lane); a guard failure therefore aborts that write. repair_pending_bindings does not wrap record_assertion."
+    },
+    {
+      "id": "I4",
+      "text": "repair_pending_bindings treats namespaces as a deduped allowlist (set) forwarded as allowed_namespaces and as the single namespaces argument to one pending_advisory_assertions query under one global limit (default 200, never multiplied per namespace); rows are rebuilt in their own namespace. Enforcement that a row outside the allowlist is skipped lives in the watched typed_scalar_persistence.repair_pending_bindings."
+    },
+    {
+      "id": "I5",
+      "text": "typed_scalar_rules.py and typed_scalar_perception.py are re-export-only facades (imports plus __all__; rules also aliases _utc_now_iso from menhir.clock) with no logic of their own, while perception.py is not a facade: it defines only the frozen Episode dataclass and holds no perception logic."
+    },
+    {
+      "id": "I6",
+      "text": "_make_self_seam builds a fresh per-call seam whose cache is keyed by raw namespace spelling: ensure_self_entity is called at most once per namespace per run (failures are cached as empty for that run), a falsy namespace or any ensure_self_entity exception returns None (logged) so self-binding is skipped and the subject falls through to ordinary binding, never crashing perception; success returns (uuid, SELF_SUBJECT_DISPLAY)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

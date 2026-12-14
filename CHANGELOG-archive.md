@@ -1,3 +1,14 @@
+## 2026-12-14 - Section audits: cross-cutting X audit codes (erasure fence, namespace isolation, effective time)
+
+- Audit codes may now be `A\d{2}` or `X\d{2}` (`AUDIT_CODE_RE` in `scripts/section_audit/registry.py`, shared with
+  `evidence.py`); diagnostics name both forms. X codes follow the A-code rules: every unit assigns or excludes
+  them with a reason.
+- `.agent/audit/taxonomy.json` adds X01 Erasure fence, X02 Namespace isolation and X03 Effective time; the three
+  pilot units (S8.1.1, S1.3.5, S3.5.1) assign them. Filed records are untouched; their taxonomy digest no longer
+  matches, so their cells read stale and the X cells read `never_reviewed`.
+- Tests cover assign-or-exclude, malformed codes, pre-X records and snapshot rows.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-14 - Section audits P3: pilot reviews, first evidence records, widened units
 
 - Filed the three pilot reviews (S8.1.1 verifier sync, S1.3.5 derived reconstruction, S3.5.1 scalar view

@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "id": "S2.1.5",
+  "title": "Subject binding and assertion construction",
+  "responsibility": "Resolve a typed-scalar proposal subject to the canonical self, a unique local entity, or a same-namespace repository entity (fail-closed on ambiguity), detect counting-subject echoes, and construct the TypedAssertion from the proposal.",
+  "parent": "S2.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/typed_scalar_rules_binding.py"
+  ],
+  "watches": [
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/services/typed_scalar_persistence.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/typed_scalar_rules_binding.py#_assertion_from_proposal",
+    "src/menhir/services/typed_scalar_rules_binding.py#_match_from_candidates",
+    "src/menhir/services/typed_scalar_rules_binding.py#_resolve_subject",
+    "src/menhir/services/typed_scalar_rules_binding.py#counting_subject_echoes_object"
+  ],
+  "tests": [
+    "tests/test_cf131_self_token_guard.py",
+    "tests/test_counting_subject_echo.py",
+    "tests/test_issue_924_typed_scalar_self_spellings.py",
+    "tests/test_typed_scalar_self_binding.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An ambiguous (multiple exact-name matches) or invalid (blank uuid) candidate refuses binding: _match_from_candidates returns that status for the exact spelling or any tried variant, and _resolve_subject returns (None, None) without repository fallback; only ABSENT permits a variant or repository lookup, and only UNIQUE binds."
+    },
+    {
+      "id": "I2",
+      "text": "A first-person self subject (exact SELF_TOKENS allowlist) binds via the injected canonical resolve_self_subject seam when that seam is present; if the seam yields no uuid and namespace is truthy, lexical/local and repository binding are refused (None, None). With no seam or a blank/None namespace, resolution falls through to lexical binding, except a variant spelling that is itself a self token is skipped. A counting self_echo likewise requires the seam and fails closed to (None, None) without it or on seam failure."
+    },
+    {
+      "id": "I3",
+      "text": "Repository lookup runs only when local matching is ABSENT, lookup_namespace_entities is supplied, and namespace is truthy; it queries _subject_spellings(subject_text) and applies the same unique binder, returning a subject only on UNIQUE. A blank/None namespace skips the repository but keeps local lexical binding; a repository exception is swallowed as no rows."
+    },
+    {
+      "id": "I4",
+      "text": "_assertion_from_proposal builds TypedAssertion with absolute_semantics=classify_absolute_semantics(p.stated_span, p.operation) (deterministic, not an LLM field), flowing the proposal's span, ordinal, episode and other proposal fields through unchanged."
+    },
+    {
+      "id": "I5",
+      "text": "counting_subject_echoes_object is never true for a blank, self-token, possessive-led, or possessive-'s subject; otherwise it is true only when the normalized subject's family tokens overlap relation_tokens for the row (count_family, count_object, attribute) or the determiner-stripped subject equals the determiner-stripped count_item."
+    },
+    {
+      "id": "I6",
+      "text": "Fallback spellings are syntactic only and priority-ordered: _subject_spellings is the lowercased target then _subject_variants (leading-determiner drop; 'new' dropped only after a possessive determiner, never after 'the' or bare; '_'/'-' replaced by space), deduplicated, with no stemming, synonyms, or substring matching; a variant in SELF_TOKENS is skipped in _match_from_candidates."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

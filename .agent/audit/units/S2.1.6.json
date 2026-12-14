@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "S2.1.6",
+  "title": "Compositional scalar identity (unwired)",
+  "responsibility": "Research-only compositional scalar identity sidecar: compose_scalar_identity builds a deterministic, non-persisted CompositionalScalarIdentity from an already grounded TypedScalarProposal (the caller supplies the relation/target seam, defaulting to the safe 'state' relation), and compose_structural_scalar_identity derives a relation plus a literal open target from narrow sentence grammars, returning an abstained receipt with identity=None on every failed check so structural failure can never be mistaken for a composed identity. UNWIRED: this code is research code with no production caller. Repo grep `grep -rlE 'compositional_scalar_identity|structural_scalar_composer|scalar_identity' src scripts` returns only the unit's own files (compositional_scalar_identity.py, structural_scalar_composer.py plus its constants/rules/safety modules), the research importers (compositional_scalar_identity <- structural_scalar_composer, research_scalar_dependency_rules, research_scalar_isolated_adapter_cues; structural_scalar_composer <- research_scalar_adapter, research_scalar_isolated_adapter*), and scripts/quality_ratchet_baseline.json; no production pipeline (typed_scalar_service etc.) imports them. Only tests and the research cluster reference these modules.",
+  "parent": "S2.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/scalar_identity.py",
+    "src/menhir/services/compositional_scalar_identity.py",
+    "src/menhir/services/structural_scalar_composer.py",
+    "src/menhir/services/structural_scalar_composer_constants.py",
+    "src/menhir/services/structural_scalar_composer_rules.py",
+    "src/menhir/services/structural_scalar_composer_safety.py"
+  ],
+  "watches": [
+    "src/menhir/services/typed_scalar_rules_binding.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/scalar_identity.py#CompositionalScalarIdentity",
+    "src/menhir/services/compositional_scalar_identity.py#compose_scalar_identity",
+    "src/menhir/services/structural_scalar_composer.py#compose_structural_scalar_identity"
+  ],
+  "tests": [
+    "tests/test_cf92_clock_value_contracts.py",
+    "tests/test_compositional_scalar_identity.py",
+    "tests/test_compositional_scalar_structural.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Identity value contract: CompositionalScalarIdentity.semantic_key is a SHA-256 over the semantic components only (composition_version, subject, relation_type, target, scope, value_kind, value, unit, operation, effective_time) and excludes provenance, while claim_key hashes the same components plus provenance.source_key, binding the identity to the grounded source locator; both are namespaced by COMPOSITION_VERSION ('composition-v1') so different normalizer contracts never compare silently. (src/menhir/domain/scalar_identity.py:129-153)"
+    },
+    {
+      "id": "I2",
+      "text": "Provenance grounding: ScalarIdentityProvenance requires a non-blank episode_uuid and source_key, valid offsets (span_start >= 0, span_end >= span_start), a non-negative claim_ordinal, and rejects any source_key that does not exactly equal build_source_key(episode_uuid, span_start, span_end, claim_ordinal). (src/menhir/domain/scalar_identity.py:49-73)"
+    },
+    {
+      "id": "I3",
+      "text": "Composition validation: CompositionalScalarIdentity.__post_init__ requires canonical trim/lower text for subject, relation_type, target, scope, value_kind, unit and operation (rejecting non-canonical spelling), relation_type in the seven RELATION_TYPES, value_kind in VALUE_KINDS, operation in OPERATIONS, a non-blank value, and target_or_scope as a (target, scope) pair with at least one non-blank side. (src/menhir/domain/scalar_identity.py:101-127)"
+    },
+    {
+      "id": "I4",
+      "text": "Fail-closed abstention: compose_structural_scalar_identity returns StructuralComposition with identity=None and outcome 'abstained' on every failed check, and no abstention path calls compose_scalar_identity, so a structural failure can never be mistaken for a composed identity. (src/menhir/services/structural_scalar_composer.py:116-141)"
+    },
+    {
+      "id": "I5",
+      "text": "Grounding and target safety: the proposal's stated_span must match source_text exactly once (case-insensitive, escaped) at exactly (span_start, span_end), else REASON_NO_GROUNDING/REASON_DUPLICATE_GROUNDING; the derived target must be a unique literal substring inside the claim span, pass _target_is_safe (non-empty, no digits, not anaphoric, not function-word-only), and not fail _target_attribute_transposition_is_unsafe against the proposal attribute. (src/menhir/services/structural_scalar_composer.py:149-207; src/menhir/services/structural_scalar_composer_safety.py:103-146)"
+    },
+    {
+      "id": "I6",
+      "text": "Refusal contexts and rule seam: the composer abstains on question/hypothetical/modal/hedge/past-only/temporal-tail/one-off/list sentence contexts, requires the subject in the exact SELF_TOKENS allowlist (plural 'we/our' rejected), requires sets_value(operation) and a passing validate_value, allows exactly one value_kind-compatible rule match (else REASON_RULE_AMBIGUOUS/REASON_RELATION_UNKNOWN/REASON_CONSTRAINT_MISMATCH), and requires every consumed regex group to lie inside the claim span (REASON_CLAIM_INCOMPLETE); compose_scalar_identity additionally rejects caller-supplied relation/target when derivation_kind/rule_id are still the fallback defaults. (src/menhir/services/structural_scalar_composer.py:164-213; src/menhir/services/structural_scalar_composer_safety.py:82-100; src/menhir/services/structural_scalar_composer_rules.py:227-380; src/menhir/services/compositional_scalar_identity.py:69-74)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "S2.1.2",
+  "title": "Source-grounding guards, hedged/approximate abstention, temporal disposition",
+  "responsibility": "Ground typed-scalar values in their source span before they can vote: per-kind #411 guards reject unsupported, hedged, or negated values; hedged/approximate exact values fail closed to abstention with an optional approximate relabel; temporal disposition is resolved deterministically from the span and the model `when` is never persisted.",
+  "parent": "S2.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/typed_scalar_rules_grounding.py",
+    "src/menhir/services/typed_scalar_rules_semantics.py",
+    "src/menhir/services/typed_scalar_rules_temporal.py"
+  ],
+  "watches": [
+    "src/menhir/domain/typed_assertion.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/typed_scalar_rules_grounding.py#_scalar_source_mismatch",
+    "src/menhir/services/typed_scalar_rules_semantics.py#is_ambiguous_exact",
+    "src/menhir/services/typed_scalar_rules_semantics.py#_approximate_relabel",
+    "src/menhir/services/typed_scalar_rules_semantics.py#classify_absolute_semantics",
+    "src/menhir/services/typed_scalar_rules_temporal.py#resolve_temporal_disposition"
+  ],
+  "tests": [
+    "tests/test_approximate_operation_readers.py",
+    "tests/test_approximate_operation_writer.py",
+    "tests/test_nonveridical_extraction_guards.py",
+    "tests/test_scalar_hedged_abstention.py",
+    "tests/test_scalar_source_grounding_411.py",
+    "tests/test_scalar_temporal_matrix.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "For value_kind in {duration, frequency, weekday, status, boolean} under set/adjust/approximate operations (expire exempt), `_scalar_source_mismatch` requires the value to be stated in the grounded span via the kind-specific matcher; no match returns `value_not_in_span`, a trailing `?` returns `hedged_value`, and a hedged/negated leading clause returns `hedged_value`/`negated_value`; otherwise None means source-supported."
+    },
+    {
+      "id": "I2",
+      "text": "`is_ambiguous_exact` returns true for set/adjust operations only when `_hedge_signals` finds a discrete alternative, range, approximation/vagueness, or tentative cue in the stated span, so an underdetermined or approximate value fails closed to abstention and never becomes an exact View; expire operations are not checked."
+    },
+    {
+      "id": "I3",
+      "text": "Ambiguous-exact detection is span-local: dates are stripped first, non-quantifying `around` is removed, discrete `or`/`either` is signaled even for range-formatted values, and a genuine `[lo, hi]` range value is exempt from approximation/range signals; only `sets_value`/`adjusts_value` operations are checked."
+    },
+    {
+      "id": "I4",
+      "text": "`_approximate_relabel` returns true only when `sets_value(operation)` is true, the span signals exactly `{approx}` using the #519 cues, and `validate_value(value_kind, APPROXIMATE_OPERATION, value)` succeeds; alternatives, ranges, deltas, non-numeric kinds, and fractional counts stay with `is_ambiguous_exact`/abstention."
+    },
+    {
+      "id": "I5",
+      "text": "`resolve_temporal_disposition` applies to value/approximate claims; bounded, past-only, future-relative, and specific-but-unresolvable dispositions drop (`keep=False`); an explicit source date (`YYYY-MM-DD` or `Month D, YYYY`) is persisted and a disagreeing model `when` drops (`date_conflict`); an unsupported model `when` is ignored (`trusted_when=None`), and the model `when` is never the persisted timestamp."
+    },
+    {
+      "id": "I6",
+      "text": "`classify_absolute_semantics` returns `correction` only for value-setting operations whose stated span contains a correction cue or `not X, Y`; every other operation/span is `ordinary`, the classification is span-only, and it is absent from assertion identity keys."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

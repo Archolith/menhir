@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "id": "S2.1.1",
+  "title": "Row extraction, parsing, prompt and canonicalization",
+  "responsibility": "One deterministic extraction pass converts numbered episode prose into well-typed, grounded TypedScalarProposals: required-field/admission validation, JSON/envelope parsing, source-span grounding, value coercion and canonicalization, temporal/hedge/ended-state gating, and the approximate-prompt variant; malformed output fails closed to drops or error codes, never rows.",
+  "parent": "S2.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/typed_scalar_rules_parse.py",
+    "src/menhir/services/typed_scalar_rules_prompt.py",
+    "src/menhir/services/typed_scalar_rules_proposal.py",
+    "src/menhir/services/typed_scalar_rules_source.py"
+  ],
+  "watches": [
+    "src/menhir/services/seam_types.py",
+    "src/menhir/services/typed_scalar_rules_grounding.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/typed_scalar_rules_parse.py#extract_typed_scalars_once",
+    "src/menhir/services/typed_scalar_rules_parse.py#parse_scalar_row",
+    "src/menhir/services/typed_scalar_rules_proposal.py#TypedScalarProposal",
+    "src/menhir/services/typed_scalar_rules_prompt.py#_approximate_prompt"
+  ],
+  "tests": [
+    "tests/test_boolean_polarity_consistency.py",
+    "tests/test_clock_time_source_canonicalization.py",
+    "tests/test_count_integer_source_canonicalization.py",
+    "tests/test_cumulative_activity_scalars.py",
+    "tests/test_duration_unit_canonicalization.py",
+    "tests/test_frequency_identity_regression.py",
+    "tests/test_measurement_unit_canonicalization.py",
+    "tests/test_money_currency_canonicalization.py",
+    "tests/test_numberless_count_stop.py",
+    "tests/test_scalar_compound_number_words.py",
+    "tests/test_scalar_correction.py",
+    "tests/test_scalar_decimal_equality.py",
+    "tests/test_scalar_ended_state.py",
+    "tests/test_scalar_lenient_defaults.py",
+    "tests/test_scalar_value_in_quote.py",
+    "tests/test_status_identity_canonicalization.py",
+    "tests/test_typed_scalar_perception.py",
+    "tests/test_typed_scalar_prompt_third_party_subject.py",
+    "tests/test_weekday_canonicalization.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "One admission rule set requires subject, attribute, operation and stated_span as non-blank strings, requires snake_case attribute (temporal prefixes dropped unless quoted in the span) and an allowed operation, canonicalizes scope/unit, then kind-validates the value; nothing required is defaulted."
+    },
+    {
+      "id": "I2",
+      "text": "stated_span is grounded only when it occurs exactly once in the episode text (case-insensitive); zero or multiple occurrences drop the row as ungrounded or ambiguous."
+    },
+    {
+      "id": "I3",
+      "text": "A malformed model response returns a parse error code (malformed_json or not_a_json_array) and zero rows; extract_typed_scalars_once calls on_drop once and never emits rows for that response."
+    },
+    {
+      "id": "I4",
+      "text": "ValueError or OverflowError from validate_value, including count coercion and the final value check, drop the row rather than aborting the extraction pass."
+    },
+    {
+      "id": "I5",
+      "text": "_approximate_prompt raises AssertionError unless each approximate-value rule block it replaces occurs exactly once in the base prompt."
+    },
+    {
+      "id": "I6",
+      "text": "The model's when is a cross-check only: resolve_temporal_disposition persists only a source-derived explicit date or None/episode reference, drops a contradicting model date, and otherwise ignores an unsupported model date."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

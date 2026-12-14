@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "id": "S2.1.3",
+  "title": "K-sample gate",
+  "responsibility": "Decide, per source claim across k perception samples, whether one interpretation concentrates enough to commit — grouping claims, counting absent/conflicted votes against k, applying scatter/tie/ungrounded vetoes, and reconciling identity fields — without persisting or binding.",
+  "parent": "S2.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/typed_scalar_rules_commit.py",
+    "src/menhir/services/typed_scalar_rules_gate.py"
+  ],
+  "watches": [
+    "src/menhir/services/typed_scalar_rules_parse.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/typed_scalar_rules_commit.py#gate_typed_scalars",
+    "src/menhir/services/typed_scalar_rules_gate.py#_claim_groups",
+    "src/menhir/services/typed_scalar_rules_gate.py#_interpretation_label"
+  ],
+  "tests": [
+    "tests/test_gate_aligned_attribute_canon.py",
+    "tests/test_gate_kind_split_564.py",
+    "tests/test_gate_relaxations.py",
+    "tests/test_scalar_threshold_setting.py",
+    "tests/test_typed_scalar_gate.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "gate_typed_scalars validates threshold first (_validate_threshold): bool, non-(int, float), non-finite, or outside (0, 1] raises ValueError; only after validation does k == 0 (len(samples) == 0) return []."
+    },
+    {
+      "id": "I2",
+      "text": "The denominator is always k = len(samples): per claim group each sample casts absent (perceived none), conflicted (>=2 distinct interpretations), or its single interpretation label, agreement is modal real votes / k, and the absent/conflicted sentinels remain in k and in distribution but are excluded from winning."
+    },
+    {
+      "id": "I3",
+      "text": "Scatter and tie abstain with proposal=None: no real interpretation or agreement < threshold vetoes as self_consistency, and only once threshold is met does a second real interpretation sharing the modal count veto as tie, so a tie never commits by sort order."
+    },
+    {
+      "id": "I4",
+      "text": "When subject, attribute, or scope reconciliation is enabled, the dropped identity fields are reconciled jointly over the winning candidates by voting on their combination (never synthesizing an unattested pair): the modal combination wins, ties break to the longest total length then lexicographically smallest, independent of sample order, and the committed proposal is a candidate carrying that combination."
+    },
+    {
+      "id": "I5",
+      "text": "The grounding veto is narrowly negative-span only: a winner with span_start < 0 or span_end < 0 abstains as ungrounded with proposal=None, while a committed decision is labelled veto=commit, reason unanimous at agreement >= 1.0 otherwise concentrated, and carries the representative proposal."
+    },
+    {
+      "id": "I6",
+      "text": "Every TypedScalarDecision returned by gate_typed_scalars carries evidence_tier='agent' (PERCEPTION_EVIDENCE_TIER, the dataclass default never overridden by the gate), committed and abstained alike."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
