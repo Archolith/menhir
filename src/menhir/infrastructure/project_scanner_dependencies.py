@@ -230,6 +230,13 @@ def _stack_root_for(
         parts.pop()
 
 
+#: Every runner `_js_test_runner` can return: vitest, jest, then the npm fallback.
+_JS_TEST_RUNNERS: tuple[str, ...] = ("npx vitest run", "npx jest", "npm test --")
+#: The runner shapes `_gradle_command` builds: `./gradlew :a:b:test` (directory names as
+#: project path segments), `./gradlew test`, and the wrapper-less `gradle test`.
+GRADLE_RUNNER_PATTERN = re.compile(r"\./gradlew (?::[A-Za-z0-9_.-]+)+:test|\./gradlew test|gradle test")
+
+
 def _js_test_runner(package_json: Path) -> str:
     """vitest or jest from the package's declared deps; `npm test` when it says neither.
 
@@ -239,17 +246,17 @@ def _js_test_runner(package_json: Path) -> str:
     try:
         data = json.loads(_read_text_for_scan(package_json))
     except (OSError, ScanReadError, ValueError):
-        return "npm test --"
+        return _JS_TEST_RUNNERS[2]
     deps: dict[str, object] = {}
     for key in ("devDependencies", "dependencies"):
         section = data.get(key) if isinstance(data, dict) else None
         if isinstance(section, dict):
             deps.update(section)
     if "vitest" in deps:
-        return "npx vitest run"
+        return _JS_TEST_RUNNERS[0]
     if "jest" in deps:
-        return "npx jest"
-    return "npm test --"
+        return _JS_TEST_RUNNERS[1]
+    return _JS_TEST_RUNNERS[2]
 
 
 def _stamp_stacks(root: Path, files: list[FileEntry], roots: dict[str, list[StackRoot]]) -> None:

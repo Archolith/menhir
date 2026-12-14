@@ -636,7 +636,7 @@ class StubMemoryGraphAdapter:
         self.edge_fact_updates = updates
         return len(updates)
 
-    def write_project_structure(self, scan: object, session_id: str, user_id: str) -> dict[str, int]:
+    def write_project_structure(self, scan: object, session_id: str, user_id: str, **_: object) -> dict[str, int]:
         return {"entities": 0, "edges": 0}
 
     def get_scan_fingerprint(self, project_name: str) -> str | None:

@@ -526,3 +526,103 @@ def test_java_static_import_call_resolves(tmp_path: Path) -> None:
         "src/main/java/demo/SaleRepository.java::SaleRepository.count",
         "src/main/java/demo/RepositoryUtils.java::RepositoryUtils.toContainsLike",
     ) in calls
+
+
+def _signatures(path: str, source: str) -> dict[str, str]:
+    from menhir.infrastructure.polyglot_treesitter import extract_polyglot_symbols, lang_for_path
+
+    lang = lang_for_path(path)
+    assert lang, path
+    symbols, _ = extract_polyglot_symbols(source, path, lang)
+    return {symbol.name: symbol.signature for symbol in symbols}
+
+
+def _require_grammar(path: str) -> None:
+    from menhir.infrastructure.polyglot_treesitter import _get_parser, lang_for_path
+
+    lang = lang_for_path(path)
+    if not lang or _get_parser(lang) is None:
+        pytest.skip(f"tree-sitter grammar for {path} is not installed")
+
+
+def test_js_signatures_end_where_the_body_begins() -> None:
+    _require_grammar("a.js")
+    sigs = _signatures(
+        "a.js",
+        'function f(a) { return "BODY_CANARY"; }\n'
+        'function d(a = "{", b = {x: 1}) { return "BODY_CANARY"; }\n'
+        'const g = (x) => x + "BODY_CANARY";\n'
+        'class C extends B { m(a,\n   b) { return "BODY_CANARY"; } }\n',
+    )
+    assert sigs["f"] == "function f(a)"
+    # A brace inside a default argument must not cut the parameter list early.
+    assert sigs["d"] == 'function d(a = "{", b = {x: 1})'
+    assert sigs["g"] == "g = (x) =>"
+    assert sigs["C"] == "class C extends B"
+    assert sigs["m"] == "m(a, b)"
+    assert all("BODY_CANARY" not in s for s in sigs.values())
+
+
+def test_ts_signatures_collapse_multiline_parameters_and_keep_bodyless_fallback() -> None:
+    _require_grammar("a.ts")
+    sigs = _signatures(
+        "a.ts",
+        'function f(a: number): string { return "BODY_CANARY"; }\n'
+        'const g = (x: number): number => x + 1 + "BODY_CANARY";\n'
+        "function multi(\n  a: number,\n  b: string,\n): void { return; }\n"
+        "interface I { m(): void; }\n",
+    )
+    assert sigs["f"] == "function f(a: number): string"
+    assert sigs["g"] == "g = (x: number): number =>"
+    assert sigs["multi"] == "function multi( a: number, b: string, ): void"
+    assert sigs["I"] == "interface I"
+    assert all("BODY_CANARY" not in s for s in sigs.values())
+
+
+def test_kotlin_expression_body_and_interface_method() -> None:
+    _require_grammar("a.kt")
+    sigs = _signatures(
+        "a.kt",
+        'fun h() = "BODY_CANARY"\n'
+        "fun m(a: Int,\n b: Int): Int { return a }\n"
+        "interface Q { fun z(a: Int): Int }\n",
+    )
+    assert sigs["h"] == "fun h()"
+    assert sigs["m"] == "fun m(a: Int, b: Int): Int"
+    # No body node: the first-line rule applies.
+    assert sigs["z"] == "fun z(a: Int): Int"
+    assert all("BODY_CANARY" not in s for s in sigs.values())
+
+
+def test_rust_and_go_one_line_functions() -> None:
+    _require_grammar("a.rs")
+    rust = _signatures("a.rs", 'fn r(a: i32) -> i32 { a + 1 /* BODY_CANARY */ }\n')
+    assert rust == {"r": "fn r(a: i32) -> i32"}
+    _require_grammar("a.go")
+    go = _signatures(
+        "a.go",
+        "package p\n"
+        'func G(a int) int { return a /* BODY_CANARY */ }\n'
+        "func (x X) Meth(\n  a int,\n) int { return 1 }\n",
+    )
+    assert go["G"] == "func G(a int) int"
+    assert go["Meth"] == "func (x X) Meth( a int, ) int"
+    assert all("BODY_CANARY" not in s for s in go.values())
+
+
+def test_java_abstract_method_falls_back_to_first_line() -> None:
+    _require_grammar("a.java")
+    sigs = _signatures(
+        "a.java",
+        'class J { int a(int x) { return x; /* BODY_CANARY */ }\n abstract void b(int y); }\n',
+    )
+    assert sigs["a"] == "int a(int x)"
+    assert sigs["b"] == "abstract void b(int y);"
+    assert all("BODY_CANARY" not in s for s in sigs.values())
+
+
+def test_signature_cap_is_160_characters() -> None:
+    _require_grammar("a.js")
+    params = ", ".join(f"p{i}" for i in range(80))
+    sigs = _signatures("a.js", f"function long({params}) {{ return 1; }}\n")
+    assert len(sigs["long"]) == 160

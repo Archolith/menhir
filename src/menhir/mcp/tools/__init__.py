@@ -32,7 +32,11 @@ def registered_tools() -> list[type]:
         staging_enabled,
     )
 
-    return [*ALL_TOOLS, *(SNAPSHOT_STAGING_TOOLS if staging_enabled() else [])]
+    if not staging_enabled():
+        return list(ALL_TOOLS)
+    from menhir.mcp.tools.ingest.observation_staging import OBSERVATION_STAGING_TOOLS
+
+    return [*ALL_TOOLS, *SNAPSHOT_STAGING_TOOLS, *OBSERVATION_STAGING_TOOLS]
 
 
 def register_all_tools(mcp: FastMCP) -> None:

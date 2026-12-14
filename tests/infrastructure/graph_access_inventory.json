@@ -611,7 +611,7 @@
     "query": 13
   },
   "src/menhir/infrastructure/falkor_backend/reads_provenance.py": {
-    "query": 13
+    "query": 14
   },
   "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py": {
     "query": 17
@@ -680,6 +680,9 @@
   "src/menhir/infrastructure/graphiti_vector_search.py": {
     "driver": 1,
     "query": 3
+  },
+  "src/menhir/infrastructure/hosted_repository_registry.py": {
+    "query": 5
   },
   "src/menhir/infrastructure/ingest_receipt_inventory.py": {
     "query": 2
@@ -768,7 +771,7 @@
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {
-    "query": 12
+    "query": 13
   },
   "src/menhir/infrastructure/neo4j_backend/explorer.py": {
     "query": 15
@@ -837,7 +840,7 @@
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 3,
-    "driver": 12,
+    "driver": 14,
     "query": 7
   },
   "src/menhir/infrastructure/structure_queries_project.py": {
@@ -854,7 +857,7 @@
     "query": 9
   },
   "src/menhir/infrastructure/structure_write_fence.py": {
-    "query": 8
+    "query": 11
   },
   "src/menhir/infrastructure/telemetry/lifecycle_store.py": {
     "query": 4

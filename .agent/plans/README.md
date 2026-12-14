@@ -36,11 +36,11 @@ This index routes the current execution owners listed below exactly once.
 
 | Document | Implemented | Remaining owner work |
 |---|---|---|
-| [`menhir-mcp-snapshot-ingest-2026-09-16.md`](menhir-mcp-snapshot-ingest-2026-09-16.md) | P0 code half and P1: wire contract, selection policy, bundler, `menhir sync --check`, 118 tests. | P0's transport measurement, which gates P2; then P2-P6. Every `SnapshotLimits` value is provisional until an owner sets it (open decision 1). |
+| [`menhir-mcp-snapshot-ingest-2026-09-16.md`](menhir-mcp-snapshot-ingest-2026-09-16.md) | Client-side scanning selected December 13. Archive transport is deferred. | Local preview and operator staging implemented. Prove isolated reads and ownership before graph publication. |
 | [`menhir-compositional-scalar-identity-2026-08-05.md`](menhir-compositional-scalar-identity-2026-08-05.md) | Phases 1–4 and bounded panels. | Preregistered larger-population evidence and any promotion decision. |
 | [`menhir-deterministic-first-event-scalar-2026-07-30.md`](menhir-deterministic-first-event-scalar-2026-07-30.md) | Phase 1/2A and bounded smoke. | Population gates, frozen evaluation, and class-level promotion decisions. |
 | [`menhir-scalar-default-enablement-plan.md`](menhir-scalar-default-enablement-plan.md) | Steps 1–5 (agent-quoted evidence, value-in-quote, decimal equality, evidence-only input, lenient defaults; PRs #195–#199). | Steps 6–7 are marked not started in the plan and the perceiver-version rule for existing graphs is open; later #168 freeze commits (e.g. `cc931186`) changed defaults, so the plan's status line is unconfirmed against main. |
-| [`menhir-snapshot-p3-extraction-design-2026-09-17.md`](menhir-snapshot-p3-extraction-design-2026-09-17.md) | P3 threat model and mechanism (APPROVED 2026-09-17); the archive validator is built. | The writing half of extraction is not built. Child of the snapshot-ingest plan above. |
+| [`menhir-snapshot-p3-extraction-design-2026-09-17.md`](menhir-snapshot-p3-extraction-design-2026-09-17.md) | Deferred for remote sync. | Preserve archive handling for compatibility only. |
 | [`menhir-source-memory-lane-plan.md`](menhir-source-memory-lane-plan.md) | Source-memory recall lane step 1, merged (#206, default on in #208). | None identified; executor prompt kept as history. Archive candidate once the owner confirms (not confirmed here). |
 | [`menhir-recall-history-plan.md`](menhir-recall-history-plan.md) | `recall_history` drill-down tool, merged (#207); pools later defaulted off (#396) and removed (#399). | None identified; archive candidate (not confirmed here). |
 | [`menhir-recall-timeline-plan.md`](menhir-recall-timeline-plan.md) | `recall_timeline` on-demand time navigation, merged (#213) with follow-ups (e.g. CF-268). | None identified; archive candidate (not confirmed here). |
@@ -58,9 +58,9 @@ Context-composition Stages 2–4 were deferred by the owner on 2026-10-23; see
 |---|---|
 | [`menhir-cf17-admission-gate-remediation-deepseek.md`](menhir-cf17-admission-gate-remediation-deepseek.md) | CF-17 (token-overlap admission gate admits contradicting claims) was CONFIRMED High with remediation pending as of 2026-08-18; whether and how to execute it is not decided here, and its current state on main is unverified. |
 | [`menhir-post-install-and-agent-defaults-plan.md`](menhir-post-install-and-agent-defaults-plan.md) | Plan says work sits on an unmerged branch: merge it or close it. `menhir setup` has since landed in `src/menhir/cli/setup.py`, so the plan may be superseded; unconfirmed. |
-| [`menhir-snapshot-multi-tenant-architecture-2026-09-20.md`](menhir-snapshot-multi-tenant-architecture-2026-09-20.md) | PROPOSED, no implementation: ownership for the snapshot graph-write path before wide deployment. |
-| [`menhir-snapshot-p4-graph-write-design-2026-09-17.md`](menhir-snapshot-p4-graph-write-design-2026-09-17.md) | PROPOSED, not approved: how a partial P4 graph write stays survivable. |
-| [`menhir-snapshot-wiring-to-working-sync-2026-09-20.md`](menhir-snapshot-wiring-to-working-sync-2026-09-20.md) | PROPOSED, no implementation: connect the built post-upload sync stages end to end (tenancy position in issue #127). |
+| [`menhir-snapshot-multi-tenant-architecture-2026-09-20.md`](menhir-snapshot-multi-tenant-architecture-2026-09-20.md) | S1 prerequisite for durable remote publication. Resolve owner and view isolation under #127. |
+| [`menhir-snapshot-p4-graph-write-design-2026-09-17.md`](menhir-snapshot-p4-graph-write-design-2026-09-17.md) | Reuse isolated roots and atomic publication after validating observations and enforcing ownership. |
+| [`menhir-snapshot-wiring-to-working-sync-2026-09-20.md`](menhir-snapshot-wiring-to-working-sync-2026-09-20.md) | S1–S3 follow the client scanner plan. Archive extraction and shadow scanning are off the delivery path. |
 
 ## Maintenance rule
 

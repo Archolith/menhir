@@ -83,6 +83,12 @@ def test_op_tier_sets_are_subsets_of_backend_methods():
     assert _OP_TIER_OPERATOR <= _BACKEND_METHODS
     assert _OP_TIER_AGENT <= _BACKEND_METHODS
     assert not (_OP_TIER_OPERATOR & _OP_TIER_AGENT)
+    assert "apply_project_observation" in _OP_TIER_AGENT
+
+
+def test_project_observation_apply_requires_agent():
+    assert _required_tier_for_operation("apply_project_observation") == "agent"
+    assert "host_repository" in _OP_TIER_OPERATOR
 
 
 def test_destructive_ops_require_operator():

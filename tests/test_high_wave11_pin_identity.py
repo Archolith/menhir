@@ -100,7 +100,9 @@ def test_cf33_the_global_list_is_small_and_reviewable() -> None:
         # every silo, which its own declaration recorded as residue and deferred as "a feature
         # decision". The decision was made; the Graph section is scoped and the operational
         # sections stay deployment-wide and are labelled as such.
+        "host_repository",
         "list_clients",
+        "list_hosted_repositories",
         "mint_client",
         "pause_scheduler",
         # Added 2026-08-19 (CF-33 step 4). `recall_id` is a telemetry receipt token, not a
@@ -111,6 +113,7 @@ def test_cf33_the_global_list_is_small_and_reviewable() -> None:
         "repair_stale_enrichment",
         "resume_scheduler",
         "revoke_client",
+        "unhost_repository",
     ]
 
 

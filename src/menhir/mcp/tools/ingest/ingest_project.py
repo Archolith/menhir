@@ -36,8 +36,8 @@ async def ingest_project(
         namespace: Optional silo for the QUEUED EPISODE -- the recallable memory this
             produces. Empty = default/global behavior. The structural graph itself is shared
             and is keyed by project, not by namespace.
-        force_identity: Operator-tier override for the CF-257 identity guard -- scan a worktree,
-            a submodule, or a directory whose basename is already claimed by another project.
+        force_identity: Operator-tier override for the CF-257 identity guard -- scan a submodule
+            or a directory whose basename is already claimed by another project.
             Deliberately writes across an identity boundary; the second scan prunes the first
             project's files.
 
@@ -187,3 +187,162 @@ def _format_project_ingest_outcome(outcome: ProjectIngestOutcome) -> str:
         f"imports={imports}, test_edges={test_edges}, "
         f"cross_refs={cross_refs}, symbols={symbols}, call_edges={call_edges}"
     )
+
+
+# --- hosted-repository registry tools (P3a): operator host/unhost, readonly list ---
+# Hosting is an explicit operator act (a client claim never creates a repository),
+# so host/unhost are operator tier; listing follows the list_todos convention.
+
+
+async def host_repository(remote_url: str) -> str:
+    """Mark a remote repository as hosted in Menhir's graph.
+
+    Idempotent: hosting the same remote again (in any spelling) returns the
+    same repository id and never creates a second repository.
+
+    Args:
+        remote_url: The repository's remote URL, e.g.
+            ``https://github.com/org/repo.git`` or ``git@github.com:org/repo.git``.
+
+    Returns:
+        The repository id and remote key now marked hosted.
+    """
+    return await HostRepositoryTool().execute(remote_url=remote_url)
+
+
+async def unhost_repository(remote_url: str) -> str:
+    """Mark a hosted repository as no longer hosted. Existing projects are untouched.
+
+    Args:
+        remote_url: The repository's remote URL (any spelling of it).
+
+    Returns:
+        The repository id and remote key now marked unhosted.
+    """
+    return await UnhostRepositoryTool().execute(remote_url=remote_url)
+
+
+async def list_hosted_repositories(include_unhosted: bool = False) -> str:
+    """List repositories an operator has marked hosted.
+
+    Args:
+        include_unhosted: Also list repositories that were hosted and later
+            unhosted (default false).
+
+    Returns:
+        One line per repository: remote key, repository id, hosted_by/at.
+    """
+    return await ListHostedRepositoriesTool().execute(include_unhosted=include_unhosted)
+
+
+class _HostedRepositoryTool(BaseTextTool):
+    """Shared posture: GLOBAL scope (repositories are not namespace data).
+
+    The registry is reached through the backend (runtime or backend-client), never directly.
+    """
+
+    scope = ToolScope.GLOBAL
+    open_world_hint = False
+
+    def _hosted_by(self) -> str:
+        try:
+            user_id = get_mcp_session().user_id
+        except Exception:
+            return "operator"
+        return str(user_id or "").strip() or "operator"
+
+
+class HostRepositoryTool(_HostedRepositoryTool):
+    name = "host_repository"
+    required_tier = "operator"
+    title = "Host Repository"
+    oauth_scopes = ("menhir:admin",)
+    read_only_hint = False
+    destructive_hint = False
+    description = (
+        "Mark a remote repository as hosted (operator tier). Idempotent: the same "
+        "remote in any spelling returns the same repository id."
+    )
+
+    async def endpoint(self, remote_url: str) -> str:
+        """Mark the repository named by *remote_url* as hosted.
+
+        Args:
+            remote_url: The repository's remote URL.
+        """
+        try:
+            result = await self.get_backend().host_repository(
+                remote_url, hosted_by=self._hosted_by()
+            )
+        except ValueError as exc:
+            raise McpToolRefusal(str(exc), code="invalid_argument") from exc
+        return (
+            f"Hosted repository {result.get('key')} "
+            f"repository_id={result.get('repository_id')} "
+            f"hosted_by={result.get('hosted_by')} hosted_at={result.get('hosted_at')}"
+        )
+
+
+class UnhostRepositoryTool(_HostedRepositoryTool):
+    name = "unhost_repository"
+    required_tier = "operator"
+    title = "Unhost Repository"
+    oauth_scopes = ("menhir:admin",)
+    read_only_hint = False
+    destructive_hint = False
+    description = (
+        "Mark a hosted repository as no longer hosted (operator tier). Existing "
+        "projects are untouched; re-hosting later restores the same repository."
+    )
+
+    async def endpoint(self, remote_url: str) -> str:
+        """Mark the repository named by *remote_url* as not hosted.
+
+        Args:
+            remote_url: The repository's remote URL.
+        """
+        try:
+            result = await self.get_backend().unhost_repository(remote_url)
+        except ValueError as exc:
+            code = "not_found" if "not found" in str(exc) else "invalid_argument"
+            raise McpToolRefusal(str(exc), code=code) from exc
+        return (
+            f"Unhosted repository {result.get('key')} "
+            f"repository_id={result.get('repository_id')} "
+            f"unhosted_at={result.get('unhosted_at')}"
+        )
+
+
+class ListHostedRepositoriesTool(_HostedRepositoryTool):
+    name = "list_hosted_repositories"
+    # readonly tier: a read/list tool, following list_todos / list_artifacts /
+    # list_candidates (readonly tier, menhir:read scope, read-only hint).
+    required_tier = "readonly"
+    title = "List Hosted Repositories"
+    oauth_scopes = ("menhir:read",)
+    read_only_hint = True
+    destructive_hint = False
+    description = (
+        "List repositories an operator has marked hosted, with their remote keys "
+        "and repository ids. Read-only."
+    )
+
+    async def endpoint(self, include_unhosted: bool = False) -> str:
+        """List hosted repositories, oldest key first.
+
+        Args:
+            include_unhosted: Also list repositories that were later unhosted.
+        """
+        rows = await self.get_backend().list_hosted_repositories(
+            include_unhosted=bool(include_unhosted)
+        )
+        if not rows:
+            return "No hosted repositories."
+        lines = [f"hosted repositories ({len(rows)}):"]
+        for row in rows:
+            state = "hosted" if row.get("hosted") else "unhosted"
+            lines.append(
+                f"- {row.get('key')} repository_id={row.get('repository_id')} "
+                f"{state} hosted_by={row.get('hosted_by')} hosted_at={row.get('hosted_at')}"
+            )
+        return "\n".join(lines)

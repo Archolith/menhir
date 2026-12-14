@@ -35,6 +35,7 @@ from menhir.infrastructure.graph_repository_contracts import (
 )
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.infrastructure.correlation_queries import CorrelationRepository
     from menhir.infrastructure.episode_repository import EpisodeRepository
     from menhir.infrastructure.graph_structure_reads import GraphStructureReads
@@ -191,10 +192,12 @@ class GraphBackend(ABC):
     def list_project_identity_candidates(self) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "list_project_identity_candidates")
 
-    def lookup_project_root_binding(self, root_path: str) -> RootBinding | None:
+    def lookup_project_root_binding(
+        self, root_path: str, host: str | None = None
+    ) -> RootBinding | None:
         raise GraphOperationNotImplemented(self.name, "lookup_project_root_binding")
 
-    def active_project_id_for_root(self, root_path: str) -> str | None:
+    def active_project_id_for_root(self, root_path: str, host: str | None = None) -> str | None:
         raise GraphOperationNotImplemented(self.name, "active_project_id_for_root")
 
     def replay_source_access(self, queue_uuid: str, twin_uuid: str) -> dict[str, Any]:
@@ -276,6 +279,9 @@ class GraphBackend(ABC):
 
     def project_identity_bindings(self) -> ProjectIdentityBindingRepositoryContract:
         raise GraphOperationNotImplemented(self.name, "project_identity_bindings")
+
+    def hosted_repositories(self) -> HostedRepositoryRegistry:
+        raise GraphOperationNotImplemented(self.name, "hosted_repositories")
 
     def publication_intents(
         self,
@@ -636,6 +642,10 @@ class GraphBackend(ABC):
         scan: Any,
         session_id: str,
         user_id: str,
+        *,
+        host: str | None = None,
+        observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> dict[str, int]:
         raise GraphOperationNotImplemented(self.name, "structure.write_project_structure")
 
@@ -665,8 +675,14 @@ class GraphBackend(ABC):
         *,
         claim: Any,
         scan_generation: int,
+        observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> bool:
         raise GraphOperationNotImplemented(self.name, "structure.refresh_indexed_binding")
+
+    def remote_structure_project_names(self) -> set[str]:
+        """Names of structure projects whose identity is bound to a remote host (any state)."""
+        raise GraphOperationNotImplemented(self.name, "remote_structure_project_names")
 
     def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "find_cross_linked_semantic_entities")

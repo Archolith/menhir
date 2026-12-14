@@ -37,7 +37,7 @@ import posixpath
 from dataclasses import dataclass, field
 from enum import Enum
 
-from menhir.infrastructure.project_scanner import (
+from menhir.infrastructure.project_scanner_core import (
     _ALWAYS_SKIP_DIRS,
     _ROOT_ONLY_SKIP_DIRS,
 )

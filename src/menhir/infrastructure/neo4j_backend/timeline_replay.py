@@ -331,15 +331,17 @@ class TimelineReplayMixin:
             )
         ]
 
-    def lookup_project_root_binding(self, root_path: str) -> RootBinding | None:
+    def lookup_project_root_binding(
+        self, root_path: str, host: str | None = None
+    ) -> RootBinding | None:
         from menhir.infrastructure.project_identity_binding import root_binding
 
-        return root_binding(self._store, root_path)
+        return root_binding(self._store, root_path, host=host)
 
-    def active_project_id_for_root(self, root_path: str) -> str | None:
+    def active_project_id_for_root(self, root_path: str, host: str | None = None) -> str | None:
         from menhir.infrastructure.project_identity_binding import binding_for_root
 
-        return binding_for_root(self._store, root_path)
+        return binding_for_root(self._store, root_path, host=host)
 
     def replay_source_access(self, queue_uuid: str, twin_uuid: str) -> dict[str, Any]:
         rows = self._store.execute(

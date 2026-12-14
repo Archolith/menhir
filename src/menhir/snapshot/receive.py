@@ -62,6 +62,7 @@ from menhir.snapshot.receive_records import (
     ERR_CHUNK_LENGTH,
     ERR_DISK_BUDGET,
     ERR_NOT_FOUND,
+    ERR_PRINCIPAL_BYTES,
     ERR_SIZE,
     ERR_STAGING_LOST,
     ERR_TOO_MANY_PER_PRINCIPAL,
@@ -80,6 +81,15 @@ __all__ = [
     "UploadRecord",
     "UploadState",
 ]
+
+
+# A directory with no readable record is reclaimed only after this long without any write to it.
+# A reservation completes in milliseconds; the grace is generous so a stalled writer survives,
+# and a crashed one is still reclaimed within a minute (not tied to inactivity_ttl_s, which is
+# hours and would keep real garbage in the disk budget).
+ORPHAN_GRACE_S = 60.0
+_VERIFY_READ_ATTEMPTS = 4
+_VERIFY_READ_PAUSE_S = 0.02
 
 
 class StagingReceiver:
@@ -111,6 +121,14 @@ class StagingReceiver:
         if not upload_id or not all(c in "0123456789abcdef" for c in upload_id):
             raise ReceiveError(ERR_NOT_FOUND, "no such upload")
         return self.root / upload_id
+
+    def write_record(self, record: UploadRecord) -> None:
+        """Public atomic record write for callers that settle a verdict on a staged upload."""
+        self._write_record(record)
+
+    def drop_blob(self, upload_id: str) -> None:
+        """Public blob removal for callers that settle a verdict on a staged upload."""
+        self._drop_blob(upload_id)
 
     def _write_record(self, record: UploadRecord) -> None:
         """Write the record atomically: a torn record is indistinguishable from a lost one."""
@@ -167,7 +185,7 @@ class StagingReceiver:
 
     def begin(
         self, *, principal: str, project_key: str, declared_bytes: int,
-        chunk_bytes: int | None = None,
+        chunk_bytes: int | None = None, envelope: dict | None = None,
     ) -> UploadRecord:
         """Reserve an upload. Allocates a record and a quota slot, never the declared size.
 
@@ -196,6 +214,14 @@ class StagingReceiver:
         # cannot bind a concurrent writer that has not written yet.
         if self.staged_bytes() + declared_bytes > self.quotas.disk_budget_bytes:
             raise ReceiveError(ERR_DISK_BUDGET, "staging disk budget exhausted; retry later")
+        held = self._all_records()
+        if sum(self._held_bytes(r) for r in held) + declared_bytes > self.quotas.disk_budget_bytes:
+            raise ReceiveError(ERR_DISK_BUDGET, "staging disk budget exhausted; retry later")
+        if (
+            sum(self._held_bytes(r) for r in held if r.principal == principal) + declared_bytes
+            > self.quotas.principal_cap_bytes
+        ):
+            raise ReceiveError(ERR_PRINCIPAL_BYTES, self._principal_bytes_message())
 
         record = UploadRecord(
             upload_id=secrets.token_hex(16),
@@ -207,6 +233,7 @@ class StagingReceiver:
             total_chunks=chunk_count(declared_bytes, negotiated),
             created_at=now,
             updated_at=now,
+            envelope=envelope,
         )
         # Reserve FIRST, then verify. Counting the directory and then writing is a check-then-act:
         # two processes on one staging root -- a second uvicorn worker, a second replica, or a
@@ -244,7 +271,8 @@ class StagingReceiver:
         whereas over-admitting means a disk budget that does not bound anything. It is also
         self-correcting: once both have withdrawn, the slot is free and either retry succeeds.
         """
-        active = [r for r in self._all_records() if r.state is UploadState.RECEIVING]
+        everything = self._records_for_verify()
+        active = [r for r in everything if r.state is UploadState.RECEIVING]
 
         if (
             sum(1 for r in active if r.principal == record.principal)
@@ -262,8 +290,67 @@ class StagingReceiver:
                 ERR_TOO_MANY_PER_PROJECT,
                 f"at most {self.quotas.max_receiving_per_project} concurrent uploads per project",
             )
-        if sum(r.declared_bytes for r in active) > self.quotas.disk_budget_bytes:
+        # Held bytes: a RECEIVING record's reservation, or the blob a sealed/failed/aborted record
+        # still keeps on disk. A sealed upload is not "free" until apply or the sweep drops it.
+        if (
+            sum(self._held_bytes(r) for r in everything if r.principal == record.principal)
+            > self.quotas.principal_cap_bytes
+        ):
+            raise ReceiveError(ERR_PRINCIPAL_BYTES, self._principal_bytes_message())
+        if sum(self._held_bytes(r) for r in everything) > self.quotas.disk_budget_bytes:
             raise ReceiveError(ERR_DISK_BUDGET, "staging disk budget exhausted; retry later")
+
+    def _read_record_strict(self, upload_id: str) -> UploadRecord | None:
+        """Read a record for quota counting: None only when record.json is genuinely absent.
+
+        A present-but-unreadable record is retried briefly (a Windows sharing violation or a
+        scanner holding the file is transient) and then raises, so the caller fails closed
+        instead of undercounting.
+        """
+        path = self._dir(upload_id) / "record.json"
+        for attempt in range(_VERIFY_READ_ATTEMPTS):
+            if attempt:
+                time.sleep(_VERIFY_READ_PAUSE_S)
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                return UploadRecord.from_json(raw)
+            except FileNotFoundError:
+                if not path.exists():
+                    return None
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        raise ReceiveError(
+            ERR_DISK_BUDGET, "staging records are temporarily unreadable; retry later"
+        )
+
+    def _records_for_verify(self) -> list[UploadRecord]:
+        records = []
+        for child in sorted(self.root.iterdir()) if self.root.is_dir() else []:
+            if not child.is_dir():
+                continue
+            # A directory with no record.json is a racer between mkdir and os.replace. Skipping
+            # it is safe: that racer verifies only after its own os.replace, by which time OUR
+            # record is already durable, so it counts us. Whichever of two racers verifies last
+            # sees both, so they cannot both be admitted over a cap.
+            record = self._read_record_strict(child.name)
+            if record is not None:
+                records.append(record)
+        return records
+
+    def _held_bytes(self, record: UploadRecord) -> int:
+        """Bytes this record still holds: the reservation while RECEIVING, else its blob on disk."""
+        if record.state is UploadState.RECEIVING:
+            return record.declared_bytes
+        try:
+            return (self._dir(record.upload_id) / "blob").stat().st_size
+        except (OSError, ReceiveError):
+            return 0
+
+    def _principal_bytes_message(self) -> str:
+        return (
+            f"at most {self.quotas.principal_cap_bytes} staged bytes per caller; "
+            "apply or abort held uploads first"
+        )
 
     def put_chunk(
         self, *, upload_id: str, principal: str, index: int, data_b64: str,
@@ -399,9 +486,21 @@ class StagingReceiver:
                 self._drop_blob(record.upload_id)
                 expired += 1
                 continue
-            if record.state.terminal and idle >= self.quotas.terminal_retention_s:
-                self._remove(record.upload_id)
-                reclaimed += 1
+            if record.state.terminal:
+                apply = record.apply or {}
+                started = apply.get("started_at")
+                if (
+                    apply.get("status") == "applying"
+                    and isinstance(started, (int, float))
+                    and not isinstance(started, bool)
+                    and moment - started < 3600
+                ):
+                    # An apply is in flight: the backend may still be publishing this
+                    # observation, so the record and its bytes must survive.
+                    continue
+                if idle >= self.quotas.terminal_retention_s:
+                    self._remove(record.upload_id)
+                    reclaimed += 1
         orphans = self._reclaim_orphans()
         return {"expired": expired, "reclaimed": reclaimed, "orphans": orphans}
 
@@ -413,11 +512,32 @@ class StagingReceiver:
         and garbage that occupies the disk budget is how a staging area fills with nothing.
         """
         removed = 0
+        # File mtimes are real wall-clock time, so age is judged against time.time(), not the
+        # injected clock (a fake clock is not comparable to them). Tests age a directory with
+        # os.utime.
+        now = time.time()
         for child in sorted(self.root.iterdir()) if self.root.is_dir() else []:
-            if child.is_dir() and self._read_record(child.name) is None:
-                self._remove(child.name, validate=False)
-                removed += 1
+            if not child.is_dir() or self._read_record(child.name) is not None:
+                continue
+            # Unreadable now does not mean abandoned: a writer may be between mkdir and
+            # os.replace, or a transient read error may hide a live record. Only a directory
+            # whose newest mtime (itself and every entry) is older than the grace is garbage.
+            if now - self._newest_mtime(child) < ORPHAN_GRACE_S:
+                continue
+            self._remove(child.name, validate=False)
+            removed += 1
         return removed
+
+    @staticmethod
+    def _newest_mtime(directory: Path) -> float:
+        newest = 0.0
+        for path in [directory, *directory.rglob("*")]:
+            try:
+                newest = max(newest, path.stat().st_mtime)
+            except OSError:
+                # Vanished or locked mid-scan: treat as just touched, so we keep it.
+                return time.time()
+        return newest
 
     def _drop_blob(self, upload_id: str) -> None:
         try:
