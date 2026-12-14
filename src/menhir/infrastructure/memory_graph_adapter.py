@@ -127,7 +127,7 @@ class MemoryGraphAdapter(
     #:
     #: The exposure is not the MCP tool, which dispatches literals through its own `if` chain. It
     #: is `POST /api/internal/backend/query_structure`: `query_structure` is in `_BACKEND_METHODS`
-    #: (`api/routes_support.py:601`) and falls to the readonly remainder, and
+    #: and explicitly classified as readonly in `api/routes_support_admin.py`, and
     #: `backend_runtime_data_ops.query_structure` passes `query_type` straight through.
     #:
     #: Three advertised types are absent because they never reach here -- `projects`,
