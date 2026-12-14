@@ -66,8 +66,10 @@ def test_the_attribution_set_is_in_the_publication_cas_statement() -> None:
         attribution=attribution,
     )
 
-    assert len(tx.calls) == 1, "attribution must not cost a second statement"
-    query, params = tx.calls[0]
+    # Name lock, then the guard; attribution adds no statement of its own.
+    assert len(tx.calls) == 2, "attribution must not cost an extra statement"
+    assert "StructureNameLock" in tx.calls[0][0]
+    query, params = tx.calls[1]
     assert params["write_by"] == "alice"
     assert params["write_source"] == "observation:up-1"
     assert params["write_auth"] == "verified"
