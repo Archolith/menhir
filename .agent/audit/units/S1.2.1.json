@@ -16,6 +16,8 @@
     "src/menhir/infrastructure/episode_maintenance.py",
     "src/menhir/infrastructure/episode_repository.py",
     "src/menhir/infrastructure/episode_stamping.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
     "src/menhir/mcp/formatters_episode.py",
     "src/menhir/mcp/formatters_queue.py",
     "src/menhir/mcp/tools/ops/force_reenrich.py",
@@ -42,8 +44,6 @@
     "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
-    "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
-    "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/infrastructure/publish_fence.py",
     "src/menhir/mcp/tool_profiles.py",
@@ -96,6 +96,22 @@
     {
       "id": "I5",
       "text": "The in-memory queue deduplicates episode ids, and shutdown cancels workers before releasing their leases."
+    },
+    {
+      "id": "I6",
+      "text": "The claim delegate forwards reserved_twin_uuid only when one is set, and ready-with-receipt returns 'ready' or 'not_owner' and raises FenceLost when an erase intervened, so the adapter adds no state transition of its own (`src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:74-92`, `src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:125-160`)."
+    },
+    {
+      "id": "I7",
+      "text": "Raw-capture creation is best effort on trust metadata: the entity is created first, then stamped through stamp_ingest_metadata, and an OSError or RuntimeError while stamping is logged and the uuid is still returned. Exhausting PENDING episodes only marks them FAILED and writes no raw-capture copy (#662) (`src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:208-259`, `src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:265-271`)."
+    },
+    {
+      "id": "I8",
+      "text": "Every lease-recovery delegate (stale reset, orphan reset, force release, per-worker release) takes a required keyword max_attempts, so a reset or release requeues against the attempt cap and never against a default (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:23-54`)."
+    },
+    {
+      "id": "I9",
+      "text": "The heartbeat delegate passes claim_started_at, lease_seconds and max_enrichment_seconds through unchanged, so the repository can refuse to extend a lease past the enrichment window (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:110-125`)."
     }
   ],
   "audits": [

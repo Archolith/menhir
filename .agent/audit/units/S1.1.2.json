@@ -8,6 +8,8 @@
   "owns": [
     "src/menhir/cli/turn_capture.py",
     "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+    "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
     "src/menhir/infrastructure/turn_evidence_repository.py",
     "src/menhir/infrastructure/turn_evidence_repository_record.py"
   ],
@@ -24,9 +26,7 @@
     "src/menhir/infrastructure/base/graph_writes.py",
     "src/menhir/infrastructure/episode_lifecycle_evidence.py",
     "src/menhir/infrastructure/episode_lifecycle_ready.py",
-    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
     "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
-    "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
     "src/menhir/infrastructure/turn_evidence_repository_core.py",
     "src/menhir/services/ingest_intake.py"
   ],
@@ -55,7 +55,8 @@
     "tests/test_turn_role_ingest.py",
     "tests/test_turn_role_lifecycle_live.py",
     "tests/test_turn_role_resolution.py",
-    "tests/test_turn_role_wiring.py"
+    "tests/test_turn_role_wiring.py",
+    "tests/infrastructure/test_falkor_tier3.py"
   ],
   "invariants": [
     {
@@ -77,6 +78,18 @@
     {
       "id": "I5",
       "text": "Linking an episode to admission evidence is MATCH-only on both endpoints and, when a namespace is resolved, scopes both MATCHes to that namespace; bad ids draw nothing. None means no filter, so unpinned calls are not namespace-scoped. The admission-gate lookup fetch_by_uuid matches turn_id globally with no namespace parameter (#1273); isolation is applied after fetch by the gate's namespace comparison."
+    },
+    {
+      "id": "I6",
+      "text": "Both preceding-turn loaders take the caller's namespace as a required keyword and pass it to the repository with the turn id, because the turn id is caller-supplied (CF-236); the with-ids form selects exactly the rows of the plain form and returns (turn_id, text) so the publish fence can record the READ_CONTEXT ids (`src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py:22-53`)."
+    },
+    {
+      "id": "I7",
+      "text": "The FalkorDBLite recorder mints a fresh uuid4 turn id and normalizes occurred_at before handing off to the shared writer that merges on the namespace-scoped turn_key, so a repeat records no second node (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:32-47`)."
+    },
+    {
+      "id": "I8",
+      "text": "The user-evidence loader returns only turns with role='user' and declarant='user' and non-empty text, filtered by the tenant key predicate, ordered by occurred_at then recorded_at then turn_id and bounded by $limit; NUL-bearing parameters are rewritten before the C parameter parser sees them (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:50-88`)."
     }
   ],
   "audits": [

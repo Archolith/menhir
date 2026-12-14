@@ -1038,10 +1038,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1318,23 +1314,11 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/memory_graph_adapter_counting.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
       "path": "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -1363,10 +1347,6 @@
     },
     {
       "path": "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {

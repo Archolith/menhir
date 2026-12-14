@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S6.2 ownership mapping
+
+- Section-audit registry: new units S6.2.1 (request authentication and credential tiers), S6.2.2 (client policy and per-client restrictions), S6.2.3 (embedded OAuth 2.1 authorization-server flows), S6.2.4 (OAuth token verification, keys and stores) and S6.2.5 (namespace pin and isolation). 45 paths left `baseline.json` (833 to 788). Mapping only: no source behaviour changes.
+- `mcp/service_access.py`, `api/routes_handlers.py` and `operator_diagnostics.py` stay in the baseline (mixed identity/backend-URL content, S6.1 and S6.3); the units watch them. Known gaps are recorded in the invariants: #1268 (REST mint lacks the declared-client rule) and #1269 (unlisted backend operations default to readonly).
+
 ## 2026-12-14 - Section audits P5: S1.2 ownership mapping
 
 - Section-audit registry: new units S1.2.1 (enrichment queue, claims, leases, operator tools), S1.2.2 (pipeline steps), S1.2.3 (failure classification, retry, budgets), S1.2.4 (combined-extraction policy), S1.2.5 (edge invalidation guard), S1.2.6 (canonical self binding) and S1.2.7 (protocol-2 publish fence). 49 paths left `baseline.json` (882 to 833). Mapping only: no source behaviour changes.

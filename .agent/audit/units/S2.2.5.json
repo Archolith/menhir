@@ -10,6 +10,7 @@
     "src/menhir/domain/count_match.py",
     "src/menhir/infrastructure/count_decision_repository.py",
     "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+    "src/menhir/infrastructure/memory_graph_adapter_counting.py",
     "src/menhir/infrastructure/turn_evidence_repository_claims.py",
     "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
     "src/menhir/services/counting_consolidation.py",
@@ -21,7 +22,6 @@
   "watches": [
     "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
     "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
-    "src/menhir/infrastructure/memory_graph_adapter_counting.py",
     "src/menhir/infrastructure/turn_evidence_repository_core.py"
   ],
   "entry_points": [
@@ -78,6 +78,14 @@
     {
       "id": "I5",
       "text": "With no relation tokens the outcome is uncertain (no_family); with no related counts it is counted unless truncated, then uncertain; with related counts but no decide call (budget) the candidate is skipped undecided, and with a decide call but no agreement it is uncertain. A row with no status under a pre-match version folds as counted, while unknown or missing status otherwise folds as uncertain."
+    },
+    {
+      "id": "I6",
+      "text": "Every fenced counting write delegate takes run_id, incarnation and epoch as required keywords and passes them through unchanged (cursor advance, claim renewal, prior-version retirement, count-decision record), so the fence is judged in the repository statement and not in the adapter (`src/menhir/infrastructure/memory_graph_adapter_counting.py:30-37`, `src/menhir/infrastructure/memory_graph_adapter_counting.py:45-51`, `src/menhir/infrastructure/memory_graph_adapter_counting.py:73-82`, `src/menhir/infrastructure/memory_graph_adapter_counting.py:173-180`)."
+    },
+    {
+      "id": "I7",
+      "text": "The counting dirty-namespace and batch reads require both the counting and the scalar perceiver version, so the counting lane cannot read past the scalar cursor (`src/menhir/infrastructure/memory_graph_adapter_counting.py:14-28`)."
     }
   ],
   "audits": [
