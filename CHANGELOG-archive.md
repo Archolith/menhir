@@ -1,3 +1,20 @@
+## 2026-12-12 - Split Falkor projection_lifecycle into core, tx, and mixins
+
+- `src/menhir/infrastructure/falkor_backend/projection_lifecycle.py`
+  (1,424 lines) is now a facade keeping construction/`activate` and
+  composing `projection_lifecycle_core.py` (module constants, logger name
+  preserved), `projection_lifecycle_tx.py` (tx adapter, deferred-work
+  token, retained-version guard), and five repository mixins
+  (`_definition`, `_pending`, `_freshness`, `_retained`, `_reconcile`),
+  largest 305 lines. Bodies moved verbatim; repository attribute set and
+  all 27 signatures unchanged.
+- Auto-mutation census entry for `record_preparation_report` retargeted
+  to `ProjectionRetainedMixin` in `projection_lifecycle_retained.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +5: the new mixin modules join the
+  existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split todo_repository into core and topic mixins
 
 - `src/menhir/infrastructure/todo_repository.py` (1,104 lines) is now a

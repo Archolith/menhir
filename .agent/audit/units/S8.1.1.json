@@ -9,24 +9,42 @@
     "src/menhir/services/verifier_sync.py"
   ],
   "watches": [
+    "src/menhir/api/routes_recall.py",
     "src/menhir/config/feature_flags.py",
     "src/menhir/config/settings_model.py",
     "src/menhir/config/settings_model_env.py",
+    "src/menhir/core/runtime_init.py",
     "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/infrastructure/falkor_backend/factories.py",
     "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/graph_backend.py",
     "src/menhir/infrastructure/graph_repository_contracts.py",
+    "src/menhir/infrastructure/memory_queries_candidate.py",
+    "src/menhir/infrastructure/neo4j_backend/factories.py",
     "src/menhir/infrastructure/verifier_repository.py",
+    "src/menhir/mcp/formatters_memory.py",
+    "src/menhir/services/context_builder.py",
     "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/scheduler_tasks.py",
-    "src/menhir/services/scheduler_tasks_counters.py"
+    "src/menhir/services/scheduler_tasks_counters.py",
+    "src/menhir/services/scoring_service.py"
   ],
   "entry_points": [
     "src/menhir/services/verifier_sync.py#seed_default_verifiers",
     "src/menhir/services/verifier_sync.py#sync_verifiers"
   ],
   "tests": [
+    "tests/infrastructure/test_repository_backend_parity.py",
+    "tests/infrastructure/test_verifier_parity_offline.py",
     "tests/test_cf121_verifier_flag_not_lost.py",
-    "tests/test_verifier_sync.py"
+    "tests/test_settings_event_history_runtime.py",
+    "tests/test_verifier_currentness.py",
+    "tests/test_verifier_sync.py",
+    "tests/test_warden_verifier_interactions.py"
   ],
   "invariants": [
     {
@@ -44,6 +62,10 @@
     {
       "id": "I4",
       "text": "Re-running sync with unchanged source values flags no referencing beliefs."
+    },
+    {
+      "id": "I5",
+      "text": "Every documented verifier effect has a supported producer and consumer: a production path creates belief REFERENCES edges, and a flag set by sync reaches recall, MCP, REST and context."
     }
   ],
   "audits": [

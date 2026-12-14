@@ -217,6 +217,32 @@ the report instead.
    [`../README.md`](../README.md#issue-priority), one finding per issue, only
    when authorized; otherwise keep the draft with the review. Fixes land
    separately from the review that found them.
+4. Record the review: run `snapshot` **before** assigning finding IDs and use
+   its `review_uuid` as the `<review-uuid>/Fnn` prefix. Pass every extra file
+   the review actually read with `--evidence` (not files only grepped), so the
+   fingerprint covers what was reviewed. A record names a `unit` or an
+   `end_to_end_path`, never both; each `test_results` item is
+   `{command, result}` with `pass`, `fail` or `not_run`.
+
+### Writing a unit (lessons from the P3 pilots)
+
+All three pilot scopes found the core but missed the code that decides the
+outcome. When defining or widening a unit, watch:
+
+- the **dispatch site** that actually runs the entry point (scheduler run loop,
+  recall step, CLI), not only the module that registers it;
+- the **consumer chain** to an observable effect (recall, MCP, REST, context);
+  a producer with no consumer, or the reverse, is the most likely A01 finding;
+- the **query or read that feeds a decision** (a pure decider is only as
+  correct as its inputs), on both backends;
+- every **test that pins an invariant**, found by searching for the invariant's
+  symbols, including live tests the CI lane skips. Drop listed tests that do
+  not touch the unit.
+
+Write invariants for the negative cases a reviewer would otherwise skip:
+namespace fencing, time bounds ("in effect now"), intent misclassification and
+erasure windows. Thin watches on large shared files are acceptable; they are
+navigation hints, not ownership.
 
 ### Updating ownership after a split
 
@@ -250,6 +276,12 @@ derive per-unit/per-audit coverage (`current` / `stale` / `unknown` /
 `never_reviewed` / `justified_na`, with competing records requiring an
 explicit superseding link), `report` renders that coverage and findings
 (byte-identical, no timestamp), and `impact` compares two pinned trees for
-changed paths, affected units and new callers to inspect. P3 (pilot
-reviews), P4 (CI checks) and P5 (complete ownership) are not implemented
-yet; do not claim review coverage from this registry alone.
+changed paths, affected units and new callers to inspect. P3 is done:
+the three pilots are reviewed under `../reviews/menhir-section-audit-<unit>-pilot-2026-12-14.md`
+with records `093f1326-…` (S8.1.1), `4b7fd77e-…` (S1.3.5) and
+`b0014f80-…` (S3.5.1); confirmed findings became issues #1251-#1254, with
+S1.3.5/F01 a duplicate of #1165. The units were then widened per the
+pilots' registry feedback, so those records now read `stale` until a
+re-review against the wider scope. P4 (CI checks) and P5 (complete
+ownership) are not implemented yet; do not claim review coverage from this
+registry alone.
