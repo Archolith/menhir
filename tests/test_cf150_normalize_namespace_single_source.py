@@ -33,7 +33,9 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 #: Every module that used to declare its own copy, plus the one that declared the canonical one.
 CONSUMERS = (
     "src/menhir/domain/merge_eligibility.py",
-    "src/menhir/infrastructure/todo_repository.py",
+    "src/menhir/infrastructure/todo_repository_create.py",
+    "src/menhir/infrastructure/todo_repository_read.py",
+    "src/menhir/infrastructure/todo_repository_search.py",
     "src/menhir/infrastructure/base/work_artifact_base_write.py",
     "src/menhir/infrastructure/base/work_artifact_base_register.py",
     "src/menhir/infrastructure/base/work_artifact_base_questions.py",

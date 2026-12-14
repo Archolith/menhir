@@ -11,6 +11,7 @@ re-exports the module-level constants and helpers other code imports here.
 
 from __future__ import annotations
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.memory_queries_candidate import CandidateHydrationMixin
 from menhir.infrastructure.memory_queries_core import (
     ADMISSION_LINKED,
@@ -74,6 +75,7 @@ __all__ = [
 ]
 
 
+@graph_operations("memory_queries")
 class MemoryQueryRepository(
     MemoryOverviewMixin,
     FlaggedLookupMixin,

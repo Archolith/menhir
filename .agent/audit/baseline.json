@@ -1,5 +1,5 @@
 {
-  "base_ref": "64bbb3b82c1d1f14633843472ebe6420d5a49601",
+  "base_ref": "9972c91891e2a34d2301b35594495617671c6e01",
   "entries": [
     {
       "path": "src/menhir/__init__.py",
@@ -1374,8 +1374,64 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/consolidation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/consolidation_queries_conflict_status.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/consolidation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/consolidation_queries_core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/consolidation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/consolidation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/consolidation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/consolidation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/consolidation_queries_session.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/consolidation_queries.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/correlation_queries.py",
       "reason": "Unassigned pending subsection mapping (P5)."
+    },
+    {
+      "path": "src/menhir/infrastructure/correlation_queries_core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/correlation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/correlation_queries_edges.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/correlation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/correlation_queries_eligibility.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/correlation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/correlation_queries_merge.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/correlation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/correlation_queries_merge_state.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/correlation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/correlation_queries_snapshots.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/correlation_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/correlation_queries_vetoes.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/correlation_queries.py by the god-file reduction."
     },
     {
       "path": "src/menhir/infrastructure/count_decision_repository.py",
@@ -1558,6 +1614,10 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/falkor_backend/clock.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1566,12 +1626,36 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/falkor_backend/core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/falkor_backend/explorer.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/factories.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
       "reason": "Unassigned pending subsection mapping (P5)."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
     },
     {
       "path": "src/menhir/infrastructure/falkor_backend/misc.py",
@@ -1582,6 +1666,34 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/projection_lifecycle.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/projection_lifecycle.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/projection_lifecycle.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/projection_lifecycle.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/projection_lifecycle.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/projection_lifecycle.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/projection_lifecycle.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1590,16 +1702,64 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
       "reason": "Unassigned pending subsection mapping (P5)."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/structure_writes.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
     },
     {
       "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
       "reason": "Unassigned pending subsection mapping (P5)."
+    },
+    {
+      "path": "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/falkor_backend/__init__.py by the god-file reduction."
     },
     {
       "path": "src/menhir/infrastructure/falkor_schema.py",
@@ -1642,8 +1802,16 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/graph_repository_contracts.py",
+      "reason": "New module (42dad280, #1251-#1257): backend repository protocols shared by Neo4j and Falkor; unassigned pending subsection mapping (P5, S7.1 candidate)."
+    },
+    {
       "path": "src/menhir/infrastructure/graph_structure_reads.py",
       "reason": "Unassigned pending subsection mapping (P5)."
+    },
+    {
+      "path": "src/menhir/infrastructure/graph_telemetry.py",
+      "reason": "New module (42dad280, #1251-#1257): per-family graph operation telemetry decorator; unassigned pending subsection mapping (P5, S7.3 candidate)."
     },
     {
       "path": "src/menhir/infrastructure/graph_text_inventory.py",
@@ -1942,12 +2110,48 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/neo4j_backend/core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/neo4j_backend/explorer.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
       "reason": "Unassigned pending subsection mapping (P5)."
+    },
+    {
+      "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/neo4j_backend/projections.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/neo4j_backend/__init__.py by the god-file reduction."
     },
     {
       "path": "src/menhir/infrastructure/observability.py",
@@ -2126,6 +2330,30 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/structure_queries_cleanup.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/structure_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/structure_queries_core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/structure_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/structure_queries_index.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/structure_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/structure_queries_project.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/structure_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/structure_queries_reads.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/structure_queries.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/structure_queries_writes.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/structure_queries.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/structure_write_fence.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2250,12 +2478,56 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
+      "path": "src/menhir/infrastructure/todo_repository_core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/todo_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/todo_repository_create.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/todo_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/todo_repository_lifecycle.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/todo_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/todo_repository_links.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/todo_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/todo_repository_read.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/todo_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/todo_repository_search.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/todo_repository.py by the god-file reduction."
+    },
+    {
       "path": "src/menhir/infrastructure/tool_event_repository.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
       "path": "src/menhir/infrastructure/turn_evidence_repository.py",
       "reason": "Unassigned pending subsection mapping (P5)."
+    },
+    {
+      "path": "src/menhir/infrastructure/turn_evidence_repository_claims.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/turn_evidence_repository_core.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
+    },
+    {
+      "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
     },
     {
       "path": "src/menhir/infrastructure/typed_assertion_models.py",
