@@ -34,7 +34,7 @@ from menhir.infrastructure.project_identity_binding import (
     PROJECT_IDENTITY_CONSTRAINTS,
     root_key_for,
 )
-from menhir.infrastructure.project_scanner import FileEntry, ProjectScanResult
+from menhir.infrastructure.project_scanner import DirEntry, FileEntry, ProjectScanResult
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleObservation,
@@ -440,6 +440,8 @@ def _concurrent_observation_order_ends_at_newer(repo, adapter, monkeypatch):
 def _observation(fingerprint: str, path: str) -> dict[str, Any]:
     """A decoded observation for ``apply_observation`` (repository = the hosted one)."""
     scan = _scan(fingerprint, path, _offline_claim(), None)
+    # A valid observation lists the parent directory of every nested file.
+    scan.directories = [DirEntry(rel_path=path.rpartition("/")[0], purpose="source")]
     scan.indexed_commit = "a" * 40
     scan.indexed_repository = _REPO_URL
     scan.indexed_dirty = False
@@ -491,7 +493,7 @@ def _superseded_newer_push_is_retried_and_wins(repo, adapter, monkeypatch):
 
     assert result["applied"] is True, result
     assert result["attempts"] == 2
-    assert {row["path"] for row in _state(repo)} == {".", "src/obs200.py"}
+    assert {row["path"] for row in _state(repo)} == {".", "src", "src/obs200.py"}
     assert _project_fingerprint(repo, claim.project_id) == "obs-200"
     assert _stored_last_observation_at(repo, claim.project_id) == _NEWER
 
@@ -522,8 +524,8 @@ def _concurrent_apply_ends_at_newer(repo, adapter, monkeypatch):
     results: dict[int, Any] = {}
 
     def racer(observed_at: int, fingerprint: str, path: str) -> None:
-        observation = _observation(fingerprint, path)
         try:
+            observation = _observation(fingerprint, path)
             barrier.wait(timeout=10)
             results[observed_at] = _apply(adapter, observation, observed_at, f"up-{observed_at}")
         except BaseException as exc:  # asserted in the main thread
@@ -544,7 +546,7 @@ def _concurrent_apply_ends_at_newer(repo, adapter, monkeypatch):
     assert isinstance(older, dict) and (
         older["applied"] is True or older["code"] == "observation.stale_order"
     ), older
-    assert {row["path"] for row in _state(repo)} == {".", "src/obs200.py"}
+    assert {row["path"] for row in _state(repo)} == {".", "src", "src/obs200.py"}
     assert _project_fingerprint(repo, claim.project_id) == "obs-200"
     assert _stored_last_observation_at(repo, claim.project_id) == _NEWER
 

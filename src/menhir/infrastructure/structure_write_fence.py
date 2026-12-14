@@ -261,8 +261,12 @@ _STRUCTURE_OBSERVATION_ORDER_CYPHER = """
 
 #: Record the applied observation. Placed after the guard/ownership WHERE so it only runs
 #: when every gate passed; with ``$observation_at`` null it leaves the property untouched.
+#: The WITHs on both sides are required by FalkorDB: it cannot SET directly after the
+#: ownership aggregation, nor open a CALL subquery directly after an updating clause.
 _STRUCTURE_OBSERVATION_RECORD_CYPHER = """
+        WITH p
         SET p.last_observation_at = coalesce($observation_at, p.last_observation_at)
+        WITH p
 """
 
 #: Name ownership (one active identity per structure name). Appended to the publication guard

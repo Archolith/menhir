@@ -50,12 +50,12 @@ ambiguous; two ids on one directory makes a claim wrong. Different damage, diffe
 
 from __future__ import annotations
 
-import re
 import socket
 from dataclasses import dataclass
 from typing import Any
 
 from menhir.domain.project_identity import normalize_project_root_path
+from menhir.domain.remote_host import REMOTE_HOST_PREFIX, remote_host
 
 
 def _host() -> str:
@@ -143,26 +143,6 @@ def root_key_for(root_path: str) -> str:
 def binding_host() -> str:
     """This host's identity for binding purposes. Exposed so tests can pin it explicitly."""
     return _host()
-
-
-#: Prefix of every binding host that belongs to a remote (client-pushed) checkout.
-REMOTE_HOST_PREFIX = "remote:"
-_REMOTE_LABEL = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")
-
-
-def remote_host(label: str) -> str:
-    """The binding host for a remote checkout labelled *label*: ``"remote:" + label``.
-
-    A hostname cannot contain ``:``, so a remote host value can never equal a server host
-    (:func:`binding_host`). That is what keeps a client's root text from ever matching a
-    server-local binding, even when the two paths are identical.
-    """
-    if not isinstance(label, str) or not _REMOTE_LABEL.fullmatch(label):
-        raise ValueError(
-            f"Invalid remote host label {label!r}: it must match ^[a-z0-9][a-z0-9.-]{{0,63}}$ "
-            "(lowercase letters, digits, '.' and '-', 1-64 characters, no ':' or spaces)."
-        )
-    return REMOTE_HOST_PREFIX + label
 
 
 def _is_constraint_violation(exc: Exception) -> bool:

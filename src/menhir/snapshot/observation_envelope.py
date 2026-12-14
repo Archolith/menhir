@@ -15,7 +15,7 @@ import re
 import socket
 from dataclasses import dataclass
 
-from menhir.infrastructure.project_identity_binding import remote_host
+from menhir.domain.remote_host import remote_host
 
 _HOST_LABEL_ERROR = "observation.host_label"
 _ROOT_PATH_ERROR = "observation.root_path"

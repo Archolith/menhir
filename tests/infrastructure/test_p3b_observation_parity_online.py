@@ -105,6 +105,7 @@ def _neo4j_adapter(repo) -> MemoryGraphAdapter:
 
 def _make_parity_repo(root: Path) -> Path:
     """A small git-free Python project: functions calling each other, plus a test."""
+    root.mkdir(parents=True, exist_ok=True)
     (root / "alpha.py").write_text(
         'def compute(x: int) -> int:\n    """Compute one step."""\n    return x + 1\n',
         encoding="utf-8",
@@ -125,7 +126,7 @@ def _make_parity_repo(root: Path) -> Path:
 def _ingest_local(adapter: MemoryGraphAdapter, root: Path, name: str) -> str:
     """Ingest the real local path under a server-local identity; return the project id."""
     claim, resolution = settle_project_identity(
-        adapter, root_path=str(root), display_name=name
+        adapter, root_path=str(root), display_name=name, identity_action="new"
     )
     assert claim is not None, resolution.as_dict()
     scan_generation = adapter.begin_structure_scan(claim)
@@ -249,6 +250,9 @@ def _structure_snapshot(repo: Any, name: str) -> tuple[tuple[Any, ...], tuple[An
             for key, value in row.items()
             if key not in _VOLATILE_NODE_KEYS and value is not None
         }
+        # The project node's display name IS the project name under comparison.
+        if normalized.get("structure_role") == "project" and normalized.get("name") == name:
+            normalized["name"] = "<project>"
         nodes.append(tuple(sorted(normalized.items())))
 
     edges: list[tuple[Any, ...]] = []
@@ -440,11 +444,12 @@ def _older_after_newer_is_stale(repo: Any, adapter: MemoryGraphAdapter, tmp_path
     newer = _remote_apply(adapter, repo, root, STALE_NAME, newer_at)
     assert newer["applied"] is True
 
+    project_id = newer["project_id"]
     before = _structure_snapshot(repo, STALE_NAME)
+    # The applied observation is recorded on the project identity, not the entity.
     stored_rows = repo.execute(
-        "MATCH (p:Entity {structure_project: $name, structure_role: 'project'}) "
-        "RETURN p.last_observation_at AS last",
-        {"name": STALE_NAME},
+        "MATCH (p:ProjectIdentity {project_id: $id}) RETURN p.last_observation_at AS last",
+        {"id": project_id},
     )
     assert int(stored_rows[0]["last"]) == newer_at
 
@@ -456,9 +461,8 @@ def _older_after_newer_is_stale(repo: Any, adapter: MemoryGraphAdapter, tmp_path
     after = _structure_snapshot(repo, STALE_NAME)
     assert after == before, "the refused older observation left the graph equal to the newer"
     stored_rows = repo.execute(
-        "MATCH (p:Entity {structure_project: $name, structure_role: 'project'}) "
-        "RETURN p.last_observation_at AS last",
-        {"name": STALE_NAME},
+        "MATCH (p:ProjectIdentity {project_id: $id}) RETURN p.last_observation_at AS last",
+        {"id": project_id},
     )
     assert int(stored_rows[0]["last"]) == newer_at
 

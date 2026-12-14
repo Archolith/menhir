@@ -16,6 +16,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 MODULES = (
     "config.loopback",
     "domain.belief",
+    "domain.remote_host",
     "domain.truth.kinds",
     "domain.utils",
     "infrastructure.git_binding",
@@ -35,6 +36,7 @@ MODULES = (
     "infrastructure.project_scanner_symbols",
     "infrastructure.text_io",
     "snapshot.observation",
+    "snapshot.observation_envelope",
     "snapshot.observation_scan",
     "snapshot.policy",
     "snapshot.protocol",
