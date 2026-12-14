@@ -5,8 +5,11 @@ Part of menhir.api.routes_support; re-exported by that facade.
 
 from __future__ import annotations
 
-from typing import Any, Literal
-from pydantic import BaseModel, Field
+from typing import Annotated, Any, Literal
+from pydantic import BaseModel, Field, field_validator
+from menhir.domain.turn_evidence_payload import (
+    MAX_LABEL_CHARS, MAX_PATH_CHARS, MAX_REASONS, MAX_TURN_CHARS, metadata_json,
+)
 from menhir.services.ingest_limits import MAX_DIFF_CHARS, MAX_EPISODE_CHARS
 
 class BootstrapContextRequest(BaseModel):
@@ -92,35 +95,45 @@ class MemoryResponse(BaseModel):
     entities_linked: int | None = None
 
 
+_TurnLabel = Annotated[str, Field(max_length=MAX_LABEL_CHARS)]
+_TurnPath = Annotated[str, Field(max_length=MAX_PATH_CHARS)]
+
+
 class TurnEvidenceRequest(BaseModel):
     """A candidate user turn a host lifecycle producer's deterministic triage judged may hold durable
     evidence (ADR 0001). The producer captures the declarant and the triage reasons; the server never
     infers them and never runs an LLM here. Only `text` (+ role) is required."""
-    text: str
-    role: str = "user"
-    declarant: str | None = None
-    session_id: str | None = None
+    text: str = Field(max_length=MAX_TURN_CHARS)
+    role: _TurnLabel = "user"
+    declarant: _TurnLabel | None = None
+    session_id: _TurnLabel | None = None
     # Optional world time for replay/import producers. Live hooks omit this; recorded_at remains the
     # server receive time and processing cursor.
-    occurred_at: str | None = None
-    namespace: str | None = None
-    source_kind: str = "unknown"
-    source_id: str | None = None
+    occurred_at: _TurnLabel | None = None
+    namespace: _TurnLabel | None = None
+    source_kind: _TurnLabel = "unknown"
+    source_id: _TurnLabel | None = None
     # Additive provenance labels (which producer captured this, at what version). Optional so
     # existing clients that omit them keep working unchanged; the server stores nulls.
-    source_client: str | None = None
-    hook_version: str | None = None
-    cwd: str | None = None
-    transcript_path: str | None = None
-    triage_reason: list[str] | None = None
-    triage_version: str | None = None
+    source_client: _TurnLabel | None = None
+    hook_version: _TurnLabel | None = None
+    cwd: _TurnPath | None = None
+    transcript_path: _TurnPath | None = None
+    triage_reason: list[_TurnLabel] | None = Field(default=None, max_length=MAX_REASONS)
+    triage_version: _TurnLabel | None = None
     metadata: dict[str, Any] | None = None
-    turn_key: str | None = None
+    turn_key: _TurnLabel | None = None
     # Stable per-prompt id (Claude Code `prompt_id` UUID, CC v2.1.196+): unique per genuine turn, stable
     # across a double-fired retry. When present the server keys idempotency on it so two genuine
     # repetitions of the same text stay distinct evidence sources (G18). Optional -- older/other
     # producers omit it and the server falls back to text-keying.
-    prompt_id: str | None = None
+    prompt_id: _TurnLabel | None = None
+
+    @field_validator("metadata")
+    @classmethod
+    def check_metadata_size(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        metadata_json(value)
+        return value
 
 
 class EpisodeAdmissionRequest(BaseModel):

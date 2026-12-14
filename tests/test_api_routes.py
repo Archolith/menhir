@@ -953,3 +953,44 @@ def test_context_forwards_optional_warden_status(client, fake_backend, show):
     response = client.post("/api/context", json={"query": "config", "include_warden_status": show})
     assert response.status_code == 200
     assert fake_backend.build_context.call_args.kwargs.get("include_warden_status", False) is show
+
+
+@pytest.mark.parametrize("field,value", [
+    ("text", "t" * 8001),
+    ("session_id", "s" * 513),
+    ("cwd", "p" * 4097),
+    ("triage_reason", ["r"] * 65),
+    ("triage_reason", ["r" * 513]),
+    ("metadata", {"nested": ["\u20ac" * 5500]}),
+])
+def test_oversized_turn_refused_before_write(client, fake_runtime_ctx, field, value):
+    response = client.post("/api/turn-evidence", json={"text": "turn", field: value})
+    assert response.status_code == 422
+    fake_runtime_ctx.built.graph_adapter.record_turn_evidence.assert_not_called()
+
+
+def test_recall_length_limit_precedes_backend(client, fake_backend):
+    assert client.post("/api/recall", json={"query": "q" * 8001}).status_code == 422
+    fake_backend.recall.assert_not_awaited()
+    assert client.post("/api/recall", json={"query": "q" * 8000}).status_code == 200
+
+
+def test_turn_size_boundaries(client):
+    payload = {"text": "t" * 8000, "metadata": {"k": "a" * (16384 - 9)}}
+    assert client.post("/api/turn-evidence", json=payload).status_code == 200
+    payload["metadata"]["k"] += "a"
+    assert client.post("/api/turn-evidence", json=payload).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_oversized_recall_stops_before_pipeline(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from menhir.services import recall_service
+
+    pipeline = AsyncMock()
+    monkeypatch.setattr(recall_service, "run_recall", pipeline)
+    service = recall_service.RecallService(graphiti_client=Mock(), graph_adapter=Mock(), scoring_service=Mock())
+    with pytest.raises(ValueError, match="8000"):
+        await service.recall("q" * 8001)
+    pipeline.assert_not_awaited()
