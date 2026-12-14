@@ -78,6 +78,23 @@
   `CHANGELOG.md` and `CHANGELOG-archive.md`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
+## 2026-12-12 - Split correlation_queries into core and repository mixins
+
+- `src/menhir/infrastructure/correlation_queries.py` (1,293 lines) is now
+  a facade keeping `CorrelationRepository.__init__`, the `_INELIGIBLE_*`
+  class assigns, and `_ineligible_role_predicate`, composing
+  `correlation_queries_core.py` (provenance-guard constants/helpers in
+  original order, logger name preserved) and six mixins (`_edges`,
+  `_eligibility`, `_snapshots`, `_merge_state`, `_merge`, `_vetoes`),
+  largest 500 lines (`merge_entity` alone). Bodies moved verbatim;
+  repository attribute set and all signatures unchanged.
+- Erasure copier registry, auto-mutation census, and sync-guard baselines
+  redistributed to the owning submodules (totals preserved); the cf200
+  f-string guard fix from #1267 is carried here so the facade's class
+  assigns do not false-flag. `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals unchanged (import-cycle modules +4).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - GraphBackend contracts and execution visibility (#1257)
 
 - Typed all 26 repository factories and checked call compatibility on both engines. Repository calls now publish operation names. Logging failures cannot mask graph results. Added a graph access inventory and an artifact review workflow test. Aligned Falkor promotion confidence with the domain default of 0.9.
@@ -127,16 +144,4 @@
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals unchanged (import-cycle modules +5: the new submodules
   join the existing lazy component).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split backend_protocol into section protocols
-
-- `src/menhir/core/backend_protocol.py` (950 lines) is now a facade
-  composing `MemoryBackend` from seven section protocols
-  (`_ingest`, `_recall`, `_structure`, `_ops`, `_telemetry`,
-  `_todos`, `_temporal`), largest 204 lines. All 99 method
-  signatures moved verbatim; `dir(MemoryBackend)`, signatures, and
-  runtime-checkable `isinstance` semantics unchanged.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

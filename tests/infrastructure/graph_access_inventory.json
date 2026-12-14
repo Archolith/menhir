@@ -430,8 +430,23 @@
     "driver": 8,
     "query": 8
   },
-  "src/menhir/infrastructure/correlation_queries.py": {
-    "query": 15
+  "src/menhir/infrastructure/correlation_queries_edges.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/correlation_queries_eligibility.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/correlation_queries_merge.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/correlation_queries_merge_state.py": {
+    "query": 3
+  },
+  "src/menhir/infrastructure/correlation_queries_snapshots.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/correlation_queries_vetoes.py": {
+    "query": 6
   },
   "src/menhir/infrastructure/count_decision_repository.py": {
     "query": 8
