@@ -38,10 +38,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/api/routes_bootstrap.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/api/routes_core.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -111,10 +107,6 @@
     },
     {
       "path": "src/menhir/cli/artifacts.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/cli/beacon.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -635,10 +627,6 @@
     },
     {
       "path": "src/menhir/domain/structure_temporal.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/timeline.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -1450,10 +1438,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/memory_queries_timeline.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/migration_batches.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1854,10 +1838,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/mcp/feedback.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/mcp/formatters.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2010,10 +1990,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/mcp/tools/ops/get_beacon_evidence.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/mcp/tools/ops/get_episode_trace.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2058,10 +2034,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/mcp/tools/ops/rate_recall.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/mcp/tools/ops/recover_orphans.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2102,27 +2074,7 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/mcp/tools/recall/build_context.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/mcp/tools/recall/query_structure.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/recall/read_flagged_memories.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/recall/recall_context_memories.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/recall/recall_history.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/recall/recall_timeline.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2154,27 +2106,7 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/beacon_compat.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/beacon_evidence.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/beacon_generation.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/beacon_publication.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/candidate_service.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/context_builder.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2310,10 +2242,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/recall_service.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/recall_support.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2427,10 +2355,6 @@
     },
     {
       "path": "src/menhir/services/stale_labeling.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/timeline_service.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {

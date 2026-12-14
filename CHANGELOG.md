@@ -1,3 +1,9 @@
+## 2026-12-14 - Section audits P5: S3.5 ownership mapping
+
+- Section-audit registry: new units S3.5.2 (startup bootstrap handshake), S3.5.3 (recall_history tool), S3.5.4 (recall_timeline), S3.5.5 (RecallService facade), S3.5.6 (Beacon evidence), S3.5.7 (Beacon subprocess and publication), S3.5.8 (Beacon generation and CLI), S3.5.9 (recall usefulness feedback) and S3.5.10 (token-budgeted context packing). The id S3.5.1 is retired in `history.json` (scalar authority moved to S3.6.1) and cannot be reused, so context packing takes S3.5.10. 19 paths left `baseline.json` (610 to 591). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1290 (the MCP `build_context` `max_tokens` is unbounded, an authority block that does not fit drops all later blocks, `decode_cursor`, `dump_evidence` and `RATABLE_OPERATIONS` have no production caller, and `_index_backed` is filed in the timeline module although candidate and episode search use it).
+- `services/recall_service.py` moved from the baseline to S3.5.5, because the S3.5 parent names it. The S3.2 entry left it in the baseline. `api/routes_bootstrap.py` is owned by S3.5.2; its `POST /context` wrapper is the S3.5.10 operation and is named there as a stray. `infrastructure/memory_queries_timeline.py` is owned by S3.5.4.
+- Left in the baseline: `services/recall_pipeline_history.py`, `infrastructure/memory_queries_flagged.py`, `infrastructure/falkor_backend/timeline.py`, `api/routes_support_context.py`, `mcp/lifecycle.py` and `core/runtime_support.py`, because each serves more than one unit; the S3.5 units watch them.
+
 ## 2026-12-14 - Section audits P5: S3.4 ownership mapping
 
 - Section-audit registry: new units S3.4.1 (warden verdict model and chain), S3.4.2 (memory scope identity and conflict check) and S3.4.3 (assertion pipeline). 3 paths left `baseline.json` (613 to 610). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1289 (`AssertionPipeline` falls back to the default chain on an empty `wardens` list, the `unsettled_conflict` flag does not check `conflict_group_id`, `ExhaustionWarden` is not wired, its 0.4 attenuation is duplicated in `domain/exhaustion.py`, and the `domain/warden.py` module docstring still names it as the only warden).
@@ -43,8 +49,3 @@
 
 - Section-audit registry: new units S1.2.1 (enrichment queue, claims, leases, operator tools), S1.2.2 (pipeline steps), S1.2.3 (failure classification, retry, budgets), S1.2.4 (combined-extraction policy), S1.2.5 (edge invalidation guard), S1.2.6 (canonical self binding) and S1.2.7 (protocol-2 publish fence). 49 paths left `baseline.json` (882 to 833). Mapping only: no source behaviour changes.
 - `enrichment_steps_failure.py` and `episode_lifecycle_evidence.py` stay in the baseline: their dominant content (Graphiti dispatch with receipt; evidence-projection minting) does not match the planned unit.
-
-## 2026-12-14 - Section audits P5: S2.3 ownership mapping
-
-- Section-audit registry: S2.3.1 additionally owns `verifier_repository.py`; new units S2.3.2 (anchored-time resolution and placement), S2.3.3 (blind attach check), S2.3.4 (contract persistence and world-end stamp), S2.3.5 (experience counters and Metric write saga) and S2.3.6 (view-reachability probe). 25 paths left `baseline.json` (907 to 882). Mapping only: no source behaviour changes.
-- Ownership rule recorded under S6.4 in `work-sections.md`: S6.4 owns the generic saga framework; a saga's domain-specific write and reconcile modules belong to the unit whose data they write.

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "S3.5.9",
+  "title": "Recall usefulness feedback",
+  "responsibility": "Mint and consume recall receipts. mcp/feedback.py defines the usefulness score scale, mints a best-effort recall_id for each recall response (stamped into JSON payloads or appended as a text footer), and optionally logs the query and ordered result ids when the telemetry flag is on. The rate_recall tool maps a useful, partial, noise or unused label onto the most relevant receipt in the telemetry sidecar and returns the stored rating. Ratings are an operational signal only and never touch the memory graph.",
+  "parent": "S3.5",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/mcp/feedback.py",
+    "src/menhir/mcp/tools/ops/rate_recall.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/infrastructure/telemetry/recall_store_receipts.py",
+    "src/menhir/infrastructure/telemetry/recall_store.py",
+    "src/menhir/mcp/telemetry/__init__.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/mcp/tools/recall/build_context.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/feedback.py#mint_recall_receipt",
+    "src/menhir/mcp/feedback.py#attach_recall_receipt",
+    "src/menhir/mcp/feedback.py#recall_receipt_footer",
+    "src/menhir/mcp/tools/ops/rate_recall.py#rate_recall"
+  ],
+  "tests": [
+    "tests/test_recall_feedback.py",
+    "tests/test_recall_query_log.py",
+    "tests/test_cf165_persistence_boundary.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "SCORE_SCALE is {useful: 1.0, partial: 0.5, noise: 0.0, unused: None} (feedback.py:26-31). 'unused' counts toward rating coverage and is excluded from the average, so score_value('unused') is None and a consumer that averages without filtering None fails. rate_recall lower-cases and strips the label and refuses anything not in the scale with McpToolRefusal (rate_recall.py:87-91)."
+    },
+    {
+      "id": "I2",
+      "text": "RATABLE_OPERATIONS (feedback.py:34-36) is documented as the operations that mint a ratable receipt but is read only by tests/test_recall_history.py:325-327 and tests/test_recall_timeline.py:1070-1072; production never consults it (#1290). Which operations mint receipts is decided by who calls attach_recall_receipt (BaseJsonTool.render_recall_json in watched contracts_tool.py:366-381) or recall_receipt_footer (build_context), so the set can drift from reality without any test failing."
+    },
+    {
+      "id": "I3",
+      "text": "_mint_token is 'r' + secrets.token_hex(8), 64 bits (feedback.py:47-51). mint_recall_receipt (:54-77) is best-effort: it returns None on any exception, including telemetry write failure, and records the receipt with the session and client of the current request, using '' when there is none. attach_recall_receipt (:124-131) stamps payload['recall_id'] only when a token was minted, so a failed mint silently leaves the response unratable."
+    },
+    {
+      "id": "I4",
+      "text": "recall_receipt_footer (:134-142) mints a new receipt on every call and returns '' on failure, but it never calls _log_recall_query, so build_context responses are never query-logged even when logging is enabled, unlike the JSON recall tools that go through attach_recall_receipt."
+    },
+    {
+      "id": "I5",
+      "text": "_log_recall_query (:80-121) does nothing unless settings.telemetry_record_recall_queries is on and payload['query'] is a non-empty string. It reads result ids and scores from payload['items'], falling back to payload['relevant'] when items is None, and stores the query text only when privacy_redact is off (store_query_text=not settings.privacy_redact, :118). All exceptions are swallowed, and MemorySettings.from_env() is re-read on every call (:90), so a settings change takes effect without a restart."
+    },
+    {
+      "id": "I6",
+      "text": "rate_recall identifies the caller from get_request_session (rate_recall.py:93-95) and passes recall_id or None to record_recall_feedback. reason is accepted but never persisted (reason=None, :107; CF-165). A missing match raises McpToolRefusal(code='not_found') (:109-115). The scoping lives in the store: a token is matched within the caller's session or client (unscoped when the caller presents neither identity), and without a token the most recent unrated receipt for the session, then the client, is rated (enforced in watched recall_store_receipts.py:38+)."
+    },
+    {
+      "id": "I7",
+      "text": "Tool contract: ToolScope.GLOBAL, required_tier 'agent', oauth scope menhir:write (rate_recall.py:72-76), because it writes only a telemetry sidecar score and has no tenant object to check. Neither file reads or writes the memory graph, so a rating never changes heat, ranking or promotion of any memory."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "S3.5.6",
+  "title": "Beacon evidence",
+  "responsibility": "Produce the evidence document Beacon builds a manifest from, in two forms. The local form (v1.0) is captured from the working tree for beacon generate behind a guard that ties the indexed project, the filesystem scan and the git state together. The provider form (v1.1) is served from the graph alone for the get_beacon_evidence MCP tool, bound to the repository and indexed commit, and refused unless the project is a complete, clean, writer-free index. The module also writes the scratch evidence file.",
+  "parent": "S3.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/beacon_evidence.py",
+    "src/menhir/mcp/tools/ops/get_beacon_evidence.py"
+  ],
+  "watches": [
+    "src/menhir/services/beacon_compat.py",
+    "src/menhir/services/beacon_generation.py",
+    "src/menhir/infrastructure/project_scanner.py",
+    "src/menhir/infrastructure/project_scanner_core.py",
+    "src/menhir/infrastructure/structure_queries_index.py",
+    "src/menhir/infrastructure/memory_graph_adapter_structure.py",
+    "src/menhir/core/backend_runtime_data_ops_structure.py",
+    "src/menhir/infrastructure/git_binding.py",
+    "src/menhir/mcp/tools/ops/__init__.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/beacon_evidence.py#capture_evidence",
+    "src/menhir/services/beacon_evidence.py#build_provider_evidence",
+    "src/menhir/services/beacon_evidence.py#require_evidence_guard",
+    "src/menhir/services/beacon_evidence.py#write_evidence_document",
+    "src/menhir/mcp/tools/ops/get_beacon_evidence.py#get_beacon_evidence"
+  ],
+  "tests": [
+    "tests/test_beacon_evidence.py",
+    "tests/test_beacon_provider.py",
+    "tests/test_beacon_provider_lookup.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "_provider_guard refuses in this order (beacon_evidence.py:412-438): unknown project; ambiguous project; files_indexed unknown; partial index; no scan_fingerprint; identity not known; active writers; no indexed_commit; and indexed_dirty is not False, so an unknown (None) dirty flag is refused like a dirty one. build_provider_evidence reads the guard before and after the content queries and refuses when scan_fingerprint, writer_revision, indexed_commit or indexed_repository changed (:488-491)."
+    },
+    {
+      "id": "I2",
+      "text": "The provider form skips documents whose source is 'document-ingest' (:352, :461-462) because they are written outside any scan, but capture_evidence (:286-296) has no such filter, so the local and provider documents lists can differ for the same project. Both sort priority documents (README.md, .agent/README.md) first (:66, :272-273) and cap at _MAX_DOCUMENTS = 32 and _MAX_FILES = 256 (:62-63); the provider form caps at the return (:513-514), the local form before its second guard (:298, :313). Files sort entrypoints first, then by path."
+    },
+    {
+      "id": "I3",
+      "text": "_grounded_description refuses a missing, None or blank description (:230-256), and _document_type maps None, blank and the literal 'None' to 'generic' (:259-269). The provider project block carries no status and sets primary_language only when the stack is non-empty (:497-505); the local block always carries status 'experimental'."
+    },
+    {
+      "id": "I4",
+      "text": "Local guard: _read_guard requires the indexed root to equal repo_root (:173), coverage known, not partial, a fingerprint, identity known and no active writers. read_git_state (:144-155) captures is_repository, HEAD and a sha256 of the origin URL, running git with --no-optional-locks, child_environment() plus GIT_TERMINAL_PROMPT=0 and a 30 second timeout (:73, :126-141). _require_filesystem_match rescans with ProjectScanner().scan (:211-227). require_evidence_guard runs guard, filesystem match, guard (:526-543)."
+    },
+    {
+      "id": "I5",
+      "text": "write_evidence_document (:546-559) creates a temp file in the repository root with the prefix '.beacon-evidence-' via mkstemp, writes sorted JSON with ensure_ascii and indent=1, and does not fsync. If the write raises, the temp file is not removed here (generate_beacon unlinks only after a successful write). The scanner ignores that prefix as a beacon root artifact (watched project_scanner_core.py:264-273), so a stale file does not change the fingerprint."
+    },
+    {
+      "id": "I6",
+      "text": "dump_evidence (:519-523) is in __all__ (:52) but has no production caller; only tests/test_beacon_evidence.py uses it (#1290). The provider surface is reached through core/backend_runtime_data_ops_structure.py:258-285; find_projects_by_repository (:391-409) uses normalize_repository (:369-388), so two projects that record the same repository after normalisation are all returned and the tool refuses with invalid_argument until the caller names one."
+    },
+    {
+      "id": "I7",
+      "text": "Tool contract (get_beacon_evidence.py:64-89): exactly one of project_id or repository must be given (:66-67). A repository lookup goes through query_structure 'beacon_projects_for_repository': none gives code 'not_found', more than one gives 'invalid_argument' listing id, name and root, and an {'error'} result becomes McpToolRefusal(code='refused'). The evidence is returned as json.dumps(sort_keys=True, ensure_ascii=True), so the bytes are deterministic. The tool is ToolScope.GLOBAL with tier readonly."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

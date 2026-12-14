@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "id": "S3.5.5",
+  "title": "RecallService facade",
+  "responsibility": "Hold the RecallService dataclass that the runtime constructs once: it carries the graph client, adapter, scoring and ingest services, the scalar-view, counting, stale-lead and inferred-self feature flags and the read-only switch, exposes recall as a thin keyword-for-keyword forward to run_recall (suppressing access updates in read-only mode), and binds recall_history and recall_timeline as class-attribute aliases to their pipeline functions. It also re-exports recall_policies helpers that tests import from this module.",
+  "parent": "S3.5",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/services/recall_service.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_pipeline.py",
+    "src/menhir/services/recall_support.py",
+    "src/menhir/services/recall_pipeline_history.py",
+    "src/menhir/services/timeline_service.py",
+    "src/menhir/core/bootstrap.py",
+    "src/menhir/cli/bootstrap.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/recall_service.py#RecallService.recall"
+  ],
+  "tests": [
+    "tests/test_recall_service.py",
+    "tests/test_production_runtime_surface.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "recall() forwards every parameter to run_recall unchanged except update_access, which is sent as update_access and not self.read_only (recall_service.py:148). A read-only service therefore never reinforces retrieval even when a caller passes update_access=True; tests/test_production_runtime_surface.py:385-395 asserts this."
+    },
+    {
+      "id": "I2",
+      "text": "Facade defaults (:104-127): preset KNOWLEDGE, limit 10, candidate_k 50, include_session False, include_invalidated False, include_superseded False, wait_for_pending False with a 3.0 s pending timeout, trace False, update_access True. These differ from the context builder (which passes include_session and include_invalidated True) and from the MCP tools' own defaults, so a caller that omits them gets the narrowest recall."
+    },
+    {
+      "id": "I3",
+      "text": "Feature-flag dataclass defaults (:89-101): scalar_view_authority_enabled False, scalar_history_enabled False, counting_enabled False, counting_recall_authority_only True, counting_wording_enabled True, anchored_count_hint True, stale_lead_demotion True, inferred_self_mode 'off', read_only False. core/bootstrap.py:291-299 and cli/bootstrap.py:112-121 construct the service and both set inferred_self_mode from settings with a fallback of 'enforce', so the dataclass default 'off' applies only to direct construction (tests). The CLI path passes ingest_service=None and lifecycle_service=None and reads counting_enabled from the adapter."
+    },
+    {
+      "id": "I4",
+      "text": "recall_history = run_recall_history and recall_timeline = run_recall_timeline are class-attribute aliases (:153-154), so they bind as methods taking the service first. run_recall_history is imported from services.recall_pipeline, not from the history module, and the timeline function comes from services.timeline_service (:73-75). Replacing either alias with a wrapper changes the call signature that core/backend_runtime_data_ops_recall.py relies on."
+    },
+    {
+      "id": "I5",
+      "text": "The module re-exports FILE_LINKED_BASELINE_SIMILARITY, PENDING_ENTITY_SIMILARITY, _authority_contributors, _blend_oracle_order, _build_temporal_facts, _filter_to_current_beliefs, _frontier_trace_enabled, _oracle_similarity, _query_wants_history and _select_candidate_content from recall_policies (:61-72). Tests import some of them from recall_service, so removing an apparently unused import breaks them."
+    },
+    {
+      "id": "I6",
+      "text": "The _rehydration_tasks set is a per-instance field (default_factory=set) holding background asyncio tasks; the dataclass itself starts none. Behaviour of recall beyond the forward lives in the watched recall_pipeline.py and recall_support.py, so this unit's own logic is limited to the read-only gate and the aliases."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
