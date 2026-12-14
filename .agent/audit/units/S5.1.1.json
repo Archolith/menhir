@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "id": "S5.1.1",
+  "title": "Deterministic project scanner",
+  "responsibility": "Deterministically scan a project directory into a ProjectScanResult: a contained walk (gitignore, nested-repo boundaries, symlink/junction/FIFO refusal, absence never authorising pruning), a path+mtime+schema fingerprint, eligibility and cap accounting, role/stack/dependency classification, Python and polyglot imports, symbols, call/test/endpoint/cross-project edges, and a git binding read before and after the scan. Also owns the shared path_containment and text_io primitives other scanners and the ingest guard depend on.",
+  "parent": "S5.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/project_scanner.py",
+    "src/menhir/infrastructure/project_scanner_core.py",
+    "src/menhir/infrastructure/project_scanner_classification.py",
+    "src/menhir/infrastructure/project_scanner_dependencies.py",
+    "src/menhir/infrastructure/project_scanner_edges.py",
+    "src/menhir/infrastructure/project_scanner_imports.py",
+    "src/menhir/infrastructure/project_scanner_symbols.py",
+    "src/menhir/infrastructure/git_binding.py",
+    "src/menhir/infrastructure/path_containment.py",
+    "src/menhir/infrastructure/text_io.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/polyglot_treesitter.py",
+    "src/menhir/services/project_ingest.py",
+    "src/menhir/services/scheduler_tasks_structure.py",
+    "src/menhir/core/ingest_guard.py",
+    "src/menhir/infrastructure/artifact_corpus_scanner.py",
+    "src/menhir/core/backend_runtime_data_ops_ingest.py",
+    "src/menhir/domain/utils.py",
+    "src/menhir/services/beacon_evidence.py",
+    "src/menhir/services/project_identity_service.py",
+    "src/menhir/infrastructure/structure_queries_writes.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/project_scanner.py#ProjectScanner",
+    "src/menhir/infrastructure/project_scanner_core.py#ProjectScanResult",
+    "src/menhir/infrastructure/project_scanner_symbols.py#is_eligible_file",
+    "src/menhir/infrastructure/git_binding.py#read_git_binding",
+    "src/menhir/infrastructure/path_containment.py#check_contained_regular_file",
+    "src/menhir/infrastructure/text_io.py#read_text_utf8"
+  ],
+  "tests": [
+    "tests/test_project_scanner.py",
+    "tests/test_scan_symlink_containment.py",
+    "tests/test_text_io.py",
+    "tests/test_scanner_agent_docs.py",
+    "tests/test_polyglot_treesitter_scanner.py",
+    "tests/test_beacon_provider.py",
+    "tests/test_signature_literal_elision.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Every scanner read is containment-checked against the in-progress scan root: ProjectScanner.scan sets _SCAN_ROOT (src/menhir/infrastructure/project_scanner.py:237-243) and _refuse_uncontained (src/menhir/infrastructure/project_scanner_core.py:44-62) refuses a path that is not a regular file inside that root, raising ScanReadError on an OSError examining it (:51-53) and ScanPathRefused (an OSError, :31-36) when uncontained (:54-55); with no scan root it still refuses non-regular files (:57-62). _read_text_for_scan/_getsize_for_scan (:70-83) route through it and wrap read/stat OSError as ScanReadError. The shared primitive is check_contained_regular_file (src/menhir/infrastructure/path_containment.py:45-74): False for outside-root, non-regular, dangling/looping symlink or host-system file (:61-74), OSError raised when unexaminable (:59-68), with is_contained_dir (:37-42) and is_host_system_path/DENIED_SYSTEM_TOP_DIRS (:16-30) beside it. Decoding is single-sourced in read_text_utf8 (src/menhir/infrastructure/text_io.py:35-41) as utf-8-sig with errors='replace' (:31-32), raising OSError like Path.read_text (:38-41). Stray/shared: path_containment and text_io are used outside the scanner by ingest_guard, artifact_corpus_scanner and backend_runtime_data_ops (watched), so their contracts are not scanner-private."
+    },
+    {
+      "id": "I2",
+      "text": "Absence never authorises pruning in the walk: os.walk onerror raises OSError (src/menhir/infrastructure/project_scanner.py:259-264), a stat failure in check_contained_regular_file raises OSError (:317-321), an mtime stat failure raises OSError (:332-337), and a file vanishing after traversal raises ScanReadError (:487-493). Directories are pruned in-place (:264-301): _ALWAYS_SKIP_DIRS always and _ROOT_ONLY_SKIP_DIRS only at root (:271; src/menhir/infrastructure/project_scanner_core.py:224-234), then _is_nested_repo boundaries before gitignore (:273-293, rationale :276-287) with only independent clones recorded as NestedRepo (:288-292; src/menhir/infrastructure/project_scanner_symbols.py:36-68 distinguishes .git file worktrees/submodules from .git directory clones), then gitignore (:294-295) and dir-link/containment (:296-299). Files skip Windows reserved names on nt (:309-310), beacon root artifacts and the legacy identity file (:313-314; core:264-277), gitignore (:315-316), and non-contained/non-regular files are logged and skipped, never read (:317-325)."
+    },
+    {
+      "id": "I3",
+      "text": "Fingerprint is sha256 over newline-joined sorted 'path:mtime' lines for every discovered file plus '__scanner_schema__:12' (src/menhir/infrastructure/project_scanner.py:331-343; SCANNER_SCHEMA_VERSION=12 at src/menhir/infrastructure/project_scanner_core.py:255, _MAX_KEY_FILES=2000 and _MAX_FILE_BYTES=2MB at :248-249), computed before eligibility/cap so ineligible discovered files still move it. Eligibility is an ordered deny-list in is_eligible_file (src/menhir/infrastructure/project_scanner_symbols.py:71-99): config/entrypoint and manifest-pattern files preserved first (:84-87; pattern core:283-285), document role next (:91-92), then doc/binary extensions excluded (:95-97; core:286-291), else eligible (:99); walk skip-dirs are step 1 (:79). _cap_files (symbols:102-130) sorts entrypoint<file<config<test, then depth, then path (:117-122) and truncates to the limit, logging dropped count (:124-129). Coverage counts are set in scanner (:361-366) and partial_index is derived as files_indexed<files_eligible, not stored (core:208-217)."
+    },
+    {
+      "id": "I4",
+      "text": "Role precedence in _classify_file_role (src/menhir/infrastructure/project_scanner_classification.py:88-124) is .agent document (:95-96; bounded set :134-136) > entrypoint (:99-100) > config (:103-107, including any name starting '.env' at :104 and root-level config extensions via _is_root_level :127-128) > test (:110-122) > file (:124). _load_gitignore (:30-56) raises ScanReadError for a dangling/non-regular/host-system .gitignore (:36-49) and collects non-comment lines (:50-56); _matches_gitignore (:59-81) honours root-anchored patterns against the rel path only (:71-75) and unanchored patterns by basename/rel path (:77-80). Required note (#1299): there is no negation handling - a '!pattern' line is kept as a literal pattern (:55) and never re-includes a path, and last-match ordering is not implemented in :59-81. Stack is first-match from _STACK_SIGNALS via exists() (:179-183; core:301-311) and description falls back .agent/README.md > CLAUDE.md > README.md, first 1000 chars, first paragraph capped 500 (:190-232)."
+    },
+    {
+      "id": "I5",
+      "text": "_parse_dependencies dispatches by root stack only (src/menhir/infrastructure/project_scanner_dependencies.py:26-33): Python tries pyproject inline list then section list then requirements.txt (:36-102), Node reads package.json dependencies/devDependencies (:105-119), Gradle regexes implementation/api/compileOnly/runtimeOnly (:122-135), other stacks return []. Per-directory stack roots (_detect_stack_roots :192-211) keep one root per language family per directory (:209-210), skip weak setup.py/requirements.txt signals inside a Python package (:180, :201-206), and _stack_root_for finds the nearest root of a file's own family (:218-230; families :141-158). _stamp_stacks stamps every file with its family root and runner (:255-280), JS runner cached per directory from vitest/jest/npm (:233-252, :272-276), Gradle wrapper searched upward (:283-296), fallback only pytest for py with no root (:174-176, :267-270). Stray: the stamped stack_root/test_runner serve test-selection reads outside the scanner (structure_queries reads/writes, watched), not scan-result construction itself."
+    },
+    {
+      "id": "I6",
+      "text": "Python imports are ast-first with a line-regex fallback for unparseable files (_python_imports src/menhir/infrastructure/project_scanner_imports.py:35-53; _python_imports_by_line :56-81 joining continuations/parenthesised imports). _PyModuleIndex (:116-171) maps dotted names from repo root, src/, and each Python stack root and its src/ (_module_names :84-113, sub-project names scoped to importers under that root :129-136), exact() picks the candidate sharing most dirs with the importer (:141-142), absolute() falls back to the longest importable prefix (:144-151), and relative_base/file_at resolve relative imports (:153-171). _resolve_python_import (:183-231) links a submodule when the imported name is a module (adding the package __init__ :199-206, :217-221) otherwise binds the name to the owner module (:207-209, :222-224), discarding self-edges (:229-230). _analyze_python_imports (:234-275) runs on every .py file except config role (:251-253), deduplicates edges by (source,target) (:268-271), and records unreadable files in the unread list instead of emitting absent edges (:255-264)."
+    },
+    {
+      "id": "I7",
+      "text": "Python symbol extraction (_extract_symbols src/menhir/infrastructure/project_scanner_symbols.py:297-344) skips files over _MAX_FILE_BYTES, over 10000 lines, or with SyntaxError (:303-319), emits top-level functions/classes and class methods only (:323-341), caps at _SYMBOL_PER_FILE_CAP=200 (:137, :340-343) and reports truncated at the cap. _extract_call_edges (:176-262) applies the same size/line guards (:191-204), resolves bare calls via same-file or imported names and self/cls calls via same-class methods (:215-248), does not descend into nested defs (:163-173, :230), and caps distinct callees per symbol at _MAX_CALLS_PER_SYMBOL=50 (:138, :228-232). Signatures elide text literals in defaults so stored signatures do not carry string/bytes/f-string defaults (_ElideTextLiterals :367-376; _signature_args :379-390; rationale :382-384), _build_signature falls back to 'def name(...)' on error (:393-400), and _sym_path delegates to domain.utils.symbol_structure_path (:141-147, watched domain/utils.py). Module docstring extraction (:265-294) is size-guarded and falls back to a leading comment."
+    },
+    {
+      "id": "I8",
+      "text": "Test edges (_detect_test_edges src/menhir/infrastructure/project_scanner_edges.py:27-83) derive a target basename from test_*.py, *_test.py or *.test/spec.* names (:66-76) and rank same-basename candidates by imported-by-the-test, then most shared trailing dirs, then shortest path (:47-60), excluding test/config sources (:37-38). Endpoints (_detect_endpoints :90-135) skip test/config files (:94-95) and regex-match MCP BaseTextTool/BaseJsonTool classes, FastAPI and Express routes, and Spring mappings (:105-133), degrading to no endpoints on OSError (:99-102). Cross-project refs (_detect_cross_project_refs :142-204) check .env port references (:156-169), sibling-project imports (:171-186; siblings from the parent directory :207-219), and shared-DB env markers (:188-202). Required note (#1299): the .env/port block is dead by default because _KNOWN_PORTS is {} (src/menhir/infrastructure/project_scanner_core.py:313-319, loop at edges:167), and the shared-DB block is a bare pass (edges:199-202); .env files are nevertheless classified config (classification:104) and thus eligible (symbols:84-85)."
+    },
+    {
+      "id": "I9",
+      "text": "Git binding is read before and after the scan (src/menhir/infrastructure/project_scanner.py:251, :497-502): indexed_dirty is the after-binding dirty flag or binding_before!=binding_after (:502). read_git_binding (src/menhir/infrastructure/git_binding.py:101-125) counts only a repo whose top level is root (.git dir or file :112-114), requires a 40/64-hex HEAD OID (:22, :115-117), strips credentials from origin (:52-61, :125), and treats malformed status as dirty (:120-124) while an ignore callback can leave a checkout clean for scanner-invisible paths (:109-110, :124). _git runs fixed argv with --no-optional-locks, protocol.allow=never, fsmonitor/hooks disabled, GIT_* env stripped, GIT_TERMINAL_PROMPT=0 and a 30s timeout, returning None on any failure (:21-49). Polyglot dispatch in the scanner (project_scanner.py:401-485) delegates imports/symbols/call-edges to the watched polyglot module and merges imports by (source,target) (:412-419). Required note (#1299): those polyglot reads go through _read_text_for_scan with no _MAX_FILE_BYTES/_getsize_for_scan check in the scanner (imports :409-411, symbols :433-437, calls :470-473), unlike the Python paths guarded at symbols:192-194, :268-270 and :304-307. Strays: read_origin (git_binding.py:64-74) serves project-identity binding (watched project_identity_service.py), and ProjectScanResult.project_id/identity_generation/scan_generation (core:176-186) are carried for ingest writers/fence, never set by _scan (scanner:382-395)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
