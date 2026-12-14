@@ -263,6 +263,12 @@ _STRUCTURE_NAME_OWNERSHIP_CYPHER = """
 """
 
 
+#: Exclusive per-name write lock, taken in its own statement before the publication guard.
+_STRUCTURE_NAME_LOCK_CYPHER = (
+    "MERGE (l:StructureNameLock {name: $structure_name}) SET l.held_at = timestamp()"
+)
+
+
 class StructureNameOwned(StaleStructureScan):
     """The structure name is owned by another project identity that is still bound."""
 
@@ -312,9 +318,24 @@ def lock_structure_project(
 
     *structure_name* additionally enforces name ownership (see
     :data:`_STRUCTURE_NAME_OWNERSHIP_CYPHER`) in the same statement as the identity guard.
+
+    **Name lock.** The guard locks only the writer's own :ProjectIdentity, and the project entity
+    is MERGEd on (structure_project_id, structure_path), so two DIFFERENT identities publishing
+    the same unclaimed name would each read "no owner" and both commit. When *structure_name* is
+    given, a separate EARLIER statement therefore takes an exclusive write lock on
+    ``(:StructureNameLock {name})`` (held until commit; uniqueness constraint
+    ``structure_name_lock_unique`` guarantees one node per name). Being a separate statement, the
+    guard's ownership read runs after the lock is held and sees the winner's committed project.
+
+    **Global lock order: name lock, then own identity.** Every caller that passes a name
+    (publish and refresh_indexed_binding on Neo4j) goes through here, so it is the only order.
+    Admission and release take identity-then-fence but in their own already-committed
+    transactions, and name-less writes (documents) take only the identity, so no cycle exists.
     """
     if scan_generation is not None and scan_generation < 1:
         raise StaleStructureScan("Structure scan generation must be positive")
+    if structure_name:
+        tx.execute(_STRUCTURE_NAME_LOCK_CYPHER, {"structure_name": structure_name})
     query = _STRUCTURE_PUBLICATION_GUARD_CYPHER
     params: dict[str, Any] = {
         "project_id": claim.project_id, "host": claim.host,

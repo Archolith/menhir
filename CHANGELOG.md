@@ -16,6 +16,11 @@
   active identity. A write is refused with `StructureNameOwned` when another project id whose
   binding is still `bound` already owns the name; a superseded owner (after `identity_action=new`)
   may be replaced.
+- Concurrency fix: on Neo4j two different identities publishing the same unclaimed structure name
+  at once could both commit a project entity (each locked only its own identity). A name-bearing
+  write now first takes an exclusive `(:StructureNameLock {name})` (unique constraint
+  `structure_name_lock_unique`, created by the schema bootstrap), then the identity guard, so the
+  loser is refused with `StructureNameOwned`. Lock order is name, then identity.
 - Tests: `test_p3a_remote_identity.py` (offline) and `test_p3a_remote_identity_online.py` (CI
   online job), `test_hosted_repository_registry*.py`; tool inventory lists gained the three tools.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
