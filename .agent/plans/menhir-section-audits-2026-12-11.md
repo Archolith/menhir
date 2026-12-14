@@ -272,6 +272,9 @@ plan `menhir-section-map-revision-2026-12-14.md`):
 3. Each mapping PR states, per backend module, its owner and which rule applied.
 4. Every unit assigns or excludes (with a reason) the cross-cutting codes X01
    erasure fence, X02 namespace isolation and X03 effective time.
+5. An MCP tool module is owned by the unit of the operation it exposes; S6.1 owns
+   registration, profiles, contracts, resources and transports, and watches tool
+   modules.
 
 | Section | Candidate responsibilities under its existing subsections |
 |---|---|

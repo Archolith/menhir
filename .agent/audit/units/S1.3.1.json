@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "id": "S1.3.1",
+  "title": "Decay, compression & rehydration",
+  "responsibility": "Age PERSISTENT memories by freshness and sharpness, compress stale content to a summary after archiving it, restore it from a trusted base on rehydration, and run gated decay deletes only under the automatic-delete mode.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/memory_types.py",
+    "src/menhir/infrastructure/consolidation_queries_decay.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+    "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/services/lifecycle_decay.py",
+    "src/menhir/services/lifecycle_models.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/consolidation_queries_core.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+    "src/menhir/infrastructure/falkor_backend/consolidation.py",
+    "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
+    "src/menhir/mcp/tools/ingest/close_memory.py",
+    "src/menhir/services/auto_mutation_policy.py",
+    "src/menhir/services/delete_coordinator.py",
+    "src/menhir/services/enrichment_steps_stamp.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/recall_support_rehydration.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/lifecycle_decay.py#LifecycleDecayMixin.apply_decay",
+    "src/menhir/services/lifecycle_decay.py#LifecycleDecayMixin.rehydrate_node"
+  ],
+  "tests": [
+    "tests/services/test_lifecycle_skip_guard.py",
+    "tests/test_decay_delete_bridges_live.py",
+    "tests/test_decay_delete_census.py",
+    "tests/test_decay_delete_saga.py",
+    "tests/test_decay_logic.py",
+    "tests/test_decay_rehydrate_base.py",
+    "tests/test_decay_rehydrate_online.py",
+    "tests/test_erasure_r2_lifecycle_online.py",
+    "tests/test_lifecycle_service.py",
+    "tests/test_llm_compression.py",
+    "tests/test_memory_type_policy.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Automatic deletion of a decayed memory never happens on its own: the should-delete decision is constant false and a delete runs only when the automatic-delete mode is on and through the journaled delete coordinator."
+    },
+    {
+      "id": "I2",
+      "text": "A memory's content is archived as a revision before it is replaced by its compressed form."
+    },
+    {
+      "id": "I3",
+      "text": "Decay candidates exclude non-PERSISTENT, harmful-automatic-mutation-blocked and rederive-pending nodes on both backends."
+    },
+    {
+      "id": "I4",
+      "text": "Rehydration restores content only from a trusted base and leaves a rederive-pending node with empty content."
+    },
+    {
+      "id": "I5",
+      "text": "Compress and decay writes carry the read epoch and fence key, so a write after an erasure seal or epoch bump is refused."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

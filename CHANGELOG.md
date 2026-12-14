@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S1.3 ownership mapping
+
+- Section-audit registry: new units S1.3.1 (decay, compression, rehydration), S1.3.2 (retention flags, bootstrap pins, retire/restore), S1.3.3 (erasure coordination, namespace erase) and S1.3.4 (erasure fences, subjects, read veto). S1.3.5 additionally owns `memory_queries_rederive.py` and `memory_queries_derived.py`, and `tests/test_erasure_veto.py` moved to S1.3.4. 38 paths left `baseline.json` (952 to 914). Mapping only: no source behaviour changes.
+- MCP tool modules are owned by the unit of the operation they expose (recorded in `work-sections.md` under S6.1 and as rule 5 of the plan's ownership decision order).
+
 ## 2026-12-14 - Section audits P4 step 1: report-only CI check
 
 - New `python -m scripts.section_audit ci-report --event-name N [--event-path P] [--summary F]`: resolves
@@ -101,23 +106,4 @@
   other event, so push, pull_request, merge_group and schedule behave as
   before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
   merge_group.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Split recall_pipeline into core and topic modules
-
-- `src/menhir/services/recall_pipeline.py` (2,549 lines) is now a
-  facade re-exporting the full original surface (private names
-  included) from `recall_pipeline_core.py` (constants, `_LaneSnapshot`,
-  slot/lane helpers; logger name preserved), `_notes`, `_sources`,
-  `_history` and `_run` (`run_recall` + `_run_recall`). Bodies moved
-  verbatim. `_run_recall` is a single ~1,870-line function, so
-  `recall_pipeline_run.py` stays near 1,970 lines; decomposing it needs
-  body edits and is left for a separate change.
-- Test seams retargeted to the owner module: `days_ago`,
-  `_run_recall` and `_STALE_LEAD_ATTR_LIMIT` patches now target
-  `recall_pipeline_run`; the cf106 and self-identity source scans read
-  `recall_pipeline_run.py`; the memory-retire census keys point at
-  `recall_pipeline_sources.py` / `recall_pipeline_history.py`.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

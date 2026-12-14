@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "id": "S1.3.3",
+  "title": "Erasure coordination & namespace erase",
+  "responsibility": "Run the erase saga for one memory or a whole namespace (prepare, seal, delete the closure, release, purge sidecars, verify), report an honest outcome, compensate orphaned twins, purge turn evidence, and refuse or run the bench-only namespace rebuild erase.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/erase_target.py",
+    "src/menhir/domain/erasure.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+    "src/menhir/infrastructure/memory_queries_erasure.py",
+    "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+    "src/menhir/infrastructure/namespace_rebuild_erase.py",
+    "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+    "src/menhir/mcp/tools/ingest/delete_memories.py",
+    "src/menhir/mcp/tools/ingest/delete_memory.py",
+    "src/menhir/mcp/tools/ops/delete_namespace.py",
+    "src/menhir/services/erasure_backfill.py",
+    "src/menhir/services/erasure_compensation.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/api/routes_mutations.py",
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/infrastructure/episode_lifecycle_twins.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+    "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/services/delete_coordinator.py",
+    "src/menhir/services/graphiti_reextract.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/saga_preflight.py",
+    "src/menhir/services/scheduler_tasks_telemetry.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/erasure_coordinator.py#ErasureCoordinator.erase_memory",
+    "src/menhir/services/erasure_coordinator.py#ErasureCoordinator.erase_namespace",
+    "src/menhir/infrastructure/namespace_rebuild_erase.py#erase_namespace_for_rebuild",
+    "src/menhir/services/erasure_compensation.py#sweep_erased_twin_compensations"
+  ],
+  "tests": [
+    "tests/e2e/test_e2e_21_erasure.py",
+    "tests/services/test_content_operation_redaction.py",
+    "tests/test_cf165_turn_evidence_direct.py",
+    "tests/test_erase_target_validation.py",
+    "tests/test_erasure_backfill.py",
+    "tests/test_erasure_coordinator.py",
+    "tests/test_erasure_coordinator_live.py",
+    "tests/test_erasure_inflight_race.py",
+    "tests/test_erasure_inflight_tombstone.py",
+    "tests/test_erasure_r0_namespace_online.py",
+    "tests/test_erasure_r0_offline.py",
+    "tests/test_erasure_r0_online.py",
+    "tests/test_namespace_erase_subordinates.py",
+    "tests/test_namespace_rebuild_erase_live.py",
+    "tests/test_namespace_rebuild_erase_refusal.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An erase whose target lies outside the caller's namespace is refused before any delete, in the coordinator and again in the per-memory cascade."
+    },
+    {
+      "id": "I2",
+      "text": "A failure to capture the namespace membership fails closed instead of erasing a partial set."
+    },
+    {
+      "id": "I3",
+      "text": "The erase closure and the sidecar purge subjects are recorded durably before any delete runs, and the fence is released in a finally path with a release failure recorded."
+    },
+    {
+      "id": "I4",
+      "text": "Residual content after the delete quarantines the erase and any incomplete reason downgrades the outcome to erased-incomplete; a boolean caller sees success only for erased or graph-already-absent."
+    },
+    {
+      "id": "I5",
+      "text": "The bench rebuild erase refuses on the Falkor backend, on unknown provenance and on unplanned twins."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

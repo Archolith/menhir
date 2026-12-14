@@ -182,6 +182,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 - **Code:** `src/menhir/core/runtime*.py`, `src/menhir/core/backend_*.py`, `src/menhir/mcp/server.py`, `src/menhir/mcp/contracts*.py`, `src/menhir/mcp/tool_profiles.py`, `src/menhir/mcp/resources.py`, `src/menhir/api/routes*.py`, `src/menhir/api/mcp_remote.py`, `integrations/hermes/menhir/`
 - **Tests:** `tests/test_mcp_server.py`, `tests/test_tool_profiles.py`, `tests/test_hermes_memory_provider.py`
 - **Docs / Plans:** `endpoints.md`, `tasks-mcp.md`, `workflows/backend-first-mcp.md`, `adr/0004-single-runtime-owner-and-backend-first-access.md`
+- **Ownership rule (P5, 2026-12-14):** an MCP tool module is owned by the unit of the operation it exposes; S6.1 owns registration, profiles, contracts, resources and transports, and watches tool modules.
 
 ### S6.2 OAuth 2.1, Credential Tiers & Namespace Silos (`authAndIsolation`)
 - **Scope:** Embedded OAuth 2.1 AS (PKCE S256, CIMD/DCR, rotating refresh tokens), client-policy & bearer tiers, fail-closed allowlists, core-enforced namespace isolation & teardown.

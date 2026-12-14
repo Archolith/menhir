@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S1.3.4",
+  "title": "Erasure fences, subjects & read veto",
+  "responsibility": "Seal and release the per-namespace erasure epoch fence, keep durable erasure subjects, suppress erased subjects on read with a fail-closed veto, keep the registry of text writers and the graph text inventory the erase must cover, and export subject data under the veto.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/graph_text_inventory.py",
+    "src/menhir/services/erasure_fence_registry.py",
+    "src/menhir/services/erasure_veto.py",
+    "src/menhir/services/subject_export.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/infrastructure/telemetry/recall_store_archive.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/erasure_fence.py#seal_memory",
+    "src/menhir/infrastructure/erasure_fence.py#seal_namespace",
+    "src/menhir/infrastructure/erasure_fence.py#release_memory",
+    "src/menhir/services/erasure_veto.py#ErasureVeto.filter_rows",
+    "src/menhir/services/erasure_veto.py#ErasureVeto.assert_readable"
+  ],
+  "tests": [
+    "tests/infrastructure/test_falkor_erasure_fence.py",
+    "tests/services/test_cf180_subject_export.py",
+    "tests/test_erasure_fence_seal_online.py",
+    "tests/test_erasure_subjects.py",
+    "tests/test_erasure_text_writer_lint.py",
+    "tests/test_erasure_veto.py",
+    "tests/test_fence_lock_off_event_loop.py",
+    "tests/test_fence_lock_off_event_loop_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The read veto fails closed: when suppression state cannot be read, rows are withheld and a single-subject read raises instead of returning content."
+    },
+    {
+      "id": "I2",
+      "text": "A seal takes its node locks in sorted order and bumps the namespace epoch, so two concurrent seals cannot deadlock or both succeed against a stale epoch."
+    },
+    {
+      "id": "I3",
+      "text": "A seal of a target outside the caller's namespace raises a permission error and writes no marker."
+    },
+    {
+      "id": "I4",
+      "text": "Each closure uuid gets exactly one erase marker, and unfenced in-flight claims are reported rather than ignored."
+    },
+    {
+      "id": "I5",
+      "text": "Every function that writes inventoried memory text is registered in the fence registry, which the text-writer lint test enforces; the subject export has no production caller, so its reachability is unproven."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

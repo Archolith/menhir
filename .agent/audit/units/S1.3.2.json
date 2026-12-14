@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "id": "S1.3.2",
+  "title": "Retention flags, bootstrap pins & retire/restore",
+  "responsibility": "Protect memories from destructive automation through user flags and retention sources, choose bootstrap scope and pin priority for flagged pins, hide and unhide memories by retire and restore, and nominate retire candidates report-only.",
+  "parent": "S1.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/cli/retire_cmd.py",
+    "src/menhir/domain/bootstrap_scope.py",
+    "src/menhir/domain/retention.py",
+    "src/menhir/domain/retire_judge.py",
+    "src/menhir/infrastructure/memory_queries_retention.py",
+    "src/menhir/mcp/tools/ingest/flag_memory.py",
+    "src/menhir/mcp/tools/ingest/restore_memory.py",
+    "src/menhir/mcp/tools/ingest/retire_memory.py",
+    "src/menhir/mcp/tools/ingest/unflag_memory.py",
+    "src/menhir/services/retire_judge.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_bootstrap.py",
+    "src/menhir/api/routes_mutations.py",
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+    "src/menhir/infrastructure/falkor_backend/timeline.py",
+    "src/menhir/infrastructure/memory_queries_flagged.py",
+    "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+    "src/menhir/mcp/tools/ingest/add_memory.py",
+    "src/menhir/services/auto_mutation_policy.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.flag_memory",
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.unflag_memory",
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.retire_memory",
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.restore_memory",
+    "src/menhir/domain/bootstrap_scope.py#normalize_bootstrap_scope_for_flag",
+    "src/menhir/services/retire_judge.py#nominate"
+  ],
+  "tests": [
+    "tests/test_backfill_legacy_retention.py",
+    "tests/test_bootstrap_scope.py",
+    "tests/test_cf238_bootstrap_receipt_identity.py",
+    "tests/test_cf53_bootstrap_pin_requires_flagged.py",
+    "tests/test_cypher_helper_rendering_stable.py",
+    "tests/test_high_wave4_pin_scope.py",
+    "tests/test_issue674_pin_priority.py",
+    "tests/test_issue_1048_retire_judge_stale_window.py",
+    "tests/test_live_source_retention.py",
+    "tests/test_live_source_retention_live.py",
+    "tests/test_memory_retire_census.py",
+    "tests/test_memory_retire_live.py",
+    "tests/test_memory_retired_reads.py",
+    "tests/test_merge_retention_live.py",
+    "tests/test_merge_retention_rule1.py",
+    "tests/test_migrate_flagged_bootstrap_scope.py",
+    "tests/test_retire_judge.py",
+    "tests/test_retire_judge_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A bootstrap pin scope or priority is stored only on a flagged memory; pin priority is an integer from 0 to 100 and a boolean is rejected."
+    },
+    {
+      "id": "I2",
+      "text": "Flagging refuses structural and retired memories, and retiring refuses flagged and retention-protected memories."
+    },
+    {
+      "id": "I3",
+      "text": "Unflagging clears the flag together with its bootstrap scope and pin priority."
+    },
+    {
+      "id": "I4",
+      "text": "Destructive automation is allowed only when the memory is not user-flagged and no flagged retention source exists in the same tenant."
+    },
+    {
+      "id": "I5",
+      "text": "Retire nomination is report-only and never retires a memory by itself."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
