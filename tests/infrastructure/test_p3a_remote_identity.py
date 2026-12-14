@@ -372,12 +372,36 @@ def test_lock_structure_project_with_name_appends_ownership_clause():
 
     lock_structure_project(tx, claim, scan_generation=2, structure_name="menhir")
 
-    assert len(tx.calls) == 1
-    query, params = tx.calls[0]
+    assert len(tx.calls) == 2
+    query, params = tx.calls[1]
     assert params["structure_name"] == "menhir"
     assert "$structure_name" in query
     assert "rival_owners" in query
     assert "structure_role: 'project'" in query
+
+
+def test_lock_structure_project_with_name_takes_name_lock_before_guard():
+    claim = _claim()
+    tx = _FakeTx([{"project_id": claim.project_id}])
+
+    lock_structure_project(tx, claim, scan_generation=2, structure_name="menhir")
+
+    lock_query, lock_params = tx.calls[0]
+    guard_query, _ = tx.calls[1]
+    assert "StructureNameLock" in lock_query and "MERGE" in lock_query
+    assert lock_params == {"structure_name": "menhir"}
+    assert "StructureNameLock" not in guard_query
+    assert "ProjectIdentity" in guard_query
+
+
+def test_lock_structure_project_without_name_issues_no_name_lock():
+    claim = _claim()
+    tx = _FakeTx([{"project_id": claim.project_id}])
+
+    lock_structure_project(tx, claim, scan_generation=2)
+
+    assert len(tx.calls) == 1
+    assert not any("StructureNameLock" in q for q, _ in tx.calls)
 
 
 def test_lock_structure_project_name_owned_raises_structure_name_owned():
@@ -391,8 +415,8 @@ def test_lock_structure_project_name_owned_raises_structure_name_owned():
     message = str(excinfo.value)
     assert "menhir" in message
     assert "owner-project-id" in message
-    assert len(tx.calls) == 2
-    assert tx.calls[1][1]["structure_name"] == "menhir"
+    assert len(tx.calls) == 3  # name lock, guard, owners lookup
+    assert tx.calls[2][1]["structure_name"] == "menhir"
 
 
 def test_lock_structure_project_zero_rows_without_owner_raises_plain_stale():

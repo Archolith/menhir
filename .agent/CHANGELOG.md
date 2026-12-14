@@ -24,6 +24,7 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - `infrastructure/hosted_repository_registry.py` (+ constraints in schema bootstrap, both backends) and MCP tools `host_repository`, `unhost_repository` (operator) and `list_hosted_repositories`.
 - `services/project_identity_service.settle_remote_checkout` / `RemoteCheckoutRefused`: no filesystem, no git; hosted repositories only; existing binding with another `remote_key` is refused, never rebound. No caller yet (P3b).
 - `structure_write_fence`: `_STRUCTURE_NAME_OWNERSHIP_CYPHER` appended to the publication guard (Neo4j `lock_structure_project(structure_name=)`, Falkor `publish_project`, native `refresh_indexed_binding`); `StructureNameOwned(StaleStructureScan)`. Document writes are not name-checked.
+- Neo4j name race fix: `lock_structure_project(structure_name=)` first runs a separate `MERGE (:StructureNameLock {name}) SET held_at` statement (constraint `structure_name_lock_unique` in `HOSTED_REPOSITORY_CONSTRAINTS` / `PHASE_ONE_REQUIRED_CONSTRAINTS` / `PHASE_ONE_REQUIRED_INDEXES`), then the identity guard. Global lock order: name lock, then identity. Falkor unaffected (serial native writes; only the derived UNIQUE_NODES gains the label).
 
 ## 2026-12-13 - A live linked Git worktree is ingested as its own project (P2)
 

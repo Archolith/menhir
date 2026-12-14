@@ -101,8 +101,9 @@ def test_lock_structure_project_includes_observation_order_clause_and_param():
         tx, claim, scan_generation=2, structure_name="menhir", observation_at=200
     )
 
-    assert len(tx.calls) == 1
-    query, params = tx.calls[0]
+    assert len(tx.calls) == 2  # name lock, then the guard statement
+    assert "StructureNameLock" in tx.calls[0][0]
+    query, params = tx.calls[1]
     assert params["observation_at"] == 200
     assert params["structure_name"] == "menhir"
     # The never-backwards clause, continuing the publication guard's WHERE.

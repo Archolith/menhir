@@ -46,6 +46,7 @@ from menhir.infrastructure.project_scanner import FileEntry, ProjectScanResult
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleIdentityClaim,
+    StaleStructureScan,
     StructureNameOwned,
     admit_structure_writer,
     release_structure_writer,
@@ -478,3 +479,67 @@ def test_hosted_gate_with_real_registry(test_neo4j_repo):
     assert _binding_count(repo, hosted_root, "remote:laptop") == 1
     assert _identity_count(repo) == 1
     assert _alias_count(repo, key) == 1
+
+
+# ---------------------------------------------------------------------------
+# Name ownership under concurrency (Neo4j: StructureNameLock serialises writers)
+# ---------------------------------------------------------------------------
+
+_RACE_ROUNDS = 20
+
+
+def test_concurrent_publish_of_one_unclaimed_name_has_one_owner_neo4j(
+    test_neo4j_repo, monkeypatch
+):
+    """Two DIFFERENT bound identities publish the same unclaimed name at once, many rounds.
+
+    Each writer write-locks only its own :ProjectIdentity, and the project entity is MERGEd on
+    (structure_project_id, structure_path), so nothing but the per-name lock stops both from
+    reading "no owner" and committing two project entities under one name.
+    """
+    import threading
+
+    from menhir.infrastructure.schema import HOSTED_REPOSITORY_CONSTRAINTS
+
+    repo = test_neo4j_repo
+    adapter = _neo4j_adapter(repo)
+    for statement in HOSTED_REPOSITORY_CONSTRAINTS:
+        repo.execute(statement, {})
+    _patch_hosted(monkeypatch)
+
+    for round_no in range(_RACE_ROUNDS):
+        name = f"race-{uuid.uuid4().hex[:10]}"
+        roots = [f"/srv/race-{round_no}-{side}-{uuid.uuid4().hex[:6]}" for side in ("a", "b")]
+        claims = [_local_claim(adapter, root) for root in roots]
+        scans = []
+        for side, root, claim in zip(("a", "b"), roots, claims, strict=True):
+            token = adapter.begin_structure_scan(claim)
+            scans.append(_scan(name, root, claim, f"fp-{side}", f"src/{side}.py", token))
+        barrier = threading.Barrier(2)
+        outcomes: list[Any] = [None, None]
+
+        def _run(i: int) -> None:
+            barrier.wait(timeout=30)
+            try:
+                outcomes[i] = _write(adapter, scans[i], claims[i])
+            except Exception as exc:  # noqa: BLE001 - the outcome is asserted below
+                outcomes[i] = exc
+
+        threads = [threading.Thread(target=_run, args=(i,)) for i in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+
+        refused = [o for o in outcomes if isinstance(o, StaleStructureScan)]
+        committed = [o for o in outcomes if isinstance(o, dict)]
+        projects = repo.execute(
+            "MATCH (n:Entity {structure_project: $name, structure_role: 'project'}) "
+            "RETURN n.structure_project_id AS id",
+            {"name": name},
+        )
+        assert len(committed) == 1 and len(refused) == 1, (
+            f"round {round_no}: outcomes={outcomes!r} projects={len(projects)}"
+        )
+        assert isinstance(refused[0], StructureNameOwned), f"round {round_no}: {refused[0]!r}"
+        assert len(projects) == 1, f"round {round_no}: {len(projects)} project entities"
