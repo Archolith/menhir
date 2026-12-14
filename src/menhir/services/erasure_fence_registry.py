@@ -129,6 +129,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "the review reason comes from the verifier configuration and has no memory source",
     ),
     CopierEntry(
+        _I + "falkor_backend.lifecycle_and_repairs", "FalkorVerifierRepository._adopt_verifier",
+        "verifier display name on a legacy verifier adopted in place", Gate.EXEMPT,
+        "the fallback name is built from the configured subject, counter and kind; coalesce keeps "
+        "the node's own existing name, so no text is copied from another node or a memory source",
+    ),
+    CopierEntry(
         _I + "falkor_backend.todos_and_artifacts", "FalkorArtifactRepository.create_artifact",
         "artifact summary and body supplied by the caller", Gate.EXEMPT,
         "fresh caller-supplied text with a new identifier and no graph source",

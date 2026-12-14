@@ -329,14 +329,48 @@ def test_no_production_caller_opts_into_reexecution() -> None:
     """
     import ast
 
+    def forwarded_keywords(tree: ast.AST) -> set[int]:
+        # A wrapper that passes its own `safe_to_reexecute` parameter through unchanged is not an
+        # opt-in: its callers are the call sites, and they are checked. Only a parameter that
+        # defaults to False and is never reassigned counts as a pass-through.
+        allowed: set[int] = set()
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            positional = [*fn.args.posonlyargs, *fn.args.args]
+            defaults = dict(zip([a.arg for a in positional][-len(fn.args.defaults):], fn.args.defaults)) if fn.args.defaults else {}
+            defaults.update(
+                {a.arg: d for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults) if d is not None}
+            )
+            default = defaults.get("safe_to_reexecute")
+            if not (isinstance(default, ast.Constant) and default.value is False):
+                continue
+            if any(
+                isinstance(n, ast.Name) and n.id == "safe_to_reexecute" and isinstance(n.ctx, ast.Store)
+                for n in ast.walk(fn)
+            ):
+                continue
+            for inner in ast.walk(fn):
+                if (
+                    isinstance(inner, ast.keyword)
+                    and inner.arg == "safe_to_reexecute"
+                    and isinstance(inner.value, ast.Name)
+                    and inner.value.id == "safe_to_reexecute"
+                ):
+                    allowed.add(id(inner))
+        return allowed
+
     src = pathlib.Path(__import__("menhir").__file__).parent
     opted_in = []
     for path in src.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        passthrough = forwarded_keywords(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             for kw in node.keywords:
+                if id(kw) in passthrough:
+                    continue
                 # An AST walk, not a text search: the parameter is named in its own signature and
                 # discussed in its own docstring, and a text match cannot tell either of those from
                 # a call site. Only a keyword argument in a Call node is an opt-in.
