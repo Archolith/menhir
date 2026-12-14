@@ -1,3 +1,12 @@
+## 2026-12-13 - Section audits P2: evidence records, coverage reports and impact
+
+- `scripts/section_audit/evidence.py` (new): strict evidence-record schema and validation under `.agent/audit/records/`, human-completed `snapshot` templates (never certifying), Git blob and canonical-JSON digest fingerprints, and derived per-unit/per-audit coverage (`current`/`stale`/`unknown`/`never_reviewed`/`justified_na`) with superseding-link, partial-rerun and stale-plus-open finding handling. Records are appended, never edited.
+- `scripts/section_audit/report.py` (new): deterministic coverage reports (Markdown/JSON, no timestamp; issue state labelled last observed) and `impact --base/--head` comparison (renames, affected units, ownership changes, new static callers, registration-point flags; dynamic-caller limits stated, never claimed complete).
+- `scripts/section_audit/__main__.py`: `snapshot`, `report` and `impact` commands wired into the existing 0/1/2 exit-code CLI.
+- `scripts/section_audit/inventory.py`: tracked blob OIDs recorded alongside modes for evidence fingerprints; `try_resolve_ref` helper for historical-commit freshness checks.
+- `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py` (new): synthetic three-commit proofs (watched change stales only affected cells, pure rename visibility, partial re-review, competing records, stale-plus-open findings, archived lookup by UUID, historical deletion, new callers, byte-identical reports) plus a marker-gated live-tree evidence check.
+- `.agent/audit/README.md`, `.agent/scripts-index.md`: P2 contract, commands and status recorded; P3/P4/P5 remain unimplemented.
+
 ## 2026-12-13 - Section audits: rebase onto god-file main, gate live registry checks
 
 - Rebased `feat/section-audits-p0-p1` onto the god-file-merged `main` (`64bbb3b8`); `.agent/audit/baseline.json` regenerated at that base (884 unassigned + 3 owned = 887 tracked source files) and unit watches refreshed to the concrete split modules (`memory_queries_rederive.py`, `recall_pipeline_run.py`, `runtime_scheduler.py`, scheduler-task splits).

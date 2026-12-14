@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S6.2 ownership mapping
+
+- Section-audit registry: new units S6.2.1 (request authentication and credential tiers), S6.2.2 (client policy and per-client restrictions), S6.2.3 (embedded OAuth 2.1 authorization-server flows), S6.2.4 (OAuth token verification, keys and stores) and S6.2.5 (namespace pin and isolation). 45 paths left `baseline.json` (833 to 788). Mapping only: no source behaviour changes.
+- `mcp/service_access.py`, `api/routes_handlers.py` and `operator_diagnostics.py` stay in the baseline (mixed identity/backend-URL content, S6.1 and S6.3); the units watch them. Known gaps are recorded in the invariants: #1268 (REST mint lacks the declared-client rule) and #1269 (unlisted backend operations default to readonly).
+
 ## 2026-12-14 - Section audits P5: S1.2 ownership mapping
 
 - Section-audit registry: new units S1.2.1 (enrichment queue, claims, leases, operator tools), S1.2.2 (pipeline steps), S1.2.3 (failure classification, retry, budgets), S1.2.4 (combined-extraction policy), S1.2.5 (edge invalidation guard), S1.2.6 (canonical self binding) and S1.2.7 (protocol-2 publish fence). 49 paths left `baseline.json` (882 to 833). Mapping only: no source behaviour changes.
@@ -70,12 +75,3 @@
 - `scripts/section_audit/report.py`: reports render coverage with a `Registry diagnostics` section (still exit 1) when only registry drift exists, group findings by unit and audit, include unit tests in impact relevance, derive registration points from `entry_points`, take `last_verified_commit` from governing records only, and share one import graph per inventory.
 - `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py`: verdict gating (template-only and blocked-supersedes-pass counterexamples), evidence completeness, unstaged-edit, shallow-clone, method/taxonomy/unit-digest and test-file staleness, historical deletion, two-audit partial rerun, self-invalidation, record hygiene, drifted-registry reports, grouped findings, fresh-inventory determinism, and impact test/entry-point coverage.
 - `.agent/audit/README.md`: lineage policy (why ancestry is not required under squash merges), partial-as-unit-rollup, and drifted-registry report behaviour recorded.
-
-## 2026-12-13 - Section audits P2: evidence records, coverage reports and impact
-
-- `scripts/section_audit/evidence.py` (new): strict evidence-record schema and validation under `.agent/audit/records/`, human-completed `snapshot` templates (never certifying), Git blob and canonical-JSON digest fingerprints, and derived per-unit/per-audit coverage (`current`/`stale`/`unknown`/`never_reviewed`/`justified_na`) with superseding-link, partial-rerun and stale-plus-open finding handling. Records are appended, never edited.
-- `scripts/section_audit/report.py` (new): deterministic coverage reports (Markdown/JSON, no timestamp; issue state labelled last observed) and `impact --base/--head` comparison (renames, affected units, ownership changes, new static callers, registration-point flags; dynamic-caller limits stated, never claimed complete).
-- `scripts/section_audit/__main__.py`: `snapshot`, `report` and `impact` commands wired into the existing 0/1/2 exit-code CLI.
-- `scripts/section_audit/inventory.py`: tracked blob OIDs recorded alongside modes for evidence fingerprints; `try_resolve_ref` helper for historical-commit freshness checks.
-- `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py` (new): synthetic three-commit proofs (watched change stales only affected cells, pure rename visibility, partial re-review, competing records, stale-plus-open findings, archived lookup by UUID, historical deletion, new callers, byte-identical reports) plus a marker-gated live-tree evidence check.
-- `.agent/audit/README.md`, `.agent/scripts-index.md`: P2 contract, commands and status recorded; P3/P4/P5 remain unimplemented.

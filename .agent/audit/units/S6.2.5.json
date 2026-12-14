@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "S6.2.5",
+  "title": "Namespace pin and isolation",
+  "responsibility": "Resolve the namespace a caller is pinned to and enforce it below the transports: filters are forced, foreign mutation targets refused, foreign objects refused at load.",
+  "parent": "S6.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/core/tenancy.py",
+    "src/menhir/domain/namespace.py",
+    "src/menhir/mcp/ownership.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/api/routes_support_core.py",
+    "src/menhir/cli/hook.py",
+    "src/menhir/config/settings_helpers.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/mcp/contracts_resource.py",
+    "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/namespace_note.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/mcp/tools/ops/delete_namespace.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/tenancy.py#pinned_namespace",
+    "src/menhir/core/tenancy.py#require_namespace_target",
+    "src/menhir/core/tenancy.py#resolve_namespace_filter",
+    "src/menhir/core/tenancy.py#require_own_object",
+    "src/menhir/core/tenancy.py#foreign_object_refusal",
+    "src/menhir/domain/namespace.py#normalize_namespace",
+    "src/menhir/domain/namespace.py#namespace_to_group_id"
+  ],
+  "tests": [
+    "tests/test_namespace_isolation.py",
+    "tests/test_client_namespace_pin.py",
+    "tests/test_high_wave2_tenancy.py",
+    "tests/test_high_wave4_pin_scope.py",
+    "tests/test_issue674_pin_priority.py",
+    "tests/test_two_tenant_e2e.py",
+    "tests/test_object_ownership_at_load.py",
+    "tests/test_namespace_argument_discipline.py",
+    "tests/test_resource_namespace_pin.py",
+    "tests/test_hook_namespace_pin.py",
+    "tests/test_cf150_normalize_namespace_single_source.py",
+    "tests/test_cf76_default_namespace_single_source.py",
+    "tests/test_cf127_tenancy_scope_predicate.py",
+    "tests/mcp/test_namespace_contract.py",
+    "tests/test_view_namespace_fence.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A pinned client's namespace filter is forced to its pin whatever it passes; a pinned client naming another namespace as a mutation target is refused, not rewritten."
+    },
+    {
+      "id": "I2",
+      "text": "The pin is resolved from the session's client name against the configured map with lower-cased keys, through one resolver (pinned_namespace_for), which service_access.get_pinned_namespace delegates to."
+    },
+    {
+      "id": "I3",
+      "text": "An object addressed by uuid is refused only when it exists in another namespace; an object absent everywhere proceeds."
+    },
+    {
+      "id": "I4",
+      "text": "An unpinned caller keeps the namespace it requested (empty means no filter); isolation is opt-in and 'tenant' in helper names is not an access boundary."
+    },
+    {
+      "id": "I5",
+      "text": "normalize_namespace and namespace_to_group_id are the single definitions used for namespace comparison and group-id mapping (tests/test_cf150 pins normalize_namespace)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
