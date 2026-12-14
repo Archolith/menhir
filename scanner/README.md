@@ -7,6 +7,10 @@ python -m pip install ./scanner
 python -m menhir_scanner /path/to/project
 ```
 
+Editable installs (`pip install -e scanner`) are not supported: the build vendors and
+rewrites menhir modules into the wheel, so the install stops with a message asking you
+to use `pip install ./scanner`.
+
 A successful scan prints one JSON observation on stdout and its size on stderr.
 The observation carries everything the scanner extracts, so a server can rebuild the
 same scan: paths, directory purposes, file descriptions, the project description from

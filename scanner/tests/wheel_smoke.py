@@ -51,7 +51,10 @@ class InstalledScannerTest(unittest.TestCase):
             ):
                 main()
                 self.assertIn("receipt-1", output.getvalue())
-                self.assertIn("Applied observation to project 'p-1'", output.getvalue())
+                self.assertIn(
+                    "Applied observation: written (project p-1, scan generation unknown)",
+                    output.getvalue(),
+                )
                 self.assertNotIn("private-key", output.getvalue())
                 self.assertEqual(
                     [item.args[0] for item in call.call_args_list],
@@ -117,7 +120,10 @@ class InstalledScannerTest(unittest.TestCase):
                 ) as call,
             ):
                 main()
-                self.assertIn("Applied observation to project 'p-2'", output.getvalue())
+                self.assertIn(
+                    "Applied observation: written (project p-2, scan generation unknown)",
+                    output.getvalue(),
+                )
                 self.assertNotIn("agent-private-key", output.getvalue())
                 self.assertEqual(call.call_count, 4)
 

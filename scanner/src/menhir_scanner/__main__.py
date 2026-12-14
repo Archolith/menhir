@@ -55,8 +55,13 @@ def _send(
             f"Observation not applied ({ascii(str(applied.get('code', 'unknown')))}): "
             f"{ascii(str(applied.get('message', '')))}"
         )
+    # Same line as `menhir sync --send-observation`; values are escaped like the other output.
+    def field(name: str) -> str:
+        return ascii(str(applied.get(name, "unknown")))[1:-1]
+
     print(
-        f"Applied observation to project {ascii(str(applied.get('project_id', 'unknown')))}."
+        f"Applied observation: {field('outcome')} "
+        f"(project {field('project_id')}, scan generation {field('scan_generation')})"
     )
 
 

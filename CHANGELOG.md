@@ -24,6 +24,10 @@
 - `menhir sync --send-observation` and the standalone `menhir-scanner --send-observation` now accept
   an agent key: `MENHIR_AGENT_KEY`, then (CLI only) `MENHIR_API_KEY`, then `MENHIR_OPERATOR_KEY`.
   Plain `menhir sync` (source-archive upload) still requires `MENHIR_OPERATOR_KEY`.
+- `menhir-scanner --send-observation` now prints the same success line as `menhir sync`:
+  `Applied observation: <outcome> (project <id>, scan generation <n>)`.
+- `pip install -e scanner` now stops with a message to use `pip install ./scanner` (the build
+  vendors menhir modules into the wheel, so an editable install could not import them).
 
 ## 2026-12-13 - Apply client observations to remote projects (P3b)
 
