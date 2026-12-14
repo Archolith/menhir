@@ -22,7 +22,7 @@ Note: `section_audit snapshot` generated its own `review_uuid` (`63ab9749-632d-4
   - I3 Any unproven gate yields an advisory outcome and recall behaviour is unchanged.
   - I4 The authority decision is pure and side-effect-free: it computes a decision from materialised inputs and does not touch recall or storage.
 - Scope enumeration: 4 source files (owns+watches) = 2722 lines (184+131+1997+410), 3 test files = 1048 lines (791+156+101), total 7 files / 3770 lines.
-- Scratchpad directory (all offline fixtures): `C:/Users/thron/AppData/Local/Temp/claude/s/869715782693/scratchpad/s351/`
+- Scratchpad directory (all offline fixtures): `s351/` in the reviewer's session scratchpad (local, not kept)
   Files, each under that directory: `test_s351_chain.py`, `test_s351_pure.py`, `test_s351_cypher_capture.py`, `run_mutants.py`, `baseline.py`, `mutants_log.txt`,
   `cypher_capture.txt`, `record-template.json`.
 

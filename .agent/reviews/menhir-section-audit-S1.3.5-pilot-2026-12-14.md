@@ -16,7 +16,7 @@ Note: `section_audit snapshot` generated its own `review_uuid` (`5515bcd1-0ff8-4
   callers_to_inspect = `services/scheduler_tasks_telemetry.py`, entry point `derived_rederive.py#run_derived_rederive`.
 - Scope enumeration: 8 source files (owns+watches) = 2635 lines, 2 test files = 325 lines, total 10 files / 2960 lines
   (428+92+332+917+156+421+127+162 = 2635; 161+164 = 325).
-- Scratchpad directory (all offline fixtures): `C:/Users/thron/AppData/Local/Temp/claude/s/869715782693/scratchpad/s135/`
+- Scratchpad directory (all offline fixtures): `s135/` in the reviewer's session scratchpad (local, not kept)
   Files, each under that directory: `test_s135_job.py`, `test_s135_cypher_capture.py`, `test_s135_extra.py`, `mutant_plugin.py`,
   `run_mutants.py`, `mutants_out.txt`, `cypher_capture.txt`, `leak_results.txt`, `record-template.json`.
 
