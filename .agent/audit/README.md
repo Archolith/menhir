@@ -153,9 +153,19 @@ python -m scripts.section_audit baseline-proposal --format json
 python -m scripts.section_audit snapshot S1.3.5 --audit A05 --format json
 python -m scripts.section_audit report --format markdown
 python -m scripts.section_audit impact --base <sha> --head <sha>
+python -m scripts.section_audit ci-report --event-name pull_request --event-path <event.json> [--summary <file>]
 python -m pytest -q tests/section_audit/
 python -m pytest -q -m section_audit_live tests/section_audit/  # live-tree checks; deselected in CI until P4
 ```
+
+`ci-report` is the report-only CI entry point (P4 step 1). It reads the event
+payload (pull_request base/head SHAs, never the merge commit; merge_group
+`base_sha`/`head_sha`; push `before`/`after`), runs `validate` and the coverage
+counts at the head ref and `impact` base..head when the base commit exists,
+and prints one markdown section (also appended to `--summary`). It always
+exits 0; errors become notices. The `section-audit` job in
+`.github/workflows/tests.yml` (and its Forgejo copy) runs it with
+`fetch-depth: 0` and no secrets, and no job may `needs` it.
 
 `--ref` and `--root` are global options and precede the subcommand. Exit
 codes: `0` valid, `1` registry contract violations, `2` invalid command or
@@ -290,6 +300,7 @@ re-review against the wider scope. The section-map revision (2026-12-14)
 then moved S8.1.1 to `S2.3.1` (S8.1 dissolved) and S3.5.1 to `S3.6.1` (new
 S3.6 Scalar Authority & Suppression); both old IDs are retired in
 `history.json` with their successors, their records and findings stay as
-history, and the successors start `never_reviewed`. P4 (CI checks) and P5 (complete
-ownership) are not implemented yet; do not claim review coverage from this
+history, and the successors start `never_reviewed`. P4 step 1 (the report-only
+`ci-report` CI job) is implemented; gating (step 2) and labels (step 4) await
+maintainer agreement. P5 (complete ownership) is not implemented yet; do not claim review coverage from this
 registry alone.
