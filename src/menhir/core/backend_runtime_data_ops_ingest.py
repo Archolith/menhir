@@ -5,15 +5,33 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.text_io import read_text_utf8
 from menhir.services.project_ingest import build_project_narrative
 from .request_context import get_request_tier
 from .backend_shared import _push_background_error
 
+if TYPE_CHECKING:
+    from menhir.infrastructure.structure_write_fence import WriteAttribution
+
+
+def _local_write_attribution(user_id: str, session_id: str) -> WriteAttribution:
+    """Who asked for this local write and how far that id can be trusted (request-scoped)."""
+    from menhir.core.request_context import request_write_auth
+    from menhir.infrastructure.structure_write_fence import WriteAttribution as _Attribution
+
+    return _Attribution(by=user_id, source=session_id, auth=request_write_auth())
+
 
 class IngestScanMixin:
     """Document ingest and project scan/write."""
+
+    def _refuse_remote_project(self, project_name: str) -> str:
+        from menhir.services.remote_projects import refuse_if_remote
+
+        if project_name:
+            refuse_if_remote(self.built.graph_adapter, project_name)
+        return project_name
 
     async def ingest_document(
         self,
@@ -27,10 +45,14 @@ class IngestScanMixin:
         adopt_project_id: str | None = None,
     ) -> dict[str, Any]:
         import asyncio
+        from pathlib import Path
 
         from menhir.core.ingest_guard import ensure_ingest_path_allowed
         from menhir.domain.project_identity import OPERATOR_TIER, ProjectIdentityRefused
         from menhir.services.project_identity_service import settle_project_identity
+
+        target_name = project or Path(path).parent.name or Path(path).stem
+        self._refuse_remote_project(target_name)
 
         # SEC-02: confine non-operator callers to the allowed ingest roots before reading.
         tier = get_request_tier()
@@ -116,8 +138,8 @@ class IngestScanMixin:
         from menhir.infrastructure.repo_topology import classify_root
         # SEC-02: confine non-operator callers to the allowed ingest roots before scanning.
         tier = get_request_tier()
+        project_name = self._refuse_remote_project(name or path.rstrip("/\\").split("/")[-1].split("\\")[-1])
         path = str(ensure_ingest_path_allowed(path, tier=tier))
-        project_name = name or path.rstrip("/\\").split("/")[-1].split("\\")[-1]
 
         # CF-257 phase 0. Project identity is a directory basename, so a worktree, a submodule or
         # a fork sharing that basename writes into the canonical project's silo -- and because the
@@ -210,6 +232,7 @@ class IngestScanMixin:
                     scan.indexed_dirty,
                     claim=claim,
                     scan_generation=scan_generation,
+                    attribution=_local_write_attribution(user_id, session_id),
                 )
                 return {
                     "counts": {},
@@ -240,7 +263,11 @@ class IngestScanMixin:
         # Write in background — Neo4j MERGE for thousands of symbols/edges can exceed
         # the HTTP client timeout.  Scan meta is available immediately; write completes
         # asynchronously and is logged on completion.
-        async def _do_write() -> None:
+        # The default argument is evaluated here, on the request, so the detached task keeps the
+        # request's attribution rather than relying on contextvars reaching the worker thread.
+        async def _do_write(
+            attribution: object = _local_write_attribution(user_id, session_id),
+        ) -> None:
             try:
                 # CF-257 phase 0. The ownership decision above was made BEFORE the scan, and
                 # scanning a large tree takes minutes; this task then runs later still. In that
@@ -282,6 +309,7 @@ class IngestScanMixin:
                     scan,
                     session_id,
                     user_id,
+                    attribution=attribution,
                 )
                 _log.info(
                     "scan_and_write_project complete: project=%s entities=%s edges=%s symbols=%d call_edges=%d",

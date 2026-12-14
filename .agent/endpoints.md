@@ -256,10 +256,32 @@ Queue one memory and return enrichment status updates until `READY`, `FAILED`, o
 ### Staging structural observations
 
 The operator tools `begin_project_observation`, `put_project_observation_chunk`,
-`get_project_observation_status` and `abort_project_observation` use the snapshot receive
-gate and separate staging storage. Begin negotiates schema 1 before the client sends bytes.
-The server binds the handle to the authenticated caller. VALIDATED confirms the sealed JSON
-passed schema and digest checks. The project key only groups uploads for quotas.
+`get_project_observation_status`, `abort_project_observation` and
+`apply_project_observation` use the snapshot receive gate and separate staging
+storage. Begin negotiates schema 1 before the client sends bytes, and now
+requires `host_label`, `root_path` and `scan_started_at` (positive integer,
+Unix nanoseconds), with optional `name` defaulting to the last component of
+`root_path`; the envelope is validated before anything is reserved. The server
+binds the handle to the authenticated caller. VALIDATED confirms the sealed JSON
+passed schema and digest checks; validation alone does not publish — the
+project key only groups uploads for quotas.
+
+`apply_project_observation` takes `upload_id` (operator tier) and applies a
+validated, sealed observation to the structure graph without reading the client
+checkout. It is idempotent per upload: repeating the call returns the stored
+outcome without applying again, and the staged bytes are dropped once a verdict
+is stored. Refusal codes: `observation.unhosted` (repository not hosted),
+`observation.stale_order`, `observation.name_owned`, `observation.stale_scan`,
+`observation.frozen`, `observation.invalid`, `observation.not_validated` (no
+validated sealed upload with an envelope) and `observation.apply_in_progress`
+(a concurrent apply holds the upload). Ordering is never-backwards: an applied
+observation records its `scan_started_at` as the identity's
+`last_observation_at`, and a later apply not after the stored value is refused
+(`StaleObservation`, surfaced as `observation.stale_order`); local ingest passes
+no observation time. An applied project has identity host
+`remote:<host_label>`: the structure watcher skips it (status `remote`), as do
+the background symbol rescan and Beacon evidence capture, and local ingest
+refuses it — it is updated only by observation upload.
 See [remote sync](../docs/post-install.md#send-structural-metadata-only).
 
 ### `ingest_project`

@@ -35,6 +35,7 @@ async def test_local_ingest_passes_native_scan_directly_to_graph(
         get_project_root_path=Mock(return_value=None),
         begin_structure_scan=Mock(return_value=11),
         write_project_structure=Mock(return_value={}),
+        remote_structure_project_names=set,
     )
     provider = RuntimeProvider(SimpleNamespace(graph_adapter=graph), process_session=None)
     queue = AsyncMock(return_value={"episode_id": "local-episode"})
@@ -68,7 +69,11 @@ async def test_local_ingest_passes_native_scan_directly_to_graph(
     assert outcome.episode.episode_id == "local-episode"
     graph.begin_structure_scan.assert_called_once_with(claim)
     (scan,) = scans
-    graph.write_project_structure.assert_called_once_with(scan, "s", "u")
+    from menhir.infrastructure.structure_write_fence import WriteAttribution
+
+    graph.write_project_structure.assert_called_once_with(
+        scan, "s", "u", attribution=WriteAttribution(by="u", source="s", auth="self_declared")
+    )
     assert graph.write_project_structure.call_args.args[0] is scan
     assert (scan.project_id, scan.identity_generation, scan.scan_generation) == ("local-id", 7, 11)
     assert [(s.name, s.docstring) for s in scan.symbols] == [("run", "Local documentation.")]

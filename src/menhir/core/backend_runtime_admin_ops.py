@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import threading
 from typing import Any
@@ -920,6 +921,39 @@ class RuntimeProviderAdminOpsMixin:
                 hosted_by=hosted_by,
             )
         )
+
+    async def apply_project_observation(
+        self,
+        observation: dict[str, Any],
+        *,
+        host_label: str,
+        root_path: str,
+        name: str,
+        scan_started_at: int,
+        principal: str,
+        upload_id: str,
+    ) -> dict[str, Any]:
+        from menhir.core.request_context import request_write_auth
+        from menhir.services.observation_apply import apply_observation
+
+        # Captured HERE, on the request's context, and passed explicitly: `apply_observation`
+        # runs on a worker thread, and attribution must not depend on a ContextVar crossing it.
+        write_auth = request_write_auth()
+        result = await self._off_loop(
+            apply_observation,
+            self.built.graph_adapter,
+            observation,
+            host_label=host_label,
+            root_path=root_path,
+            name=name,
+            scan_started_at=scan_started_at,
+            principal=principal,
+            upload_id=upload_id,
+            write_auth=write_auth,
+        )
+        if inspect.isawaitable(result):
+            result = await result
+        return _to_jsonable(result)
 
     async def unhost_repository(self, remote_url: str) -> dict[str, Any]:
         return _to_jsonable(

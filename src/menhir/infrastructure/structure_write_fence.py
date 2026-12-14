@@ -30,6 +30,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from menhir.infrastructure.cypher_dialect import dialect_for
@@ -42,8 +43,17 @@ __all__ = [
     "FenceHandle",
     "IdentityClaim",
     "StaleStructureScan",
+    "StaleObservation",
     "StructureNameOwned",
+    "WriteAttribution",
+    "WRITE_AUTH_VERIFIED",
+    "WRITE_AUTH_SELF_DECLARED",
+    "WRITE_AUTH_SYSTEM",
+    "record_cypher_for",
     "structure_name_owners",
+    "stale_observation_message",
+    "last_observation_at",
+    "raise_if_stale_observation",
     "issue_structure_scan_generation",
     "lock_structure_project",
     "admit_structure_writer",
@@ -80,6 +90,10 @@ class StaleIdentityClaim(RuntimeError):
 
 class StaleStructureScan(RuntimeError):
     """A newer scan was issued before this captured scan could publish."""
+
+
+class StaleObservation(StaleStructureScan):
+    """A client-supplied observation is not after the last applied observation."""
 
 
 @dataclass(frozen=True)
@@ -243,6 +257,64 @@ _STRUCTURE_PUBLICATION_GUARD_CYPHER = """
                p.structure_scan_generation = $scan_generation)
 """
 
+#: Observation ordering ("never backwards"). Appended directly after the publication guard,
+#: which ends inside a WHERE, so this continues that WHERE. ``$observation_at`` is the
+#: client-supplied scan start (int Unix ns); ``None`` (local ingest) makes it inert.
+_STRUCTURE_OBSERVATION_ORDER_CYPHER = """
+        AND ($observation_at IS NULL OR p.last_observation_at IS NULL OR $observation_at > p.last_observation_at)
+"""
+
+#: Record the applied observation. Placed after the guard/ownership WHERE so it only runs
+#: when every gate passed; with ``$observation_at`` null it leaves the property untouched.
+#: The WITHs on both sides are required by FalkorDB: it cannot SET directly after the
+#: ownership aggregation, nor open a CALL subquery directly after an updating clause.
+_STRUCTURE_OBSERVATION_RECORD_CYPHER = """
+        WITH p
+        SET p.last_observation_at = coalesce($observation_at, p.last_observation_at)
+        WITH p
+"""
+
+#: The same record plus who/what/how-trusted/when, in the SAME SET so a refused write (which
+#: matches no row) leaves the previous attribution untouched. Server time, never client time.
+#: The caller must supply ``$write_by``, ``$write_source`` and ``$write_auth``.
+_STRUCTURE_PUBLICATION_RECORD_CYPHER = """
+        WITH p
+        SET p.last_observation_at = coalesce($observation_at, p.last_observation_at),
+            p.last_write_by = $write_by,
+            p.last_write_source = $write_source,
+            p.last_write_auth = $write_auth,
+            p.last_write_at = timestamp()
+        WITH p
+"""
+
+#: ``last_write_auth`` values. Under the shared static key the identity is a self-declared
+#: header, so it is reported as such rather than as verified.
+WRITE_AUTH_VERIFIED = "verified"
+WRITE_AUTH_SELF_DECLARED = "self_declared"
+WRITE_AUTH_SYSTEM = "system"
+
+
+@dataclass(frozen=True)
+class WriteAttribution:
+    """Who published a structure write, from where, and how far that claim can be trusted."""
+
+    by: str
+    source: str
+    auth: str
+
+    def params(self) -> dict[str, str]:
+        return {
+            "write_by": self.by,
+            "write_source": self.source,
+            "write_auth": self.auth,
+        }
+
+
+def record_cypher_for(attribution: WriteAttribution | None) -> str:
+    """The post-gate SET: with attribution when given, the bare observation record otherwise."""
+    if attribution is None:
+        return _STRUCTURE_OBSERVATION_RECORD_CYPHER
+    return _STRUCTURE_PUBLICATION_RECORD_CYPHER
 
 #: Name ownership (one active identity per structure name). Appended to the publication guard
 #: wherever the write names a project (`$structure_name`). The project node is MERGEd on
@@ -256,8 +328,9 @@ _STRUCTURE_NAME_OWNERSHIP_CYPHER = """
         OPTIONAL MATCH (owner:Entity {structure_project: $structure_name, structure_role: 'project'})
         WHERE owner.structure_project_id IS NOT NULL
           AND owner.structure_project_id <> $project_id
-        OPTIONAL MATCH (rival:ProjectIdentity {project_id: owner.structure_project_id})
-        WHERE coalesce(rival.state, 'bound') = 'bound'
+        WITH p, collect(owner.structure_project_id) AS owner_ids
+        OPTIONAL MATCH (rival:ProjectIdentity)
+        WHERE rival.project_id IN owner_ids AND coalesce(rival.state, 'bound') = 'bound'
         WITH p, count(rival) AS rival_owners
         WHERE rival_owners = 0
 """
@@ -304,20 +377,77 @@ def structure_name_owners(tx: _Executor, name: str, project_id: str) -> list[str
     return [str(r.get("id")) for r in rows or []]
 
 
+def _iso_utc_from_ns(value: int) -> str:
+    seconds, remainder = divmod(int(value), 1_000_000_000)
+    moment = datetime.fromtimestamp(seconds, tz=UTC)
+    if remainder:
+        moment = moment.replace(microsecond=remainder // 1_000)
+    return moment.isoformat()
+
+
+def stale_observation_message(project_id: str, observation_at: int, last: int) -> str:
+    """Message naming both observation times (ns and ISO UTC) for a refused older scan."""
+    return (
+        f"Refusing stale observation for {project_id}: the older scan was refused and "
+        f"nothing was written. Its scan_started_at (observation_at) {observation_at} "
+        f"({_iso_utc_from_ns(observation_at)}) is not after the last applied "
+        f"observation_at {last} ({_iso_utc_from_ns(last)}). "
+        "Re-scan at a later observation time before writing."
+    )
+
+
+def last_observation_at(executor: _Executor, project_id: str) -> int | None:
+    """The last applied ``last_observation_at`` for *project_id*, or None if never recorded."""
+    rows = executor.execute(
+        "MATCH (p:ProjectIdentity {project_id:$project_id}) "
+        "RETURN p.last_observation_at AS last",
+        {"project_id": project_id},
+    )
+    if not rows:
+        return None
+    value = rows[0].get("last")
+    return None if value is None else int(value)
+
+
+def raise_if_stale_observation(
+    executor: _Executor, project_id: str, observation_at: int | None
+) -> None:
+    """Raise :class:`StaleObservation` when *observation_at* is not after the stored one.
+
+    Diagnosis only, after the guarded statement already refused: the ordering itself is
+    enforced in that statement. ``None`` (local ingest) never raises and never reads.
+    """
+    if observation_at is None:
+        return
+    last = last_observation_at(executor, project_id)
+    if last is not None and observation_at <= last:
+        raise StaleObservation(stale_observation_message(project_id, observation_at, last))
+
+
 def lock_structure_project(
     tx: Any,
     claim: IdentityClaim,
     *,
     scan_generation: int | None = None,
     structure_name: str | None = None,
+    observation_at: int | None = None,
+    attribution: WriteAttribution | None = None,
 ) -> None:
     """Lock identity and validate a scan inside the transaction that performs every write.
+
+    *attribution*, when given, is recorded on the identity in the same statement as the guard
+    (see :data:`_STRUCTURE_PUBLICATION_RECORD_CYPHER`).
 
     Document writes pass no generation but still take the same project lock, so their entity
     mutation cannot interleave with a structural scan publication.
 
     *structure_name* additionally enforces name ownership (see
     :data:`_STRUCTURE_NAME_OWNERSHIP_CYPHER`) in the same statement as the identity guard.
+
+    *observation_at* (client-supplied scan start, int Unix ns) additionally enforces
+    never-backwards ordering in the same statement: it must be after the stored
+    ``last_observation_at``, which is then recorded in that statement. ``None`` (local
+    ingest) leaves the condition true and the property untouched.
 
     **Name lock.** The guard locks only the writer's own :ProjectIdentity, and the project entity
     is MERGEd on (structure_project_id, structure_path), so two DIFFERENT identities publishing
@@ -336,15 +466,18 @@ def lock_structure_project(
         raise StaleStructureScan("Structure scan generation must be positive")
     if structure_name:
         tx.execute(_STRUCTURE_NAME_LOCK_CYPHER, {"structure_name": structure_name})
-    query = _STRUCTURE_PUBLICATION_GUARD_CYPHER
+    query = _STRUCTURE_PUBLICATION_GUARD_CYPHER + _STRUCTURE_OBSERVATION_ORDER_CYPHER
     params: dict[str, Any] = {
         "project_id": claim.project_id, "host": claim.host,
         "root_key": claim.root_key, "identity_generation": claim.generation,
-        "scan_generation": scan_generation,
+        "scan_generation": scan_generation, "observation_at": observation_at,
     }
     if structure_name:
         query += _STRUCTURE_NAME_OWNERSHIP_CYPHER
         params["structure_name"] = structure_name
+    query += record_cypher_for(attribution)
+    if attribution is not None:
+        params.update(attribution.params())
     rows = tx.execute(query + " RETURN p.project_id AS project_id", params)
     if not rows:
         if structure_name:
@@ -353,6 +486,8 @@ def lock_structure_project(
                 raise StructureNameOwned(
                     _name_owner_message(structure_name, claim.project_id, owners)
                 )
+        if observation_at is not None:
+            raise_if_stale_observation(tx, claim.project_id, observation_at)
         raise StaleStructureScan(
             f"Refusing stale structure publication for {claim.project_id}: identity or scan "
             "generation changed. Re-scan before writing."

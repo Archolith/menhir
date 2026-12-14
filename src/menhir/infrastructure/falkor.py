@@ -20,11 +20,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock, RLock
-from typing import Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
 from menhir.domain.temporal import parse_iso8601
+from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.structure_write_fence import WriteAttribution
 
 logger = logging.getLogger(__name__)
 
@@ -551,12 +555,23 @@ class FalkorLiteRepository:
 
         # No retry is safer than automatic replay after an ambiguous socket failure. The permission
         # to re-execute is accepted for interface compatibility, not interpreted as a requirement.
-        result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
-        return _rows_from_falkor_result(result)
+        try:
+            result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
+            rows = _rows_from_falkor_result(result)
+        except Exception as exc:
+            log_graph_execution("falkor", query, "error", error_class=type(exc).__name__)
+            raise
+        log_graph_execution("falkor", query, "success", rows=len(rows))
+        return rows
 
     def execute_write(self, work: Any, *, timeout_s: float | None = None) -> Any:
         _ = (work, timeout_s)
-        raise NotImplementedError("Falkor callbacks require an operation-specific atomic native command")
+        # Named missing-operation error (#1254): callers that distinguish capability gaps
+        # from transient failures must be able to see this one. Lazy import: graph_backend
+        # is above this module in the import graph only under TYPE_CHECKING.
+        from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+
+        raise GraphOperationNotImplemented("falkor", "execute_write")
 
     def execute_atomic_writes(self, work: Callable[[Any], _T], *, timeout_s: float | None = None) -> _T:
         """Run a callback of blind writes as one atomic native command.
@@ -593,16 +608,24 @@ class FalkorLiteRepository:
             )
         return outcome
 
-    def publish_project(self, claim: Any, scan: Any, session_id: str, user_id: str) -> dict[str, int]:
+    def publish_project(
+        self, claim: Any, scan: Any, session_id: str, user_id: str,
+        observation_at: int | None = None,
+        attribution: WriteAttribution | None = None,
+    ) -> dict[str, int]:
         """Publish this specific structure operation in one guarded native command."""
         from menhir.infrastructure.structure_write_fence import (
             StaleStructureScan,
             StructureNameOwned,
             _name_owner_message,
+            raise_if_stale_observation,
             structure_name_owners,
         )
 
-        query, params = _project_publication_statement(self, claim, scan, session_id, user_id)
+        query, params = _project_publication_statement(
+            self, claim, scan, session_id, user_id, observation_at=observation_at,
+            attribution=attribution,
+        )
         rows = self.execute(query, params)
         if not rows:
             owners = structure_name_owners(self, str(scan.name), claim.project_id)
@@ -610,6 +633,8 @@ class FalkorLiteRepository:
                 raise StructureNameOwned(
                     _name_owner_message(str(scan.name), claim.project_id, owners)
                 )
+            if observation_at is not None:
+                raise_if_stale_observation(self, claim.project_id, observation_at)
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")
         return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
 
@@ -721,6 +746,8 @@ def _project_publication_statement(
     scan: Any,
     session_id: str,
     user_id: str,
+    observation_at: int | None = None,
+    attribution: WriteAttribution | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Prepare only StructureGraphWriter's project operation, never arbitrary callbacks.
 
@@ -732,7 +759,9 @@ def _project_publication_statement(
     from menhir.infrastructure.structure_queries import StructureGraphWriter
     from menhir.infrastructure.structure_write_fence import (
         _STRUCTURE_NAME_OWNERSHIP_CYPHER,
+        _STRUCTURE_OBSERVATION_ORDER_CYPHER,
         _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+        record_cypher_for,
     )
 
     if (
@@ -808,10 +837,14 @@ def _project_publication_statement(
     parameters.update({
         "project_id": claim.project_id, "host": claim.host, "root_key": claim.root_key,
         "identity_generation": claim.generation, "scan_generation": scan.scan_generation,
+        "observation_at": observation_at,
     })
     parameters["structure_name"] = str(scan.name)
+    if attribution is not None:
+        parameters.update(attribution.params())
     parts = [
         _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+        _STRUCTURE_OBSERVATION_ORDER_CYPHER,
         _STRUCTURE_NAME_OWNERSHIP_CYPHER,
         "WITH p AS identity, true AS gate",
     ]
@@ -828,6 +861,11 @@ CALL {{ WITH gate
 WITH identity, gate, actual{i}
 WHERE coalesce(actual{i}=$snapshot{i},false)
 """)
+    # Record the observation only after the mtime snapshot gates: a gate that filters the row
+    # returns no rows WITHOUT an error, so nothing earlier rolls back. Every step below either
+    # keeps its row or raises, and a raise rolls this SET back with the writes.
+    # test_concurrent_observation_order_ends_at_newer_falkor exercises the filtered gate.
+    parts.append("WITH identity AS p" + record_cypher_for(attribution))
     parts.append("WITH 0 AS stage_initial")
     previous = "stage_initial"
     edge_counts = ["$project_fixed_edges"]

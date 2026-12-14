@@ -62,6 +62,7 @@ from menhir.snapshot.receive_records import (
     ERR_CHUNK_LENGTH,
     ERR_DISK_BUDGET,
     ERR_NOT_FOUND,
+    ERR_PRINCIPAL_BYTES,
     ERR_SIZE,
     ERR_STAGING_LOST,
     ERR_TOO_MANY_PER_PRINCIPAL,
@@ -175,7 +176,7 @@ class StagingReceiver:
 
     def begin(
         self, *, principal: str, project_key: str, declared_bytes: int,
-        chunk_bytes: int | None = None,
+        chunk_bytes: int | None = None, envelope: dict | None = None,
     ) -> UploadRecord:
         """Reserve an upload. Allocates a record and a quota slot, never the declared size.
 
@@ -204,6 +205,14 @@ class StagingReceiver:
         # cannot bind a concurrent writer that has not written yet.
         if self.staged_bytes() + declared_bytes > self.quotas.disk_budget_bytes:
             raise ReceiveError(ERR_DISK_BUDGET, "staging disk budget exhausted; retry later")
+        held = self._all_records()
+        if sum(self._held_bytes(r) for r in held) + declared_bytes > self.quotas.disk_budget_bytes:
+            raise ReceiveError(ERR_DISK_BUDGET, "staging disk budget exhausted; retry later")
+        if (
+            sum(self._held_bytes(r) for r in held if r.principal == principal) + declared_bytes
+            > self.quotas.principal_cap_bytes
+        ):
+            raise ReceiveError(ERR_PRINCIPAL_BYTES, self._principal_bytes_message())
 
         record = UploadRecord(
             upload_id=secrets.token_hex(16),
@@ -215,6 +224,7 @@ class StagingReceiver:
             total_chunks=chunk_count(declared_bytes, negotiated),
             created_at=now,
             updated_at=now,
+            envelope=envelope,
         )
         # Reserve FIRST, then verify. Counting the directory and then writing is a check-then-act:
         # two processes on one staging root -- a second uvicorn worker, a second replica, or a
@@ -270,8 +280,31 @@ class StagingReceiver:
                 ERR_TOO_MANY_PER_PROJECT,
                 f"at most {self.quotas.max_receiving_per_project} concurrent uploads per project",
             )
-        if sum(r.declared_bytes for r in active) > self.quotas.disk_budget_bytes:
+        # Held bytes: a RECEIVING record's reservation, or the blob a sealed/failed/aborted record
+        # still keeps on disk. A sealed upload is not "free" until apply or the sweep drops it.
+        everything = self._all_records()
+        if (
+            sum(self._held_bytes(r) for r in everything if r.principal == record.principal)
+            > self.quotas.principal_cap_bytes
+        ):
+            raise ReceiveError(ERR_PRINCIPAL_BYTES, self._principal_bytes_message())
+        if sum(self._held_bytes(r) for r in everything) > self.quotas.disk_budget_bytes:
             raise ReceiveError(ERR_DISK_BUDGET, "staging disk budget exhausted; retry later")
+
+    def _held_bytes(self, record: UploadRecord) -> int:
+        """Bytes this record still holds: the reservation while RECEIVING, else its blob on disk."""
+        if record.state is UploadState.RECEIVING:
+            return record.declared_bytes
+        try:
+            return (self._dir(record.upload_id) / "blob").stat().st_size
+        except (OSError, ReceiveError):
+            return 0
+
+    def _principal_bytes_message(self) -> str:
+        return (
+            f"at most {self.quotas.principal_cap_bytes} staged bytes per caller; "
+            "apply or abort held uploads first"
+        )
 
     def put_chunk(
         self, *, upload_id: str, principal: str, index: int, data_b64: str,
@@ -407,9 +440,21 @@ class StagingReceiver:
                 self._drop_blob(record.upload_id)
                 expired += 1
                 continue
-            if record.state.terminal and idle >= self.quotas.terminal_retention_s:
-                self._remove(record.upload_id)
-                reclaimed += 1
+            if record.state.terminal:
+                apply = record.apply or {}
+                started = apply.get("started_at")
+                if (
+                    apply.get("status") == "applying"
+                    and isinstance(started, (int, float))
+                    and not isinstance(started, bool)
+                    and moment - started < 3600
+                ):
+                    # An apply is in flight: the backend may still be publishing this
+                    # observation, so the record and its bytes must survive.
+                    continue
+                if idle >= self.quotas.terminal_retention_s:
+                    self._remove(record.upload_id)
+                    reclaimed += 1
         orphans = self._reclaim_orphans()
         return {"expired": expired, "reclaimed": reclaimed, "orphans": orphans}
 

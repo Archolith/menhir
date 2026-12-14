@@ -6,6 +6,7 @@ import hashlib
 import json
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
 from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
 from menhir.infrastructure.turn_evidence_repository import (
@@ -152,6 +153,7 @@ def _silo_params(namespace: str | None = None) -> dict[str, Any]:
     )
 
 
+@graph_operations("turn_evidence")
 class FalkorTurnEvidenceRepository:
     """Self-contained FalkorDBLite implementation of TurnEvidenceRepository."""
 
@@ -650,6 +652,7 @@ class FalkorTurnEvidenceRepository:
         }
 
 
+@graph_operations("build_reports")
 class FalkorBuildReportQueries:
     """Self-contained FalkorDBLite implementation of BuildReportQueries."""
 
