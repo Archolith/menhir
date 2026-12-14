@@ -13,7 +13,7 @@ Note: `section_audit snapshot` generated its own `review_uuid` (`60568510-c3d3-4
 - Registry scope (`python -m scripts.section_audit scope S8.1.1`): owns 1 file, watches 10 files, 2 tests, invariants I1-I4, callers_to_inspect = `core/runtime_scheduler.py`, `services/scheduler_tasks_counters.py`.
 - Scope enumeration: 11 source files (owns+watches) = 4938 lines, 2 test files = 428 lines, total 13 files / 5366 lines
   (299+356+557+466+262+844+1054+461+421+127+91 = 4938; 191+237 = 428).
-- Scratchpad directory (all offline fixtures): `C:/Users/thron/AppData/Local/Temp/claude/s/869715782693/scratchpad/s811/`
+- Scratchpad directory (all offline fixtures): `s811/` in the reviewer's session scratchpad (local, not kept)
   Files, each under that directory: `repro_runtime_wiring.py`, `repro_sync_job.py`, `repro_settings.py`, `mutant_plugin.py`, `run_mutants.py`,
   `run_reorder.py`, `test_s811_flag_fail_after_record.py`, `run_flagfail.py`, `mutants.out`, `record-template.json`.
 
