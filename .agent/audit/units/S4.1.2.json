@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "S4.1.2",
+  "title": "PROMOTED ground-truth authority tool",
+  "responsibility": "Let an operator pin a PERSISTENT memory as PROMOTED, the operator-curated ground-truth scope (SSOT-08): refuse a pinned caller that names another silo's node, then call the backend promote, which sets scope='PROMOTED' and source_confidence=1.0 idempotently, and report success or a not_found refusal.",
+  "parent": "S4.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/mcp/tools/ingest/promote_memory.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/core/backend_protocol_ingest.py",
+    "src/menhir/infrastructure/memory_queries_retention.py",
+    "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+    "src/menhir/services/correlation_service.py",
+    "src/menhir/services/lifecycle_consolidation.py",
+    "src/menhir/mcp/tools/ingest/retire_memory.py",
+    "src/menhir/core/tenancy.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/ingest/promote_memory.py#PromoteMemoryTool",
+    "src/menhir/mcp/tools/ingest/promote_memory.py#promote_memory"
+  ],
+  "tests": [
+    "tests/test_promote_memory.py",
+    "tests/mcp/test_error_contract_ingest.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "PromoteMemoryTool is operator tier, NAMESPACED and not destructive-hinted (promote_memory.py:35-41); namespace defaults to '' and is stripped to None when blank (:44, :67), so a blank namespace skips the ownership pre-check entirely (isolation is opt-in)."
+    },
+    {
+      "id": "I2",
+      "text": "The write is not tenant-scoped by itself. promote_memory.py:76 calls backend.promote_memory(node_uuid) with no namespace argument, and the statement matches only n.uuid and scope IN ['PERSISTENT', 'PROMOTED'] with no tenant predicate (infrastructure/memory_queries_retention.py:203-204). Namespace safety rests on two separate checks made before it: the tool's own pre-check (promote_memory.py:67-75), and the backend's _require_own_memory, which reads the pin from the request context (core/backend_runtime_data_ops_admin.py:76-93, :121-122). The tool's pre-check is two lookups, in-namespace then global, and refuses with code outside_namespace only when the node exists globally but not in the namespace; a node absent everywhere falls through to the not_found path (:58-75). The check and the write are separate round trips, so a node whose silo changes between them is not covered. Possible-issue #1292."
+    },
+    {
+      "id": "I3",
+      "text": "The write sets scope='PROMOTED', source_confidence=1.0 and promoted_at = coalesce(promoted_at, now), and returns True when count > 0 (infrastructure/memory_queries_retention.py:203-212). It matches already-PROMOTED nodes, so repeat promotion succeeds and keeps the first promoted_at. The tool docstring says only a PERSISTENT memory can be promoted (promote_memory.py:19-20), but the idempotent success on PROMOTED is intended behaviour per the query docstring (memory_queries_retention.py:193-195)."
+    },
+    {
+      "id": "I4",
+      "text": "A False result raises McpToolRefusal('No PERSISTENT memory found with uuid=...', code='not_found') (promote_memory.py:79-81). That one message covers a missing uuid, a SESSION, CANDIDATE or TEMPORAL node, and any non-:Entity node, because the match is (n:Entity) with a two-value scope filter (memory_queries_retention.py:203-204); the caller cannot tell them apart."
+    },
+    {
+      "id": "I5",
+      "text": "The docstring promises that a PROMOTED node is immune to merging and that conflicting claims go to manual review (promote_memory.py:13-17). This tool only sets the scope and confidence; the promises are enforced elsewhere, in the watched correlation_service.py (:320, :422) and lifecycle_consolidation.py (:428), which carry the SSOT-08 handling. Nothing in this unit demotes a PROMOTED node."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

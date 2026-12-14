@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S1.2 ownership mapping
+
+- Section-audit registry: new units S1.2.1 (enrichment queue, claims, leases, operator tools), S1.2.2 (pipeline steps), S1.2.3 (failure classification, retry, budgets), S1.2.4 (combined-extraction policy), S1.2.5 (edge invalidation guard), S1.2.6 (canonical self binding) and S1.2.7 (protocol-2 publish fence). 49 paths left `baseline.json` (882 to 833). Mapping only: no source behaviour changes.
+- `enrichment_steps_failure.py` and `episode_lifecycle_evidence.py` stay in the baseline: their dominant content (Graphiti dispatch with receipt; evidence-projection minting) does not match the planned unit.
+
 ## 2026-12-14 - Section audits P5: S2.3 ownership mapping
 
 - Section-audit registry: S2.3.1 additionally owns `verifier_repository.py`; new units S2.3.2 (anchored-time resolution and placement), S2.3.3 (blind attach check), S2.3.4 (contract persistence and world-end stamp), S2.3.5 (experience counters and Metric write saga) and S2.3.6 (view-reachability probe). 25 paths left `baseline.json` (907 to 882). Mapping only: no source behaviour changes.

@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "S4.1.6",
+  "title": "Recall result provenance (said-by)",
+  "responsibility": "Classify who recorded a recall result from the raw episode signals the graph query returns: sort and de-duplicate the source labels, drop Graphiti's placeholder episode types, decide user, agent, mixed or unknown against the gate-approved human sources, cap the turn-evidence ids, and map the result to the short renderer label (None for user-stated items).",
+  "parent": "S4.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/recall_provenance.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/infrastructure/memory_queries_provenance.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/mcp/formatters_memory.py",
+    "src/menhir/services/context_builder.py",
+    "src/menhir/api/routes_recall.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/recall_provenance.py#derive_recall_provenance",
+    "src/menhir/domain/recall_provenance.py#provenance_label",
+    "src/menhir/domain/recall_provenance.py#RecallProvenance"
+  ],
+  "tests": [
+    "tests/test_recall_provenance.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "derive_recall_provenance keeps a source only when it is non-None, non-blank and its lowercased, stripped form is not one of message, json, text or fact_triple (Graphiti's placeholder episode types), then sorts and de-duplicates the raw strings (domain/recall_provenance.py:17-19, :44-53). De-duplication is by exact string, so 'user' and 'user ' are separate entries, while the placeholder filter and the human test are case- and whitespace-insensitive."
+    },
+    {
+      "id": "I2",
+      "text": "said_by is 'user' when every kept source lowercased and stripped is in GATE_APPROVED_HUMAN_SOURCES ({'user', 'manual'}, domain/self_identity.py:156), 'agent' when every kept source is outside it (agent inference, tool names, document ingest, scan sources), 'mixed' when both occur, and 'unknown' when no source is kept (recall_provenance.py:54-68)."
+    },
+    {
+      "id": "I3",
+      "text": "turn_evidence_ids are stringified, de-duplicated, sorted lexicographically and cut to the first 5 (recall_provenance.py:17, :73, :78), so the ids kept are the smallest by string order, not the most recent. first_seen_at passes a string through, converts a non-string through isoformat() or str(), and becomes None when empty (:69-72, :77). to_dict returns said_by, sources (list), first_seen_at and turn_evidence_ids (list) (:35-41)."
+    },
+    {
+      "id": "I4",
+      "text": "provenance_label returns None for None and for any said_by outside agent, mixed and unknown, which includes 'user' (recall_provenance.py:21-25, :82-87), so user-stated items render unchanged. It accepts a RecallProvenance or a mapping. Every renderer that shows the label gates on it being non-None: mcp/formatters_memory.py:88, :305, services/context_builder.py:537, api/routes_recall.py:125."
+    },
+    {
+      "id": "I5",
+      "text": "The pipeline attaches provenance after ranking and only for results whose memory_type is not in _NO_PROVENANCE_TYPES and that have no view_kind (services/recall_pipeline_run.py:1697-1715); a failure in the batched query is logged and leaves provenance=None, while programming errors are re-raised (:1723-1726). A result the query returns no row for (Views, projection- or scan-built nodes, or entities with no contributing episode) keeps provenance=None and so no label (infrastructure/memory_queries_provenance.py:155-160)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
