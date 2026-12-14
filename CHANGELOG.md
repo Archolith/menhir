@@ -1,3 +1,8 @@
+## 2026-12-14 - Require same-namespace turn evidence (#1273)
+
+- `admission_gate.py` treats omitted and blank namespaces as default when checking user and manual claims.
+- `test_temporal_repository.py` verifies the persisted source for matching and cross-namespace evidence.
+
 ## 2026-12-14 - Preserve default namespace in isolated search lanes (#1281)
 
 - `graphiti_client_search.py` keeps explicit default searches scoped during fallback and rank tracing.
@@ -190,23 +195,4 @@
   other event, so push, pull_request, merge_group and schedule behave as
   before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
   merge_group.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Split recall_pipeline into core and topic modules
-
-- `src/menhir/services/recall_pipeline.py` (2,549 lines) is now a
-  facade re-exporting the full original surface (private names
-  included) from `recall_pipeline_core.py` (constants, `_LaneSnapshot`,
-  slot/lane helpers; logger name preserved), `_notes`, `_sources`,
-  `_history` and `_run` (`run_recall` + `_run_recall`). Bodies moved
-  verbatim. `_run_recall` is a single ~1,870-line function, so
-  `recall_pipeline_run.py` stays near 1,970 lines; decomposing it needs
-  body edits and is left for a separate change.
-- Test seams retargeted to the owner module: `days_ago`,
-  `_run_recall` and `_STALE_LEAD_ATTR_LIMIT` patches now target
-  `recall_pipeline_run`; the cf106 and self-identity source scans read
-  `recall_pipeline_run.py`; the memory-retire census keys point at
-  `recall_pipeline_sources.py` / `recall_pipeline_history.py`.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
