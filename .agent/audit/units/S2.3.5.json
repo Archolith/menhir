@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "id": "S2.3.5",
+  "title": "Experience counters and Metric write saga",
+  "responsibility": "Fold failure events and belief revisions into supersedable :Metric counters through a journaled, receipt-chained cross-store saga.",
+  "parent": "S2.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/metric_receipts.py",
+    "src/menhir/infrastructure/quantstate_repository.py",
+    "src/menhir/services/failure_counter_bridge.py",
+    "src/menhir/services/instability_counter_bridge.py",
+    "src/menhir/services/metric_write_coordinator.py",
+    "src/menhir/services/metric_write_coordinator_common.py",
+    "src/menhir/services/metric_write_coordinator_reconcile.py",
+    "src/menhir/services/metric_write_coordinator_saga.py"
+  ],
+  "watches": [
+    "src/menhir/config/settings_model.py",
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/infrastructure/falkor_schema.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py",
+    "src/menhir/infrastructure/schema.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/recall_store_folds.py",
+    "src/menhir/infrastructure/view_embedder.py",
+    "src/menhir/infrastructure/view_query_repository.py",
+    "src/menhir/infrastructure/view_repository.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/saga_preflight.py",
+    "src/menhir/services/saga_reconcile_dispatcher_routing.py",
+    "src/menhir/services/scheduler_tasks.py",
+    "src/menhir/services/scheduler_tasks_counters.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/failure_counter_bridge.py#sync_failure_counters",
+    "src/menhir/services/instability_counter_bridge.py#sync_instability_counters",
+    "src/menhir/services/metric_write_coordinator_saga.py#MetricSagaWriteMixin.record_telemetry_absolute",
+    "src/menhir/services/metric_write_coordinator_reconcile.py#MetricReconcileMixin.reconcile",
+    "src/menhir/infrastructure/metric_receipts.py#MetricReceiptStore.append"
+  ],
+  "tests": [
+    "tests/test_cf244_metric_chain_cas.py",
+    "tests/test_experience_counters_task.py",
+    "tests/test_metric_coordinator_live.py",
+    "tests/test_metric_saga_sidecar.py",
+    "tests/test_metric_write_coordinator.py",
+    "tests/test_saga_heartbeat_wiring.py",
+    "tests/test_saga_reconcile_dry_run.py",
+    "tests/test_saga_recovery_matrix_live.py",
+    "tests/test_saga_review_fixes.py",
+    "tests/test_saga_writer_counterexamples.py",
+    "tests/test_view_class_metric.py",
+    "tests/test_view_counter_embedding.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Each counter is the absolute lifetime count recomputed at a cutoff captured with the fold; an unchanged value creates no new version."
+    },
+    {
+      "id": "I2",
+      "text": "Nothing touches the graph until the journal row and the receipt commit together in one SQLite transaction, and inputs are frozen at prepare."
+    },
+    {
+      "id": "I3",
+      "text": "Only failure_events and memory_revisions are accepted source tables."
+    },
+    {
+      "id": "I4",
+      "text": "Drift from the expected before- or after-state is never auto-repaired; the row goes to review."
+    },
+    {
+      "id": "I5",
+      "text": "Revision folds exclude scope and need at least two revisions."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

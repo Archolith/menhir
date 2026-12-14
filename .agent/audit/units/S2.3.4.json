@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "S2.3.4",
+  "title": "Contract persistence and world-end stamp",
+  "responsibility": "Write the time contract and world-end stamp onto this call's new RELATES_TO edges, once, bound to the call that produced them.",
+  "parent": "S2.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/anchored_time_persist.py"
+  ],
+  "watches": [
+    "src/menhir/config/settings_model.py",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/memory_queries_derived.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/erasure_fence_registry.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_policies.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/anchored_time_persist.py#persist_anchored_time_in_tx",
+    "src/menhir/infrastructure/anchored_time_persist.py#persist_anchored_time",
+    "src/menhir/infrastructure/anchored_time_persist.py#persist_statement",
+    "src/menhir/infrastructure/anchored_time_persist.py#contract_rows"
+  ],
+  "tests": [
+    "tests/test_anchored_time_expiry.py",
+    "tests/test_anchored_time_expiry_live.py",
+    "tests/test_anchored_time_persist.py",
+    "tests/test_anchored_time_persist_live.py",
+    "tests/test_anchored_time_persist_lock_live.py",
+    "tests/test_anchored_time_persist_owner.py",
+    "tests/test_anchored_time_report_slot.py",
+    "tests/test_anchored_time_restatement.py",
+    "tests/test_anchored_time_restatement_live.py",
+    "tests/test_edge_source_preserved_live.py",
+    "tests/test_graph_text_inventory.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Write-once: a row is written only when the edge is among this call's returned edges, lists this call's episode, matches tenant and group, and has no contract yet; this is re-checked under the edge write lock."
+    },
+    {
+      "id": "I2",
+      "text": "Inside the publish transaction a persist error propagates and rolls back the publish; outside it the error is logged and swallowed."
+    },
+    {
+      "id": "I3",
+      "text": "The world-end stamp applies only to an unexpired edge whose invalid_at equals the recorded end; expired_at is never touched."
+    },
+    {
+      "id": "I4",
+      "text": "Only a report owned by this call is persisted."
+    },
+    {
+      "id": "I5",
+      "text": "The contract survives restatement through the preserved edge attributes."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

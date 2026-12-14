@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "S2.3.3",
+  "title": "Blind attach check",
+  "responsibility": "A second, resolver-blind model call identifies the verbatim phrase that dates each fact and vetoes any resolver write that does not match.",
+  "parent": "S2.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/anchored_time_attach.py",
+    "src/menhir/infrastructure/anchored_time_attach_client.py"
+  ],
+  "watches": [
+    "src/menhir/config/settings_model.py",
+    "src/menhir/infrastructure/anchored_time_placement.py",
+    "src/menhir/infrastructure/anchored_time_planning.py",
+    "src/menhir/infrastructure/anchored_time_since.py",
+    "src/menhir/infrastructure/graphiti_client_construction.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_core.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/anchored_time_attach.py#decide_all",
+    "src/menhir/infrastructure/anchored_time_attach.py#decide",
+    "src/menhir/infrastructure/anchored_time_attach.py#build_messages",
+    "src/menhir/infrastructure/anchored_time_attach_client.py#AnchoredTimeAttacher.attach"
+  ],
+  "tests": [
+    "tests/test_anchored_time_attach.py",
+    "tests/test_anchored_time_attach_budget_count.py",
+    "tests/test_anchored_time_attach_hook.py",
+    "tests/test_anchored_time_attach_sets.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A resolver write needs an attach answer, a relation matching the resolver kind and a same-position overlap."
+    },
+    {
+      "id": "I2",
+      "text": "A failed attach call leaves the candidates unverified and nothing is written for the episode."
+    },
+    {
+      "id": "I3",
+      "text": "The attach prompt contains only the turn, the speech date and the fact texts, never resolver output."
+    },
+    {
+      "id": "I4",
+      "text": "An unknown relation or a duplicate answer is dropped."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

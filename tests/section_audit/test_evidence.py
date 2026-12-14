@@ -545,7 +545,7 @@ class TestRealEvidenceLive:
         filed = list((ROOT / ".agent" / "audit" / "records").glob("*.json"))
         assert payload["coverage"]["counts"]["records"] == len(filed)
         units = payload["coverage"]["units"]
-        assert {u["id"] for u in units} == {"S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.3.1", "S3.6.1", "S3.6.2", "S3.6.3"}
+        assert {u["id"] for u in units} == {"S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.3.1", "S2.3.2", "S2.3.3", "S2.3.4", "S2.3.5", "S2.3.6", "S3.6.1", "S3.6.2", "S3.6.3"}
         record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01", "A05"])
         files = {f["path"]: f["blob"] for f in record["evidence"]["files"]}
         real_owned = "src/menhir/services/derived_rederive.py"

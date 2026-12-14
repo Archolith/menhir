@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "id": "S2.3.2",
+  "title": "Anchored-time resolution and placement",
+  "responsibility": "On a time-cued turn, ask the resolver model for each fact's time expression, validate it with deterministic guards, and plan which edge valid_at values may be overridden.",
+  "parent": "S2.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/anchored_time.py",
+    "src/menhir/infrastructure/anchored_time_calendar.py",
+    "src/menhir/infrastructure/anchored_time_clause.py",
+    "src/menhir/infrastructure/anchored_time_core.py",
+    "src/menhir/infrastructure/anchored_time_items.py",
+    "src/menhir/infrastructure/anchored_time_placement.py",
+    "src/menhir/infrastructure/anchored_time_planning.py",
+    "src/menhir/infrastructure/anchored_time_prompt.py",
+    "src/menhir/infrastructure/anchored_time_resolver.py",
+    "src/menhir/infrastructure/anchored_time_since.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py"
+  ],
+  "watches": [
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/config/settings_model_env.py",
+    "src/menhir/config/settings_model_validation.py",
+    "src/menhir/infrastructure/graphiti_client_construction.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
+    "src/menhir/services/graphiti_replay.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/anchored_time_resolver.py#AnchoredTimeResolver.resolve",
+    "src/menhir/infrastructure/anchored_time_planning.py#plan_overlay",
+    "src/menhir/infrastructure/anchored_time_clause.py#clause_guard",
+    "src/menhir/infrastructure/anchored_time_since.py#state_start_guard",
+    "src/menhir/infrastructure/anchored_time_prompt.py#detect"
+  ],
+  "tests": [
+    "tests/infrastructure/test_nested_backoff_deadline.py",
+    "tests/test_anchored_time_calendar.py",
+    "tests/test_anchored_time_calendar_review.py",
+    "tests/test_anchored_time_calendar_review_r2.py",
+    "tests/test_anchored_time_detect_parse.py",
+    "tests/test_anchored_time_edge_copies.py",
+    "tests/test_anchored_time_expiry.py",
+    "tests/test_anchored_time_flag_off.py",
+    "tests/test_anchored_time_guard.py",
+    "tests/test_anchored_time_holidays.py",
+    "tests/test_anchored_time_hook.py",
+    "tests/test_anchored_time_item_isolation.py",
+    "tests/test_anchored_time_overflow.py",
+    "tests/test_anchored_time_overlay.py",
+    "tests/test_anchored_time_replay.py",
+    "tests/test_anchored_time_request_fingerprints.py",
+    "tests/test_anchored_time_state_start.py",
+    "tests/test_eval_anchored_time_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A resolver timeout, error, exhausted budget, empty or unparseable answer becomes a status and never raises (cancellation excepted); Graphiti's own times are kept."
+    },
+    {
+      "id": "I2",
+      "text": "A date Graphiti resolved itself is never overridden; valid_at is written only for a dated basis with a closed window, a non-plan fact and a later invalid_at."
+    },
+    {
+      "id": "I3",
+      "text": "A state whose window ends after the speech date, or whose time dates another event, is never written."
+    },
+    {
+      "id": "I4",
+      "text": "A planning failure for one item marks only that item as a planning error."
+    },
+    {
+      "id": "I5",
+      "text": "With the resolver flag off no resolver is constructed and extraction is unchanged."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -200,6 +200,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 - **Scope:** Everything that runs with no operator present: runtime scheduler start, the SQLite-leased maintenance scheduler run loop and job factories, scheduler leases, background job tasks, and the recoverable cross-store saga journal and reconciliation. Background-job units watch this subsection's dispatch sites.
 - **Code:** `src/menhir/core/runtime_scheduler.py`, `src/menhir/services/maintenance_scheduler*.py`, `src/menhir/services/scheduler_lease.py`, `src/menhir/services/scheduler_tasks*.py`, `src/menhir/services/saga_reconcile_dispatcher.py`
 - **Docs / Plans:** `adr/0006-recoverable-sagas-for-cross-store-mutations.md`, `plans/menhir-427-saga-journal-truth-plan-2026-11-12.md`
+- **Ownership rule (P5, 2026-12-14):** S6.4 owns the generic saga framework (journal, preflight, dispatcher and routing); a saga's domain-specific write and reconcile modules belong to the unit whose data they write, and S6.4 watches them.
 
 ---
 

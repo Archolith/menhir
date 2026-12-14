@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "S2.3.6",
+  "title": "View-reachability (retrieval entropy) probe",
+  "responsibility": "Recall each current View's own surface and report its rank and token footprint, without reinforcing access stats.",
+  "parent": "S2.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/mcp/tools/ops/view_entropy.py",
+    "src/menhir/services/view_entropy.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_support_admin.py",
+    "src/menhir/core/backend_client_ops_recall.py",
+    "src/menhir/core/backend_protocol_recall.py",
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
+    "src/menhir/explorer/feature_taxonomy.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py",
+    "src/menhir/mcp/tool_profiles.py",
+    "src/menhir/mcp/tools/ops/__init__.py",
+    "src/menhir/services/recall_pipeline_run.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/view_entropy.py#probe_view_reachability",
+    "src/menhir/services/view_entropy.py#walk_to_target",
+    "src/menhir/mcp/tools/ops/view_entropy.py#ViewEntropyTool.endpoint"
+  ],
+  "tests": [
+    "tests/test_api_tier_enforcement.py",
+    "tests/test_feature_taxonomy.py",
+    "tests/test_mcp_gateway.py",
+    "tests/test_view_entropy.py",
+    "tests/test_view_entropy_bounds.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "max_views (1..200) and top_k (1..50) are validated as non-bool integers before any read."
+    },
+    {
+      "id": "I2",
+      "text": "Every probe recall runs with access reinforcement off."
+    },
+    {
+      "id": "I3",
+      "text": "Each View is recalled in its own namespace."
+    },
+    {
+      "id": "I4",
+      "text": "Rank is 1-based and a View that is not reached has no rank."
+    },
+    {
+      "id": "I5",
+      "text": "The tool is readonly tier."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
