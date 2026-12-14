@@ -37,20 +37,24 @@ from menhir_scanner import preview
 payload = preview(Path.cwd())
 ```
 
-## Stage metadata on a server
+## Send a project to a server
 
-Supply the direct Menhir server base URL in `MENHIR_BACKEND_URL` and its operator
-credential in `MENHIR_OPERATOR_KEY` through the process environment. Use HTTPS for
-remote servers. Run the following command with your project key in place of `my-project`.
+Supply the direct Menhir server base URL in `MENHIR_BACKEND_URL` and an agent-tier
+credential in `MENHIR_AGENT_KEY` through the process environment (`MENHIR_OPERATOR_KEY`
+is used only when no agent key is set). Use HTTPS for remote servers. Run the following
+command with your project key in place of `my-project`.
 
 ```sh
-python -m menhir_scanner /path/to/project --send-observation my-project
+python -m menhir_scanner /path/to/project --send-observation my-project --name my-project
 ```
 
-This scans the directory again, so any edits since preview affect the upload.
-The receiving server must support observation staging. A receipt confirms validation
-only. The graph stays unchanged. An incompatible server causes an error without
-falling back to source archive upload.
+This scans the directory again, so any edits since preview affect the upload. The
+server validates the staged metadata and then applies it: the project's structure graph
+is written as if it had been ingested on the server. `--host-label` names this machine
+in the project's identity. The checkout's git remote must already be registered on the
+server with `host_repository` (an operator action); otherwise the apply is refused with
+`observation.unhosted`. The receiving server must have observation receive mode enabled.
+An incompatible server causes an error without falling back to source archive upload.
 
 ## Verify a release
 
