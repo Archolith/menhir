@@ -351,6 +351,11 @@ def test_online_host_twice_creates_exactly_one_repository(graph_store: Any) -> N
 def test_online_unique_constraints_are_present(graph_store: Any) -> None:
     ensure_hosted_repository_schema(graph_store)
     if dialect_for(graph_store).native:
+        # FalkorDB gets these constraints from the phase-one bootstrap (startup), not from
+        # ensure_hosted_repository_schema; the bare test store has not run it.
+        from menhir.infrastructure.falkor_schema import bootstrap_phase_one
+
+        bootstrap_phase_one(graph_store, require_graphiti=False)
         rows = graph_store.execute("CALL db.constraints()")
         shapes = {
             (row.get("label"), tuple(sorted(row.get("properties") or [])))
