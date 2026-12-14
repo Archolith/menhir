@@ -88,6 +88,12 @@ class EntityReadMixin:
         )
         return str(rows[0]["root_path"]) if rows and rows[0].get("root_path") else None
 
+    def get_structure_existing_names(self, project_name: str, project_id: str) -> list[str]:
+        """Other structure names *project_id* already owns, for the pre-scan rename refusal."""
+        from menhir.infrastructure.structure_write_fence import structure_existing_names
+
+        return structure_existing_names(self._store, project_name, project_id)
+
     def list_structure_projects(self) -> list[dict[str, Any]]:
         """Return all ingested structural project entities."""
         rows = self._store.execute(

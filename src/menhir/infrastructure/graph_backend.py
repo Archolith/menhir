@@ -390,6 +390,10 @@ class GraphBackend(ABC):
         """Read the last scanned root. A cross-project reference alone has no root."""
         raise GraphOperationNotImplemented(self.name, "get_project_root_path")
 
+    def get_structure_existing_names(self, project_name: str, project_id: str) -> list[str]:
+        """Other structure names the identity *project_id* already owns (rename pre-check)."""
+        raise GraphOperationNotImplemented(self.name, "get_structure_existing_names")
+
     def list_structure_projects(self) -> list[dict[str, Any]]:
         """Return all ingested structural project entities."""
         raise GraphOperationNotImplemented(self.name, "list_structure_projects")

@@ -14,6 +14,13 @@
   guard is part of the publication statement on both backends. Local ingest raises
   `StructureNameConflict`; observation apply returns `observation.name_conflict` (not `internal`) and
   does not retry. Renaming an indexed checkout is not supported.
+- A local `ingest_project` of a folder that is already indexed, under a new name and without an
+  identity action, is now refused before the scan. Before, it reported "Scanned <new name> ... Graph
+  write running in background" and the background write then failed on the name check, so nothing was
+  written and only the server log said so. The MCP tool now returns an error with code
+  `name_conflict` and the same message as the publication check; over HTTP the backend answers 409
+  and the client re-raises it. A same-name re-ingest and `identity_action="new"` are unaffected. The
+  background check stays as the backstop for a race.
 - `query_structure(query_type="projects")` shows each project's last write, e.g.
   `[last write: by=alice auth=verified source=observation:<id>]`, when one is recorded.
 

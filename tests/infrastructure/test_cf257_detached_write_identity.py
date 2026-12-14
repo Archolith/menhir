@@ -43,6 +43,8 @@ def ops(monkeypatch, tmp_path):
         name = "proj"
         root_path = str(root)
         scan_fingerprint = "fp-new"
+        indexed_commit = indexed_repository = None
+        indexed_dirty = False
         directories = files = dependencies = endpoints = imports = []
         test_edges = cross_project_refs = symbols = call_edges = []
 
@@ -89,6 +91,7 @@ def ops(monkeypatch, tmp_path):
             begin_structure_scan=lambda claim: 1,
             get_scan_fingerprint=lambda name, **kwargs: None,
             get_project_root_path=lambda name: None,
+            get_structure_existing_names=lambda name, project_id: [],
             remote_structure_project_names=lambda: set(),
             write_project_structure=lambda scan, s, u, **kw: (
                 written.append(scan.name) or attributions.append(kw.get("attribution")) or {}
@@ -134,6 +137,87 @@ def test_an_unchanged_identity_still_writes(ops):
     asyncio.run(_run_and_drain(ops))
     assert ops.written == ["proj"], "the ordinary path must still write"
     assert ops.errors == []
+
+
+@pytest.mark.unit
+def test_a_rename_of_an_indexed_checkout_is_refused_before_any_scan(ops, monkeypatch):
+    """The folder's identity already owns a structure project under another name.
+
+    Before the pre-check this scanned in full, reported success and failed in the detached
+    writer where no caller saw it. It must now raise before `begin_structure_scan` and the scan.
+    """
+    import menhir.infrastructure.project_scanner as scanner_module
+    from menhir.infrastructure.structure_write_fence import StructureNameConflict
+
+    begun: list[object] = []
+    scanned: list[str] = []
+    lookups: list[tuple[str, str]] = []
+
+    class _NoScan:
+        def scan(self, path, name):
+            scanned.append(name)
+            raise AssertionError("scan must not run for a refused rename")
+
+    monkeypatch.setattr(scanner_module, "ProjectScanner", _NoScan)
+    ops.adapter.begin_structure_scan = lambda claim: begun.append(claim) or 1
+    ops.adapter.get_structure_existing_names = (
+        lambda name, project_id: lookups.append((name, project_id)) or ["old-name"]
+    )
+
+    with pytest.raises(StructureNameConflict) as excinfo:
+        asyncio.run(_run_and_drain(ops))
+
+    assert begun == [] and scanned == []
+    assert ops.written == [] and ops.errors == []
+    assert lookups and lookups[0][0] == "proj"
+    message = str(excinfo.value)
+    assert "already indexed as 'old-name'" in message
+    assert "Renaming an indexed checkout is not supported" in message
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("force", [True, False])
+def test_a_same_name_reingest_is_unaffected_by_the_rename_check(ops, force):
+    """No other name owned: a full scan and a fingerprint-skipped scan both proceed."""
+    lookups: list[tuple[str, str]] = []
+    ops.adapter.get_structure_existing_names = (
+        lambda name, project_id: lookups.append((name, project_id)) or []
+    )
+    if not force:
+        ops.adapter.get_scan_fingerprint = lambda name, **kw: "fp-new"
+        ops.adapter.refresh_indexed_binding = lambda *a, **kw: None
+
+    async def run():
+        result = await ops.ops.scan_and_write_project(
+            str(ops.root), name="proj", force=force,
+            session_id="s", user_id="u", identity_action="new",
+        )
+        pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        return result
+
+    result = asyncio.run(run())
+
+    assert lookups and lookups[0][0] == "proj"
+    if force:
+        assert ops.written == ["proj"] and ops.errors == []
+    else:
+        assert result["skipped"] is True and ops.written == []
+
+
+@pytest.mark.unit
+def test_identity_action_new_checks_the_freshly_minted_id_and_proceeds(ops):
+    """`new` mints an id with no owner, so the pre-check is asked about that id and finds none."""
+    seen: list[str] = []
+    ops.adapter.get_structure_existing_names = (
+        lambda name, project_id: seen.append(project_id) or []
+    )
+
+    result = asyncio.run(_run_and_drain(ops, identity_action="new"))
+
+    assert result["project_id"] and seen == [result["project_id"]]
+    assert ops.written == ["proj"]
 
 
 @pytest.mark.unit
