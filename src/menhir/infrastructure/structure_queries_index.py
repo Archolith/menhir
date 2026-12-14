@@ -1,0 +1,413 @@
+"""Document writes, coverage/path queries, beacon guards, indexed-binding refresh, and file mtimes.
+
+Part of StructureGraphWriter; composed by menhir.infrastructure.structure_queries.
+"""
+
+from __future__ import annotations
+
+from datetime import (
+    datetime,
+    timezone,
+)
+from pathlib import Path
+from typing import Any
+
+from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.structure_paths import (
+    is_absolute_spelling,
+    normalize_query_path,
+    normalize_query_paths,
+)
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.structure_write_fence import (
+    IdentityClaim,
+    StaleStructureScan,
+    _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+)
+
+
+class IndexMixin:
+    """Document writes, coverage/path queries, beacon guards, indexed-binding refresh, and file mtimes."""
+
+    def write_document(
+        self,
+        file_path: str,
+        content: str,
+        *,
+        project: str,
+        structure_path: str,
+        structure_project_id: str,
+        session_id: str,
+        user_id: str,
+        document_type: str = "generic",
+        claim: IdentityClaim | None = None,
+    ) -> None:
+        """MERGE a single document Entity node (structure_role='document').
+
+        Args:
+            file_path: Absolute path to the file (stored as root_path).
+            content: File content excerpt (truncated to 2000 chars by caller).
+            project: structure_project label (project name or parent dir).
+            structure_path: Logical path for MERGE key (e.g. relative path or 'doc:<name>').
+            structure_project_id: Settled durable identity stamped on the document.
+            session_id: Session context.
+            user_id: User context.
+            document_type: Type of document (generic, wiki_article, reference_article).
+                Used for filtering documents in recall/queries.
+        """
+        if not structure_project_id:
+            raise ValueError(
+                f"Refusing to write document structure for {project!r} with no "
+                "structure_project_id."
+            )
+        content = ensure_scrubbed(content)
+        now = datetime.now(timezone.utc).isoformat()
+        name = Path(file_path).name
+        self._merge_entity(
+            structure_project=project,
+            structure_project_id=structure_project_id,
+            structure_path=structure_path,
+            structure_role="document",
+            name=name,
+            content=content,
+            session_id=session_id,
+            user_id=user_id,
+            now=now,
+            extra={
+                "root_path": file_path,
+                "source": "document-ingest",
+                "document_type": document_type,
+            },
+            **({"claim": claim} if dialect_for(self.neo4j).native else {}),
+        )
+
+    def get_project_coverage(self, project_name: str) -> dict[str, Any]:
+        """Index-coverage state for a project, used to qualify negative answers.
+
+        A structural query that finds nothing has two very different meanings: the thing
+        genuinely has no dependents, or it was never indexed. Callers need this to tell them
+        apart -- reporting absence as fact is how a truncated index produces a false all-clear.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().get_project_coverage(project_name)
+
+    def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
+        """Subset of *file_paths* that exist as indexed entities for *project*, matched EXACTLY.
+
+        Callers pass the spellings their traversal used (normalized by
+        `domain.structure_paths`). Normalizing again here, differently, is what let
+        `/src/a.py` count as indexed while the traversal matched nothing (#679).
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).structure_reads().which_paths_indexed(project, file_paths)
+
+    def get_scan_fingerprint(
+        self, project_name: str, *, project_id: str | None = None
+    ) -> str | None:
+        """Read stored fingerprint for a project entity."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
+            WHERE $project_id IS NULL OR n.structure_project_id = $project_id
+            RETURN n.scan_fingerprint AS fp
+            """,
+            {"name": project_name, "project_id": project_id},
+        )
+        if rows and rows[0].get("fp"):
+            return str(rows[0]["fp"])
+        return None
+
+    def _query_path(self, project: str, path: str, *, prefix: bool = False) -> str:
+        """Caller spelling -> stored `structure_path` spelling (#679). Reads root_path only
+        for an absolute spelling, so relative queries cost no extra round trip."""
+        root = self.get_project_root_path(project) if is_absolute_spelling(path) else None
+        return normalize_query_path(path, root or "", prefix=prefix)
+
+    def _query_paths(self, project: str, paths: list[str]) -> list[str]:
+        root = (
+            self.get_project_root_path(project)
+            if any(is_absolute_spelling(p) for p in paths)
+            else None
+        )
+        return normalize_query_paths(list(paths), root or "")[0]
+
+    def get_project_root_path(self, project_name: str) -> str | None:
+        """Read the directory a project was last scanned from, or None if unknown.
+
+        CF-257 phase 0. This is the only witness that a project has already been claimed by a
+        directory, and it is what catches a FORK -- an independent clone passes every git check,
+        so filesystem shape alone cannot refuse it.
+
+        Returns None both for "no such project" and for a project entity that exists only as the
+        MERGE target of a cross-project reference (measured: 2 of 63 carry no root_path). Neither
+        is a claim, so neither should refuse a scan.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).get_project_root_path(project_name)
+
+    def get_beacon_evidence_guard(self, project_name: str) -> dict[str, Any]:
+        """Return the project facts and writer revision that fence one evidence read.
+
+        Every production structure writer registers on ``ProjectIdentity.active_writers`` and
+        stamps ``last_structure_writer_id`` when it releases. Reading this row before and after
+        Beacon's independent graph queries therefore detects a writer active at either boundary
+        or one that completed entirely between them.
+        """
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
+            OPTIONAL MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            RETURN n.root_path AS root_path,
+                   n.scan_fingerprint AS scan_fingerprint,
+                   n.files_discovered AS files_discovered,
+                   n.files_eligible AS files_eligible,
+                   n.files_indexed AS files_indexed,
+                   n.partial_index AS partial_index,
+                   n.structure_project_id AS project_id,
+                   p IS NOT NULL AS identity_known,
+                   coalesce(p.active_writers, []) AS active_writers,
+                   coalesce(p.last_structure_writer_id, '') AS writer_revision
+            LIMIT 1
+            """,
+            {"name": project_name},
+        )
+        if not rows:
+            return {"project_known": False}
+        row = rows[0]
+        return {
+            "project_known": True,
+            "root_path": str(row.get("root_path") or ""),
+            "scan_fingerprint": str(row.get("scan_fingerprint") or ""),
+            "files_discovered": row.get("files_discovered"),
+            "files_eligible": row.get("files_eligible"),
+            "files_indexed": row.get("files_indexed"),
+            "partial_index": bool(row.get("partial_index")),
+            "project_id": str(row.get("project_id") or ""),
+            "identity_known": bool(row.get("identity_known")),
+            "active_writers": tuple(str(item) for item in row.get("active_writers") or []),
+            "writer_revision": str(row.get("writer_revision") or ""),
+        }
+
+    def list_indexed_repositories(self) -> list[dict[str, str]]:
+        """Every indexed project with the repository origin its last scan recorded."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            WHERE n.structure_project_id IS NOT NULL AND n.indexed_repository IS NOT NULL
+            RETURN n.structure_project_id AS project_id, n.structure_project AS name,
+                   n.root_path AS root_path, n.indexed_repository AS repository
+            """,
+            {},
+        )
+        return [
+            {
+                "project_id": str(row.get("project_id") or ""),
+                "name": str(row.get("name") or ""),
+                "root_path": str(row.get("root_path") or ""),
+                "repository": str(row.get("repository") or ""),
+            }
+            for row in rows
+        ]
+
+    def get_beacon_evidence_guard_by_id(self, project_id: str) -> dict[str, Any]:
+        """The evidence fence for one project, looked up by its stable identity.
+
+        Same fields as :meth:`get_beacon_evidence_guard` plus the project name and the stored
+        evidence binding. Refuses to guess when the id matches more than one project node.
+        """
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project_id: $project_id, structure_role: 'project'})
+            OPTIONAL MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            RETURN n.structure_project AS name,
+                   n.root_path AS root_path,
+                   n.scan_fingerprint AS scan_fingerprint,
+                   n.files_discovered AS files_discovered,
+                   n.files_eligible AS files_eligible,
+                   n.files_indexed AS files_indexed,
+                   n.partial_index AS partial_index,
+                   n.indexed_commit AS indexed_commit,
+                   n.indexed_repository AS indexed_repository,
+                   n.indexed_dirty AS indexed_dirty,
+                   p IS NOT NULL AS identity_known,
+                   coalesce(p.active_writers, []) AS active_writers,
+                   coalesce(p.last_structure_writer_id, '') AS writer_revision
+            LIMIT 2
+            """,
+            {"project_id": project_id},
+        )
+        if not rows:
+            return {"project_known": False}
+        if len(rows) > 1:
+            return {"project_known": True, "ambiguous": True}
+        row = rows[0]
+        return {
+            "project_known": True,
+            "ambiguous": False,
+            "name": str(row.get("name") or ""),
+            "root_path": str(row.get("root_path") or ""),
+            "scan_fingerprint": str(row.get("scan_fingerprint") or ""),
+            "files_discovered": row.get("files_discovered"),
+            "files_eligible": row.get("files_eligible"),
+            "files_indexed": row.get("files_indexed"),
+            "partial_index": bool(row.get("partial_index")),
+            "indexed_commit": str(row.get("indexed_commit") or ""),
+            "indexed_repository": str(row.get("indexed_repository") or ""),
+            # None = indexed before the binding was recorded; treated as unknown, not clean.
+            "indexed_dirty": row.get("indexed_dirty"),
+            "identity_known": bool(row.get("identity_known")),
+            "active_writers": tuple(str(item) for item in row.get("active_writers") or []),
+            "writer_revision": str(row.get("writer_revision") or ""),
+        }
+
+    def refresh_indexed_binding(
+        self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
+        *, project_id: str, claim: IdentityClaim | None = None, scan_generation: int | None = None,
+    ) -> bool:
+        """Update only the evidence binding when an unchanged scan was skipped.
+
+        The fingerprint excludes ``.git``, so a new commit with identical files skips the full
+        write; the indexed content is then valid for the new commit and only the binding moves.
+        Writes nothing when the stored binding already matches, or when a full re-scan replaced
+        the fingerprint since the skip decision read it (compare-and-set on the fingerprint, so
+        a stale skip can never pair its binding with another scan's content). Returns True when
+        it wrote. Native refresh requires the claim and scan token here, so its guard and
+        compare-and-set run as one atomic command instead of an autocommit callback.
+        """
+        query = """
+            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
+            WHERE n.structure_project_id = $project_id
+              AND n.scan_fingerprint = $fingerprint
+              AND (coalesce(n.indexed_commit, '') <> $commit
+               OR coalesce(n.indexed_repository, '') <> $repository
+               OR n.indexed_dirty IS NULL OR n.indexed_dirty <> $dirty)
+            SET n.indexed_commit = $commit,
+                n.indexed_repository = $repository,
+                n.indexed_dirty = $dirty
+            RETURN count(n) AS updated
+            """
+        params: dict[str, Any] = {
+            "name": project_name,
+            "project_id": project_id,
+            "fingerprint": fingerprint,
+            "commit": commit,
+            "repository": repository,
+            "dirty": dirty,
+        }
+        native = dialect_for(self.neo4j).native
+        if native:
+            if claim is None or claim.project_id != project_id:
+                raise StaleStructureScan("Native binding refresh requires the target project's identity claim")
+            if scan_generation is None or scan_generation < 1:
+                raise StaleStructureScan("Structure scan generation must be positive")
+            params.update({
+                "host": claim.host, "root_key": claim.root_key,
+                "identity_generation": claim.generation, "scan_generation": scan_generation,
+            })
+            query = (
+                _STRUCTURE_PUBLICATION_GUARD_CYPHER
+                + " CALL { WITH p " + query + " } RETURN updated"
+            )
+        rows = self.neo4j.execute(query, params)
+        if native and not rows:
+            raise StaleStructureScan(
+                f"Refusing stale structure publication for {project_id}: identity or scan "
+                "generation changed. Re-scan before writing."
+            )
+        return bool(rows and rows[0].get("updated"))
+
+    def _owner_arms(
+        self, alias: str, project_id: str | None
+    ) -> tuple[str, ...]:
+        """WHERE fragments that together address exactly the rows this scan owns (#99).
+
+        Every prune below used to match `{structure_project: $project}` -- the caller-supplied
+        DISPLAY NAME -- while the identity gate validated `project_id`, `root_key`, generation and
+        host. The gate guarded the front door and the deletes used a different address, so nothing
+        proved that the rows about to be DETACH DELETEd were the rows the gate authorised. Renaming
+        a project made the same gap visible from the other side: `get_file_mtimes(new_name)`
+        returned nothing, the writer took the first-scan branch, and every entity under the old
+        name was orphaned while the name-keyed prunes matched nothing at all.
+
+        Two arms rather than one `OR`, because each is a separate indexed lookup -- the composite
+        constraint `(structure_project_id, structure_path)` backs the first and
+        `entity_structure_project_path_idx` the second. An `OR` across both would plan as a label
+        scan over every :Entity in the graph, six times per scan.
+
+        The arms are disjoint by construction, so a row is never deleted twice:
+
+        1. rows stamped with THIS identity, whatever they are currently called;
+        2. rows with NO identity stamp that carry this display name -- written before CF-257
+           existed. They are matched only while unstamped: a row bearing ANOTHER project's id can
+           never be reached by either arm, which is the property the old predicate lacked.
+
+        **When `project_id` is absent this degrades to the old name-only behaviour** rather than
+        refusing. An id-less scan never passed an identity gate, so there is no validated identity
+        to diverge from and nothing here can invent one; making it refuse would change behaviour
+        on a path CF-257 is separately closing. That remains the residual hole in #99 and it shuts
+        when `project_id` becomes mandatory on the write path.
+
+        **Consequence worth stating: `identity_action="new"` no longer prunes the old silo.** Rows
+        stamped with a superseded id are matched by neither arm, so minting a fresh identity at a
+        root that already had one leaves the previous project's rows in place instead of deleting
+        them under the shared name. That is the intended direction -- those rows belong to an
+        identity this scan was not authorised to touch, which is the whole point -- but it means
+        `adopt` remains the way to continue a project, and a deliberate `new` leaves a silo behind
+        for the operator to remove explicitly.
+        """
+        if not project_id:
+            return (f"{alias}.structure_project = $project",)
+        return (
+            f"{alias}.structure_project_id = $project_id",
+            f"{alias}.structure_project_id IS NULL AND {alias}.structure_project = $project",
+        )
+
+    def _owner_params(self, project_name: str, project_id: str | None) -> dict[str, Any]:
+        """The parameters both arms read. Values stay parameterised; only the predicate is spliced."""
+        return {"project": project_name, "project_id": project_id}
+
+    def _stored_scanner_schema(self, project_name: str, project_id: str | None) -> int | None:
+        """The scanner schema the project's stored symbols were written with (None: unknown)."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (p:Entity {structure_project: $name, structure_role: 'project'})
+            WHERE p.structure_project_id = $project_id
+            RETURN p.scanner_schema AS schema
+            """,
+            {"name": project_name, "project_id": project_id},
+        )
+        value = rows[0].get("schema") if rows else None
+        return int(value) if value is not None else None
+
+    def get_file_mtimes(
+        self, project_name: str, project_id: str | None = None
+    ) -> dict[str, float]:
+        """Return stored file mtimes keyed by rel_path for a project.
+
+        Only returns rows where ``file_mtime`` is set and non-zero — i.e.
+        file/entrypoint/config/test entities written with scanner v2+.
+        Returns empty dict for first-ever scan.
+
+        Keyed on identity (see `_owner_arms`): addressing this by name meant a renamed project
+        read back zero mtimes and was treated as a first-ever scan, which is how the rename
+        orphaned its own file entities (#99).
+        """
+        mtimes: dict[str, float] = {}
+        for owner in self._owner_arms("n", project_id):
+            rows = self.neo4j.execute(
+                f"""
+                MATCH (n:Entity)
+                WHERE {owner}
+                  AND n.structure_role IN ['file', 'entrypoint', 'config', 'test']
+                  AND n.file_mtime IS NOT NULL AND n.file_mtime > 0
+                RETURN n.structure_path AS path, n.file_mtime AS mtime
+                """,
+                self._owner_params(project_name, project_id),
+            )
+            for r in rows:
+                if r.get("path"):
+                    mtimes[str(r["path"])] = float(r["mtime"])
+        return mtimes
