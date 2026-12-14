@@ -240,6 +240,12 @@ Use the existing CI environment and keep this independent of Neo4j and model pro
    priority. Keep exact unit IDs and related units in the body. A Markdown template
    in the audit guide works before labels exist. No mass relabeling.
 
+Decisions (2026-12-14, after step 1 ran on PR #1258): step 2 gating is enabled only
+after P5 maps the existing files, with the step 1 cases (new unmapped file, removed
+file, split, bad mapping) exercised on a real PR first; until then the job stays
+report-only. Step 4: no labels; findings use the issue template in the audit guide.
+Issues live on GitHub, not Forgejo.
+
 **Exit** — a fixture demonstrates the gate rejects a new gap even if another gap closes.
 Workflow tests cover shallow history and read-only execution. Confirm checks on the
 reviewed SHA. Revert only the new enforcement step to advisory if it blocks valid PRs.

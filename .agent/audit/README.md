@@ -238,6 +238,30 @@ the report instead.
    `end_to_end_path`, never both; each `test_results` item is
    `{command, result}` with `pass`, `fail` or `not_run`.
 
+### Filing a finding
+
+No `section/*` or `audit/*` labels exist (decided 2026-12-14): an issue gets
+`bug`, one existing priority (`P1`-`P3`) and the existing `area:*` label, and
+the section and audit go in the body, so issue search on `Unit: S3.6.1` or
+`Audit: A06` finds them. One finding per issue:
+
+```markdown
+**Trigger.** <input or state that reaches the defect>
+
+**Observed.** <file:line evidence and the smallest repro>
+
+**Expected.** <the contract that should hold>
+
+**Impact.** <who sees what; say what reach is unconfirmed>
+
+**Acceptance check.** <the test that fails now and passes after the fix>
+
+Unit: <Sx.y.z> (parent <Sx.y>). Related units: <ids or none>.
+Audit: <Axx or Xxx> <name>. Finding: `<review-uuid>/Fnn`.
+Review: `.agent/reviews/<file>.md`. Reviewed at `<sha>`.
+Evidence level: <confirmed from code / offline repro / live engine>.
+```
+
 ### Writing a unit (lessons from the P3 pilots)
 
 All three pilot scopes found the core but missed the code that decides the
@@ -301,6 +325,8 @@ then moved S8.1.1 to `S2.3.1` (S8.1 dissolved) and S3.5.1 to `S3.6.1` (new
 S3.6 Scalar Authority & Suppression); both old IDs are retired in
 `history.json` with their successors, their records and findings stay as
 history, and the successors start `never_reviewed`. P4 step 1 (the report-only
-`ci-report` CI job) is implemented; gating (step 2) and labels (step 4) await
-maintainer agreement. P5 (complete ownership) is not implemented yet; do not claim review coverage from this
+`ci-report` CI job) is implemented and verified on a real PR (#1258). Decided
+2026-12-14: gating (step 2) waits until P5 has mapped the existing files, so the
+job stays report-only until then; labels (step 4) are not created, and findings
+use the template under "Filing a finding". P5 (complete ownership) is not implemented yet; do not claim review coverage from this
 registry alone.
