@@ -1,3 +1,39 @@
+## 2026-12-12 - Split cli/setup into core and topic modules
+
+- `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting
+  the full original surface from `cli_setup_core.py`
+  (`SetupError`/`SetupItem`, provider/compose key tables, and
+  `_restrict_secret_file` — moved here to break an apply/command
+  import cycle) and seven modules (`_env`, `_falkor`, `_envwrite`,
+  `_discovery`, `_apply`, `_interactive`, `_command`), largest 228
+  lines. Bodies moved verbatim; module name set (64), all 30
+  signatures, and the original 13-name `__all__` (as a subset)
+  unchanged.
+- Backend-choice test seams retargeted from the facade to the
+  resolving submodules (`cli_setup_interactive`/`_apply`/`_falkor`).
+  Also fixed in this stack: the autouse saga-latch reset in
+  `tests/conftest.py` now clears `runtime_saga` (where the latch
+  lives post-#1286) instead of only the runtime facade's stale copy,
+  which had made refusal poisoning xdist-scheduling-dependent.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals unchanged (import-cycle modules +1: `_command` joins the
+  existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split recall_support into core and topic mixins
+
+- `src/menhir/services/recall_support.py` (964 lines) is now a facade
+  keeping shutdown/task-tracking/scheduling, composing
+  `recall_support_core.py` (logger only, name preserved) and four
+  mixins (`_rehydration`, `_pending`, `_adjacency`, `_frontier`),
+  largest 410 lines. Bodies moved verbatim except one documented
+  word: `_pending_fallback_results` reaches its static sibling through
+  `RecallPendingMixin` (its owning class here) instead of the composed
+  class name. All signatures unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split view_models into core and kind modules
 
 - `src/menhir/infrastructure/view_models.py` (972 lines) is now a facade
