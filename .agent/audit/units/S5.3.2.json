@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "S5.3.2",
+  "title": "Hook Center tool events and stale detection",
+  "responsibility": "The hook-driven half of code anchoring: a normalized file_changed event (POST /api/tool-events) marks the affected structure-file node dirty, and a memory anchored to a file that changed after the anchor was created is reported stale. Owns the repository (dirty marking, clear, stale anchored memory query, dirty counts, verification receipts and the latest post-dirty receipt per anchor), the HTTP routes, their request and response models, and the adapter mixin that delegates to the repository and to the structural anchoring functions. The advisory labeling of recall items is S5.3.3, the anchor edges are S5.3.1, and the structure graph the events mark is S5.1.",
+  "parent": "S5.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/tool_event_repository.py",
+    "src/menhir/api/routes_tool_events.py",
+    "src/menhir/api/routes_support_tool_events.py",
+    "src/menhir/infrastructure/memory_graph_adapter_tool_events.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes.py",
+    "src/menhir/api/routes_support.py",
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/neo4j_backend/projections.py",
+    "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
+    "src/menhir/infrastructure/falkor_backend/queries.py",
+    "src/menhir/infrastructure/falkor_backend/timeline.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/domain/namespace.py",
+    "src/menhir/services/recall_pipeline_run.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/tool_event_repository.py#ToolEventRepository",
+    "src/menhir/infrastructure/tool_event_repository.py#affected_paths",
+    "src/menhir/infrastructure/tool_event_repository.py#receipt_effective_time",
+    "src/menhir/api/routes_tool_events.py#record_tool_event",
+    "src/menhir/api/routes_tool_events.py#tool_events_dirty",
+    "src/menhir/api/routes_tool_events.py#tool_events_stale",
+    "src/menhir/api/routes_tool_events.py#record_stale_anchor_verification",
+    "src/menhir/api/routes_tool_events.py#list_stale_anchor_verifications",
+    "src/menhir/api/routes_support_tool_events.py#ToolEventRequest",
+    "src/menhir/api/routes_support_tool_events.py#ToolEventResponse",
+    "src/menhir/api/routes_support_tool_events.py#StaleAnchorVerificationRequest",
+    "src/menhir/infrastructure/memory_graph_adapter_tool_events.py#ToolEventsMixin"
+  ],
+  "tests": [
+    "tests/test_hook_center_tool_events.py",
+    "tests/test_stale_anchor_verifications.py",
+    "tests/infrastructure/test_cf106_stale_anchor_tenancy.py",
+    "tests/infrastructure/test_issue_923_stale_anchor_uuid_filter.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "record_file_event validates, then marks. An empty path raises ValueError (tool_event_repository.py:167-169) and an operation outside FILE_OPERATIONS (write, edit, delete, rename, create; :88) raises ValueError (:170-172). affected_paths returns the path, plus old_path only for a rename, de-duplicated and stripped (:91-99). Marking is a MATCH-only property write on existing file nodes, never a MERGE (module docstring :5-8; Neo4j projections.py:95-126, Falkor queries.py:155-166), so an event for a file the graph does not know returns accepted with matched 0 and marked_dirty False, not an error (:181-187). No content is stored, only the optional after_hash, mtime and source_client (:5-9)."
+    },
+    {
+      "id": "I2",
+      "text": "The unknown-project fallback runs only when the scoped match found nothing and a project was given (:176-180). It marks nothing when the project already owns structure entities (the 'known' flag), and otherwise marks only when every candidate file belongs to exactly one project (Neo4j projections.py:128-166 and Falkor queries.py:181-240). project_fallback_used is `not known` (:180), so it is True whenever the fallback was eligible even if it marked nothing. With project None the match is path-only across every project (:174, projections.py:108, queries.py:158)."
+    },
+    {
+      "id": "I3",
+      "text": "The stale predicate: a memory is stale when its file node is structure_dirty, the ANCHORED_TO edge has a created_at, and dirty_at is later than that created_at (_STALE_ANCHORS_MATCH :43-50, native variant :51-59; documented :18-19). Retired memories are excluded (:47, :57), the project filter applies to the file's structure_project (:48, :55), and tenant scoping is applied to the memory side only (tenant_scope_cypher('sem'), :49, :56): the file node carries no namespace. _stale_anchored_memories_impl adds an optional memory_uuids filter (#923), orders by dirty_at descending and applies the limit (:227-251), and dirty_stats counts dirty files and stale anchors with the same match and no limit so the counts do not truncate (:532-556)."
+    },
+    {
+      "id": "I4",
+      "text": "Verification receipts are written only for a memory the caller's tenant owns (CF-106). record_stale_anchor_verification requires a valid outcome from the repository's own tuple (:255, :300-304), a path, a memory_uuid, a strict timezone-aware ISO verified_at when given (:257-269, :62-71) and a namespace (:312-314); it then counts the memory under tenant_scope_cypher and raises when the count is below 1 (:320-331) BEFORE the CREATE (:333-368), and stamps the namespace and a server created_at on the node (:337, :348). The route fills a missing verified_at with the server clock (routes_tool_events.py:144)."
+    },
+    {
+      "id": "I5",
+      "text": "list_stale_anchor_verifications makes the namespace a mandatory tenant boundary: an empty namespace raises (tool_event_repository.py:391-393), the tenant predicate is always the first condition and the memory_uuid, project and path filters only narrow within it (:394-419). Order is newest first by the server created_at then uuid, not by the caller-supplied verified_at (:431), so a bad or future verified_at cannot reorder what the limit keeps (#965)."
+    },
+    {
+      "id": "I6",
+      "text": "latest_stale_anchor_verifications ranks and filters by effective time. receipt_effective_time is min(verified_at, created_at) as instants, so a future-dated verified_at counts no later than the server recorded it, and an unparseable verified_at returns None (:74-84). Per (memory_uuid, path) the latest receipt by (effective time, created_at) wins first (:494-508), then it counts only when its effective time is at or after the anchor's dirty_at (:523-529), and an unparseable dirty_at skips the anchor (:524-525). A receipt for one path never reassures about another (:456-458, key at :518). Observation: the receipt query filters only by memory_uuid IN, with no namespace predicate (:468-479), relying on receipts being written only after the ownership check."
+    },
+    {
+      "id": "I7",
+      "text": "POST /api/tool-events requires the agent tier (routes_tool_events.py:23), returns accepted-and-ignored for any event_type other than file_changed (:25-28), answers 400 for an empty path (:29-31) and 503 when the adapter lacks record_file_event (:32-34), and derives the structural project from project_root's basename only when project is absent (:36-39). A ValueError from the repository becomes 400 (:51-52). The artifact source reconciliation is a second consumer that runs after the structural mark, is skipped with reason repository_identity_missing for a blank repository (:61-66), and swallows any exception to reason 'error' (:78-80), so it cannot undo or suppress the dirty mark (:54-57). The response matched and marked_dirty come only from the structural leg (:84-88)."
+    },
+    {
+      "id": "I8",
+      "text": "The read routes are readonly tier and take the namespace from _resolve_namespace(request, None), never from the request body: /tool-events/dirty (:91-111), /tool-events/stale (:114-130) and the receipt list (:162-181); the receipt write also uses it (:148). The stale and receipt-list limits are bounded 0..500 (:118, :168). list_dirty_files takes no namespace (:99), because file nodes are not tenant-owned, while stale anchors and counts are scoped (:101-107). When the adapter has no tool_event_dirty_stats the counts fall back to the list lengths (:104-109), which are capped at the default limit."
+    },
+    {
+      "id": "I9",
+      "text": "The models are the wire contract: ToolEventRequest needs nothing but defaults (event_type 'file_changed', operation 'edit') and normalizes a blank or non-string repository to None so structural marking can proceed (routes_support_tool_events.py:11-43); ToolEventResponse carries the optional additive artifact_reconciliation (:46-57); StaleAnchorVerificationRequest leaves outcome a free string and the repository validates it (:60-71). The ToolEventsMixin methods are kwargs pass-throughs to self._tool_events (memory_graph_adapter_tool_events.py:15-37); anchor_semantic_to_structural resolves entities with limit=None, returns 0 when none resolve, and maps weight to the backend's confidence and anchor_source to source (:43-66); the S5.3.1 functions sit behind it."
+    },
+    {
+      "id": "I10",
+      "text": "Possible-issue #1304, request fields never read, and a method with no caller: ToolEventRequest accepts source_kind, session_id, namespace, cwd, before_hash, git_branch and metadata (routes_support_tool_events.py:19-21, :25, :29, :32, :34), but record_tool_event reads none of them (routes_tool_events.py:23-88), so a client that sends namespace in the body is silently ignored (correct for tenancy, but not documented on the model). clear_file_dirty (tool_event_repository.py:189-207, delegated at memory_graph_adapter_tool_events.py:24-25) has no caller in src, only tests/test_hook_center_tool_events.py:206, so dirty markers are never cleared by a refresh; it also runs its Cypher through self._neo4j.execute directly (:196-206) while marking goes through the backend seam."
+    },
+    {
+      "id": "I11",
+      "text": "Observation: latest_stale_anchor_verifications is annotated to return dict[str, dict[str, Any]] in the mixin (memory_graph_adapter_tool_events.py:36) but the repository returns tuple keys, dict[tuple[str, str], ...] (tool_event_repository.py:442)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.3.1",
+    "S5.3.3",
+    "S5.1.1"
+  ],
+  "exclusions": []
+}

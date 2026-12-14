@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "S5.3.1",
+  "title": "Anchor extraction and linking",
+  "responsibility": "Bridges semantic memories to structural file entities: extracts file references from narrative text and git diffs, resolves a reference to an indexed project and relative path, resolves it to a single structural file entity, and writes the ANCHORED_TO edge from a memory to that file. Also the reverse lookup from files to memories. Callers are the enrichment anchoring step, rehydration and the backend projections; the Falkor twins of the resolve and create functions live in falkor_backend/misc.py, which stays in the baseline because it is mixed with the personal-memory watermarks. The stale detection that consumes the edge's created_at is S5.3.2; the structure files being linked to are S5.1.",
+  "parent": "S5.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/structural_anchoring.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/falkor_backend/misc.py",
+    "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/neo4j_backend/projections.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
+    "src/menhir/services/enrichment_steps_repair.py",
+    "src/menhir/services/recall_support_rehydration.py",
+    "src/menhir/domain/structure_paths.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/structural_anchoring.py#extract_file_paths",
+    "src/menhir/infrastructure/structural_anchoring.py#resolve_file_reference",
+    "src/menhir/infrastructure/structural_anchoring.py#extract_diff_file_paths",
+    "src/menhir/infrastructure/structural_anchoring.py#split_narrative_and_diff",
+    "src/menhir/infrastructure/structural_anchoring.py#resolve_structural_entities",
+    "src/menhir/infrastructure/structural_anchoring.py#create_anchor_edges",
+    "src/menhir/infrastructure/structural_anchoring.py#find_cross_linked_semantic_entities"
+  ],
+  "tests": [
+    "tests/test_structural_anchoring.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Extraction: full paths win over bare names. extract_file_paths returns quoted or unquoted full paths first (structural_anchoring.py:57-59), then bare filenames that are not already the tail of a returned full path (:60-66); empty text returns [] (:54-55). An unquoted match may begin only where a path-like run begins (_RUN_START, :33-35, used at :38 and :43), because otherwise every position inside a long run restarts the scan and 48K characters took about 68 seconds. Only the listed extensions match (:32)."
+    },
+    {
+      "id": "I2",
+      "text": "Diff paths are read from git headers, not guessed: extract_diff_file_paths takes the names from '--- ', '+++ ' and 'diff --git ' lines (:146-175), unquotes C-style escapes (:130-143), and maps a root-level file to './name' so it cannot match a basename in a subfolder (:143). A 'diff --git' line whose pathname contains a literal ' b/' is used only when old and new are identical and split at the exact middle; otherwise it is skipped and the --- and +++ lines supply the names (:159-167). Any other diff line, including context and body lines, goes through extract_file_paths (:171-173), which is why the enrichment step weights diff references 0.3 against 1.0 for narrative (enrichment_steps_repair.py:194-197)."
+    },
+    {
+      "id": "I3",
+      "text": "The narrative/diff split uses one literal separator, a blank line then '--- git diff ---' (:122), and a body without it is returned whole as the narrative with an empty diff (split_narrative_and_diff, :178-186). A narrative that itself contains the separator is split at its first occurrence (:183)."
+    },
+    {
+      "id": "I4",
+      "text": "resolve_file_reference maps a reference to (project, relative) or None. An ambiguous project name (more than one projects entry with that name) returns None (:79-80). A non-absolute spelling is normalized and keeps the caller's project (:81-85). An absolute path is matched against every root; the deepest root (shortest relative remainder) wins, a tie between distinct (name, relative) pairs returns None, and a winner whose name is not unique among projects returns None (:105-113). A path under no root falls back to repo-relative only for a plain leading '/', never for a drive spelling or for a path under an indexed root that the project filter excluded (:95-103). A root-level result keeps its './' prefix (:114-115)."
+    },
+    {
+      "id": "I5",
+      "text": "resolve_structural_entities resolves a reference only when it identifies exactly one indexed file entity: the CALL subquery collects at most two matches per reference and only a size-1 result survives (:209-219). A './' prefix is stripped (:207-208), a bare name (no '/') also matches by '/' + name suffix (:213-214), and only file-like structure roles with a uuid qualify (:211-212). project_filter [] returns [] (fail closed, :199-200); None applies no project predicate (:203). The result is de-duplicated and ordered (:221-224). A bare name that exists in two folders therefore anchors nothing."
+    },
+    {
+      "id": "I6",
+      "text": "create_anchor_edges links semantic entities to structural entities, capped at max_edges (default MAX_ANCHOR_EDGES_PER_EPISODE = 256, :26, :249) by islice over the structural-major product before the write (:262-271), with an info log when the cap bites (:260-261). The write MATCHes both ends, requires the semantic end to have no structure_role and the structural end to have one (:276-277), and uses MERGE with ON CREATE only (:278-285), so an existing edge keeps its original created_at, weight and anchor_source and is never refreshed. The returned count is every matched pair including pre-existing edges (:253-254, :286, :290), so re-anchoring consumes the caller's remaining budget (enrichment_steps_repair.py:212-236). Every edge carries source 'structural-anchor' and the origin in anchor_source (:281-282). The Falkor twin is create_anchor_edges_falkor in falkor_backend/misc.py:138-186."
+    },
+    {
+      "id": "I7",
+      "text": "The edge's created_at is the clock the stale predicate compares dirty_at against (S5.3.2): the Neo4j write stamps datetime() (:284) and the Falkor twin stamps $now (falkor_backend/misc.py:181, :185). Because ON CREATE never refreshes it, a memory re-anchored after a file changed stays stale until the edge is replaced."
+    },
+    {
+      "id": "I8",
+      "text": "find_cross_linked_semantic_entities returns the distinct uuids of semantic (structure_role IS NULL) entities that are ANCHORED_TO the given structural uuids (:297-314) and returns [] for no input (:302-303). It carries no namespace or tenant predicate, so the rehydration caller (recall_support_rehydration.py:111-114) receives memory uuids from every namespace and relies on its own later filtering."
+    },
+    {
+      "id": "I9",
+      "text": "Possible-issue #1304, edge uuid format differs by backend: create_anchor_edges stamps r.uuid with str(uuid4()), dashed (structural_anchoring.py:266), while the Falkor twin stamps uuid4().hex, undashed (falkor_backend/misc.py:162), so the same logical edge has a different uuid spelling depending on the backend and a consumer that compares edge uuids across backends will not match."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.3.2",
+    "S5.1.1"
+  ],
+  "exclusions": []
+}

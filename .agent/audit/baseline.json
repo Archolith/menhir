@@ -74,15 +74,7 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/api/routes_support_tool_events.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/api/routes_system.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/api/routes_tool_events.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -451,10 +443,6 @@
     },
     {
       "path": "src/menhir/domain/facet_derivation.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/git_staleness.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -1146,10 +1134,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/memory_graph_adapter_views.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1290,10 +1274,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/structural_anchoring.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/sync_llm.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1399,10 +1379,6 @@
     },
     {
       "path": "src/menhir/infrastructure/temporal_repository.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/tool_event_repository.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -1803,10 +1779,6 @@
     },
     {
       "path": "src/menhir/services/source_embedding_write.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/stale_labeling.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
