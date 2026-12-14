@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S3.1 ownership mapping
+
+- Section-audit registry: new units S3.1.1 (entity hybrid search, BM25 plus cosine), S3.1.2 (opt-in facet candidate lane and rank fusion), S3.1.4 (source-memory episode lane and `recall_memories` compact bounding) and S3.1.5 (pending-episode injection and observation dedup). 10 paths left `baseline.json` (641 to 631). Mapping only: no source behaviour changes. S3.1.3 (file_context structural-neighbor injection) is not created: its only planned file, `services/recall_support_rehydration.py`, is already owned by S1.3.1, and a unit must own at least one file.
+- Left in the baseline with the units watching them where relevant: the mixed recall modules (`recall_pipeline_run.py`, `recall_pipeline_core.py`, `recall_pipeline_history.py`, `recall_pipeline_notes.py`, `recall_pipeline.py`, `recall_support_frontier.py`, `recall_service.py`, `recall_support.py`, `recall_policies.py`, `api/routes_recall.py`, `retrieval_tuning.py`, `memory_queries_candidate.py`, the Falkor and Neo4j `memory_reads.py`, `recall_visibility.py`, `structural_memory.py`), `structural_expansion.py`, `structure_temporal.py`, `structural_anchoring.py` (S5.3) and `count_anchor_hint.py` (S3.5). `facet_derivation.py` stays with S3.6.1. Known gaps are recorded in the invariants: #1281 (isolated-lane fallback maps the default silo to all groups; the facet query has no namespace filter).
+
 ## 2026-12-14 - Section audits P5: S2.1 ownership mapping
 
 - Section-audit registry: new units S2.1.1 (row extraction, parsing, prompt and canonicalization), S2.1.2 (source-grounding guards, hedged/approximate abstention, temporal disposition), S2.1.3 (K-sample gate), S2.1.4 (perception coordinator and public facades), S2.1.5 (subject binding and assertion construction) and S2.1.6 (compositional scalar identity, unwired). 20 paths left `baseline.json` (661 to 641). Mapping only: no source behaviour changes.
@@ -49,13 +54,3 @@
 - New `section-audit` job in `.github/workflows/tests.yml` and the identical Forgejo copy: read-only
   permissions, no secrets, full-depth checkout, nobody `needs` it. Gating (P4 step 2) and labels
   (step 4) await maintainer agreement.
-
-## 2026-12-14 - Section map: dissolve S8.1, add S3.6 scalar authority and S6.4 unattended execution
-
-- `work-sections.md`: S8.1 "opt-in & unwired" dissolved; each slice moved to the section it serves (verifier
-  sync S2.3, facets S3.1, assertion pipeline S3.4, Beacon S3.5, belief S4.1, L4 artifacts S4.3, snapshot sync
-  S1.1, git staleness S5.3). Opt-in status is now an A01 finding, not a section.
-- New S3.6 Scalar Authority & Suppression (split from S3.5) and S6.4 Unattended Execution & Recovery (scheduler,
-  jobs, leases, sagas; split from S6.3).
-- Registry: S8.1.1 -> S2.3.1 and S3.5.1 -> S3.6.1, old IDs retired in `history.json` with successors; records
-  and findings stay as history and the successors start `never_reviewed`.

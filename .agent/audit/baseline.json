@@ -522,15 +522,7 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/facet_candidate_source.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/facet_derivation.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/facets.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -659,10 +651,6 @@
     },
     {
       "path": "src/menhir/domain/self_reinforcement.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/source_memory_spread.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -1098,10 +1086,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/facet_graph_reader.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/falkor.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1358,10 +1342,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/graphiti_client_search.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/graphiti_helpers.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1503,10 +1483,6 @@
     },
     {
       "path": "src/menhir/infrastructure/memory_queries_core.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/memory_queries_episode_search.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2194,10 +2170,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/mcp/tools/recall/recall_memories.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/mcp/tools/recall/recall_timeline.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2302,10 +2274,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/hybrid_retrieval.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/ingest_apply.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2402,10 +2370,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/recall_pipeline_sources.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/recall_policies.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2427,10 +2391,6 @@
     },
     {
       "path": "src/menhir/services/recall_support_frontier.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/recall_support_pending.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
