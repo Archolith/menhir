@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ._factory import OTHER, OWNED, ROOT, build_repo, commit_all, head_sha, load_json, run_git, save_json, stage, write_file
+from ._factory import AUTHORITY, OTHER, OWNED, ROOT, build_repo, commit_all, head_sha, load_json, run_git, save_json, stage, write_file
 from scripts.section_audit.__main__ import main as cli_main
 from scripts.section_audit.evidence import build_snapshot, compute_coverage, load_records, validate_records
 from scripts.section_audit.inventory import build_inventory
@@ -52,6 +54,12 @@ def write_record(
     if commit:
         commit_all(root, f"evidence record {record['review_uuid']}")
     return str(record["review_uuid"]), record
+
+
+def coverage_raw(root: Path) -> dict[str, Any]:
+    """Coverage without the validation-clean assertion (for invalid-record cases)."""
+    inv = build_inventory(root)
+    return compute_coverage(inv, load_registry(inv), load_records(inv))
 
 
 def coverage_for(root: Path) -> dict[str, Any]:
@@ -233,7 +241,7 @@ def test_missing_reviewed_commit_is_unknown(tmp_path: Path) -> None:
     record["reviewed_commit"] = "f" * 40
     save_json(root, rel, record)
     stage(root, rel)
-    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    cell = cell_for(coverage_raw(root), "S1.3.5", "A01")
     assert cell["state"] == "unknown"
     assert any("unavailable" in reason for reason in cell["reasons"])
 
@@ -298,6 +306,201 @@ def test_cli_snapshot_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
     assert record["audits"] == ["A01"]
     assert cli_main(["--root", str(root), "snapshot", "S9.9.9", "--audit", "A01"]) == 2
     capsys.readouterr()
+
+
+def test_blocked_verdict_superseding_pass_is_unknown(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    first_uuid, _ = write_record(root, "S1.3.5", ["A01"], verdict="pass")
+    write_record(root, "S1.3.5", ["A01"], verdict="blocked", prior=first_uuid, supersedes=first_uuid)
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert cell["state"] == "unknown"
+    assert any("verdict blocked" in r for r in cell["reasons"])
+
+
+def test_template_only_reviewer_set_is_not_current(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    head = head_sha(root)
+    inv = build_inventory(root, ref=head)
+    record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01"])
+    record["reviewer"] = REVIEWER
+    rel = f".agent/audit/records/{record['review_uuid']}.json"
+    save_json(root, rel, record)
+    stage(root, rel)
+    commit_all(root, "file template with only reviewer set")
+    cell = cell_for(coverage_raw(root), "S1.3.5", "A01")
+    assert cell["state"] == "unknown"
+    assert any("verdict not_run" in r for r in cell["reasons"])
+
+
+def test_partial_rerun_two_audit_unit(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    first_uuid, _ = write_record(root, "S3.5.1", ["A02", "A11"])
+    write_file(root, AUTHORITY, '"""Authority v2."""\n\ndef decide() -> bool:\n    return False\n')
+    stage(root, AUTHORITY)
+    commit_all(root, "change authority")
+    coverage = coverage_for(root)
+    assert cell_for(coverage, "S3.5.1", "A02")["state"] == "stale"
+    assert cell_for(coverage, "S3.5.1", "A11")["state"] == "stale"
+    write_record(root, "S3.5.1", ["A02"], prior=first_uuid, supersedes=first_uuid)
+    coverage = coverage_for(root)
+    assert cell_for(coverage, "S3.5.1", "A02")["state"] == "current"
+    assert cell_for(coverage, "S3.5.1", "A11")["state"] == "stale"
+
+
+def test_incomplete_evidence_files(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    record_uuid, _ = write_record(root, "S1.3.5", ["A01"])
+    rel = f".agent/audit/records/{record_uuid}.json"
+    record = load_json(root, rel)
+    record["evidence"]["files"] = []
+    save_json(root, rel, record)
+    stage(root, rel)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any(d.value == OWNED for d in diags)
+    commit_all(root, "gut evidence files")
+    write_file(root, OWNED, '"""Owned v2."""\n\ndef run_owned() -> int:\n    return 3\n')
+    stage(root, OWNED)
+    commit_all(root, "change owned after incomplete record")
+    assert cell_for(coverage_raw(root), "S1.3.5", "A01")["state"] != "current"
+
+
+def test_unstaged_owned_edit_not_current(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    write_record(root, "S1.3.5", ["A01"])
+    assert cell_for(coverage_for(root), "S1.3.5", "A01")["state"] == "current"
+    write_file(root, OWNED, '"""Unstaged edit."""\n\ndef run_owned() -> int:\n    return 99\n')
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert cell["state"] == "stale"
+    assert any("working tree" in r for r in cell["reasons"])
+
+
+def test_shallow_clone_is_unknown(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    write_record(root, "S1.3.5", ["A01"])
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "--depth", "1", f"file://{root.as_posix()}", str(clone)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    inv = build_inventory(clone)
+    cov = compute_coverage(inv, load_registry(inv), load_records(inv))
+    cell = cell_for(cov, "S1.3.5", "A01")
+    assert cell["state"] == "unknown"
+    assert any("shallow" in r for r in cell["reasons"])
+
+
+def test_method_taxonomy_and_unit_digest_staleness(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    record_uuid, original = write_record(root, "S1.3.5", ["A01"])
+    rel = f".agent/audit/records/{record_uuid}.json"
+    original_taxonomy_digest = original["evidence"]["taxonomy_digest"]
+    original_unit_digest = original["evidence"]["unit_definition_digest"]
+
+    def mutate(**evidence_changes: Any) -> dict[str, Any]:
+        record = load_json(root, rel)
+        record["method_version"] = 1
+        record["evidence"]["taxonomy_digest"] = original_taxonomy_digest
+        record["evidence"]["unit_definition_digest"] = original_unit_digest
+        for key, value in evidence_changes.items():
+            if key == "method_version":
+                record["method_version"] = value
+            else:
+                record["evidence"][key] = value
+        save_json(root, rel, record)
+        stage(root, rel)
+        return cell_for(coverage_raw(root), "S1.3.5", "A01")
+
+    assert any("method version" in r for r in mutate(method_version=2)["reasons"])
+    assert any("taxonomy digest" in r for r in mutate(taxonomy_digest="0" * 64)["reasons"])
+    assert any("unit definition" in r for r in mutate(unit_definition_digest="0" * 64)["reasons"])
+
+
+def test_test_file_change_stales_coverage(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    write_record(root, "S1.3.5", ["A01"])
+    write_file(root, "tests/test_owned.py", "def test_owned() -> None:\n    assert False\n")
+    stage(root, "tests/test_owned.py")
+    commit_all(root, "change owned test file")
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert cell["state"] == "stale"
+    assert any("tests/test_owned.py" in r for r in cell["reasons"])
+
+
+def test_historical_deletion_stales_coverage(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    write_record(root, "S1.3.5", ["A01"])
+    run_git(root, "rm", "-q", OTHER)
+    commit_all(root, "delete watched file")
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert cell["state"] == "stale"
+    assert any(OTHER in r for r in cell["reasons"])
+
+
+def test_self_invalidating_evidence_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = build_repo(tmp_path)
+    assert cli_main(["--root", str(root), "snapshot", "S1.3.5", "--audit", "A01", "--evidence", "CHANGELOG.md"]) == 2
+    assert "self-invalidating" in capsys.readouterr().err
+    record_uuid, _ = write_record(root, "S1.3.5", ["A01"])
+    rel = f".agent/audit/records/{record_uuid}.json"
+    record = load_json(root, rel)
+    record["evidence"]["files"].append({"path": "CHANGELOG.md", "blob": "f" * 40})
+    save_json(root, rel, record)
+    stage(root, rel)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any(d.value == "CHANGELOG.md" and "self-invalidating" in d.action for d in diags)
+
+
+def test_record_hygiene_diagnostics(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    record_uuid, _ = write_record(root, "S1.3.5", ["A01"])
+    rel = f".agent/audit/records/{record_uuid}.json"
+
+    record = load_json(root, rel)
+    record["evidence"]["files"][0]["bogus"] = 1
+    save_json(root, rel, record)
+    stage(root, rel)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any(d.value == "bogus" for d in diags)
+
+    record = load_json(root, rel)
+    del record["evidence"]["files"][0]["bogus"]
+    record["exclusions"] = "A01"
+    record["findings"] = "broken"
+    save_json(root, rel, record)
+    stage(root, rel)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any(d.value == "exclusions" for d in diags)
+    assert any(d.value == "findings" for d in diags)
+
+    record = load_json(root, rel)
+    record["exclusions"] = [
+        {"audit": code, "reason": "Not in synthetic pilot scope."} for code in ("A02", "A11")
+    ]
+    record["findings"] = [
+        {
+            "finding_id": f"{record_uuid}/F01",
+            "audit": "A01",
+            "status": "resolved",
+            "summary": "synthetic",
+            "resolution_review_uuid": str(uuid.uuid4()),
+        }
+    ]
+    save_json(root, rel, record)
+    stage(root, rel)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any("resolving record" in d.action for d in diags)
+
+    write_record(root, "S3.5.1", ["A02"], supersedes=record_uuid)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any("share the same unit" in d.action for d in diags)
 
 
 @pytest.mark.section_audit_live

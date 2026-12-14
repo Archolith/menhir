@@ -23,10 +23,12 @@ def _sort_diags(diags: list[Diagnostic]) -> list[Diagnostic]:
 
 def build_report(inventory: Inventory) -> tuple[dict[str, object] | None, list[Diagnostic]]:
     registry = load_registry(inventory)
-    diags = _sort_diags([*validate_registry(inventory), *validate_records(inventory, registry, load_records(inventory))])
-    if diags:
-        return None, diags
+    registry_diags = validate_registry(inventory)
     loaded = load_records(inventory)
+    record_diags = validate_records(inventory, registry, loaded)
+    if record_diags:
+        # Malformed records block the report; registry drift does not (see below).
+        return None, _sort_diags([*registry_diags, *record_diags])
     coverage = compute_coverage(inventory, registry, loaded)
     owned: set[str] = set()
     for unit in registry.units_by_id.values():
@@ -44,9 +46,12 @@ def build_report(inventory: Inventory) -> tuple[dict[str, object] | None, list[D
         "unassigned_paths": len(set(inventory.source_python()) - owned),
         "baseline_paths": len(baseline_paths),
         "coverage": coverage,
+        "registry_diagnostics": [d.payload() for d in registry_diags],
         "note": "Offline report: issue and coverage state is last observed in evidence records, not live state.",
     }
-    return payload, []
+    # Registry-only drift still renders (exit 1 at the CLI) so coverage stays
+    # visible on a drifted main; record-validation diagnostics block above.
+    return payload, registry_diags
 
 
 def _cell_line(cell: dict[str, object]) -> str:
@@ -79,6 +84,18 @@ def render_markdown(payload: dict[str, object]) -> str:
         ),
         "",
     ]
+    registry_diags = payload.get("registry_diagnostics") or []
+    if registry_diags:
+        lines.append("## Registry diagnostics")
+        lines.append("")
+        for diag in registry_diags:
+            if isinstance(diag, dict):
+                lines.append(
+                    f"- `{diag.get('file')}` [{diag.get('id')}]"
+                    f" {str(diag.get('value') or '').replace('|', chr(92) + '|')}"
+                    f" -> {str(diag.get('action') or '').replace('|', chr(92) + '|')}"
+                )
+        lines.append("")
     for unit in coverage.get("units") or []:
         if not isinstance(unit, dict):
             continue
@@ -114,15 +131,20 @@ def render_markdown(payload: dict[str, object]) -> str:
     if not findings:
         lines.append("None recorded.")
         lines.append("")
+    grouped: dict[tuple[str, str], list[dict[str, object]]] = {}
     for finding in findings:
         if not isinstance(finding, dict):
             continue
-        owner = finding.get("unit") or finding.get("end_to_end_path") or "-"
-        lines.append(
-            f"- `{finding.get('finding_id')}` ({owner}, {finding.get('audit')}, {finding.get('status')},"
-            f" origin {finding.get('origin_state')}): {str(finding.get('summary') or '').replace('|', ' ').strip()}"
-        )
-    if findings:
+        owner = str(finding.get("unit") or finding.get("end_to_end_path") or "-")
+        grouped.setdefault((owner, str(finding.get("audit") or "-")), []).append(finding)
+    for (owner, audit), group in sorted(grouped.items()):
+        lines.append(f"### {owner} / {audit}")
+        lines.append("")
+        for finding in sorted(group, key=lambda f: str(f.get("finding_id") or "")):
+            lines.append(
+                f"- `{finding.get('finding_id')}` ({finding.get('status')},"
+                f" origin {finding.get('origin_state')}): {str(finding.get('summary') or '').replace('|', ' ').strip()}"
+            )
         lines.append("")
     lines.append("## Records")
     lines.append("")
@@ -218,20 +240,30 @@ def build_impact(root: Path, base_ref: str, head_ref: str) -> dict[str, object]:
     affected: list[dict[str, object]] = []
     ownership_changes: list[dict[str, object]] = []
     new_callers: list[dict[str, object]] = []
+    entry_bases: set[str] = set()
+    for reg in (base_registry, head_registry):
+        if reg is not None:
+            for unit in reg.units_by_id.values():
+                for entry in registry_string_list(unit.get("entry_points")):
+                    entry_bases.add(entry.split("#", 1)[0])
     for unit_id in unit_ids:
         old_owns, new_owns = _unit_paths(base_registry, unit_id, "owns"), _unit_paths(head_registry, unit_id, "owns")
         old_watches = _unit_paths(base_registry, unit_id, "watches")
         new_watches = _unit_paths(head_registry, unit_id, "watches")
+        old_tests = _unit_paths(base_registry, unit_id, "tests")
+        new_tests = _unit_paths(head_registry, unit_id, "tests")
         change = {
             "id": unit_id,
             "owns_added": sorted(new_owns - old_owns),
             "owns_removed": sorted(old_owns - new_owns),
             "watches_added": sorted(new_watches - old_watches),
             "watches_removed": sorted(old_watches - new_watches),
+            "tests_added": sorted(new_tests - old_tests),
+            "tests_removed": sorted(old_tests - new_tests),
         }
-        if change["owns_added"] or change["owns_removed"] or change["watches_added"] or change["watches_removed"]:
+        if any(change[k] for k in ("owns_added", "owns_removed", "watches_added", "watches_removed", "tests_added", "tests_removed")):
             ownership_changes.append(change)
-        relevant = sorted((old_owns | old_watches | new_owns | new_watches) & changed)
+        relevant = sorted((old_owns | old_watches | old_tests | new_owns | new_watches | new_tests) & changed)
         if relevant or change in ownership_changes:
             affected.append(
                 {
@@ -259,7 +291,7 @@ def build_impact(root: Path, base_ref: str, head_ref: str) -> dict[str, object]:
         "affected_units": affected,
         "ownership_changes": ownership_changes,
         "new_callers": new_callers,
-        "registration_points_changed": sorted(p for p in changed if "regist" in Path(p).name.lower()),
+        "registration_points_changed": sorted(changed & entry_bases),
         "counts": {
             "added": len(added),
             "deleted": len(deleted),
@@ -304,6 +336,7 @@ def render_impact_text(payload: dict[str, object]) -> str:
             (
                 f"  {entry.get('id')}: owns +{entry.get('owns_added')} -{entry.get('owns_removed')}"
                 f" watches +{entry.get('watches_added')} -{entry.get('watches_removed')}"
+                f" tests +{entry.get('tests_added') or []} -{entry.get('tests_removed') or []}"
             )
             for entry in (payload.get("ownership_changes") or [])
             if isinstance(entry, dict)

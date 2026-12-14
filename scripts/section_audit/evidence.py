@@ -30,6 +30,7 @@ from .inventory import (
     GitEvidenceError,
     Inventory,
     build_inventory,
+    is_shallow_repository,
     read_tracked_text,
     try_resolve_ref,
 )
@@ -103,6 +104,40 @@ def _is_uuid(value: object) -> bool:
 
 def _is_nonempty_str(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b"),
+    re.compile(r"(?i)\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+"),
+    re.compile(r"\b(?:sk-[\w-]{8,}|ghp_[\w]{8,}|github_pat_[\w_]{8,}|AKIA[0-9A-Z]{16}|xox[bpas]-[\w-]{8,})\b"),
+)
+
+
+def _secret_hits(value: object) -> bool:
+    return isinstance(value, str) and any(pattern.search(value) for pattern in _SECRET_PATTERNS)
+
+
+def _is_self_invalidating(path: object) -> bool:
+    if not isinstance(path, str):
+        return False
+    name = Path(path).name
+    if name.startswith("CHANGELOG") and name.endswith(".md"):
+        return True
+    return path.startswith(
+        (".agent/reviews/", ".agent/archive/reviews/", ".agent/audit/records/", ".agent/audit/reports/")
+    ) or path == ".agent/audit/report.md"
+
+
+def _list_value(
+    diags: list[Diagnostic], file: str, ident: str, obj: dict[str, object], key: str
+) -> list[object]:
+    value = obj.get(key)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        _diag(diags, file, ident, key, f"{key} must be a list")
+        return []
+    return list(value)
 
 
 def _diag(diags: list[Diagnostic], file: str, ident: str, value: object, action: str) -> None:
@@ -251,10 +286,13 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
             _diag(diags, rel, ident, "scope_notes", "scope_notes must be a string (empty when there is nothing to note)")
 
         exclusion_set: set[str] = set()
-        for item in obj.get("exclusions") or []:
+        for item in _list_value(diags, rel, ident, obj, "exclusions"):
             if not isinstance(item, dict):
                 _diag(diags, rel, ident, item, "Each exclusion must be an object with audit and reason")
                 continue
+            for key in sorted(item):
+                if key not in {"audit", "reason"}:
+                    _diag(diags, rel, ident, key, "Remove unexpected exclusion field")
             code = item.get("audit")
             if not isinstance(code, str) or not AUDIT_CODE_RE.match(code):
                 _diag(diags, rel, ident, code, "Exclusion audit must be an audit code such as A04")
@@ -270,7 +308,8 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
             _diag(diags, rel, ident, code, "An audit cannot be both reviewed and excluded in one record")
 
         verdict_codes: set[str] = set()
-        for item in obj.get("verdicts") or []:
+        verdict_values: list[str] = []
+        for item in _list_value(diags, rel, ident, obj, "verdicts"):
             if not isinstance(item, dict):
                 _diag(diags, rel, ident, item, "Each verdict must be an object with audit and verdict")
                 continue
@@ -282,6 +321,8 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                 _diag(diags, rel, ident, code, "Verdict audit must be an audit code such as A01")
                 continue
             verdict_codes.add(code)
+            if isinstance(item.get("verdict"), str):
+                verdict_values.append(str(item["verdict"]))
             if item.get("verdict") not in VERDICTS:
                 _diag(diags, rel, ident, item.get("verdict"), f"verdict must be one of {', '.join(VERDICTS)}")
             if "notes" in item and not isinstance(item["notes"], str):
@@ -290,6 +331,11 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
             _diag(
                 diags, rel, ident, ",".join(sorted(verdict_codes)),
                 "Verdicts must cover exactly the record audits list; add a verdict for each assigned audit",
+            )
+        if verdict_values and all(v == "not_run" for v in verdict_values):
+            _diag(
+                diags, rel, ident, ",".join(sorted(verdict_codes)),
+                "Record at least one completed verdict (pass, fail or blocked); all-not_run records cannot be filed",
             )
 
         evidence = obj.get("evidence")
@@ -303,14 +349,19 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                 if key not in evidence:
                     _diag(diags, rel, ident, key, "Add the required evidence field")
             seen_paths: set[str] = set()
-            for item in evidence.get("files") or []:
+            for item in _list_value(diags, rel, ident, evidence, "files"):
                 if not isinstance(item, dict):
                     _diag(diags, rel, ident, item, "Each evidence file must be an object with path and blob")
                     continue
+                for key in sorted(item):
+                    if key not in {"path", "blob"}:
+                        _diag(diags, rel, ident, key, "Remove unexpected evidence-file field")
                 path = item.get("path")
                 reason = _path_format_reason(path)
                 if reason:
                     _diag(diags, rel, ident, path, f"Fix the evidence path: {reason}")
+                elif _is_self_invalidating(path):
+                    _diag(diags, rel, ident, path, "Remove self-invalidating path from evidence.files (changelogs, reviews, records and generated reports change when a record is filed)")
                 elif path in seen_paths:
                     _diag(diags, rel, ident, path, "Remove the duplicate evidence file")
                 else:
@@ -324,7 +375,7 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
             tax_digest = evidence.get("taxonomy_digest")
             if not (isinstance(tax_digest, str) and SHA256_RE.match(tax_digest)):
                 _diag(diags, rel, ident, tax_digest, "taxonomy_digest must be a SHA-256 hex digest")
-            for item in evidence.get("observed_callers") or []:
+            for item in _list_value(diags, rel, ident, evidence, "observed_callers"):
                 reason = _path_format_reason(item, suffix=".py")
                 if reason:
                     _diag(diags, rel, ident, item, f"Fix the observed caller path: {reason}")
@@ -332,11 +383,15 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                 values = evidence.get(field_name)
                 if not isinstance(values, list) or any(not _is_nonempty_str(v) for v in values):
                     _diag(diags, rel, ident, field_name, f"{field_name} must be a list of nonempty strings (no credentials or user data)")
-            for item in evidence.get("test_results") or []:
+            for item in _list_value(diags, rel, ident, evidence, "test_results"):
+                if isinstance(item, dict):
+                    for key in sorted(item):
+                        if key not in {"command", "result"}:
+                            _diag(diags, rel, ident, key, "Remove unexpected test-result field")
                 if not isinstance(item, dict) or not _is_nonempty_str(item.get("command")) or item.get("result") not in ("pass", "fail", "not_run"):
                     _diag(diags, rel, ident, item.get("command") if isinstance(item, dict) else item, "Each test result needs a command and a result of pass, fail or not_run")
 
-        for item in obj.get("findings") or []:
+        for item in _list_value(diags, rel, ident, obj, "findings"):
             if not isinstance(item, dict):
                 _diag(diags, rel, ident, item, "Each finding must be an object")
                 continue
@@ -359,8 +414,8 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
             if not _is_nonempty_str(summary):
                 _diag(diags, rel, ident, fid, "Every finding needs a nonempty summary")
             resolution = item.get("resolution_review_uuid")
-            if item.get("status") == "resolved" and not _is_uuid(resolution):
-                _diag(diags, rel, ident, fid, "A resolved finding must reference the resolving record UUID")
+            if item.get("status") == "resolved" and resolution != obj.get("review_uuid"):
+                _diag(diags, rel, ident, fid, "A resolved finding's resolution_review_uuid must equal the filing record UUID (the resolving record)")
             if item.get("status") == "open" and resolution is not None:
                 _diag(diags, rel, ident, fid, "An open finding must have a null resolution_review_uuid")
 
@@ -385,6 +440,96 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
             target = obj.get(field_name)
             if _is_uuid(target) and target not in known_uuids:
                 _diag(loaded.load_diags, record.path, ident, target, f"Attach the {field_name} record or fix the link; dangling record links are rejected")
+        for item in obj.get("findings") if isinstance(obj.get("findings"), list) else []:
+            if not isinstance(item, dict):
+                continue
+            fid = item.get("finding_id")
+            match = FINDING_ID_RE.match(fid) if isinstance(fid, str) else None
+            if not match:
+                continue
+            origin = by_uuid.get(match.group(1))
+            if origin is None or origin.data is None:
+                _diag(diags, record.path, ident, fid, "Finding origin record does not exist among loaded records")
+            elif item.get("audit") not in registry_string_list(origin.data.get("audits")):
+                _diag(diags, record.path, ident, fid, "Finding audit must be one of the origin record's audits")
+        supersedes = obj.get("supersedes_review_uuid")
+        if _is_uuid(supersedes) and supersedes in by_uuid and by_uuid[supersedes].data is not None:
+            target_data = by_uuid[supersedes].data
+            assert target_data is not None
+            if (obj.get("unit"), obj.get("end_to_end_path")) != (
+                target_data.get("unit"),
+                target_data.get("end_to_end_path"),
+            ):
+                _diag(diags, record.path, ident, supersedes, "Superseding record must share the same unit/E path as its supersede target")
+            elif not (
+                set(registry_string_list(obj.get("audits")))
+                & set(registry_string_list(target_data.get("audits")))
+            ):
+                _diag(diags, record.path, ident, supersedes, "Superseding record must share at least one audit with its supersede target")
+        free_text: list[tuple[str, object]] = [
+            ("reviewer", obj.get("reviewer")),
+            ("scope_notes", obj.get("scope_notes")),
+        ]
+        for item in obj.get("verdicts") if isinstance(obj.get("verdicts"), list) else []:
+            if isinstance(item, dict):
+                free_text.append(("verdicts.notes", item.get("notes")))
+        for item in obj.get("findings") if isinstance(obj.get("findings"), list) else []:
+            if isinstance(item, dict):
+                free_text.append(("findings.summary", item.get("summary")))
+        for item in obj.get("unknowns") if isinstance(obj.get("unknowns"), list) else []:
+            free_text.append(("unknowns", item))
+        evidence_obj = obj.get("evidence") if isinstance(obj.get("evidence"), dict) else {}
+        for field_name in ("configurations", "contracts_checked"):
+            for item in evidence_obj.get(field_name) if isinstance(evidence_obj.get(field_name), list) else []:
+                free_text.append((f"evidence.{field_name}", item))
+        for item in evidence_obj.get("test_results") if isinstance(evidence_obj.get("test_results"), list) else []:
+            if isinstance(item, dict):
+                free_text.append(("evidence.test_results.command", item.get("command")))
+        for field_name in sorted({name for name, value in free_text if _secret_hits(value)}):
+            _diag(diags, record.path, ident, field_name, "Remove credential-like content (token/password/email pattern) from record free-text fields; never store credential values in records")
+
+    # Evidence completeness against the unit definition at the reviewed commit.
+    inv_cache: dict[str, Inventory | None] = {}
+    reg_cache: dict[str, RegistryData | None] = {}
+    for record in loaded.records:
+        obj = record.data
+        if not obj:
+            continue
+        unit_id = obj.get("unit")
+        sha = obj.get("reviewed_commit")
+        if not isinstance(unit_id, str) or not isinstance(sha, str) or not SHA1_RE.match(sha):
+            continue
+        ident = str(obj.get("review_uuid") or "-")
+        if sha not in reg_cache:
+            hist_inv = _historical_inventory(inventory, sha, inv_cache)
+            try:
+                reg_cache[sha] = load_registry(hist_inv) if hist_inv is not None else None
+            except GitEvidenceError:
+                reg_cache[sha] = None
+        hist_reg = reg_cache[sha]
+        if hist_reg is None:
+            _diag(diags, record.path, ident, sha, "Cannot verify evidence completeness: registry unavailable at reviewed_commit")
+            continue
+        hist_unit = hist_reg.units_by_id.get(unit_id)
+        if hist_unit is None:
+            _diag(diags, record.path, ident, unit_id, "Unit is not defined in the registry at reviewed_commit")
+            continue
+        required = (
+            set(registry_string_list(hist_unit.get("owns")))
+            | set(registry_string_list(hist_unit.get("watches")))
+            | set(registry_string_list(hist_unit.get("tests")))
+        )
+        ev = obj.get("evidence") if isinstance(obj.get("evidence"), dict) else {}
+        have = {
+            str(item.get("path"))
+            for item in (ev.get("files") if isinstance(ev.get("files"), list) else [])
+            if isinstance(item, dict) and isinstance(item.get("path"), str)
+        }
+        for missing in sorted(required - have):
+            _diag(diags, record.path, ident, missing, "Evidence must include every owns/watches/tests path of the unit at reviewed_commit")
+        digest = ev.get("unit_definition_digest")
+        if isinstance(digest, str) and SHA256_RE.match(digest) and digest != unit_definition_digest(hist_unit):
+            _diag(diags, record.path, ident, digest, "unit_definition_digest does not match the unit definition at reviewed_commit; re-snapshot at that commit")
     diags.extend(loaded.load_diags)
 
     # Supersede cycles over record UUIDs.
@@ -433,6 +578,9 @@ def build_snapshot(
     clean reviewed commit (``--ref``) before filing the record on top of it.
     """
     unit = registry.units_by_id[unit_id]
+    for path in extra_evidence or []:
+        if _is_self_invalidating(path):
+            raise GitEvidenceError(f"evidence path is self-invalidating and cannot be fingerprinted: {path}")
     evidence_paths = sorted(
         set(registry_string_list(unit.get("owns")))
         | set(registry_string_list(unit.get("watches")))
@@ -519,13 +667,16 @@ def _record_freshness(
     unit_obj: dict[str, object] | None,
     current_callers: set[str] | None,
     cache: dict[str, Inventory | None],
+    shallow: bool = False,
 ) -> tuple[str, list[str]]:
+    if shallow:
+        return "unknown", ["repository is shallow; reviewed-commit proof unavailable"]
     sha = str(record.get("reviewed_commit") or "")
     historical = _historical_inventory(inventory, sha, cache) if SHA1_RE.match(sha) else None
     if historical is None:
         return "unknown", [f"reviewed commit unavailable: {sha}"]
     try:
-        load_registry(historical)
+        hist_registry = load_registry(historical)
     except GitEvidenceError:
         return "unknown", [f"reviewed commit {sha} predates the audit registry; historical proof unavailable"]
     unknown_reasons: list[str] = []
@@ -537,6 +688,21 @@ def _record_freshness(
         stale_reasons.append("taxonomy digest changed")
     if unit_obj is not None and evidence.get("unit_definition_digest") != unit_definition_digest(unit_obj):
         stale_reasons.append("unit definition changed")
+    record_unit = record.get("unit") if isinstance(record.get("unit"), str) else None
+    hist_unit = hist_registry.units_by_id.get(str(record_unit)) if record_unit else None
+    if hist_unit is not None:
+        required = (
+            set(registry_string_list(hist_unit.get("owns")))
+            | set(registry_string_list(hist_unit.get("watches")))
+            | set(registry_string_list(hist_unit.get("tests")))
+        )
+        have = {
+            str(item.get("path"))
+            for item in (evidence.get("files") if isinstance(evidence.get("files"), list) else [])
+            if isinstance(item, dict) and isinstance(item.get("path"), str)
+        }
+        for missing in sorted(required - have):
+            unknown_reasons.append(f"evidence incomplete at reviewed commit: missing {missing}")
     for item in evidence.get("files") or []:
         if not isinstance(item, dict):
             continue
@@ -547,6 +713,17 @@ def _record_freshness(
             stale_reasons.append(f"evidence file missing: {path}")
         elif inventory.blobs.get(path) != blob:
             stale_reasons.append(f"evidence file changed: {path}")
+        elif inventory.ref is None:
+            # Local run: the evaluated tree is the working tree, so an
+            # unstaged edit must not read as current via the index blob.
+            try:
+                disk_blob: str | None = _blob_oid((inventory.root / Path(path)).read_bytes())
+            except OSError:
+                disk_blob = None
+            if disk_blob is None:
+                stale_reasons.append(f"evidence file missing in working tree: {path}")
+            elif disk_blob != blob:
+                stale_reasons.append(f"evidence file changed in working tree: {path}")
     if current_callers is not None:
         recorded = set(registry_string_list(evidence.get("observed_callers")))
         for path in sorted(current_callers - recorded):
@@ -577,13 +754,51 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
     codes = _taxonomy_codes(registry)
     cache: dict[str, Inventory | None] = {}
     freshness_cache: dict[tuple[str, str | None], tuple[str, list[str]]] = {}
+    shallow = is_shallow_repository(inventory.root)
+    callers_cache: dict[str, set[str]] = {}
+
+    def callers_for(owns: list[str]) -> set[str]:
+        missing = [p for p in owns if p not in callers_cache]
+        if missing:
+            for path, paths in static_importers(inventory, sorted(missing)).items():
+                callers_cache[path] = set(paths)
+            for path in missing:
+                callers_cache.setdefault(path, set())
+        result: set[str] = set()
+        for path in owns:
+            result.update(callers_cache.get(path, set()))
+        return result
+
+    # One import graph for the whole report, not one per unit/finding.
+    callers_for(
+        sorted({p for u in registry.units_by_id.values() for p in registry_string_list(u.get("owns"))})
+    )
 
     def freshness_for(record: dict[str, object], unit_id: str | None, callers: set[str] | None) -> tuple[str, list[str]]:
         key = (str(record.get("review_uuid")), unit_id)
         if key not in freshness_cache:
             unit_obj = registry.units_by_id.get(unit_id) if unit_id else None
-            freshness_cache[key] = _record_freshness(inventory, registry, record, unit_obj, callers, cache)
+            freshness_cache[key] = _record_freshness(
+                inventory, registry, record, unit_obj, callers, cache, shallow=shallow
+            )
         return freshness_cache[key]
+
+    def cell_state(
+        governing: dict[str, object], code: str, unit_id: str | None, callers: set[str] | None
+    ) -> tuple[str, list[str]]:
+        verdicts = governing.get("verdicts") if isinstance(governing.get("verdicts"), list) else []
+        entry = next(
+            (v for v in verdicts if isinstance(v, dict) and v.get("audit") == code),
+            None,
+        )
+        verdict = (
+            str(entry["verdict"])
+            if entry is not None and isinstance(entry.get("verdict"), str)
+            else "not_run"
+        )
+        if verdict in ("not_run", "blocked"):
+            return "unknown", [f"verdict {verdict}; review not completed"]
+        return freshness_for(governing, unit_id, callers)
 
     units_payload: list[dict[str, object]] = []
     for unit_id in sorted(registry.units_by_id):
@@ -594,8 +809,8 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             for item in (unit.get("exclusions") or [])
             if isinstance(item, dict) and isinstance(item.get("audit"), str)
         }
-        importers = static_importers(inventory, registry_string_list(unit.get("owns")))
-        current_callers = {p for paths in importers.values() for p in paths}
+        current_callers = callers_for(registry_string_list(unit.get("owns")))
+        governing_current: list[dict[str, object]] = []
         cells: list[dict[str, object]] = []
         for code in codes:
             governing, competing_reason = _governing_record(unit_records, code)
@@ -626,7 +841,9 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
                     }
                 )
                 continue
-            state, reasons = freshness_for(governing, unit_id, current_callers)
+            state, reasons = cell_state(governing, code, unit_id, current_callers)
+            if state == "current":
+                governing_current.append(governing)
             cells.append(
                 {
                     "audit": code,
@@ -649,14 +866,16 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             unit_status = "unknown"
         else:
             unit_status = "justified_na"
-        current_records = [
-            r
-            for r in unit_records
-            if freshness_for(r, unit_id, current_callers)[0] == "current"
-        ]
         last_verified = None
-        if current_records:
-            latest = max(current_records, key=lambda r: (str(r.get("reviewed_at") or ""), str(r.get("review_uuid") or "")))
+        if governing_current:
+            latest = max(
+                governing_current,
+                key=lambda r: (
+                    str(r.get("reviewed_at") or ""),
+                    str(r.get("reviewed_commit") or ""),
+                    str(r.get("review_uuid") or ""),
+                ),
+            )
             last_verified = latest.get("reviewed_commit")
         units_payload.append(
             {
@@ -684,7 +903,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             elif governing is None:
                 cells.append({"audit": code, "state": "unknown", "review_uuid": None, "reviewed_commit": None, "reasons": [competing_reason or "competing records"]})
             else:
-                state, reasons = freshness_for(governing, None, None)
+                state, reasons = cell_state(governing, code, None, None)
                 cells.append(
                     {
                         "audit": code,
@@ -736,8 +955,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             continue
         origin_unit = origin.get("unit") if isinstance(origin.get("unit"), str) else None
         if origin_unit and origin_unit in registry.units_by_id:
-            scope = static_importers(inventory, registry_string_list(registry.units_by_id[origin_unit].get("owns")))
-            callers = {p for paths in scope.values() for p in paths}
+            callers = callers_for(registry_string_list(registry.units_by_id[origin_unit].get("owns")))
         else:
             callers = None
         entry["origin_state"] = freshness_for(origin, origin_unit, callers)[0]

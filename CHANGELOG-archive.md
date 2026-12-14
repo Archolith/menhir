@@ -1,3 +1,15 @@
+## 2026-12-12 - Split backend_protocol into section protocols
+
+- `src/menhir/core/backend_protocol.py` (950 lines) is now a facade
+  composing `MemoryBackend` from seven section protocols
+  (`_ingest`, `_recall`, `_structure`, `_ops`, `_telemetry`,
+  `_todos`, `_temporal`), largest 204 lines. All 99 method
+  signatures moved verbatim; `dir(MemoryBackend)`, signatures, and
+  runtime-checkable `isinstance` semantics unchanged.
+- `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split cli/setup into core and topic modules
 
 - `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting

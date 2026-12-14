@@ -137,6 +137,14 @@ def try_resolve_ref(root: Path, ref: str) -> str | None:
         return None
 
 
+def is_shallow_repository(root: Path) -> bool:
+    try:
+        out = _git_bytes(root, ["rev-parse", "--is-shallow-repository"])
+    except GitEvidenceError:
+        return False
+    return out.decode("utf-8", errors="replace").strip() == "true"
+
+
 def _parse_ls_tree(data: bytes) -> tuple[dict[str, str], dict[str, str]]:
     modes: dict[str, str] = {}
     blobs: dict[str, str] = {}

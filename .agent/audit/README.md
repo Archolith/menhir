@@ -165,6 +165,10 @@ keys and lists, no host paths). `baseline-proposal` only prints
 add/remove/stale changes to stdout; applying it to `baseline.json` is a
 separate reviewed edit. No command in P1/P2 enables a blocking CI workflow (P4
 decides gates later; reports are advisory and issue state is last observed).
+When only registry diagnostics exist (e.g. a new source file not yet in the
+baseline), `report` still renders coverage, lists them under
+`Registry diagnostics`, and exits 1; record-validation diagnostics block
+the report instead.
 
 ### Registry semantics
 
@@ -185,6 +189,17 @@ decides gates later; reports are advisory and issue state is last observed).
 - Invariants are statements to test during a review, seeded from traced code
   contracts. They are not certified verdicts: a record may certify a review,
   a registry entry may not.
+- **Lineage:** ancestry is deliberately not required for a review to stay
+  current. Squash merges make PR-branch commits non-ancestors of `main`, so a
+  strict ancestry rule would mark every merged review `unknown` forever.
+  Blob equality between the reviewed commit and the evaluated tree is the
+  proof; `unknown` is used only when the reviewed commit is unreachable in
+  the local object store or the repository is shallow.
+- **Partial** is a unit-level rollup only (some cells current, others not);
+  individual cells carry the authoritative state. A cell may be `current`
+  only when a human recorded a completed verdict (`pass`/`fail`) for that
+  audit and every owned/watched/test file is byte-identical by Git blob;
+  anything unproven is `unknown` or `stale`, never `current`.
 - `scope` shows static `ast` importers as "callers to inspect". That list is a
   starting point for tracing, not a reachability proof — dynamic dispatch,
   decorators, registration tables and string references still need a human

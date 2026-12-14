@@ -267,15 +267,14 @@ def main(argv: list[str] | None = None) -> int:
         except GitEvidenceError as exc:
             sys.stderr.write(f"error: {exc}\n")
             return 2
-        if report_diags:
+        if report_payload is None:
             _print_diags(report_diags, "json" if args.format == "json" else "text", {"ref": inventory.ref})
             return 1
-        assert report_payload is not None
         if args.format == "json":
             _dump_json(report_payload)
         else:
             _write(render_markdown(report_payload))
-        return 0
+        return 1 if report_diags else 0
 
     # validate
     try:
