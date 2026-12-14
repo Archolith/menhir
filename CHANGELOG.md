@@ -12,6 +12,10 @@
   the reservation is written, so concurrent begins cannot both be admitted. The refusal code is
   `snapshot.upload.staged_bytes_for_principal`. Sealed-but-unapplied uploads no longer escape the
   caps.
+- Concurrent begins can no longer both be admitted over a cap: the orphan sweep leaves a
+  recordless upload directory alone until it has been idle for 60 seconds (it may be a reservation
+  still being written), and a quota check that cannot read an existing record refuses the begin
+  (retriable `snapshot.upload.disk_budget`) instead of counting it as zero.
 - Every structure publication records who wrote it on the project identity, in the same statement
   as the publication check (`last_write_by`, `last_write_source`, `last_write_auth`,
   `last_write_at`). A refused write leaves the previous attribution untouched.

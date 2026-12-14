@@ -83,6 +83,15 @@ __all__ = [
 ]
 
 
+# A directory with no readable record is reclaimed only after this long without any write to it.
+# A reservation completes in milliseconds; the grace is generous so a stalled writer survives,
+# and a crashed one is still reclaimed within a minute (not tied to inactivity_ttl_s, which is
+# hours and would keep real garbage in the disk budget).
+ORPHAN_GRACE_S = 60.0
+_VERIFY_READ_ATTEMPTS = 4
+_VERIFY_READ_PAUSE_S = 0.02
+
+
 class StagingReceiver:
     """Filesystem-backed staging area for P2A.
 
@@ -262,7 +271,8 @@ class StagingReceiver:
         whereas over-admitting means a disk budget that does not bound anything. It is also
         self-correcting: once both have withdrawn, the slot is free and either retry succeeds.
         """
-        active = [r for r in self._all_records() if r.state is UploadState.RECEIVING]
+        everything = self._records_for_verify()
+        active = [r for r in everything if r.state is UploadState.RECEIVING]
 
         if (
             sum(1 for r in active if r.principal == record.principal)
@@ -282,7 +292,6 @@ class StagingReceiver:
             )
         # Held bytes: a RECEIVING record's reservation, or the blob a sealed/failed/aborted record
         # still keeps on disk. A sealed upload is not "free" until apply or the sweep drops it.
-        everything = self._all_records()
         if (
             sum(self._held_bytes(r) for r in everything if r.principal == record.principal)
             > self.quotas.principal_cap_bytes
@@ -290,6 +299,43 @@ class StagingReceiver:
             raise ReceiveError(ERR_PRINCIPAL_BYTES, self._principal_bytes_message())
         if sum(self._held_bytes(r) for r in everything) > self.quotas.disk_budget_bytes:
             raise ReceiveError(ERR_DISK_BUDGET, "staging disk budget exhausted; retry later")
+
+    def _read_record_strict(self, upload_id: str) -> UploadRecord | None:
+        """Read a record for quota counting: None only when record.json is genuinely absent.
+
+        A present-but-unreadable record is retried briefly (a Windows sharing violation or a
+        scanner holding the file is transient) and then raises, so the caller fails closed
+        instead of undercounting.
+        """
+        path = self._dir(upload_id) / "record.json"
+        for attempt in range(_VERIFY_READ_ATTEMPTS):
+            if attempt:
+                time.sleep(_VERIFY_READ_PAUSE_S)
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                return UploadRecord.from_json(raw)
+            except FileNotFoundError:
+                if not path.exists():
+                    return None
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        raise ReceiveError(
+            ERR_DISK_BUDGET, "staging records are temporarily unreadable; retry later"
+        )
+
+    def _records_for_verify(self) -> list[UploadRecord]:
+        records = []
+        for child in sorted(self.root.iterdir()) if self.root.is_dir() else []:
+            if not child.is_dir():
+                continue
+            # A directory with no record.json is a racer between mkdir and os.replace. Skipping
+            # it is safe: that racer verifies only after its own os.replace, by which time OUR
+            # record is already durable, so it counts us. Whichever of two racers verifies last
+            # sees both, so they cannot both be admitted over a cap.
+            record = self._read_record_strict(child.name)
+            if record is not None:
+                records.append(record)
+        return records
 
     def _held_bytes(self, record: UploadRecord) -> int:
         """Bytes this record still holds: the reservation while RECEIVING, else its blob on disk."""
@@ -466,11 +512,32 @@ class StagingReceiver:
         and garbage that occupies the disk budget is how a staging area fills with nothing.
         """
         removed = 0
+        # File mtimes are real wall-clock time, so age is judged against time.time(), not the
+        # injected clock (a fake clock is not comparable to them). Tests age a directory with
+        # os.utime.
+        now = time.time()
         for child in sorted(self.root.iterdir()) if self.root.is_dir() else []:
-            if child.is_dir() and self._read_record(child.name) is None:
-                self._remove(child.name, validate=False)
-                removed += 1
+            if not child.is_dir() or self._read_record(child.name) is not None:
+                continue
+            # Unreadable now does not mean abandoned: a writer may be between mkdir and
+            # os.replace, or a transient read error may hide a live record. Only a directory
+            # whose newest mtime (itself and every entry) is older than the grace is garbage.
+            if now - self._newest_mtime(child) < ORPHAN_GRACE_S:
+                continue
+            self._remove(child.name, validate=False)
+            removed += 1
         return removed
+
+    @staticmethod
+    def _newest_mtime(directory: Path) -> float:
+        newest = 0.0
+        for path in [directory, *directory.rglob("*")]:
+            try:
+                newest = max(newest, path.stat().st_mtime)
+            except OSError:
+                # Vanished or locked mid-scan: treat as just touched, so we keep it.
+                return time.time()
+        return newest
 
     def _drop_blob(self, upload_id: str) -> None:
         try:
