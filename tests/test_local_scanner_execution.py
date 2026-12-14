@@ -33,6 +33,7 @@ async def test_local_ingest_passes_native_scan_directly_to_graph(
     monkeypatch.setattr(project_identity_service, "settle_project_identity", lambda *a, **kw: (claim, None))
     graph = SimpleNamespace(
         get_project_root_path=Mock(return_value=None),
+        get_structure_existing_names=Mock(return_value=[]),
         begin_structure_scan=Mock(return_value=11),
         write_project_structure=Mock(return_value={}),
         remote_structure_project_names=set,
