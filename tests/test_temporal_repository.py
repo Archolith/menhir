@@ -241,3 +241,35 @@ async def test_lifecycle_transitions_survive_real_graph_generic_reads(test_neo4j
     finally:
         neo4j.execute("MATCH (n) WHERE n.uuid IN $uuids OR n.artifact_id IN $ids DETACH DELETE n",
                       {"uuids": uuids, "ids": artifact_ids})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source", ["user", "manual"])
+@pytest.mark.parametrize(
+    "claim_ns, turn_ns, allowed",
+    [
+        (None, "team", False),
+        ("", "team", False),
+        ("team", None, False),
+        ("team", "", False),
+        ("team", "other", False),
+        ("team", "team", True),
+        (None, "default", True),
+        ("default", None, True),
+        ("default", "", True),
+    ],
+)
+def test_temporal_grounding_requires_same_silo(
+    claim_ns: str | None, turn_ns: str | None, allowed: bool, source: str,
+) -> None:
+    """#1273: omitted write namespace denotes default even without a session."""
+    neo4j = _EchoNeo4j()
+    evidence = MagicMock()
+    evidence.fetch_by_uuid.return_value = {
+        "turn_id": "turn", "role": "user", "namespace": turn_ns, "text": "renew passport",
+    }
+    TemporalRepository(neo4j).create_temporal(
+        content="renew passport", target_date="2027-02-16", namespace=claim_ns,
+        source=source, turn_evidence_uuid="turn", turn_evidence_repo=evidence,
+    )
+    assert neo4j.calls[0]["params"]["source"] == (source if allowed else "agent_inference")

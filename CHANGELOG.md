@@ -1,3 +1,8 @@
+## 2026-12-14 - Require same-namespace turn evidence (#1273)
+
+- `admission_gate.py` treats omitted and blank namespaces as default when checking user and manual claims.
+- `test_temporal_repository.py` verifies the persisted source for matching and cross-namespace evidence.
+
 ## 2026-12-13 - Observation tools move to agent tier; held-bytes quotas; write attribution (P4)
 
 - The five observation tools (`begin_project_observation`, `put_project_observation_chunk`,
@@ -204,22 +209,4 @@
   `recall_pipeline_sources.py` / `recall_pipeline_history.py`.
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Split settings_model into core and topic modules
-
-- `src/menhir/config/settings_model.py` (1,261 lines) is now a facade
-  holding the `MemorySettings` field declarations and
-  `retrieval_tuning`, re-exporting the full original surface from
-  `settings_model_core.py` (env-value parsers, reconcile/loopback
-  constants) and composing two mixins: `settings_model_validation.py`
-  (`__post_init__` bounds/cross-field checks) and `settings_model_env.py`
-  (`from_env`), largest 557 lines. Bodies moved verbatim; field order,
-  defaults, `__init__` signature, repr and `from_env()` output are
-  identical to main under a cleared `MENHIR_*` environment.
-- Env-var census (`tests/_feature_flag_contract.py`,
-  `test_feature_flag_registry.py`, the e2e `validate_registry`) and the
-  `test_gate_relaxations` source scans retargeted to the settings_model
-  module set. `scripts/quality_ratchet_baseline.json` regenerated with
-  rule totals unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

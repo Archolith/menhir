@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.truth.assertion_spans import claim_is_grounded, normalize_claim_text
 from menhir.domain.turn_role import is_agent_quoted
 
@@ -82,7 +83,7 @@ def evaluate_user_tier_claim(
     - Deny (downgrade to agent_inference) when:
       * turn_evidence is None
       * turn_evidence["role"] != "user"
-      * session/namespace mismatch (when both are non-empty)
+      * namespace mismatch, or a session mismatch when both sessions are explicit
       * claimed_text is not grounded in turn_evidence["text"]
     - On deny: effective_source="agent_inference" (0.5 tier, same as regular agent_inference).
     - On grant: effective_source=requested_source (1.0 tier for user/manual).
@@ -131,13 +132,13 @@ def evaluate_user_tier_claim(
             turn_evidence_uuid=turn_id or None,
         )
 
-    # Session/namespace mismatch (tolerant of None on both sides, strict on explicit values).
+    # An omitted write namespace means the default silo, never a wildcard (#1273).
     evidence_session = str(turn_evidence.get("session_id") or "") if turn_evidence.get("session_id") else None
-    evidence_namespace = str(turn_evidence.get("namespace") or "") if turn_evidence.get("namespace") else None
+    evidence_namespace = normalize_namespace(turn_evidence.get("namespace"))
     session_check = session_id or ""
-    namespace_check = namespace or ""
+    namespace_check = normalize_namespace(namespace)
 
-    # Only deny if one side is explicit and they differ.
+    # Temporal writes have no session. Compare sessions only when both are explicit.
     if evidence_session is not None and session_check and evidence_session != session_check:
         return AdmissionVerdict(
             granted=False,
@@ -146,11 +147,11 @@ def evaluate_user_tier_claim(
             turn_evidence_uuid=turn_id or None,
         )
 
-    if evidence_namespace is not None and namespace_check and evidence_namespace != namespace_check:
+    if evidence_namespace != namespace_check:
         return AdmissionVerdict(
             granted=False,
             effective_source="agent_inference",
-            reason=f"namespace mismatch: turn={evidence_namespace!r}, ingestion={namespace_check!r}",
+            reason="namespace mismatch",
             turn_evidence_uuid=turn_id or None,
         )
 
