@@ -622,10 +622,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/scope.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/structural_expansion.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -675,10 +671,6 @@
     },
     {
       "path": "src/menhir/domain/utils.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/warden.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2155,10 +2147,6 @@
     },
     {
       "path": "src/menhir/services/artifact_service.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/assertion_pipeline.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {

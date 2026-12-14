@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S3.4 ownership mapping
+
+- Section-audit registry: new units S3.4.1 (warden verdict model and chain), S3.4.2 (memory scope identity and conflict check) and S3.4.3 (assertion pipeline). 3 paths left `baseline.json` (613 to 610). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1289 (`AssertionPipeline` falls back to the default chain on an empty `wardens` list, the `unsettled_conflict` flag does not check `conflict_group_id`, `ExhaustionWarden` is not wired, its 0.4 attenuation is duplicated in `domain/exhaustion.py`, and the `domain/warden.py` module docstring still names it as the only warden).
+- Left in the baseline: `domain/exhaustion.py`, because it is unwired in production (only `domain/warden.py` imports it and `ExhaustionWarden` is never instantiated in `src`); unwired code placement is deferred until after P5. S3.4.1 watches it. `services/recall_support_frontier.py` stays with S3.3.6 and `services/recall_support_adjacency.py` with S3.2.3; the S3.4 units watch them.
+
 ## 2026-12-14 - Section audits P5: S3.3 ownership mapping
 
 - Section-audit registry: new units S3.3.1 (oracle contract and bounded executor), S3.3.2 (per-candidate oracle set), S3.3.3 (bitemporal fact producer), S3.3.4 (task intent, content role and affinity), S3.3.5 (log-space oracle combiner), S3.3.6 (recall oracle frontier) and S3.3.7 (evidence-kind mapping). 11 paths left `baseline.json` (624 to 613). Mapping only: no source behaviour changes. Known gap recorded in the invariants: #1288 (`OracleTarget.SAFETY` is unused, and comments cite an `EvidenceAnchorWarden` that does not exist, so no warden enforces provenance trust).
@@ -43,8 +48,3 @@
 
 - Section-audit registry: S2.3.1 additionally owns `verifier_repository.py`; new units S2.3.2 (anchored-time resolution and placement), S2.3.3 (blind attach check), S2.3.4 (contract persistence and world-end stamp), S2.3.5 (experience counters and Metric write saga) and S2.3.6 (view-reachability probe). 25 paths left `baseline.json` (907 to 882). Mapping only: no source behaviour changes.
 - Ownership rule recorded under S6.4 in `work-sections.md`: S6.4 owns the generic saga framework; a saga's domain-specific write and reconcile modules belong to the unit whose data they write.
-
-## 2026-12-14 - Section audits P5: S3.6 ownership mapping
-
-- Section-audit registry: S3.6.1 now owns `scalar_view_suppression.py`, `temporal_intent.py` and `temporal_lexicon.py` (invariants I8-I11, three more tests); new units S3.6.2 (authority lane gating and freshness demotion) and S3.6.3 (scalar View contributor drill-down). 7 paths left `baseline.json` (914 to 907). Mapping only: no source behaviour changes.
-- Ownership decision order gains rule 6: a parent's Scope text in `work-sections.md` prevails over rule 1, and its Code anchors never assign ownership.
