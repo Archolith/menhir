@@ -486,10 +486,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/artifact_role.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/artifact_shape.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -550,10 +546,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/intent_affinity.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/legacy_snapshot.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -574,14 +566,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/oracle_combiner.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/oracles.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/project_id_file.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -591,10 +575,6 @@
     },
     {
       "path": "src/menhir/domain/project_identity_resolution.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/query_intent.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -646,10 +626,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/self_reinforcement.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/structural_expansion.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -663,14 +639,6 @@
     },
     {
       "path": "src/menhir/domain/structure_temporal.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/temporal.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/temporal_lens.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2322,10 +2290,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/oracle_executor.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/project_identity_service.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2370,10 +2334,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/recall_support_frontier.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/recall_support_rehydration.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2399,10 +2359,6 @@
     },
     {
       "path": "src/menhir/services/research_scalar_isolated_adapter_cues.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/retrieval_oracles.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {

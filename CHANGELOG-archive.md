@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S1.3 ownership mapping
+
+- Section-audit registry: new units S1.3.1 (decay, compression, rehydration), S1.3.2 (retention flags, bootstrap pins, retire/restore), S1.3.3 (erasure coordination, namespace erase) and S1.3.4 (erasure fences, subjects, read veto). S1.3.5 additionally owns `memory_queries_rederive.py` and `memory_queries_derived.py`, and `tests/test_erasure_veto.py` moved to S1.3.4. 38 paths left `baseline.json` (952 to 914). Mapping only: no source behaviour changes.
+- MCP tool modules are owned by the unit of the operation they expose (recorded in `work-sections.md` under S6.1 and as rule 5 of the plan's ownership decision order).
+
 ## 2026-12-14 - Section audits P4 step 1: report-only CI check
 
 - New `python -m scripts.section_audit ci-report --event-name N [--event-path P] [--summary F]`: resolves
