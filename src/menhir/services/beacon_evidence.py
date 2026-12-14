@@ -276,6 +276,12 @@ def capture_evidence(
     reader: BeaconEvidenceProjectReader, project: str, repo_root: Path
 ) -> tuple[dict[str, Any], BeaconEvidenceGuard]:
     """Build evidence and return the graph/filesystem/git version that fenced its reads."""
+    if reader.get_beacon_evidence_guard(project).get("remote"):
+        # A remote checkout's recorded root is the client's path text: nothing here may read
+        # the server's disk for it, so evidence is refused before any scan or git read.
+        raise BeaconEvidenceError(
+            f"remote project: evidence is not available server-side: {project}"
+        )
     guard = _read_guard(reader, project, repo_root, read_git_state(repo_root))
     _require_filesystem_match(guard, project, repo_root)
     overview = reader.query_overview(project)

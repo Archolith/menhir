@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
+from collections.abc import Iterator
 from importlib.util import resolve_name
 from pathlib import Path
 
@@ -62,9 +63,8 @@ def _is_backend_ref(node: ast.AST, aliases: set[str]) -> bool:
     )
 
 
-def _backend_store_accesses(path: Path) -> Counter[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+def _backend_aliases(tree: ast.AST) -> set[str]:
+    """Names in *tree* that refer to a ``GraphBackend`` (seed names + inference)."""
     aliases = set(_BACKEND_NAMES)
     assignments: list[tuple[ast.AST, ast.AST]] = []
     for node in ast.walk(tree):
@@ -87,6 +87,13 @@ def _backend_store_accesses(path: Path) -> Counter[str]:
         if inferred <= aliases:
             break
         aliases.update(inferred)
+    return aliases
+
+
+def _backend_store_accesses(path: Path) -> Counter[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    aliases = _backend_aliases(tree)
 
     accesses: Counter[str] = Counter()
     for node in ast.walk(tree):
@@ -344,3 +351,186 @@ def test_memory_graph_adapter_has_no_direct_store_queries_or_backend_dispatch() 
         "MemoryGraphAdapter must not execute queries or branch on backend types directly:\n"
         + "\n".join(f"  {v}" for v in sorted(set(violations)))
     )
+
+
+def _graph_backend_operations() -> set[str]:
+    """Operation names derived from the ``GraphBackend`` class definition itself."""
+    path = _SRC_ROOT / "infrastructure" / "graph_backend.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == "GraphBackend":
+            return {
+                item.name
+                for item in node.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and not item.name.startswith("_")
+            }
+    raise AssertionError("GraphBackend class not found in graph_backend.py")
+
+
+def _annotation_names_graph_backend(annotation: ast.AST | None) -> bool:
+    return any(
+        isinstance(node, ast.Name) and node.id == "GraphBackend"
+        for node in ast.walk(annotation or ast.AST())
+    )
+
+
+def _is_proven_backend_ref(
+    node: ast.AST, proven_names: set[str], proven_attrs: set[str]
+) -> bool:
+    """True only for receivers provably typed ``GraphBackend`` in this file.
+
+    Application code mostly talks to the core backend facade (``backend.close_todo``
+    and friends), which is *not* a ``GraphBackend``; counting those receivers would
+    inventory the facade, not the graph boundary. Provenance is therefore narrow:
+    ``GraphBackend``-annotated parameters/attributes, values assigned from
+    ``build_graph_backend(...)``, and aliases of proven names.
+    """
+    if isinstance(node, ast.Name):
+        return node.id in proven_names
+    if isinstance(node, ast.Attribute):
+        return node.attr in proven_attrs
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "build_graph_backend"
+    )
+
+
+def _scope_nodes(root: ast.AST) -> Iterator[ast.AST]:
+    """Nodes owned by *root* scope: stops at nested function/class boundaries."""
+    stack = list(ast.iter_child_nodes(root))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield node
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def _backend_operation_invocations(path: Path) -> set[str]:
+    """``GraphBackend`` operation names invoked on a proven backend receiver in *path*.
+
+    Provenance is scope-aware: a name is a backend only inside the function that
+    annotated or assigned it one (a same-named parameter of another type in a
+    different function must not lend it provenance).
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    # Class-level ``_backend: GraphBackend`` attributes are proven wherever ``self``
+    # (or any holder) is read through that attribute name.
+    class_attrs: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if (
+                    isinstance(item, ast.AnnAssign)
+                    and _annotation_names_graph_backend(item.annotation)
+                    and isinstance(item.target, ast.Name)
+                ):
+                    class_attrs.add(item.target.id)
+
+    operations: set[str] = set()
+    scopes: list[ast.AST] = [tree]
+    scopes.extend(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+    for scope in scopes:
+        proven_names: set[str] = set()
+        proven_attrs: set[str] = set(class_attrs)
+        assignments: list[tuple[ast.AST, ast.AST]] = []
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            all_args = (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs)
+            if scope.args.vararg and _annotation_names_graph_backend(scope.args.vararg.annotation):
+                proven_names.add(scope.args.vararg.arg)
+            if scope.args.kwarg and _annotation_names_graph_backend(scope.args.kwarg.annotation):
+                proven_names.add(scope.args.kwarg.arg)
+            for arg in all_args:
+                if _annotation_names_graph_backend(arg.annotation):
+                    proven_names.add(arg.arg)
+        for node in _scope_nodes(scope):
+            if isinstance(node, ast.AnnAssign):
+                if _annotation_names_graph_backend(node.annotation):
+                    if isinstance(node.target, ast.Name):
+                        proven_names.add(node.target.id)
+                    elif isinstance(node.target, ast.Attribute):
+                        proven_attrs.add(node.target.attr)
+                if node.value is not None:
+                    assignments.append((node.target, node.value))
+            elif isinstance(node, ast.Assign):
+                assignments.extend((target, node.value) for target in node.targets)
+            elif isinstance(node, ast.NamedExpr):
+                assignments.append((node.target, node.value))
+        while True:
+            grew = False
+            for target, value in assignments:
+                if not _is_proven_backend_ref(value, proven_names, proven_attrs):
+                    continue
+                if isinstance(target, ast.Name) and target.id not in proven_names:
+                    proven_names.add(target.id)
+                    grew = True
+                elif isinstance(target, ast.Attribute) and target.attr not in proven_attrs:
+                    proven_attrs.add(target.attr)
+                    grew = True
+            if not grew:
+                break
+        for node in _scope_nodes(scope):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and _is_proven_backend_ref(node.func.value, proven_names, proven_attrs)
+            ):
+                operations.add(node.func.attr)
+    return operations
+
+
+def test_backend_operations_invoked_from_app_layers_are_declared_on_graph_backend() -> None:
+    """Source-derived inventory (#1257): every operation application code invokes on a
+    ``GraphBackend`` must be declared on the base class, so both engines either
+    implement it or raise the named missing-operation error. The failure message
+    carries the full derived inventory (operation -> invoking files)."""
+    declared = _graph_backend_operations()
+    inventory: dict[str, list[str]] = {}
+    for directory in _APP_DIRS:
+        for path in (_SRC_ROOT / directory).rglob("*.py"):
+            for operation in _backend_operation_invocations(path):
+                inventory.setdefault(operation, []).append(
+                    path.relative_to(_SRC_ROOT).as_posix()
+                )
+    unknown = {op: sorted(files) for op, files in inventory.items() if op not in declared}
+    assert not unknown, (
+        "Application code invokes operations not declared on GraphBackend "
+        f"(declare them there so both engines implement or refuse by name): {unknown}\n"
+        "Derived GraphBackend operation inventory (operation -> invoking files):\n"
+        + "\n".join(
+            f"  {op}: {', '.join(sorted(inventory.get(op, [])))}"
+            for op in sorted(declared)
+        )
+    )
+
+
+def test_backend_operation_inventory_detects_declared_and_unknown_ops(tmp_path: Path) -> None:
+    probe = tmp_path / "application.py"
+    probe.write_text(
+        "def handler(backend: GraphBackend):\n"
+        "    backend.todos()\n"
+        "    alias = backend\n"
+        "    alias.some_new_operation()\n"
+        "    other.fetch_memory_by_uuid('u1')\n"
+        "    facade.close_todo('t1')\n"
+        "    build_graph_backend(store).candidates()\n"
+        "class Holder:\n"
+        "    _backend: GraphBackend | None = None\n"
+        "    def run(self):\n"
+        "        return self._backend.verifiers()\n",
+        encoding="utf-8",
+    )
+    assert _backend_operation_invocations(probe) == {
+        "todos",
+        "some_new_operation",
+        "candidates",
+        "verifiers",
+    }
+    assert {"todos", "fetch_memory_by_uuid"} <= _graph_backend_operations()
+    assert "some_new_operation" not in _graph_backend_operations()

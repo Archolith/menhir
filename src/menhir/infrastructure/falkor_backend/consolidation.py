@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.base.graph_writes import write_edge_facts
 from menhir.infrastructure.falkor_backend._consolidation_cypher import (
     auto_resolve_settled_conflict_group_falkor,
@@ -64,6 +65,7 @@ def _overlap_ratio(left: str | None, right: str | None) -> float:
     return len(lt & rt) / len(union) if union else 0.0
 
 
+@graph_operations("consolidation")
 class FalkorConsolidationRepository:
     """Self-contained FalkorDBLite implementation of ConsolidationRepository."""
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.domain.project_id_file import ProjectIdFileError, read_identity
 from menhir.domain.project_identity_resolution import (
@@ -39,7 +39,12 @@ from menhir.infrastructure.structure_write_fence import IdentityClaim
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["settle_project_identity", "IdentityClaim"]
+__all__ = [
+    "settle_project_identity",
+    "settle_remote_checkout",
+    "RemoteCheckoutRefused",
+    "IdentityClaim",
+]
 
 #: Why a directory with an active binding still needs a decision.
 REASON_REPOSITORY_CHANGED = "repository_changed"
@@ -197,4 +202,79 @@ def settle_project_identity(
             host=binding_host(),
         ),
         resolution,
+    )
+
+
+class RemoteCheckoutRefused(ValueError):
+    """A remote checkout may not be bound: unhosted or empty repository, or a repository mismatch."""
+
+
+class _AdapterWithBackend(Protocol):
+    backend: Any
+
+
+def settle_remote_checkout(
+    graph_adapter: _AdapterWithBackend,
+    *,
+    host_label: str,
+    root_path: str,
+    repository: str,
+) -> IdentityClaim:
+    """Settle the identity of a CLIENT checkout from the facts the client reported.
+
+    **Never touches the filesystem and never runs git.** *root_path* and *repository* are text the
+    client sent; the same text may name a real directory on this server with a different origin,
+    and nothing here may look at it. That is why none of :func:`settle_project_identity`'s I/O is
+    reused (``read_origin``, the legacy identity file, root classification, ``samefile``).
+
+    Only a hosted repository (:mod:`menhir.infrastructure.hosted_repository_registry`) is bound. A
+    new ``(remote host, root)`` of a hosted repository is minted and bound automatically; an
+    existing binding whose recorded repository has the same ``remote_key`` is reused; one naming a
+    different repository is refused and never rebound. There is no adopt or transfer path. The
+    claim carries the remote host, so it can never be admitted under a server-local binding.
+    """
+    from menhir.domain.repository_identity import remote_key
+    from menhir.infrastructure.project_identity_binding import remote_host
+
+    host = remote_host(host_label)
+    key = remote_key(repository or "")
+    if not key:
+        raise RemoteCheckoutRefused(
+            "Refusing to bind a remote checkout with no usable repository remote: only "
+            "repositories registered with host_repository can be pushed."
+        )
+    backend = graph_adapter.backend
+    if not backend.hosted_repositories().is_hosted(key):
+        raise RemoteCheckoutRefused(
+            f"Repository {key!r} is not hosted on this server. An operator must register it with "
+            "host_repository before a remote checkout can be bound. Nothing was created."
+        )
+
+    bound = backend.lookup_project_root_binding(str(root_path), host=host)
+    if bound is None:
+        project_id = str(uuid.uuid4())
+        binding = backend.project_identity_bindings().bind_project_identity(
+            project_id=project_id,
+            root_path=str(root_path),
+            rebind=False,
+            repository=repository,
+            host=host,
+        )
+        return IdentityClaim(
+            project_id=project_id,
+            root_key=root_key_for(str(root_path)),
+            generation=binding.claim_generation,
+            host=host,
+        )
+    if bound.repository is None or remote_key(bound.repository) != key:
+        raise RemoteCheckoutRefused(
+            f"{root_path!r} on {host!r} is already bound to project {bound.project_id} for a "
+            f"different repository ({bound.repository or 'none recorded'}), but the push names "
+            f"{key!r}. A remote binding is never rebound; nothing was changed."
+        )
+    return IdentityClaim(
+        project_id=bound.project_id,
+        root_key=root_key_for(str(root_path)),
+        generation=bound.claim_generation,
+        host=host,
     )

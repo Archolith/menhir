@@ -39,6 +39,13 @@ class StructureOpsMixin:
             ensure_scan_root_owns_identity,
         )
         from menhir.infrastructure.repo_topology import classify_root
+        from menhir.services.remote_projects import refuse_if_remote
+
+        remote_name = (
+            scan.get("name", "") if isinstance(scan, dict) else getattr(scan, "name", "")
+        )
+        if remote_name:
+            refuse_if_remote(self.built.graph_adapter, str(remote_name))
 
         scan_obj = _project_scan_from_dict(scan)
 
@@ -153,12 +160,18 @@ class StructureOpsMixin:
                 ),
                 name=f"menhir-symbol-rescan-{name}",
             )
+        from menhir.core.request_context import request_write_auth
+        from menhir.infrastructure.structure_write_fence import WriteAttribution
+
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.write_project_structure,
                 scan_obj,
                 session_id,
                 user_id,
+                attribution=WriteAttribution(
+                    by=user_id, source=session_id, auth=request_write_auth()
+                ),
             )
         )
 
@@ -173,6 +186,18 @@ class StructureOpsMixin:
         from menhir.infrastructure.project_scanner import ProjectScanner as _PS
 
         _log = _logging.getLogger(__name__)
+        from menhir.domain.project_identity import ProjectIdentityRefused as _Refused
+        from menhir.infrastructure.structure_write_fence import (
+            WRITE_AUTH_SYSTEM,
+            WriteAttribution,
+        )
+        from menhir.services.remote_projects import refuse_if_remote
+
+        try:
+            refuse_if_remote(self.built.graph_adapter, name)
+        except _Refused as exc:
+            _log.warning("Background symbol rescan skipped: %s", exc)
+            return
         if not root or not await _asyncio.to_thread(_os.path.isdir, root):
             return
         # Re-checked here rather than trusted from the scheduling site: this coroutine is a
@@ -241,6 +266,9 @@ class StructureOpsMixin:
                 fresh_scan,
                 session_id,
                 user_id,
+                attribution=WriteAttribution(
+                    by=user_id, source="system:rescan", auth=WRITE_AUTH_SYSTEM
+                ),
             )
             _log.info(
                 "Background symbol rescan complete: project=%s symbols=%d",

@@ -5,14 +5,22 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import TenancyScheme, normalize_namespace, tenant_scope_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_future, falkor_now
-from menhir.infrastructure.view_projection_repair import REPAIR_SCOPE, ViewProjectionRepairClaim
+from menhir.infrastructure.view_projection_repair import (
+    INGEST_APPLY_SCALAR_REBUILD,
+    OPERATION_SCOPED_KINDS,
+    REPAIR_SCOPE,
+    ViewProjectionRepairClaim,
+    scalar_rebuild_repair_key,
+)
 
 if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import BindingState
 
 
+@graph_operations("typed_assertion_repairs")
 class FalkorTypedAssertionRepairRepository:
     """Self-contained FalkorDBLite implementation of TypedAssertionRepairRepository."""
 
@@ -66,6 +74,7 @@ class FalkorTypedAssertionRepairRepository:
         ]
 
 
+@graph_operations("view_projection_repairs")
 class FalkorViewProjectionRepairRepository:
     """Self-contained FalkorDBLite implementation of ViewProjectionRepairRepository."""
 
@@ -105,6 +114,8 @@ class FalkorViewProjectionRepairRepository:
     def produce_scalar_rebuild_receipts(
         self, *, operation_id: str, targets: list[dict[str, Any]]
     ) -> int:
+        if not operation_id:
+            raise ValueError("operation_id must be non-blank")
         if not targets:
             return 0
         now = falkor_now()
@@ -113,18 +124,23 @@ class FalkorViewProjectionRepairRepository:
             ns = normalize_namespace(t.get("namespace"))
             subj = str(t.get("subject_uuid") or "")
             kind = str(t.get("kind") or "scalar_state")
-            rkey = f"{operation_id}:{kind}:{ns}:{subj}"
+            target = {"kind": kind, "namespace": ns, "subject_uuid": subj}
+            rkey = scalar_rebuild_repair_key(operation_id, target)
             rows = self._repo.execute(
                 """
-                MERGE (r:ViewProjectionRepair {repair_key: $rkey})
+                MERGE (r:ViewProjectionRepair {repair_key: $repair_key})
                 ON CREATE SET
-                    r.operation_id = $op_id,
-                    r.operation_kind = 'SCALAR_REBUILD',
+                    r.operation_id = $operation_id,
+                    r.operation_kind = $operation_kind,
+                    r.view_key = $view_key,
                     r.view_kind = $kind,
-                    r.namespace = $ns,
-                    r.namespace_key = $ns,
-                    r.subject_uuid = $subj,
-                    r.source_family = 'typed_scalar_assertions',
+                    r.view_subtype = '',
+                    r.namespace = $namespace,
+                    r.namespace_key = $namespace,
+                    r.subject_uuid = $subject_uuid,
+                    r.predicate = '',
+                    r.domain = '',
+                    r.source_family = 'ingest_apply',
                     r.reconstructible = true,
                     r.status = 'pending',
                     r.started_at = $now,
@@ -133,11 +149,13 @@ class FalkorViewProjectionRepairRepository:
                 RETURN coalesce(r._created, false) AS created
                 """,
                 {
-                    "rkey": rkey,
-                    "op_id": operation_id,
+                    "repair_key": rkey,
+                    "operation_id": operation_id,
+                    "operation_kind": INGEST_APPLY_SCALAR_REBUILD,
+                    "view_key": f"ingest-apply:{kind}:{subj}",
                     "kind": kind,
-                    "ns": ns,
-                    "subj": subj,
+                    "namespace": ns,
+                    "subject_uuid": subj,
                     "now": now,
                 },
             )
@@ -146,43 +164,48 @@ class FalkorViewProjectionRepairRepository:
         return created
 
     def claim_pending(
-        self,
-        *,
-        owner_id: str,
-        lease_seconds: int = 120,
-        limit: int = 25,
-        operation_id: str | None = None,
-        namespaces: list[str] | None = None,
-    ) -> list[dict[str, Any]]:
-        now = falkor_now()
-        lease_expires_at = falkor_future(seconds=lease_seconds)
-        extra: list[str] = []
+        self, *, owner_id: str, limit: int = 25, lease_seconds: int = 300,
+        namespaces: list[str] | None = None, operation_id: str | None = None,
+    ) -> list[ViewProjectionRepairClaim]:
+        clean_owner = str(owner_id or "").strip()
+        if not clean_owner:
+            raise ValueError("owner_id must be non-blank")
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if lease_seconds < 1:
+            raise ValueError("lease_seconds must be positive")
         params: dict[str, Any] = {
-            "owner_id": owner_id,
+            "owner_id": clean_owner,
             "limit": int(limit),
-            "now": now,
-            "lease_expires_at": lease_expires_at,
+            "now": falkor_now(),
+            "lease_expires_at": falkor_future(seconds=int(lease_seconds)),
             "claim_token_prefix": uuid4().hex,
         }
-        if operation_id is not None:
-            extra.append("AND r.operation_id = $operation_id")
-            params["operation_id"] = operation_id
+        extra: list[str] = []
         if namespaces is not None:
             extra.append(f"AND {REPAIR_SCOPE} IN $namespaces")
             params["namespaces"] = [normalize_namespace(n) for n in namespaces]
+        if operation_id is not None:
+            extra.append("AND r.operation_id = $operation_id")
+            params["operation_id"] = str(operation_id)
+        else:
+            extra.append("AND NOT (coalesce(r.operation_kind, '') IN $operation_scoped_kinds)")
+            params["operation_scoped_kinds"] = list(OPERATION_SCOPED_KINDS)
+        extra_sql = (" " + " ".join(extra)) if extra else ""
         rows = self._repo.execute(
             f"""
             MATCH (r:ViewProjectionRepair)
             WHERE (r.status IN ['pending', 'failed', 'blocked']
                    OR (r.status = 'claimed'
-                       AND (r.lease_expires_at IS NULL OR r.lease_expires_at <= $now)))
-            {" ".join(extra)}
+                       AND (r.lease_expires_at IS NULL OR r.lease_expires_at <= $now))){extra_sql}
             WITH r
-            ORDER BY coalesce(r.last_attempt_at, r.started_at, '0000-01-01T00:00:00.000000+00:00'),
-                     r.repair_key
+            ORDER BY coalesce(r.last_attempt_at, r.started_at, $now), r.repair_key
             LIMIT $limit
             SET r.claim_lock_version = coalesce(r.claim_lock_version, 0) + 1
             WITH r
+            WHERE r.status IN ['pending', 'failed', 'blocked']
+               OR (r.status = 'claimed'
+                   AND (r.lease_expires_at IS NULL OR r.lease_expires_at <= $now))
             OPTIONAL MATCH (source:Entity {{uuid: r.view_uuid}})
             WITH r, source,
                  CASE
@@ -234,7 +257,7 @@ class FalkorViewProjectionRepairRepository:
             """,
             params=params,
         )
-        return [ViewProjectionRepairClaim.from_row(dict(r)) for r in rows]
+        return [ViewProjectionRepairClaim.from_row(dict(row)) for row in rows or []]
 
     @staticmethod
     def _claim_fields(claim: Any) -> tuple[str, str, str]:
@@ -271,6 +294,25 @@ class FalkorViewProjectionRepairRepository:
               AND coalesce(toString(r.domain), '') = r.claimed_domain
             MATCH (f:EvidenceNamespaceFence {namespace_key: r.namespace_key})
             WHERE coalesce(f.generation, 0) = r.claimed_fence_generation
+            OPTIONAL MATCH (current:Entity)
+            WHERE coalesce(current.view_current, current.qs_current, false)
+              AND NOT coalesce(current.retired, false)
+              AND coalesce(current.view_key, current.qs_key, '') = r.claimed_view_key
+            WITH r, [v IN collect(current) WHERE v IS NOT NULL] AS current_versions
+            WHERE all(v IN current_versions WHERE
+                coalesce(toString(v.view_kind), '') = r.claimed_view_kind
+                AND coalesce(toString(v.view_subtype), '') = r.claimed_view_subtype
+                AND CASE
+                        WHEN trim(toString(coalesce(v.namespace, v.group_id, ''))) = ''
+                        THEN 'default'
+                        ELSE trim(toString(coalesce(v.namespace, v.group_id)))
+                    END = CASE
+                        WHEN trim(r.claimed_namespace) = '' THEN 'default'
+                        ELSE trim(r.claimed_namespace)
+                    END
+                AND coalesce(toString(v.view_subject_uuid), '') = r.claimed_subject_uuid
+                AND coalesce(toString(v.view_predicate), '') = r.claimed_predicate
+                AND coalesce(toString(v.view_domain), '') = r.claimed_domain)
             SET r.status = 'complete',
                 r.completed_at = $now,
                 r.last_error = null,
@@ -295,6 +337,39 @@ class FalkorViewProjectionRepairRepository:
             error=error,
             terminal=bool(terminal),
         )
+
+    def release(self, claim: ViewProjectionRepairClaim) -> bool:
+        """Return a claimed receipt to pending without recording a failure (#1254).
+
+        Mirrors the Neo4j repository: undoes the claim-time ``attempt_count``
+        increment and clears the lease fields, conditional on the current claim.
+        """
+        repair_key, owner_id, claim_token = self._claim_fields(claim)
+        rows = self._repo.execute(
+            """
+            MATCH (r:ViewProjectionRepair {repair_key: $repair_key})
+            WHERE r.status = 'claimed'
+              AND r.claim_owner = $owner_id
+              AND r.claim_token = $claim_token
+              AND r.lease_expires_at > $now
+            SET r.status = 'pending',
+                r.claim_owner = null,
+                r.claim_token = null,
+                r.lease_expires_at = null,
+                r.attempt_count = CASE
+                    WHEN coalesce(r.attempt_count, 0) > 0 THEN r.attempt_count - 1
+                    ELSE 0
+                END
+            RETURN count(r) AS released
+            """,
+            params={
+                "repair_key": repair_key,
+                "owner_id": owner_id,
+                "claim_token": claim_token,
+                "now": falkor_now(),
+            },
+        )
+        return bool(rows and int(rows[0].get("released", 0) or 0) == 1)
 
     def terminal_not_rebuildable(self, claim: Any, reason: str) -> bool:
         return self._finish_with_error(
@@ -338,6 +413,7 @@ class FalkorViewProjectionRepairRepository:
         return bool(rows and int(rows[0].get("updated", 0) or 0) == 1)
 
 
+@graph_operations("project_identity_bindings")
 class FalkorProjectIdentityBindingRepository:
     """Self-contained FalkorDBLite implementation of project identity binding."""
 
@@ -624,6 +700,7 @@ class FalkorProjectIdentityBindingRepository:
         resolve_conflict: bool = False,
         publication_pending: bool = False,
         repository: str | None = None,
+        host: str | None = None,
     ) -> BindingState:
         from menhir.infrastructure.project_identity_binding import (
             BindingState,
@@ -633,7 +710,7 @@ class FalkorProjectIdentityBindingRepository:
         )
 
         now = falkor_now()
-        host = binding_host()
+        host = host or binding_host()
         root_key = root_key_for(root_path)
         lock_keys = [f"project_identity:{project_id}", f"project_root:{host}:{root_key}"]
         with self._repo.fence_locks.hold(lock_keys):

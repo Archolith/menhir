@@ -1,0 +1,199 @@
+"""Embedding health, symbol queries, and backend misc reads.
+
+Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
+class BackendReadsMixin:
+    """Embedding health, symbol queries, and backend misc reads."""
+
+    def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
+        from menhir.infrastructure.embedding_dimensions import embedding_dimension_health
+
+
+        def dimension_rows(match: str, alias: str, prop: str) -> list[dict[str, Any]]:
+            # The Falkor driver decodes Vectorf32 as a list, while Cypher size() rejects it.
+            # Page by graph ID to bound the vectors held in memory during the health sweep.
+            counts: dict[int, int] = {}
+            after = -1
+            while True:
+                rows = self._store.execute(
+                    f"MATCH {match} WHERE {alias}.{prop} IS NOT NULL AND id({alias}) > $after "
+                    f"RETURN id({alias}) AS row_id, {alias}.{prop} AS vector "
+                    "ORDER BY row_id LIMIT 256",
+                    params={"after": after},
+                )
+                for row in rows:
+                    dim = len(row["vector"])
+                    counts[dim] = counts.get(dim, 0) + 1
+                if len(rows) < 256:
+                    break
+                after = rows[-1]["row_id"]
+            return [{"dim": dim, "count": count} for dim, count in counts.items()]
+
+        return embedding_dimension_health(
+            self._store, expected_dim=expected_dim, dimension_rows=dimension_rows
+        )
+
+    def facet_graph_reader(self) -> Any:
+        from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
+
+        return Neo4jFacetGraphReader(self._store)
+
+    def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
+        """Return symbols for a normalized file path, directory prefix (trailing /), or whole project."""
+        if not path:
+            sym_rows = self._store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.structure_path, sym.symbol_line
+                """,
+                {"p": project},
+            )
+            trunc_rows = self._store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
+                RETURN count(f) > 0 AS any_truncated
+                """,
+                {"p": project},
+            )
+        elif path.endswith("/"):
+            sym_rows = self._store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                WHERE sym.structure_path STARTS WITH $prefix
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.structure_path, sym.symbol_line
+                """,
+                {"p": project, "prefix": path},
+            )
+            trunc_rows = self._store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, symbols_truncated: true})
+                WHERE f.structure_path STARTS WITH $prefix
+                RETURN count(f) > 0 AS any_truncated
+                """,
+                {"p": project, "prefix": path},
+            )
+        else:
+            sym_rows = self._store.execute(
+                """
+                MATCH (sym:Entity {structure_project: $p, structure_role: 'symbol'})
+                WHERE sym.structure_path STARTS WITH $prefix
+                RETURN sym.name AS name, sym.symbol_kind AS kind,
+                       sym.symbol_signature AS sig, sym.content AS doc,
+                       sym.symbol_line AS line, sym.symbol_parent AS parent,
+                       sym.symbol_decorator AS decorator,
+                       sym.structure_path AS fqpath
+                ORDER BY sym.symbol_line
+                """,
+                {"p": project, "prefix": path + "::"},
+            )
+            trunc_rows = self._store.execute(
+                """
+                MATCH (f:Entity {structure_project: $p, structure_path: $file_path})
+                RETURN coalesce(f.symbols_truncated, false) AS any_truncated
+                """,
+                {"p": project, "file_path": path},
+            )
+
+        symbols = [
+            {
+                "name": str(r.get("name", "")),
+                "kind": str(r.get("kind", "")),
+                "sig": str(r.get("sig", "")),
+                "doc": str(r.get("doc", "")),
+                "line": int(r["line"]) if r.get("line") is not None else 0,
+                "parent": str(r.get("parent", "")),
+                "decorator": str(r.get("decorator", "")),
+            }
+            for r in sym_rows
+        ]
+        any_truncated = (
+            bool(trunc_rows[0].get("any_truncated", False)) if trunc_rows else False
+        )
+        return {"symbols": symbols, "truncated": any_truncated}
+
+    def fetch_assertion_candidate_metadata(
+        self, assertion_ids: list[str]
+    ) -> list[dict[str, object]]:
+        """Hydrate scoring/display fields for surfaced :TypedAssertion observations by id."""
+        if not assertion_ids:
+            return []
+        return self._store.execute(
+            """
+            MATCH (a:TypedAssertion)
+            WHERE a.assertion_id IN $ids
+              AND NOT coalesce(a.superseded, false)
+              AND NOT coalesce(a.binding_pending, false)
+            RETURN a.assertion_id AS assertion_id, a.stated_span AS stated_span,
+                   a.subject_uuid AS subject_uuid, a.subject_display AS subject_display,
+                   a.attribute AS attribute, a.scope AS scope, a.value_kind AS value_kind,
+                   a.unit AS unit, a.namespace AS namespace, a.evidence_tier AS evidence_tier,
+                   a.operation AS operation, a.value AS value, toString(a.valid_at) AS valid_at
+            """,
+            params={"ids": list(assertion_ids)},
+        )
+
+    def structure_reads(self) -> GraphStructureReads:
+        from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
+        return GraphStructureReads(self._store)
+
+    def phase_one_constraint_duplicates(self) -> dict[str, int]:
+        from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS
+
+        counts: dict[str, int] = {}
+        for name, _type, _entity, labels, properties in PHASE_ONE_REQUIRED_CONSTRAINTS:
+            label = ":".join(f"`{item}`" for item in labels)
+            present = " AND ".join(f"n.`{prop}` IS NOT NULL" for prop in properties)
+            keys = ", ".join(f"n.`{prop}` AS k{idx}" for idx, prop in enumerate(properties))
+            rows = self._store.execute(
+                f"MATCH (n:{label}) WHERE {present} "
+                f"WITH {keys}, count(*) AS n WHERE n > 1 RETURN count(*) AS duplicates"
+            )
+            value = int(rows[0].get("duplicates", 0)) if rows else 0
+            if value:
+                counts[name] = value
+        return counts
+
+    def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
+        wanted = [str(u) for u in uuids if u]
+        if not wanted:
+            return {}
+        rows = self._store.execute(
+            "MATCH (n) WHERE n.uuid IN $uuids "
+            "RETURN n.uuid AS uuid, "
+            "coalesce(n.namespace, n.group_id) AS namespace",
+            params={"uuids": wanted},
+        )
+        return {
+            str(r["uuid"]): str(r["namespace"])
+            for r in (rows or [])
+            if r.get("uuid") and r.get("namespace")
+        }
+
+    def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
+        rows = self._store.execute(
+            """
+            MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
+            RETURN a.artifact_uuid AS artifact_uuid
+            """,
+            {"source_uuid": source_uuid},
+        )
+        return rows[0].get("artifact_uuid") if rows else None

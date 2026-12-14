@@ -287,19 +287,32 @@ files (`.env`, private keys), symlinks and junctions, unrepresentable or case-co
 files over 2 MB are omitted and counted, never sent, and the same rules apply to
 `ingest_project` on the server. Keep redirected output outside the project.
 
-To stage metadata on a server with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive`, configure
-`MENHIR_BACKEND_URL` and `MENHIR_OPERATOR_KEY` locally. Choose a project key with
+To send metadata to a server with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive`, configure
+`MENHIR_BACKEND_URL` and a key of at least agent tier locally (the observation tools are
+agent tier). Choose a project key with
 1 to 128 ASCII letters, digits, underscores or hyphens.
 
 ```powershell
 menhir sync . --send-observation my_project
 ```
 
-This scans again, so changes since preview are included. The server checks the format and
-digest and returns a staging receipt. The staged data is temporary and does not change the
-searchable graph. If the server lacks observation support, the command stops. It never
-retries with a source archive.
+This scans again, so changes since preview are included. The send carries an
+envelope — the host label, the scan root path and the scan start time in Unix
+nanoseconds — and accepts `--name` to set the project name (default: the
+directory name) and `--host-label` to set the host label (default: your
+sanitized hostname). The server checks the format and digest, and then applies
+the observation to the structure graph: a validated send publishes the project
+and makes it searchable, rather than only staging a temporary receipt. If the
+server lacks observation support, the command stops. It never retries with a
+source archive.
 
+Once applied, the project identity is bound to the remote host
+(`remote:<host-label>`). The server's structure watcher, background symbol
+rescan and Beacon evidence capture skip such a remote project, and local
+ingest refuses it; it is updated only by sending a newer observation. Ordering
+is never-backwards: an observation whose scan start is not after the last
+applied one is refused as stale, so re-send a fresh scan rather than an older
+preview.
 ### Send a source archive
 
 **Plain `menhir sync` sends source files.** To preview that separate workflow locally, run
@@ -321,6 +334,10 @@ Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 when `MENHIR_SNAPSHOT_RECEIVE_MODE` is set (default off, which leaves the receive tools
 unregistered). An accepted upload is only staged on the server: nothing is extracted or written to
 the graph yet.
+
+`menhir sync --send-observation` (and the standalone `menhir-scanner --send-observation`) targets the
+agent-tier observation tools, so an agent key is enough: it uses `MENHIR_AGENT_KEY`, then (CLI only)
+`MENHIR_API_KEY`, then `MENHIR_OPERATOR_KEY`. Only the source-archive upload above needs the operator key.
 
 ## 5c. Which tools are actually used (`menhir tool-usage`)
 
