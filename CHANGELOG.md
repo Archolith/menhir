@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S3.6 ownership mapping
+
+- Section-audit registry: S3.6.1 now owns `scalar_view_suppression.py`, `temporal_intent.py` and `temporal_lexicon.py` (invariants I8-I11, three more tests); new units S3.6.2 (authority lane gating and freshness demotion) and S3.6.3 (scalar View contributor drill-down). 7 paths left `baseline.json` (914 to 907). Mapping only: no source behaviour changes.
+- Ownership decision order gains rule 6: a parent's Scope text in `work-sections.md` prevails over rule 1, and its Code anchors never assign ownership.
+
 ## 2026-12-14 - Section audits P5: S1.3 ownership mapping
 
 - Section-audit registry: new units S1.3.1 (decay, compression, rehydration), S1.3.2 (retention flags, bootstrap pins, retire/restore), S1.3.3 (erasure coordination, namespace erase) and S1.3.4 (erasure fences, subjects, read veto). S1.3.5 additionally owns `memory_queries_rederive.py` and `memory_queries_derived.py`, and `tests/test_erasure_veto.py` moved to S1.3.4. 38 paths left `baseline.json` (952 to 914). Mapping only: no source behaviour changes.
@@ -92,18 +97,3 @@
   off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
   bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
   bound) moved to the timing lane. No assertion changed.
-
-## 2026-12-13 - CI: merge_group trigger and e2e_only dispatch
-
-- `.github/workflows/tests.yml` (and the synced `.forgejo` copy) gains a
-  `merge_group` trigger: every job that runs on a pull request runs on a
-  merge-queue entry (`pr_scope.sh` already treats any non-PR event as a
-  full run; `stdio-e2e` stays skipped as on a PR). merge_group runs are
-  never cancelled (`cancel-in-progress` stays PR/push only).
-- `workflow_dispatch` input `e2e_only` (boolean, default false): true runs
-  only `stdio-e2e`; lint, quality-ratchet, offline-tests,
-  offline-tests-platforms and online-tests are skipped. Empty on every
-  other event, so push, pull_request, merge_group and schedule behave as
-  before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
-  merge_group.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

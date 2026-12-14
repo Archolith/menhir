@@ -378,10 +378,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/config/authority_gates.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/config/feature_flags.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -918,14 +914,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/scalar_view_freshness.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/scalar_view_suppression.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/scope.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -974,15 +962,7 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/temporal_intent.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/temporal_lens.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/temporal_lexicon.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2898,10 +2878,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/mcp/tools/recall/get_scalar_view_items.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/mcp/tools/recall/query_structure.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -3411,10 +3387,6 @@
     },
     {
       "path": "src/menhir/services/scalar_state_service_repair.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/scalar_view_items.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {

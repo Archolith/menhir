@@ -427,7 +427,7 @@ class TestRealRegistry:
     def test_seeded_units_and_denominator(self) -> None:
         inventory = build_inventory(REPO_ROOT)
         data = load_registry(inventory)
-        assert {"S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.3.1", "S3.6.1"} <= set(data.units_by_id)
+        assert {"S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.3.1", "S3.6.1", "S3.6.2", "S3.6.3"} <= set(data.units_by_id)
         owned: set[str] = set()
         for unit in data.units_by_id.values():
             owned.update(unit["owns"])
@@ -455,7 +455,7 @@ class TestRealRegistry:
             "UNWIRED", "INERT", "SUPERSEDED", "ORPHANED", "RETIRED", "UNKNOWN",
         ]
 
-    @pytest.mark.parametrize("unit_id", ["S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.3.1", "S3.6.1"])
+    @pytest.mark.parametrize("unit_id", ["S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.3.1", "S3.6.1", "S3.6.2", "S3.6.3"])
     def test_real_scopes_show_evidence(self, unit_id: str) -> None:
         inventory = build_inventory(REPO_ROOT)
         scope = build_scope(inventory, unit_id)

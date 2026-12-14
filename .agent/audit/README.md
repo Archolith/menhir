@@ -243,7 +243,11 @@ the report instead.
 No `section/*` or `audit/*` labels exist (decided 2026-12-14): an issue gets
 `bug`, one existing priority (`P1`-`P3`) and the existing `area:*` label, and
 the section and audit go in the body, so issue search on `Unit: S3.6.1` or
-`Audit: A06` finds them. One finding per issue:
+`Audit: A06` finds them. An observation that is not yet confirmed (noticed
+while mapping or outside a review's scope) is filed with `possible-issue` and
+an `area:*` label, no priority, a title starting `Possible:` and a first line
+saying it is unconfirmed; it gets a priority once someone confirms it. One
+finding per issue:
 
 ```markdown
 **Trigger.** <input or state that reaches the defect>
