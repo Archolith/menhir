@@ -102,12 +102,13 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
         echo("An override applies to the run you type it on; it is not remembered.")
 
 
-def _remote_target(settings: MemorySettings) -> tuple[str, str]:
-    """Resolve the remote URL and the key that can actually drive the snapshot tools.
+def _remote_target(settings: MemorySettings, *, observation: bool = False) -> tuple[str, str]:
+    """Resolve the remote URL and the key that can actually drive the receive tools.
 
-    Deliberately NOT `resolve_backend_auth_key`: that returns the agent key, and the receive tools
-    are operator-tier. Sending an agent key produces a permission refusal that says nothing about
-    tiers, so the caller would go looking for a broken server instead of a wrong key.
+    The source-archive snapshot tools are operator-tier, so that path takes the operator key only:
+    an agent key there produces a permission refusal that says nothing about tiers, and the caller
+    would go looking for a broken server instead of a wrong key. The observation tools are
+    agent-tier, so that path takes the agent key, then the legacy API key, then the operator key.
     """
     url = (settings.backend_url or "").strip()
     if not url:
@@ -116,6 +117,21 @@ def _remote_target(settings: MemorySettings) -> tuple[str, str]:
             "Run `menhir sync --check` to see what a sync would send, without a network call."
         )
         raise typer.Exit(code=2)
+
+    if observation:
+        key = (
+            (settings.agent_key or "").strip()
+            or (settings.api_key or "").strip()
+            or (settings.operator_key or "").strip()
+        )
+        if not key:
+            typer.echo(
+                "menhir sync --send-observation needs MENHIR_AGENT_KEY.\n"
+                "The observation tools are agent-tier; MENHIR_API_KEY or MENHIR_OPERATOR_KEY\n"
+                "also work, in that order after the agent key."
+            )
+            raise typer.Exit(code=2)
+        return url, key
 
     key = (settings.operator_key or "").strip()
     if not key:
@@ -216,7 +232,7 @@ def _observation(
 
     from menhir.snapshot.upload_client import ObservationUploader
 
-    url, key = _remote_target(MemorySettings.from_env())
+    url, key = _remote_target(MemorySettings.from_env(), observation=True)
     try:
         result = ObservationUploader(url, auth_key=key).upload_bytes(
             payload,

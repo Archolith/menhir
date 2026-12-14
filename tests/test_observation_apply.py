@@ -151,6 +151,7 @@ class _FakeBackend:
         claim: IdentityClaim,
         scan_generation: int,
         observation_at: int | None = None,
+        attribution: object = None,
     ) -> None:
         self.refresh_calls.append(
             {
@@ -162,6 +163,7 @@ class _FakeBackend:
                 "claim": claim,
                 "scan_generation": scan_generation,
                 "observation_at": observation_at,
+                "attribution": attribution,
             }
         )
 
@@ -173,6 +175,7 @@ class _FakeBackend:
         *,
         host: str | None = None,
         observation_at: int | None = None,
+        attribution: object = None,
     ) -> dict[str, int]:
         self.write_calls.append(
             {
@@ -181,6 +184,7 @@ class _FakeBackend:
                 "user_id": user_id,
                 "host": host,
                 "observation_at": observation_at,
+                "attribution": attribution,
             }
         )
         return self.write_result
@@ -209,6 +213,7 @@ class _FakeAdapter:
         claim: IdentityClaim,
         scan_generation: int,
         observation_at: int | None = None,
+        attribution: object = None,
     ) -> None:
         return self.backend.refresh_indexed_binding(
             name,
@@ -219,6 +224,7 @@ class _FakeAdapter:
             claim=claim,
             scan_generation=scan_generation,
             observation_at=observation_at,
+            attribution=attribution,
         )
 
     def write_project_structure(
@@ -229,6 +235,7 @@ class _FakeAdapter:
         *,
         host: str | None = None,
         observation_at: int | None = None,
+        attribution: object = None,
     ) -> dict[str, int]:
         return self.backend.write_project_structure(
             scan,
@@ -236,6 +243,7 @@ class _FakeAdapter:
             user_id,
             host=host,
             observation_at=observation_at,
+            attribution=attribution,
         )
 
 

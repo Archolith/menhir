@@ -426,6 +426,9 @@ def test_artifact_reconciliation_preflight_reports_global_blockers() -> None:
         "duplicate_raw_locators": 0,
         "duplicate_locator_keys": 0,
         "duplicate_cursor_repositories": 0,
+        "stale_schema_versions": 0,
+        "missing_version_kinds": 0,
+        "missing_integrity_algorithms": 0,
     }
     neo = _StubNeo4j(responses=[[expected]])
 
@@ -437,7 +440,7 @@ def test_artifact_reconciliation_preflight_reports_global_blockers() -> None:
 @pytest.mark.unit
 def test_artifact_reconciliation_schema_activation_verifies_online_indexes() -> None:
     names = list(ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS)
-    neo = _StubNeo4j(responses=[[], [], [], [], [], [{"names": names}]])
+    neo = _StubNeo4j(responses=[[], [], [], [], [], [{"names": names}], [{"names": names}]])
 
     result = WorkArtifactRepository(neo).activate_artifact_reconciliation_schema()
 
@@ -445,7 +448,8 @@ def test_artifact_reconciliation_schema_activation_verifies_online_indexes() -> 
     assert result["constraints_missing"] == []
     assert result["constraints_online"] == sorted(names)
     assert neo.calls[0]["query"] == "DROP INDEX work_artifact_uuid_idx IF EXISTS"
-    assert "SHOW INDEXES" in neo.calls[-1]["query"]
+    assert "SHOW INDEXES" in neo.calls[-2]["query"]
+    assert "SHOW CONSTRAINTS" in neo.calls[-1]["query"]
 
 
 @pytest.mark.unit

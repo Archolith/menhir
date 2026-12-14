@@ -40,7 +40,9 @@ completed register/link/stamp sequence updates successful evidence. Missing lega
 unknown. Same-namespace register fan-in is deduplicated by binding; derived memories are excluded.
 Verifier binding identity is `(verifier_key, namespace)`; reference and verification edges and the
 final belief flag write are fenced to matching namespaces. Existing scoped bindings are reused;
-legacy unstamped bindings are not automatically migrated. No graph cleanup occurs on startup.
+a legacy unstamped or pre-canonical binding for the same silo is adopted (upgraded in place,
+uuid and observations preserved) by the next `upsert_verifier` on both engines (#1252). No graph
+cleanup occurs on startup.
 
 Generic memory read results and `CandidateData`/`ScoredMemory` retain three optional existing node properties:
 `status` (TEMPORAL open/completed), `artifact_status` (L4 candidate/trusted/historical), and `superseded_by`

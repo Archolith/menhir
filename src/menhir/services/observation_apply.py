@@ -8,11 +8,13 @@ the server only settles the remote identity and publishes the supplied scan.
 from __future__ import annotations
 
 from menhir.infrastructure.structure_write_fence import (
+    WRITE_AUTH_SELF_DECLARED,
     StaleIdentityClaim,
     StaleObservation,
     StaleStructureScan,
     StructureNameOwned,
     StructureWritesFrozen,
+    WriteAttribution,
 )
 from menhir.services.project_identity_service import (
     RemoteCheckoutRefused,
@@ -39,8 +41,13 @@ def apply_observation(
     scan_started_at: int,
     principal: str,
     upload_id: str,
+    write_auth: str = WRITE_AUTH_SELF_DECLARED,
 ) -> dict:
     """Apply one remote observation without reading the checkout.
+
+    ``write_auth`` is how far ``principal`` can be trusted (``verified`` or ``self_declared``);
+    the caller captures it from the request while still on the request's context, because this
+    function runs on a worker thread. It is recorded with the publication, never inferred here.
 
     The graph adapter methods used here are synchronous, like the methods used
     by ``scan_and_write_project``; consequently this function is synchronous
@@ -64,6 +71,7 @@ def apply_observation(
             scan_started_at=scan_started_at,
             principal=principal,
             upload_id=upload_id,
+            write_auth=write_auth,
         )
         result["attempts"] = attempt
         if result.get("code") != "observation.stale_scan":
@@ -81,8 +89,12 @@ def _apply_once(
     scan_started_at: int,
     principal: str,
     upload_id: str,
+    write_auth: str = WRITE_AUTH_SELF_DECLARED,
 ) -> dict:
     """One settle -> begin scan -> fingerprint -> write/refresh sequence."""
+    attribution = WriteAttribution(
+        by=principal, source=f"observation:{upload_id}", auth=write_auth
+    )
     try:
         claim = settle_remote_checkout(
             graph_adapter,
@@ -109,6 +121,7 @@ def _apply_once(
                 claim=claim,
                 scan_generation=scan_generation,
                 observation_at=scan_started_at,
+                attribution=attribution,
             )
             return {
                 "applied": True,
@@ -124,6 +137,7 @@ def _apply_once(
             principal,
             host=claim.host,
             observation_at=scan_started_at,
+            attribution=attribution,
         )
         return {
             "applied": True,

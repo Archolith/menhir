@@ -45,6 +45,11 @@ __all__ = [
     "StaleStructureScan",
     "StaleObservation",
     "StructureNameOwned",
+    "WriteAttribution",
+    "WRITE_AUTH_VERIFIED",
+    "WRITE_AUTH_SELF_DECLARED",
+    "WRITE_AUTH_SYSTEM",
+    "record_cypher_for",
     "structure_name_owners",
     "stale_observation_message",
     "last_observation_at",
@@ -269,6 +274,48 @@ _STRUCTURE_OBSERVATION_RECORD_CYPHER = """
         WITH p
 """
 
+#: The same record plus who/what/how-trusted/when, in the SAME SET so a refused write (which
+#: matches no row) leaves the previous attribution untouched. Server time, never client time.
+#: The caller must supply ``$write_by``, ``$write_source`` and ``$write_auth``.
+_STRUCTURE_PUBLICATION_RECORD_CYPHER = """
+        WITH p
+        SET p.last_observation_at = coalesce($observation_at, p.last_observation_at),
+            p.last_write_by = $write_by,
+            p.last_write_source = $write_source,
+            p.last_write_auth = $write_auth,
+            p.last_write_at = timestamp()
+        WITH p
+"""
+
+#: ``last_write_auth`` values. Under the shared static key the identity is a self-declared
+#: header, so it is reported as such rather than as verified.
+WRITE_AUTH_VERIFIED = "verified"
+WRITE_AUTH_SELF_DECLARED = "self_declared"
+WRITE_AUTH_SYSTEM = "system"
+
+
+@dataclass(frozen=True)
+class WriteAttribution:
+    """Who published a structure write, from where, and how far that claim can be trusted."""
+
+    by: str
+    source: str
+    auth: str
+
+    def params(self) -> dict[str, str]:
+        return {
+            "write_by": self.by,
+            "write_source": self.source,
+            "write_auth": self.auth,
+        }
+
+
+def record_cypher_for(attribution: WriteAttribution | None) -> str:
+    """The post-gate SET: with attribution when given, the bare observation record otherwise."""
+    if attribution is None:
+        return _STRUCTURE_OBSERVATION_RECORD_CYPHER
+    return _STRUCTURE_PUBLICATION_RECORD_CYPHER
+
 #: Name ownership (one active identity per structure name). Appended to the publication guard
 #: wherever the write names a project (`$structure_name`). The project node is MERGEd on
 #: `(structure_project_id, structure_path)`, so a second identity writing the same NAME creates a
@@ -384,8 +431,12 @@ def lock_structure_project(
     scan_generation: int | None = None,
     structure_name: str | None = None,
     observation_at: int | None = None,
+    attribution: WriteAttribution | None = None,
 ) -> None:
     """Lock identity and validate a scan inside the transaction that performs every write.
+
+    *attribution*, when given, is recorded on the identity in the same statement as the guard
+    (see :data:`_STRUCTURE_PUBLICATION_RECORD_CYPHER`).
 
     Document writes pass no generation but still take the same project lock, so their entity
     mutation cannot interleave with a structural scan publication.
@@ -424,7 +475,9 @@ def lock_structure_project(
     if structure_name:
         query += _STRUCTURE_NAME_OWNERSHIP_CYPHER
         params["structure_name"] = structure_name
-    query += _STRUCTURE_OBSERVATION_RECORD_CYPHER
+    query += record_cypher_for(attribution)
+    if attribution is not None:
+        params.update(attribution.params())
     rows = tx.execute(query + " RETURN p.project_id AS project_id", params)
     if not rows:
         if structure_name:

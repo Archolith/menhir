@@ -4,6 +4,19 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-13 - Agent-tier observation tools, held-bytes staging quotas, write attribution (P4)
+
+- `mcp/tools/ingest/observation_staging.py`: `_ObservationTool.required_tier = "agent"`, scope `menhir:write` (all five tools). `api/routes_support_admin.py`: `apply_project_observation` moved to `_OP_TIER_AGENT`. Snapshot staging, `host_repository`, `unhost_repository` stay operator.
+- `snapshot/receive.py` / `receive_records.py`: `StagingQuotas.max_staged_bytes_per_principal` (`principal_cap_bytes`: explicit value, else `min(512 MiB, disk_budget_bytes)`; explicit value above the budget raises `ValueError`). `_held_bytes`: RECEIVING = `declared_bytes`, otherwise on-disk blob size. Checked in the begin pre-check and in `_verify_reservation` (reserve, then verify, back out on violation). Code `ERR_PRINCIPAL_BYTES = snapshot.upload.staged_bytes_for_principal`. No lock file.
+- `infrastructure/structure_write_fence.py`: `WriteAttribution`, `record_cypher_for`; the record clause (`WITH p SET ... WITH p`, FalkorDB-safe) sets `last_write_by/source/auth/at` in the publication CAS statement. Plumbed through Neo4j and Falkor `write_project_structure` / `refresh_indexed_binding`, Falkor native publish and refresh, the scheduler watcher (`system:watcher`), the background rescan (`system:rescan`), local ingest (session id) and `observation_apply` (`observation:<upload_id>`, auth from `core/request_context.request_write_auth()` captured on the request).
+- `cli/sync.py` `_remote_target(settings, observation=True)`: `menhir sync --send-observation` resolves `agent_key`, then `api_key`, then `operator_key`; plain `menhir sync` stays operator-only. Standalone `menhir_scanner/__main__.py` `_send` takes `MENHIR_AGENT_KEY`, falling back to `MENHIR_OPERATOR_KEY` (stdlib only); help text updated.
+- `list_structure_projects` (both backends) returns `last_write`.
+- `scanner/src/menhir_scanner/__main__.py` `_send`: success line now matches `cli/sync.py` (`Applied observation: <outcome> (project <id>, scan generation <n>)`, missing fields `unknown`, values escaped via `ascii`); `scanner/tests/wheel_smoke.py` assertions updated.
+- `scanner/hatch_build.py`: the build hook raises for `version == "editable"` with a message pointing to `pip install ./scanner`; `scanner/README.md` says so. Wheel file list unchanged.
+- `tests/test_cli_setup.py`: `test_check_and_diagnostics_load_the_env_file` registered no undo for `MENHIR_API_HOST`/`MENHIR_API_KEY` when absent, so the `.env` load leaked into later tests on the same worker; `_isolate_env_keys` (setenv then delenv) fixes it, with regression `test_env_file_scenario_leaves_no_environment_behind`.
+- Static-key principals are self-declared: the per-principal cap is fairness, not isolation; attribution reports `self_declared`.
+- Docs: `docs/hosted-repositories.md` ("Who published a project"), `docs/post-install.md`, `.agent/tasks-mcp.md`, `.agent/mcp-tools.yaml`.
+
 ## 2026-12-13 - Applying client observations to remote projects (P3b)
 
 - `snapshot/observation_envelope.py`: `ObservationEnvelope` and `validate_envelope` — `host_label` (via `remote_host`), `root_path` (non-empty, at most 1024 chars, no control chars), `scan_started_at` (positive int, Unix ns) and optional `name` (default last component of `root_path`; `[A-Za-z0-9._-]{1,128}`, not `.` or `..`). `default_host_label` sanitizes the local hostname for the CLI.
@@ -63,27 +76,4 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - `tests/view_baselines/` and `tests/fixtures/view_baselines/` freeze today's exact output of every built-in View path (offline folds, stored Views on Neo4j, namespace erasure, zero-extension parity, unregistered projection work left pending) before A4/A6 move them onto the shared projection lifecycle. `MENHIR_UPDATE_VIEW_BASELINES=1` rewrites and fails by design.
 - Recall and ingested-graph output are not frozen: under the deterministic provider they are stable within one process but not across fresh ingests (RELATES_TO `episodes` order, `build_context` memory order and `token_estimate`). A fixed-graph fixture (`recall_graph.json`, loaded instead of re-ingesting, clock pinned) removes the ingest variance, but recall still varies on it (`fetch_temporal_facts` has no ORDER BY), fixed by PR #1162 (#1161, which also fixes the uuid tie-breaks). `recall_results.json` is generated with that fix and frozen. `MENHIR_REBUILD_RECALL_GRAPH=1` now rebuilds the graph fixture, separately from `MENHIR_UPDATE_VIEW_BASELINES`; see the fixtures README.
-
-## 2026-12-02 - Recall tie-breaks no longer depend on random uuids or Neo4j row order (#1161)
-
-- `infrastructure/memory_queries.py`: `search_episode_embeddings` breaks cosine ties on `reference_time` (newest first), then `content`, `session_id`, `source`, then `uuid`; `fetch_temporal_facts` now has an `ORDER BY` (undated edges last) (it had none, so its row order was Neo4j's execution order and changed between loads of the same graph).
-- `services/recall_policies.py`: `_build_temporal_facts` orders facts that share `created_at` by fact text and times before the newest-five cap.
-- `services/recall_pipeline.py`: the source-memory display sort and `recall_history` break equal `reference_time` on content before uuid.
-- `services/scoring_service.py`: equal `final_score` falls back to retrieval score within one score kind (scales differ across kinds), then name, content, uuid (it kept upstream arrival order). `SourceMemory` docstring updated.
-- `tests/test_recall_deterministic_ties_1161.py`: swaps uuids and arrival order at each site, including `recall_history` and the retrieval-score tie-break; 9 of 16 fail on main. The fixed-graph recall test in #1160 passes its determinism gate with it (4 of 4 runs) and fails it without.
-
-## 2026-12-02 - Client release workflow (#1156)
-
-- Decided 2026-12-02: the client stays in the Menhir repo (`client/`) and is released as its own PyPI project on `client-v*` tags, not split into a standalone repo: the contract test against the server only works in the same tree, and one consumer does not justify a second repo. Revisit when it gets its own maintainers or cadence, a second-language client, or a stable API.
-- Runbook: `docs/runbooks/release.md`, "Releasing the client".
-
-## 2026-12-02 - #725 follow-ups #1145, #1146, #1154
-
-- Decided 2026-12-02: the retained-work pass moves from scheduler start into a background lane job (not a startup time budget, which re-asks held items and can stall); a malformed retained row is quarantined and skipped (not skip-and-report); each host's pass report is stored in Neo4j and shown by `menhir projections list` and scheduler status.
-- Runbook: `.agent/workflows/operations_runbook.md`, held projection work section.
-
-## 2026-12-02 - #725 Phase 5: client package (core profile)
-
-- `client/` holds `archolith-menhir-client` (D7: a separate package). Scope decided 2026-12-02: the `core` tool profile only; curate, operate and admin stay on MCP and the CLI.
-- No PyPI publish yet: a release workflow for the client needs approval first.
 

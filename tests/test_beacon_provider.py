@@ -228,7 +228,7 @@ def test_watcher_refreshes_the_binding_when_files_are_unchanged(
 
         def refresh_indexed_binding(
             self, name: str, fp: str, commit: str, repository: str, dirty: bool,
-            *, claim: Any, scan_generation: int,
+            *, claim: Any, scan_generation: int, attribution: Any = None,
         ) -> bool:
             assert fp == fingerprint  # the refresh is conditional on the fingerprint it read
             assert claim is not None and scan_generation == 1

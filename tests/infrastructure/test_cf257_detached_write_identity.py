@@ -36,6 +36,7 @@ def ops(monkeypatch, tmp_path):
     root.mkdir()
 
     written: list[str] = []
+    attributions: list[object] = []
     errors: list[str] = []
 
     class _Scan:
@@ -89,12 +90,14 @@ def ops(monkeypatch, tmp_path):
             get_scan_fingerprint=lambda name, **kwargs: None,
             get_project_root_path=lambda name: None,
             remote_structure_project_names=lambda: set(),
-            write_project_structure=lambda scan, s, u: written.append(scan.name) or {},
+            write_project_structure=lambda scan, s, u, **kw: (
+                written.append(scan.name) or attributions.append(kw.get("attribution")) or {}
+            ),
             backend=build_graph_backend(_Neo4j()),
         )
     )
     return SimpleNamespace(
-        ops=instance, root=root, written=written, errors=errors,
+        ops=instance, root=root, written=written, errors=errors, attributions=attributions,
         adapter=instance.built.graph_adapter,
     )
 
@@ -113,6 +116,17 @@ async def _run_and_drain(ops_bundle, **kwargs):
     if pending:
         await asyncio.gather(*pending, return_exceptions=True)
     return result
+
+
+@pytest.mark.unit
+def test_a_local_ingest_write_records_local_attribution(ops):
+    """P4: the detached write carries who asked (user, session) and how far to trust it."""
+    from menhir.infrastructure.structure_write_fence import WriteAttribution
+
+    asyncio.run(_run_and_drain(ops))
+
+    # No request auth mode is bound here, so the id is the self-declared default.
+    assert ops.attributions == [WriteAttribution(by="u", source="s", auth="self_declared")]
 
 
 @pytest.mark.unit
@@ -370,7 +384,7 @@ def _compat_ops(monkeypatch, *, bound_id, root):
         graph_adapter=SimpleNamespace(
             get_project_root_path=lambda name: None,
             remote_structure_project_names=lambda: set(),
-            write_project_structure=lambda scan, s, u: written.append(scan) or {},
+            write_project_structure=lambda scan, s, u, **kw: written.append(scan) or {},
             backend=build_graph_backend(_Neo4j()),
         )
     )

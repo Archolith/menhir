@@ -15,10 +15,12 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import encode_instant
 
 
+@graph_operations("temporal")
 class TemporalRepository:
     """TEMPORAL CRUD with typed Neo4j instants or canonical UTC strings on Falkor."""
 

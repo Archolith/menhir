@@ -288,7 +288,8 @@ files over 2 MB are omitted and counted, never sent, and the same rules apply to
 `ingest_project` on the server. Keep redirected output outside the project.
 
 To send metadata to a server with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive`, configure
-`MENHIR_BACKEND_URL` and `MENHIR_OPERATOR_KEY` locally. Choose a project key with
+`MENHIR_BACKEND_URL` and a key of at least agent tier locally (the observation tools are
+agent tier). Choose a project key with
 1 to 128 ASCII letters, digits, underscores or hyphens.
 
 ```powershell
@@ -333,6 +334,10 @@ Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 when `MENHIR_SNAPSHOT_RECEIVE_MODE` is set (default off, which leaves the receive tools
 unregistered). An accepted upload is only staged on the server: nothing is extracted or written to
 the graph yet.
+
+`menhir sync --send-observation` (and the standalone `menhir-scanner --send-observation`) targets the
+agent-tier observation tools, so an agent key is enough: it uses `MENHIR_AGENT_KEY`, then (CLI only)
+`MENHIR_API_KEY`, then `MENHIR_OPERATOR_KEY`. Only the source-archive upload above needs the operator key.
 
 ## 5c. Which tools are actually used (`menhir tool-usage`)
 

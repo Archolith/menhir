@@ -71,7 +71,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
     (_TL, _TLM + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
     (_TL, _TLM + "_timeline_anchor_neo4j", VISIBILITY): "HISTORICAL",
-    (_I + "neo4j_backend/__init__.py", "Neo4jBackend.resolve_timeline_subject", VISIBILITY): "HISTORICAL",
+    (_I + "neo4j_backend/pending_reads.py", "PendingReadMixin.resolve_timeline_subject", VISIBILITY): "HISTORICAL",
     ("services/recall_pipeline_history.py", "run_recall_history", SEARCH): "HISTORICAL",
     ("services/timeline_service.py", "run_recall_timeline", SEARCH): "HISTORICAL",
 }

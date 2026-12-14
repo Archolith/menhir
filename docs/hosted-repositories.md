@@ -15,7 +15,24 @@ Unhosting touches only the hosted flag; existing projects and their
 | `host_repository(remote_url)` | operator | `menhir:admin` | Mark a remote repository hosted. Idempotent: the same remote in any spelling returns the same `repository_id` and never creates a second repository. |
 | `unhost_repository(remote_url)` | operator | `menhir:admin` | Mark a hosted repository unhosted (`hosted=false`, `unhosted_at` stamped). Unknown remotes are refused. |
 | `list_hosted_repositories(include_unhosted=false)` | readonly | `menhir:read` | List hosted repositories (remote key, repository id, hosted_by/at). Readonly tier follows the existing read/list convention (`list_todos`, `list_artifacts`). |
-| `apply_project_observation` | operator | `menhir:admin` | Apply a validated client observation, taking `upload_id`. Idempotent per upload: repeating the call returns the stored outcome without applying again. See below. |
+| `apply_project_observation` | agent | `menhir:write` | Apply a validated client observation, taking `upload_id`. Idempotent per upload: repeating the call returns the stored outcome without applying again. See below. |
+| `begin_project_observation`, `put_project_observation_chunk`, `get_project_observation_status`, `abort_project_observation` | agent | `menhir:write` | Stage an observation upload. Require `MENHIR_SNAPSHOT_RECEIVE_MODE=receive`. Each principal may hold at most 512 MiB of staged bytes (reservations plus sealed blobs not yet applied or aborted), and the instance budget is 4 GiB. |
+
+The source-archive snapshot staging tools stay operator tier. The observation tools are agent tier, so
+`menhir sync --send-observation` works with `MENHIR_AGENT_KEY` (an operator key also works).
+
+### Who published a project
+
+Every committed structure publication records, on the project's identity and in the same
+statement as the publication guard, `last_write_by`, `last_write_source`
+(`observation:<upload_id>` for remote applies, the session id for local writes,
+`system:watcher` / `system:rescan` for background writes), `last_write_auth` and
+`last_write_at` (server time). A refused write leaves the previous attribution untouched.
+`query_structure(query_type="projects")` returns these as a `last_write` object (`null`
+for a project never attributed). `last_write_auth` is `verified` for a client token or
+OAuth identity, `self_declared` under the shared static key (the user id is then a header
+the caller chose, so the per-user staged-bytes cap is a fairness limit, not isolation), and
+`system` for background writes.
 
 `host_repository` and `unhost_repository` refuse a remote URL that produces
 an empty remote key (empty URL, or an invalid port).

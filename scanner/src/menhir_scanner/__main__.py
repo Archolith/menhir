@@ -22,10 +22,14 @@ def _send(
     from .snapshot.upload_client import ObservationUploader, SnapshotUploadError
 
     url = os.environ.get("MENHIR_BACKEND_URL", "").strip()
-    key = os.environ.get("MENHIR_OPERATOR_KEY", "").strip()
+    key = (
+        os.environ.get("MENHIR_AGENT_KEY", "").strip()
+        or os.environ.get("MENHIR_OPERATOR_KEY", "").strip()
+    )
     if not url or not key:
         sys.exit(
-            "Set MENHIR_BACKEND_URL and MENHIR_OPERATOR_KEY to stage an observation."
+            "Set MENHIR_BACKEND_URL and MENHIR_AGENT_KEY (or MENHIR_OPERATOR_KEY) "
+            "to stage an observation."
         )
     try:
         outcome = ObservationUploader(url, auth_key=key).upload_bytes(
@@ -51,8 +55,13 @@ def _send(
             f"Observation not applied ({ascii(str(applied.get('code', 'unknown')))}): "
             f"{ascii(str(applied.get('message', '')))}"
         )
+    # Same line as `menhir sync --send-observation`; values are escaped like the other output.
+    def field(name: str) -> str:
+        return ascii(str(applied.get(name, "unknown")))[1:-1]
+
     print(
-        f"Applied observation to project {ascii(str(applied.get('project_id', 'unknown')))}."
+        f"Applied observation: {field('outcome')} "
+        f"(project {field('project_id')}, scan generation {field('scan_generation')})"
     )
 
 
@@ -62,7 +71,7 @@ def main() -> None:
     parser.add_argument(
         "--send-observation",
         metavar="PROJECT_KEY",
-        help="Send metadata to MENHIR_BACKEND_URL using MENHIR_OPERATOR_KEY and apply it.",
+        help="Send metadata to MENHIR_BACKEND_URL using MENHIR_AGENT_KEY (or MENHIR_OPERATOR_KEY) and apply it.",
     )
     parser.add_argument("--name", help="Project display name (default: directory name).")
     parser.add_argument(

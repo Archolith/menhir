@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.base.graph_reads import CROSS_NAMESPACE_QUERY
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
 from menhir.domain.namespace import namespace_to_group_id
@@ -114,6 +115,7 @@ ENTITY_SCOPE_COUNT_QUERY = (
 )
 
 
+@graph_operations("build_reports")
 class BuildReportQueries:
     """Runs the build-report statements through a `Neo4jRepository`-shaped ``execute``."""
 

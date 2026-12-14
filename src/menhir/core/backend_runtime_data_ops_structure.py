@@ -160,12 +160,18 @@ class StructureOpsMixin:
                 ),
                 name=f"menhir-symbol-rescan-{name}",
             )
+        from menhir.core.request_context import request_write_auth
+        from menhir.infrastructure.structure_write_fence import WriteAttribution
+
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.write_project_structure,
                 scan_obj,
                 session_id,
                 user_id,
+                attribution=WriteAttribution(
+                    by=user_id, source=session_id, auth=request_write_auth()
+                ),
             )
         )
 
@@ -181,6 +187,10 @@ class StructureOpsMixin:
 
         _log = _logging.getLogger(__name__)
         from menhir.domain.project_identity import ProjectIdentityRefused as _Refused
+        from menhir.infrastructure.structure_write_fence import (
+            WRITE_AUTH_SYSTEM,
+            WriteAttribution,
+        )
         from menhir.services.remote_projects import refuse_if_remote
 
         try:
@@ -256,6 +266,9 @@ class StructureOpsMixin:
                 fresh_scan,
                 session_id,
                 user_id,
+                attribution=WriteAttribution(
+                    by=user_id, source="system:rescan", auth=WRITE_AUTH_SYSTEM
+                ),
             )
             _log.info(
                 "Background symbol rescan complete: project=%s symbols=%d",
