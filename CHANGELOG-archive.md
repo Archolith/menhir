@@ -1,3 +1,19 @@
+## 2026-12-11 - Split the FalkorBackend god file into core and topic mixins
+
+- `src/menhir/infrastructure/falkor_backend/__init__.py` (1,842 lines) is now
+  an 84-line facade owning construction/driver access and composing
+  `core.py` (replay-instant helpers/constants) plus 12 topic mixins
+  (factories, coverage/structure, memory reads, schema/namespaces, structure
+  writes, timeline, fences/factories, exports, timeline replay, reads/
+  provenance, verbatim replay, backend reads), largest 366 lines. Bodies
+  moved verbatim; signatures and `cypher_engine` unchanged.
+- Erasure copier registry and auto-mutation census entries retargeted to
+  `TimelineReplayMixin` in `falkor_backend.timeline_replay`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +13: the new submodules join the existing
+  lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the Neo4jBackend god file into core and delegate mixins
 
 - `src/menhir/infrastructure/neo4j_backend/__init__.py` (1,919 lines, 133
