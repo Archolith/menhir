@@ -22,6 +22,11 @@
   the identity's `last_observation_at`, and a later apply whose start is not after the
   stored value is refused (`StaleObservation`, surfaced as `observation.stale_order`).
   Local ingest passes no observation time and is unaffected.
+- The standalone scanner (`python -m menhir_scanner PATH --send-observation KEY`) sends the same
+  envelope, accepts `--name` and `--host-label`, and applies after validation, like `menhir sync`.
+- FalkorDB: the name-ownership check in the publication guard collects owner ids before matching
+  rival identities. The previous form failed with "No record was given to locate a value with
+  alias owner" when no project entity matched the name yet.
 - An apply whose scan generation is superseded by a concurrent write is retried, up to three
   attempts in all; the result reports `attempts`.
 - The remote-project lookup fails closed: when the graph cannot answer it, local ingest and

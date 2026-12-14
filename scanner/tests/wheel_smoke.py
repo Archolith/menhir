@@ -41,11 +41,17 @@ class InstalledScannerTest(unittest.TestCase):
                 patch.object(
                     ObservationUploader,
                     "_call",
-                    side_effect=[begin, {}, {"state": "VALIDATED"}],
+                    side_effect=[
+                        begin,
+                        {},
+                        {"state": "VALIDATED"},
+                        {"applied": True, "outcome": "written", "project_id": "p-1"},
+                    ],
                 ) as call,
             ):
                 main()
                 self.assertIn("receipt-1", output.getvalue())
+                self.assertIn("Applied observation to project 'p-1'", output.getvalue())
                 self.assertNotIn("private-key", output.getvalue())
                 self.assertEqual(
                     [item.args[0] for item in call.call_args_list],
@@ -53,10 +59,17 @@ class InstalledScannerTest(unittest.TestCase):
                         "begin_project_observation",
                         "put_project_observation_chunk",
                         "get_project_observation_status",
+                        "apply_project_observation",
                     ],
                 )
                 self.assertEqual(
                     call.call_args_list[0].args[1]["project_key"], "sample"
+                )
+                self.assertEqual(
+                    call.call_args_list[0].args[1]["root_path"], str(root.resolve())
+                )
+                self.assertEqual(
+                    call.call_args_list[3].args[1], {"upload_id": "receipt-1"}
                 )
                 contract = observation_contract()
                 begin_args = call.call_args_list[0].args[1]

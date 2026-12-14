@@ -826,7 +826,6 @@ def _project_publication_statement(
         _STRUCTURE_PUBLICATION_GUARD_CYPHER,
         _STRUCTURE_OBSERVATION_ORDER_CYPHER,
         _STRUCTURE_NAME_OWNERSHIP_CYPHER,
-        _STRUCTURE_OBSERVATION_RECORD_CYPHER,
         "WITH p AS identity, true AS gate",
     ]
     for i, (query, params, rows) in enumerate(reads):
@@ -842,6 +841,11 @@ CALL {{ WITH gate
 WITH identity, gate, actual{i}
 WHERE coalesce(actual{i}=$snapshot{i},false)
 """)
+    # Record the observation only after the mtime snapshot gates: a gate that filters the row
+    # returns no rows WITHOUT an error, so nothing earlier rolls back. Every step below either
+    # keeps its row or raises, and a raise rolls this SET back with the writes.
+    # test_concurrent_observation_order_ends_at_newer_falkor exercises the filtered gate.
+    parts.append("WITH identity AS p" + _STRUCTURE_OBSERVATION_RECORD_CYPHER)
     parts.append("WITH 0 AS stage_initial")
     previous = "stage_initial"
     edge_counts = ["$project_fixed_edges"]

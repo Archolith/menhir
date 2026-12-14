@@ -281,8 +281,9 @@ _STRUCTURE_NAME_OWNERSHIP_CYPHER = """
         OPTIONAL MATCH (owner:Entity {structure_project: $structure_name, structure_role: 'project'})
         WHERE owner.structure_project_id IS NOT NULL
           AND owner.structure_project_id <> $project_id
-        OPTIONAL MATCH (rival:ProjectIdentity {project_id: owner.structure_project_id})
-        WHERE coalesce(rival.state, 'bound') = 'bound'
+        WITH p, collect(owner.structure_project_id) AS owner_ids
+        OPTIONAL MATCH (rival:ProjectIdentity)
+        WHERE rival.project_id IN owner_ids AND coalesce(rival.state, 'bound') = 'bound'
         WITH p, count(rival) AS rival_owners
         WHERE rival_owners = 0
 """
