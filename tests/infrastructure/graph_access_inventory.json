@@ -801,8 +801,27 @@
     "query": 3
   },
   "src/menhir/infrastructure/todo_repository.py": {
-    "driver": 19,
-    "query": 17
+    "driver": 1
+  },
+  "src/menhir/infrastructure/todo_repository_create.py": {
+    "driver": 5,
+    "query": 5
+  },
+  "src/menhir/infrastructure/todo_repository_lifecycle.py": {
+    "driver": 4,
+    "query": 4
+  },
+  "src/menhir/infrastructure/todo_repository_links.py": {
+    "driver": 2,
+    "query": 2
+  },
+  "src/menhir/infrastructure/todo_repository_read.py": {
+    "driver": 4,
+    "query": 4
+  },
+  "src/menhir/infrastructure/todo_repository_search.py": {
+    "driver": 3,
+    "query": 2
   },
   "src/menhir/infrastructure/tool_event_repository.py": {
     "construction": 1,

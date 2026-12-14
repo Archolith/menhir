@@ -78,6 +78,22 @@
   `CHANGELOG.md` and `CHANGELOG-archive.md`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
+## 2026-12-12 - Split todo_repository into core and topic mixins
+
+- `src/menhir/infrastructure/todo_repository.py` (1,104 lines) is now a
+  facade keeping the `neo4j` annotation and `__init__`, composing
+  `todo_repository_core.py` (shared constants/helpers) and five mixins
+  (`_create`, `_links`, `_lifecycle`, `_read`, `_search`), largest 295
+  lines. Bodies moved verbatim; repository attribute set and all
+  signatures unchanged.
+- Erasure copier registry, auto-mutation census, cf127 tenancy baseline
+  (3 redistributed to read 2 + search 1), cf150 consumer list, and cf158
+  converted-site list retargeted to the owning submodules (incl. the
+  online `uuid4` patch seam moving to the create module).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split turn_evidence_repository into core and topic mixins
 
 - `src/menhir/infrastructure/turn_evidence_repository.py` (1,159 lines)
@@ -126,22 +142,3 @@
 - `src/menhir/infrastructure/graph_repository_contracts.py` (new), `graph_backend.py`, `neo4j_backend/__init__.py`, `falkor_backend/__init__.py` (#1257, integrated Codex implementation above): typed `Protocol` contracts for the todos/candidates/verifiers/view-projection-repairs accessors on the base class and both concrete backends, guarded by signature-parity tests. `src/menhir/infrastructure/graph_telemetry.py` (new) emits backend/operation/query-fingerprint/outcome/rows at DEBUG from both store `execute` boundaries (never query text or params). `tests/infrastructure/test_graph_access_boundary.py` derives the GraphBackend operation inventory from source and fails CI on undeclared operations invoked from proven backend receivers.
 - Review fixes on this branch (#1252/#1254 + CI guards): verifier adoption selection runs in Python before any mutation (conflicting stored key disqualifies even an old `:Verifier`, keyless fallback requires the complete normalized binding including params, canonical identity preferred, ambiguity fails closed, Falkor copy-adoption refuses cross-silo/unexpected edges and preserves edge `created_at`); `ViewProjectionRepairService` surfaces `GraphOperationNotImplemented` instead of recording it as a dispatch failure; neo4j `ANN401` and Falkor artifact `C901` ratchet violations fixed without raising baselines, adoption uses the dialect clock, and the census classifies the adoption delete.
 - Tests: offline stub parity suites per repository plus `tests/infrastructure/test_repository_backend_parity.py`, one parametrized both-engine workflow suite (TODO preview/reminder, candidate promotion, verifier evidence + legacy adoption, repair fencing, orphan safeguards, artifact prepare-twice) that runs on disposable Neo4j/FalkorDBLite in CI. Two existing Neo4j tests updated for the stricter activation verification and new preflight counters.
-
-## 2026-12-12 - Split mcp/contracts into core and topic modules
-
-- `src/menhir/mcp/contracts.py` (973 lines) is now a facade
-  re-exporting the full original surface from `contracts_core.py`
-  (JSON helpers, `ToolScope`, tier allow; logger name preserved)
-  and five modules (`_query_auth` — allowlist cache/proxy and the
-  mutable add_memory rate-limit state with its mutators, `_scope`,
-  `_resource`, `_metadata`, `_tool`), largest 390 lines. Bodies
-  moved verbatim; module name set (68) and all signatures unchanged.
-- Test seams retargeted from the facade to the resolving
-  submodules (81 `monkeypatch.setattr(contracts, ...)` sites across
-  20 files, plus `patch.object`/string-target forms in the
-  cf118/precompute/destructive-audit tests, the cf89 sweep-cursor
-  assignments and cf115 source scan); the REST-route bind fixture
-  also patches the facade names `route_tools` resolves at call time.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +2).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
