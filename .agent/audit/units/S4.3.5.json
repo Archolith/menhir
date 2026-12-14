@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "S4.3.5",
+  "title": "Todo persistence, lifecycle and tools",
+  "responsibility": "Persist and lifecycle-manage :Todo nodes directly, bypassing enrichment, in the Neo4j TodoRepository and the Falkor FalkorTodoRepository: create with scrubbed content, coerced priority, unambiguous REFERENCES_FILE/HAS_LOCATION links and optional reminder/CREATED_FROM edges, list/get/search, close/delete, resolve/reopen/supersede as single-statement transitions, memory-to-todo links and stale closing, exposed through the nine ops MCP tools; the Falkor facade and _core are owned here but their _ARTIFACT_* constants and reconciliation constraint map are strays belonging to S4.3.2/S4.3.4/S4.3.7.",
+  "parent": "S4.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/todo_repository.py",
+    "src/menhir/infrastructure/todo_repository_core.py",
+    "src/menhir/infrastructure/todo_repository_create.py",
+    "src/menhir/infrastructure/todo_repository_lifecycle.py",
+    "src/menhir/infrastructure/todo_repository_links.py",
+    "src/menhir/infrastructure/todo_repository_read.py",
+    "src/menhir/infrastructure/todo_repository_search.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py",
+    "src/menhir/mcp/tools/ops/add_todo.py",
+    "src/menhir/mcp/tools/ops/close_stale_todos.py",
+    "src/menhir/mcp/tools/ops/close_todo.py",
+    "src/menhir/mcp/tools/ops/get_todo.py",
+    "src/menhir/mcp/tools/ops/link_memory_to_todo.py",
+    "src/menhir/mcp/tools/ops/list_todos.py",
+    "src/menhir/mcp/tools/ops/reopen_todo.py",
+    "src/menhir/mcp/tools/ops/resolve_todo.py",
+    "src/menhir/mcp/tools/ops/supersede_todo.py"
+  ],
+  "watches": [
+    "src/menhir/domain/todo_location.py",
+    "src/menhir/core/backend_client_ops_todos.py",
+    "src/menhir/core/backend_protocol_todos.py",
+    "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
+    "src/menhir/mcp/ownership.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/todo_repository.py#TodoRepository",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py#FalkorTodoRepository",
+    "src/menhir/mcp/tools/ops/add_todo.py#AddTodoTool",
+    "src/menhir/mcp/tools/ops/close_stale_todos.py#CloseStaleTodosTool",
+    "src/menhir/mcp/tools/ops/close_todo.py#CloseTodoTool",
+    "src/menhir/mcp/tools/ops/get_todo.py#GetTodoTool",
+    "src/menhir/mcp/tools/ops/link_memory_to_todo.py#LinkMemoryToTodoTool",
+    "src/menhir/mcp/tools/ops/list_todos.py#ListTodosTool",
+    "src/menhir/mcp/tools/ops/reopen_todo.py#ReopenTodoTool",
+    "src/menhir/mcp/tools/ops/resolve_todo.py#ResolveTodoTool",
+    "src/menhir/mcp/tools/ops/supersede_todo.py#SupersedeTodoTool"
+  ],
+  "tests": [
+    "tests/test_todo.py",
+    "tests/infrastructure/test_todo_parity_offline.py",
+    "tests/test_high_wave4_pin_scope.py",
+    "tests/test_object_ownership_at_load.py",
+    "tests/test_secret_scrub_writers.py",
+    "tests/test_context_todo_namespace_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Create scrubs and coerces at repo level, links only unambiguous files. Neo4j _VALID_PRIORITIES is {low,normal,high} (src/menhir/infrastructure/todo_repository_core.py:11); create_todo applies ensure_scrubbed(content), coerces any other priority to 'normal' and normalize_namespace(namespace) (src/menhir/infrastructure/todo_repository_create.py:146-148), writes status='open' (:164), and _write_locations MERGEs REFERENCES_FILE only in the candidate_count=1 FOREACH (:92-93), otherwise marking file_not_found/ambiguous_file (:84-91). Falkor strips then scrubs, raises ValueError on empty clean content, and coerces priority the same way (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py:133-136), with the same candidate_count=1 FOREACH (:78-79). The MCP tool is stricter: add_todo refuses an invalid priority before any backend call (src/menhir/mcp/tools/ops/add_todo.py:72-76)."
+    },
+    {
+      "id": "I2",
+      "text": "KNOWN GAP #1295: CREATED_FROM ignores the namespace on both engines; no tenant-scoping is claimed for this edge. Neo4j matches (todo:Todo {uuid}) and OPTIONAL MATCH (ep:Episodic {uuid}) then CREATEs CREATED_FROM with no namespace predicate (src/menhir/infrastructure/todo_repository_create.py:229-238). Falkor matches (n:Todo {uuid}) and (ep:Episodic {uuid}) then MERGEs CREATED_FROM, also with no namespace predicate (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py:203-210)."
+    },
+    {
+      "id": "I3",
+      "text": "Lifecycle transition is a single statement. Neo4j resolve_todo delegates open->closed, reminder completed, set_closed_at=True (src/menhir/infrastructure/todo_repository_lifecycle.py:35-43) and reopen_todo delegates closed->open, reminder open, set_closed_at=False (:59-68); _lifecycle_transition is one execute that MERGEs the lifecycle edge, SETs t.status/t.closed_at and the OPTIONAL reminder status (:91-104), requiring m.scope='PERSISTENT', m.structure_role IS NULL and t.namespace IN [coalesce(m.namespace,$default_ns),$default_ns] (:95-98). Falkor delegates identically (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py:18-39) in one execute with MERGE+SET+reminder (:62-75)."
+    },
+    {
+      "id": "I4",
+      "text": "Reopen refuses when a successor exists, and supersede guards both ends. Neo4j reopen passes require_no_successor=True (src/menhir/infrastructure/todo_repository_lifecycle.py:67), which builds AND NOT (t)-[:SUPERSEDED_BY]->(:Todo) into the status WHERE (:86-94). supersede_todo refuses old==new (:169-170), requires both todos open with no outgoing SUPERSEDED_BY, MERGEs the edge and closes old in one statement (:175-188), with coalesce(t_new.namespace,$default_ns) IN [coalesce(t_old.namespace,$default_ns),$default_ns] (:181-182). Falkor supersede expresses the same two no-successor guards as OPTIONAL MATCH count=0 for old and new (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py:103-112)."
+    },
+    {
+      "id": "I5",
+      "text": "KNOWN GAP #1294 (link whitelist): the domain single source is TODO_LINK_RELATIONS={mentions:MENTIONS_TODO, addresses:ADDRESSES_TODO} (src/menhir/domain/todo_location.py:320-323). Neo4j aliases it (src/menhir/infrastructure/todo_repository_core.py:26) and link_memory_to_todo returns unsupported_relation outside the map (src/menhir/infrastructure/todo_repository_links.py:38-40), else requires a PERSISTENT non-structural memory and t.namespace IN [coalesce(m.namespace,$default_ns),$default_ns] (:46-51). Falkor hardcodes {addresses,blocks,informs,related} instead (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:24-29) and links through that map (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:263-265), so 'mentions' passes the domain/tool whitelist (src/menhir/mcp/tools/ops/link_memory_to_todo.py:14,57-63) but is unsupported on Falkor, while blocks/informs/related are accepted only there."
+    },
+    {
+      "id": "I6",
+      "text": "KNOWN GAP #1294 (caps and widening): Neo4j list_todos clamps limit to 1..200 (src/menhir/infrastructure/todo_repository_read.py:86) and, when namespace is supplied, widens to [normalize_namespace(namespace),DEFAULT_NAMESPACE] (:87-89), else namespaces=None (:87-89,94). Neo4j search clamps limit to 1..50 (src/menhir/infrastructure/todo_repository_search.py:43), scans up to _SEARCH_SCAN_CAP=200 when scoped (src/menhir/infrastructure/todo_repository_core.py:23; src/menhir/infrastructure/todo_repository_search.py:76), then post-filters in Python by namespace and breaks at safe_limit (:83-87). Falkor diverges: list allows status 'superseded' and clamps to 500 (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:28-29) versus Neo4j _VALID_STATUSES {open,closed} (src/menhir/infrastructure/todo_repository_core.py:14), and its search scan cap is 500 (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:44) used at src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py:222 with post-filter at :229-233. With namespace omitted both list paths build namespaces=None (src/menhir/infrastructure/todo_repository_read.py:87-89; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:30-32), so tenant-scoping is not claimed for unscoped calls."
+    },
+    {
+      "id": "I7",
+      "text": "close_stale_todos: dry-run by default, days clamped 1..365, exact namespace on Neo4j only. Neo4j defaults older_than_days=60, dry_run=True (src/menhir/infrastructure/todo_repository_search.py:90-92), clamps safe_days=max(1,min(older_than_days,365)) (:111), and when scoped adds AND n.namespace=$namespace with normalize_namespace (:113-117); dry_run returns closed_count=0 with preview (:133-140), otherwise it closes by uuid list and completes reminders (:143-154). The tool defaults dry_run=True and clamps again (src/menhir/mcp/tools/ops/close_stale_todos.py:10,51). Falkor defaults and clamp match (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:179-185,198) but builds namespace_spellings(namespace) and AND _TODO_NAMESPACE (:197-201) rather than Neo4j exact equality, so the exact-match claim is Neo4j-only on the cited lines."
+    },
+    {
+      "id": "I8",
+      "text": "Delete removes locations and reminders on both engines; repo-level close is not uniformly namespace-scoped. Neo4j delete_todo OPTIONAL MATCHes HAS_REMINDER and HAS_LOCATION then DETACH DELETE n,r,l (src/menhir/infrastructure/todo_repository_read.py:47-58); Falkor delete_todo does the same DETACH DELETE (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:246-258). By contrast Neo4j close_todo(uuid) has no namespace parameter and filters only status='open' (src/menhir/infrastructure/todo_repository_read.py:19-38), while Falkor close_todo(uuid,namespace=None) applies namespace_spellings/_TODO_NAMESPACE (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:155-178)."
+    },
+    {
+      "id": "I9",
+      "text": "Close and link check ownership at the tool layer, before the backend call. close_todo tool runs foreign_object_refusal on the todo uuid via backend.get_todo, raises outside_namespace, then calls backend.close_todo(uuid) with no namespace argument (src/menhir/mcp/tools/ops/close_todo.py:40-49). link_memory_to_todo tool checks both the todo and the memory (src/menhir/mcp/tools/ops/link_memory_to_todo.py:66-81) after its relation whitelist (:57-63); resolve_todo and reopen_todo tools check both objects the same way (src/menhir/mcp/tools/ops/resolve_todo.py:48-65; src/menhir/mcp/tools/ops/reopen_todo.py:44-61), and supersede_todo checks both todo uuids (src/menhir/mcp/tools/ops/supersede_todo.py:53-65). The helper returns None (proceed) when unpinned, when the object is the caller's, or when it does not exist anywhere (src/menhir/mcp/ownership.py:54-55), so this is a transport pre-check, not a repo tenant guarantee."
+    },
+    {
+      "id": "I10",
+      "text": "Facade composition and strays: Neo4j TodoRepository composes the five todo mixins (src/menhir/infrastructure/todo_repository.py:78-85). FalkorTodoRepository composes only the three todo mixins (src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py:108-113) but the facade also imports FalkorArtifactRepository/FalkorWorkArtifactRepository from non-owned modules (:50-51) and re-exports _ARTIFACT_TRUSTED_CONFIDENCE and _ARTIFACT_RECONCILIATION_CONSTRAINTS (:66-67). In _core, _ARTIFACT_TRUSTED_CONFIDENCE=0.9 (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:71) and _ARTIFACT_RECONCILIATION_CONSTRAINTS maps four names to (label,properties) tuples asserted equal to ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS (:78-89); these _ARTIFACT_* constants and the reconciliation constraint map are strays belonging to S4.3.2/S4.3.4/S4.3.7, not todo lifecycle behaviour."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

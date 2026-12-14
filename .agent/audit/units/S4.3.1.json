@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "S4.3.1",
+  "title": "WorkArtifact lifecycle model and document shape",
+  "responsibility": "Pure domain model for WorkArtifact engineering documents: five artifact types and their per-type status machines (including terminal SUPERSEDED/DEFERRED), registration and transition legality, the supersession Cypher predicate and namespace-compatibility rule, declarable artifact relations, the OpenQuestion machine, frontmatter declaration and Status-header normalization, embodiment source properties, and document shape contracts whose verdicts are recorded at ingest without rejecting nonconforming documents.",
+  "parent": "S4.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/work_artifact.py",
+    "src/menhir/domain/artifact_shape.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/base/work_artifact_base_register.py",
+    "src/menhir/infrastructure/base/work_artifact_base_write.py",
+    "src/menhir/infrastructure/base/work_artifact_base_relationships.py",
+    "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+    "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+    "src/menhir/infrastructure/work_artifact_repository.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/work_artifact.py#can_transition",
+    "src/menhir/domain/work_artifact.py#resolve_registration",
+    "src/menhir/domain/work_artifact.py#supersession_cypher",
+    "src/menhir/domain/work_artifact.py#relation_is_legal",
+    "src/menhir/domain/work_artifact.py#question_can_transition",
+    "src/menhir/domain/work_artifact.py#status_from_header",
+    "src/menhir/domain/work_artifact.py#normalize_declarations",
+    "src/menhir/domain/artifact_shape.py#validate_shape"
+  ],
+  "tests": [
+    "tests/test_artifact_shape.py",
+    "tests/test_cf48_domain_owns_artifact_predicates.py",
+    "tests/test_cf122_status_header_widths.py",
+    "tests/test_artifact_tools.py",
+    "tests/test_cf76_default_namespace_single_source.py",
+    "tests/test_artifact_reconciliation.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Five types and per-type statuses: ArtifactType defines plan/review/investigation/implementation_report/handoff (src/menhir/domain/work_artifact.py:34-39) and ARTIFACT_TYPES is exactly that frozenset (:50-56); TERMINAL_ANY is {SUPERSEDED, DEFERRED} (:80-83) and INITIAL_STATUS maps plan->PROPOSED, review/investigation/handoff->OPEN, implementation_report->DRAFT (:134-140). valid_statuses(type) is frozenset(_FORWARD[type]) | TERMINAL_ANY, with an unknown type defaulting to {} so only the terminal pair remains (:160-163). Forward edges are per-type in _FORWARD (:87-131), e.g. plan PROPOSED->REVIEWED->APPROVED->IMPLEMENTING->IMPLEMENTED (:88-94) and implementation_report DRAFT->{READY_FOR_REVIEW,COMPLETE} (:111-122)."
+    },
+    {
+      "id": "I2",
+      "text": "can_transition is fail-closed in order: unknown type (not in _FORWARD) -> False (src/menhir/domain/work_artifact.py:176-177); to SUPERSEDED -> False (:178-179); self-transition -> False (:180-181); from_status not in valid_statuses(type) -> False (:182-183). Otherwise a TERMINAL_ANY target (in practice DEFERRED, SUPERSEDED already excluded) is allowed iff from_status is non-terminal (:184-185), and any other target must be in _FORWARD[type][from_status] (:186). legal_next_statuses returns empty for an unknown type and otherwise {target in valid_statuses | can_transition} (:301-314). The repository transition_status mirrors the SUPERSEDED refusal with reason supersession_requires_replacement before calling can_transition (src/menhir/infrastructure/base/work_artifact_base_register.py:286-295)."
+    },
+    {
+      "id": "I3",
+      "text": "resolve_registration raises ValueError for an unknown type (src/menhir/domain/work_artifact.py:200-201), defaults a falsy status to INITIAL_STATUS[type] (:202), raises for a resolved SUPERSEDED with supersede_artifact guidance (:203-207), and raises for any resolved status not in valid_statuses(type) (:208-209); otherwise it returns the resolved status (:210). create_artifact delegates to it before writing (src/menhir/infrastructure/base/work_artifact_base_write.py:63-65), and _write_source calls require_known_medium (src/menhir/domain/work_artifact.py:213-217; caller src/menhir/infrastructure/base/work_artifact_base_write.py:133)."
+    },
+    {
+      "id": "I4",
+      "text": "supersession_cypher(new,old) emits AND-joined predicates: same artifact_type (src/menhir/domain/work_artifact.py:289), distinct artifact_uuid (:290), new type IN $known_types (:291), both statuses IN $valid_statuses_by_type[type] (:292-293), NOT old.status IN $terminal (:294) and NOT new.status IN $terminal (:295-296, with the #678 cycle comment at :295), plus namespace_compatibility_cypher(owner=new, subordinate=old) (:297). That helper emits '<subordinate>.namespace IN [<owner>.namespace, $default_ns]' (:259), the Cypher form of namespaces_are_compatible (subordinate in (owner, DEFAULT)) (:226-246). SUPERSESSION_PARAMS binds terminal=sorted(TERMINAL_ANY) and per-type sorted valid_statuses (:262-269); supersede_artifact splices the fragment into one statement that MERGEs SUPERSEDES and SETs old.status=SUPERSEDED (src/menhir/infrastructure/base/work_artifact_base_relationships.py:125-130)."
+    },
+    {
+      "id": "I5",
+      "text": "ARTIFACT_RELATIONS has only reviews/implements/informs keys with (edge, source types, target types) (src/menhir/domain/work_artifact.py:393-416); SUPERSEDES is deliberately absent because only supersede_artifact creates it with the status move (:389-392, SUPERSEDES_EDGE :420). relation_is_legal returns (False,'unsupported_relation') for a missing spec (:437-439), (False,'illegal_source_type') (:441-442), (False,'illegal_target_type') (:443-444), else (True,None) (:445). link_artifacts pre-checks relation not in ARTIFACT_RELATIONS -> unsupported_relation (src/menhir/infrastructure/base/work_artifact_base_relationships.py:50-55), then applies relation_is_legal to stored types (:74-76) and namespaces_are_compatible(source_ns,target_ns) (:80-85)."
+    },
+    {
+      "id": "I6",
+      "text": "Question machine: _QUESTION_FORWARD is open->{answered,deferred}, answered->{}, deferred->{} (src/menhir/domain/work_artifact.py:479-483); question_can_transition(from,to) is exactly 'to in _QUESTION_FORWARD.get(from, frozenset())' (:486-488), so unknown, self and terminal-from transitions all fail closed. question_statuses_allowing(to) returns the sources whose forward set contains to, empty for an unrecognised target (:491-502). The repository answer_question/defer_question bind sorted(question_statuses_allowing(ANSWERED/DEFERRED)) as the compare-and-set guard (src/menhir/infrastructure/base/work_artifact_base_questions.py:100, :125)."
+    },
+    {
+      "id": "I7",
+      "text": "validate_shape: no contract (SHAPE_CONTRACTS.get(type) is None) -> ShapeReport(UNCHECKED) with no findings (src/menhir/domain/artifact_shape.py:159-161); only if a contract exists, an empty/whitespace/None document -> NONCONFORMING with a single REQUIRED empty_document finding (:163-168). For non-empty documents the status is NONCONFORMING iff any finding is REQUIRED, else CONFORMING (:212-214), so RECOMMENDED-only findings stay CONFORMING. ShapeReport.as_properties stores shape_violations as the codes of REQUIRED findings and shape_warnings as the codes of RECOMMENDED findings (:115-126, required_failures :111-113). record_shape persists as_properties() and never rejects the write (src/menhir/infrastructure/base/work_artifact_base_declarations.py:52-64)."
+    },
+    {
+      "id": "I8",
+      "text": "Contracts: implementation_report requires WRAPUP_REQUIRED_SECTIONS (8 names, src/menhir/domain/artifact_shape.py:44-53) and WRAPUP_REQUIRED_FIELDS {Date,Agent,Model,Status,Commits} (:56-58) via SHAPE_CONTRACTS (:77-80); plan/review/investigation require only the Status field (plan also recommends an Open Questions section) (:81-86, _MINIMAL_FIELDS :63); handoff requires no sections/fields and only recommends Date, but ShapeContract.requires_title defaults True (:67-73, :92). Extraction: sections are H2+ headings only (:138-140), fields match _FIELD_RE which requires a non-space after the colon (:131, :143-145), has_title is any H1 (:148-149); missing required title/sections/fields emit REQUIRED findings (:176-194) and missing recommended ones emit RECOMMENDED (:196-210), with names compared via _normalize (:134-135, :172-173)."
+    },
+    {
+      "id": "I9",
+      "text": "status_from_header: empty/blank raw -> (None,'no_status_header') (src/menhir/domain/work_artifact.py:358-359); it strips *_` , lowercases, truncates at the delimiters ( , em-dash, en-dash, ' - ', comma, semicolon, colon) (:360-363), then tries leading word sequences widest-first against STATUS_HEADER_ALIASES (:367-373), returning (None,'unrecognized_status') if none match (:374-375) or (None,'status_invalid_for_type') if the mapped status is not in valid_statuses(type) (:376-377), else (mapped,None) (:378). normalize_declarations lowercases/strips keys, reports unknown keys as ignored with reason 'unsupported_declaration_key' (:578-583), skips empty targets (:586-588), assigns a global ordinal across keys (:589-597) and returns (references,ignored) (:599); DECLARATION_KEYS maps reviews/implements/informs->artifact_relation, supersedes->supersession, about->subject, todos->todo (:522-529)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

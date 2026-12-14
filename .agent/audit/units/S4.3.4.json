@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "id": "S4.3.4",
+  "title": "Reconciliation execution, source relocation and entry points",
+  "responsibility": "Execute corpus reconciliation from a read-only audit through digest-gated apply of SAFE actions and CAS cursor advancement, relocate or refresh artifact sources by UUID or locator with in-statement collision and freshness checks, collect filesystem and Git evidence, and expose the CLI and MCP entry points; in memory_graph_adapter_work_artifacts.py only the reconciliation delegates (fetch_artifact_corpus_audit, relocate_artifact_source, reconcile_file_event_source, :100-259) belong here, while its TODO delegates (:18-47, :261-291, stray owned by S4.3.5) and artifact-read delegates (:53-98, stray owned by S4.3.2) are out of this unit's responsibility.",
+  "parent": "S4.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/artifact_reconciliation_service.py",
+    "src/menhir/infrastructure/artifact_corpus_scanner.py",
+    "src/menhir/infrastructure/base/work_artifact_base_snapshots.py",
+    "src/menhir/infrastructure/base/work_artifact_base_sources.py",
+    "src/menhir/infrastructure/work_artifact_repository.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+    "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
+    "src/menhir/cli/artifacts.py",
+    "src/menhir/mcp/tools/ops/audit_artifact_corpus.py",
+    "src/menhir/mcp/tools/ops/relocate_artifact_source.py"
+  ],
+  "watches": [
+    "src/menhir/domain/artifact_reconciliation_planner.py",
+    "src/menhir/domain/artifact_reconciliation_model.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+    "src/menhir/infrastructure/base/work_artifact_base.py",
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/mcp/ownership.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/artifact_reconciliation_service.py#ArtifactReconciliationService",
+    "src/menhir/infrastructure/artifact_corpus_scanner.py#collect_git_evidence",
+    "src/menhir/infrastructure/artifact_corpus_scanner.py#scan_corpus",
+    "src/menhir/infrastructure/base/work_artifact_base_snapshots.py#SnapshotMixin",
+    "src/menhir/infrastructure/base/work_artifact_base_sources.py#SourceMixin",
+    "src/menhir/infrastructure/work_artifact_repository.py#WorkArtifactRepository",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py#FalkorWorkArtifactRepository",
+    "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py#WorkArtifactsMixin",
+    "src/menhir/cli/artifacts.py#reconcile",
+    "src/menhir/cli/artifacts.py#relocate",
+    "src/menhir/mcp/tools/ops/audit_artifact_corpus.py#AuditArtifactCorpusTool",
+    "src/menhir/mcp/tools/ops/audit_artifact_corpus.py#audit_artifact_corpus",
+    "src/menhir/mcp/tools/ops/relocate_artifact_source.py#RelocateArtifactSourceTool",
+    "src/menhir/mcp/tools/ops/relocate_artifact_source.py#relocate_artifact_source"
+  ],
+  "tests": [
+    "tests/test_artifact_reconciliation_entrypoints.py",
+    "tests/test_artifact_source_reconciliation_io.py",
+    "tests/test_artifact_reconciliation_live.py",
+    "tests/test_scan_symlink_containment.py",
+    "tests/core/test_corpus_audit_path_containment.py",
+    "tests/mcp/test_error_contract_ops.py",
+    "tests/infrastructure/test_artifact_parity_offline.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Both MCP tools are NAMESPACED scope: AuditArtifactCorpusTool sets scope = ToolScope.NAMESPACED, oauth menhir:write, read_only_hint=True (src/menhir/mcp/tools/ops/audit_artifact_corpus.py:53-57) and RelocateArtifactSourceTool sets scope = ToolScope.NAMESPACED, oauth menhir:write, read_only_hint=False (src/menhir/mcp/tools/ops/relocate_artifact_source.py:60-68). Service audit is read-only in its body: it requires an explicit repository (:203), reads the cursor, collects Git evidence, scans the corpus and calls only list_artifact_source_snapshots, list_unscoped_artifact_source_snapshots and list_work_artifact_identities before plan_reconciliation (src/menhir/services/artifact_reconciliation_service.py:205-246); the SourceRepository protocol states audit only calls read methods (:49-50). Its optional namespace (:190) is passed to all three graph reads (:213-227), and in the snapshot mixin each read filters only when namespace is non-NULL (src/menhir/infrastructure/base/work_artifact_base_snapshots.py:49-50, :105, :177)."
+    },
+    {
+      "id": "I2",
+      "text": "Apply re-derives the audit and refuses before any write on four gates: apply calls self.audit fresh (src/menhir/services/artifact_reconciliation_service.py:349); a plan_digest mismatch returns refused_reason='plan_digest_mismatch' (:353-355); a re-read cursor differing from report.cursor_commit returns 'reconciliation_cursor_changed' (:357-363); evidence_base_valid=False returns 'git_evidence_base_unavailable' (:365-368); and REGISTER_ARTIFACT actions with zero existing sources and allow_new_repository=False return 'new_repository_requires_explicit_allow' (:370-381)."
+    },
+    {
+      "id": "I3",
+      "text": "Apply executes only SAFE kinds: CONFLICT actions are appended to conflicted and skipped over, kinds not in SAFE_ACTION_KINDS are continued past with no _apply_one call, and only remaining kinds reach _apply_one with applied/skipped split on outcome.get('applied') (src/menhir/services/artifact_reconciliation_service.py:384-397). SAFE_ACTION_KINDS is exactly REFRESH_SOURCE, RELOCATE_SOURCE, ADOPT_SOURCE_REPOSITORY, ATTACH_SOURCE, REGISTER_ARTIFACT and MARK_SOURCE_UNRESOLVED, with CONFLICT deliberately absent (src/menhir/domain/artifact_reconciliation_model.py:66-77)."
+    },
+    {
+      "id": "I4",
+      "text": "Cursor advancement is gated and CAS-based, with one acknowledged-conflict exception: blocking_conflicts are CONFLICT actions failing _conflict_allows_cursor_advance (src/menhir/services/artifact_reconciliation_service.py:399-404), which allows only UNCLASSIFIED_NEW_SOURCE with source_uuid, source_identity, artifact_uuid and old_path all None (:444-450). If blocking conflicts exist the reason is 'conflicts_present', else skipped writes give 'writes_skipped', else a missing observed_commit gives 'observed_commit_unavailable' (:407-412); if cursor already equals observed the result sets cursor_advanced=True with an already_current reason and makes no CAS call (:413-419); otherwise advance_artifact_reconciliation_cursor is called with expected_commit=report.cursor_commit (:421-426) and a failed CAS sets refused_reason='reconciliation_cursor_update_failed' (:428-430). The CAS itself creates via MERGE plus a private token only when expected_commit is None, or MATCHes on commit=$expected_commit when set (src/menhir/infrastructure/base/work_artifact_base_snapshots.py:223-255), returning advanced=False when no row matches (:256-261)."
+    },
+    {
+      "id": "I5",
+      "text": "Git evidence distinguishes a failed diff from zero renames: collect_git_evidence returns GitEvidence(available=False) when rev-parse HEAD fails (src/menhir/infrastructure/artifact_corpus_scanner.py:80-82); rename_evidence_available starts as (from_commit is None) (:97) and is set True only when a diff actually ran and returned a result (diff is not None, :111-113). The diff runs only for a hex cursor matching ^[0-9a-fA-F]{7,40}$ (:99, :124-128), so a non-hex cursor leaves rename_evidence_available False, and it passes --end-of-options before '{from_commit}..HEAD' (:100-110); parse_rename_status reads only R lines (:139-147). The service derives evidence_base_valid as evidence_from_commit is None or evidence.rename_evidence_available (src/menhir/services/artifact_reconciliation_service.py:232-234), and apply refuses on it (:365-368)."
+    },
+    {
+      "id": "I6",
+      "text": "Relocation checks destination, old locator and freshness inside the single write statement: relocate_artifact_source computes blockers, unscoped_blockers, at_old and fresh in one Cypher statement and SETs only when blockers=0 AND at_old AND fresh (src/menhir/infrastructure/base/work_artifact_base_sources.py:101-127), then reports reasons in unscoped_source_claims_destination, destination_already_claimed, stale_old_locator, stale_expected_integrity order (:149-156). Refresh uses the same fresh-gated FOREACH pattern (:47-63). The locator lookup refuses ambiguity: zero rows give locator_not_found, more than one row gives locator_is_ambiguous, and a missing source_uuid gives source_uuid_not_backfilled (:184-191); relocate_artifact_source_by_locator and refresh_artifact_source_by_locator return that reason without writing (:208-210, :222-224)."
+    },
+    {
+      "id": "I7",
+      "text": "Adapter reconciliation delegates bound and guard their calls: fetch_artifact_corpus_audit builds the service over self._work_artifacts, passes namespace to audit, clamps the conflict limit to max(1, min(int(conflict_limit), 100)) and slices conflicts and contradictions to that limit (src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py:119-137). Its relocate_artifact_source returns repository_required for an empty repository (:165-169), propagates a failed locator lookup (:171-175), and refuses uuid_locator_disagreement when the locator owner differs from artifact_uuid (:177-183) before calling the repository relocate with expected_integrity or None (:190-196). reconcile_file_event_source returns attempted=False for a non-corpus path (:226-227), routes rename to relocate_by_locator and edit/write to refresh_by_locator (:237-251), returns attempted=False with reason operation_not_reconciled:<op> for other operations (:252-256), and converts a repository-call exception into {attempted: True, applied: False, reason: 'error:<type>'} (:257-258); the never-raises claim of its docstring (:208-213) covers that repository-call leg, not the pre-try route/medium/observation code (:223-235). The delegates for TODOs (:18-51, :261-291) and artifact reads and transitions (:53-98) in the same file are strays outside this unit."
+    },
+    {
+      "id": "I8",
+      "text": "Entry points gate writes at the surface: the CLI reconcile command is dry-run by default, printing the audit and 'DRY RUN -- nothing written' unless --apply is given (src/menhir/cli/artifacts.py:282-302); --apply without --plan-digest exits EXIT_DIGEST_MISMATCH (:304-306), otherwise it calls service.apply with allow_new_repository (:308-314) and a non-ok result exits with that code 2 (:31, :334-335). The MCP audit endpoint forwards namespace only when set (src/menhir/mcp/tools/ops/audit_artifact_corpus.py:68-74). The MCP relocate endpoint runs foreign_object_refusal before the backend call and raises McpToolRefusal code='outside_namespace' on refusal (src/menhir/mcp/tools/ops/relocate_artifact_source.py:83-92), calls the backend without a namespace argument (:93-100), returns '<uuid>: <old> -> <new>' when applied (:102-103), and otherwise raises a refused McpToolRefusal with a per-reason explanation (:105-129)."
+    },
+    {
+      "id": "I9",
+      "text": "KNOWN GAP (#1295): the locator lookup and apply are not tenant-scoped. _source_uuid_at_locator takes only (repository, medium, path) and its query filters solely on the locator key with no namespace predicate or parameter (src/menhir/infrastructure/base/work_artifact_base_sources.py:164-183); the relocate statement's collision probe over other ArtifactSource nodes likewise carries no namespace predicate (:104-112). apply has no namespace parameter and calls audit without one, so namespace defaults to None and the snapshot reads are unfiltered (src/menhir/services/artifact_reconciliation_service.py:190, :333-349; src/menhir/infrastructure/base/work_artifact_base_snapshots.py:49-50). The backend and adapter relocate paths declare no namespace (src/menhir/core/backend_runtime_admin_ops.py:704-714; src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py:139-149), and the CLI dry run calls audit without one (src/menhir/cli/artifacts.py:283-285), despite the MCP tool's NAMESPACED scope and pre-call ownership guard (src/menhir/mcp/tools/ops/relocate_artifact_source.py:60, :83-92). These paths must not be claimed tenant-scoped."
+    },
+    {
+      "id": "I10",
+      "text": "The scanner reads the disk only and contains its inputs: scan_corpus walks only the directories of CORPUS_ROUTES and only their direct file children, skipping names with the prefixes . ~ # or the suffixes .tmp .swp .bak .orig .rej (src/menhir/infrastructure/artifact_corpus_scanner.py:33-35, :151-157, :174-196, :199-202). build_entry returns None for an unrouted path, an index document or an unsupported medium (:213-218) and for anything that is not a contained regular file, so a symlink out of the repository or a FIFO is not corpus material (:220-223); it hashes the raw bytes (:225-229), takes the blob OID from Git evidence when present (:231, :257-258) and parses metadata for every medium except PDF (:233-239). Git calls go through _run_git, which returns None on OSError, subprocess error or a non-zero exit and times out at 30 seconds (:37, :56-68)."
+    },
+    {
+      "id": "I11",
+      "text": "Neo4j migration backfills stamp v2 fields per row and never invent a locator key for unresolved sources: backfill_source_uuids sets source_uuid = coalesce(existing, uuid4) on ArtifactSource rows with a NULL source_uuid (src/menhir/infrastructure/work_artifact_repository.py:46-72); backfill_current_locator_keys selects stale-schema or unstamped rows (:82-105), sets current_locator_key to None for UNRESOLVED and locator_key(...) otherwise (:111-119), retypes a legacy version to VersionKind.LEGACY_COMMIT_SHA (:120-122), and SETs key, version_kind, resolution_status, integrity_algorithm and schema_version together (:123-143)."
+    },
+    {
+      "id": "I12",
+      "text": "Neo4j readiness and unresolved-marking are gated: in src/menhir/infrastructure/work_artifact_repository.py artifact_reconciliation_preflight returns exactly 11 integer counters defaulting to 0 (:147-229); activate_artifact_reconciliation_schema reports ready only when every required index is ONLINE and every required constraint is present by name, ready = not missing (:231-273), so an index alone is not readiness (#1256); mark_artifact_source_unresolved takes expected_artifact_uuid, expected_locator, expected_integrity and expected_last_reconciled_at with no defaults (:275-285), holds a temporary _reconcile_unresolved_lock (:293), SETs resolution fields only when the computed fresh premise holds (:294-312), removes the lock (:313) and returns source_not_found, stale_source_snapshot or applied (:334-338)."
+    },
+    {
+      "id": "I13",
+      "text": "Falkor schema activation earns readiness by introspection: src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py activate_artifact_reconciliation_schema creates the four indexes tolerating only 'already indexed' (:96-109), installs missing UNIQUE constraints via native GRAPH.CONSTRAINT CREATE only when a Falkor client is reachable, returning 0 otherwise (:50-84, :112-118), polls CALL db.constraints() for up to 10 seconds after an install (:119-127), counts a constraint online only if type UNIQUE, entity NODE, same label and property set, and status OPERATIONAL (:34-48), and returns ready = not missing (:130-136)."
+    },
+    {
+      "id": "I14",
+      "text": "Falkor backfills and preflight mirror Neo4j and are batched: in src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py backfill_source_uuids loops in batches of 200 stamping NULL source_uuid with uuid4 and guards the SET with source_uuid IS NULL (:138-163); backfill_current_locator_keys re-selects only unstamped legacy rows, clears the key for UNRESOLVED and stamps locator_key(...) otherwise (:165-247); artifact_reconciliation_preflight returns the same 11 integer counters as Neo4j, defaulting to 0 (:249-330)."
+    },
+    {
+      "id": "I15",
+      "text": "The two backends diverge on mark_artifact_source_unresolved premises, KNOWN GAP not fixed: Neo4j requires expected_artifact_uuid, expected_locator, expected_integrity and expected_last_reconciled_at (no defaults, src/menhir/infrastructure/work_artifact_repository.py:280-283) while Falkor defaults every expected_* argument, including expected_artifact_uuid, expected_integrity and expected_last_reconciled_at, to None (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py:337-343). Both compute the same fresh premise under a _reconcile_unresolved_lock and return source_not_found, stale_source_snapshot or applied (Falkor :352-399). With a None expected_artifact_uuid the Falkor comparison a.artifact_uuid = NULL is not true, so by Cypher semantics a caller omitting it gets stale_source_snapshot; this inference was not run against a live Falkor."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
