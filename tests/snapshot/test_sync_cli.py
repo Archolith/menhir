@@ -172,6 +172,9 @@ def test_send_observation_without_any_key_names_the_agent_key(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MENHIR_BACKEND_URL", "https://example.invalid")
+    # Keyless settings must not trip the server bind guard; another test can leak a
+    # non-loopback MENHIR_API_HOST into os.environ on the same xdist worker.
+    monkeypatch.setenv("MENHIR_API_HOST", "127.0.0.1")
     for name in ("MENHIR_OPERATOR_KEY", "MENHIR_API_KEY", "MENHIR_AGENT_KEY"):
         monkeypatch.delenv(name, raising=False)
 
