@@ -285,7 +285,8 @@ class SearchMixin:
         )
 
         supported = {"bm25", "cosine_similarity"}
-        effective_group_ids = group_ids if group_ids and group_ids != [""] else None
+        # [""] scopes the pinned Graphiti fork to the default group. None searches all groups.
+        effective_group_ids = group_ids or None
         search_filter = SearchFilters()
 
         # CF-175: the lanes are independent -- each writes its own `ranked`/`failures` key, the
