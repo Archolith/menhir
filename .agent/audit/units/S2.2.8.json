@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "S2.2.8",
+  "title": "View projection repair",
+  "responsibility": "Claim, dispatch and finalize durable View-projection repair receipts under lease/token/fence checks, and rebuild scalar Views for ingest-apply projections through operation-scoped receipts.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/view_projection_repair.py",
+    "src/menhir/services/ingest_apply_projections.py",
+    "src/menhir/services/view_projection_repair.py"
+  ],
+  "watches": [
+    "src/menhir/cli/ingest_apply.py",
+    "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/services/scheduler_tasks_consolidate.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/view_projection_repair.py#ViewProjectionRepairService.run_pending",
+    "src/menhir/infrastructure/view_projection_repair.py#ViewProjectionRepairRepository.claim_pending",
+    "src/menhir/services/ingest_apply_projections.py#apply"
+  ],
+  "tests": [
+    "tests/test_ingest_apply_projections.py",
+    "tests/test_ingest_apply_projections_live.py",
+    "tests/test_view_projection_repair.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Claims are compare-and-set: claim_pending takes a write lock and re-reads eligibility before leasing pending, failed, blocked or expired-claimed receipts. Completion additionally requires the current owner, opaque token, unexpired lease, unchanged namespace fence generation and the claimed projection identity (and, if a current View with the claimed key exists, its kind, subtype, namespace, subject, predicate and domain); fail, release and terminal transitions require only owner, token and unexpired lease."
+    },
+    {
+      "id": "I2",
+      "text": "Terminal kinds are not rebuilt: timeline, admission_audit and unsupported kinds are dispatched to terminal_not_rebuildable without a rebuild, and complete or terminal receipts are never claimable. Counter kinds are not terminal — they fail retryably — while only scalar_state and scalar_history dispatch to a deterministic rebuild, and only when view_key and subject_uuid are present."
+    },
+    {
+      "id": "I3",
+      "text": "Known limit: a rebuild racing a lane write from another pass over the same namespace is not fenced here, despite lease/token/fence checks on the receipt itself."
+    },
+    {
+      "id": "I4",
+      "text": "The consolidation pass runs repairs after its scalar and counting lanes, for the namespaces it processed and only when scalar is enabled, via the graph adapter; a repair failure is logged, never fails the pass, and leaves receipts claimable. The repository header's claim that it is not registered in the always-on runtime and has no leased hook is stale (#1276): it is wired through that pass (and ingest-apply), though there is no standalone always-on repair job."
+    },
+    {
+      "id": "I5",
+      "text": "Ingest-apply projections claim only their own operation-scoped receipts (consolidation without an operation id never claims them), refuse unless the live listing reproduces the approved manifest or the journal holds it on resume, and are APPLIED only when every approved receipt is complete with no erasure-excluded namespace. The scalar View writer does not check the erasure fence, so that path relies on the required offline-snapshot attestation, not on fencing in this code, to close the erasure race."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

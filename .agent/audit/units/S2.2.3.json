@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "id": "S2.2.3",
+  "title": "ScalarState/History rebuild, reconcile and repair service",
+  "responsibility": "Rebuild ScalarState and ScalarHistory Views from durable TypedAssertions, reconcile undesired Views, and repair pending bindings, projections, deletions and merge/unmerge lineage.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/scalar_state_service.py",
+    "src/menhir/services/scalar_state_service_core.py",
+    "src/menhir/services/scalar_state_service_rebuild.py",
+    "src/menhir/services/scalar_state_service_reconcile.py",
+    "src/menhir/services/scalar_state_service_repair.py",
+    "src/menhir/services/typed_scalar_persistence.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+    "src/menhir/services/counting_consolidation_rebuild.py",
+    "src/menhir/services/typed_scalar_perception.py",
+    "src/menhir/services/typed_scalar_service.py",
+    "src/menhir/services/view_projection_repair.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/scalar_state_service_rebuild.py#ScalarRebuildMixin.rebuild_scalar_state",
+    "src/menhir/services/typed_scalar_persistence.py#bind_and_persist_typed_scalars",
+    "src/menhir/services/typed_scalar_persistence.py#repair_pending_bindings"
+  ],
+  "tests": [
+    "tests/test_cf132_stale_skipped_completeness.py",
+    "tests/test_rebuild_gates_success_u6.py",
+    "tests/test_scalar_history_service.py",
+    "tests/test_scalar_state_merge.py",
+    "tests/test_scalar_state_view.py",
+    "tests/test_typed_scalar_bind_persist.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A stale_skipped scalar-state write is not counted as written, does not add its slot to the desired set, and so does not protect the stale View from retirement; the rebuild reports complete only when no slot was stale_skipped."
+    },
+    {
+      "id": "I2",
+      "text": "Rebuilds retire current Views whose slot is absent from the freshly folded desired set (vanished, abstained, expired or moved slots); scalar-history retirement is withheld while any slot failed or is blocked by malformed valid_at, so a partial history rebuild never reconciles Views away."
+    },
+    {
+      "id": "I3",
+      "text": "Scalar-state provenance edge drawing is best-effort and never fails a rebuild, whereas scalar-history contributor edge drawing is fail-closed: a missing sink or a drawn-count mismatch marks the slot failed and the history rebuild incomplete."
+    },
+    {
+      "id": "I4",
+      "text": "projection_pending is cleared only after a successful rebuild: bind-and-persist and pending-binding repair clear it only when the rebuild (including any history projection) reports complete, and deletion-repair receipts are completed only on a complete projection, otherwise they stay pending for retry."
+    },
+    {
+      "id": "I5",
+      "text": "Pending-binding repair is allowlist fail-closed and unique-match only: rows outside the allowed namespaces are skipped, zero or multiple matches stay advisory, binding mismatches are left to their owner, per-row errors are isolated, and every scanned row is stamped attempted."
+    },
+    {
+      "id": "I6",
+      "text": "Merge and unmerge reconciliation receipts are namespace-keyed and withheld until every affected projection completes; an unmerge records its intent before restoring rebound assertions, so a crash leaves a discoverable receiptless op for the repair pass rather than a false completion."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

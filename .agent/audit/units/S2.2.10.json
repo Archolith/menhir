@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "S2.2.10",
+  "title": "Projection and realization coverage, scalar projection adapter",
+  "responsibility": "Read-only projection-coverage and realization-coverage audits for scalar and generic projections, plus the scalar projection definition, canonical hash, reconciler and slot-scoped materializer adapter.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/projection_coverage.py",
+    "src/menhir/domain/projection_coverage_parity.py",
+    "src/menhir/domain/projection_coverage_report.py",
+    "src/menhir/domain/projection_coverage_types.py",
+    "src/menhir/domain/realization_coverage.py",
+    "src/menhir/infrastructure/projection_coverage_repository.py",
+    "src/menhir/infrastructure/realization_coverage_repository.py",
+    "src/menhir/infrastructure/scalar_projection_materializer.py",
+    "src/menhir/services/projection_coverage_service.py",
+    "src/menhir/services/realization_coverage_service.py",
+    "src/menhir/services/scalar_projection_definition.py",
+    "src/menhir/services/scalar_projection_hash.py",
+    "src/menhir/services/scalar_projection_reconciliation.py"
+  ],
+  "watches": [
+    "src/menhir/extensions.py",
+    "src/menhir/infrastructure/__init__.py",
+    "src/menhir/services/__init__.py",
+    "src/menhir/services/ingest_stage_contracts.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/projection_coverage_report.py#build_projection_coverage_report",
+    "src/menhir/services/projection_coverage_service.py#ProjectionCoverageService.audit_entity",
+    "src/menhir/domain/realization_coverage.py#build_realization_coverage_report",
+    "src/menhir/services/scalar_projection_definition.py#scalar_projection_target",
+    "src/menhir/infrastructure/scalar_projection_materializer.py#ScalarStateProjectionMaterializer.__call__"
+  ],
+  "tests": [
+    "tests/domain/test_realization_coverage.py",
+    "tests/infrastructure/test_projection_coverage_repository.py",
+    "tests/infrastructure/test_realization_coverage_repository.py",
+    "tests/infrastructure/test_scalar_projection_materializer.py",
+    "tests/test_projection_coverage_counted_live.py",
+    "tests/test_projection_coverage_domain.py",
+    "tests/test_projection_coverage_repository_live.py",
+    "tests/test_projection_coverage_service.py",
+    "tests/test_projection_coverage_status.py",
+    "tests/test_realization_coverage_service.py",
+    "tests/test_scalar_projection_definition.py",
+    "tests/test_scalar_projection_reconciliation.py",
+    "tests/test_scalar_projection_reconciliation_live_assertion.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Projection coverage is read-only and Views never influence fold membership: only CURRENT, BOUND and MATERIALIZABLE assertions are folded (known operations the fold never reads are HISTORY_ONLY, and counting occurrences are OPERATOR_VETOED when counting is off), using the writer's counting/count_match settings and a single as_of, before comparison to persisted current scalar_state Views."
+    },
+    {
+      "id": "I2",
+      "text": "Parity is strict and namespace-exact: a missing current View, more than one current View for a slot, value/valid_at/contributor-set/effective-tier/provenance mismatch, an orphaned View, a View for an abstention or expiry slot, or a namespace mismatch is reported, with duplicate current Views and binding/namespace mismatches as non-repairable coverage violations and deterministic sorted output."
+    },
+    {
+      "id": "I3",
+      "text": "Realization coverage accounts for every desired outcome (materialization, abstention, retirement) and for lifecycle targets absent from the desired set as removals, without creating a second receipt or hash authority: a missing freshness assessment is UNAVAILABLE, definition/version/target-presence mismatches are INVALID_PROOF, stale remains STALE, and duplicate desired or freshness targets fail closed."
+    },
+    {
+      "id": "I4",
+      "text": "The scalar adapter is slot-scoped and hash-certified: SCALAR_STATE_PROJECTION (typed_scalar.current_state v1, absolute/delta/expire inputs) targets subject plus normalized namespace and lowercased attribute/scope/value_kind/unit and folds to at most one materialization, abstention or retirement. The reconciler dirties exact generations before committing (drain_pending does not re-dirty), and the materializer rejects a wrong definition/version or duplicate current Views, retires abstention/retirement/absent slots, treats a stale-skipped write as corruption, and returns only when the installed present/absent canonical hash (normalized value, canonical UTC valid_at, sorted contributors/episodes) matches the folded outcome."
+    },
+    {
+      "id": "I5",
+      "text": "Only services/scalar_projection_definition.py (SCALAR_STATE_PROJECTION) has a direct runtime importer outside this unit (extensions.py, plus its version read in services/ingest_stage_contracts.py); the coverage and realization services/repositories appear only in the lazy-export tables of services/__init__.py and infrastructure/__init__.py, and the remaining owned modules have no non-test importer outside this unit at all (#1278), so they must not be treated as running in production."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

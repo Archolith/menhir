@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "id": "S2.2.9",
+  "title": "Generic projection framework and lifecycle",
+  "responsibility": "Define generic projection definitions/registry and lifecycle tokens/certificates, publish definitions and resolve retained work across versions, reconcile pending work through fenced atomic commits, and persist lifecycle state in the Neo4j and FalkorDBLite backends with an operator CLI for held work.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/projection_ops.py",
+    "src/menhir/domain/projection.py",
+    "src/menhir/domain/projection_lifecycle.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_core.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py",
+    "src/menhir/infrastructure/projection_lifecycle_repository.py",
+    "src/menhir/infrastructure/projection_lifecycle_repository_encoding.py",
+    "src/menhir/infrastructure/projection_lifecycle_repository_reads.py",
+    "src/menhir/infrastructure/projection_lifecycle_repository_schema.py",
+    "src/menhir/infrastructure/projection_lifecycle_repository_writes.py",
+    "src/menhir/infrastructure/projection_lifecycle_types.py",
+    "src/menhir/services/projection_operator.py",
+    "src/menhir/services/projection_reconciliation.py",
+    "src/menhir/services/projection_upgrade.py"
+  ],
+  "watches": [
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/extensions.py",
+    "src/menhir/infrastructure/falkor_backend/factories.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/neo4j_backend/projections.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/projection_upgrade.py#publish_projection_definitions",
+    "src/menhir/services/projection_reconciliation.py#ProjectionReconciler.commit_tokens",
+    "src/menhir/cli/projection_ops.py#migrate_cmd",
+    "src/menhir/domain/projection.py#ProjectionRegistry.with_definition"
+  ],
+  "tests": [
+    "tests/domain/test_projection_lifecycle.py",
+    "tests/domain/test_projection_registry.py",
+    "tests/infrastructure/test_falkor_atomic_projection_queue.py",
+    "tests/infrastructure/test_falkor_atomic_projection_queue_live.py",
+    "tests/infrastructure/test_projection_lifecycle_atomicity.py",
+    "tests/infrastructure/test_projection_lifecycle_repository.py",
+    "tests/test_projection_operator.py",
+    "tests/test_projection_upgrade.py",
+    "tests/test_runtime_extension_registry.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "domain evaluate_projection has no production caller (#1278): grep of src/menhir finds only its definition and __all__ entry, so it is exercised only by tests and must not be treated as running in production, even though the registration/lifecycle lane that consumes extension materializers is wired."
+    },
+    {
+      "id": "I2",
+      "text": "Only host-registered definitions get workers: the runtime scheduler publishes definitions and creates a ProjectionReconciler per registration only when projection_registrations is non-empty, and creates no projection workers at all when no registrations are present."
+    },
+    {
+      "id": "I3",
+      "text": "ProjectionReconciler.commit_tokens rejects tokens for another definition or version, derives derivation_id from operation_id, work_key and generation, and delegates to the queue commit; the repository commit re-checks shared-current definition, persisted identity, generation, target_present, quarantine and already-applied state before invoking the materializer, then writes the derivation receipt and freshness certificate in the same transaction as the materialization, so a fence failure never invokes the callback and a certification failure rolls the materialization back."
+    },
+    {
+      "id": "I4",
+      "text": "publish_projection_definitions publishes only registrations carrying a semantic_hash, activates the queue once, resolves no retained work itself, and reports an older-than-shared host as unpublished rather than moving the shared version back; a semantic-hash change without a version bump fails closed as corruption. Publishing a new version requeues settled targets at a new generation and retains pending older generations for review, which the retained-work resolver (or operator resolve_held, re-checking exact generation and current version) then migrates, retires, or leaves held."
+    },
+    {
+      "id": "I5",
+      "text": "Freshness is fresh only when the applied generation equals the work generation and the certified definition version, generation and projection hash match the current version/generation/hash with a derivation receipt present; an empty pending queue alone never certifies freshness, and unpublished definitions or unregistered targets are unavailable rather than fresh."
+    },
+    {
+      "id": "I6",
+      "text": "On FalkorDBLite, dirty_target_in_transaction and writing materializers compose the queue/certification writes and the host's edits into one native atomic command via a write plan (snapshots before writes, no reads after staging, no writes after an unguarded read), failing closed with GraphOperationNotImplemented or FalkorAtomicWriteUnsupported outside that discipline and returning a deferred token whose attributes raise if read."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "id": "S2.2.4",
+  "title": "Consolidation pass",
+  "responsibility": "Run the scalar and counting personal-memory consolidation lanes off the event loop under a shared call budget, report per-lane outcomes, run view-projection repairs, and retire prior-version scalar readings.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/reversion_repository.py",
+    "src/menhir/services/lane_outcomes.py",
+    "src/menhir/services/scalar_consolidation.py",
+    "src/menhir/services/scheduler_tasks_consolidate.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/infrastructure/consolidation_audit.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/scheduler_tasks_consolidate.py#consolidate_personal_memory",
+    "src/menhir/services/scalar_consolidation.py#run_scalar_consolidation"
+  ],
+  "tests": [
+    "tests/test_lane_outcomes.py",
+    "tests/test_phase3_run_lane_failure.py",
+    "tests/test_prior_version_retire.py",
+    "tests/test_retire_scalar_proof_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The consolidation pass runs the scalar lane first and the counting lane only when both counting and scalar are enabled, sharing one LLM call counter and budget across lanes; counting therefore never runs without scalars."
+    },
+    {
+      "id": "I2",
+      "text": "When scalar is enabled, lane_outcomes reports every lane explicitly, including disabled lanes as enabled=false, and flags no_output only when an enabled lane read rows but produced no primary output and stalled only when it had dirty namespaces but processed none."
+    },
+    {
+      "id": "I3",
+      "text": "Blocking consolidation work runs off the event loop: dirty-namespace selection and the whole scalar/counting/repair pass execute via asyncio.to_thread, never inline in the async entry point."
+    },
+    {
+      "id": "I4",
+      "text": "A view-projection repair failure never fails the consolidation pass: it is logged, no view_repairs result is added, and the durable receipts stay claimable for a later pass."
+    },
+    {
+      "id": "I5",
+      "text": "Prior-version scalar retirement touches only current agent-tier, claim-ordinal-0 readings ranked strictly below the version in effect (rank 0 retires nothing), honours keep_ids for carried readings, and raises the turn read marker in the same statement. Subjects whose post-retire rebuild did not complete stay owed, so the scalar cursor does not advance past their turns."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

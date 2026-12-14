@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S2.2.2",
+  "title": "Scalar fold, history and fold algebra (pure)",
+  "responsibility": "Purely fold current TypedAssertion rows into per-slot scalar state and advisory history, and provide the unwired fold-algebra and window vocabulary.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/fold_algebra.py",
+    "src/menhir/domain/scalar_history.py",
+    "src/menhir/domain/scalar_state_fold.py",
+    "src/menhir/services/event_fold.py",
+    "src/menhir/services/windowed_fold.py"
+  ],
+  "watches": [
+    "src/menhir/domain/projection_coverage_report.py",
+    "src/menhir/domain/projection_coverage_types.py",
+    "src/menhir/services/projection_coverage_service.py",
+    "src/menhir/services/scalar_projection_definition.py",
+    "src/menhir/services/scalar_state_service.py",
+    "src/menhir/services/scalar_state_service_core.py",
+    "src/menhir/services/scalar_state_service_rebuild.py",
+    "src/menhir/services/scalar_state_service_reconcile.py",
+    "src/menhir/services/scalar_state_service_repair.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/scalar_state_fold.py#fold_assertions",
+    "src/menhir/domain/scalar_history.py#build_history",
+    "src/menhir/services/event_fold.py#fold_events_to_timeline"
+  ],
+  "tests": [
+    "tests/test_fold_algebra.py",
+    "tests/test_scalar_ended_state.py",
+    "tests/test_scalar_history.py",
+    "tests/test_scalar_occurrence_fold.py",
+    "tests/test_scalar_state_fold.py",
+    "tests/test_scalar_temporal_matrix.py",
+    "tests/test_windowed_fold.py",
+    "tests/view_baselines/test_fold_baselines.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "fold_assertions admits only value claims (absolute, delta, expire) and, when include_occurrences is on, counting occurrences; as_of, when given, filters out valid_at after as_of before slot grouping and folding. build_history instead keeps malformed-valid_at rows through its as_of filter so their whole slot abstains rather than materializing a partial history."
+    },
+    {
+      "id": "I2",
+      "text": "Slots are processed in sorted order in both projections; in the fold the anchor (and expiry) tie-break is last by (learned_at, assertion_id), with a correction breaking an equal-valid_at distinct-value tie only when exactly one corrected value group exists, while history entries order by (valid_at, assertion_id)."
+    },
+    {
+      "id": "I3",
+      "text": "Deltas apply only when valid_at is strictly after the anchor's; a delta onto a non-numeric or range anchor, or an unparseable money amount, abstains DELTA_ON_RANGE, and money deltas and occurrences are summed as Decimal, not float."
+    },
+    {
+      "id": "I4",
+      "text": "The effective evidence tier is the weakest tier among the fold's grounding rows (stated: anchor plus applied deltas; counted: applied occurrences, with match-mode tier taken over counted plus uncertain shown rows), never a slot-wide maximum."
+    },
+    {
+      "id": "I5",
+      "text": "build_history is advisory listing only: it lists table-listed operations per slot in order without anchoring or summing deltas into a current value, bounds only the recall payload to the latest max_entries, and keeps the full ordered set for provenance and signature."
+    },
+    {
+      "id": "I6",
+      "text": "domain/fold_algebra.py, services/event_fold.py and services/windowed_fold.py have no production caller outside this unit (#1278); they are pure vocabulary exercised only by tests and must not be treated as running in production."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

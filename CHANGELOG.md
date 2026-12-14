@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S2.2 ownership mapping
+
+- Section-audit registry: new units S2.2.1 (typed assertion model and store), S2.2.2 (scalar fold, history and fold algebra), S2.2.3 (ScalarState/History rebuild, reconcile and repair service), S2.2.4 (consolidation pass), S2.2.5 (counting consolidation), S2.2.6 (View write core and evidence provenance), S2.2.7 (scalar View write and read), S2.2.8 (View projection repair), S2.2.9 (generic projection framework and lifecycle) and S2.2.10 (projection and realization coverage, scalar projection adapter). 84 paths left `baseline.json` (745 to 661). Mapping only: no source behaviour changes.
+- Left in the baseline with the units watching them: `infrastructure/consolidation_audit.py`, `extensions.py`, `cli/ingest_apply.py`, `turn_evidence_repository_core.py`, the mixed Falkor modules (`repairs_and_bindings.py`, `lifecycle_and_repairs.py`, `publication_and_counting.py`, `turn_evidence.py`, `fences_factories.py`, `factories.py`), `neo4j_backend/projections.py`, the `memory_graph_adapter_*` facades and the typed-scalar perception, timeline and snapshot modules. Known gaps are recorded in the invariants: #1276 (stale view-projection-repair header), #1277 (`suppressible_provenance` namespace spelling) and #1278 (fold-algebra, coverage and projection-evaluation code with no production caller).
+
 ## 2026-12-14 - Section audits P5: S1.1 ownership mapping
 
 - Section-audit registry: new units S1.1.1 (episode and document write intake with size bounds), S1.1.2 (TurnEvidence capture and episode admission), S1.1.3 (secret scrubbing, scanning and blocking), S1.1.4 (snapshot sync client), S1.1.5 (snapshot receive and staging) and S1.1.6 (snapshot extraction and promotion). 43 paths left `baseline.json` (788 to 745). Mapping only: no source behaviour changes.
@@ -60,15 +65,3 @@
   matches, so their cells read stale and the X cells read `never_reviewed`.
 - Tests cover assign-or-exclude, malformed codes, pre-X records and snapshot rows.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-14 - Section audits P3: pilot reviews, first evidence records, widened units
-
-- Filed the three pilot reviews (S8.1.1 verifier sync, S1.3.5 derived reconstruction, S3.5.1 scalar view
-  authority) with immutable records under `.agent/audit/records/`; all offline, blocked verdicts where a live
-  engine or model was needed.
-- Confirmed findings filed as #1251-#1254 (scalar authority: future-dated suppression, comparison intent,
-  self-compared subject gate; rederive read without an erasure fence). S1.3.5/F01 duplicates #1165.
-- Widened the three units' watches, tests and invariants per the pilots' registry feedback (dispatch sites,
-  consumer chains, the reads feeding decisions, live tests); the pilot records now read `stale` by design.
-- `.agent/audit/README.md`: record workflow (snapshot UUID as finding prefix, `--evidence` for files read) and
-  "Writing a unit" lessons.

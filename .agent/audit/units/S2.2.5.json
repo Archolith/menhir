@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "id": "S2.2.5",
+  "title": "Counting consolidation",
+  "responsibility": "Extract single happenings as occurrence assertions, decide counted/repeat/same_event/uncertain under the counting fence, and rebuild affected scalar Views.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/count_decide.py",
+    "src/menhir/domain/count_match.py",
+    "src/menhir/infrastructure/count_decision_repository.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+    "src/menhir/infrastructure/turn_evidence_repository_claims.py",
+    "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+    "src/menhir/services/counting_consolidation.py",
+    "src/menhir/services/counting_consolidation_core.py",
+    "src/menhir/services/counting_consolidation_decide.py",
+    "src/menhir/services/counting_consolidation_rebuild.py",
+    "src/menhir/services/counting_consolidation_run.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+    "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+    "src/menhir/infrastructure/memory_graph_adapter_counting.py",
+    "src/menhir/infrastructure/turn_evidence_repository_core.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/counting_consolidation_run.py#run_counting_consolidation",
+    "src/menhir/services/counting_consolidation_rebuild.py#sweep_counting_flag_state",
+    "src/menhir/domain/count_decide.py#apply_decide_rules",
+    "src/menhir/infrastructure/count_decision_repository.py#CountDecisionRepository.record_count_decisions"
+  ],
+  "tests": [
+    "tests/test_count_decide_live.py",
+    "tests/test_count_decision_live.py",
+    "tests/test_count_match_bridges.py",
+    "tests/test_count_match_decide.py",
+    "tests/test_count_match_fold.py",
+    "tests/test_count_match_history.py",
+    "tests/test_count_match_pending_sweep.py",
+    "tests/test_count_match_related.py",
+    "tests/test_count_match_runner.py",
+    "tests/test_count_match_span_and_gate.py",
+    "tests/test_count_match_surface.py",
+    "tests/test_count_match_surface_live.py",
+    "tests/test_count_pending_namespaces_live.py",
+    "tests/test_counting_consolidation.py",
+    "tests/test_counting_correctness_3a.py",
+    "tests/test_counting_cursor_live.py",
+    "tests/test_counting_extract_v2.py",
+    "tests/test_counting_extraction.py",
+    "tests/test_counting_fence_live.py",
+    "tests/test_counting_occurrence_fields.py",
+    "tests/test_counting_recall_authority_only.py",
+    "tests/test_counting_reversion_live.py",
+    "tests/test_counting_reversion_safety.py",
+    "tests/test_counting_review_fixes_3a.py",
+    "tests/test_counting_review_fixes_live.py",
+    "tests/test_counting_subject_echo.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Count decisions are written only while the run still holds the namespace counting watermark (owner, incarnation and epoch), re-checked in the same statement as the write; a lost fence writes nothing and the runner raises CountingFenceLost. The same fence guards prior-version retirement and cursor advance."
+    },
+    {
+      "id": "I2",
+      "text": "A decision never replaces an existing count_status unless it is marked redecide; non-redecide candidates already carrying a decision are skipped, and every written decision sets projection_pending in the same statement until a confirmed rebuild clears it."
+    },
+    {
+      "id": "I3",
+      "text": "A decide vote wins only at or above the threshold of all k samples, so abstentions count against it; a truncated candidate is never counted, and a repeat/same_event target must be in the candidate's related set, same subject, and resolve to a counted root, otherwise the candidate is uncertain."
+    },
+    {
+      "id": "I4",
+      "text": "A swap is both-or-neither in one statement: the earlier candidate becomes counted and its later target is demoted to repeat/same_event only if the target is still a current counted row of the same subject and version; a failed swap leaves the candidate undecided, folding as uncertain."
+    },
+    {
+      "id": "I5",
+      "text": "With no relation tokens the outcome is uncertain (no_family); with no related counts it is counted unless truncated, then uncertain; with related counts but no decide call (budget) the candidate is skipped undecided, and with a decide call but no agreement it is uncertain. A row with no status under a pre-match version folds as counted, while unknown or missing status otherwise folds as uncertain."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "S2.2.7",
+  "title": "Scalar View write and read",
+  "responsibility": "Persist and read scalar_state and scalar_history Views per entity slot, expose the current View for a slot with its recall-eligibility, serve bounded contributor and history provenance reads, and provide the generic current-View fetch used by counter, timeline and metric reads.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/scalar_view_repository.py",
+    "src/menhir/infrastructure/view_models_scalar.py",
+    "src/menhir/infrastructure/view_query_repository.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_recall.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py",
+    "src/menhir/infrastructure/scalar_projection_materializer.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/scalar_state_service_rebuild.py",
+    "src/menhir/services/scalar_state_service_repair.py",
+    "src/menhir/services/scalar_view_items.py",
+    "src/menhir/services/timeline_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/scalar_view_repository.py#ScalarViewRepositoryMixin.record_scalar_state",
+    "src/menhir/infrastructure/scalar_view_repository.py#ScalarViewRepositoryMixin.fetch_current_scalar_view_for_slot",
+    "src/menhir/infrastructure/view_query_repository.py#ViewQueryRepositoryMixin.fetch_current"
+  ],
+  "tests": [
+    "tests/test_legacy_timeline_view_repository.py",
+    "tests/test_scalar_view_keyword_index_live.py",
+    "tests/test_scalar_view_supersession_live.py",
+    "tests/test_view_audience_visibility.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A scalar slot is identified by the resolved entity UUID plus a canonical hash of attribute, scope, value_kind and unit, so distinct slots never supersede each other; scalar_state writes are authoritative (bypassing last-writer-wins and replacing provenance on an unchanged signature, which keys on normalized value and valid_at), and retiring a slot expires its current View in place and removes its current-key marker."
+    },
+    {
+      "id": "I2",
+      "text": "Scalar_state and scalar_history kinds are not keyword-indexed: their surface text is stored in view_name/view_summary with name/summary empty (content keeps the summary), so they add no terms to the shared :Entity full-text index, and slot readers coalesce view_name over name."
+    },
+    {
+      "id": "I3",
+      "text": "Audience is fail-closed: scalar_state is RECALL, scalar_history is OPERATOR unless the writer explicitly passes recallable=True, and direct getters return ineligible rows with a recall_eligible flag (false for OPERATOR, retired, unstamped, noncurrent or provenance-invalid Views) instead of hiding them, while recall-visible listings filter on that visibility."
+    },
+    {
+      "id": "I4",
+      "text": "fetch_current requires an explicit valid namespace, resolves the registered kind and its key (including subject_uuid anchoring), and returns only the current, label-scoped version parsed through the kind's read projection, with recall_eligible attached; a FACT read never returns a METRIC of the same key and vice versa."
+    },
+    {
+      "id": "I5",
+      "text": "Contributor and history-entry reads are bounded (limit clamped to 1..50, offset at least 0, with total/next_offset paging) and hide counting-occurrence contributors when include_occurrences is false; provenance and history edges are redrawn atomically in one statement onto existing TypedAssertion nodes only, with history entries validated before any prior edges are deleted."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

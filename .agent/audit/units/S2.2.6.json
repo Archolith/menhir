@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "S2.2.6",
+  "title": "View write core and evidence provenance",
+  "responsibility": "Write every View version through one shared core: resolve the registered kind, key, surface and signature, enforce last-writer-wins and evidence provenance, supersede atomically, and supply the synchronous embedder for counter surfaces.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/view_embedder.py",
+    "src/menhir/infrastructure/view_kind_registry.py",
+    "src/menhir/infrastructure/view_models.py",
+    "src/menhir/infrastructure/view_models_basic.py",
+    "src/menhir/infrastructure/view_models_core.py",
+    "src/menhir/infrastructure/view_repository.py",
+    "src/menhir/infrastructure/view_write_repository.py",
+    "src/menhir/infrastructure/view_write_repository_anchors.py",
+    "src/menhir/infrastructure/view_write_repository_core.py",
+    "src/menhir/infrastructure/view_write_repository_fact_provenance.py",
+    "src/menhir/infrastructure/view_write_repository_provenance.py",
+    "src/menhir/infrastructure/view_write_repository_write.py"
+  ],
+  "watches": [
+    "src/menhir/core/runtime.py",
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/view_write_repository_write.py#ViewWriteVersionMixin._write_version",
+    "src/menhir/infrastructure/view_write_repository_anchors.py#ViewWriteAnchorsMixin.record",
+    "src/menhir/infrastructure/view_kind_registry.py#resolve_view_kinds",
+    "src/menhir/infrastructure/view_embedder.py#make_view_embedder"
+  ],
+  "tests": [
+    "tests/test_timeline_kind.py",
+    "tests/test_view_class_metric.py",
+    "tests/test_view_counter_embedding.py",
+    "tests/test_view_evidence_lifecycle.py",
+    "tests/test_view_namespace_fence.py",
+    "tests/test_view_repository_lww.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Writing is idempotent on the kind signature: when the current version for a view_key already carries the incoming signature, no new version is created and only access stamps, refresh props and provenance are updated; a different signature creates a fresh current version and supersedes the prior one, which is kept and linked by SUPERSEDES."
+    },
+    {
+      "id": "I2",
+      "text": "Last-writer-wins registers (require_newer) never let a temporally older valid_at overwrite the current version: the write is skipped as stale_skipped and the current stays authoritative, while authoritative rebuilds bypass the guard so a correction moving valid_at backward still installs. An unparseable valid_at on either side does not trigger the guard."
+    },
+    {
+      "id": "I3",
+      "text": "METRIC views are label-scoped to :Metric and reject any name_embedding or episode provenance in the write core, and FACT (:Entity) and METRIC versions sharing a view_key supersede independently and never cross classes."
+    },
+    {
+      "id": "I4",
+      "text": "A FACT write is refused when any declared contributor does not resolve to exactly one live, finalized, unquarantined, in-tenant :Episodic or :TurnEvidence at the namespace fence generation; Episodic anchors are first resolved tenant-scoped via ADMITTED_ON to their grounding turn, and unresolved or ambiguous anchors raise before persistence rather than being dropped. An empty contributor list passes this gate vacuously."
+    },
+    {
+      "id": "I5",
+      "text": "On a Falkor write plan, _write_version raises FalkorAtomicWriteUnsupported for evidence contributors, a guarded turn-evidence UUID, the scalar_state kind, and FACT replace_provenance, rather than composing those features into the plan."
+    },
+    {
+      "id": "I6",
+      "text": "Unchanged-signature FACT provenance refresh unions stored and incoming episode UUIDs inside Cypher (sorted dedup, supporting_event_count and the count-bearing summary rewritten in the same statement, value/signature/valid_at untouched), whereas authoritative rebuild replaces the contributor set exactly and prunes stale MENTIONS edges. The synchronous view embedder never raises: unconfigured, breaker-open and provider-error cases return None so writes degrade to BM25-only."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

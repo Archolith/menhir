@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "S2.2.1",
+  "title": "Typed assertion model and store",
+  "responsibility": "Define the TypedAssertion identity and value contract and persist it atomically per source claim, with monotonic upgrades, binding and erasure fencing, reconciliation, and repair queries.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/assertion_operations.py",
+    "src/menhir/domain/typed_assertion.py",
+    "src/menhir/infrastructure/typed_assertion_models.py",
+    "src/menhir/infrastructure/typed_assertion_reconciliation.py",
+    "src/menhir/infrastructure/typed_assertion_repair_repository.py",
+    "src/menhir/infrastructure/typed_assertion_repository.py",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+    "src/menhir/services/recall_support_frontier.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.record_assertion",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.suppressible_provenance",
+    "src/menhir/infrastructure/typed_assertion_reconciliation.py#TypedAssertionReconciliationMixin.activate_scalar_state",
+    "src/menhir/domain/assertion_operations.py#semantics_of"
+  ],
+  "tests": [
+    "tests/test_assertion_operations.py",
+    "tests/test_assertion_operations_fail_closed.py",
+    "tests/test_cf56_scalar_value_identity.py",
+    "tests/test_typed_assertion_repository.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Recording merges the head by binding-stable source_key in one statement; a different assertion becomes current only on a strictly higher perceiver rank (and read-marker current, with no binding mismatch), while same-rank disagreement stays non-current. On an idempotent re-write, evidence tier and absolute semantics only upgrade (ordinary to correction, never down), and never on a binding mismatch."
+    },
+    {
+      "id": "I2",
+      "text": "Scalar-state activation is exact-match fresh-only: any TypedAssertionHead or TypedAssertion whose identity_version is unstamped, older or newer than the current contract raises ScalarStateActivationError before any DDL runs."
+    },
+    {
+      "id": "I3",
+      "text": "An ErasureMarker for the episode or turn anchor blocks the record write entirely, and GROUNDS, FOUNDS and HAS_ASSERTION edges (plus pending-to-bound adoption and binding_pending recomputation) are drawn only when there is no binding mismatch against the head's existing current owner."
+    },
+    {
+      "id": "I4",
+      "text": "An operation missing from the assertion_operations table resolves to UNKNOWN, so every predicate (sets, adjusts, ends, counts, approximates, listed-in-history, demotes) defaults to false and the row neither folds nor lists in history."
+    },
+    {
+      "id": "I5",
+      "text": "Stored TypedAssertion rows are not immutable: in place they mutate _created, superseded/superseded_by/expired_at, binding_pending, projection_pending, activation_pending/activation_claimed_at, evidence_tier/evidence_rank, absolute_semantics, subject_uuid/subject_display/claim_key on pending-to-bound adoption and subject_uuid on rebind, count_status/count_attempts/count_decided_at/count_reason/count_target_id/count_merge_op_id, binding_repair_attempted_at, orphan_repair_attempted_at, rebound_at, and name_embedding/embed_version."
+    },
+    {
+      "id": "I6",
+      "text": "suppressible_provenance matches the assertion namespace and the scalar_state View group_id by the caller's raw namespace spelling only, with no normalize_namespace or default/empty spelling expansion, so rows stored under the other default spelling are missed (#1277)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
