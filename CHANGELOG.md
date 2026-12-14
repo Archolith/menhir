@@ -1,3 +1,14 @@
+## 2026-12-14 - Section audits: cross-cutting X audit codes (erasure fence, namespace isolation, effective time)
+
+- Audit codes may now be `A\d{2}` or `X\d{2}` (`AUDIT_CODE_RE` in `scripts/section_audit/registry.py`, shared with
+  `evidence.py`); diagnostics name both forms. X codes follow the A-code rules: every unit assigns or excludes
+  them with a reason.
+- `.agent/audit/taxonomy.json` adds X01 Erasure fence, X02 Namespace isolation and X03 Effective time; the three
+  pilot units (S8.1.1, S1.3.5, S3.5.1) assign them. Filed records are untouched; their taxonomy digest no longer
+  matches, so their cells read stale and the X cells read `never_reviewed`.
+- Tests cover assign-or-exclude, malformed codes, pre-X records and snapshot rows.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-14 - Section audits P3: pilot reviews, first evidence records, widened units
 
 - Filed the three pilot reviews (S8.1.1 verifier sync, S1.3.5 derived reconstruction, S3.5.1 scalar view
@@ -116,21 +127,4 @@
   explains the facade convention and that tests patch the owner submodule.
 - Removed the leftover "(stacked)" markers from the split entries in
   `CHANGELOG.md` and `CHANGELOG-archive.md`.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split Falkor todos_and_artifacts into core and repository modules
-
-- `src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py`
-  (1,197 lines) is now a facade re-exporting the full original surface
-  from `todos_and_artifacts_core.py` (shared constants/helpers) and topic
-  modules: `FalkorTodoRepository` becomes a facade composing
-  `_todo_create`/`_todo_read`/`_todo_lifecycle` mixins, while
-  `FalkorArtifactRepository` and `FalkorWorkArtifactRepository` move
-  whole into `_artifacts`/`_work`. Largest module is 269 lines. Bodies
-  moved verbatim; all three classes' attribute sets and signatures
-  unchanged.
-- Erasure copier registry and auto-mutation census entries retargeted to
-  the owning submodules. `scripts/quality_ratchet_baseline.json`
-  redistributed with rule totals unchanged (import-cycle modules +6:
-  the new submodules join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
