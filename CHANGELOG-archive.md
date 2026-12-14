@@ -1,3 +1,18 @@
+## 2026-12-11 - Split the Neo4jBackend god file into core and delegate mixins
+
+- `src/menhir/infrastructure/neo4j_backend/__init__.py` (1,919 lines, 133
+  methods) is now a facade composing eight mixins over `GraphBackend`, plus
+  `neo4j_backend/core.py` (subject-export namespace constant, portable replay
+  properties): factories, projections, memory_reads, schema_structure,
+  timeline_replay, entity_reads, pending_reads, and backend_reads. The facade
+  keeps connection probing, fields, `__init__`, and driver construction
+  verbatim; bodies moved verbatim.
+- Census relocations: auto-mutation and retire-census qualified names, cf168
+  source check (now scans the backend package family).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (eight modules join the backend's existing cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - GraphBackend repository parity: candidates, verifiers, TODOs, repairs, orphans, artifacts (#1251-#1257)
 
 - `src/menhir/infrastructure/candidate_repository.py` (#1251): one `normalize_candidate_inputs` (secret scrub of content/label/notes, notes cap/truncation, 120-char name fallback, namespace stamping) now feeds both writers; the Falkor writer previously stored the raw label as the name capped at 200 and never capped notes. Falkor `create_candidate` defaults aligned to the Neo4j contract.

@@ -722,13 +722,32 @@
   "src/menhir/infrastructure/neo4j_backend/__init__.py": {
     "construction": 2,
     "driver": 1,
-    "query": 62,
-    "schema": 2,
-    "session": 1,
-    "transaction": 3
+    "query": 2,
+    "session": 1
+  },
+  "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
+    "query": 6,
+    "schema": 1
+  },
+  "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {
+    "query": 12
   },
   "src/menhir/infrastructure/neo4j_backend/explorer.py": {
     "query": 15
+  },
+  "src/menhir/infrastructure/neo4j_backend/pending_reads.py": {
+    "query": 7
+  },
+  "src/menhir/infrastructure/neo4j_backend/projections.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/neo4j_backend/schema_structure.py": {
+    "query": 5,
+    "schema": 1,
+    "transaction": 3
+  },
+  "src/menhir/infrastructure/neo4j_backend/timeline_replay.py": {
+    "query": 28
   },
   "src/menhir/infrastructure/pending_actions.py": {
     "query": 1
