@@ -1560,28 +1560,14 @@ async def _run_recall(
     # --- Phase 2: score + rank ---
     _t = perf_counter()
     scoring_trace = ScoringTrace() if trace else None
+    # Only candidates with real rerank logits bypass the floor. Score and trace
+    # the same survivors so a rejected tail has neither a score nor a rank (#1285).
+    scored = service.scoring_service.score_candidates(
+        candidates, preset, min_similarity=MIN_SIMILARITY_THRESHOLD, trace=scoring_trace,
+        reranked_uuids=frozenset(rerank) if rerank is not None else None,
+    )
     if rerank is not None:
-        # The reranked head skips the rank floor and takes cross-encoder order; candidates past
-        # rerank_top_n keep the floor and follow the head.
-        tail_kept = {
-            m.uuid for m in service.scoring_service.score_candidates(
-                [c for c in candidates if c.uuid not in rerank], preset,
-                min_similarity=MIN_SIMILARITY_THRESHOLD,
-            )
-        }
-        scored = order_by_rerank(
-            [
-                m for m in service.scoring_service.score_candidates(
-                    candidates, preset, min_similarity=float("-inf"), trace=scoring_trace
-                )
-                if m.uuid in rerank or m.uuid in tail_kept
-            ],
-            rerank,
-        )
-    else:
-        scored = service.scoring_service.score_candidates(
-            candidates, preset, min_similarity=MIN_SIMILARITY_THRESHOLD, trace=scoring_trace
-        )
+        scored = order_by_rerank(scored, rerank)
     _t_phases["scoring"] = int((perf_counter() - _t) * 1000)
 
     # --- Frontier portions (active): reorder by combiner / gate by wardens ---

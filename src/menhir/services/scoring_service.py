@@ -14,7 +14,7 @@ from menhir.domain.recall import (
 )
 from menhir.domain.retrieval_tuning import (
     FLOOR_EXEMPT_SOURCES,
-    GRAPHITI_RRF_DUAL_METHOD_MAX,
+    GRAPHITI_RRF_DUAL_METHOD_MAX as GRAPHITI_RRF_DUAL_METHOD_MAX,
     MIN_SIMILARITY_THRESHOLD,
 )
 from menhir.domain.retrieval_trace_models import (
@@ -84,6 +84,7 @@ class ScoringService:
         *,
         min_similarity: float = MIN_SIMILARITY_THRESHOLD,
         trace: ScoringTrace | None = None,
+        reranked_uuids: frozenset[str] | None = None,
     ) -> list[ScoredMemory]:
         if not candidates:
             return []
@@ -94,13 +95,17 @@ class ScoringService:
         # their relevance is provenance, not cosine similarity.
         def _passes_floor(candidate: CandidateData) -> bool:
             return (
-                candidate.source in FLOOR_EXEMPT_SOURCES
+                (reranked_uuids is not None and candidate.uuid in reranked_uuids)
+                or candidate.source in FLOOR_EXEMPT_SOURCES
                 or not math.isfinite(candidate.similarity)  # NaN/Inf: let _safe_float coerce in scoring
                 or candidate.similarity >= min_similarity
             )
 
         # R0 trace (opt-in): record floored candidates before they are dropped.
         # When trace is None this list is empty and the path is unchanged.
+        # Reranked calls historically normalized prominence over the entire pool,
+        # including dropped tails. Preserve that scale even when the head is empty.
+        full_pool = candidates
         floored = [c for c in candidates if trace is not None and not _passes_floor(c)]
         candidates = [c for c in candidates if _passes_floor(c)]
         if not candidates:
@@ -110,8 +115,9 @@ class ScoringService:
 
         alpha, beta, gamma, delta = PRESET_WEIGHTS[preset]
 
+        edge_pool = full_pool if reranked_uuids is not None else candidates
         max_log_edge = max(
-            (math.log(1 + max(0, c.edge_count)) for c in candidates),
+            (math.log(1 + max(0, c.edge_count)) for c in edge_pool),
             default=0.0,
         )
         max_log_edge = _safe_float(max_log_edge)

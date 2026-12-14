@@ -203,3 +203,19 @@ async def test_recall_trace_populated_when_requested(
     assert all(c.survived_floor for c in tr.candidates)
     ranks = sorted(c.rank for c in tr.candidates)
     assert ranks == [0, 1]
+
+
+def test_rerank_floor_preserves_full_pool_prominence() -> None:
+    """An excluded tail with the most edges must not change the remaining scores."""
+    svc = ScoringService()
+    pool = [
+        _make_candidate(uuid="head", similarity=0.02, edge_count=3),
+        _make_candidate(uuid="tail", similarity=0.8, edge_count=8),
+        _make_candidate(uuid="drop", similarity=0.01, edge_count=100),
+    ]
+    old = svc.score_candidates(pool, QueryPreset.KNOWLEDGE, min_similarity=float("-inf"))
+    trace = ScoringTrace()
+    scored = svc.score_candidates(pool, QueryPreset.KNOWLEDGE, reranked_uuids=frozenset({"head"}), trace=trace)
+    assert scored == [row for row in old if row.uuid != "drop"]
+    assert [row.rank for row in trace.candidates] == [0, 1, None]
+    assert svc.score_candidates(pool, QueryPreset.KNOWLEDGE, reranked_uuids=frozenset({"head"})) == scored
