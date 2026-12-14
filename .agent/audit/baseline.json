@@ -614,10 +614,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/retrieval_trace_models.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/retrieval_tuning.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -651,10 +647,6 @@
     },
     {
       "path": "src/menhir/domain/self_reinforcement.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/stale_lead.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2246,10 +2238,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/cross_encoder_rerank.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/delete_coordinator.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2346,10 +2334,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/ranking_explain.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/recall_pipeline.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2382,10 +2366,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/recall_support_adjacency.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/recall_support_core.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2395,10 +2375,6 @@
     },
     {
       "path": "src/menhir/services/recall_support_rehydration.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/rerank_oracle.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2487,10 +2463,6 @@
     },
     {
       "path": "src/menhir/services/scheduler_tasks_telemetry.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/scoring_service.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {

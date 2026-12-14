@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S3.2 ownership mapping
+
+- Section-audit registry: new units S3.2.1 (relevance scoring and retrieval trace record), S3.2.2 (pinned cross-encoder rerank), S3.2.3 (graph adjacency signal and recall reinforcement) and S3.2.4 (stale count-lead attribute relation). 7 paths left `baseline.json` (631 to 624). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1285 (the trace marks every candidate as surviving the floor under rerank) and #1286 (dead `_DEFAULT_RECENCY_LAMBDA`, `context_node_ids` supplied by no caller).
+- Left in the baseline with the units watching them where relevant: the mixed recall coordinators (`recall_pipeline_run.py`, `recall_pipeline_core.py`, `recall_support_frontier.py`, `recall_policies.py`, `recall_service.py`, `recall_support.py`), `domain/recall.py`, `domain/retrieval_tuning.py` and `infrastructure/memory_queries_provenance.py`. `services/stale_labeling.py` and `domain/git_staleness.py` stay for S5.3 and `domain/oracles.py` for S3.3. `tests/infrastructure/test_reranker_rate_limit.py` is not listed: it tests the Graphiti LLM reranker, not the cross-encoder.
+
 ## 2026-12-14 - Section audits P5: S3.1 ownership mapping
 
 - Section-audit registry: new units S3.1.1 (entity hybrid search, BM25 plus cosine), S3.1.2 (opt-in facet candidate lane and rank fusion), S3.1.4 (source-memory episode lane and `recall_memories` compact bounding) and S3.1.5 (pending-episode injection and observation dedup). 10 paths left `baseline.json` (641 to 631). Mapping only: no source behaviour changes. S3.1.3 (file_context structural-neighbor injection) is not created: its only planned file, `services/recall_support_rehydration.py`, is already owned by S1.3.1, and a unit must own at least one file.
@@ -42,15 +47,3 @@
 
 - Section-audit registry: new units S1.3.1 (decay, compression, rehydration), S1.3.2 (retention flags, bootstrap pins, retire/restore), S1.3.3 (erasure coordination, namespace erase) and S1.3.4 (erasure fences, subjects, read veto). S1.3.5 additionally owns `memory_queries_rederive.py` and `memory_queries_derived.py`, and `tests/test_erasure_veto.py` moved to S1.3.4. 38 paths left `baseline.json` (952 to 914). Mapping only: no source behaviour changes.
 - MCP tool modules are owned by the unit of the operation they expose (recorded in `work-sections.md` under S6.1 and as rule 5 of the plan's ownership decision order).
-
-## 2026-12-14 - Section audits P4 step 1: report-only CI check
-
-- New `python -m scripts.section_audit ci-report --event-name N [--event-path P] [--summary F]`: resolves
-  base/head from the event payload (pull_request base/head SHAs, never the merge commit; merge_group
-  base_sha/head_sha; push before/after; no comparison otherwise), runs `validate` at the head ref, the
-  coverage count lines and `impact` base..head, and prints one markdown section (also appended to
-  `--summary`). Always exits 0; Git, payload and tool errors become notices; a missing base commit
-  (shallow clone) prints a `fetch-depth: 0` notice.
-- New `section-audit` job in `.github/workflows/tests.yml` and the identical Forgejo copy: read-only
-  permissions, no secrets, full-depth checkout, nobody `needs` it. Gating (P4 step 2) and labels
-  (step 4) await maintainer agreement.

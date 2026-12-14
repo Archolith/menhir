@@ -1,3 +1,15 @@
+## 2026-12-14 - Section audits P4 step 1: report-only CI check
+
+- New `python -m scripts.section_audit ci-report --event-name N [--event-path P] [--summary F]`: resolves
+  base/head from the event payload (pull_request base/head SHAs, never the merge commit; merge_group
+  base_sha/head_sha; push before/after; no comparison otherwise), runs `validate` at the head ref, the
+  coverage count lines and `impact` base..head, and prints one markdown section (also appended to
+  `--summary`). Always exits 0; Git, payload and tool errors become notices; a missing base commit
+  (shallow clone) prints a `fetch-depth: 0` notice.
+- New `section-audit` job in `.github/workflows/tests.yml` and the identical Forgejo copy: read-only
+  permissions, no secrets, full-depth checkout, nobody `needs` it. Gating (P4 step 2) and labels
+  (step 4) await maintainer agreement.
+
 ## 2026-12-14 - Section map: dissolve S8.1, add S3.6 scalar authority and S6.4 unattended execution
 
 - `work-sections.md`: S8.1 "opt-in & unwired" dissolved; each slice moved to the section it serves (verifier
