@@ -13,6 +13,9 @@
     "src/menhir/config/settings_model.py",
     "src/menhir/config/settings_model_env.py",
     "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/graph_repository_contracts.py",
+    "src/menhir/infrastructure/verifier_repository.py",
     "src/menhir/services/maintenance_scheduler.py",
     "src/menhir/services/scheduler_tasks.py",
     "src/menhir/services/scheduler_tasks_counters.py"
