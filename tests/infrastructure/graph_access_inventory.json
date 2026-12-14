@@ -430,8 +430,23 @@
     "driver": 8,
     "query": 8
   },
-  "src/menhir/infrastructure/correlation_queries.py": {
-    "query": 15
+  "src/menhir/infrastructure/correlation_queries_edges.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/correlation_queries_eligibility.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/correlation_queries_merge.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/correlation_queries_merge_state.py": {
+    "query": 3
+  },
+  "src/menhir/infrastructure/correlation_queries_snapshots.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/correlation_queries_vetoes.py": {
+    "query": 6
   },
   "src/menhir/infrastructure/count_decision_repository.py": {
     "query": 8
@@ -509,9 +524,7 @@
     "query": 5
   },
   "src/menhir/infrastructure/falkor_backend/__init__.py": {
-    "graphiti": 1,
-    "query": 58,
-    "schema": 3
+    "graphiti": 1
   },
   "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py": {
     "query": 7
@@ -546,11 +559,23 @@
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py": {
     "query": 9
   },
+  "src/menhir/infrastructure/falkor_backend/backend_reads.py": {
+    "query": 11
+  },
   "src/menhir/infrastructure/falkor_backend/consolidation.py": {
+    "query": 3
+  },
+  "src/menhir/infrastructure/falkor_backend/coverage_structure.py": {
     "query": 3
   },
   "src/menhir/infrastructure/falkor_backend/explorer.py": {
     "query": 15
+  },
+  "src/menhir/infrastructure/falkor_backend/exports_reads.py": {
+    "query": 6
+  },
+  "src/menhir/infrastructure/falkor_backend/fences_factories.py": {
+    "schema": 1
   },
   "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py": {
     "query": 23
@@ -559,7 +584,25 @@
     "query": 4
   },
   "src/menhir/infrastructure/falkor_backend/projection_lifecycle.py": {
-    "query": 27
+    "query": 1
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py": {
+    "query": 6
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py": {
+    "query": 2
   },
   "src/menhir/infrastructure/falkor_backend/publication_and_counting.py": {
     "query": 9
@@ -567,14 +610,42 @@
   "src/menhir/infrastructure/falkor_backend/queries.py": {
     "query": 13
   },
+  "src/menhir/infrastructure/falkor_backend/reads_provenance.py": {
+    "query": 13
+  },
   "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py": {
     "query": 17
   },
-  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py": {
-    "query": 30
+  "src/menhir/infrastructure/falkor_backend/schema_namespaces.py": {
+    "query": 3,
+    "schema": 2
+  },
+  "src/menhir/infrastructure/falkor_backend/timeline.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/falkor_backend/timeline_replay.py": {
+    "query": 18
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py": {
+    "query": 5
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py": {
+    "query": 5
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py": {
+    "query": 4
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py": {
+    "query": 8
   },
   "src/menhir/infrastructure/falkor_backend/turn_evidence.py": {
     "query": 20
+  },
+  "src/menhir/infrastructure/falkor_backend/verbatim_replay.py": {
+    "query": 3
   },
   "src/menhir/infrastructure/falkor_schema.py": {
     "construction": 3,
@@ -689,13 +760,32 @@
   "src/menhir/infrastructure/neo4j_backend/__init__.py": {
     "construction": 2,
     "driver": 1,
-    "query": 62,
-    "schema": 2,
-    "session": 1,
-    "transaction": 3
+    "query": 2,
+    "session": 1
+  },
+  "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
+    "query": 6,
+    "schema": 1
+  },
+  "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {
+    "query": 12
   },
   "src/menhir/infrastructure/neo4j_backend/explorer.py": {
     "query": 15
+  },
+  "src/menhir/infrastructure/neo4j_backend/pending_reads.py": {
+    "query": 7
+  },
+  "src/menhir/infrastructure/neo4j_backend/projections.py": {
+    "query": 2
+  },
+  "src/menhir/infrastructure/neo4j_backend/schema_structure.py": {
+    "query": 5,
+    "schema": 1,
+    "transaction": 3
+  },
+  "src/menhir/infrastructure/neo4j_backend/timeline_replay.py": {
+    "query": 28
   },
   "src/menhir/infrastructure/pending_actions.py": {
     "query": 1
@@ -786,15 +876,43 @@
     "query": 3
   },
   "src/menhir/infrastructure/todo_repository.py": {
-    "driver": 19,
-    "query": 17
+    "driver": 1
+  },
+  "src/menhir/infrastructure/todo_repository_create.py": {
+    "driver": 5,
+    "query": 5
+  },
+  "src/menhir/infrastructure/todo_repository_lifecycle.py": {
+    "driver": 4,
+    "query": 4
+  },
+  "src/menhir/infrastructure/todo_repository_links.py": {
+    "driver": 2,
+    "query": 2
+  },
+  "src/menhir/infrastructure/todo_repository_read.py": {
+    "driver": 4,
+    "query": 4
+  },
+  "src/menhir/infrastructure/todo_repository_search.py": {
+    "driver": 3,
+    "query": 2
   },
   "src/menhir/infrastructure/tool_event_repository.py": {
     "construction": 1,
     "query": 5
   },
-  "src/menhir/infrastructure/turn_evidence_repository.py": {
-    "query": 26
+  "src/menhir/infrastructure/turn_evidence_repository_claims.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/turn_evidence_repository_occurrences.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/turn_evidence_repository_purge.py": {
+    "query": 5
+  },
+  "src/menhir/infrastructure/turn_evidence_repository_record.py": {
+    "query": 5
   },
   "src/menhir/infrastructure/typed_assertion_reconciliation.py": {
     "query": 7,

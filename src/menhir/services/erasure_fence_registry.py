@@ -83,7 +83,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "outside the tx is reachable only when claim_fence is None (0 production constructors)",
     ),
     CopierEntry(
-        _I + "neo4j_backend", "Neo4jBackend.restore_replay_episode_metadata",
+        _I + "neo4j_backend.timeline_replay", "TimelineReplayMixin.restore_replay_episode_metadata",
         "queue-node metadata and TurnEvidence of a source episode", Gate.EXEMPT,
         "bench-only replay into an isolated target graph after the CLI verifies its identity "
         "and checks the source erasure markers (#469 Phase 4b)",
@@ -99,7 +99,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "bench-only migration into a disposable target after its projection is READY (#469 proof 8)",
     ),
     CopierEntry(
-        _I + "falkor_backend", "FalkorBackend.restore_replay_episode_metadata",
+        _I + "falkor_backend.timeline_replay", "TimelineReplayMixin.restore_replay_episode_metadata",
         "queue-node metadata and TurnEvidence of a source episode", Gate.EXEMPT,
         "replay into a disposable target after the CLI verifies the source markers and target",
     ),
@@ -135,12 +135,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "the node's own existing name, so no text is copied from another node or a memory source",
     ),
     CopierEntry(
-        _I + "falkor_backend.todos_and_artifacts", "FalkorArtifactRepository.create_artifact",
+        _I + "falkor_backend.todos_and_artifacts_artifacts", "FalkorArtifactRepository.create_artifact",
         "artifact summary and body supplied by the caller", Gate.EXEMPT,
         "fresh caller-supplied text with a new identifier and no graph source",
     ),
     CopierEntry(
-        _I + "falkor_backend.todos_and_artifacts", "FalkorTodoRepository.create_todo",
+        _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin.create_todo",
         "todo text supplied by the caller", Gate.EXEMPT,
         "fresh caller-supplied text with a new identifier and no graph source",
     ),
@@ -176,13 +176,13 @@ COPIERS: tuple[CopierEntry, ...] = (
         "P5 lane G G-3 (not an R2 row): no rederive_pending guard, no lock; check-then-act",
     ),
     CopierEntry(
-        _I + "correlation_queries", "CorrelationRepository.merge_entity",
+        _I + "correlation_queries_merge", "CorrelationMergeMixin.merge_entity",
         "absorbed entity summary/content/merge_audit read in phase 1", Gate.UNFENCED,
         "P5 lane G G-4 / plan 3.6 correlation merge needs G-copy; phase 2 re-checks neither "
         "rederive_pending nor a marker",
     ),
     CopierEntry(
-        _I + "correlation_queries", "CorrelationRepository.restore_merge_snapshot",
+        _I + "correlation_queries_snapshots", "CorrelationSnapshotMixin.restore_merge_snapshot",
         "merge snapshot (properties of absorbed node and moved edges)", Gate.UNFENCED,
         "P5 lane G G-10 / plan 3.6 unmerge needs G-copy; refuses only an already-erased snapshot",
     ),
@@ -323,7 +323,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "new caller-supplied text with a fresh uuid (lane G class 2 #29)",
     ),
     CopierEntry(
-        _I + "todo_repository", "TodoRepository.create_todo",
+        _I + "todo_repository_create", "TodoCreateMixin.create_todo",
         "todo text from the caller", Gate.EXEMPT,
         "new caller-supplied text with a fresh uuid; no erased source",
     ),

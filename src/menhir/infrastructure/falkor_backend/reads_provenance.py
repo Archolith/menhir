@@ -1,0 +1,366 @@
+"""Memory-by-uuid, structure listings, candidate provenance, and timeline facts.
+
+Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+class ReadsProvenanceMixin:
+    """Memory-by-uuid, structure listings, candidate provenance, and timeline facts."""
+
+    def fetch_memory_by_uuid(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        """Find one entity or episode, optionally scoped to a namespace."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.cypher import Cypher, MEMORY_RETURN_FIELDS
+
+        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
+        params: dict[str, Any] = {"node_uuid": node_uuid}
+        where.append(tenant_scope_cypher("n"))
+        params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
+        query = (
+            Cypher().match("(n)").where(*where).return_fields(MEMORY_RETURN_FIELDS).limit("1").build()
+        )
+        rows = self._store.execute(query, params=params)
+        return rows[0] if rows else None
+
+    def get_project_root_path(self, project_name: str) -> str | None:
+        """Read the last scanned root. A cross-project reference alone has no root."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
+            RETURN n.root_path AS root_path
+            """,
+            {"name": project_name},
+        )
+        return str(rows[0]["root_path"]) if rows and rows[0].get("root_path") else None
+
+    def list_structure_projects(self) -> list[dict[str, Any]]:
+        """Return all ingested structural project entities."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            RETURN n.structure_project AS name, n.content AS description,
+                   coalesce(properties(n)['stack'], '') AS stack,
+                   coalesce(properties(n)['root_path'], '') AS root_path,
+                   properties(n)['files_eligible'] AS files_eligible,
+                   properties(n)['files_indexed'] AS files_indexed,
+                   coalesce(properties(n)['partial_index'], false) AS partial_index
+            ORDER BY name
+            """,
+        )
+        return [
+            {
+                "name": str(r["name"]),
+                "description": str(r.get("description", "")),
+                "stack": str(r.get("stack", "")),
+                "root_path": str(r.get("root_path", "")),
+                "files_eligible": r.get("files_eligible"),
+                "files_indexed": r.get("files_indexed"),
+                "partial_index": bool(r.get("partial_index")),
+            }
+            for r in rows
+            if r.get("name")
+        ]
+
+    def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
+        """Return structure_project values that have entities but no project entity."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity)
+            WHERE n.structure_project IS NOT NULL
+            WITH n.structure_project AS name,
+                 collect(DISTINCT n.structure_role) AS roles,
+                 count(*) AS entities
+            WHERE NOT ('project' IN roles)
+            RETURN name, entities
+            ORDER BY entities DESC, name
+            """,
+        )
+        return [
+            {"name": str(r["name"]), "entities": int(r.get("entities", 0))}
+            for r in rows
+        ]
+
+    def list_dirty_files(
+        self, *, project: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Files currently marked dirty by a filesystem/tool event."""
+        rows = self._store.execute(
+            """
+            MATCH (f:Entity {structure_role: 'file'})
+            WHERE f.structure_dirty = true
+              AND ($project IS NULL OR f.structure_project = $project)
+            RETURN f.structure_project AS project, f.structure_path AS path,
+                   toString(f.dirty_at) AS dirty_at, f.last_event_op AS operation,
+                   f.last_event_source_client AS source_client
+            ORDER BY f.dirty_at DESC
+            LIMIT $limit
+            """,
+            params={"project": project, "limit": int(limit)},
+        )
+        return [dict(r) for r in rows]
+
+    def count_pending_episodes(self, session_id: str | None = None) -> int:
+        """Count SESSION-scoped episodes currently in PENDING or ENRICHING state."""
+        from menhir.infrastructure.cypher import Cypher
+
+        params: dict[str, Any] = {}
+        if session_id is not None:
+            params["session_id"] = session_id
+        query = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where("n.scope = 'SESSION'", "n.processing_state IN ['PENDING', 'ENRICHING']")
+            .where_if(session_id is not None, "n.session_id = $session_id")
+            .return_raw("count(n) AS pending")
+            .build()
+        )
+        rows = self._store.execute(query, params=params)
+        return int(rows[0].get("pending", 0)) if rows else 0
+
+    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+        """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
+        if not node_uuids:
+            return []
+        query = """
+            MATCH (n:Entity) WHERE n.uuid IN $uuids
+            WITH n,
+                 [ (n)-[r]-()
+                   WHERE type(r) = $relates_to_type
+                     AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
+                     AND NOT coalesce(r[$rederive_pending_key], false)
+                     AND (
+                       (coalesce(r.namespace, r.group_id, '') IN ['', 'default']
+                        AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
+                       OR coalesce(r.namespace, r.group_id, '') = coalesce(n.namespace, n.group_id, '')
+                     )
+                   | {
+                       valid_at: toString(r[$valid_at_key]),
+                       invalid_at: toString(r[$invalid_at_key]),
+                       expired_at: toString(r[$expired_at_key])
+                     } ] AS _fe
+            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
+            RETURN n.uuid AS uuid,
+                   [ (n)-[supported_by]->(ev:Evidence)
+                     WHERE type(supported_by) = $supported_by_type
+                     | ev[$evidence_kind_key] ] AS evidence_node_kinds,
+                   [ (n)-[:ANCHORED_TO]->(st_proj:Entity)
+                     WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
+                   [ (n)-[:ANCHORED_TO]->(st_path:Entity)
+                     WHERE st_path.structure_role IS NOT NULL | st_path.structure_path ] AS anchor_paths,
+                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
+                   [ (wa)-[about_rel]->(n)
+                     WHERE type(about_rel) = $about_type
+                       AND $wa_label IN labels(wa)
+                       AND (
+                         (coalesce(wa[$wa_ns_key], '') IN ['', 'default']
+                          AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
+                         OR coalesce(wa[$wa_ns_key], '') = coalesce(n.namespace, n.group_id, '')
+                       )
+                     | {
+                         status: wa[$wa_status_key],
+                         artifact_type: wa[$wa_type_key],
+                         superseded_by: head([ (rep)-[sup_rel]->(wa)
+                                               WHERE type(sup_rel) = $supersedes_type
+                                                 AND $wa_label IN labels(rep)
+                                               | rep[$wa_uuid_key] ])
+                       } ] AS work_artifacts,
+                   {
+                     total: size(_fe),
+                     active: size(_active_fe),
+                     expired: size(_fe) - size(_active_fe),
+                     valid_ats: CASE
+                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
+                            AND all(e IN _active_fe WHERE e.valid_at IS NOT NULL)
+                       THEN [e IN _active_fe | e.valid_at]
+                       ELSE []
+                     END,
+                     invalid_ats: CASE
+                       WHEN size(_active_fe) > 0 AND size(_active_fe) <= 64
+                            AND all(e IN _active_fe WHERE e.invalid_at IS NOT NULL)
+                       THEN [e IN _active_fe | e.invalid_at]
+                       ELSE []
+                     END
+                   } AS fact_temporal
+        """
+        return self._store.execute(
+            query,
+            params={
+                "uuids": node_uuids,
+                "relates_to_type": "RELATES_TO",
+                "fact_key": "fact",
+                "rederive_pending_key": "rederive_pending",
+                "valid_at_key": "valid_at",
+                "invalid_at_key": "invalid_at",
+                "expired_at_key": "expired_at",
+                "supported_by_type": "SUPPORTED_BY",
+                "evidence_kind_key": "kind",
+                "wa_label": "WorkArtifact",
+                "about_type": "ABOUT",
+                "supersedes_type": "SUPERSEDES",
+                "wa_ns_key": "namespace",
+                "wa_status_key": "status",
+                "wa_type_key": "artifact_type",
+                "wa_uuid_key": "artifact_uuid",
+            },
+        )
+
+    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+        """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
+        query = """
+            MATCH (n:Entity {uuid: $uuid})
+            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
+            OPTIONAL MATCH (receipt:Episodic)
+              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
+            WITH n,
+                 [ e IN collect(
+                     CASE WHEN epi IS NULL THEN null ELSE
+                       {uuid: epi.uuid, source: epi.source, content: epi.content,
+                        created_at: epi.created_at, episode_id: receipt.uuid}
+                     END
+                   ) WHERE e IS NOT NULL ] AS episodes
+            RETURN n.uuid AS uuid,
+                   coalesce(n['view_name'], n.name) AS name,
+                   n.view_kind AS view_kind,
+                   episodes,
+                   [ (n)-[supported_by]->(ev:Evidence)
+                     WHERE type(supported_by) = $supported_by_type
+                     | {kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]} ] AS evidence,
+                   [ (n)-[:ANCHORED_TO]->(st:Entity)
+                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
+        """
+        rows = self._store.execute(
+            query,
+            params={
+                "uuid": node_uuid,
+                "supported_by_type": "SUPPORTED_BY",
+                "evidence_kind_key": "kind",
+                "evidence_ref_key": "ref",
+            },
+        )
+        return dict(rows[0]) if rows else None
+
+    def list_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
+        """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""
+        rows = self._store.execute(
+            """
+            MATCH (rr:DerivedRederiveRepair)
+            WHERE rr.status = 'pending'
+            RETURN rr.repair_key AS repair_key, rr.item_uuid AS item_uuid,
+                   rr.item_kind AS item_kind, rr.namespace AS namespace,
+                   coalesce(rr.attempts, 0) AS attempts
+            ORDER BY coalesce(rr.deferred_at, rr.created_at) ASC, rr.repair_key ASC
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [dict(row) for row in rows]
+
+    def timeline_facts(
+        self, *, episode_uuids: list[str], namespace: str | None
+    ) -> dict[str, list[dict[str, Any]]]:
+        """RELATES_TO facts attached to the page's episodes, grouped per episode."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
+
+        safe_uuids = [u for u in episode_uuids if u][:50]
+        if not safe_uuids:
+            return {}
+        query = f"""
+            UNWIND $episode_uuids AS episode_uuid
+            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
+                  -[r:RELATES_TO]-(:Entity)
+            WHERE episode_uuid IN coalesce(r.episodes, [])
+              AND {FACT_NOT_REDERIVE_PENDING}
+              AND {tenant_scope_cypher("r")}
+            WITH DISTINCT episode_uuid, r
+            ORDER BY r.valid_at
+            WITH episode_uuid, collect({{
+                fact: r.fact,
+                valid_at: toString(r.valid_at),
+                invalid_at: toString(r.invalid_at),
+                expired_at: toString(r.expired_at)
+            }})[0..20] AS facts
+            RETURN episode_uuid, facts
+        """
+        params: dict[str, Any] = {
+            "episode_uuids": safe_uuids,
+            **tenant_scope_params(namespace),
+        }
+        rows = self._store.execute(query, params=params)
+        return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}
+
+    def lookup_entities_by_normalized_names(
+        self, namespace: str, spellings: list[str],
+    ) -> list[dict[str, str]]:
+        """Exact same-namespace :Entity lookup by bounded normalized name spellings."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.cypher import non_derived_view_cypher
+
+        safe_spellings = [s for s in (spellings or []) if isinstance(s, str) and s.strip()]
+        if not (namespace and namespace.strip()) or not safe_spellings:
+            return []
+        rows = self._store.execute(
+            f"""
+            MATCH (n:Entity)
+            WHERE {tenant_scope_cypher("n")}
+              AND toLower(trim(n.name)) IN $spellings
+              AND n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> ''
+              AND {non_derived_view_cypher("n")}
+            RETURN DISTINCT n.uuid AS uuid, n.name AS name,
+                   coalesce(n.is_view, false) AS is_view,
+                   coalesce(n.is_quantstate, false) AS is_quantstate,
+                   n.view_kind AS view_kind
+            """,
+            params={
+                **tenant_scope_params(namespace),
+                "spellings": [s.strip() for s in safe_spellings],
+            },
+        )
+        out: list[dict[str, str]] = []
+        for row in rows:
+            if not row.get("uuid"):
+                continue
+            if row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"):
+                continue
+            out.append({"uuid": str(row["uuid"]), "name": str(row.get("name") or "")})
+        return out
+
+    def suppressible_provenance(
+        self, *, namespace: str, candidate_uuids: list[str]
+    ) -> list[dict[str, Any]]:
+        return self.typed_assertions().suppressible_provenance(
+            namespace=namespace, candidate_uuids=candidate_uuids
+        )
+
+    def extraction_candidate_names(self, namespace: str) -> list[str]:
+        from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher
+
+        rows = self._store.execute(
+            f"MATCH (n:Entity) WHERE {tenant_scope_cypher('n', scheme=TenancyScheme.GRAPHITI_GROUP)} "
+            "AND n.scope = 'PERSISTENT' RETURN DISTINCT n.name AS name",
+            params={"tenant_namespaces": [namespace]},
+        )
+        return [str(row["name"]) for row in rows if row.get("name")]
+
+    def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        query = f"""
+            MATCH (n)
+            WHERE (n:Entity OR n:Episodic OR n:TurnEvidence OR n:Todo)
+              AND n.uuid > $after
+              AND {tenant_scope_cypher("n")}
+            RETURN n.uuid AS uuid, labels(n) AS labels, n.type AS type,
+                   n.content AS content, n.summary AS summary, n.name AS name,
+                   n.text AS text, n.diff AS diff
+            ORDER BY n.uuid
+            LIMIT $batch
+        """
+        return self._store.execute(
+            query, {"after": after, **tenant_scope_params(namespace), "batch": limit}
+        )

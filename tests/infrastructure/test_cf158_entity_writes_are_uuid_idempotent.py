@@ -35,7 +35,7 @@ _SRC = pathlib.Path("src/menhir")
 
 _CONVERTED_SITES = [
     "infrastructure/temporal_repository.py",
-    "infrastructure/todo_repository.py",
+    "infrastructure/todo_repository_create.py",
     "infrastructure/episode_lifecycle_pending.py",
     "infrastructure/episode_lifecycle_self.py",
 ]
@@ -259,7 +259,7 @@ def test_a_retried_todo_reminder_leaves_one_entity_and_one_edge(test_neo4j_repo)
     # Both uuids are minted from this module, todo first then reminder, so a re-execution of the
     # method reproduces the same pair -- which is what a verbatim statement replay would send.
     with patch(
-        "menhir.infrastructure.todo_repository.uuid4",
+        "menhir.infrastructure.todo_repository_create.uuid4",
         side_effect=[todo_uuid, reminder_uuid, todo_uuid, reminder_uuid],
     ):
         repo.create_todo(content="water the plants", due_date="2026-12-01")

@@ -179,7 +179,7 @@ _NEO4J_ONLY_MODULES = (
 #: remove an entry as each use moves onto cypher_dialect or a native GraphBackend operation. Never
 #: raise one. Counts include mentions in docstrings and in string filters (e.g. the falkor_backend
 #: modules that drop shared `EXISTS {` clauses): the census reads every string literal.
-#: correlation_queries elementId x3: capture_node_state's Neo4j branch (Falkor returns earlier).
+#: correlation_queries_eligibility elementId x3: capture_node_state's Neo4j branch (Falkor returns earlier).
 #: namespace_rebuild_erase: Neo4j only by design (#1215), refused on FalkorDB before any query.
 _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("domain/graphiti_coverage_receipt.py", "datetime("): 1,
@@ -200,9 +200,10 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/consolidation_queries_decay.py", "elementId("): 1,
     ("infrastructure/consolidation_queries_maintenance.py", "datetime("): 2,
     ("infrastructure/consolidation_queries_session.py", "datetime("): 6,
-    ("infrastructure/correlation_queries.py", ":$("): 4,
-    ("infrastructure/correlation_queries.py", "datetime("): 3,
-    ("infrastructure/correlation_queries.py", "elementId("): 3,
+    ("infrastructure/correlation_queries_core.py", ":$("): 2,
+    ("infrastructure/correlation_queries_edges.py", "datetime("): 3,
+    ("infrastructure/correlation_queries_eligibility.py", "elementId("): 3,
+    ("infrastructure/correlation_queries_snapshots.py", ":$("): 2,
     ("infrastructure/count_decision_repository.py", "EXISTS {"): 1,
     ("infrastructure/count_decision_repository.py", "datetime("): 3,
     ("infrastructure/cypher.py", "IS ::"): 1,
@@ -264,9 +265,18 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/telemetry/recall_store_receipts.py", "datetime("): 1,
     ("infrastructure/telemetry/tool_usage_query.py", "datetime("): 1,
     ("infrastructure/temporal_repository.py", "datetime("): 1,
-    ("infrastructure/todo_repository.py", "datetime("): 8,
-    ("infrastructure/turn_evidence_repository.py", "EXISTS {"): 10,
-    ("infrastructure/turn_evidence_repository.py", "datetime("): 23,
+    ("infrastructure/todo_repository_core.py", "datetime("): 2,
+    ("infrastructure/todo_repository_create.py", "datetime("): 2,
+    ("infrastructure/todo_repository_lifecycle.py", "datetime("): 2,
+    ("infrastructure/todo_repository_read.py", "datetime("): 1,
+    ("infrastructure/todo_repository_search.py", "datetime("): 1,
+    ("infrastructure/turn_evidence_repository_claims.py", "datetime("): 5,
+    ("infrastructure/turn_evidence_repository_core.py", "datetime("): 4,
+    ("infrastructure/turn_evidence_repository_occurrences.py", "EXISTS {"): 2,
+    ("infrastructure/turn_evidence_repository_occurrences.py", "datetime("): 5,
+    ("infrastructure/turn_evidence_repository_purge.py", "EXISTS {"): 8,
+    ("infrastructure/turn_evidence_repository_purge.py", "datetime("): 6,
+    ("infrastructure/turn_evidence_repository_record.py", "datetime("): 3,
     ("infrastructure/typed_assertion_models.py", "datetime("): 2,
     ("infrastructure/typed_assertion_repair_repository.py", "EXISTS {"): 2,
     ("infrastructure/typed_assertion_write_repository.py", "datetime("): 2,
@@ -461,7 +471,9 @@ _ENGINE_SWITCH_BASELINE: dict[tuple[str, str], int] = {
     ("domain/merge_eligibility.py", "native: bool"): 1,
     ("domain/recall_visibility.py", "native: bool"): 3,
     ("domain/retention.py", "native: bool"): 2,
-    ("infrastructure/correlation_queries.py", "isinstance-falkor"): 3,
+    ("infrastructure/correlation_queries.py", "isinstance-falkor"): 1,
+    ("infrastructure/correlation_queries_edges.py", "isinstance-falkor"): 1,
+    ("infrastructure/correlation_queries_eligibility.py", "isinstance-falkor"): 1,
     ("infrastructure/cypher.py", "native: bool"): 2,
     ("infrastructure/episode_lifecycle_claim.py", "isinstance-falkor"): 3,
     ("infrastructure/episode_lifecycle_core.py", "isinstance-falkor"): 6,
