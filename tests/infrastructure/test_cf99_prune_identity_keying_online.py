@@ -125,6 +125,22 @@ def test_a_renamed_project_still_prunes_its_own_rows(repo, tag):
     assert _surviving(repo, tag, pid) == ["endpoint:kept"]
 
 
+def test_legacy_route_only_endpoint_key_is_pruned_by_a_complete_scan(repo, tag):
+    """Endpoints are keyed `endpoint:{file}:{route}`; the old `endpoint:{route}` node is outside
+    the new keep list, so the complete-scan endpoint prune removes it."""
+    pid = str(uuid.uuid4())
+    _seed(repo, tag, name="proj", project_id=pid,
+          paths=["endpoint:GET /", "endpoint:src/app.py:GET /"])
+
+    writer = StructureGraphWriter(neo4j=repo)
+    deleted = writer._delete_stale_role_entities(
+        "proj", "endpoint", ["endpoint:src/app.py:GET /"], pid
+    )
+
+    assert deleted == 1
+    assert _surviving(repo, tag, pid) == ["endpoint:src/app.py:GET /"]
+
+
 def test_a_renamed_project_reads_back_its_own_mtimes(repo, tag):
     """The same rename, one step earlier: `get_file_mtimes` returning {} is what sent the writer
     down the first-scan branch and orphaned every entity under the old name."""

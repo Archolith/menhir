@@ -29,6 +29,7 @@ from menhir.infrastructure.structure_write_fence import (
     _STRUCTURE_OBSERVATION_ORDER_CYPHER,
     _STRUCTURE_PUBLICATION_GUARD_CYPHER,
     raise_if_stale_observation,
+    raise_if_structure_renamed,
     WriteAttribution,
     record_cypher_for,
     structure_name_owners,
@@ -334,6 +335,7 @@ class IndexMixin:
             owners = structure_name_owners(self.neo4j, project_name, project_id)
             if owners:
                 raise StructureNameOwned(_name_owner_message(project_name, project_id, owners))
+            raise_if_structure_renamed(self.neo4j, project_name, project_id)
             if observation_at is not None:
                 raise_if_stale_observation(self.neo4j, project_id, observation_at)
             raise StaleStructureScan(

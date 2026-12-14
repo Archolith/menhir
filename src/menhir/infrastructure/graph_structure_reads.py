@@ -269,7 +269,7 @@ class GraphStructureReads:
             """
             MATCH (n:Entity {structure_project: $p, structure_role: 'endpoint'})
             RETURN n.name AS name, n.content AS description, n.structure_path AS path
-            ORDER BY n.name
+            ORDER BY n.name, n.structure_path
             """,
             {"p": project},
         )
@@ -313,7 +313,7 @@ class GraphStructureReads:
                 WITH f
                 OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity)
                 WHERE sym.structure_role = 'symbol' AND sym.structure_project = $p
-                WITH sym ORDER BY sym.symbol_line
+                WITH sym ORDER BY sym.symbol_line, sym.name, sym.structure_path
                 RETURN collect(CASE WHEN sym IS NULL THEN null ELSE {
                     name: sym.name, kind: sym.symbol_kind, sig: sym.symbol_signature,
                     doc: sym.content, line: sym.symbol_line, parent: sym.symbol_parent,

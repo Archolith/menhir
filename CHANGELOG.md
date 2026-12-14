@@ -1,3 +1,22 @@
+## 2026-12-14 - Client sync functional-test fixes
+
+- Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
+  so a route defined in several files is one node per file instead of one node whose content names
+  whichever file wrote last. `name` stays the route (`GET /`). Local ingest and client sync now agree.
+  Old `endpoint:{route}` nodes are removed by the existing complete-scan endpoint prune; a truncated
+  scan leaves them until the next complete one. The `endpoints` read orders by name then path.
+- Structure reads that sort by line (`context`, `symbols` per file, directory and whole project, on
+  Neo4j and Falkor) now break ties by name, then structure path, so two symbols on one line come back
+  in the same order after every re-ingest.
+- Publishing a checkout under a new name (`menhir sync <path> --name B`, or `ingest_project` with a
+  new name) when its identity already owns a structure project under name A is refused before any
+  write, instead of failing on the unique `(structure_project_id, structure_path)` constraint. The
+  guard is part of the publication statement on both backends. Local ingest raises
+  `StructureNameConflict`; observation apply returns `observation.name_conflict` (not `internal`) and
+  does not retry. Renaming an indexed checkout is not supported.
+- `query_structure(query_type="projects")` shows each project's last write, e.g.
+  `[last write: by=alice auth=verified source=observation:<id>]`, when one is recorded.
+
 ## 2026-12-14 - FalkorDB projection queue and certification parity (#1284)
 
 - `projection_queue_reads.py` shares scoped pending scans and receipt validation across both backends. Malformed generations are quarantined while workers continue to valid work.
@@ -182,18 +201,3 @@
   off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
   bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
   bound) moved to the timing lane. No assertion changed.
-
-## 2026-12-13 - CI: merge_group trigger and e2e_only dispatch
-
-- `.github/workflows/tests.yml` (and the synced `.forgejo` copy) gains a
-  `merge_group` trigger: every job that runs on a pull request runs on a
-  merge-queue entry (`pr_scope.sh` already treats any non-PR event as a
-  full run; `stdio-e2e` stays skipped as on a PR). merge_group runs are
-  never cancelled (`cancel-in-progress` stays PR/push only).
-- `workflow_dispatch` input `e2e_only` (boolean, default false): true runs
-  only `stdio-e2e`; lint, quality-ratchet, offline-tests,
-  offline-tests-platforms and online-tests are skipped. Empty on every
-  other event, so push, pull_request, merge_group and schedule behave as
-  before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
-  merge_group.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

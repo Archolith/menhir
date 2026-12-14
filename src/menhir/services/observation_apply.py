@@ -12,6 +12,7 @@ from menhir.infrastructure.structure_write_fence import (
     StaleIdentityClaim,
     StaleObservation,
     StaleStructureScan,
+    StructureNameConflict,
     StructureNameOwned,
     StructureWritesFrozen,
     WriteAttribution,
@@ -152,6 +153,8 @@ def _apply_once(
         return _refusal("observation.stale_order", exc)
     except StructureNameOwned as exc:
         return _refusal("observation.name_owned", exc)
+    except StructureNameConflict as exc:
+        return _refusal("observation.name_conflict", exc)
     except (StaleStructureScan, StaleIdentityClaim) as exc:
         return _refusal("observation.stale_scan", exc)
     except StructureWritesFrozen as exc:

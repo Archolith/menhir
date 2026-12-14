@@ -623,6 +623,7 @@ class FalkorLiteRepository:
             StructureNameOwned,
             _name_owner_message,
             raise_if_stale_observation,
+            raise_if_structure_renamed,
             structure_name_owners,
         )
 
@@ -637,6 +638,7 @@ class FalkorLiteRepository:
                 raise StructureNameOwned(
                     _name_owner_message(str(scan.name), claim.project_id, owners)
                 )
+            raise_if_structure_renamed(self, str(scan.name), claim.project_id)
             if observation_at is not None:
                 raise_if_stale_observation(self, claim.project_id, observation_at)
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")

@@ -2,6 +2,10 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-02 - #576 M0 audit of projection, lifecycle, worker, repair, provenance and erasure paths
+
+- `.agent/reports/menhir-576-m0-projection-paths-audit-2026-12-02.md`: code-grounded audit (main `221622b8`), with load-bearing claims re-checked by hand. Findings: the built-in scalar lifecycle materializer is unwired (live scalar Views come from `ScalarStateService` and repair), there is no repair-handler registry or `EvidenceRef`, erasure discovers dependent Views by hard-coded Cypher and only scalar/timeline are rebuildable, `get_provenance` drops TurnEvidence MENTIONS, and `ErasureVeto` is unused. The scheduler has 19 core jobs, not 14.
+
 ## 2026-12-02 - Frozen View baselines (#727 A0, #576 M0)
 
 - `tests/view_baselines/` and `tests/fixtures/view_baselines/` freeze today's exact output of every built-in View path (offline folds, stored Views on Neo4j, namespace erasure, zero-extension parity, unregistered projection work left pending) before A4/A6 move them onto the shared projection lifecycle. `MENHIR_UPDATE_VIEW_BASELINES=1` rewrites and fails by design.

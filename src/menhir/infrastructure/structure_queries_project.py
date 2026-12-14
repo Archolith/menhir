@@ -279,7 +279,7 @@ class ProjectWriteMixin:
                 "uuid": str(uuid4()),
                 "structure_project": scan.name,
                 "structure_project_id": getattr(scan, "project_id", None),
-                "structure_path": f"endpoint:{ep.name}",
+                "structure_path": f"endpoint:{ep.file_path}:{ep.name}",
                 "structure_role": "endpoint",
                 "name": ep.name,
                 "content": f"{ep.kind}: {ep.name} in {ep.file_path}",
@@ -302,7 +302,7 @@ class ProjectWriteMixin:
         # boundaries dropped its own endpoint count to zero and the guard read that as failure.
         if not scan.partial_index:
             stale_eps = self._delete_stale_role_entities(
-                scan.name, "endpoint", [f"endpoint:{ep.name}" for ep in scan.endpoints],
+                scan.name, "endpoint", [f"endpoint:{ep.file_path}:{ep.name}" for ep in scan.endpoints],
                 project_id,
             )
             if stale_eps:
@@ -353,7 +353,7 @@ class ProjectWriteMixin:
 
         # 10. EXPOSES edges: project→endpoint
         exposes_edges = [
-            {"source_path": ".", "target_path": f"endpoint:{ep.name}"}
+            {"source_path": ".", "target_path": f"endpoint:{ep.file_path}:{ep.name}"}
             for ep in scan.endpoints
         ]
         edge_count += self._write_edges_batch("EXPOSES", exposes_edges, scan.name)
