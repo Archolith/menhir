@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "S3.5.1",
+  "id": "S3.6.1",
   "title": "Current scalar authority",
   "responsibility": "Decide whether a current scalar_state View may suppress an older overlapping fact for a current-state query, failing advisory when any gate is unproven.",
-  "parent": "S3.5",
+  "parent": "S3.6",
   "risk": "high",
   "owns": [
     "src/menhir/domain/scalar_view_authority.py"

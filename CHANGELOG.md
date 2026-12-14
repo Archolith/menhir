@@ -1,3 +1,13 @@
+## 2026-12-14 - Section map: dissolve S8.1, add S3.6 scalar authority and S6.4 unattended execution
+
+- `work-sections.md`: S8.1 "opt-in & unwired" dissolved; each slice moved to the section it serves (verifier
+  sync S2.3, facets S3.1, assertion pipeline S3.4, Beacon S3.5, belief S4.1, L4 artifacts S4.3, snapshot sync
+  S1.1, git staleness S5.3). Opt-in status is now an A01 finding, not a section.
+- New S3.6 Scalar Authority & Suppression (split from S3.5) and S6.4 Unattended Execution & Recovery (scheduler,
+  jobs, leases, sagas; split from S6.3).
+- Registry: S8.1.1 -> S2.3.1 and S3.5.1 -> S3.6.1, old IDs retired in `history.json` with successors; records
+  and findings stay as history and the successors start `never_reviewed`.
+
 ## 2026-12-14 - Section audits: cross-cutting X audit codes (erasure fence, namespace isolation, effective time)
 
 - Audit codes may now be `A\d{2}` or `X\d{2}` (`AUDIT_CODE_RE` in `scripts/section_audit/registry.py`, shared with
@@ -116,15 +126,4 @@
   `test_gate_relaxations` source scans retargeted to the settings_model
   module set. `scripts/quality_ratchet_baseline.json` regenerated with
   rule totals unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Docs: describe the code layout after the god-file decomposition
-
-- `.agent/work-sections.md`, `.agent/architecture.md`, `docs/your-data.md` and
-  `.agent/workflows/troubleshoot_enrichment_stalls.md` now name each split
-  facade together with its `<stem>_<topic>.py` submodule family (globs where
-  they match exactly the facade and its own modules), and architecture.md
-  explains the facade convention and that tests patch the owner submodule.
-- Removed the leftover "(stacked)" markers from the split entries in
-  `CHANGELOG.md` and `CHANGELOG-archive.md`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

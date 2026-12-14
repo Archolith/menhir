@@ -286,6 +286,10 @@ with records `093f1326-…` (S8.1.1), `4b7fd77e-…` (S1.3.5) and
 `b0014f80-…` (S3.5.1); confirmed findings became issues #1251-#1254, with
 S1.3.5/F01 a duplicate of #1165. The units were then widened per the
 pilots' registry feedback, so those records now read `stale` until a
-re-review against the wider scope. P4 (CI checks) and P5 (complete
+re-review against the wider scope. The section-map revision (2026-12-14)
+then moved S8.1.1 to `S2.3.1` (S8.1 dissolved) and S3.5.1 to `S3.6.1` (new
+S3.6 Scalar Authority & Suppression); both old IDs are retired in
+`history.json` with their successors, their records and findings stay as
+history, and the successors start `never_reviewed`. P4 (CI checks) and P5 (complete
 ownership) are not implemented yet; do not claim review coverage from this
 registry alone.

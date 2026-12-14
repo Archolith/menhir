@@ -1,3 +1,14 @@
+## 2026-12-13 - Docs: describe the code layout after the god-file decomposition
+
+- `.agent/work-sections.md`, `.agent/architecture.md`, `docs/your-data.md` and
+  `.agent/workflows/troubleshoot_enrichment_stalls.md` now name each split
+  facade together with its `<stem>_<topic>.py` submodule family (globs where
+  they match exactly the facade and its own modules), and architecture.md
+  explains the facade convention and that tests patch the owner submodule.
+- Removed the leftover "(stacked)" markers from the split entries in
+  `CHANGELOG.md` and `CHANGELOG-archive.md`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split Falkor todos_and_artifacts into core and repository modules
 
 - `src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py`
