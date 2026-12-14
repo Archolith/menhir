@@ -1,0 +1,352 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.1.6 invariants I1-I5 (provisional)"
+    ],
+    "files": [
+      {
+        "blob": "8eadc72d0680dbe2766e367733a91e3d081eb9dc",
+        "path": "src/menhir/domain/utils.py"
+      },
+      {
+        "blob": "31298bb25770a5166e96fef37b654a74ce0c8fc5",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "2f99c2e5853f781641d46a15b457f4fe406d4441",
+        "path": "src/menhir/snapshot/__init__.py"
+      },
+      {
+        "blob": "cf398df02c8131585d0bbe4e2e2396568a8f20b7",
+        "path": "src/menhir/snapshot/archive_plan.py"
+      },
+      {
+        "blob": "7f59c5bb65ad4a7522d5f161143f784dc6014cad",
+        "path": "src/menhir/snapshot/canonical_view.py"
+      },
+      {
+        "blob": "4b3e37f105d6b0085f4ecc045ff904f6cdacde5f",
+        "path": "src/menhir/snapshot/extract_worker.py"
+      },
+      {
+        "blob": "912f9b94856669c8afe483bb0682a788efcc5e16",
+        "path": "src/menhir/snapshot/extraction_lease.py"
+      },
+      {
+        "blob": "cea4643ad00cb4fcb9889653f8b314e4aed5215e",
+        "path": "src/menhir/snapshot/extraction_writer.py"
+      },
+      {
+        "blob": "f89c8a312a71d829d672f10bf8bb04fa266ea527",
+        "path": "src/menhir/snapshot/promotion.py"
+      },
+      {
+        "blob": "0397d8802bd7b6e214850146330c8d0fbf0196f8",
+        "path": "src/menhir/snapshot/protocol.py"
+      },
+      {
+        "blob": "7be1f93fc9701a08fa1abe999b111167289b6915",
+        "path": "src/menhir/snapshot/receive.py"
+      },
+      {
+        "blob": "9e7fc21e295c7da31bdb40b14ba8991a88d8ffd8",
+        "path": "src/menhir/snapshot/shadow_scan.py"
+      },
+      {
+        "blob": "5da0540d31718594388e2ee46db79609cef4af45",
+        "path": "src/menhir/snapshot/snapshot_structure.py"
+      },
+      {
+        "blob": "5a1c125a4b772a1eb8604cd7dc320686d8bfe71c",
+        "path": "src/menhir/snapshot/view_root.py"
+      },
+      {
+        "blob": "1f9a6b371e4fcf17a40c387c548d9e0c16faa79d",
+        "path": "tests/snapshot/test_canonical_view_online.py"
+      },
+      {
+        "blob": "9ecfa9b2b7f6a869a406c9d2d35d3c52061dae49",
+        "path": "tests/snapshot/test_extract_worker.py"
+      },
+      {
+        "blob": "6e4d75882fe1e0847a1ba2ccef3a40c4fbc4514a",
+        "path": "tests/snapshot/test_extraction_lease.py"
+      },
+      {
+        "blob": "86f9018d635a2fa5b280a24c00e6e395e5e7026c",
+        "path": "tests/snapshot/test_extraction_writer.py"
+      },
+      {
+        "blob": "a209b6b9cdd00bba9c18ef9395d11df841fce4d4",
+        "path": "tests/snapshot/test_promotion_online.py"
+      },
+      {
+        "blob": "3805ae14d93eddf87ee31581d184afdd10733db2",
+        "path": "tests/snapshot/test_shadow_scan.py"
+      },
+      {
+        "blob": "d8cb2be8ff5c20cc1188d47b97012815d327d437",
+        "path": "tests/snapshot/test_snapshot_structure_online.py"
+      },
+      {
+        "blob": "48ff881e2da2bf0e31df7794cedf898a9df19a52",
+        "path": "tests/snapshot/test_view_root_online.py"
+      },
+      {
+        "blob": "1176b04be6f4394f405d3ecab3f3d3457f708f20",
+        "path": "tests/snapshot/test_worker_memory_ceiling.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+      "src/menhir/snapshot/archive_plan.py",
+      "src/menhir/snapshot/bundler.py",
+      "src/menhir/snapshot/policy.py",
+      "src/menhir/snapshot/protocol.py",
+      "src/menhir/snapshot/protocol_digest.py",
+      "src/menhir/snapshot/receive.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/snapshot/test_extract_worker.py tests/snapshot/test_extraction_lease.py tests/snapshot/test_extraction_writer.py tests/snapshot/test_shadow_scan.py tests/snapshot/test_worker_memory_ceiling.py (36 passed, 2 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/snapshot/test_canonical_view_online.py, test_promotion_online.py, test_snapshot_structure_online.py, test_view_root_online.py (online Neo4j tests)",
+        "result": "not_run"
+      },
+      {
+        "command": "offline repros: torn LeaseStore <gen>.json permanently wedges acquire() with ERR_LEASE_HELD; _safe_target(root, '.') == root",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "1a228e7905fec6eae3769d95f1addeebc9c1953617f4a3f27f58e214881a2bd1"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F01",
+      "status": "open",
+      "summary": "publish_root and restore_previous do not acquire a write lock on :CanonicalView before evaluating WHERE expected_generation (read-committed TOCTOU allows concurrent loser to overwrite winner) (canonical_view.py:165-173,234-240)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F02",
+      "status": "open",
+      "summary": "retire_root evaluates WHERE r.state <> 'ABANDONED' AND lease_expires_at <= timestamp() BEFORE SET r.retire_probe = timestamp() acquires the write lock (view_root.py:336-346)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F03",
+      "status": "open",
+      "summary": "renew_root omits coalesce(r.lease_expires_at, 0) > timestamp(), resurrecting expired leases in contradiction to its own safety axiom; renew_root and complete_root also lack probe write locks before WHERE (view_root.py:232-266)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F04",
+      "status": "open",
+      "summary": "sweep_view_roots suffers permanent LIMIT 50 starvation (purged ABANDONED roots stay in candidate set forever AND live current_root/previous_root with expired build leases occupy all 50 slots), inflates purged_roots on 0-node purges, and has zero tests (view_root.py:353-463)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F05",
+      "status": "open",
+      "summary": "LeaseStore.renew()/release() overwrite <gen>.json non-atomically and _current() skips unreadable files, so a torn <N>.json permanently wedges acquire() with ERR_LEASE_HELD forever (reproduced offline) (extraction_lease.py:118-130,155-161,216-259)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F06",
+      "status": "open",
+      "summary": "promote_snapshot calls read_view() AFTER write_structure/complete_root, defeating stale-generation CAS protection and wasting full builds on already-degraded views (promotion.py:133-192)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F07",
+      "status": "open",
+      "summary": "promote_snapshot skips verify_before_flip on reused COMPLETE roots and skips verify_after_flip on ERR_VIEW_ALREADY_CURRENT retry (promotion.py:136-203)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F08",
+      "status": "open",
+      "summary": "promote_snapshot catches BaseException and converts CancelledError/KeyboardInterrupt/SystemExit into PromotionError (RuntimeError), while _compensate catches only Exception and skips mark_degraded on cancellation (promotion.py:154-167,216-227,258-272)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F09",
+      "status": "open",
+      "summary": "run_extraction deletes a pre-existing unowned root on crash/timeout, crashes with raw AttributeError/KeyError on malformed JSON replies, drops SnapshotLimits fields across IPC, uses fork-unsafe preexec_fn, and buffers unbounded child stdout/stderr (extract_worker.py:112-187)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F10",
+      "status": "open",
+      "summary": "extraction_writer.materialize omits max_file_count check, has root.exists()->root.mkdir() TOCTOU that deletes a racer's root on FileExistsError, and _safe_target(root, '.') returns root itself (reproduced offline) (extraction_writer.py:86-189)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F11",
+      "status": "open",
+      "summary": "canonical_view.publish_root with expected_generation != 0 on an unpromoted project commits an empty :CanonicalView (generation=0, current_root=None) before raising ERR_VIEW_SUPERSEDED (canonical_view.py:165-173)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F12",
+      "status": "open",
+      "summary": "shadow_scan._structure_of omits file/symbol docstrings (contradicting its comment) and can raise TypeError sorting None symbol fields (shadow_scan.py:80-93); snapshot_structure omits batch_size validation and nested_repos (snapshot_structure.py:56-61,85-167)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F13",
+      "status": "open",
+      "summary": "LeaseStore._current() is O(N_historical_leases) file opens/JSON parses on every 64-entry check because tombstones are never pruned (extraction_lease.py:105-133,247-259)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F14",
+      "status": "open",
+      "summary": "promotion.py logs exc_info=True on write_structure/verify failures, risking path/content leakage (promotion.py:159-163,259-262); S1.1.6 lacks X01 erasure hook, X02 namespace/group_id isolation, and X03 effective-time bounds (unwired per #1283)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "1a46c8fe-9397-4456-be34-b903a6070f72/F15",
+      "status": "open",
+      "summary": "Online test fixtures in test_promotion_online.py:82 and test_view_root_online.py:86 run unscoped 'MATCH (n:SnapshotEntity) DETACH DELETE n'; test_shadow_scan.py:200-217 runs non-hermetic git diff; sweep_view_roots has 0 tests."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "1a46c8fe-9397-4456-be34-b903a6070f72",
+  "reviewed_at": "2026-12-14T19:30:00Z",
+  "reviewed_commit": "71908833c7e7ba3cebf754a6c5bd0d881ff5b4be",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "PROVISIONAL record (S1.1.6 placement under discussion; unwired per #1283). Offline audit at 71908833; online Neo4j snapshot tests not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.1.6",
+  "unknowns": [
+    "Live Neo4j read-committed interleaving for publish_root/retire_root (code-confirmed Cypher lock ordering; not executed against live Neo4j)."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "PROVISIONAL: S1.1.6 is unwired from any production path (#1283); __init__.py docstring/exports stale.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "PROVISIONAL: renew_root resurrects expired leases; sweep_view_roots starvation; empty :CanonicalView leak; shadow_scan/snapshot_structure edge cases.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "PROVISIONAL: I1/I2/I3/I4/I5 gaps across extract_worker, LeaseStore, materialize, promotion, view_root, canonical_view.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "PROVISIONAL: Read-committed TOCTOU in publish_root/restore_previous/retire_root/complete_root; promote_snapshot late read_view(); preexec_fn fork hazard; materialize root.exists() race.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "PROVISIONAL: Torn lease file permanently wedges project (reproduced offline); sweep_view_roots LIMIT 50 starvation; BaseException->PromotionError swallow; unowned root rmtree.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "PROVISIONAL: Duplicate :SnapshotEntity Cartesian edges; CAS race overwrites winner.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "PROVISIONAL: promotion.py exc_info=True path leakage risk; LeaseStore tombstones retain owner/upload_id.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "PROVISIONAL: extract_worker drops SnapshotLimits fields; promote_snapshot leaks ViewError despite PromotionError contract.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "PROVISIONAL: DDL constraints and entrypoints unwired (#1283).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "PROVISIONAL: O(N) LeaseStore._current() scan; sweep_view_roots graph leak; unbounded child stdout/stderr.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "PROVISIONAL: Zero tests for sweep_view_roots; unscoped online teardown; non-hermetic git diff test; missing concurrency tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "PROVISIONAL: Dead lease_ttl_s in extract_worker; duplicated online fixtures.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "PROVISIONAL: Stale __init__.py, renew_root safety axiom drift, shadow_scan comment drift, promotion ViewError comment drift.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "PROVISIONAL: shadow_scan omits docstrings from fingerprint; snapshot_structure omits nested_repos.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "PROVISIONAL: sweep_view_roots inflates purged_roots on 0-node purges; silent rmtree failures; exc_info=True.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "PROVISIONAL: No erasure hook for CanonicalView/ViewRoot/SnapshotEntity/LeaseStore tombstones.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "PROVISIONAL: No group_id/namespace fencing on CanonicalView/ViewRoot/SnapshotEntity/LeaseStore (deferred to P5).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "PROVISIONAL: No effective-time bounds on SnapshotEntity/ViewRoot/CanonicalView.",
+      "verdict": "fail"
+    }
+  ]
+}

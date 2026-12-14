@@ -1,0 +1,396 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.1.1 invariants I1-I6"
+    ],
+    "files": [
+      {
+        "blob": "f24340bcc84505501027d1554a255ee18e2e2284",
+        "path": "src/menhir/api/routes_ingest.py"
+      },
+      {
+        "blob": "480d170f07b84c60a8becfee8d58adb163fb5c06",
+        "path": "src/menhir/api/routes_support_context.py"
+      },
+      {
+        "blob": "f2b07c5167433e0e9acddf496d330ccbb54bc597",
+        "path": "src/menhir/cli/wiki_ingest.py"
+      },
+      {
+        "blob": "8c5c549f3b4a18148882749e71725eec898418fa",
+        "path": "src/menhir/core/backend_client_ops_queue.py"
+      },
+      {
+        "blob": "c12ccae9bdf90f876925488982e90ba5cb754f0e",
+        "path": "src/menhir/core/backend_protocol_ingest.py"
+      },
+      {
+        "blob": "18742e19853078ea369c36561b4bb819a62866ac",
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py"
+      },
+      {
+        "blob": "fccd1a8cf25fe32562de53a4da789355692137b4",
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py"
+      },
+      {
+        "blob": "ce22baed89ee2624079fc502fd58ab50ae7485a9",
+        "path": "src/menhir/core/ingest_guard.py"
+      },
+      {
+        "blob": "b2147d41b6e76b100b3768692c334f8a702099f8",
+        "path": "src/menhir/domain/ingest.py"
+      },
+      {
+        "blob": "5ee1c42cc2284d229141560bfe8985ca59b2716a",
+        "path": "src/menhir/domain/secret_scrub.py"
+      },
+      {
+        "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63",
+        "path": "src/menhir/domain/session.py"
+      },
+      {
+        "blob": "31ecdce5c5ac040311aa38c3c49ceaac952c25bb",
+        "path": "src/menhir/domain/truth/admission_gate.py"
+      },
+      {
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b",
+        "path": "src/menhir/domain/turn_role.py"
+      },
+      {
+        "blob": "b60bace4ba69f1478aa8d22a3b77ced25f440eec",
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py"
+      },
+      {
+        "blob": "778bc79ccce6a3f5e412bedce2e884a6ec344cd6",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py"
+      },
+      {
+        "blob": "2a7a6d2230d431f2bcdb418a2afa4862b6ff7b58",
+        "path": "src/menhir/infrastructure/temporal_repository.py"
+      },
+      {
+        "blob": "057d0e793b41dabdedbe16da28ab74ff7d711ccb",
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py"
+      },
+      {
+        "blob": "d2807ba3458933655dc160bfbe786154566c1b36",
+        "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py"
+      },
+      {
+        "blob": "37c13f481ab6da1f3647efd082879bb0a1a83d5b",
+        "path": "src/menhir/mcp/tools/ingest/ingest_document.py"
+      },
+      {
+        "blob": "78a8ffb8f9949d0a1dba9a6722413081513e0e8a",
+        "path": "src/menhir/services/ingest_intake.py"
+      },
+      {
+        "blob": "2cbc841609daf89e5cb662c105770072905be347",
+        "path": "src/menhir/services/ingest_limits.py"
+      },
+      {
+        "blob": "0e1b1111dce2b59b769ee8fe0734d429577c4580",
+        "path": "src/menhir/services/ingest_models.py"
+      },
+      {
+        "blob": "5aa99296edd81cd277c91c3495f837700903c834",
+        "path": "tests/test_belief_commit_capture.py"
+      },
+      {
+        "blob": "9cb8ae69d28af7eee96b7cc3a71b9f81efdc9e76",
+        "path": "tests/test_ingest_document_idempotency.py"
+      },
+      {
+        "blob": "0decbe19332edfe372a37af36acd149d956f5e82",
+        "path": "tests/test_ingest_document_tool.py"
+      },
+      {
+        "blob": "36dca312a3413f64c23c5ab610edf1cb51fba659",
+        "path": "tests/test_ingest_intake_event_loop.py"
+      },
+      {
+        "blob": "098f8745a62bf8582c7d8808f9c7534f2f61da80",
+        "path": "tests/test_ingest_live.py"
+      },
+      {
+        "blob": "a8681a503841d15b363168fa0f2ca3aae665e8ec",
+        "path": "tests/test_services_pipeline.py"
+      },
+      {
+        "blob": "a3d2f77d9a32363c9467566410aa5a7ad483f651",
+        "path": "tests/test_store_only_ingest.py"
+      },
+      {
+        "blob": "43942728513cb1914aac9e95759a2398146b6ae9",
+        "path": "tests/test_store_only_ingest_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/core/request_context.py",
+      "src/menhir/core/runtime_support.py",
+      "src/menhir/domain/__init__.py",
+      "src/menhir/infrastructure/build_report_queries.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/services/enrichment_steps.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/test_belief_commit_capture.py tests/test_ingest_document_idempotency.py tests/test_ingest_document_tool.py tests/test_ingest_intake_event_loop.py tests/test_services_pipeline.py tests/test_store_only_ingest.py (116 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_ingest_live.py and tests/test_store_only_ingest_live.py (live Neo4j/LLM tests)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "de96041d2439b9974c8678775075fda54c61be21d133b7c7742d67e3d78dcbe9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F01",
+      "status": "open",
+      "summary": "evaluate_user_tier_claim skips namespace equality when either namespace is None/empty, allowing default-silo user claims to ground on another namespace (admission_gate.py:136-155; duplicate of #1273)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F02",
+      "status": "open",
+      "summary": "POST /api/episode-admission passes raw _resolve_namespace(request, None) without stamped_namespace to link_episode_admission/create_evidence_projection (routes_ingest.py:232-272)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F03",
+      "status": "open",
+      "summary": "user_statement has no size bounds and skips validate_memory_payload and validate_redacted_memory_payload (routes_support_context.py:54, ingest_intake.py:167-178,305-320)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F04",
+      "status": "open",
+      "summary": "TEMPORAL direct write path (add_memory -> TemporalRepository.create_temporal) bypasses MAX_EPISODE_CHARS size bounds (add_memory.py:168-180, temporal_repository.py:37-76)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F05",
+      "status": "open",
+      "summary": "POST /api/memory catches only IdempotencyKeyConflict; SecretRefused, post-redaction ValueError, and invalid bootstrap_scope propagate as HTTP 500 (routes_ingest.py:54-67)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F06",
+      "status": "open",
+      "summary": "IngestIntakeMixin._record_episode_for_enrichment calls find_episode_by_ingest_key outside its try/except catch-all, leaking raw driver exceptions instead of a sanitized FAILED result (ingest_intake.py:225,467-479)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F07",
+      "status": "open",
+      "summary": "IngestDocumentTool returns raw exception string '{exc}' in 'episode queue error: {exc}' (ingest_document.py:151-152, pinned by test_ingest_document_tool.py:257)."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F08",
+      "status": "open",
+      "summary": "_belief_commit_context is imported in ingest_intake.py:69 but never called in production (duplicate of #1275)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F09",
+      "status": "open",
+      "summary": "idempotency_key normalization (strip, blank->None, 256-char cap) exists only in MCP add_memory.py:19-29, not REST MemoryRequest or IngestIntakeMixin; episode_request_digest hashes raw unnormalized diff/bootstrap_scope/occurred_at/user_statement/turn_evidence_uuid (ingest_intake.py:211-224)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F10",
+      "status": "open",
+      "summary": "find_episode_by_ingest_key (episode_lifecycle_pending.py:136-166) and record_source_embedding_failures (:275-311) lack EPISODE_NOT_ERASED / EPISODE_NOT_MARKED erasure fences."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F11",
+      "status": "open",
+      "summary": "IngestIntakeMixin.ingest_episode crashes with TypeError when enriched_nodes_touched or enriched_edges_touched is None, turning READY into FAILED (ingest_intake.py:623-624)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F12",
+      "status": "open",
+      "summary": "IngestScanMixin.ingest_document and scan_and_write_project perform sync Path.resolve/exists/is_file on the async event loop, read full files into RAM before [:4000] slice, and drop the asyncio.create_task reference (backend_runtime_data_ops_ingest.py:37-74,301)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F13",
+      "status": "open",
+      "summary": "IngestScanMixin.ingest_document passes unscrubbed content_excerpt[:2000] to write_document (backend_runtime_data_ops_ingest.py:72-95)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F14",
+      "status": "open",
+      "summary": "TemporalRepository.create_temporal skips date.fromisoformat validation on Neo4j (not native), AddMemoryTool accepts blank valid_at='   ', and complete_temporal omits encode_instant on Falkor (temporal_repository.py:115-117,196; add_memory.py:161)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F15",
+      "status": "open",
+      "summary": "test_empty_file_skips_episode assigns backend.queue_episode = AsyncMock() AFTER awaiting tool.endpoint, making assert_not_awaited() vacuous (tests/test_ingest_document_tool.py:184-190)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "d15d5ac3-f902-430e-a92f-f25eb2d835b5/F16",
+      "status": "open",
+      "summary": "cli/wiki_ingest.py:71-72 silently swallows file read/parse exceptions and :114-115 hides ingest failure reasons; gate-exception fallback overwrites denial reason in ingest_intake.py:258-264 and temporal_repository.py:105-111."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "d15d5ac3-f902-430e-a92f-f25eb2d835b5",
+  "reviewed_at": "2026-12-14T19:30:00Z",
+  "reviewed_commit": "71908833c7e7ba3cebf754a6c5bd0d881ff5b4be",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a review-lane (flash) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.1.1 at 71908833. Online live tests (test_ingest_live.py, test_store_only_ingest_live.py) not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.1.1",
+  "unknowns": [
+    "Live Neo4j/Falkor race behavior for is_constraint_violation and write_document scrubbing outside S1.1.1."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "_belief_commit_context has no production caller (#1275).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "POST /api/memory 500 on SecretRefused/ValueError; idempotency_key/digest normalization mismatch; ingest_episode int(None) TypeError; empty/whitespace episode accepted.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1 violated on user_statement and TEMPORAL; I5 violated by find_episode_by_ingest_key outside try/except and raw {exc} in IngestDocumentTool.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Sync FS syscalls on event loop and unreferenced asyncio.create_task in IngestScanMixin; Neo4j-only is_constraint_violation check.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "find_episode_by_ingest_key failure escapes outside try/except; idempotent replay of PENDING anchor does not re-enqueue.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Unnormalized idempotency_key/digest causes duplicate episodes or false 409; find_episode_by_ingest_key returns erased tombstones.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "IngestDocumentTool leaks raw {exc}; IngestScanMixin passes unscrubbed content_excerpt.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "REST POST /api/episode-admission uses MCP get_request_session() instead of _resolve_caller_session(request); role list omits 'system'.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Unbounded full-file read before [:4000] slice in IngestScanMixin; unbounded user_statement scanned by detect_secrets.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Vacuous assertion in test_ingest_document_tool.py:189-190; zero unit tests for IngestScanMixin, wiki_ingest, POST /api/memory error mapping.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "IDEMPOTENCY_KEY_MAX_CHARS duplicated; ~25 unused imports in ingest_intake.py and ingest_models.py.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "wiki_ingest swallows read errors and hides failure reasons; gate-exception fallback overwrites denial reason; temporal_repository writes routine grant audits to user namespace.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "find_episode_by_ingest_key and record_source_embedding_failures lack erasure fences.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "admission_gate namespace bypass (#1273) and POST /api/episode-admission passing raw _resolve_namespace without stamped_namespace.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "TemporalRepository.create_temporal skips ISO date validation on Neo4j; complete_temporal omits encode_instant on Falkor.",
+      "verdict": "fail"
+    }
+  ]
+}
