@@ -9,6 +9,7 @@ import re
 from typing import Any
 import uuid as uuidlib
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
 from menhir.domain.namespace import (
     namespace_to_group_id,
@@ -114,6 +115,7 @@ def _payload(d: dict[str, Any]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
+@graph_operations("publication_intents")
 class FalkorEvidencePublicationIntentRepository:
     """Self-contained FalkorDBLite persistence boundary for Graphiti publication intents."""
 
@@ -378,6 +380,7 @@ class FalkorEvidencePublicationIntentRepository:
         )
 
 
+@graph_operations("count_decisions")
 class FalkorCountDecisionRepository:
     """Self-contained FalkorDBLite implementation of CountDecisionRepository."""
 

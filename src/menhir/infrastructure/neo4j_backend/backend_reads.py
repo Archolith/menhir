@@ -1,0 +1,185 @@
+"""Backend repository factories, namespace counts, and remaining reads.
+
+Part of Neo4jBackend; composed by menhir.infrastructure.neo4j_backend.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from menhir.infrastructure.graph_repository_contracts import TypedAssertionRepositoryContract
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.episode_repository import EpisodeRepository
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+    from menhir.infrastructure.structure_queries import StructureGraphWriter
+    from menhir.infrastructure.temporal_repository import TemporalRepository
+    from menhir.infrastructure.tool_event_repository import ToolEventRepository
+    from menhir.infrastructure.view_repository import ViewRepository
+
+
+class BackendReadsMixin:
+    """Backend repository factories, namespace counts, and remaining reads."""
+
+    def structure_reads(self) -> GraphStructureReads:
+        from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
+        return GraphStructureReads(self._store)
+
+    def memory_queries(self, *, vector_catalog: Any = None) -> MemoryQueryRepository:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store, vector_catalog=vector_catalog, backend=self)
+
+    def episodes(self) -> EpisodeRepository:
+        from menhir.infrastructure.episode_repository import EpisodeRepository
+
+        return EpisodeRepository(self._store, _backend=self)
+
+    def correlations(self) -> CorrelationRepository:
+        from menhir.infrastructure.correlation_queries import CorrelationRepository
+
+        return CorrelationRepository(self._store)
+
+    def structure(self) -> StructureGraphWriter:
+        from menhir.infrastructure.structure_queries import StructureGraphWriter
+
+        return StructureGraphWriter(self._store, _backend=self)
+
+    def temporal(self) -> TemporalRepository:
+        from menhir.infrastructure.temporal_repository import TemporalRepository
+
+        return TemporalRepository(self._store)
+
+    def views(self, *, extensions: Any = None) -> ViewRepository:
+        from menhir.infrastructure.view_repository import build_view_repository
+
+        return build_view_repository(self._store, extensions=extensions)
+
+    def tool_events(self) -> ToolEventRepository:
+        from menhir.infrastructure.tool_event_repository import ToolEventRepository
+
+        return ToolEventRepository(self._store, backend=self)
+
+    def typed_assertions(self) -> TypedAssertionRepositoryContract:
+        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+
+        return TypedAssertionRepository(self._store)
+
+    def phase_one_constraint_duplicates(self) -> dict[str, int]:
+        from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS
+
+        counts: dict[str, int] = {}
+        for name, _type, _entity, labels, properties in PHASE_ONE_REQUIRED_CONSTRAINTS:
+            label = ":".join(f"`{item}`" for item in labels)
+            present = " AND ".join(f"n.`{prop}` IS NOT NULL" for prop in properties)
+            keys = ", ".join(f"n.`{prop}` AS k{idx}" for idx, prop in enumerate(properties))
+            rows = self._store.execute(
+                f"MATCH (n:{label}) WHERE {present} "
+                f"WITH {keys}, count(*) AS n WHERE n > 1 RETURN count(*) AS duplicates"
+            )
+            value = int(rows[0].get("duplicates", 0)) if rows else 0
+            if value:
+                counts[name] = value
+        return counts
+
+    def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
+        from menhir.infrastructure.evidence_lifecycle_schema import ensure_evidence_lifecycle_schema
+
+        return ensure_evidence_lifecycle_schema(self._store)
+
+    def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        rows = self._store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " RETURN size(direct) + size(subs) AS total",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return int(rows[0].get("total", 0)) if rows else 0
+
+    def count_namespace_by_label(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> dict[str, int]:
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_PRIMARY_LABEL_CASE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        rows = self._store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return {
+            str(r["label"]): int(r.get("total", 0) or 0)
+            for r in (rows or [])
+            if r.get("label")
+        }
+
+    def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
+        wanted = [str(u) for u in uuids if u]
+        if not wanted:
+            return {}
+        rows = self._store.execute(
+            "MATCH (n) WHERE n.uuid IN $uuids "
+            "RETURN n.uuid AS uuid, "
+            "coalesce(n.namespace, n.group_id) AS namespace",
+            params={"uuids": wanted},
+        )
+        return {
+            str(r["uuid"]): str(r["namespace"])
+            for r in (rows or [])
+            if r.get("uuid") and r.get("namespace")
+        }
+
+    def capture_namespace_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        rows = self._store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
+            params={"group_id": group_id, "namespace": namespace},
+        )
+        return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+
+    def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
+        rows = self._store.execute(
+            """
+            MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
+            RETURN a.artifact_uuid AS artifact_uuid
+            """,
+            {"source_uuid": source_uuid},
+        )
+        return rows[0].get("artifact_uuid") if rows else None
+
+    def begin_structure_scan(self, claim: Any) -> int:
+        from menhir.infrastructure.structure_write_fence import issue_structure_scan_generation
+
+        return issue_structure_scan_generation(self._store, claim)
+
+    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+        from menhir.infrastructure.structural_anchoring import (
+            find_cross_linked_semantic_entities,
+        )
+
+        return find_cross_linked_semantic_entities(self._store, structural_uuids)

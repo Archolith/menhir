@@ -89,71 +89,68 @@
   `CHANGELOG.md` and `CHANGELOG-archive.md`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split mcp/contracts into core and topic modules
+## 2026-12-12 - Split Falkor todos_and_artifacts into core and repository modules
 
-- `src/menhir/mcp/contracts.py` (973 lines) is now a facade
-  re-exporting the full original surface from `contracts_core.py`
-  (JSON helpers, `ToolScope`, tier allow; logger name preserved)
-  and five modules (`_query_auth` — allowlist cache/proxy and the
-  mutable add_memory rate-limit state with its mutators, `_scope`,
-  `_resource`, `_metadata`, `_tool`), largest 390 lines. Bodies
-  moved verbatim; module name set (68) and all signatures unchanged.
-- Test seams retargeted from the facade to the resolving
-  submodules (81 `monkeypatch.setattr(contracts, ...)` sites across
-  20 files, plus `patch.object`/string-target forms in the
-  cf118/precompute/destructive-audit tests, the cf89 sweep-cursor
-  assignments and cf115 source scan); the REST-route bind fixture
-  also patches the facade names `route_tools` resolves at call time.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +2).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules
-
-- `src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py`
-  (996 lines) is now a facade re-exporting the full original surface
-  from `_turn_evidence_cypher_core.py` (time helpers,
-  `advance_keys_cypher_falkor`) and four modules (`_evidence`,
-  `_counting`, `_purge`, `_receipts`), largest 320 lines. Bodies
-  moved verbatim; module name set (45) and all 19 signatures
+- `src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py`
+  (1,197 lines) is now a facade re-exporting the full original surface
+  from `todos_and_artifacts_core.py` (shared constants/helpers) and topic
+  modules: `FalkorTodoRepository` becomes a facade composing
+  `_todo_create`/`_todo_read`/`_todo_lifecycle` mixins, while
+  `FalkorArtifactRepository` and `FalkorWorkArtifactRepository` move
+  whole into `_artifacts`/`_work`. Largest module is 269 lines. Bodies
+  moved verbatim; all three classes' attribute sets and signatures
   unchanged.
-- Auto-mutation census keys and the sync-guard `EXISTS {` count
-  retargeted to the owning submodules (purge/counting/receipts).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +5: the new submodules
-  join the existing lazy component).
+- Erasure copier registry and auto-mutation census entries retargeted to
+  the owning submodules. `scripts/quality_ratchet_baseline.json`
+  redistributed with rule totals unchanged (import-cycle modules +6:
+  the new submodules join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split backend_protocol into section protocols
+## 2026-12-12 - Split Falkor projection_lifecycle into core, tx, and mixins
 
-- `src/menhir/core/backend_protocol.py` (950 lines) is now a facade
-  composing `MemoryBackend` from seven section protocols
-  (`_ingest`, `_recall`, `_structure`, `_ops`, `_telemetry`,
-  `_todos`, `_temporal`), largest 204 lines. All 99 method
-  signatures moved verbatim; `dir(MemoryBackend)`, signatures, and
-  runtime-checkable `isinstance` semantics unchanged.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split cli/setup into core and topic modules
-
-- `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting
-  the full original surface from `cli_setup_core.py`
-  (`SetupError`/`SetupItem`, provider/compose key tables, and
-  `_restrict_secret_file` — moved here to break an apply/command
-  import cycle) and seven modules (`_env`, `_falkor`, `_envwrite`,
-  `_discovery`, `_apply`, `_interactive`, `_command`), largest 228
-  lines. Bodies moved verbatim; module name set (64), all 30
-  signatures, and the original 13-name `__all__` (as a subset)
-  unchanged.
-- Backend-choice test seams retargeted from the facade to the
-  resolving submodules (`cli_setup_interactive`/`_apply`/`_falkor`).
-  Also fixed in this stack: the autouse saga-latch reset in
-  `tests/conftest.py` now clears `runtime_saga` (where the latch
-  lives post-#1286) instead of only the runtime facade's stale copy,
-  which had made refusal poisoning xdist-scheduling-dependent.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +1: `_command` joins the
+- `src/menhir/infrastructure/falkor_backend/projection_lifecycle.py`
+  (1,424 lines) is now a facade keeping construction/`activate` and
+  composing `projection_lifecycle_core.py` (module constants, logger name
+  preserved), `projection_lifecycle_tx.py` (tx adapter, deferred-work
+  token, retained-version guard), and five repository mixins
+  (`_definition`, `_pending`, `_freshness`, `_retained`, `_reconcile`),
+  largest 305 lines. Bodies moved verbatim; repository attribute set and
+  all 27 signatures unchanged.
+- Auto-mutation census entry for `record_preparation_report` retargeted
+  to `ProjectionRetainedMixin` in `projection_lifecycle_retained.py`.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (import-cycle modules +5: the new mixin modules join the
   existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split todo_repository into core and topic mixins
+
+- `src/menhir/infrastructure/todo_repository.py` (1,104 lines) is now a
+  facade keeping the `neo4j` annotation and `__init__`, composing
+  `todo_repository_core.py` (shared constants/helpers) and five mixins
+  (`_create`, `_links`, `_lifecycle`, `_read`, `_search`), largest 295
+  lines. Bodies moved verbatim; repository attribute set and all
+  signatures unchanged.
+- Erasure copier registry, auto-mutation census, cf127 tenancy baseline
+  (3 redistributed to read 2 + search 1), cf150 consumer list, and cf158
+  converted-site list retargeted to the owning submodules (incl. the
+  online `uuid4` patch seam moving to the create module).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-12 - Split turn_evidence_repository into core and topic mixins
+
+- `src/menhir/infrastructure/turn_evidence_repository.py` (1,159 lines)
+  is now a facade keeping `__init__` and composing
+  `turn_evidence_repository_core.py` (silo/cursor constants, evaluation
+  receipt helpers, templates, `CountingFenceLost`, key derivation) and
+  four mixins (`_record`, `_claims`, `_occurrences`, `_purge`), largest
+  322 lines. Bodies moved verbatim; repository attribute set and all
+  signatures unchanged.
+- Auto-mutation census and sync-guard baselines redistributed to the
+  owning submodules (totals preserved: `EXISTS {` 10 and `datetime(` 23
+  across core/record/claims/occurrences/purge).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  and import-cycle count unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

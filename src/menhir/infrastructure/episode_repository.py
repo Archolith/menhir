@@ -9,6 +9,7 @@ if _TYPE_CHECKING:
 
 from dataclasses import dataclass, field
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.episode_lifecycle import (
     EpisodeLifecycleRepository,
     _PENDING_EPISODE_TOKEN_PATTERN,
@@ -29,6 +30,7 @@ __all__ = [
 
 
 @dataclass
+@graph_operations("episodes")
 class EpisodeRepository(
     EpisodeLifecycleRepository,
     EpisodeMaintenanceRepository,

@@ -20,6 +20,7 @@ from menhir.infrastructure.falkor_atomic import (
     FalkorAtomicWriteUnsupported,
     compose_atomic_write,
 )
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.falkor_backend.projection_lifecycle import (
     FalkorProjectionLifecycleRepository,
 )
@@ -230,7 +231,8 @@ def test_the_queued_token_refuses_to_invent_a_generation() -> None:
 def test_a_neo4j_transaction_is_still_refused() -> None:
     repo, _ = _repository()
     queue = FalkorProjectionLifecycleRepository(repo)
-    with pytest.raises(NotImplementedError, match="write plan"):
+    # #1254: a non-write-plan transaction is a named missing operation, not a generic error.
+    with pytest.raises(GraphOperationNotImplemented, match="dirty_target_in_transaction"):
         queue.dirty_target_in_transaction(object(), _definition(), _target(), reason="changed")
 
 

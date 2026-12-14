@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import asyncio
 
-from menhir.services.derived_rederive import MAX_ATTEMPTS, run_derived_rederive
+from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+from menhir.services.derived_rederive import (
+    MAX_ATTEMPTS,
+    _is_provider_fault,
+    run_derived_rederive,
+)
+from menhir.services.scheduler_protocols import JOB_FAILED_KEY
 
 
 class FakeAdapter:
@@ -132,3 +138,24 @@ def test_five_failures_mark_failed_without_content_in_error():
     assert adapter.repairs["k1"]["status"] == "failed"
     assert adapter.repairs["k1"]["attempts"] == MAX_ATTEMPTS
     assert adapter.repairs["k1"]["last_error"] == "RuntimeError"
+
+
+def test_missing_graph_operation_is_not_a_provider_fault():
+    # #1254: a capability gap must not be classified (and deferred) like a provider outage.
+    assert _is_provider_fault(GraphOperationNotImplemented("falkor", "apply_derived_rederive")) is False
+    assert _is_provider_fault(NotImplementedError("llm backend unimplemented")) is True
+
+
+def test_missing_graph_operation_stops_batch_without_spending_attempt():
+    class MissingOpAdapter(FakeAdapter):
+        def apply_derived_rederive(self, **kw):
+            raise GraphOperationNotImplemented("falkor", "apply_derived_rederive")
+
+    adapter = MissingOpAdapter({("fact", "u1"): _item()}, [_repair()])
+    result = _run(adapter, FakeLLM(("supported", "new fact")))
+
+    assert result["stopped"] == "missing_operation"
+    assert result[JOB_FAILED_KEY] is True
+    assert result["errors"] == 0
+    assert adapter.repairs["k1"]["status"] == "pending"
+    assert adapter.repairs["k1"]["attempts"] == 0

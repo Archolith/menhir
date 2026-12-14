@@ -24,12 +24,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.base.artifact_create import (
     artifact_create_params,
     artifact_create_result,
 )
 
 
+@graph_operations("artifacts")
 class ArtifactRepository:
     """Direct Neo4j CRUD for L4 artifact :Entity nodes + first-class :Evidence."""
 
