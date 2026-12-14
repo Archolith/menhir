@@ -205,6 +205,7 @@ def test_ensure_schema_creates_both_constraints(store: FakeHostedStore) -> None:
     created = " ".join(store.constraints_created)
     assert "repository_id_unique" in created
     assert "repository_alias_kind_key_unique" in created
+    assert "structure_name_lock_unique" in created
 
 
 def test_constraints_are_registered_for_both_backends() -> None:
@@ -226,6 +227,12 @@ def test_constraints_are_registered_for_both_backends() -> None:
     # Falkor derives its native UNIQUE_NODES from PHASE_ONE_REQUIRED_CONSTRAINTS.
     assert ("Repository", ("repository_id",)) in falkor_schema.UNIQUE_NODES
     assert ("RepositoryAlias", ("kind", "key")) in falkor_schema.UNIQUE_NODES
+    # Per-name serialisation lock used by lock_structure_project (Neo4j).
+    assert "structure_name_lock_unique" in PHASE_ONE_REQUIRED_INDEXES
+    assert (
+        "structure_name_lock_unique", "UNIQUENESS", "NODE", ("StructureNameLock",), ("name",),
+    ) in PHASE_ONE_REQUIRED_CONSTRAINTS
+    assert ("StructureNameLock", ("name",)) in falkor_schema.UNIQUE_NODES
 
 
 def _run_with_tier(tool: Any, tier: str, **kwargs: Any) -> str:

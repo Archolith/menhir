@@ -147,6 +147,8 @@ PHASE_ONE_REQUIRED_INDEXES = (
     # Hosted-repository registry (P3a): repository id and the alias (kind, key) composite.
     "repository_id_unique",
     "repository_alias_kind_key_unique",
+    # Structure-name serialisation lock node (see structure_write_fence.lock_structure_project).
+    "structure_name_lock_unique",
 )
 
 # Name, constraint type, entity type, labels/types, ordered properties. Index names alone are not
@@ -201,6 +203,7 @@ PHASE_ONE_REQUIRED_CONSTRAINTS = (
         ("RepositoryAlias",),
         ("kind", "key"),
     ),
+    ("structure_name_lock_unique", "UNIQUENESS", "NODE", ("StructureNameLock",), ("name",)),
 )
 
 #: Hosted-repository registry constraints (P3a). Composite `(kind, key)` uniqueness is used
@@ -210,6 +213,9 @@ HOSTED_REPOSITORY_CONSTRAINTS = (
     "FOR (r:Repository) REQUIRE r.repository_id IS UNIQUE",
     "CREATE CONSTRAINT repository_alias_kind_key_unique IF NOT EXISTS "
     "FOR (a:RepositoryAlias) REQUIRE (a.kind, a.key) IS UNIQUE",
+    # Without this, two concurrent MERGEs of the same name lock could create two lock nodes.
+    "CREATE CONSTRAINT structure_name_lock_unique IF NOT EXISTS "
+    "FOR (l:StructureNameLock) REQUIRE l.name IS UNIQUE",
 )
 
 

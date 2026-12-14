@@ -66,6 +66,10 @@
 - Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`,
   `tests/infrastructure/test_p3b_observation_order.py` and
   `tests/mcp/test_observation_apply_tool.py`.
+- Staging fixes: the staging sweep now actually protects an in-flight apply (a terminal
+  record whose apply is `applying`, started under an hour ago, keeps its record and bytes
+  past `terminal_retention_s`); and `apply_project_observation` decodes the staged
+  observation on a worker thread instead of blocking the event loop.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
 ## 2026-12-13 - Hosted repositories, remote binding hosts and one identity per structure name
@@ -86,6 +90,11 @@
   active identity. A write is refused with `StructureNameOwned` when another project id whose
   binding is still `bound` already owns the name; a superseded owner (after `identity_action=new`)
   may be replaced.
+- Concurrency fix: on Neo4j two different identities publishing the same unclaimed structure name
+  at once could both commit a project entity (each locked only its own identity). A name-bearing
+  write now first takes an exclusive `(:StructureNameLock {name})` (unique constraint
+  `structure_name_lock_unique`, created by the schema bootstrap), then the identity guard, so the
+  loser is refused with `StructureNameOwned`. Lock order is name, then identity.
 - Tests: `test_p3a_remote_identity.py` (offline) and `test_p3a_remote_identity_online.py` (CI
   online job), `test_hosted_repository_registry*.py`; tool inventory lists gained the three tools.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
