@@ -410,10 +410,12 @@ class StagingReceiver:
                 continue
             if record.state.terminal:
                 apply = record.apply or {}
+                started = apply.get("started_at")
                 if (
                     apply.get("status") == "applying"
-                    and type(apply.get("started_at")) is (int, float)
-                    and moment - apply["started_at"] < 3600
+                    and isinstance(started, (int, float))
+                    and not isinstance(started, bool)
+                    and moment - started < 3600
                 ):
                     # An apply is in flight: the backend may still be publishing this
                     # observation, so the record and its bytes must survive.

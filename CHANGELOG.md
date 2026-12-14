@@ -39,6 +39,10 @@
 - Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`,
   `tests/infrastructure/test_p3b_observation_order.py` and
   `tests/mcp/test_observation_apply_tool.py`.
+- Staging fixes: the staging sweep now actually protects an in-flight apply (a terminal
+  record whose apply is `applying`, started under an hour ago, keeps its record and bytes
+  past `terminal_retention_s`); and `apply_project_observation` decodes the staged
+  observation on a worker thread instead of blocking the event loop.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
 ## 2026-12-13 - Hosted repositories, remote binding hosts and one identity per structure name

@@ -613,7 +613,7 @@ class ApplyProjectObservationTool(_ObservationTool):
         envelope = begin["envelope"]
         blob = begin["blob"]
         try:
-            observation = decode_observation(blob)
+            observation = await asyncio.to_thread(decode_observation, blob)
         except ObservationError:
             await asyncio.to_thread(self._apply_fail_invalid, upload_id, principal)
             raise McpToolRefusal(

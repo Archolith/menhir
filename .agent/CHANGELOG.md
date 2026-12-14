@@ -16,6 +16,7 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - `structure_write_fence.py`: name ownership now `collect`s owner ids, then matches rivals with `IN`; FalkorDB failed the inline-map form (`alias owner`) when no project entity matched. The observation record clause is wrapped in `WITH p ... WITH p` for FalkorDB.
 - `apply_observation` retries a superseded scan generation (`observation.stale_scan`) up to 3 attempts in all and reports `attempts`, so a concurrent write cannot make an older push win by refusing a newer one.
 - Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`, `tests/infrastructure/test_p3b_observation_order.py`, `tests/mcp/test_observation_apply_tool.py`; `.agent/mcp-tools.yaml` observation_staging ids gained `mcp.tool.apply_project_observation`.
+- Staging fixes: `StagingReceiver.sweep` in-flight-apply guard used `type(x) is (int, float)` (always False); now `isinstance(started, (int, float))` and not bool, so an `applying` record under an hour old survives `terminal_retention_s`. `ApplyProjectObservationTool.endpoint` runs `decode_observation(blob)` via `asyncio.to_thread`. Tests: `tests/snapshot/test_receiver_and_bundler_guards.py`, `tests/mcp/test_observation_apply_tool.py`.
 
 ## 2026-12-13 - Remote binding hosts, hosted-repository registry, one identity per structure name (P3a)
 

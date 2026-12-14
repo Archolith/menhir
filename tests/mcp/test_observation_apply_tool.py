@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 
 from menhir.mcp.telemetry.tracker import McpToolRefusal
+import menhir.mcp.tools.ingest.observation_staging as observation_staging
 from menhir.mcp.tools.ingest import snapshot_staging
 from menhir.mcp.tools.ingest.observation_staging import (
     ApplyProjectObservationTool,
@@ -19,6 +21,7 @@ from menhir.mcp.tools.ingest.observation_staging import (
     PutProjectObservationChunkTool,
 )
 from menhir.snapshot.observation import (
+    ObservationError,
     ProjectScanResult,
     encode_observation,
     observation_contract,
@@ -282,6 +285,48 @@ async def test_backend_exception_clears_applying_and_leaves_blob(
 
     assert out["applied"] is True
     assert len(fake.calls) == 2
+
+
+async def test_apply_decodes_off_the_event_loop(
+    owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload_id, _payload = await _validated_upload()
+    tool = _tool(FakeBackend(), monkeypatch)
+    threads: list[int] = []
+    real = observation_staging.decode_observation
+
+    def recording(payload: bytes) -> dict[str, Any]:
+        threads.append(threading.get_ident())
+        return real(payload)
+
+    monkeypatch.setattr(observation_staging, "decode_observation", recording)
+
+    await tool.endpoint(upload_id)
+
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()
+
+
+async def test_apply_invalid_observation_refuses_off_the_event_loop(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    upload_id, _payload = await _validated_upload()
+    fake = FakeBackend()
+    tool = _tool(fake, monkeypatch)
+    threads: list[int] = []
+
+    def failing(payload: bytes) -> dict[str, Any]:
+        threads.append(threading.get_ident())
+        raise ObservationError("observation.invalid")
+
+    monkeypatch.setattr(observation_staging, "decode_observation", failing)
+
+    with pytest.raises(McpToolRefusal) as excinfo:
+        await tool.endpoint(upload_id)
+
+    assert excinfo.value.code == "observation.invalid"
+    assert threads and threads[0] != threading.get_ident()
+    assert fake.calls == []
 
 
 @pytest.mark.parametrize(
