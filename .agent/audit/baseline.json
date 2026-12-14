@@ -50,10 +50,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/api/routes_ingest.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/api/routes_mutations.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -91,10 +87,6 @@
     },
     {
       "path": "src/menhir/api/routes_tool_events.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/api/scrub_route.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -206,10 +198,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/cli/secrets_cmd.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/cli/serve_ops.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -218,23 +206,11 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/cli/sync.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/cli/tool_usage.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/cli/turn_capture.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/cli/up.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/cli/wiki_ingest.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -283,10 +259,6 @@
     },
     {
       "path": "src/menhir/config/settings_model_validation.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/config/snapshot_mode.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -394,10 +366,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/core/backend_runtime_data_ops_recall.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -411,10 +379,6 @@
     },
     {
       "path": "src/menhir/core/backend_runtime_ops.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/core/backend_scrub.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -606,10 +570,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/ingest.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/ingest_compat.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -647,10 +607,6 @@
     },
     {
       "path": "src/menhir/domain/oracles.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/payload_scrub.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -703,10 +659,6 @@
     },
     {
       "path": "src/menhir/domain/recall_provenance.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/recall_secret_guard.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -766,15 +718,7 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/secret_scrub.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/self_reinforcement.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/session.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -839,10 +783,6 @@
     },
     {
       "path": "src/menhir/domain/truth/labels.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/turn_role.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2090,10 +2030,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/turn_evidence_repository.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/turn_evidence_repository_claims.py",
       "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
     },
@@ -2103,10 +2039,6 @@
     },
     {
       "path": "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
-      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
-    },
-    {
-      "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
       "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/turn_evidence_repository.py by the god-file reduction."
     },
     {
@@ -2330,19 +2262,7 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/mcp/tools/ingest/add_memory.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/mcp/tools/ingest/close_memory.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/ingest/ingest_document.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2359,10 +2279,6 @@
     },
     {
       "path": "src/menhir/mcp/tools/ingest/review_candidate.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
@@ -2662,18 +2578,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/ingest_intake.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/ingest_limits.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/services/ingest_models.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/ingest_stage_contracts.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -2970,10 +2874,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/services/secret_scan.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/services/sidecar_compaction.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -3079,78 +2979,6 @@
     },
     {
       "path": "src/menhir/services/windowed_fold.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/__init__.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/archive_plan.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/bundler.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/canonical_view.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/extract_worker.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/extraction_lease.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/extraction_writer.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/policy.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/promotion.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/protocol.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/protocol_digest.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/protocol_records.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/receive.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/receive_records.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/shadow_scan.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/snapshot_structure.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/upload_client.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/snapshot/view_root.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     }
   ],

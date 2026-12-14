@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S1.1 ownership mapping
+
+- Section-audit registry: new units S1.1.1 (episode and document write intake with size bounds), S1.1.2 (TurnEvidence capture and episode admission), S1.1.3 (secret scrubbing, scanning and blocking), S1.1.4 (snapshot sync client), S1.1.5 (snapshot receive and staging) and S1.1.6 (snapshot extraction and promotion). 43 paths left `baseline.json` (788 to 745). Mapping only: no source behaviour changes.
+- Left in the baseline with the units watching them: `core/ingest_guard.py` and `core/backend_runtime_data_ops_ingest.py` (generic filesystem containment, S5.1), `api/routes_support_context.py` (mixed models, S6.1), `cli/hook.py`, the mixed S7.1 evidence and graph-write modules, the admission-gate modules and the ADR 0011 offline migration tooling. Known gaps are recorded in the invariants: #1273 (turn evidence fetch ignores namespace), #1274 (`TurnEvidenceRequest` unbounded) and #1275 (`_belief_commit_context` has no production caller).
+
 ## 2026-12-14 - Section audits P5: S6.2 ownership mapping
 
 - Section-audit registry: new units S6.2.1 (request authentication and credential tiers), S6.2.2 (client policy and per-client restrictions), S6.2.3 (embedded OAuth 2.1 authorization-server flows), S6.2.4 (OAuth token verification, keys and stores) and S6.2.5 (namespace pin and isolation). 45 paths left `baseline.json` (833 to 788). Mapping only: no source behaviour changes.
@@ -67,11 +72,3 @@
   consumer chains, the reads feeding decisions, live tests); the pilot records now read `stale` by design.
 - `.agent/audit/README.md`: record workflow (snapshot UUID as finding prefix, `--evidence` for files read) and
   "Writing a unit" lessons.
-
-## 2026-12-13 - Section audits P2 remediation: verdict-gated coverage, drift reports
-
-- `scripts/section_audit/evidence.py`: a cell may be `current` only with a completed verdict (`pass`/`fail`) — `not_run`/`blocked` are `unknown` and all-`not_run` records are rejected at filing. Evidence completeness and the unit digest are verified against the registry at `reviewed_commit`, freshness compares working-tree bytes on local runs, and unreachable/shallow reviewed commits are `unknown` (ancestry deliberately not required; blob equality is the proof).
-- `scripts/section_audit/evidence.py`: self-invalidating evidence paths (changelogs, review files, other records, generated reports) are rejected in snapshots and records; nested unknown keys and malformed field types produce diagnostics instead of tracebacks; finding origin/resolution and supersede-sharing rules are cross-checked; free-text fields are scanned for credential-like patterns.
-- `scripts/section_audit/report.py`: reports render coverage with a `Registry diagnostics` section (still exit 1) when only registry drift exists, group findings by unit and audit, include unit tests in impact relevance, derive registration points from `entry_points`, take `last_verified_commit` from governing records only, and share one import graph per inventory.
-- `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py`: verdict gating (template-only and blocked-supersedes-pass counterexamples), evidence completeness, unstaged-edit, shallow-clone, method/taxonomy/unit-digest and test-file staleness, historical deletion, two-audit partial rerun, self-invalidation, record hygiene, drifted-registry reports, grouped findings, fresh-inventory determinism, and impact test/entry-point coverage.
-- `.agent/audit/README.md`: lineage policy (why ancestry is not required under squash merges), partial-as-unit-rollup, and drifted-registry report behaviour recorded.

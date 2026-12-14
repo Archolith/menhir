@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S1.1.6",
+  "title": "Snapshot extraction and promotion",
+  "responsibility": "Extract a staged snapshot in a sandboxed child process under a lease and promote it to the canonical view. Not yet reachable from any production path (#1283).",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/snapshot/__init__.py",
+    "src/menhir/snapshot/canonical_view.py",
+    "src/menhir/snapshot/extract_worker.py",
+    "src/menhir/snapshot/extraction_lease.py",
+    "src/menhir/snapshot/extraction_writer.py",
+    "src/menhir/snapshot/promotion.py",
+    "src/menhir/snapshot/shadow_scan.py",
+    "src/menhir/snapshot/snapshot_structure.py",
+    "src/menhir/snapshot/view_root.py"
+  ],
+  "watches": [
+    "src/menhir/domain/utils.py",
+    "src/menhir/infrastructure/project_scanner.py",
+    "src/menhir/snapshot/archive_plan.py",
+    "src/menhir/snapshot/protocol.py",
+    "src/menhir/snapshot/receive.py"
+  ],
+  "entry_points": [
+    "src/menhir/snapshot/extract_worker.py#run_extraction",
+    "src/menhir/snapshot/extraction_lease.py#LeaseStore.acquire",
+    "src/menhir/snapshot/extraction_lease.py#LeaseStore.renew",
+    "src/menhir/snapshot/extraction_writer.py#materialize",
+    "src/menhir/snapshot/promotion.py#promote_snapshot",
+    "src/menhir/snapshot/canonical_view.py#publish_root"
+  ],
+  "tests": [
+    "tests/snapshot/test_extract_worker.py",
+    "tests/snapshot/test_extraction_lease.py",
+    "tests/snapshot/test_extraction_writer.py",
+    "tests/snapshot/test_shadow_scan.py",
+    "tests/snapshot/test_worker_memory_ceiling.py",
+    "tests/snapshot/test_promotion_online.py",
+    "tests/snapshot/test_canonical_view_online.py",
+    "tests/snapshot/test_view_root_online.py",
+    "tests/snapshot/test_snapshot_structure_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Extraction runs in a child process with a 300s wall-clock deadline (DEFAULT_TIMEOUT_S) and, on POSIX only, a 1 GiB RLIMIT_AS address-space ceiling (DEFAULT_MEMORY_LIMIT_BYTES); on timeout, non-zero exit or unreadable reply the parent removes the half-written root and raises worker_timeout, worker_crashed or worker_unreadable_reply, and child failures cross the boundary as codes only, never tracebacks or stderr."
+    },
+    {
+      "id": "I2",
+      "text": "LeaseStore.acquire refuses a second extraction for a project while a lease is unexpired (ERR_LEASE_HELD, default TTL 900s), claims the next generation by exclusive O_CREAT|O_EXCL create so exactly one racer wins, and check judges the stored lease with supersession before expiry and owner/upload mismatch as not_held; renew runs check first so a superseded or expired holder cannot renew back in, and materialize re-checks the lease at the start, every 64 entries and at the end."
+    },
+    {
+      "id": "I3",
+      "text": "materialize refuses an existing root (ERR_ROOT_EXISTS), proves every resolved target inside the root (ERR_ROOT_ESCAPE), counts bytes actually written in 64 KiB chunks against max_file_bytes (8 MiB by default) and max_total_bytes (256 MiB by default) rather than declared sizes, refuses a plan entry missing from the archive (ERR_ENTRY_MISSING), and on any failure removes the root so no half-written extraction survives."
+    },
+    {
+      "id": "I4",
+      "text": "Promotion verifies before the flip, a pre-flip write or verify failure publishes nothing, and publish_root publishes only a COMPLETE, still-leased root belonging to the same project and view in one statement that also checks the expected generation, that the view is not degraded and that the root is not already current; exactly one previous root is retained and restore_previous flips back only when the generation matches and a previous root exists, and a post-flip verification failure compensates via restore_previous or marks the view degraded if the restore fails."
+    },
+    {
+      "id": "I5",
+      "text": "Snapshot structure writes CREATE :SnapshotEntity nodes, never :Entity, tagged with view_root and project_id and with edges matched only inside the same root, so local scans and prunes cannot reach them; shadow_scan uses the existing ProjectScanner, fingerprints only the sorted structural projection excluding root_path, file_mtime, name and identity fields, and deletes the extracted root by default even when scanning raises."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

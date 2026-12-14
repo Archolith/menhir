@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "id": "S1.1.2",
+  "title": "TurnEvidence capture and episode admission",
+  "responsibility": "Record conversation turns as TurnEvidence, separate from episodic memory, and link or project them into episodes.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/turn_capture.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/turn_evidence_repository.py",
+    "src/menhir/infrastructure/turn_evidence_repository_record.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_ingest.py",
+    "src/menhir/api/routes_support.py",
+    "src/menhir/api/routes_support_context.py",
+    "src/menhir/cli/hook.py",
+    "src/menhir/core/backend_runtime_data_ops_queue.py",
+    "src/menhir/domain/namespace.py",
+    "src/menhir/domain/secret_scrub.py",
+    "src/menhir/domain/truth/admission_gate.py",
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/base/graph_writes.py",
+    "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+    "src/menhir/infrastructure/episode_lifecycle_ready.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+    "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+    "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+    "src/menhir/infrastructure/turn_evidence_repository_core.py",
+    "src/menhir/services/ingest_intake.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/turn_evidence_repository_record.py#TurnEvidenceRecordMixin.record_turn_evidence",
+    "src/menhir/infrastructure/turn_evidence_repository_record.py#TurnEvidenceRecordMixin.load_preceding_context",
+    "src/menhir/api/routes_ingest.py#record_turn_evidence",
+    "src/menhir/api/routes_ingest.py#link_episode_admission",
+    "src/menhir/cli/turn_capture.py#run_capture",
+    "src/menhir/domain/turn_role.py#resolve_turn_role"
+  ],
+  "tests": [
+    "tests/test_turn_evidence.py",
+    "tests/test_turn_capture.py",
+    "tests/test_turn_stash.py",
+    "tests/test_cf165_turn_evidence_direct.py",
+    "tests/test_backend_record_turn_evidence.py",
+    "tests/test_codex_turn_evidence.py",
+    "tests/test_opencode_turn_evidence.py",
+    "tests/test_agent_quoted_evidence.py",
+    "tests/test_agent_quoted_repeat_evidence.py",
+    "tests/test_evidence_projection.py",
+    "tests/test_evidence_projection_live.py",
+    "tests/test_memory_admission_hook.py",
+    "tests/test_turn_role_extraction_policy.py",
+    "tests/test_turn_role_ingest.py",
+    "tests/test_turn_role_lifecycle_live.py",
+    "tests/test_turn_role_resolution.py",
+    "tests/test_turn_role_wiring.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Turn text is scrubbed (ensure_scrubbed) and truncated to 8,000 chars before storage, and the turn key is namespace-scoped (derive_turn_key folds in namespace; a supplied turn_key is bound by _namespace_scoped_key). The API model accepts unbounded text (#1274); the repository enforces the 8,000-char truncation."
+    },
+    {
+      "id": "I2",
+      "text": "Recording the same turn twice merges on its namespace-scoped turn_key; a repeat leaves recorded_at/text/role unchanged and only fills a missing occurred_at (coalesce)."
+    },
+    {
+      "id": "I3",
+      "text": "An evidence projection is a non-recallable :Episodic (is_evidence_projection=true, source='user') minted only for role='user' AND declarant='user' turns; it inherits coalesce(t.namespace,'default'), not the caller's namespace, and recall/listing paths exclude is_evidence_projection."
+    },
+    {
+      "id": "I4",
+      "text": "Agent-quoted evidence (source_kind='agent_quoted') is provenance only: create_evidence_projection requires declarant='user', and evaluate_user_tier_claim denies agent-quoted evidence before grounding, so it never upgrades a user/manual claim."
+    },
+    {
+      "id": "I5",
+      "text": "Linking an episode to admission evidence is MATCH-only on both endpoints and, when a namespace is resolved, scopes both MATCHes to that namespace; bad ids draw nothing. None means no filter, so unpinned calls are not namespace-scoped. The admission-gate lookup fetch_by_uuid matches turn_id globally with no namespace parameter (#1273); isolation is applied after fetch by the gate's namespace comparison."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

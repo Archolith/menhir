@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "id": "S1.1.5",
+  "title": "Snapshot receive and staging",
+  "responsibility": "Stage uploaded snapshot chunks per principal behind the receive mode, through begin, put-chunk, status and abort.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/config/snapshot_mode.py",
+    "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+    "src/menhir/snapshot/receive.py",
+    "src/menhir/snapshot/receive_records.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/tools/__init__.py",
+    "src/menhir/snapshot/protocol.py"
+  ],
+  "entry_points": [
+    "src/menhir/snapshot/receive.py#StagingReceiver.begin",
+    "src/menhir/snapshot/receive.py#StagingReceiver.put_chunk",
+    "src/menhir/snapshot/receive.py#StagingReceiver.status",
+    "src/menhir/snapshot/receive.py#StagingReceiver.abort",
+    "src/menhir/snapshot/receive.py#StagingReceiver.sweep",
+    "src/menhir/config/snapshot_mode.py#resolve_snapshot_receive_mode"
+  ],
+  "tests": [
+    "tests/snapshot/test_snapshot_receive.py",
+    "tests/snapshot/test_receiver_and_bundler_guards.py",
+    "tests/snapshot/test_root_sweep_online.py",
+    "tests/snapshot/test_snapshot_provenance.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Upload ownership is bound at creation and re-checked at every load: the upload id is server-minted hex, and `status`, `put_chunk` and `abort` load the record and raise `snapshot.upload.not_found` when the record is missing or its `principal` does not match the caller, so a foreign id is not found rather than forbidden (`src/menhir/snapshot/receive.py:134-143`, `src/menhir/snapshot/receive.py:268-275`, `src/menhir/snapshot/receive.py:367-382`)."
+    },
+    {
+      "id": "I2",
+      "text": "Receive is off by default and the mode is re-checked per call: `resolve_snapshot_receive_mode` returns `OFF` for unset or unrecognised `MENHIR_SNAPSHOT_RECEIVE_MODE` values, `staging_enabled()` is false while off, the staging tools are not registered unless the mode accepts uploads, and each tool endpoint calls `_guard()` before acting (`src/menhir/config/snapshot_mode.py:70-94`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:73-80`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:134-136`, `src/menhir/mcp/tools/__init__.py:30-35`)."
+    },
+    {
+      "id": "I3",
+      "text": "Chunk and size limits are enforced before and after decode: `begin` rejects `declared_bytes` outside `0..max_compressed_bytes` and `chunk_bytes` outside `1..max_chunk_bytes`; `put_chunk` validates the declared length before base64 decode, then checks decoded length, digest, index range and the negotiated chunk size (`src/menhir/snapshot/receive.py:180-189`, `src/menhir/snapshot/receive.py:276-303`, `src/menhir/snapshot/receive_records.py:82-92`)."
+    },
+    {
+      "id": "I4",
+      "text": "Abort and sweep clean up staged bytes: `abort` marks an upload `ABORTED`, drops its blob, and is idempotent; `sweep` expires idle `RECEIVING` uploads after the 24-hour inactivity TTL, removes terminal records after the one-hour terminal retention window, and reclaims orphan blobs with no readable record (`src/menhir/snapshot/receive.py:370-406`, `src/menhir/snapshot/receive.py:408-420`, `src/menhir/snapshot/receive_records.py:83-89`)."
+    },
+    {
+      "id": "I5",
+      "text": "Concurrency and disk quotas bound staging: `begin` reserve-then-verifies against all active `RECEIVING` records, refusing at most two concurrent uploads per principal, at most eight per project, and any total declared bytes over the 4 GiB disk budget before exhaustion (`src/menhir/snapshot/receive.py:230-264`, `src/menhir/snapshot/receive_records.py:73-92`)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

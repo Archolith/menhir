@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "S1.1.4",
+  "title": "Snapshot sync client",
+  "responsibility": "Build a bounded bundle of the local project structure and upload it to a remote Menhir (`menhir sync`).",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/sync.py",
+    "src/menhir/snapshot/archive_plan.py",
+    "src/menhir/snapshot/bundler.py",
+    "src/menhir/snapshot/policy.py",
+    "src/menhir/snapshot/protocol.py",
+    "src/menhir/snapshot/protocol_digest.py",
+    "src/menhir/snapshot/protocol_records.py",
+    "src/menhir/snapshot/upload_client.py"
+  ],
+  "watches": [
+    "src/menhir/config/snapshot_mode.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/sync.py#sync",
+    "src/menhir/snapshot/bundler.py#build_plan",
+    "src/menhir/snapshot/bundler.py#write_bundle",
+    "src/menhir/snapshot/policy.py#SelectionPolicy.classify",
+    "src/menhir/snapshot/protocol.py#normalize_bundle_path",
+    "src/menhir/snapshot/upload_client.py#SnapshotUploader.upload"
+  ],
+  "tests": [
+    "tests/snapshot/test_snapshot_bundler.py",
+    "tests/snapshot/test_snapshot_protocol.py",
+    "tests/snapshot/test_upload_client_offline.py",
+    "tests/snapshot/test_upload_security.py",
+    "tests/snapshot/test_sync_cli.py",
+    "tests/snapshot/test_limit_boundaries.py",
+    "tests/snapshot/test_hostile_manifest.py",
+    "tests/snapshot/test_hostile_corpus.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Bundle paths are refused, never repaired: `normalize_bundle_path` rejects empty paths, backslashes, control characters, absolute paths, drive/UNC prefixes, `..` and `.` segments, empty segments, trailing dot or space, Windows-reserved names, paths over 1024 UTF-8 bytes and segments over 255 UTF-8 bytes; `BundlePathError.str` is the stable code only and the rejected path lives on `.path` for local client output (`src/menhir/snapshot/protocol.py:240-277`)."
+    },
+    {
+      "id": "I2",
+      "text": "Secret-risk labelling blocks the sync before any network call: `SelectionPolicy.classify` returns `REFUSE` for real dotenv files (`.env` and `.env.*` without `.example/.sample/.template/.dist/.defaults`), credential basenames (`.netrc`, `id_*`, `credentials.json`, `secrets.json/yaml`) and private-key/keystore extensions (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `.kdbx`, `.asc`) unless the path is in `allowed_secret_paths`; `write_bundle` raises `BundlerError` while any refusal stands and `cli/sync.py` exits before constructing the uploader (`src/menhir/snapshot/policy.py:138-180`, `src/menhir/snapshot/bundler.py:407-411`, `src/menhir/cli/sync.py:241-242`)."
+    },
+    {
+      "id": "I3",
+      "text": "Size limits are enforced before allocation and again after decode: `build_plan` refuses over the 20,000-file count before reading more files, omits single files over 8 MiB, and aborts over the 256 MiB total; `write_bundle` re-hashes each file and refuses if the working tree changed; `SnapshotLimits.validate_chunk_bytes` rejects chunks over the 2 MiB hard ceiling before decode, and the receiver checks declared length against decoded length and digest (`src/menhir/snapshot/protocol.py:205-231`, `src/menhir/snapshot/bundler.py:308-340`, `src/menhir/snapshot/bundler.py:420-425`, `src/menhir/snapshot/upload_client.py:284-303`, `src/menhir/snapshot/receive.py:284-303`)."
+    },
+    {
+      "id": "I4",
+      "text": "The manifest digest is authoritative and verified on parse: `SnapshotManifest.build` sorts records by UTF-8 path, refuses duplicates and case/unicode collisions, and computes `tree_digest` over path, size, sha256 and executable bit; `from_mapping` re-normalizes every path and refuses mismatched protocol version, file count, byte total or digest (`src/menhir/snapshot/protocol.py:290-346`, `src/menhir/snapshot/protocol.py:374-454`)."
+    },
+    {
+      "id": "I5",
+      "text": "The server's chunk plan wins: `SnapshotUploader.upload` may request `chunk_bytes`, but uses the `chunk_bytes` and `total_chunks` returned by `begin_project_snapshot`, retries only once with no chunk size when the server rejects the declared size, and treats any other refusal as final (`src/menhir/snapshot/upload_client.py:228-309`)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

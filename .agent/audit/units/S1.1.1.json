@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "id": "S1.1.1",
+  "title": "Episode and document write intake with size bounds",
+  "responsibility": "Validate, scrub, deduplicate and stage an episode or document write as a PENDING episode, enforcing payload and diff size bounds.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/routes_ingest.py",
+    "src/menhir/cli/wiki_ingest.py",
+    "src/menhir/core/backend_runtime_data_ops_queue.py",
+    "src/menhir/domain/ingest.py",
+    "src/menhir/domain/session.py",
+    "src/menhir/mcp/tools/ingest/add_memory.py",
+    "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+    "src/menhir/mcp/tools/ingest/ingest_document.py",
+    "src/menhir/services/ingest_intake.py",
+    "src/menhir/services/ingest_limits.py",
+    "src/menhir/services/ingest_models.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_support_context.py",
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_protocol_ingest.py",
+    "src/menhir/core/backend_runtime_data_ops_ingest.py",
+    "src/menhir/core/ingest_guard.py",
+    "src/menhir/domain/secret_scrub.py",
+    "src/menhir/domain/truth/admission_gate.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+    "src/menhir/infrastructure/temporal_repository.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/ingest_intake.py#IngestIntakeMixin.queue_episode_for_enrichment",
+    "src/menhir/services/ingest_intake.py#IngestIntakeMixin.ingest_episode",
+    "src/menhir/services/ingest_limits.py#validate_memory_payload",
+    "src/menhir/services/ingest_limits.py#validate_redacted_memory_payload",
+    "src/menhir/mcp/tools/ingest/add_memory.py#AddMemoryTool.endpoint",
+    "src/menhir/mcp/tools/ingest/ingest_document.py#IngestDocumentTool.endpoint",
+    "src/menhir/api/routes_ingest.py#ingest_memory",
+    "src/menhir/core/backend_runtime_data_ops_queue.py#QueueMixin.queue_episode"
+  ],
+  "tests": [
+    "tests/test_ingest_document_tool.py",
+    "tests/test_ingest_document_idempotency.py",
+    "tests/test_ingest_intake_event_loop.py",
+    "tests/test_ingest_live.py",
+    "tests/test_store_only_ingest.py",
+    "tests/test_store_only_ingest_live.py",
+    "tests/test_belief_commit_capture.py",
+    "tests/test_services_pipeline.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Raw text is rejected by the hard payload/diff bounds before scrubbing; the redacted text is re-validated after scrubbing and before any write, and intake logs record only redaction kinds, never values."
+    },
+    {
+      "id": "I2",
+      "text": "Idempotency is keyed on namespace, key and request digest; a replay with a different digest is refused, and a create race resolves as a replay."
+    },
+    {
+      "id": "I3",
+      "text": "The user-tier admission gate fails closed: any gate failure or error denies the user-tier claim."
+    },
+    {
+      "id": "I4",
+      "text": "Store-only writes create no evidence projection."
+    },
+    {
+      "id": "I5",
+      "text": "An unexpected error while recording returns a failed result with a sanitized message, never a raw exception."
+    },
+    {
+      "id": "I6",
+      "text": "belief-commit context capture (_belief_commit_context) is defined but has no production caller (#1275); treat as a known gap, not an enforced invariant."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

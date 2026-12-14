@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "id": "S1.1.3",
+  "title": "Secret scrubbing, scanning and blocking",
+  "responsibility": "Detect credentials in write-path text and read-path payloads and redact or refuse them per the secret policy.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/scrub_route.py",
+    "src/menhir/cli/secrets_cmd.py",
+    "src/menhir/core/backend_scrub.py",
+    "src/menhir/domain/payload_scrub.py",
+    "src/menhir/domain/recall_secret_guard.py",
+    "src/menhir/domain/secret_scrub.py",
+    "src/menhir/services/secret_scan.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes.py",
+    "src/menhir/api/routes_core.py",
+    "src/menhir/api/routes_support_core.py",
+    "src/menhir/cli/hook.py",
+    "src/menhir/explorer/explorer_app_core.py",
+    "src/menhir/infrastructure/base/artifact_create.py",
+    "src/menhir/infrastructure/candidate_repository.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/episode_maintenance.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+    "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+    "src/menhir/infrastructure/structure_queries_index.py",
+    "src/menhir/infrastructure/temporal_repository.py",
+    "src/menhir/infrastructure/todo_repository_create.py",
+    "src/menhir/infrastructure/turn_evidence_repository_record.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/services/candidate_service.py",
+    "src/menhir/services/recall_pipeline_run.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/secret_scrub.py#prepare_memory_text",
+    "src/menhir/domain/secret_scrub.py#ensure_scrubbed",
+    "src/menhir/domain/secret_scrub.py#detect_secrets",
+    "src/menhir/domain/secret_scrub.py#resolve_policy",
+    "src/menhir/domain/payload_scrub.py#scrub_payload",
+    "src/menhir/domain/recall_secret_guard.py#scrub_recall_result",
+    "src/menhir/core/backend_scrub.py#wrap_backend",
+    "src/menhir/services/secret_scan.py#scan_namespace"
+  ],
+  "tests": [
+    "tests/test_secret_scan.py",
+    "tests/test_payload_scrub.py",
+    "tests/test_recall_secret_guard.py",
+    "tests/test_backend_scrub.py",
+    "tests/test_api_response_scrub.py",
+    "tests/test_explorer_secret_scrub.py",
+    "tests/test_hook_secret_scrub.py",
+    "tests/test_secret_scrub_writers.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "ScrubbedText can only be constructed by prepare_memory_text within the module (__new__ requires the module _MINT token); the observed write-path writers persist text only through ensure_scrubbed/prepare_memory_text."
+    },
+    {
+      "id": "I2",
+      "text": "prepare_memory_text is idempotent (an existing ScrubbedText is returned unchanged) and the policy is one of redact, refuse or off."
+    },
+    {
+      "id": "I3",
+      "text": "Scrub and scan code never logs a matched value; scanning is count-only and read-only."
+    },
+    {
+      "id": "I4",
+      "text": "JSON REST responses are scrubbed by ScrubbingAPIRoute, awaited backend results are scrubbed by wrap_backend, and recall results pass scrub_recall_result before return."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
