@@ -1,3 +1,17 @@
+## 2026-12-11 - Split the consolidation_queries god file into core and delegate mixins
+
+- `src/menhir/infrastructure/consolidation_queries.py` (1,936 lines) is now a
+  `@dataclass` facade composing six mixins over `consolidation_queries_core.py`:
+  maintenance, decay, session, conflict-status, conflict-bridges, and resolve
+  (`resolve_conflict_group`). The facade keeps the `neo4j` field, so the
+  `__init__` signature is unchanged; bodies moved verbatim and the logger
+  keeps its original name.
+- Auto-mutation census entries and sync-guard baselines relocated/redistributed
+  (totals preserved); the backend-isolation lint covers all eight modules.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals
+  unchanged (six modules join the repository's existing import-cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-11 - Split the structure_queries god file into core and writer mixins
 
 - `src/menhir/infrastructure/structure_queries.py` (2,058 lines) is now a facade:
