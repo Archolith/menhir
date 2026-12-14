@@ -808,8 +808,17 @@
     "construction": 1,
     "query": 5
   },
-  "src/menhir/infrastructure/turn_evidence_repository.py": {
-    "query": 26
+  "src/menhir/infrastructure/turn_evidence_repository_claims.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/turn_evidence_repository_occurrences.py": {
+    "query": 8
+  },
+  "src/menhir/infrastructure/turn_evidence_repository_purge.py": {
+    "query": 5
+  },
+  "src/menhir/infrastructure/turn_evidence_repository_record.py": {
+    "query": 5
   },
   "src/menhir/infrastructure/typed_assertion_reconciliation.py": {
     "query": 7,
