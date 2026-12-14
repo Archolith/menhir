@@ -15,6 +15,13 @@ from .backend_shared import _push_background_error
 class IngestScanMixin:
     """Document ingest and project scan/write."""
 
+    def _refuse_remote_project(self, project_name: str) -> str:
+        from menhir.services.remote_projects import refuse_if_remote
+
+        if project_name:
+            refuse_if_remote(self.built.graph_adapter, project_name)
+        return project_name
+
     async def ingest_document(
         self,
         path: str,
@@ -27,10 +34,14 @@ class IngestScanMixin:
         adopt_project_id: str | None = None,
     ) -> dict[str, Any]:
         import asyncio
+        from pathlib import Path
 
         from menhir.core.ingest_guard import ensure_ingest_path_allowed
         from menhir.domain.project_identity import OPERATOR_TIER, ProjectIdentityRefused
         from menhir.services.project_identity_service import settle_project_identity
+
+        target_name = project or Path(path).parent.name or Path(path).stem
+        self._refuse_remote_project(target_name)
 
         # SEC-02: confine non-operator callers to the allowed ingest roots before reading.
         tier = get_request_tier()
@@ -116,8 +127,8 @@ class IngestScanMixin:
         from menhir.infrastructure.repo_topology import classify_root
         # SEC-02: confine non-operator callers to the allowed ingest roots before scanning.
         tier = get_request_tier()
+        project_name = self._refuse_remote_project(name or path.rstrip("/\\").split("/")[-1].split("\\")[-1])
         path = str(ensure_ingest_path_allowed(path, tier=tier))
-        project_name = name or path.rstrip("/\\").split("/")[-1].split("\\")[-1]
 
         # CF-257 phase 0. Project identity is a directory basename, so a worktree, a submodule or
         # a fork sharing that basename writes into the canonical project's silo -- and because the

@@ -4,6 +4,17 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-13 - Applying client observations to remote projects (P3b)
+
+- `snapshot/observation_envelope.py`: `ObservationEnvelope` and `validate_envelope` — `host_label` (via `remote_host`), `root_path` (non-empty, at most 1024 chars, no control chars), `scan_started_at` (positive int, Unix ns) and optional `name` (default last component of `root_path`; `[A-Za-z0-9._-]{1,128}`, not `.` or `..`). `default_host_label` sanitizes the local hostname for the CLI.
+- `mcp/tools/ingest/observation_staging.py`: `begin_project_observation` now requires `host_label`, `root_path`, `scan_started_at` and takes optional `name`; the validated envelope is stored on the upload record. New operator-tier `apply_project_observation` tool, taking `upload_id`: claims a sealed, validated upload, refuses a concurrent apply with `observation.apply_in_progress` and an unvalidated one with `observation.not_validated`, stores the verdict, drops the staged bytes, and is idempotent per upload (a repeat returns the stored outcome).
+- `services/observation_apply.py`: `apply_observation` settles the remote checkout (hosted repositories only; a binding naming another repository is refused, never rebound) and writes the supplied scan without reading any checkout. Refusal codes: `observation.unhosted`, `observation.stale_order`, `observation.name_owned`, `observation.stale_scan`, `observation.frozen`, `observation.invalid`, plus `observation.not_validated` / `observation.apply_in_progress` from the tool.
+- `infrastructure/structure_write_fence.py`: `last_observation_at` on the identity and `StaleObservation` — an observation whose `scan_started_at` is not after the stored value is refused, never-backwards; local ingest passes no observation time.
+- `cli/sync.py`: `menhir sync --send-observation PROJECT_KEY` sends the envelope, accepts `--name` and `--host-label`, and applies after validation (no longer leaves the graph unchanged); it never falls back to a source archive.
+- `services/remote_projects.py`: remote projects (identity host `remote:<label>`) are skipped by the structure watcher (status `remote`), the background symbol rescan and Beacon evidence capture, and refused by local ingest (`ingest_project`, document ingest and the direct structure write). The lookup fails closed (`RemoteProjectsUnknown`): ingest and the rescan refuse, and the watcher reports `remote_check_unavailable` and scans nothing.
+- `apply_observation` retries a superseded scan generation (`observation.stale_scan`) up to 3 attempts in all and reports `attempts`, so a concurrent write cannot make an older push win by refusing a newer one.
+- Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`, `tests/infrastructure/test_p3b_observation_order.py`, `tests/mcp/test_observation_apply_tool.py`; `.agent/mcp-tools.yaml` observation_staging ids gained `mcp.tool.apply_project_observation`.
+
 ## 2026-12-13 - Remote binding hosts, hosted-repository registry, one identity per structure name (P3a)
 
 - `infrastructure/project_identity_binding.py`: `remote_host(label)` (`remote:<label>`; cannot equal `socket.gethostname()`); `host=` on `bind_project_identity`, `binding_for_root`, `root_binding`. Backends: `write_project_structure(..., host=)`, `lookup_project_root_binding(root, host=)`, `active_project_id_for_root(root, host=)`, Falkor `bind_project_identity(host=)`. `refresh_indexed_binding` already carries the host in its `IdentityClaim`. All default to `binding_host()`.
@@ -72,7 +83,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 - `client/` holds `archolith-menhir-client` (D7: a separate package). Scope decided 2026-12-02: the `core` tool profile only; curate, operate and admin stay on MCP and the CLI.
 - No PyPI publish yet: a release workflow for the client needs approval first.
 
-## 2026-12-02 - #725 operator CLI for held projection work; Phase 5 scope decided (#725)
-
-- `menhir projections` completes the owner's "declarative plus operator CLI" choice for upgrade orchestration. It talks to the graph directly, like `menhir saga`, so it adds no REST route or auth surface.
-- Phase 5 scope (owner, 2026-12-02): `archolith-menhir-client` v1 exposes the `core` tool profile only.

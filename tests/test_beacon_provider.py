@@ -213,6 +213,9 @@ def test_watcher_refreshes_the_binding_when_files_are_unchanged(
             self.refreshed: list[tuple[str, str, str, bool]] = []
             self.wrote = False
 
+        def remote_structure_project_names(self) -> set[str]:
+            return set()
+
         def list_structure_projects(self) -> list[dict[str, str]]:
             return [{"name": "shop", "root_path": str(root)}]
 

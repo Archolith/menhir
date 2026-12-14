@@ -88,6 +88,7 @@ def ops(monkeypatch, tmp_path):
             begin_structure_scan=lambda claim: 1,
             get_scan_fingerprint=lambda name, **kwargs: None,
             get_project_root_path=lambda name: None,
+            remote_structure_project_names=lambda: set(),
             write_project_structure=lambda scan, s, u: written.append(scan.name) or {},
             backend=build_graph_backend(_Neo4j()),
         )
@@ -368,6 +369,7 @@ def _compat_ops(monkeypatch, *, bound_id, root):
     instance.built = SimpleNamespace(
         graph_adapter=SimpleNamespace(
             get_project_root_path=lambda name: None,
+            remote_structure_project_names=lambda: set(),
             write_project_structure=lambda scan, s, u: written.append(scan) or {},
             backend=build_graph_backend(_Neo4j()),
         )
@@ -506,6 +508,9 @@ def _document_ops(monkeypatch, tmp_path, *, recorded_root, claim, resolution):
 
     class _Adapter:
         neo4j = object()
+
+        def remote_structure_project_names(self):
+            return set()
 
         def get_project_root_path(self, project):
             return recorded_root

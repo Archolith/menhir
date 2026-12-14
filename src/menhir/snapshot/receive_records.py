@@ -109,6 +109,10 @@ class UploadRecord:
     received: dict[int, str] = field(default_factory=dict)
     received_bytes: int = 0
     failure_code: str | None = None
+    #: Staged observation envelope, present only after a validated begin.
+    envelope: dict | None = None
+    #: Apply verdict for a validated observation: ``{'status': ..., 'started_at': ..., 'result': ...}``.
+    apply: dict | None = None
 
     @property
     def complete(self) -> bool:
@@ -119,7 +123,7 @@ class UploadRecord:
         return [i for i in range(self.total_chunks) if i not in self.received]
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        data = {
             "upload_id": self.upload_id,
             "principal": self.principal,
             "project_key": self.project_key,
@@ -133,6 +137,11 @@ class UploadRecord:
             "received_bytes": self.received_bytes,
             "failure_code": self.failure_code,
         }
+        if self.envelope is not None:
+            data["envelope"] = self.envelope
+        if self.apply is not None:
+            data["apply"] = self.apply
+        return data
 
     @classmethod
     def from_json(cls, raw: dict[str, Any]) -> UploadRecord:
@@ -149,4 +158,6 @@ class UploadRecord:
             received={int(k): str(v) for k, v in (raw.get("received") or {}).items()},
             received_bytes=int(raw.get("received_bytes") or 0),
             failure_code=raw.get("failure_code"),
+            envelope=raw.get("envelope") if isinstance(raw.get("envelope"), dict) else None,
+            apply=raw.get("apply") if isinstance(raw.get("apply"), dict) else None,
         )

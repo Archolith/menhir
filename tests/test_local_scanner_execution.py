@@ -35,6 +35,7 @@ async def test_local_ingest_passes_native_scan_directly_to_graph(
         get_project_root_path=Mock(return_value=None),
         begin_structure_scan=Mock(return_value=11),
         write_project_structure=Mock(return_value={}),
+        remote_structure_project_names=set,
     )
     provider = RuntimeProvider(SimpleNamespace(graph_adapter=graph), process_session=None)
     queue = AsyncMock(return_value={"episode_id": "local-episode"})

@@ -551,6 +551,7 @@ class TestStructureGraphWriter:
 
         assert guard == {
             "project_known": True,
+            "remote": False,
             "root_path": "/srv/project",
             "scan_fingerprint": "fp-1",
             "files_discovered": 5,

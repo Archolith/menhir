@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from unittest.mock import patch
@@ -13,7 +11,7 @@ import pytest
 
 from menhir.infrastructure.graph_backend import build_graph_backend
 
-from menhir.services.maintenance_scheduler import MaintenanceScheduler, _JobState
+from menhir.services.maintenance_scheduler import MaintenanceScheduler
 
 
 # ---------------------------------------------------------------------------
@@ -77,6 +75,9 @@ class _StubGraphAdapter:
                 return []
 
         return _Neo4j()
+
+    def remote_structure_project_names(self) -> set[str]:
+        return set()
 
     def list_structure_projects(self) -> list[dict[str, str]]:
         return self._projects

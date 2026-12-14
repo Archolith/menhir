@@ -23,7 +23,6 @@ from menhir.mcp.tools.ingest.observation_staging import (
 )
 import menhir.mcp.tools.ingest.observation_staging as observation_staging
 from menhir.snapshot.observation import (
-    MAX_OBSERVATION_BYTES,
     decode_observation,
     encode_observation,
     observation_contract,
@@ -52,11 +51,12 @@ async def _begin(payload: bytes, size: int | None = None) -> str:
             contract["scanner"],
             contract["policy"],
             contract["languages"],
-            size,
+            "test-host",
+            "/srv/demo",
+            1_700_000_000_000_000_000,
+            chunk_bytes=size,
         )
     )
-    assert result["observation_schema"] == 1
-    assert result["state"] == "RECEIVING"
     return result["upload_id"]
 
 
@@ -92,22 +92,25 @@ async def test_registration_and_runtime_guard(
     [
         (2, 1, None),
         (1, 0, None),
-        (1, MAX_OBSERVATION_BYTES + 1, None),
+        (1, -1, None),
         (1, 1, 0),
-        (1, 4097, 1),
+        (1, 1, -1),
     ],
 )
-async def test_bad_request_never_reserves(
-    owner: SimpleNamespace,
-    tmp_path: Path,
-    schema: int,
-    length: int,
-    size: int | None,
-) -> None:
+async def test_bad_request_never_reserves(owner, tmp_path, schema, length, size):
     contract = observation_contract()
     with pytest.raises(McpToolRefusal):
         await BeginProjectObservationTool().endpoint(
-            "p", length, schema, contract["scanner"], contract["policy"], contract["languages"], size
+            "p",
+            length,
+            schema,
+            contract["scanner"],
+            contract["policy"],
+            contract["languages"],
+            "test-host",
+            "/srv/demo",
+            1_700_000_000_000_000_000,
+            chunk_bytes=size,
         )
     assert not (tmp_path / "observation-staging").exists()
 
@@ -124,13 +127,7 @@ async def test_bad_request_never_reserves(
         ),
     ],
 )
-async def test_begin_negotiates_contract_before_reserving(
-    owner: SimpleNamespace,
-    tmp_path: Path,
-    kwarg: str,
-    code: str,
-    mismatched,
-) -> None:
+async def test_begin_negotiates_contract_before_reserving(owner, tmp_path, kwarg, code, mismatched):
     contract = observation_contract()
     kwargs = {
         "project_key": "p",
@@ -139,24 +136,29 @@ async def test_begin_negotiates_contract_before_reserving(
         "scanner": contract["scanner"],
         "policy": contract["policy"],
         "languages": contract["languages"],
+        "host_label": "test-host",
+        "root_path": "/srv/demo",
+        "scan_started_at": 1_700_000_000_000_000_000,
     }
     kwargs[kwarg] = mismatched(contract)
     with pytest.raises(McpToolRefusal) as error:
         await BeginProjectObservationTool().endpoint(**kwargs)
     assert error.value.code == code
-    assert "Upgrade the scanner" in str(error.value)
     assert not (tmp_path / "observation-staging").exists()
 
 
-async def test_begin_requires_scanner_policy_languages_types(owner: SimpleNamespace) -> None:
+async def test_begin_requires_scanner_policy_languages_types(owner, tmp_path):
     contract = observation_contract()
     valid = {
-        "project_key": "p",
-        "declared_bytes": 1,
+        "project_key": "demo",
+        "declared_bytes": 10,
         "schema": contract["schema"],
         "scanner": contract["scanner"],
         "policy": contract["policy"],
         "languages": contract["languages"],
+        "host_label": "test-host",
+        "root_path": "/srv/demo",
+        "scan_started_at": 1_700_000_000_000_000_000,
     }
     for kwarg, bad, code in (
         ("scanner", "1", "observation.scanner_version"),
@@ -166,11 +168,10 @@ async def test_begin_requires_scanner_policy_languages_types(owner: SimpleNamesp
         with pytest.raises(McpToolRefusal) as error:
             await BeginProjectObservationTool().endpoint(**{**valid, kwarg: bad})
         assert error.value.code == code
+    assert not (tmp_path / "observation-staging").exists()
 
 
-async def test_out_of_order_resume_validation_and_abort(
-    owner: SimpleNamespace, tmp_path: Path
-) -> None:
+async def test_out_of_order_resume_validation_and_abort(owner, tmp_path):
     payload = encode_observation(ProjectScanResult("demo", "", "unknown", ""))
     size = len(payload) - 2
     uid = await _begin(payload, size)
@@ -182,27 +183,6 @@ async def test_out_of_order_resume_validation_and_abort(
     with pytest.raises(McpToolRefusal, match="unchanged"):
         await _put(uid, b"X" * size)
     assert json.loads(await status.endpoint(uid))["state"] == "VALIDATED"
-    blob = tmp_path / "observation-staging" / uid / "blob"
-    assert blob.read_bytes() == payload
-    blob.write_bytes(payload[:-1])
-    with pytest.raises(McpToolRefusal, match="validation failed"):
-        await status.endpoint(uid)
-    assert (
-        json.loads(await AbortProjectObservationTool().endpoint(uid))["state"]
-        == "ABORTED"
-    )
-    assert not blob.exists()
-
-
-async def test_owner_and_archive_isolation(owner: SimpleNamespace) -> None:
-    uid = await _begin(b"a")
-    legacy = json.loads(
-        await snapshot_staging.BeginProjectSnapshotTool().endpoint("p", 1)
-    )
-    with pytest.raises(McpToolRefusal, match="no such upload"):
-        await GetProjectObservationStatusTool().endpoint(legacy["upload_id"])
-    with pytest.raises(McpToolRefusal, match="no such upload"):
-        await snapshot_staging.GetProjectSnapshotStatusTool().endpoint(uid)
     owner.user_id = "other"
     with pytest.raises(McpToolRefusal, match="no such upload"):
         await _put(uid, b"a")

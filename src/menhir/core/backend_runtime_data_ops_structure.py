@@ -39,6 +39,13 @@ class StructureOpsMixin:
             ensure_scan_root_owns_identity,
         )
         from menhir.infrastructure.repo_topology import classify_root
+        from menhir.services.remote_projects import refuse_if_remote
+
+        remote_name = (
+            scan.get("name", "") if isinstance(scan, dict) else getattr(scan, "name", "")
+        )
+        if remote_name:
+            refuse_if_remote(self.built.graph_adapter, str(remote_name))
 
         scan_obj = _project_scan_from_dict(scan)
 
@@ -173,6 +180,14 @@ class StructureOpsMixin:
         from menhir.infrastructure.project_scanner import ProjectScanner as _PS
 
         _log = _logging.getLogger(__name__)
+        from menhir.domain.project_identity import ProjectIdentityRefused as _Refused
+        from menhir.services.remote_projects import refuse_if_remote
+
+        try:
+            refuse_if_remote(self.built.graph_adapter, name)
+        except _Refused as exc:
+            _log.warning("Background symbol rescan skipped: %s", exc)
+            return
         if not root or not await _asyncio.to_thread(_os.path.isdir, root):
             return
         # Re-checked here rather than trusted from the scheduling site: this coroutine is a

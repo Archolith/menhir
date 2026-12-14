@@ -115,6 +115,7 @@ _BACKEND_METHODS = {
     "host_repository",
     "unhost_repository",
     "list_hosted_repositories",
+    "apply_project_observation",
 }
 
 
@@ -134,6 +135,7 @@ _OP_TIER_OPERATOR = {
     "scheduler_force_takeover", "scheduler_pause", "scheduler_resume",
     "promote_candidate", "reject_candidate", "approve_candidate",
     "host_repository", "unhost_repository",
+    "apply_project_observation",
     "promote_memory",
     "retire_memory", "restore_memory",
     "acknowledge_operator_warning",

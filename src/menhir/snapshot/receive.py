@@ -175,7 +175,7 @@ class StagingReceiver:
 
     def begin(
         self, *, principal: str, project_key: str, declared_bytes: int,
-        chunk_bytes: int | None = None,
+        chunk_bytes: int | None = None, envelope: dict | None = None,
     ) -> UploadRecord:
         """Reserve an upload. Allocates a record and a quota slot, never the declared size.
 
@@ -215,6 +215,7 @@ class StagingReceiver:
             total_chunks=chunk_count(declared_bytes, negotiated),
             created_at=now,
             updated_at=now,
+            envelope=envelope,
         )
         # Reserve FIRST, then verify. Counting the directory and then writing is a check-then-act:
         # two processes on one staging root -- a second uvicorn worker, a second replica, or a
@@ -407,9 +408,19 @@ class StagingReceiver:
                 self._drop_blob(record.upload_id)
                 expired += 1
                 continue
-            if record.state.terminal and idle >= self.quotas.terminal_retention_s:
-                self._remove(record.upload_id)
-                reclaimed += 1
+            if record.state.terminal:
+                apply = record.apply or {}
+                if (
+                    apply.get("status") == "applying"
+                    and type(apply.get("started_at")) is (int, float)
+                    and moment - apply["started_at"] < 3600
+                ):
+                    # An apply is in flight: the backend may still be publishing this
+                    # observation, so the record and its bytes must survive.
+                    continue
+                if idle >= self.quotas.terminal_retention_s:
+                    self._remove(record.upload_id)
+                    reclaimed += 1
         orphans = self._reclaim_orphans()
         return {"expired": expired, "reclaimed": reclaimed, "orphans": orphans}
 

@@ -20,20 +20,17 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
-from menhir.domain.namespace import namespace_to_group_ids
 from menhir.domain.secret_scrub import ensure_scrubbed, redact, resolve_policy
 from menhir.domain.structure_paths import (
     is_absolute_spelling,
     normalize_query_path,
     normalize_query_paths,
 )
-from menhir.domain.todo_location import (
-    DEFAULT_TODO_NAMESPACE as _DEFAULT_TODO_NAMESPACE,
-)
 from menhir.domain.truth.kinds import SOURCE_CONFIDENCE_AGENT
 from menhir.domain.utils import source_confidence_for, symbol_structure_path
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX
 from menhir.infrastructure.project_scanner import (
     SCANNER_SCHEMA_VERSION,
     ProjectScanResult,
@@ -45,7 +42,10 @@ from menhir.infrastructure.structure_write_fence import (
     StructureNameOwned,
     _name_owner_message,
     _STRUCTURE_NAME_OWNERSHIP_CYPHER,
+    _STRUCTURE_OBSERVATION_ORDER_CYPHER,
+    _STRUCTURE_OBSERVATION_RECORD_CYPHER,
     _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+    raise_if_stale_observation,
     structure_name_owners,
 )
 
@@ -817,7 +817,8 @@ class StructureGraphWriter:
                    n.structure_project_id AS project_id,
                    p IS NOT NULL AS identity_known,
                    coalesce(p.active_writers, []) AS active_writers,
-                   coalesce(p.last_structure_writer_id, '') AS writer_revision
+                   coalesce(p.last_structure_writer_id, '') AS writer_revision,
+                   coalesce(p.bound_host, '') AS bound_host
             LIMIT 1
             """,
             {"name": project_name},
@@ -827,6 +828,7 @@ class StructureGraphWriter:
         row = rows[0]
         return {
             "project_known": True,
+            "remote": str(row.get("bound_host") or "").startswith(REMOTE_HOST_PREFIX),
             "root_path": str(row.get("root_path") or ""),
             "scan_fingerprint": str(row.get("scan_fingerprint") or ""),
             "files_discovered": row.get("files_discovered"),
@@ -914,6 +916,7 @@ class StructureGraphWriter:
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
         *, project_id: str, claim: IdentityClaim | None = None, scan_generation: int | None = None,
+        observation_at: int | None = None,
     ) -> bool:
         """Update only the evidence binding when an unchanged scan was skipped.
 
@@ -954,11 +957,13 @@ class StructureGraphWriter:
             params.update({
                 "host": claim.host, "root_key": claim.root_key,
                 "identity_generation": claim.generation, "scan_generation": scan_generation,
-                "structure_name": project_name,
+                "structure_name": project_name, "observation_at": observation_at,
             })
             query = (
                 _STRUCTURE_PUBLICATION_GUARD_CYPHER
+                + _STRUCTURE_OBSERVATION_ORDER_CYPHER
                 + _STRUCTURE_NAME_OWNERSHIP_CYPHER
+                + _STRUCTURE_OBSERVATION_RECORD_CYPHER
                 + " CALL { WITH p " + query + " } RETURN updated"
             )
         rows = self.neo4j.execute(query, params)
@@ -966,6 +971,8 @@ class StructureGraphWriter:
             owners = structure_name_owners(self.neo4j, project_name, project_id)
             if owners:
                 raise StructureNameOwned(_name_owner_message(project_name, project_id, owners))
+            if observation_at is not None:
+                raise_if_stale_observation(self.neo4j, project_id, observation_at)
             raise StaleStructureScan(
                 f"Refusing stale structure publication for {project_id}: identity or scan "
                 "generation changed. Re-scan before writing."

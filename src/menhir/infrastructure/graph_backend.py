@@ -616,6 +616,7 @@ class GraphBackend(ABC):
         user_id: str,
         *,
         host: str | None = None,
+        observation_at: int | None = None,
     ) -> dict[str, int]:
         raise GraphOperationNotImplemented(self.name, "structure.write_project_structure")
 
@@ -645,8 +646,13 @@ class GraphBackend(ABC):
         *,
         claim: Any,
         scan_generation: int,
+        observation_at: int | None = None,
     ) -> bool:
         raise GraphOperationNotImplemented(self.name, "structure.refresh_indexed_binding")
+
+    def remote_structure_project_names(self) -> set[str]:
+        """Names of structure projects whose identity is bound to a remote host (any state)."""
+        raise GraphOperationNotImplemented(self.name, "remote_structure_project_names")
 
     def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "find_cross_linked_semantic_entities")

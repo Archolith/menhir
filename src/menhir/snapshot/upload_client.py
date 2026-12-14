@@ -28,7 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO, Literal
 
@@ -72,6 +72,7 @@ class UploadOutcome:
     total_chunks: int
     sent_chunks: int
     bytes_sent: int
+    applied: dict[str, Any] | None = None
 
 
 def _validated_base_url(base_url: str) -> str:
@@ -374,8 +375,23 @@ class SnapshotUploader(_ChunkUploader):
 class ObservationUploader(_ChunkUploader):
     """Send a canonical observation only to a peer explicitly accepting its schema."""
 
-    def upload_bytes(self, payload: bytes, *, project_key: str) -> UploadOutcome:
-        """VALIDATED means accepted for staging, never published to a graph."""
+    def upload_bytes(
+        self,
+        payload: bytes,
+        *,
+        project_key: str,
+        host_label: str,
+        root_path: str,
+        scan_started_at: int,
+        name: str | None = None,
+        apply: bool = False,
+    ) -> UploadOutcome:
+        """Send a canonical observation only to a peer explicitly accepting its schema.
+
+        The envelope travels in ``begin``; ``name`` is omitted when it is None. When
+        ``apply`` is true and the upload reaches VALIDATED, ``apply_project_observation``
+        is called through the same _call path and its verdict is carried on the outcome.
+        """
         from menhir.snapshot.observation import (
             MAX_OBSERVATION_CHUNKS,
             OBSERVATION_VERSION,
@@ -383,6 +399,7 @@ class ObservationUploader(_ChunkUploader):
             decode_observation,
             observation_contract,
         )
+        from menhir.snapshot.observation_envelope import validate_envelope
 
         if not isinstance(project_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_key):
             raise SnapshotUploadError("sync.observation.project_key", "expected an opaque project key")
@@ -390,6 +407,13 @@ class ObservationUploader(_ChunkUploader):
             decode_observation(payload)
         except ObservationError as exc:
             raise SnapshotUploadError("sync.observation.invalid", "invalid observation payload") from exc
+        try:
+            envelope = validate_envelope(host_label, root_path, scan_started_at, name)
+        except ValueError as exc:
+            raise SnapshotUploadError(
+                getattr(exc, "code", "sync.observation.invalid_envelope"),
+                str(exc),
+            ) from exc
         contract = observation_contract()
         begun = self._call(
             "begin_project_observation",
@@ -400,6 +424,10 @@ class ObservationUploader(_ChunkUploader):
                 "scanner": contract["scanner"],
                 "policy": contract["policy"],
                 "languages": contract["languages"],
+                "host_label": envelope.host_label,
+                "root_path": envelope.root_path,
+                "scan_started_at": envelope.scan_started_at,
+                **({"name": envelope.name} if name is not None else {}),
             },
         )
         schema = begun.get("observation_schema")
@@ -409,9 +437,13 @@ class ObservationUploader(_ChunkUploader):
                 "server did not confirm observation v1 support. No project records were sent.",
             )
         with io.BytesIO(payload) as handle:
-            return self._send(
+            outcome = self._send(
                 handle, kind="observation", begun=begun, size=len(payload), max_chunks=MAX_OBSERVATION_CHUNKS,
             )
+        if not apply:
+            return outcome
+        applied = self._call("apply_project_observation", {"upload_id": outcome.upload_id})
+        return replace(outcome, applied=applied)
 
 
 def _parse_mcp_body(body: str) -> dict[str, Any]:

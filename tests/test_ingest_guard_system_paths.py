@@ -78,7 +78,7 @@ async def test_ingest_document_refuses_a_path_that_is_not_a_regular_file(tmp_pat
     from menhir.mcp.service_access import bind_request_tier, reset_request_tier
 
     ops = RuntimeProviderDataOpsMixin()
-    ops.built = SimpleNamespace(graph_adapter=SimpleNamespace())  # never reached
+    ops.built = SimpleNamespace(graph_adapter=SimpleNamespace(remote_structure_project_names=set))
     token = bind_request_tier("operator")
     try:
         with pytest.raises(IngestPathNotAllowedError, match="not a regular file"):

@@ -1,3 +1,41 @@
+## 2026-12-13 - Apply client observations to remote projects (P3b)
+
+- `begin_project_observation` now requires `host_label`, `root_path` and `scan_started_at`
+  (positive integer, Unix nanoseconds) and takes optional `name`, defaulting to the last
+  component of `root_path`. The envelope is validated before anything is reserved
+  (`snapshot/observation_envelope.py`); invalid fields are refused with
+  `observation.host_label`, `observation.root_path`, `observation.name` or
+  `observation.scan_started_at`.
+- New operator-tier tool `apply_project_observation`, taking `upload_id`: it applies a
+  validated, sealed observation to the structure graph without reading the client
+  checkout (`services/observation_apply.py` settles the remote identity from the envelope
+  and the observation's repository, then writes the supplied scan). It is idempotent per
+  upload — repeating the call returns the stored outcome without applying again. Refusals
+  carry `observation.unhosted`, `observation.stale_order`, `observation.name_owned`,
+  `observation.stale_scan`, `observation.frozen`, `observation.invalid`,
+  `observation.not_validated` or `observation.apply_in_progress`.
+- `menhir sync --send-observation PROJECT_KEY` now sends that envelope, accepts `--name`
+  and `--host-label` (default: sanitized hostname), and applies the observation after
+  validation. It no longer leaves the graph unchanged: a validated send publishes the
+  project structure. It still never falls back to a source archive.
+- Ordering is never-backwards: an applied observation records its `scan_started_at` as
+  the identity's `last_observation_at`, and a later apply whose start is not after the
+  stored value is refused (`StaleObservation`, surfaced as `observation.stale_order`).
+  Local ingest passes no observation time and is unaffected.
+- An apply whose scan generation is superseded by a concurrent write is retried, up to three
+  attempts in all; the result reports `attempts`.
+- The remote-project lookup fails closed: when the graph cannot answer it, local ingest and
+  the symbol rescan refuse, and the watcher reports every project as
+  `remote_check_unavailable` and scans none.
+- Remote projects — identity host `remote:<host_label>` — are skipped by the structure
+  watcher (status `remote`), the background symbol rescan and Beacon evidence capture,
+  and are refused by local ingest; they are updated only by observation upload
+  (`services/remote_projects.py`).
+- Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`,
+  `tests/infrastructure/test_p3b_observation_order.py` and
+  `tests/mcp/test_observation_apply_tool.py`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Hosted repositories, remote binding hosts and one identity per structure name
 
 - Operators can register a repository the server hosts: `host_repository(remote_url)` and
@@ -148,22 +186,4 @@
   `CHANGELOG.md` and `CHANGELOG-archive.md`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split mcp/contracts into core and topic modules
-
-- `src/menhir/mcp/contracts.py` (973 lines) is now a facade
-  re-exporting the full original surface from `contracts_core.py`
-  (JSON helpers, `ToolScope`, tier allow; logger name preserved)
-  and five modules (`_query_auth` — allowlist cache/proxy and the
-  mutable add_memory rate-limit state with its mutators, `_scope`,
-  `_resource`, `_metadata`, `_tool`), largest 390 lines. Bodies
-  moved verbatim; module name set (68) and all signatures unchanged.
-- Test seams retargeted from the facade to the resolving
-  submodules (81 `monkeypatch.setattr(contracts, ...)` sites across
-  20 files, plus `patch.object`/string-target forms in the
-  cf118/precompute/destructive-audit tests, the cf89 sweep-cursor
-  assignments and cf115 source scan); the REST-route bind fixture
-  also patches the facade names `route_tools` resolves at call time.
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +2).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 

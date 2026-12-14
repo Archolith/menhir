@@ -5,7 +5,7 @@ mcp:
       ids: [mcp.tool.add_memory, mcp.tool.add_memory_and_track]
     # Only when snapshot receive is enabled. Requires operator tier.
     observation_staging:
-      ids: [mcp.tool.begin_project_observation, mcp.tool.put_project_observation_chunk, mcp.tool.get_project_observation_status, mcp.tool.abort_project_observation]
+      ids: [mcp.tool.begin_project_observation, mcp.tool.put_project_observation_chunk, mcp.tool.get_project_observation_status, mcp.tool.abort_project_observation, mcp.tool.apply_project_observation]
     processing:
       ids: [mcp.tool.get_enrichment_status, mcp.tool.watch_enrichment, mcp.tool.get_episode_trace, mcp.tool.list_enrichment_queue, mcp.tool.repair_stale_enrichment, mcp.tool.force_reenrich, mcp.tool.force_release_enrichment_lease]
     conflicts:

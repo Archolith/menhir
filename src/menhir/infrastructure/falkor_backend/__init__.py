@@ -597,6 +597,7 @@ class FalkorBackend(GraphBackend):
         user_id: str,
         *,
         host: str | None = None,
+        observation_at: int | None = None,
     ) -> dict[str, int]:
         from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
         from menhir.infrastructure.structure_write_fence import (
@@ -630,7 +631,9 @@ class FalkorBackend(GraphBackend):
             self._store, label=str(getattr(scan, "name", "") or ""), claim=claim
         )
         try:
-            return self._store.publish_project(claim, scan, session_id, user_id)
+            return self._store.publish_project(
+                claim, scan, session_id, user_id, observation_at=observation_at
+            )
         finally:
             release_structure_writer(self._store, handle)
 
@@ -696,6 +699,7 @@ class FalkorBackend(GraphBackend):
         *,
         claim: Any,
         scan_generation: int,
+        observation_at: int | None = None,
     ) -> bool:
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
@@ -708,6 +712,7 @@ class FalkorBackend(GraphBackend):
             return StructureGraphWriter(self._store).refresh_indexed_binding(
                 project_name, fingerprint, commit, repository, dirty,
                 project_id=claim.project_id, claim=claim, scan_generation=scan_generation,
+                observation_at=observation_at,
             )
         finally:
             release_structure_writer(self._store, handle)
@@ -1320,6 +1325,21 @@ class FalkorBackend(GraphBackend):
             for r in rows
             if r.get("name")
         ]
+
+    def remote_structure_project_names(self) -> set[str]:
+        """Names of structure projects whose identity is bound to a remote host (any state)."""
+        from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX
+
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            WHERE p.bound_host STARTS WITH $remote_prefix
+            RETURN DISTINCT n.structure_project AS name
+            """,
+            {"remote_prefix": REMOTE_HOST_PREFIX},
+        )
+        return {str(r["name"]) for r in rows if r.get("name")}
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
         """Return structure_project values that have entities but no project entity."""

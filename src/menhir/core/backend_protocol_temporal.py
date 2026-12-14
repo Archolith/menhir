@@ -89,6 +89,20 @@ class TemporalBackend(Protocol):
         """Mark a remote repository as hosted in the graph."""
         ...
 
+    async def apply_project_observation(
+        self,
+        observation: dict[str, Any],
+        *,
+        host_label: str,
+        root_path: str,
+        name: str,
+        scan_started_at: int,
+        principal: str,
+        upload_id: str,
+    ) -> dict[str, Any]:
+        """Apply a client-supplied project observation to the structure graph."""
+        ...
+
     async def unhost_repository(self, remote_url: str) -> dict[str, Any]:
         """Mark a hosted repository as no longer hosted."""
         ...

@@ -9,6 +9,7 @@ import asyncio
 import os
 from menhir.services.scheduler_protocols import SchedulerGraphAdapter
 from menhir.services.scheduler_tasks_core import logger
+from menhir.services.remote_projects import RemoteProjectsUnknown, remote_project_names
 from menhir.services.scheduler_tasks_telemetry import _write_project_index
 
 async def refresh_structure_graphs(
@@ -24,6 +25,22 @@ async def refresh_structure_graphs(
     if not projects:
         return {"projects_known": 0, "scanned": 0, "skipped": 0, "errors": 0}
 
+    try:
+        remote_names = remote_project_names(graph_adapter)
+    except RemoteProjectsUnknown as exc:
+        # Fail closed: without the remote set no project's recorded root may be touched.
+        logger.warning("Structure watcher scanned nothing: %s", exc)
+        return {
+            "projects_known": len(projects),
+            "scanned": 0,
+            "skipped": 0,
+            "errors": len(projects),
+            "details": [
+                {"project": p.get("name", ""), "status": "remote_check_unavailable"}
+                for p in projects
+            ],
+        }
+
     scanner = ProjectScanner()
     scanned = 0
     skipped = 0
@@ -33,6 +50,10 @@ async def refresh_structure_graphs(
     for proj in projects:
         name = proj.get("name", "")
         root_path = proj.get("root_path", "")
+        if name in remote_names:
+            skipped += 1
+            details.append({"project": name, "status": "remote"})
+            continue
         if not root_path or not await asyncio.to_thread(os.path.isdir, root_path):
             errors += 1
             details.append({"project": name, "status": "path_missing"})

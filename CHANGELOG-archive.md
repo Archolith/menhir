@@ -1,3 +1,22 @@
+## 2026-12-12 - Split mcp/contracts into core and topic modules
+
+- `src/menhir/mcp/contracts.py` (973 lines) is now a facade
+  re-exporting the full original surface from `contracts_core.py`
+  (JSON helpers, `ToolScope`, tier allow; logger name preserved)
+  and five modules (`_query_auth` — allowlist cache/proxy and the
+  mutable add_memory rate-limit state with its mutators, `_scope`,
+  `_resource`, `_metadata`, `_tool`), largest 390 lines. Bodies
+  moved verbatim; module name set (68) and all signatures unchanged.
+- Test seams retargeted from the facade to the resolving
+  submodules (81 `monkeypatch.setattr(contracts, ...)` sites across
+  20 files, plus `patch.object`/string-target forms in the
+  cf118/precompute/destructive-audit tests, the cf89 sweep-cursor
+  assignments and cf115 source scan); the REST-route bind fixture
+  also patches the facade names `route_tools` resolves at call time.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals unchanged (import-cycle modules +2).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules
 
 - `src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py`

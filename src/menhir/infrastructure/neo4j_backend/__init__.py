@@ -686,6 +686,7 @@ class Neo4jBackend(GraphBackend):
         user_id: str,
         *,
         host: str | None = None,
+        observation_at: int | None = None,
     ) -> dict[str, int]:
         from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
         from menhir.infrastructure.structure_queries import StructureGraphWriter
@@ -725,6 +726,7 @@ class Neo4jBackend(GraphBackend):
                 lock_structure_project(
                     tx, claim, scan_generation=int(generation),
                     structure_name=str(getattr(scan, "name", "") or ""),
+                    observation_at=observation_at,
                 )
                 return StructureGraphWriter(tx).write_project(scan, session_id, user_id)
 
@@ -799,6 +801,7 @@ class Neo4jBackend(GraphBackend):
         *,
         claim: Any,
         scan_generation: int,
+        observation_at: int | None = None,
     ) -> bool:
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
@@ -811,7 +814,8 @@ class Neo4jBackend(GraphBackend):
         try:
             def _refresh(tx: Any) -> bool:
                 lock_structure_project(
-                    tx, claim, scan_generation=scan_generation, structure_name=project_name
+                    tx, claim, scan_generation=scan_generation, structure_name=project_name,
+                    observation_at=observation_at,
                 )
                 return StructureGraphWriter(tx).refresh_indexed_binding(
                     project_name, fingerprint, commit, repository, dirty,
@@ -1409,6 +1413,21 @@ class Neo4jBackend(GraphBackend):
             for r in rows
             if r.get("name")
         ]
+
+    def remote_structure_project_names(self) -> set[str]:
+        """Names of structure projects whose identity is bound to a remote host (any state)."""
+        from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX
+
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            WHERE p.bound_host STARTS WITH $remote_prefix
+            RETURN DISTINCT n.structure_project AS name
+            """,
+            {"remote_prefix": REMOTE_HOST_PREFIX},
+        )
+        return {str(r["name"]) for r in rows if r.get("name")}
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
         """Return structure_project values that have entities but no project entity."""

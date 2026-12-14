@@ -7,6 +7,7 @@ contain sensitive project names. Keep both out of server telemetry.
 from __future__ import annotations
 
 import tempfile
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -21,6 +22,11 @@ from menhir.snapshot.bundler import (
     write_bundle,
 )
 from menhir.snapshot.policy import SelectionPolicy
+from menhir.snapshot.observation_envelope import (
+    EnvelopeError,
+    default_host_label,
+    validate_envelope,
+)
 from menhir.snapshot.protocol import PROVISIONAL_LIMITS, chunk_count
 from menhir.snapshot.upload_client import SnapshotUploader, SnapshotUploadError
 
@@ -182,12 +188,24 @@ def _upload(plan: BundlePlan, *, settings: MemorySettings) -> None:
     echo("graph: that arrives with later phases of the snapshot plan.")
 
 
-def _observation(path: Path, project_key: str | None) -> None:
+def _observation(
+    path: Path, project_key: str | None, name: str | None = None, host_label: str | None = None
+) -> None:
     from menhir.snapshot.observation import encode_observation
     from menhir.snapshot.observation_scan import scan_observation
 
+    host_label = host_label or default_host_label()
+    root = path.resolve(strict=True)
+    scan_started_at = time.time_ns()
     try:
-        payload = encode_observation(scan_observation(path))
+        envelope = validate_envelope(host_label, str(root), scan_started_at, name)
+    except EnvelopeError as exc:
+        typer.echo(
+            f"Observation upload refused ({ascii(exc.code)}): {ascii(str(exc))}", err=True
+        )
+        raise typer.Exit(code=1) from exc
+    try:
+        payload = encode_observation(scan_observation(root))
     except (ValueError, OSError) as exc:
         typer.echo(f"Local observation failed: {ascii(str(exc))}", err=True)
         raise typer.Exit(code=1) from exc
@@ -200,17 +218,31 @@ def _observation(path: Path, project_key: str | None) -> None:
 
     url, key = _remote_target(MemorySettings.from_env())
     try:
-        result = ObservationUploader(url, auth_key=key).upload_bytes(payload, project_key=project_key)
+        result = ObservationUploader(url, auth_key=key).upload_bytes(
+            payload,
+            project_key=project_key,
+            host_label=host_label,
+            root_path=str(root),
+            scan_started_at=scan_started_at,
+            name=envelope.name,
+            apply=True,
+        )
     except SnapshotUploadError as exc:
         typer.echo(
-            f"Observation upload failed ({ascii(exc.code)}): {ascii(str(exc))}. No source archive sent.",
+            f"Observation upload refused ({ascii(exc.code)}): {ascii(str(exc))}. No source archive sent.",
             err=True,
         )
         raise typer.Exit(code=1) from exc
     if result.state != "VALIDATED":
         typer.echo("Server did not confirm observation validation.", err=True)
         raise typer.Exit(code=1)
-    typer.echo(f"Validated {len(payload)} bytes. Staging receipt {ascii(result.upload_id)}. No graph changes.")
+    applied = result.applied or {}
+    typer.echo(f"Validated {len(payload)} bytes. Staging receipt {ascii(result.upload_id)}.")
+    typer.echo(
+        f"Applied observation: {applied.get('outcome', 'unknown')} "
+        f"(project {applied.get('project_id', 'unknown')}, "
+        f"scan generation {applied.get('scan_generation', 'unknown')})"
+    )
 
 
 def sync(
@@ -234,6 +266,13 @@ def sync(
     name: Annotated[
         str | None, typer.Option("--name", help="Project display name (default: directory name).")
     ] = None,
+    host_label: Annotated[
+        str | None,
+        typer.Option(
+            "--host-label",
+            help="Host label for the observation envelope (default: sanitized hostname).",
+        ),
+    ] = None,
     allow_path: Annotated[
         list[str] | None,
         typer.Option(
@@ -250,14 +289,14 @@ def sync(
     if observation or send_observation is not None:
         preview = observation and check and send_observation is None
         send = bool(send_observation) and not observation and not check
-        if not (preview or send) or name is not None or allow_path:
+        if not (preview or send) or allow_path or (preview and name is not None):
             typer.echo(
                 "Choose --check --observation or --send-observation PROJECT_KEY. "
-                "Omit --name and --allow-path. No files sent.",
+                "Omit --allow-path (and --name with --check --observation). No files sent.",
                 err=True,
             )
             raise typer.Exit(code=2)
-        return _observation(path or Path.cwd(), send_observation)
+        return _observation(path or Path.cwd(), send_observation, name=name, host_label=host_label)
 
     policy = SelectionPolicy(
         max_file_bytes=PROVISIONAL_LIMITS.max_file_bytes,

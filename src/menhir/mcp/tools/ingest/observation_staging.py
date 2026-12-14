@@ -12,7 +12,7 @@ import json
 import re
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from menhir.infrastructure.paths import state_dir
@@ -31,6 +31,10 @@ from menhir.snapshot.observation import (
     decode_observation,
     observation_contract,
 )
+from menhir.snapshot.observation_envelope import (
+    EnvelopeError,
+    validate_envelope,
+)
 from menhir.snapshot.protocol import (
     PROVISIONAL_LIMITS,
     b64_encoded_len,
@@ -44,7 +48,7 @@ from menhir.snapshot.receive import (
     UploadState,
 )
 
-_Arg = str | int
+_Arg = str | int | dict[str, Any]
 
 # Serialize sidecar updates and bound concurrent JSON expansion on this operator instance.
 _LOCK = threading.Lock()
@@ -106,11 +110,40 @@ def _fail_sealed_record(receiver: StagingReceiver, record: UploadRecord) -> None
         record,
         state=UploadState.FAILED,
         failure_code="observation.invalid",
+        apply=None,
         updated_at=time.time(),
     )
     receiver.write_record(failed)
     receiver.drop_blob(record.upload_id)
 
+
+def _record_with_apply(
+    record: UploadRecord,
+    *,
+    apply: dict[str, Any] | None,
+    validated: bool,
+    validation_digest: str | None,
+    updated_at: float,
+) -> _ValidatedRecord:
+    """Rebuild a record carrying its validation marker and a new apply verdict."""
+    return _ValidatedRecord(
+        upload_id=record.upload_id,
+        principal=record.principal,
+        project_key=record.project_key,
+        state=record.state,
+        declared_bytes=record.declared_bytes,
+        chunk_bytes=record.chunk_bytes,
+        total_chunks=record.total_chunks,
+        created_at=record.created_at,
+        updated_at=updated_at,
+        received=record.received,
+        received_bytes=record.received_bytes,
+        failure_code=record.failure_code,
+        envelope=record.envelope,
+        apply=apply,
+        validated=validated,
+        validation_digest=validation_digest,
+    )
 
 def _validate_sealed_payload(
     receiver: StagingReceiver, record: UploadRecord, *, decode: bool = True
@@ -174,7 +207,13 @@ def _stage(operation: str, principal: str, **kwargs: _Arg) -> dict[str, Any]:
     with _LOCK:
         receiver = StagingReceiver(state_dir() / "observation-staging")
         if operation == "begin":
-            record = receiver.begin(principal=principal, **kwargs)
+            record = receiver.begin(
+                principal=principal,
+                project_key=kwargs["project_key"],
+                declared_bytes=kwargs["declared_bytes"],
+                chunk_bytes=kwargs["chunk_bytes"],
+                envelope=kwargs.get("envelope"),
+            )
             needs_validation = False
         else:
             receiver.sweep()
@@ -274,6 +313,10 @@ class BeginProjectObservationTool(_ObservationTool):
         scanner: int,
         policy: int,
         languages: str,
+        host_label: str,
+        root_path: str,
+        scan_started_at: int,
+        name: str | None = None,
         chunk_bytes: int | None = None,
         namespace: str = "",
     ) -> str:
@@ -286,6 +329,10 @@ class BeginProjectObservationTool(_ObservationTool):
             scanner: Required scanner schema version from observation_contract().
             policy: Required bundle policy version from observation_contract().
             languages: Required language-set digest from observation_contract().
+            host_label: Remote host label validated by ``remote_host``.
+            root_path: Client scan root, validated before anything is reserved.
+            scan_started_at: Positive integer scan start time, in nanoseconds.
+            name: Optional observation name; defaults to the last component of root_path.
             chunk_bytes: Optional chunk size up to 2 MiB, at most 4096 chunks per observation.
             namespace: Empty uses the configured namespace. Grants no publication rights.
         """
@@ -317,6 +364,10 @@ class BeginProjectObservationTool(_ObservationTool):
                 "re-scanning with the same version cannot succeed.",
                 code="observation.languages",
             )
+        try:
+            envelope = validate_envelope(host_label, root_path, scan_started_at, name)
+        except EnvelopeError as exc:
+            raise McpToolRefusal(str(exc), code=exc.code) from None
         size = PROVISIONAL_LIMITS.chunk_bytes if chunk_bytes is None else chunk_bytes
         if not (
             re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_key)
@@ -333,6 +384,7 @@ class BeginProjectObservationTool(_ObservationTool):
             project_key=project_key,
             declared_bytes=declared_bytes,
             chunk_bytes=size,
+            envelope=asdict(envelope),
         )
 
 
@@ -374,7 +426,7 @@ class GetProjectObservationStatusTool(_ObservationTool):
 
     async def endpoint(self, upload_id: str) -> str:
         """Args:
-        upload_id: ID from begin_project_observation.
+            upload_id: ID from begin_project_observation.
         """
         return await self._run("status", upload_id=upload_id)
 
@@ -388,9 +440,205 @@ class AbortProjectObservationTool(_ObservationTool):
 
     async def endpoint(self, upload_id: str) -> str:
         """Args:
-        upload_id: ID from begin_project_observation.
+            upload_id: ID from begin_project_observation.
         """
         return await self._run("abort", upload_id=upload_id)
+
+
+class ApplyProjectObservationTool(_ObservationTool):
+    name = "apply_project_observation"
+    title = "Apply Project Observation"
+    scope = ToolScope.OBJECT
+    description = (
+        "Apply a validated observation to the project graph. Idempotent per upload: "
+        "repeating the call returns the stored outcome without applying again."
+    )
+
+    def _apply_begin(self, upload_id: str, principal: str) -> dict[str, Any]:
+        """Claim a validated upload for apply, or return its stored verdict.
+
+        Runs under `_LOCK`: sweeps, loads the owned record, honours a stored
+        applied/refused verdict without writing, refuses a concurrent apply,
+        and otherwise requires a SEALED, validated upload with an envelope
+        before marking it `applying` and handing back its envelope and bytes.
+        """
+        with _LOCK:
+            receiver = StagingReceiver(state_dir() / "observation-staging")
+            receiver.sweep()
+            record = receiver.status(principal=principal, upload_id=upload_id)
+            apply = record.apply or {}
+            status = apply.get("status")
+            if status in ("applied", "refused"):
+                result = apply.get("result")
+                if isinstance(result, dict):
+                    return {"stored": result}
+                raise ReceiveError(
+                    "observation.not_validated",
+                    "Observation has no stored apply result. Begin a new observation.",
+                )
+            if status == "applying":
+                raise ReceiveError(
+                    "observation.apply_in_progress",
+                    "Observation apply is already in progress. Retry after it finishes.",
+                )
+            if record.state is not UploadState.SEALED:
+                raise ReceiveError(
+                    "snapshot.upload.wrong_state", f"upload is {record.state.value}"
+                )
+            envelope = record.envelope
+            if not envelope or not all(
+                key in envelope
+                for key in ("host_label", "root_path", "name", "scan_started_at")
+            ):
+                raise ReceiveError(
+                    "observation.not_validated",
+                    "Observation has not been validated. "
+                    "Upload and validate it before applying.",
+                )
+            try:
+                blob = _read_blob(receiver, record)
+            except OSError:
+                raise ReceiveError(
+                    "observation.not_validated",
+                    "Observation has not been validated. "
+                    "Upload and validate it before applying.",
+                ) from None
+            validated, digest = _read_validation_marker(receiver, record)
+            if not validated or digest is None or digest != sha256_hex(blob):
+                raise ReceiveError(
+                    "observation.not_validated",
+                    "Observation has not been validated. "
+                    "Upload and validate it before applying.",
+                )
+            now = time.time()
+            receiver.write_record(
+                _record_with_apply(
+                    record,
+                    apply={"status": "applying", "started_at": now},
+                    validated=True,
+                    validation_digest=digest,
+                    updated_at=now,
+                )
+            )
+            return {"envelope": envelope, "blob": blob}
+
+    def _apply_finish(
+        self, upload_id: str, principal: str, result: dict[str, Any]
+    ) -> None:
+        """Store the apply verdict and drop the staged bytes, under `_LOCK`."""
+        with _LOCK:
+            receiver = StagingReceiver(state_dir() / "observation-staging")
+            record = receiver.status(principal=principal, upload_id=upload_id)
+            validated, digest = _read_validation_marker(receiver, record)
+            status = "applied" if result.get("applied") else "refused"
+            receiver.write_record(
+                _record_with_apply(
+                    record,
+                    apply={"status": status, "result": result},
+                    validated=validated,
+                    validation_digest=digest,
+                    updated_at=time.time(),
+                )
+            )
+            receiver.drop_blob(upload_id)
+
+    def _apply_clear(self, upload_id: str, principal: str) -> None:
+        """Clear a claimed apply after a backend failure, leaving the blob."""
+        with _LOCK:
+            receiver = StagingReceiver(state_dir() / "observation-staging")
+            try:
+                record = receiver.status(principal=principal, upload_id=upload_id)
+            except ReceiveError:
+                return
+            validated, digest = _read_validation_marker(receiver, record)
+            receiver.write_record(
+                _record_with_apply(
+                    record,
+                    apply=None,
+                    validated=validated,
+                    validation_digest=digest,
+                    updated_at=time.time(),
+                )
+            )
+
+    def _apply_fail_invalid(self, upload_id: str, principal: str) -> None:
+        """Fail a claimed upload whose bytes no longer decode, under `_LOCK`."""
+        with _LOCK:
+            receiver = StagingReceiver(state_dir() / "observation-staging")
+            try:
+                record = receiver.status(principal=principal, upload_id=upload_id)
+            except ReceiveError:
+                return
+            if record.state is UploadState.SEALED:
+                _fail_sealed_record(receiver, record)
+
+    def _render_result(self, upload_id: str, result: dict[str, Any]) -> str:
+        """Success JSON for an applied verdict; a refusal for any other."""
+        if result.get("applied"):
+            return self.render_json(
+                {
+                    "ok": True,
+                    "upload_id": upload_id,
+                    "applied": True,
+                    "outcome": result.get("outcome"),
+                    "project_id": result.get("project_id"),
+                    "scan_generation": result.get("scan_generation"),
+                }
+            )
+        raise McpToolRefusal(
+            str(result.get("message") or "Observation refused."),
+            code=str(result.get("code") or "observation.refused"),
+        )
+
+    async def endpoint(self, upload_id: str) -> str:
+        """Apply a validated observation. Repeating returns the stored outcome.
+
+        Args:
+            upload_id: ID from `begin_project_observation`, after validation.
+        """
+        self._guard()
+        if not re.fullmatch(r"[a-f0-9]{32}", upload_id):
+            raise McpToolRefusal(
+                "No such upload. Begin a new observation.",
+                code="snapshot.upload.not_found",
+            )
+        principal = _principal()
+        try:
+            begin = await asyncio.to_thread(self._apply_begin, upload_id, principal)
+        except ReceiveError as exc:
+            raise self._refuse(exc) from exc
+        stored = begin.get("stored")
+        if isinstance(stored, dict):
+            return self._render_result(upload_id, stored)
+        envelope = begin["envelope"]
+        blob = begin["blob"]
+        try:
+            observation = decode_observation(blob)
+        except ObservationError:
+            await asyncio.to_thread(self._apply_fail_invalid, upload_id, principal)
+            raise McpToolRefusal(
+                "Observation is invalid. "
+                "Re-scan with a compatible scanner; no graph changed.",
+                code="observation.invalid",
+            ) from None
+        try:
+            result = await self.get_backend().apply_project_observation(
+                observation,
+                host_label=envelope["host_label"],
+                root_path=envelope["root_path"],
+                name=envelope["name"],
+                scan_started_at=envelope["scan_started_at"],
+                principal=_principal(),
+                upload_id=upload_id,
+            )
+        except Exception:
+            await asyncio.to_thread(self._apply_clear, upload_id, principal)
+            raise
+        try:
+            await asyncio.to_thread(self._apply_finish, upload_id, principal, result)
+        except ReceiveError as exc:
+            raise self._refuse(exc) from exc
+        return self._render_result(upload_id, result)
 
 
 OBSERVATION_STAGING_TOOLS = [
@@ -398,4 +646,6 @@ OBSERVATION_STAGING_TOOLS = [
     PutProjectObservationChunkTool,
     GetProjectObservationStatusTool,
     AbortProjectObservationTool,
+    ApplyProjectObservationTool,
 ]
+
