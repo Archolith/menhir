@@ -24,7 +24,7 @@ class ProjectionReconcileMixin:
             """
             MATCH (w:ProjectionWorkState {work_key: $work_key})
             WHERE w.definition_id = $definition_id
-              AND w.definition_version = $version
+              AND (w.definition_version = $version OR (w.definition_version IS NULL AND $version IS NULL))
               AND w.generation = $generation
               AND w.generation > coalesce(w.applied_generation, 0)
               AND (w.target_json = $target_json OR (w.target_json IS NULL AND $target_json IS NULL))
