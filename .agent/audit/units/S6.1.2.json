@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "id": "S6.1.2",
+  "title": "Runtime preflight and capabilities",
+  "responsibility": "Runtime preflight at startup/check: the venv interpreter guard, graphiti importability, Neo4j connectivity and auth classification, the embedded FalkorDB probe, embedding-dimension health, Graphiti provider-contract gating, OpenAI-compatible endpoint and credential probing, and the RuntimeCapabilities readiness snapshot (venv, graphiti dependency, neo4j, llm, embedder, reranker) with startup_mode derivation. Callers are menhir serve/check/up and core/runtime_init.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/core/runtime_preflight.py",
+    "src/menhir/core/runtime_preflight_capabilities.py",
+    "src/menhir/core/runtime_preflight_env.py",
+    "src/menhir/core/runtime_preflight_providers.py"
+  ],
+  "watches": [
+    "src/menhir/config/__init__.py",
+    "src/menhir/core/runtime.py",
+    "src/menhir/infrastructure/embedding_dimensions.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/providers.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/runtime_preflight.py#venv_guard_applies",
+    "src/menhir/core/runtime_preflight.py#check_graphiti_dependency",
+    "src/menhir/core/runtime_preflight.py#probe_neo4j",
+    "src/menhir/core/runtime_preflight.py#check_llama_connectivity",
+    "src/menhir/core/runtime_preflight.py#probe_openai_credential",
+    "src/menhir/core/runtime_preflight.py#collect_runtime_capabilities",
+    "src/menhir/core/runtime_preflight_capabilities.py#RuntimeCapabilities",
+    "src/menhir/core/runtime_preflight_providers.py#check_openai_provider_configuration"
+  ],
+  "tests": [
+    "tests/test_cli_up.py",
+    "tests/test_decision_timeline_extension.py",
+    "tests/test_degraded_startup.py",
+    "tests/test_env_file_and_neo4j_probe.py",
+    "tests/test_main_checks.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Venv guard: venv_guard_applies() returns False when MENHIR_ALLOW_SYSTEM_PYTHON is truthy (runtime_preflight.py:59-60), otherwise returns exactly whether the project .venv interpreter exists (runtime_preflight.py:61); a pip/pipx/container install without a project .venv skips the guard (runtime_preflight.py:48-57)."
+    },
+    {
+      "id": "I2",
+      "text": "Venv paths: expected_venv_python() takes repo_root as parents[3] of this file and returns .venv/bin/python, or .venv/Scripts/python.exe on nt (runtime_preflight_env.py:13-19); check_expected_python_runtime() resolves the active interpreter and the expected path and returns False exactly when they differ (runtime_preflight_env.py:22-33)."
+    },
+    {
+      "id": "I3",
+      "text": "graphiti importability: check_graphiti_dependency() returns False iff importlib.util.find_spec(\"graphiti_core\") is None (runtime_preflight.py:67-68), logging the resolved executable (runtime_preflight.py:69-71)."
+    },
+    {
+      "id": "I4",
+      "text": "Neo4j probe: probe_neo4j() returns one of ok/unauthorized/unreachable and stores the same string in _last_neo4j_status (runtime_preflight.py:96-111); unauthorized requires \"Security.Unauthorized\" in the exception code or \"AuthError\" in the exception type name (runtime_preflight.py:104-105); every other exception is unreachable (runtime_preflight.py:109-111)."
+    },
+    {
+      "id": "I5",
+      "text": "Neo4j in collect: collect_runtime_capabilities() resets _last_neo4j_status to unknown at the start (runtime_preflight.py:276-277); non-falkor backends are probed exactly once via check_neo4j_connectivity (runtime_preflight.py:306-311); the auth failure message is appended only when the recorded status is unauthorized (runtime_preflight.py:315-316), otherwise the generic connectivity failure (runtime_preflight.py:317-318)."
+    },
+    {
+      "id": "I6",
+      "text": "Embedding dimension: the health check runs only when neo4j_ready and expected_dim is not None (runtime_preflight.py:320-321); wrong_assertion_count is warning-only, never a failure (#1006, runtime_preflight.py:332-337); health ok=false appends the mismatch failure with entity/community/edge and null counts (runtime_preflight.py:338-348)."
+    },
+    {
+      "id": "I7",
+      "text": "Provider contract gate: if any of llm/embed/reranker lacks supports_graphiti_openai_contract(), the matching failure is appended (runtime_preflight.py:356-360) and collect_runtime_capabilities returns early with all four ready flags False (runtime_preflight.py:362-371)."
+    },
+    {
+      "id": "I8",
+      "text": "OpenAI credential outcomes: probe_openai_credential() returns missing for an empty key with no request (runtime_preflight.py:212-213), verified for 2xx (runtime_preflight.py:222), rejected for 401/403 (runtime_preflight.py:224-225), unverified for anything else (runtime_preflight.py:226-230); check_openai_provider_configuration() fails for an empty key (runtime_preflight_providers.py:32-34), a blank chat model when require_chat_model (runtime_preflight_providers.py:35-37), no chat and no embed model (runtime_preflight_providers.py:38-40), and only CREDENTIAL_REJECTED among credential statuses (runtime_preflight_providers.py:41-43), otherwise True (runtime_preflight_providers.py:44-49); collect_runtime_capabilities appends the empty-key failure only for CREDENTIAL_MISSING (runtime_preflight.py:401-402) and the rejected failure only for CREDENTIAL_REJECTED (runtime_preflight.py:403-404)."
+    },
+    {
+      "id": "I9",
+      "text": "embedder_ready never optimistic: when the embed base URL equals the llm base URL and an embed model is configured, embedder_ready copies graphiti_llm_ready (runtime_preflight.py:436-437); with no embed model configured it is False and no failure is added (runtime_preflight.py:438-449); a configured-but-not-ready embedder appends the embed failure (runtime_preflight.py:450-455)."
+    },
+    {
+      "id": "I10",
+      "text": "Capabilities snapshot: RuntimeCapabilities is a frozen dataclass (runtime_preflight_capabilities.py:8-31); graphiti_ready and reads_ready are neo4j_ready and embedder_ready (runtime_preflight_capabilities.py:38-43); enrichment_ready adds graphiti_llm_ready (runtime_preflight_capabilities.py:50-51); startup_mode derives full/degraded_reads_only/degraded_queue_only/unavailable (runtime_preflight_capabilities.py:54-61); is_strictly_startable is exactly not failures (runtime_preflight_capabilities.py:64-65)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

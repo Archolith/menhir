@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "id": "S6.1.10",
+  "title": "MCP stdio server, lifecycle, profiles and resources",
+  "responsibility": "The stdio MCP gateway process wiring, its backend-first lifespan, the named tool profiles a client policy composes, the server instructions text, the empty-namespace note, and the read-only memory resources. Remote transport is S6.1.8, tool contracts and registration are S6.1.9, tool modules and formatters are elsewhere.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/mcp/server.py",
+    "src/menhir/mcp/lifecycle.py",
+    "src/menhir/mcp/tool_profiles.py",
+    "src/menhir/mcp/resources.py",
+    "src/menhir/mcp/instructions.py",
+    "src/menhir/mcp/namespace_note.py",
+    "src/menhir/mcp/__init__.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/mcp/local_profile.py",
+    "src/menhir/mcp/contracts.py",
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/api/mcp_remote.py",
+    "src/menhir/core/runtime.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/server.py#apply_loopback_profile",
+    "src/menhir/mcp/server.py#main",
+    "src/menhir/mcp/lifecycle.py#_mcp_lifespan",
+    "src/menhir/mcp/tool_profiles.py#resolve",
+    "src/menhir/mcp/tool_profiles.py#placement",
+    "src/menhir/mcp/resources.py#register_memory_resources",
+    "src/menhir/mcp/resources.py#SystemMetadataResource",
+    "src/menhir/mcp/namespace_note.py#namespace_note"
+  ],
+  "tests": [
+    "tests/test_loopback_tool_profile.py",
+    "tests/test_mcp_server.py",
+    "tests/test_tool_profiles.py",
+    "tests/test_resource_governing_tool.py",
+    "tests/test_resource_namespace_pin.py",
+    "tests/test_mcp_agent_guidance.py",
+    "tests/mcp/test_namespace_contract.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Gateway construction: src/menhir/mcp/server.py builds the module-level gateway `mcp` at import time with SERVER_INSTRUCTIONS, the backend-first lifespan and nine always_visible tools (:30-51), then registers all tools and memory resources (:53-54); importing the module therefore loads the env file and constructs the server."
+    },
+    {
+      "id": "I2",
+      "text": "Loopback profile and main: src/menhir/mcp/server.py apply_loopback_profile does nothing when a backend key is set or the profile has no allowlist, otherwise removes every registered tool outside the allowlist and binds the allowlist so execution refuses them too (:57-75). main binds stdio local trust (operator tier) before applying the profile with resolve_backend_auth_key() and MENHIR_LOOPBACK_PROFILE, then runs the server (:78-95)."
+    },
+    {
+      "id": "I3",
+      "text": "Backend-first lifespan: src/menhir/mcp/lifecycle.py _mcp_lifespan raises RuntimeError when backend client mode is not enabled (:58-64) or the backend health probe raises (:70-77), and yields {'mode': 'backend_client', 'backend': health} only after a successful probe (:90). The module otherwise re-exposes runtime state and the flagged-bootstrap-read helpers by delegating to menhir.core.runtime (:10-47)."
+    },
+    {
+      "id": "I4",
+      "text": "Tool profiles: src/menhir/mcp/tool_profiles.py maps each tool to (profile, catalog version) with CATALOG_VERSION = 4 (:26-110); placement returns the current profile when the policy catalog is new enough, else the latest earlier placement, else None (:124-132). resolve rejects an unknown maximum_tier, a non-positive-int or too-new catalog, unknown profiles or tools, duplicate names, allow/deny overlap and an allow above the tier (:172-199); profile tools above the tier are reported and dropped, tools newer than the pinned catalog are withheld, an empty result raises ValueError and deny always wins over allow (:201-222)."
+    },
+    {
+      "id": "I5",
+      "text": "Instructions and namespace note: src/menhir/mcp/instructions.py defines SERVER_INSTRUCTIONS as one constant shared by the stdio and remote servers (:13-48). src/menhir/mcp/namespace_note.py namespace_note returns None for an empty or default namespace, for any exception from get_namespace_status and for a status that is not known=False, otherwise a note naming the namespace the server applied and any similar names (:17-38). src/menhir/mcp/__init__.py is a docstring only."
+    },
+    {
+      "id": "I6",
+      "text": "Resources: src/menhir/mcp/resources.py DependencyHealthResource and SystemMetadataResource require the operator tier (:289-312); LifecycleTraceResource and ProcessingQueueResource set refuse_when_pinned (:372-376, :405-409) because their backend reads take no namespace (:384, :417-418), while the memory, scope, search and type resources pass pinned_namespace() to every backend read (:321, :366, :457-459, :483-485, :508-515, :540-542). Lifecycle-trace details drop tracebacks unless the caller tier allows operator (:385-386, :396-398). _neo4j_dependency_snapshot redacts URI credentials (:235-253). RESOURCE_TYPES lists the nine resources registered by register_memory_resources (:553-570)."
+    },
+    {
+      "id": "I7",
+      "text": "Build identity: src/menhir/mcp/resources.py _resolve_build_id caches its answer and prefers MEMORY_BUILD_ID, then `git rev-parse --short HEAD` in the repo dir with a 2s timeout, then a dev-<mtime> fallback (:32-58); _runtime_fingerprint hashes provider config and session id into a 12-char fingerprint (:61-78)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.8",
+    "S6.1.9"
+  ],
+  "exclusions": []
+}

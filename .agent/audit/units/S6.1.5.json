@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "S6.1.5",
+  "title": "RuntimeProvider in-process adapter",
+  "responsibility": "In-process RuntimeProvider adapter over BuildArtifacts and telemetry: composes the data-ops and admin-ops mixins into the MemoryBackend implementation used in-process, delegating blocking graph/lifecycle/ingest/recall/context/telemetry calls off the event loop and converting results to plain JSON-able values. Namespace/scope resolution happens at this backend boundary (pinned namespace from request context, require-own-object guards on memory/todo mutators, default-namespace and blast-radius refusals on namespace destruction, erasure saga instead of bare graph deletes), while many read ops simply forward a declared namespace parameter unchanged. Shared helpers (background-error/client-warning surfaces, _to_jsonable, scan-payload validation) live in backend_shared.py and are re-exported through the backend_impl.py shim. The queue/ingest/structure data mixins are composed here but owned by other units (see watches); the protocol implemented is S6.1.3 and the HTTP twin sharing backend_shared/backend_impl is S6.1.4.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/core/backend_runtime.py",
+    "src/menhir/core/backend_runtime_ops.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/core/backend_runtime_data_ops.py",
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
+    "src/menhir/core/backend_runtime_data_ops_records.py",
+    "src/menhir/core/backend_impl.py",
+    "src/menhir/core/backend_shared.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_data_ops_ingest.py",
+    "src/menhir/core/backend_runtime_data_ops_structure.py",
+    "src/menhir/core/backend_runtime_data_ops_queue.py",
+    "src/menhir/core/backend_protocol.py",
+    "src/menhir/core/backend_client.py",
+    "src/menhir/core/tenancy.py",
+    "src/menhir/core/request_context.py",
+    "src/menhir/core/runtime.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/backend_runtime.py#RuntimeProvider",
+    "src/menhir/core/backend_runtime_ops.py#RuntimeProviderOpsMixin",
+    "src/menhir/core/backend_runtime_admin_ops.py#RuntimeProviderAdminOpsMixin",
+    "src/menhir/core/backend_runtime_admin_ops.py#source_search_status",
+    "src/menhir/core/backend_runtime_data_ops.py#RuntimeProviderDataOpsMixin",
+    "src/menhir/core/backend_runtime_data_ops_delete.py#NamespaceDeleteMixin",
+    "src/menhir/core/backend_runtime_data_ops_recall.py#RecallReadsMixin",
+    "src/menhir/core/backend_shared.py#drain_client_warnings"
+  ],
+  "tests": [
+    "tests/test_backend_build_ops.py",
+    "tests/test_backend_signature_parity.py",
+    "tests/test_beacon_provider.py",
+    "tests/test_cf139_takeover_respects_benchmark_mode.py",
+    "tests/test_operator_warnings.py",
+    "tests/test_source_search_status_409.py",
+    "tests/test_delete_memories_batch.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Composition and session: src/menhir/core/backend_runtime.py defines RuntimeProvider(RuntimeProviderOpsMixin, MemoryBackend) (:14); __init__ stores built, process_session, caller_session and telemetry (default telemetry_store) (:17-28); _off_loop runs blocking callables via asyncio.to_thread, using functools.partial only when kwargs are present (:30-37); _effective_session_id returns getattr(caller_session or process_session, 'session_id', None) (:39-41). src/menhir/core/backend_runtime_ops.py composes RuntimeProviderOpsMixin(RuntimeProviderDataOpsMixin, RuntimeProviderAdminOpsMixin) with no methods of its own (:9-12)."
+    },
+    {
+      "id": "I2",
+      "text": "Shim and data composition: src/menhir/core/backend_impl.py is a compatibility shim re-exporting BackendClient, RuntimeProvider and the backend_shared helpers (_drain_background_errors, _project_scan_from_dict, _push_background_error, _push_client_warning, _to_jsonable, drain_client_warnings) (:10-19, :21-30). src/menhir/core/backend_runtime_data_ops.py imports QueueMixin, NamespaceMemoryAdminMixin, NamespaceDeleteMixin, RecallReadsMixin, RecordReadsMixin, IngestScanMixin and StructureOpsMixin (:23-29) and composes RuntimeProviderDataOpsMixin from all seven in that order (:63-72); its __all__ deliberately re-exports imported names and privates for existing callers/tests (:33-60)."
+    },
+    {
+      "id": "I3",
+      "text": "Background/client warnings and JSON conversion: src/menhir/core/backend_shared.py keeps server background errors in a dict of deque(maxlen=10) per scope_key under a lock, truncating each message to msg[:300] (:31-41); _drain_background_errors pops the scope bucket so a second drain returns [] (:44-51). Client warnings live in a ContextVar[deque|None] (:59-61); _push_client_warning lazily creates deque(maxlen=10) and appends the message untruncated (:64-69), and drain_client_warnings copies and clears but does not reset the ContextVar to None (:72-78). _to_jsonable recurses dataclasses via asdict, Enum to value, datetime to isoformat, neo4j-module values via iso_format() or str(), dicts with str keys, and list/tuple/set to list (:81-96)."
+    },
+    {
+      "id": "I4",
+      "text": "Scan payload validation: src/menhir/core/backend_shared.py _project_scan_from_dict requires files_discovered/files_eligible/files_indexed, raising ValueError naming missing fields (:107-115); non-integer counts raise ValueError (:116-121); counts must satisfy 0 <= indexed <= eligible <= discovered (:122-123) and indexed must equal len(files) (:124-125). The validated counts are stored on ProjectScanResult (:164-166), project_id/identity_generation/scan_generation are preserved when present (:147-157), and only FileEntry items are filtered through _known_fields (:99-104, :132) while directories/imports/test_edges/endpoints/cross_project_refs/nested_repos/symbols/call_edges are constructed unfiltered from payload dicts (:131-175)."
+    },
+    {
+      "id": "I5",
+      "text": "Admin delegation and scheduler gate: src/menhir/core/backend_runtime_admin_ops.py RuntimeProviderAdminOpsMixin mostly delegates via _off_loop to built.graph_adapter, built.lifecycle_service or self.telemetry and wraps results in _to_jsonable, forwarding a declared namespace parameter unchanged where present (e.g. list_conflict_groups :63-74, resolve_conflict_group :76-98, fetch_memory_overview :379-386); scan_for_conflicts/confirm_pending_conflicts instead await lifecycle_service directly (:124-142). scheduler_force_takeover raises SchedulerStartBlockedInBenchmarkMode only when no scheduler exists and benchmark_mode is set, otherwise starts one via runtime._start_scheduler (:257-276); scheduler_status_snapshot returns None and pause/resume return False when no scheduler exists (:278-294). get_provider_config redacts URI userinfo at this choke point for every disclosed URL (:521-548)."
+    },
+    {
+      "id": "I6",
+      "text": "Episode processing status: src/menhir/core/backend_runtime_admin_ops.py source_search_status returns UNAVAILABLE when not eligible, PENDING/missing or missing_in_flight when size is falsy (missing only for READY/FAILED processing_state), PENDING/size_mismatch, PENDING/model_mismatch unless the stamped model is current or in LEGACY_EMBEDDING_MODELS, UNKNOWN when expected_size is falsy, else READY (:36-57). fetch_episode_processing applies it only when source_search_eligible is in the row, popping eligible/size/model and adding source_search_status/source_search_reason, with model from comparable_model(embedder_model_name(...)) and expected size from expected_graphiti_embedding_dimension (:144-170)."
+    },
+    {
+      "id": "I7",
+      "text": "Operator warnings cache and redaction: src/menhir/core/backend_runtime_admin_ops.py keeps a module-global _failed_overview_cache with 60s TTL under a lock (:22-29); _failed_overview_snapshot returns the cached snapshot when fresh=False and unexpired, otherwise reads fetch_memory_overview() with no namespace, and on exception keeps the last cached snapshot (or the empty snapshot) and re-caches it for the TTL (:388-415). get_operator_warnings redacts via redact_operator_warnings_for_caller(pinned=bool(pinned_namespace()), tier=get_request_tier()) (:417-429), while acknowledge_operator_warning validates kind against WARNING_KINDS, reads unredacted warnings fresh, and watermarks failed-episode/conflict kinds from latest timestamps (:461-509)."
+    },
+    {
+      "id": "I8",
+      "text": "Namespace/memory admin and erasure: src/menhir/core/backend_runtime_data_ops_admin.py _require_build_namespace strips and requires a non-empty namespace (:19-23), used by fetch_namespace_build_counts, list_failed_evidence_projections, promote_namespace_scope and reset_namespace (:25-74); promote refuses DEFAULT_NAMESPACE and a pin mismatch (:47-60), and reset_namespace is delete_namespace plus purge_turn_evidence (:62-74). _require_own_memory delegates to require_own_object with fetch_memory_by_uuid as lookup (:76-97) and guards flag/unflag/promote/retire/restore (:99-141). delete_memory delegates to erase_memory and returns True only for DELETION_SUCCEEDED_REASONS (:157-183); erase_memory first gates on normalize_erase_target (INVALID_TARGET without lookup), then guards ownership and scopes cleanup to pinned_namespace() or the stripped caller namespace (:185-209). The erasure coordinator is built once and cached on the instance (:143-155)."
+    },
+    {
+      "id": "I9",
+      "text": "Whole-namespace deletion: src/menhir/core/backend_runtime_data_ops_delete.py delete_namespace refuses empty or DEFAULT_NAMESPACE (after stripping) (:37-41), refuses a pinned caller naming another namespace rather than retargeting (:51-56), and refuses an empty graphiti group_id (:57-59). It counts nodes first; would_delete is force or count <= max_nodes (default 200) (:19-26, :61-64); dry_run returns count/by_label/not_covered without deleting regardless of force (:74-86), and exceeding the limit without force raises ValueError (:88-93). Deletion runs _erasure().erase_namespace; MEMBERSHIP_CAPTURE_FAILED and RESIDUAL_CONTENT raise RuntimeError instead of reporting deleted 0 (:98-127), and complete is True only for ERASED/GRAPH_ALREADY_ABSENT with no unaddressable/not_covered (:153-167). enqueue_pending_episode awaits ingest_service directly without _off_loop (:169-172)."
+    },
+    {
+      "id": "I10",
+      "text": "Recall reads: src/menhir/core/backend_runtime_data_ops_recall.py recall builds frontier_kwargs only for set options (limit_is_explicit, tuning when settings.retrieval_tuning exists, trace or frontier_shadow, warden flag, int limits, normalized source_memory_sources because the internal route skips RecallRequest) (:41-63), passes session_id=_effective_session_id() and namespace unchanged to recall_service.recall (:64-77), and strips None warden_status/warden_notice/authority_layer/source_memories/query_hint from the payload (:78-91). recall_history/recall_timeline return _to_jsonable(asdict(result)) with note popped when None (:93-108, :130-171); build_context falls back to _effective_session_id() (:193-219); fetch_memory_by_uuid forwards namespace only when it is not None (:221-231); get_scalar_view_items raises RuntimeError without a graph_adapter and uses asyncio.to_thread directly (:110-128)."
+    },
+    {
+      "id": "I11",
+      "text": "Record reads and namespace resolution: src/menhir/core/backend_runtime_data_ops_records.py list_namespace_records resolves requested as pinned_namespace() or stripped namespace, requires non-empty, clamps limit to 1..100, and sets next_after_id only on a full page (:29-47). get_namespace_status uses pin or the supplied namespace and include_similar=not pin, so pinned callers never learn similar names (:49-59). fetch_recent_memories/fetch_flagged_memories/fetch_memories_by_scope/fetch_memories_by_type forward namespace only when not None (:68-151), while fetch_node_receipts and get_scan_fingerprint declare no namespace at all (:61-66, :153-156)."
+    },
+    {
+      "id": "I12",
+      "text": "Possible issue: src/menhir/core/backend_runtime_admin_ops.py artifact/temporal ops complete_temporal (:856-859), get_artifact_relationships (:640-645), link_artifacts (:647-654), supersede_artifact (:656-661) and relocate_artifact_source (:704-726) declare no namespace parameter and perform no _require_own_* guard before delegating, unlike the todo mutators guarded by _require_own_todo/_require_own_memory (:728-795) and the memory mutators in src/menhir/core/backend_runtime_data_ops_admin.py; a pinned caller reaching these ops by uuid therefore relies only on uuid knowledge, not on a backend-boundary silo check."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.3",
+    "S6.1.4"
+  ],
+  "exclusions": []
+}

@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S6.1.8",
+  "title": "MCP remote transport and served metadata",
+  "responsibility": "The remote MCP surface mounted by the REST app: a tier- and allowlist-filtered FastMCP subclass, optional tool-search mode, SSE and streamable-HTTP builders, and the served-metadata digest, build commit and release record that deploy checks compare with /readyz. Tool registration, contracts and the stdio server are S6.1.9 and S6.1.10; app composition is S6.1.6.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/mcp_remote.py",
+    "src/menhir/mcp/served_metadata.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/server.py",
+    "src/menhir/mcp/contracts.py",
+    "src/menhir/mcp/tools/__init__.py",
+    "src/menhir/mcp/resources.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/core/request_context.py",
+    "src/menhir/api/production_routes.py"
+  ],
+  "entry_points": [
+    "src/menhir/api/mcp_remote.py#TierFilteredFastMCP",
+    "src/menhir/api/mcp_remote.py#create_remote_tool_only_mcp",
+    "src/menhir/api/mcp_remote.py#create_mcp_sse_app",
+    "src/menhir/api/mcp_remote.py#create_mcp_streamable_http_app",
+    "src/menhir/api/mcp_remote.py#production_tool_catalog",
+    "src/menhir/mcp/served_metadata.py#served_mcp_metadata_digest",
+    "src/menhir/mcp/served_metadata.py#release_record"
+  ],
+  "tests": [
+    "tests/test_mcp_remote.py",
+    "tests/test_rest_route_tool_allowlist.py",
+    "tests/test_initialize_build_version.py",
+    "tests/test_readyz_build_info.py",
+    "tests/test_readyz_check_followups.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Catalog maps: src/menhir/api/mcp_remote.py _required_tier_by_name maps every ALL_TOOLS class with a name to its required_tier, defaulting to 'agent', and production_tool_catalog is its key set (:38-52). _listed fails closed: a resource URI with no matching class in RESOURCE_TYPES is not listed (:55-66). _stamp_server_version overwrites the low-level server version with served_server_version(__version__) (:69-82)."
+    },
+    {
+      "id": "I2",
+      "text": "Tool-search mode: src/menhir/api/mcp_remote.py TierFilteredFastMCP.list_tools returns the full filtered catalog unless tool search is active, in which case only the pinned ALWAYS_VISIBLE_TOOLS present in the filtered catalog plus search_tools and call_tool (:234-239). _tool_search_active resolves header, then query parameter, then MENHIR_REMOTE_TOOL_SEARCH, default off (:248-265). _search_tools ranks over the caller's filtered catalog excluding pinned and synthetic tools with BM25 and returns at most SEARCH_MAX_RESULTS=10 (:177-200, :267-275). _call_hidden_tool refuses an empty or synthetic name, a name not in the caller's filtered catalog, and non-object arguments before delegating to FastMCP.call_tool, which still runs the invocation gate (:277-290)."
+    },
+    {
+      "id": "I3",
+      "text": "Per-caller filtering: src/menhir/api/mcp_remote.py _filtered_tools applies a request-bound policy allowlist first (an empty bound policy list denies everything) else the per-client allowlist, then the tier filter; an empty tier returns the allowlist-filtered tools unfiltered by tier, and unknown tools default to required tier 'agent' (:292-313). list_resources and list_resource_templates advertise only entries _listed allows (:315-322)."
+    },
+    {
+      "id": "I4",
+      "text": "Builders: src/menhir/api/mcp_remote.py create_remote_tool_only_mcp and create_mcp_streamable_http_app each build a TierFilteredFastMCP with the served instructions, stamp the version and register all tools and memory resources (:325-341, :364-373); the SSE app is the first builder's sse_app mounted at /mcp (:344-351). The streamable-HTTP instance is stateless and constructed with host 0.0.0.0, which disables the SDK's DNS-rebinding protection because BearerAuthMiddleware owns auth (:360-369)."
+    },
+    {
+      "id": "I5",
+      "text": "Served metadata: src/menhir/mcp/served_metadata.py release_commit accepts only a 7-40 char lowercase hex MENHIR_RELEASE_COMMIT, else 'unknown' (:17, :33-37), and served_server_version appends '+<first 12 chars>' only for a known commit (:40-49). compute_metadata digests the instructions and the unfiltered tool list (bypassing the tier override by calling FastMCP.list_tools) sorted by name, with description lines stripped for cross-version stability (:69-119). served_mcp_metadata_digest caches the first digest for the process behind a per-event-loop asyncio lock (:19-21, :52-58, :170-185); release_record computes one digest per SnapshotReceiveMode while temporarily setting the env var and restores it in a finally (:129-157)."
+    },
+    {
+      "id": "I6",
+      "text": "Possible issue: src/menhir/api/mcp_remote.py ALWAYS_VISIBLE_TOOLS (:94-105) duplicates the always_visible list in src/menhir/mcp/server.py (:38-50), kept in step only by a comment at :94; a change to one list silently diverges the stdio and remote tool-search catalogs (#1306). _required_tier_by_name (:38-47) likewise duplicates production_tool_tiers in src/menhir/mcp/tool_profiles.py (:225-234)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.6",
+    "S6.1.9",
+    "S6.1.10"
+  ],
+  "exclusions": []
+}

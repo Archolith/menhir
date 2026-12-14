@@ -1,3 +1,9 @@
+## 2026-12-14 - Section audits P5: S3.3 ownership mapping
+
+- Section-audit registry: new units S3.3.1 (oracle contract and bounded executor), S3.3.2 (per-candidate oracle set), S3.3.3 (bitemporal fact producer), S3.3.4 (task intent, content role and affinity), S3.3.5 (log-space oracle combiner), S3.3.6 (recall oracle frontier) and S3.3.7 (evidence-kind mapping). 11 paths left `baseline.json` (624 to 613). Mapping only: no source behaviour changes. Known gap recorded in the invariants: #1288 (`OracleTarget.SAFETY` is unused, and comments cite an `EvidenceAnchorWarden` that does not exist, so no warden enforces provenance trust).
+- `services/recall_support_frontier.py` moved from the baseline to S3.3.6, because about 64% of it is oracle frontier work. The S3.2 entry left it in the baseline; S3.2 units still watch it. Its facet pass and view-authority suppression planning are named in S3.3.6 as strays.
+- Left in the baseline: `domain/structure_temporal.py`, because it has no production importer (unwired code placement is deferred until after P5). `services/recall_support_adjacency.py`, `services/rerank_oracle.py` and `services/cross_encoder_rerank.py` stay with S3.2; `services/assertion_pipeline.py`, `domain/warden.py`, `domain/exhaustion.py` and `domain/scope.py` stay for S3.4. S3.3 units watch them where relevant.
+
 ## 2026-12-14 - Section audits P5: S3.2 ownership mapping
 
 - Section-audit registry: new units S3.2.1 (relevance scoring and retrieval trace record), S3.2.2 (pinned cross-encoder rerank), S3.2.3 (graph adjacency signal and recall reinforcement) and S3.2.4 (stale count-lead attribute relation). 7 paths left `baseline.json` (631 to 624). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1285 (the trace marks every candidate as surviving the floor under rerank) and #1286 (dead `_DEFAULT_RECENCY_LAMBDA`, `context_node_ids` supplied by no caller).
