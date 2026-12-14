@@ -99,6 +99,25 @@ class BackendTemporalCandidateMixin:
             payload["namespace"] = namespace
         return await self._request("list_candidates", payload)
 
+    async def host_repository(
+        self, remote_url: str, *, hosted_by: str = ""
+    ) -> dict[str, Any]:
+        return await self._request(
+            "host_repository",
+            {"remote_url": remote_url, "hosted_by": hosted_by},
+        )
+
+    async def unhost_repository(self, remote_url: str) -> dict[str, Any]:
+        return await self._request("unhost_repository", {"remote_url": remote_url})
+
+    async def list_hosted_repositories(
+        self, *, include_unhosted: bool = False
+    ) -> list[dict[str, Any]]:
+        return await self._request(
+            "list_hosted_repositories",
+            {"include_unhosted": include_unhosted},
+        )
+
     @staticmethod
     def _candidate_payload(uuid: str, namespace: str | None) -> dict[str, Any]:
         # Sent only when set, like list_candidates: an older server still answers.

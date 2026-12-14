@@ -595,11 +595,21 @@ class FalkorLiteRepository:
 
     def publish_project(self, claim: Any, scan: Any, session_id: str, user_id: str) -> dict[str, int]:
         """Publish this specific structure operation in one guarded native command."""
-        from menhir.infrastructure.structure_write_fence import StaleStructureScan
+        from menhir.infrastructure.structure_write_fence import (
+            StaleStructureScan,
+            StructureNameOwned,
+            _name_owner_message,
+            structure_name_owners,
+        )
 
         query, params = _project_publication_statement(self, claim, scan, session_id, user_id)
         rows = self.execute(query, params)
         if not rows:
+            owners = structure_name_owners(self, str(scan.name), claim.project_id)
+            if owners:
+                raise StructureNameOwned(
+                    _name_owner_message(str(scan.name), claim.project_id, owners)
+                )
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")
         return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
 
@@ -721,6 +731,7 @@ def _project_publication_statement(
     from menhir.infrastructure.project_identity_binding import root_key_for
     from menhir.infrastructure.structure_queries import StructureGraphWriter
     from menhir.infrastructure.structure_write_fence import (
+        _STRUCTURE_NAME_OWNERSHIP_CYPHER,
         _STRUCTURE_PUBLICATION_GUARD_CYPHER,
     )
 
@@ -798,7 +809,12 @@ def _project_publication_statement(
         "project_id": claim.project_id, "host": claim.host, "root_key": claim.root_key,
         "identity_generation": claim.generation, "scan_generation": scan.scan_generation,
     })
-    parts = [_STRUCTURE_PUBLICATION_GUARD_CYPHER, "WITH p AS identity, true AS gate"]
+    parameters["structure_name"] = str(scan.name)
+    parts = [
+        _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+        _STRUCTURE_NAME_OWNERSHIP_CYPHER,
+        "WITH p AS identity, true AS gate",
+    ]
     for i, (query, params, rows) in enumerate(reads):
         name = f"read{i}"
         parameters[name], parameters[f"snapshot{i}"] = params, rows

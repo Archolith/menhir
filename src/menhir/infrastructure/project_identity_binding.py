@@ -50,6 +50,7 @@ ambiguous; two ids on one directory makes a claim wrong. Different damage, diffe
 
 from __future__ import annotations
 
+import re
 import socket
 from dataclasses import dataclass
 from typing import Any
@@ -80,6 +81,8 @@ __all__ = [
     "clear_conflict",
     "root_key_for",
     "binding_host",
+    "remote_host",
+    "REMOTE_HOST_PREFIX",
 ]
 
 PROJECT_IDENTITY_CONSTRAINT = (
@@ -142,6 +145,26 @@ def binding_host() -> str:
     return _host()
 
 
+#: Prefix of every binding host that belongs to a remote (client-pushed) checkout.
+REMOTE_HOST_PREFIX = "remote:"
+_REMOTE_LABEL = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")
+
+
+def remote_host(label: str) -> str:
+    """The binding host for a remote checkout labelled *label*: ``"remote:" + label``.
+
+    A hostname cannot contain ``:``, so a remote host value can never equal a server host
+    (:func:`binding_host`). That is what keeps a client's root text from ever matching a
+    server-local binding, even when the two paths are identical.
+    """
+    if not isinstance(label, str) or not _REMOTE_LABEL.fullmatch(label):
+        raise ValueError(
+            f"Invalid remote host label {label!r}: it must match ^[a-z0-9][a-z0-9.-]{{0,63}}$ "
+            "(lowercase letters, digits, '.' and '-', 1-64 characters, no ':' or spaces)."
+        )
+    return REMOTE_HOST_PREFIX + label
+
+
 def _is_constraint_violation(exc: Exception) -> bool:
     code = getattr(exc, "code", "") or ""
     return "ConstraintValidationFailed" in str(code) or "already exists with label" in str(exc)
@@ -202,8 +225,9 @@ def bind_project_identity(
     resolve_conflict: bool = False,
     publication_pending: bool = False,
     repository: str | None = None,
+    host: str | None = None,
 ) -> BindingState:
-    """Bind *project_id* to *root_path* on this host, or raise.
+    """Bind *project_id* to *root_path* on *host* (default: this server's host), or raise.
 
     *repository* is the checkout's ``origin`` (``""`` for none). It is recorded on a new binding,
     on every transfer, and on a binding that predates it, so a later scan can tell the same
@@ -219,7 +243,7 @@ def bind_project_identity(
     only operator adoption and :func:`clear_conflict` set it, authorizing the transfer statement
     itself to clear conflict evidence while claiming the named root.
     """
-    host = _host()
+    host = host or _host()
     root_key = root_key_for(root_path)
 
     if rebind:
@@ -272,7 +296,7 @@ def bind_project_identity(
     except Exception as exc:
         if not _is_constraint_violation(exc):
             raise
-        incumbent = binding_for_root(neo4j, root_path)
+        incumbent = binding_for_root(neo4j, root_path, host=host)
         raise IdentityRootContested(
             f"{root_path} is already bound on {host!r} to project id {incumbent or '<unknown>'}, "
             f"but {project_id} was presented for it. Only one identity may own a directory. "
@@ -559,7 +583,7 @@ def _transfer(
     )
 
 
-def binding_for_root(neo4j: Any, root_path: str) -> str | None:
+def binding_for_root(neo4j: Any, root_path: str, *, host: str | None = None) -> str | None:
     """The project id already bound to *root_path* ON THIS HOST, or None.
 
     The host is part of the match on purpose. A path alone is not a unique identity -- two
@@ -567,8 +591,10 @@ def binding_for_root(neo4j: Any, root_path: str) -> str | None:
     than a path at all. But the same path on the SAME host, already bound, is not ambiguous: it is
     this checkout, and asking an operator to confirm it every time would mean 60 decisions after
     the backfill and an unattended watcher that refreshes nothing until they are made.
+
+    *host* defaults to this server's; a remote caller passes its :func:`remote_host`.
     """
-    host = _host()
+    host = host or _host()
     rows = neo4j.execute(
         """
         MATCH (p:ProjectIdentity)
@@ -589,13 +615,13 @@ def binding_for_root(neo4j: Any, root_path: str) -> str | None:
     return None
 
 
-def root_binding(neo4j: Any, root_path: str) -> RootBinding | None:
+def root_binding(neo4j: Any, root_path: str, *, host: str | None = None) -> RootBinding | None:
     """The active binding for *root_path* on this host, with its generation and repository.
 
     The authority for an ordinary scan: identity lives only in the graph, never in the checkout.
     Same host/path matching as :func:`binding_for_root`.
     """
-    host = _host()
+    host = host or _host()
     rows = neo4j.execute(
         """
         MATCH (p:ProjectIdentity)

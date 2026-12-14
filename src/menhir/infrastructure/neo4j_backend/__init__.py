@@ -17,6 +17,7 @@ from menhir.infrastructure.base.graph_writes import (
 from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
@@ -188,6 +189,11 @@ class Neo4jBackend(GraphBackend):
 
         return ViewProjectionRepairRepository(self._store)
 
+    def hosted_repositories(self) -> HostedRepositoryRegistry:
+        from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
+
+        return HostedRepositoryRegistry(self._store)
+
     def project_identity_bindings(self) -> Any:
         from menhir.infrastructure.project_identity_binding import bind_project_identity
 
@@ -203,6 +209,7 @@ class Neo4jBackend(GraphBackend):
                 resolve_conflict: bool = False,
                 publication_pending: bool = False,
                 repository: str | None = None,
+                host: str | None = None,
             ) -> Any:
                 return bind_project_identity(
                     store,
@@ -212,6 +219,7 @@ class Neo4jBackend(GraphBackend):
                     resolve_conflict=resolve_conflict,
                     publication_pending=publication_pending,
                     repository=repository,
+                    host=host,
                 )
 
         return _Neo4jProjectIdentityBindingFacade()
@@ -676,6 +684,8 @@ class Neo4jBackend(GraphBackend):
         scan: Any,
         session_id: str,
         user_id: str,
+        *,
+        host: str | None = None,
     ) -> dict[str, int]:
         from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
         from menhir.infrastructure.structure_queries import StructureGraphWriter
@@ -699,7 +709,7 @@ class Neo4jBackend(GraphBackend):
             project_id=str(scan.project_id),
             root_key=root_key_for(str(getattr(scan, "root_path", "") or "")),
             generation=int(getattr(scan, "identity_generation", 0) or 0),
-            host=binding_host(),
+            host=host or binding_host(),
         )
         generation = getattr(scan, "scan_generation", None)
         if generation is None:
@@ -712,7 +722,10 @@ class Neo4jBackend(GraphBackend):
         )
         try:
             def _publish(tx: Any) -> dict[str, int]:
-                lock_structure_project(tx, claim, scan_generation=int(generation))
+                lock_structure_project(
+                    tx, claim, scan_generation=int(generation),
+                    structure_name=str(getattr(scan, "name", "") or ""),
+                )
                 return StructureGraphWriter(tx).write_project(scan, session_id, user_id)
 
             return self._store.execute_write(_publish)
@@ -797,7 +810,9 @@ class Neo4jBackend(GraphBackend):
         handle = admit_structure_writer(self._store, label=project_name, claim=claim)
         try:
             def _refresh(tx: Any) -> bool:
-                lock_structure_project(tx, claim, scan_generation=scan_generation)
+                lock_structure_project(
+                    tx, claim, scan_generation=scan_generation, structure_name=project_name
+                )
                 return StructureGraphWriter(tx).refresh_indexed_binding(
                     project_name, fingerprint, commit, repository, dirty,
                     project_id=claim.project_id,
@@ -1126,15 +1141,17 @@ class Neo4jBackend(GraphBackend):
             )
         ]
 
-    def lookup_project_root_binding(self, root_path: str) -> RootBinding | None:
+    def lookup_project_root_binding(
+        self, root_path: str, host: str | None = None
+    ) -> RootBinding | None:
         from menhir.infrastructure.project_identity_binding import root_binding
 
-        return root_binding(self._store, root_path)
+        return root_binding(self._store, root_path, host=host)
 
-    def active_project_id_for_root(self, root_path: str) -> str | None:
+    def active_project_id_for_root(self, root_path: str, host: str | None = None) -> str | None:
         from menhir.infrastructure.project_identity_binding import binding_for_root
 
-        return binding_for_root(self._store, root_path)
+        return binding_for_root(self._store, root_path, host=host)
 
     def replay_source_access(self, queue_uuid: str, twin_uuid: str) -> dict[str, Any]:
         rows = self._store.execute(

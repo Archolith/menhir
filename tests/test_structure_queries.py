@@ -593,11 +593,19 @@ def test_falkor_dialect_preserves_indexed_binding_guard() -> None:
 
     with pytest.raises(StaleStructureScan, match="identity or scan generation changed"):
         writer.refresh_indexed_binding(*binding, project_id=claim.project_id, claim=claim, scan_generation=5)
-    query, params = store.execute.call_args.args
+    # The first statement is the combined guard: identity CAS and name ownership are evaluated
+    # in the SAME statement as the write. A later call is only the owner diagnostic lookup.
+    query, params = store.execute.call_args_list[0].args
     assert "MATCH (p:ProjectIdentity {project_id: $project_id})" in query
     assert "n.scan_fingerprint = $fingerprint" in query
     assert params["identity_generation"] == claim.generation
     assert params["scan_generation"] == 5
+    assert "rival_owners = 0" in query
+    assert "OPTIONAL MATCH (owner:Entity {structure_project: $structure_name" in query
+    assert query.index("p.claim_generation") < query.index("rival_owners") < query.index("CALL {")
+    assert params["structure_name"] == "project"
+    assert len(store.execute.call_args_list) == 2
+    assert "rival.project_id AS id" in store.execute.call_args_list[1].args[0]
 
     store.execute.return_value = [{"updated": 1}]
     assert writer.refresh_indexed_binding(*binding, project_id=claim.project_id, claim=claim, scan_generation=5)

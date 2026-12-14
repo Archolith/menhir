@@ -42,7 +42,11 @@ from menhir.infrastructure.project_scanner import (
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleStructureScan,
+    StructureNameOwned,
+    _name_owner_message,
+    _STRUCTURE_NAME_OWNERSHIP_CYPHER,
     _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+    structure_name_owners,
 )
 
 logger = logging.getLogger(__name__)
@@ -950,13 +954,18 @@ class StructureGraphWriter:
             params.update({
                 "host": claim.host, "root_key": claim.root_key,
                 "identity_generation": claim.generation, "scan_generation": scan_generation,
+                "structure_name": project_name,
             })
             query = (
                 _STRUCTURE_PUBLICATION_GUARD_CYPHER
+                + _STRUCTURE_NAME_OWNERSHIP_CYPHER
                 + " CALL { WITH p " + query + " } RETURN updated"
             )
         rows = self.neo4j.execute(query, params)
         if native and not rows:
+            owners = structure_name_owners(self.neo4j, project_name, project_id)
+            if owners:
+                raise StructureNameOwned(_name_owner_message(project_name, project_id, owners))
             raise StaleStructureScan(
                 f"Refusing stale structure publication for {project_id}: identity or scan "
                 "generation changed. Re-scan before writing."

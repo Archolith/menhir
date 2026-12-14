@@ -144,6 +144,9 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "artifact_reconcile_cursor_repository_unique",
     "metric_uuid_unique",
     "turn_evidence_key_unique",
+    # Hosted-repository registry (P3a): repository id and the alias (kind, key) composite.
+    "repository_id_unique",
+    "repository_alias_kind_key_unique",
 )
 
 # Name, constraint type, entity type, labels/types, ordered properties. Index names alone are not
@@ -190,6 +193,23 @@ PHASE_ONE_REQUIRED_CONSTRAINTS = (
     ),
     ("metric_uuid_unique", "UNIQUENESS", "NODE", ("Metric",), ("uuid",)),
     ("turn_evidence_key_unique", "UNIQUENESS", "NODE", ("TurnEvidence",), ("turn_key",)),
+    ("repository_id_unique", "UNIQUENESS", "NODE", ("Repository",), ("repository_id",)),
+    (
+        "repository_alias_kind_key_unique",
+        "UNIQUENESS",
+        "NODE",
+        ("RepositoryAlias",),
+        ("kind", "key"),
+    ),
+)
+
+#: Hosted-repository registry constraints (P3a). Composite `(kind, key)` uniqueness is used
+#: directly on both backends (Falkor derives its native constraints from the list above).
+HOSTED_REPOSITORY_CONSTRAINTS = (
+    "CREATE CONSTRAINT repository_id_unique IF NOT EXISTS "
+    "FOR (r:Repository) REQUIRE r.repository_id IS UNIQUE",
+    "CREATE CONSTRAINT repository_alias_kind_key_unique IF NOT EXISTS "
+    "FOR (a:RepositoryAlias) REQUIRE (a.kind, a.key) IS UNIQUE",
 )
 
 
@@ -685,6 +705,7 @@ def get_phase1_bootstrap_queries(*, schema_only: bool = False) -> list[str]:
     ddl = (
         [query.strip() for query in _node_index_queries()]
         + [query.strip() for query in _project_identity_index_queries()]
+        + list(HOSTED_REPOSITORY_CONSTRAINTS)
         + [query.strip() for query in _artifact_index_queries()]
         + [query.strip() for query in _view_index_queries()]
         + [query.strip() for query in _metric_index_queries()]

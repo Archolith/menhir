@@ -910,6 +910,35 @@ class RuntimeProviderAdminOpsMixin:
             )
         )
 
+    async def host_repository(
+        self, remote_url: str, *, hosted_by: str = ""
+    ) -> dict[str, Any]:
+        return _to_jsonable(
+            await self._off_loop(
+                self.built.graph_adapter.backend.hosted_repositories().host,
+                remote_url,
+                hosted_by=hosted_by,
+            )
+        )
+
+    async def unhost_repository(self, remote_url: str) -> dict[str, Any]:
+        return _to_jsonable(
+            await self._off_loop(
+                self.built.graph_adapter.backend.hosted_repositories().unhost,
+                remote_url,
+            )
+        )
+
+    async def list_hosted_repositories(
+        self, *, include_unhosted: bool = False
+    ) -> list[dict[str, Any]]:
+        return _to_jsonable(
+            await self._off_loop(
+                self.built.graph_adapter.backend.hosted_repositories().list,
+                include_unhosted=include_unhosted,
+            )
+        )
+
     async def fetch_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:

@@ -1,3 +1,19 @@
+## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules
+
+- `src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py`
+  (996 lines) is now a facade re-exporting the full original surface
+  from `_turn_evidence_cypher_core.py` (time helpers,
+  `advance_keys_cypher_falkor`) and four modules (`_evidence`,
+  `_counting`, `_purge`, `_receipts`), largest 320 lines. Bodies
+  moved verbatim; module name set (45) and all 19 signatures
+  unchanged.
+- Auto-mutation census keys and the sync-guard `EXISTS {` count
+  retargeted to the owning submodules (purge/counting/receipts).
+  `scripts/quality_ratchet_baseline.json` redistributed with rule
+  totals unchanged (import-cycle modules +5: the new submodules
+  join the existing lazy component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split backend_protocol into section protocols
 
 - `src/menhir/core/backend_protocol.py` (950 lines) is now a facade

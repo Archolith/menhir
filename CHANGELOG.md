@@ -1,3 +1,25 @@
+## 2026-12-13 - Hosted repositories, remote binding hosts and one identity per structure name
+
+- Operators can register a repository the server hosts: `host_repository(remote_url)` and
+  `unhost_repository(remote_url)` (operator tier) and `list_hosted_repositories`. The registry is
+  the Part 1 repository subset in the graph on both backends: `(:Repository {hosted})` with a
+  `(:RepositoryAlias {kind:'remote', key})` keyed by `remote_key`, uniquely constrained. Hosting is
+  idempotent; unhosting leaves existing projects alone.
+- Identity bindings can now live on a remote host: `remote_host(label)` returns `remote:<label>`
+  (label `[a-z0-9][a-z0-9.-]{0,63}`), which can never equal a server hostname. The host is threaded
+  through `bind_project_identity`, `lookup_project_root_binding`, `active_project_id_for_root` and
+  the backends' `write_project_structure`; every existing caller keeps the server host.
+- `settle_remote_checkout` binds a client checkout without reading the filesystem or running git:
+  only a hosted repository, a new `(host, root)` is minted, a binding naming another repository is
+  refused and never rebound. Nothing calls it yet; applying observations is the next phase.
+- Behaviour change for every structure write, local included: a structure name belongs to one
+  active identity. A write is refused with `StructureNameOwned` when another project id whose
+  binding is still `bound` already owns the name; a superseded owner (after `identity_action=new`)
+  may be replaced.
+- Tests: `test_p3a_remote_identity.py` (offline) and `test_p3a_remote_identity_online.py` (CI
+  online job), `test_hosted_repository_registry*.py`; tool inventory lists gained the three tools.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - A linked Git worktree can be ingested as its own project
 
 - `ingest_project` (and the structure watcher) now accept a live linked worktree as a project of its
@@ -143,21 +165,5 @@
   also patches the facade names `route_tools` resolves at call time.
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals unchanged (import-cycle modules +2).
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-12 - Split _turn_evidence_cypher into core and topic modules
-
-- `src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py`
-  (996 lines) is now a facade re-exporting the full original surface
-  from `_turn_evidence_cypher_core.py` (time helpers,
-  `advance_keys_cypher_falkor`) and four modules (`_evidence`,
-  `_counting`, `_purge`, `_receipts`), largest 320 lines. Bodies
-  moved verbatim; module name set (45) and all 19 signatures
-  unchanged.
-- Auto-mutation census keys and the sync-guard `EXISTS {` count
-  retargeted to the owning submodules (purge/counting/receipts).
-  `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals unchanged (import-cycle modules +5: the new submodules
-  join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 

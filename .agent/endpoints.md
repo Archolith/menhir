@@ -283,6 +283,24 @@ Ingest a single document or text file into the memory graph.
 - Content excerpt (first 2000 chars) is stored on the entity node for quick lookup.
 - File path uniqueness: `structure_path` is the resolved absolute path, so two docs with the same name in different directories always produce separate nodes.
 
+### `host_repository`
+Concept id: `mcp.tool.host_repository`
+
+Mark a remote repository as hosted (operator tier). See [hosted repositories](../docs/hosted-repositories.md).
+- **`remote_url`** (str): Remote repository URL.
+
+### `unhost_repository`
+Concept id: `mcp.tool.unhost_repository`
+
+Mark a hosted repository as no longer hosted (operator tier). See [hosted repositories](../docs/hosted-repositories.md).
+- **`remote_url`** (str): Remote repository URL.
+
+### `list_hosted_repositories`
+Concept id: `mcp.tool.list_hosted_repositories`
+
+List hosted repositories (readonly tier). See [hosted repositories](../docs/hosted-repositories.md).
+- **`include_unhosted`** (bool, optional): Include repositories later unhosted (default false).
+
 ### `add_candidate`
 Concept id: `mcp.tool.add_candidate`
 

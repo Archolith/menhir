@@ -7,6 +7,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.project_identity_binding import RootBinding
     from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
@@ -156,6 +157,11 @@ class FalkorBackend(GraphBackend):
         )
 
         return FalkorViewProjectionRepairRepository(self._store)
+
+    def hosted_repositories(self) -> HostedRepositoryRegistry:
+        from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
+
+        return HostedRepositoryRegistry(self._store)
 
     def project_identity_bindings(self) -> Any:
         from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
@@ -589,6 +595,8 @@ class FalkorBackend(GraphBackend):
         scan: Any,
         session_id: str,
         user_id: str,
+        *,
+        host: str | None = None,
     ) -> dict[str, int]:
         from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
         from menhir.infrastructure.structure_write_fence import (
@@ -610,7 +618,7 @@ class FalkorBackend(GraphBackend):
             project_id=str(scan.project_id),
             root_key=root_key_for(str(getattr(scan, "root_path", "") or "")),
             generation=int(getattr(scan, "identity_generation", 0) or 0),
-            host=binding_host(),
+            host=host or binding_host(),
         )
         generation = getattr(scan, "scan_generation", None)
         if generation is None:
@@ -1067,15 +1075,17 @@ class FalkorBackend(GraphBackend):
             )
         ]
 
-    def lookup_project_root_binding(self, root_path: str) -> RootBinding | None:
+    def lookup_project_root_binding(
+        self, root_path: str, host: str | None = None
+    ) -> RootBinding | None:
         from menhir.infrastructure.project_identity_binding import root_binding
 
-        return root_binding(self._store, root_path)
+        return root_binding(self._store, root_path, host=host)
 
-    def active_project_id_for_root(self, root_path: str) -> str | None:
+    def active_project_id_for_root(self, root_path: str, host: str | None = None) -> str | None:
         from menhir.infrastructure.project_identity_binding import binding_for_root
 
-        return binding_for_root(self._store, root_path)
+        return binding_for_root(self._store, root_path, host=host)
 
     def replay_source_access(self, queue_uuid: str, twin_uuid: str) -> dict[str, Any]:
         rows = self._store.execute(

@@ -112,6 +112,9 @@ _BACKEND_METHODS = {
     "promote_candidate",
     "reject_candidate",
     "approve_candidate",
+    "host_repository",
+    "unhost_repository",
+    "list_hosted_repositories",
 }
 
 
@@ -130,6 +133,7 @@ _OP_TIER_OPERATOR = {
     "recover_stale_enrichment_leases", "recover_orphans",
     "scheduler_force_takeover", "scheduler_pause", "scheduler_resume",
     "promote_candidate", "reject_candidate", "approve_candidate",
+    "host_repository", "unhost_repository",
     "promote_memory",
     "retire_memory", "restore_memory",
     "acknowledge_operator_warning",

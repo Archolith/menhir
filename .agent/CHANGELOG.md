@@ -4,6 +4,13 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-13 - Remote binding hosts, hosted-repository registry, one identity per structure name (P3a)
+
+- `infrastructure/project_identity_binding.py`: `remote_host(label)` (`remote:<label>`; cannot equal `socket.gethostname()`); `host=` on `bind_project_identity`, `binding_for_root`, `root_binding`. Backends: `write_project_structure(..., host=)`, `lookup_project_root_binding(root, host=)`, `active_project_id_for_root(root, host=)`, Falkor `bind_project_identity(host=)`. `refresh_indexed_binding` already carries the host in its `IdentityClaim`. All default to `binding_host()`.
+- `infrastructure/hosted_repository_registry.py` (+ constraints in schema bootstrap, both backends) and MCP tools `host_repository`, `unhost_repository` (operator) and `list_hosted_repositories`.
+- `services/project_identity_service.settle_remote_checkout` / `RemoteCheckoutRefused`: no filesystem, no git; hosted repositories only; existing binding with another `remote_key` is refused, never rebound. No caller yet (P3b).
+- `structure_write_fence`: `_STRUCTURE_NAME_OWNERSHIP_CYPHER` appended to the publication guard (Neo4j `lock_structure_project(structure_name=)`, Falkor `publish_project`, native `refresh_indexed_binding`); `StructureNameOwned(StaleStructureScan)`. Document writes are not name-checked.
+
 ## 2026-12-13 - A live linked Git worktree is ingested as its own project (P2)
 
 - `infrastructure/repo_topology.py`: `RootTopology.may_scan` admits `RootKind.WORKTREE` (live, resolvable `commondir`); `is_secondary_checkout` is now submodule-only. Stale or unresolvable worktrees (`UNRESOLVABLE`), submodules and missing roots are refused as before.
@@ -69,7 +76,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - `menhir projections` completes the owner's "declarative plus operator CLI" choice for upgrade orchestration. It talks to the graph directly, like `menhir saga`, so it adds no REST route or auth surface.
 - Phase 5 scope (owner, 2026-12-02): `archolith-menhir-client` v1 exposes the `core` tool profile only.
-
-## 2026-12-02 - #725 upgrade orchestration, declarative half (#725)
-
-- Owner chose declarative plus an operator CLI. This change is the declarative half: `semantic_hash` and `on_retained_work` on `ProjectionExtension`, applied at scheduler start by `services/projection_upgrade.py`. The operator CLI for held work is the next PR.

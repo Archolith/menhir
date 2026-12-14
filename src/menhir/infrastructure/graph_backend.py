@@ -15,6 +15,7 @@ from menhir.config.graph_backend_config import (
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.domain.facet_candidate_source import FacetGraphReader
     from menhir.infrastructure.erasure_fence import ErasureFenceRepository
     from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -163,10 +164,12 @@ class GraphBackend(ABC):
     def list_project_identity_candidates(self) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "list_project_identity_candidates")
 
-    def lookup_project_root_binding(self, root_path: str) -> RootBinding | None:
+    def lookup_project_root_binding(
+        self, root_path: str, host: str | None = None
+    ) -> RootBinding | None:
         raise GraphOperationNotImplemented(self.name, "lookup_project_root_binding")
 
-    def active_project_id_for_root(self, root_path: str) -> str | None:
+    def active_project_id_for_root(self, root_path: str, host: str | None = None) -> str | None:
         raise GraphOperationNotImplemented(self.name, "active_project_id_for_root")
 
     def replay_source_access(self, queue_uuid: str, twin_uuid: str) -> dict[str, Any]:
@@ -248,6 +251,9 @@ class GraphBackend(ABC):
 
     def project_identity_bindings(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "project_identity_bindings")
+
+    def hosted_repositories(self) -> HostedRepositoryRegistry:
+        raise GraphOperationNotImplemented(self.name, "hosted_repositories")
 
     def publication_intents(
         self,
@@ -608,6 +614,8 @@ class GraphBackend(ABC):
         scan: Any,
         session_id: str,
         user_id: str,
+        *,
+        host: str | None = None,
     ) -> dict[str, int]:
         raise GraphOperationNotImplemented(self.name, "structure.write_project_structure")
 

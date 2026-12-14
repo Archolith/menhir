@@ -30,7 +30,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.infrastructure.cypher_dialect import dialect_for
 
@@ -42,6 +42,8 @@ __all__ = [
     "FenceHandle",
     "IdentityClaim",
     "StaleStructureScan",
+    "StructureNameOwned",
+    "structure_name_owners",
     "issue_structure_scan_generation",
     "lock_structure_project",
     "admit_structure_writer",
@@ -242,23 +244,94 @@ _STRUCTURE_PUBLICATION_GUARD_CYPHER = """
 """
 
 
+#: Name ownership (one active identity per structure name). Appended to the publication guard
+#: wherever the write names a project (`$structure_name`). The project node is MERGEd on
+#: `(structure_project_id, structure_path)`, so a second identity writing the same NAME creates a
+#: second project node under it and every name-keyed reader (`structure_project: $name`) then sees
+#: two projects. Refuse when another id that owns the name still has a `bound` identity; an owner
+#: whose identity is superseded/retired/conflicted (or never had one: an inferred placeholder) may
+#: be replaced, which keeps `identity_action=new` working. Counting `b` over a null owner id
+#: matches nothing, so a name nobody owns yields 0 rivals.
+_STRUCTURE_NAME_OWNERSHIP_CYPHER = """
+        OPTIONAL MATCH (owner:Entity {structure_project: $structure_name, structure_role: 'project'})
+        WHERE owner.structure_project_id IS NOT NULL
+          AND owner.structure_project_id <> $project_id
+        OPTIONAL MATCH (rival:ProjectIdentity {project_id: owner.structure_project_id})
+        WHERE coalesce(rival.state, 'bound') = 'bound'
+        WITH p, count(rival) AS rival_owners
+        WHERE rival_owners = 0
+"""
+
+
+class StructureNameOwned(StaleStructureScan):
+    """The structure name is owned by another project identity that is still bound."""
+
+
+def _name_owner_message(name: str, project_id: str, owners: list[str]) -> str:
+    return (
+        f"Refusing to write structure under the name {name!r} for {project_id}: that name is "
+        f"already owned by bound project identity {', '.join(owners) or '<unknown>'}. One active "
+        "identity may use a structure name. Nothing was written. Use a different project name, "
+        "or retire the other project first (a superseded owner may be replaced)."
+    )
+
+
+class _Executor(Protocol):
+    def execute(
+        self, query: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]: ...
+
+
+def structure_name_owners(tx: _Executor, name: str, project_id: str) -> list[str]:
+    """Bound project ids other than *project_id* that own the structure *name*."""
+    rows = tx.execute(
+        """
+        MATCH (owner:Entity {structure_project: $structure_name, structure_role: 'project'})
+        WHERE owner.structure_project_id IS NOT NULL
+          AND owner.structure_project_id <> $project_id
+        MATCH (rival:ProjectIdentity {project_id: owner.structure_project_id})
+        WHERE coalesce(rival.state, 'bound') = 'bound'
+        RETURN DISTINCT rival.project_id AS id
+        """,
+        {"structure_name": name, "project_id": project_id},
+    )
+    return [str(r.get("id")) for r in rows or []]
+
+
 def lock_structure_project(
-    tx: Any, claim: IdentityClaim, *, scan_generation: int | None = None,
+    tx: Any,
+    claim: IdentityClaim,
+    *,
+    scan_generation: int | None = None,
+    structure_name: str | None = None,
 ) -> None:
     """Lock identity and validate a scan inside the transaction that performs every write.
 
     Document writes pass no generation but still take the same project lock, so their entity
     mutation cannot interleave with a structural scan publication.
+
+    *structure_name* additionally enforces name ownership (see
+    :data:`_STRUCTURE_NAME_OWNERSHIP_CYPHER`) in the same statement as the identity guard.
     """
     if scan_generation is not None and scan_generation < 1:
         raise StaleStructureScan("Structure scan generation must be positive")
-    rows = tx.execute(
-        _STRUCTURE_PUBLICATION_GUARD_CYPHER + " RETURN p.project_id AS project_id",
-        {"project_id": claim.project_id, "host": claim.host,
-         "root_key": claim.root_key, "identity_generation": claim.generation,
-         "scan_generation": scan_generation},
-    )
+    query = _STRUCTURE_PUBLICATION_GUARD_CYPHER
+    params: dict[str, Any] = {
+        "project_id": claim.project_id, "host": claim.host,
+        "root_key": claim.root_key, "identity_generation": claim.generation,
+        "scan_generation": scan_generation,
+    }
+    if structure_name:
+        query += _STRUCTURE_NAME_OWNERSHIP_CYPHER
+        params["structure_name"] = structure_name
+    rows = tx.execute(query + " RETURN p.project_id AS project_id", params)
     if not rows:
+        if structure_name:
+            owners = structure_name_owners(tx, structure_name, claim.project_id)
+            if owners:
+                raise StructureNameOwned(
+                    _name_owner_message(structure_name, claim.project_id, owners)
+                )
         raise StaleStructureScan(
             f"Refusing stale structure publication for {claim.project_id}: identity or scan "
             "generation changed. Re-scan before writing."
