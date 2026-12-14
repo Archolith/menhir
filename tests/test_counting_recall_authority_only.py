@@ -484,7 +484,11 @@ async def test_namespaceless_recall_suppresses_against_default_silo(
     _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[], state_view=None)
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     svc = _svc(stub_graphiti_client, stub_memory_graph_adapter, **R_ON)
-    monkeypatch.setattr(svc, "_plan_view_authority_suppression",
-                        lambda q, ns, cands: seen.append(ns) or frozenset(), raising=False)
+
+    async def record_scope(query, namespace, candidates):
+        seen.append(namespace)
+        return frozenset()
+
+    monkeypatch.setattr(svc, "_plan_view_authority_suppression", record_scope)
     await svc.recall(QUERY, namespace=None)
     assert seen == ["default"]
