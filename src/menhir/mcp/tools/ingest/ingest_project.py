@@ -36,8 +36,8 @@ async def ingest_project(
         namespace: Optional silo for the QUEUED EPISODE -- the recallable memory this
             produces. Empty = default/global behavior. The structural graph itself is shared
             and is keyed by project, not by namespace.
-        force_identity: Operator-tier override for the CF-257 identity guard -- scan a worktree,
-            a submodule, or a directory whose basename is already claimed by another project.
+        force_identity: Operator-tier override for the CF-257 identity guard -- scan a submodule
+            or a directory whose basename is already claimed by another project.
             Deliberately writes across an identity boundary; the second scan prunes the first
             project's files.
 

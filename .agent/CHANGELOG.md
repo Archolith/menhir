@@ -4,6 +4,14 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-13 - A live linked Git worktree is ingested as its own project (P2)
+
+- `infrastructure/repo_topology.py`: `RootTopology.may_scan` admits `RootKind.WORKTREE` (live, resolvable `commondir`); `is_secondary_checkout` is now submodule-only. Stale or unresolvable worktrees (`UNRESOLVABLE`), submodules and missing roots are refused as before.
+- `domain/project_identity.py`: `ensure_scan_root_owns_identity` no longer refuses a worktree and no longer needs `force_identity` for it. New `expected_kind`: a root whose topology kind differs from the kind captured at scan start is refused at write time. `scan_and_write_project`'s detached `_do_write` and `_background_symbol_rescan` (kind captured in `write_project_structure`) pass it.
+- Identity is unchanged: a worktree is a new directory like any clone (`needs_decision` until an operator `identity_action=new`), nothing adopts or touches the primary's binding, and the fork rule still refuses a basename already recorded at another root unless a distinct `name` is given. No parent pointer is added.
+- `domain/repository_identity.py`: `remote_key(url)` is the former `beacon_evidence.normalize_repository` (same behaviour; the old name stays an alias). Checkouts of one repository share a key and are found by `find_projects_by_repository`.
+- Tests: `tests/infrastructure/test_worktree_projects.py`; the five worktree-refusal assertions in `test_cf257_scan_root_identity.py` now assert admission.
+
 ## 2026-12-09 - #1220 the dialect follows GraphBackend; clock switches render through it
 
 - `Neo4jBackend.cypher_engine = "neo4j"` and `FalkorBackend.cypher_engine = "falkor"` (ClassVar), so `dialect_for(backend)` is right when shared code holds a backend. `GraphBackend.dialect` returns `dialect_for(self)`; `test_graph_backend_sync_guards.py` checks every concrete backend (`dialect_for(backend).engine == backend.name`, same dialect as its store) and that a backend without the marker is detected.
@@ -65,8 +73,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 ## 2026-12-02 - #725 upgrade orchestration, declarative half (#725)
 
 - Owner chose declarative plus an operator CLI. This change is the declarative half: `semantic_hash` and `on_retained_work` on `ProjectionExtension`, applied at scheduler start by `services/projection_upgrade.py`. The operator CLI for held work is the next PR.
-
-## 2026-12-02 - #725 D3, D4 and D7 decided; `extension_api` implemented (#725)
-
-- Owner decisions recorded on #725: D3 no payload schemas in v1; D4 an explicit integer `extension_api` checked at registration; D7 the Phase 5 client ships as a separate `archolith-menhir-client` package.
-- D4 is implemented in `src/menhir/extensions.py` (see the root changelog). The roadmap's remaining #725 items: host-facing upgrade orchestration, the installed check against a release, Menhir-wide namespace erasure for extension data, and Phase 5.

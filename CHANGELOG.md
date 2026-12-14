@@ -1,3 +1,15 @@
+## 2026-12-13 - A linked Git worktree can be ingested as its own project
+
+- `ingest_project` (and the structure watcher) now accept a live linked worktree as a project of its
+  own. The first ingest returns `needs_decision`, like any new directory; an operator
+  `identity_action=new` gives it its own identity bound to that directory. Nothing adopts or touches
+  the primary checkout's project, and a worktree whose folder name matches an already-recorded
+  project still needs a distinct `name`.
+- Submodules, stale or unresolvable worktrees and directories missing on the host are still refused.
+  A write whose directory changed kind since the scan started is refused.
+- `normalize_repository` moved to `domain/repository_identity.py` as `remote_key` (same behaviour;
+  the old name remains an alias).
+
 ## 2026-12-13 - One file-selection ruleset for local ingest and client scans
 
 - `ProjectScanner.scan` now selects files exactly as the client observation scan does, so
@@ -149,14 +161,3 @@
   join the existing lazy component).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-12 - Split backend_protocol into section protocols
-
-- `src/menhir/core/backend_protocol.py` (950 lines) is now a facade
-  composing `MemoryBackend` from seven section protocols
-  (`_ingest`, `_recall`, `_structure`, `_ops`, `_telemetry`,
-  `_todos`, `_temporal`), largest 204 lines. All 99 method
-  signatures moved verbatim; `dir(MemoryBackend)`, signatures, and
-  runtime-checkable `isinstance` semantics unchanged.
-- `scripts/quality_ratchet_baseline.json` redistributed with rule
-  totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

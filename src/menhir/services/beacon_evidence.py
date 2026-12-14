@@ -30,14 +30,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.parse import urlsplit
 
+from menhir.domain.repository_identity import remote_key
 from menhir.infrastructure.project_scanner import ProjectScanner
 from menhir.services.beacon_compat import child_environment
 
@@ -366,26 +365,8 @@ class ProviderEvidenceReader(Protocol):
     ) -> list[dict[str, str]]: ...
 
 
-def normalize_repository(url: str) -> str:
-    """Repository identity as Beacon compares it: host (+ non-default port) + path, no scheme,
-    no ``.git``, lowercase. Mirrors ``beacon.main._normalize_repository`` so a lookup agrees
-    with Beacon's own freshness check."""
-    text = url.strip()
-    if not text:
-        return ""
-    scp = re.match(r"^[\w.-]+@([^:/]+):(.+)$", text)
-    if scp:
-        text = f"ssh://{scp.group(1)}/{scp.group(2)}"
-    parts = urlsplit(text)
-    path = parts.path.rstrip("/")
-    if path.endswith(".git"):
-        path = path[: -len(".git")]
-    try:
-        port_number = parts.port
-    except ValueError:
-        return ""
-    port = f":{port_number}" if port_number and port_number not in (22, 80, 443) else ""
-    return f"{(parts.hostname or '').lower()}{port}{path.lower()}"
+# Kept under its old name for existing importers; the rule lives in the domain module.
+normalize_repository = remote_key
 
 
 def find_projects_by_repository(

@@ -264,6 +264,9 @@ class IngestScanMixin:
                         ),
                         tier=tier,
                         force=force_identity,
+                        # Kind captured at scan start: a root that changed shape since (clone ->
+                        # worktree, worktree -> submodule) stops, not only a non-scannable one.
+                        expected_kind=topology.kind,
                     )
                 except ProjectIdentityRefused as exc:
                     _log.warning(

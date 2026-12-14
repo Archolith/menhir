@@ -5,7 +5,10 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.repo_topology import RootKind
 from .request_context import get_request_tier
 from .backend_shared import _project_scan_from_dict, _push_background_error, _to_jsonable
 
@@ -51,7 +54,7 @@ class StructureOpsMixin:
         #
         # `allow_unobservable_root`: the payload's root_path may legitimately name a directory
         # that exists only on the sender's machine, so shape cannot be observed here. That makes
-        # the worktree/submodule refusal unavailable BY CONSTRUCTION on this path -- stated
+        # the submodule refusal unavailable BY CONSTRUCTION on this path -- stated
         # rather than silently true -- while the recorded-root refusal, which is what catches a
         # fork, still applies with full force.
         identity_tier = get_request_tier()
@@ -118,8 +121,9 @@ class StructureOpsMixin:
             root_path=scan_obj.root_path,
         )
         scan_obj.project_id = bound_id
+        write_topology = await _asyncio.to_thread(classify_root, scan_obj.root_path)
         ensure_scan_root_owns_identity(
-            topology=await _asyncio.to_thread(classify_root, scan_obj.root_path),
+            topology=write_topology,
             project_name=scan_obj.name,
             recorded_root_path=await self._off_loop(
                 self.built.graph_adapter.get_project_root_path, scan_obj.name
@@ -143,7 +147,10 @@ class StructureOpsMixin:
             root = str(ensure_ingest_path_allowed(scan_obj.root_path, tier=tier))
             name = scan_obj.name
             _asyncio.create_task(
-                self._background_symbol_rescan(root, name, session_id, user_id, tier=tier),
+                self._background_symbol_rescan(
+                    root, name, session_id, user_id, tier=tier,
+                    expected_kind=write_topology.kind,
+                ),
                 name=f"menhir-symbol-rescan-{name}",
             )
         return _to_jsonable(
@@ -156,7 +163,8 @@ class StructureOpsMixin:
         )
 
     async def _background_symbol_rescan(
-        self, root: str, name: str, session_id: str, user_id: str, *, tier: str | None
+        self, root: str, name: str, session_id: str, user_id: str, *, tier: str | None,
+        expected_kind: RootKind | None = None,
     ) -> None:
         import asyncio as _asyncio
         import logging as _logging
@@ -193,6 +201,7 @@ class StructureOpsMixin:
                 ),
                 tier=tier,
                 force=False,
+                expected_kind=expected_kind,
             )
         except ProjectIdentityRefused as exc:
             _log.warning("Background symbol rescan refused: project=%s error=%s", name, exc)
