@@ -345,7 +345,7 @@ class RecallFrontierMixin:
         if warden_status is not None and set(uuids) - seen:
             warden_status.add_gap("provenance_missing_rows")
 
-    def _plan_view_authority_suppression(
+    async def _plan_view_authority_suppression(
         self, query: str, namespace: str, candidate_inputs: list[dict[str, object]]
     ) -> frozenset[str]:
         """Provenance-linked current-state View suppression (Step 7 canary).
@@ -379,7 +379,8 @@ class RecallFrontierMixin:
         if backend is None:
             _audit.audit("skip", "no_neo4j", namespace=namespace)
             return frozenset()
-        rows = backend.suppressible_provenance(
+        rows = await asyncio.to_thread(
+            backend.suppressible_provenance,
             namespace=namespace, candidate_uuids=uuids
         )
         _audit.audit("provenance", "fetched", namespace=namespace,

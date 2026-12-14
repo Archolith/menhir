@@ -83,7 +83,8 @@ async def handle_enrichment_failure(
     exc = quota_exhausted_error(exc) or exc
     error_type = type(exc).__name__
     classification = classify_enrichment_failure(exc, error_type=error_type)
-    failed = ctx.graph_adapter.mark_episode_failed(
+    failed = await asyncio.to_thread(
+        ctx.graph_adapter.mark_episode_failed,
         ctx.episode_uuid,
         persisted_failure_text(exc),
         worker_id=ctx.worker_id,
