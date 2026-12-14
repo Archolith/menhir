@@ -393,6 +393,26 @@ def test_structure_name_owned():
 
     assert result["applied"] is False
     assert result["code"] == "observation.name_owned"
+def test_structure_name_conflict_is_a_stable_refusal_not_internal():
+    from menhir.infrastructure.structure_write_fence import StructureNameConflict
+
+    observation = _observation()
+    adapter, backend = _adapter(hosted=True, bound=None)
+
+    def refuse(*args, **kwargs):
+        raise StructureNameConflict("already indexed as 'proj'; renaming is not supported")
+
+    adapter.write_project_structure = refuse
+
+    result = apply_observation(adapter, observation, **_apply_kwargs("up-nc"))
+
+    assert result["applied"] is False
+    assert result["code"] == "observation.name_conflict"
+    assert "renaming is not supported" in result["message"]
+    assert result["attempts"] == 1
+    assert len(backend.begin_calls) == 1
+
+
 def test_stale_structure_scan_and_stale_identity_claim():
     observation = _observation()
     adapter, backend = _adapter(hosted=True, bound=None)

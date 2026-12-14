@@ -174,7 +174,7 @@ class EntityReadMixin:
                        sym.symbol_line AS line, sym.symbol_parent AS parent,
                        sym.symbol_decorator AS decorator,
                        sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
+                ORDER BY sym.structure_path, sym.symbol_line, sym.name
                 """,
                 {"p": project},
             )
@@ -195,7 +195,7 @@ class EntityReadMixin:
                        sym.symbol_line AS line, sym.symbol_parent AS parent,
                        sym.symbol_decorator AS decorator,
                        sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
+                ORDER BY sym.structure_path, sym.symbol_line, sym.name
                 """,
                 {"p": project, "prefix": path},
             )
@@ -217,7 +217,7 @@ class EntityReadMixin:
                        sym.symbol_line AS line, sym.symbol_parent AS parent,
                        sym.symbol_decorator AS decorator,
                        sym.structure_path AS fqpath
-                ORDER BY sym.symbol_line
+                ORDER BY sym.symbol_line, sym.name, sym.structure_path
                 """,
                 {"p": project, "prefix": path + "::"},
             )

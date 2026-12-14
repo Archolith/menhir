@@ -840,7 +840,7 @@
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 3,
-    "driver": 14,
+    "driver": 15,
     "query": 7
   },
   "src/menhir/infrastructure/structure_queries_project.py": {
@@ -857,7 +857,7 @@
     "query": 9
   },
   "src/menhir/infrastructure/structure_write_fence.py": {
-    "query": 11
+    "query": 12
   },
   "src/menhir/infrastructure/telemetry/lifecycle_store.py": {
     "query": 4

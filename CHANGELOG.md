@@ -1,3 +1,22 @@
+## 2026-12-14 - Client sync functional-test fixes
+
+- Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
+  so a route defined in several files is one node per file instead of one node whose content names
+  whichever file wrote last. `name` stays the route (`GET /`). Local ingest and client sync now agree.
+  Old `endpoint:{route}` nodes are removed by the existing complete-scan endpoint prune; a truncated
+  scan leaves them until the next complete one. The `endpoints` read orders by name then path.
+- Structure reads that sort by line (`context`, `symbols` per file, directory and whole project, on
+  Neo4j and Falkor) now break ties by name, then structure path, so two symbols on one line come back
+  in the same order after every re-ingest.
+- Publishing a checkout under a new name (`menhir sync <path> --name B`, or `ingest_project` with a
+  new name) when its identity already owns a structure project under name A is refused before any
+  write, instead of failing on the unique `(structure_project_id, structure_path)` constraint. The
+  guard is part of the publication statement on both backends. Local ingest raises
+  `StructureNameConflict`; observation apply returns `observation.name_conflict` (not `internal`) and
+  does not retry. Renaming an indexed checkout is not supported.
+- `query_structure(query_type="projects")` shows each project's last write, e.g.
+  `[last write: by=alice auth=verified source=observation:<id>]`, when one is recorded.
+
 ## 2026-12-13 - Observation tools move to agent tier; held-bytes quotas; write attribution (P4)
 
 - The five observation tools (`begin_project_observation`, `put_project_observation_chunk`,
@@ -204,22 +223,4 @@
   `recall_pipeline_sources.py` / `recall_pipeline_history.py`.
   `scripts/quality_ratchet_baseline.json` redistributed with rule
   totals and import-cycle count unchanged.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Split settings_model into core and topic modules
-
-- `src/menhir/config/settings_model.py` (1,261 lines) is now a facade
-  holding the `MemorySettings` field declarations and
-  `retrieval_tuning`, re-exporting the full original surface from
-  `settings_model_core.py` (env-value parsers, reconcile/loopback
-  constants) and composing two mixins: `settings_model_validation.py`
-  (`__post_init__` bounds/cross-field checks) and `settings_model_env.py`
-  (`from_env`), largest 557 lines. Bodies moved verbatim; field order,
-  defaults, `__init__` signature, repr and `from_env()` output are
-  identical to main under a cleared `MENHIR_*` environment.
-- Env-var census (`tests/_feature_flag_contract.py`,
-  `test_feature_flag_registry.py`, the e2e `validate_registry`) and the
-  `test_gate_relaxations` source scans retargeted to the settings_model
-  module set. `scripts/quality_ratchet_baseline.json` regenerated with
-  rule totals unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

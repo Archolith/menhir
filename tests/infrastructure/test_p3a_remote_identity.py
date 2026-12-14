@@ -429,6 +429,56 @@ def test_lock_structure_project_zero_rows_without_owner_raises_plain_stale():
     assert type(excinfo.value) is StaleStructureScan
 
 
+class _RenameTx(_FakeTx):
+    """Adds the rename lookup (told apart by its `existing_name` alias)."""
+
+    def __init__(self, rows, existing):
+        super().__init__(rows)
+        self._existing = existing
+
+    def execute(self, query, params=None):
+        if "AS existing_name" in query:
+            self.calls.append((query, dict(params or {})))
+            return [{"existing_name": n} for n in self._existing]
+        return super().execute(query, params)
+
+
+def test_ownership_clause_gates_a_rename_in_the_same_statement():
+    from menhir.infrastructure.structure_write_fence import _STRUCTURE_NAME_OWNERSHIP_CYPHER
+
+    assert "renamed_owners = 0" in _STRUCTURE_NAME_OWNERSHIP_CYPHER
+    assert "own.structure_project <> $structure_name" in _STRUCTURE_NAME_OWNERSHIP_CYPHER
+    assert "$project_id" in _STRUCTURE_NAME_OWNERSHIP_CYPHER
+
+
+def test_lock_structure_project_rename_raises_name_conflict():
+    """Local ingest and observation apply both reach this: same project_id, new name."""
+    from menhir.infrastructure.structure_write_fence import StructureNameConflict
+
+    claim = _claim()
+    tx = _RenameTx([], existing=["old-name"])
+
+    with pytest.raises(StructureNameConflict) as excinfo:
+        lock_structure_project(tx, claim, scan_generation=2, structure_name="new-name")
+
+    assert issubclass(StructureNameConflict, StaleStructureScan)
+    assert not isinstance(excinfo.value, StructureNameOwned)
+    message = str(excinfo.value)
+    assert "already indexed as 'old-name'" in message
+    assert "renaming" in message.lower() and "not supported" in message
+    assert "new-name" in message
+
+
+def test_lock_structure_project_same_name_zero_rows_stays_plain_stale():
+    claim = _claim()
+    tx = _RenameTx([], existing=[])
+
+    with pytest.raises(StaleStructureScan) as excinfo:
+        lock_structure_project(tx, claim, scan_generation=2, structure_name="menhir")
+
+    assert type(excinfo.value) is StaleStructureScan
+
+
 def test_lock_structure_project_without_name_leaves_query_unchanged():
     """Document writes pass no structure_name: no ownership clause, no extra lookup."""
     claim = _claim()

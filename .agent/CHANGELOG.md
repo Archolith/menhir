@@ -4,6 +4,13 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-14 - Client sync functional-test fixes
+
+- Endpoint structure paths are `endpoint:{file}:{route}` (`structure_queries_project.py`, same as `snapshot_structure.py`); the `endpoints` read orders by `n.name, n.structure_path`. Old route-only nodes go with the complete-scan endpoint prune.
+- Symbol reads that sort by `symbol_line` add `name`, then `structure_path` (`graph_structure_reads.query_context`, `neo4j_backend/entity_reads.query_symbols`, `falkor_backend/backend_reads`).
+- `_STRUCTURE_NAME_OWNERSHIP_CYPHER` also gates a rename (`renamed_owners = 0`: no project entity for this `project_id` under another `structure_project`). On a refused statement `raise_if_structure_renamed` raises `StructureNameConflict` (a `StaleStructureScan`); `observation_apply` maps it to `observation.name_conflict`. Used by `lock_structure_project`, `refresh_indexed_binding` (native) and the Falkor publication statement.
+- `query_structure` `projects` lines carry ` [last write: by= auth= source=]` from `last_write`.
+
 ## 2026-12-13 - Agent-tier observation tools, held-bytes staging quotas, write attribution (P4)
 
 - `mcp/tools/ingest/observation_staging.py`: `_ObservationTool.required_tier = "agent"`, scope `menhir:write` (all five tools). `api/routes_support_admin.py`: `apply_project_observation` moved to `_OP_TIER_AGENT`. Snapshot staging, `host_repository`, `unhost_repository` stay operator.
@@ -72,9 +79,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 ## 2026-12-02 - #576 M0 audit of projection, lifecycle, worker, repair, provenance and erasure paths
 
 - `.agent/reports/menhir-576-m0-projection-paths-audit-2026-12-02.md`: code-grounded audit (main `221622b8`), with load-bearing claims re-checked by hand. Findings: the built-in scalar lifecycle materializer is unwired (live scalar Views come from `ScalarStateService` and repair), there is no repair-handler registry or `EvidenceRef`, erasure discovers dependent Views by hard-coded Cypher and only scalar/timeline are rebuildable, `get_provenance` drops TurnEvidence MENTIONS, and `ErasureVeto` is unused. The scheduler has 19 core jobs, not 14.
-
-## 2026-12-02 - Frozen View baselines (#727 A0, #576 M0)
-
-- `tests/view_baselines/` and `tests/fixtures/view_baselines/` freeze today's exact output of every built-in View path (offline folds, stored Views on Neo4j, namespace erasure, zero-extension parity, unregistered projection work left pending) before A4/A6 move them onto the shared projection lifecycle. `MENHIR_UPDATE_VIEW_BASELINES=1` rewrites and fails by design.
-- Recall and ingested-graph output are not frozen: under the deterministic provider they are stable within one process but not across fresh ingests (RELATES_TO `episodes` order, `build_context` memory order and `token_estimate`). A fixed-graph fixture (`recall_graph.json`, loaded instead of re-ingesting, clock pinned) removes the ingest variance, but recall still varies on it (`fetch_temporal_facts` has no ORDER BY), fixed by PR #1162 (#1161, which also fixes the uuid tie-breaks). `recall_results.json` is generated with that fix and frozen. `MENHIR_REBUILD_RECALL_GRAPH=1` now rebuilds the graph fixture, separately from `MENHIR_UPDATE_VIEW_BASELINES`; see the fixtures README.
-
