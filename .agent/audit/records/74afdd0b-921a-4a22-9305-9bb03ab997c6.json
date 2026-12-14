@@ -1,0 +1,263 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.2.5 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "a3f5e55ae3f519ba90d74d5e4ef06734d2f0ff4d",
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py"
+      },
+      {
+        "blob": "c2ba697f498c804059f998ae15547e7c9012c67e",
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py"
+      },
+      {
+        "blob": "a093e9428a620a4b9d4128594a011f329a4f6ac8",
+        "path": "src/menhir/infrastructure/graphiti_edge_invalidation.py"
+      },
+      {
+        "blob": "61fa402efd5ff50ea82eea6bb60348dd90beddd4",
+        "path": "tests/infrastructure/test_falkor_tier1.py"
+      },
+      {
+        "blob": "104cb9debc0917df917bd80c4c27f6fd6b892b1d",
+        "path": "tests/test_edge_invalidation_guard.py"
+      },
+      {
+        "blob": "f389834160d97fab180443b54c903031cecaa2e5",
+        "path": "tests/test_edge_invalidation_guard_online.py"
+      },
+      {
+        "blob": "c7b59709cad414e2babf01f8825ea71bce1e1bd8",
+        "path": "tests/test_edge_invalidation_statement_order.py"
+      },
+      {
+        "blob": "485bf6841acd9b56e4d4d579bda3f334226a5d15",
+        "path": "tests/test_edge_invalidation_statement_order_online.py"
+      },
+      {
+        "blob": "09f9394d799a94683a2364041b961363ab4d9c8b",
+        "path": "tests/test_edge_invalidation_statement_order_records.py"
+      },
+      {
+        "blob": "dada10d6bd1d65681caafe2e39f596b5a9e8e234",
+        "path": "tests/test_edge_invalidation_statement_order_records_online.py"
+      },
+      {
+        "blob": "1ec9c85529b597b954df9302e6967c01c1d30fd3",
+        "path": "tests/test_edge_source_preserved_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/infrastructure/test_falkor_tier1.py tests/test_edge_invalidation_guard.py tests/test_edge_invalidation_statement_order.py tests/test_edge_invalidation_statement_order_records.py (66 passed, 1 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_edge_invalidation_guard_online.py, test_edge_invalidation_statement_order_online.py, test_edge_invalidation_statement_order_records_online.py, test_edge_source_preserved_live.py (online Neo4j tests)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "f5f6a18e64be3263e41a939a6cc34b56048b49739d7c54dee3a76136010c04fd"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A09",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F01",
+      "status": "open",
+      "summary": "Fenced conflict write breaks FalkorDB publishes: _kept_conflicts_extra (graphiti_client_add_episode.py:325-336) calls record_kept_conflicts_in_tx without passing native=_is_falkor_tx(tx), sending Neo4j datetime() Cypher to FalkorDB inside after_write."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F02",
+      "status": "open",
+      "summary": "_STORED_EDGE_SOURCE_CYPHER and _stored_source (graphiti_edge_invalidation.py:51-53,239-250) have NO tenant_scope_cypher('r') namespace filter and cache by edge_uuid without group_id (unlike _stored_said), allowing cross-namespace UUID collision to leak r.source."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F03",
+      "status": "open",
+      "summary": "GUARD_PRESERVED_EDGE_ATTRIBUTES (graphiti_edge_invalidation.py:381-385) omits 'reference_time', so Graphiti duplicate restatement wipes r.reference_time and silently disables 2a statement-order protection."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F04",
+      "status": "open",
+      "summary": "_cause_source conflates 'edge not in graph' with 'stored edge with NULL/empty r.source', falling back to human state.source and letting an unstamped legacy stored cause end a stored human edge (violating I2) (graphiti_edge_invalidation.py:229-250)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F05",
+      "status": "open",
+      "summary": "record_kept_conflicts_in_tx has no timeout (violating I4); multiple KEEP paths (fail-closed errors, _cause_source error inside _cause_said_earlier, unset state, swallowed unfenced write errors) drop EdgeInvalidationConflict rows (violating I5) (graphiti_edge_invalidation.py:142-202,348-364)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F06",
+      "status": "open",
+      "summary": "Unfenced _record_kept_conflicts writes verbatim kept_fact/cause_fact outside any erasure fence; EdgeInvalidationConflict lacks kept_episode_uuids and leaves cause_episode_uuids NULL when cause_episode_uuid is None (graphiti_edge_invalidation.py:64-80; graphiti_client_add_episode.py:371-382)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F07",
+      "status": "open",
+      "summary": "_cause_said_earlier assumes context.episode attribute exists (AttributeError silently caught as KEEP); _is_falkor_driver uses fragile class-name heuristic instead of GraphProvider.FALKORDB; _records crashes on empty tuple () and ignores list results (graphiti_edge_invalidation.py:178,271-275,321-325)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F08",
+      "status": "open",
+      "summary": "EdgeInvalidationConflict MERGE lacks c.namespace stamp, excludes group_id from derived UUID, risks concurrent MERGE duplication without uniqueness constraint, and uses non-standard list+scalar '+ row.cause_episode_uuid' (graphiti_edge_invalidation.py:64-80,295-318)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F09",
+      "status": "open",
+      "summary": "Up to 4 sequential DB lookups (40s worst-case) per decide_edge_invalidation call, querying the same edge twice for source and reference_time; guarded_preserved_edge_attributes_kwargs emits kwarg without inspecting Graphiti.__init__; InvalidationGuardState.owner is unread."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "74afdd0b-921a-4a22-9305-9bb03ab997c6/F10",
+      "status": "open",
+      "summary": "Zero tests for _kept_conflicts_extra, record_kept_conflicts_in_tx, _is_falkor_driver, cause_episode_uuids accumulation, cross-ns _stored_source, unstamped stored cause, or r.reference_time preservation."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "74afdd0b-921a-4a22-9305-9bb03ab997c6",
+  "reviewed_at": "2026-12-14T19:45:00Z",
+  "reviewed_commit": "871715cd3f5f0a2190b3fe41eecf8e978c4cf0fe",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.2.5 at 71908833. Online Neo4j/live guard tests not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.2.5",
+  "unknowns": [
+    "Live FalkorDB/Neo4j behavior of list+scalar '+ row.cause_episode_uuid' and missing map keys."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "InvalidationGuardState.owner unread; record_kept_conflicts_in_tx(native=True) unreachable from production wiring.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "FalkorDB fenced write broken; unscoped _stored_source; reference_time dropped; unstamped cause inherits state.source; context.episode AttributeError; _is_falkor_driver heuristic; _records edge cases.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I2 violated by unstamped stored cause & cross-ns collision; I4 violated by untimed record_kept_conflicts_in_tx; I5 violated by dropped conflict rows.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Concurrent MERGE without uniqueness constraint; no in-flight lookup dedup across asyncio.gather.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "FalkorDB publish rollback on kept edges; unfenced conflict write swallows errors with no retry.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "reference_time wiped on duplicate; EdgeInvalidationConflict lacks namespace stamp and group_id in UUID.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Verbatim kept_fact/cause_fact written outside erasure fence on unfenced path.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "native kwarg not forwarded by _kept_conflicts_extra; conflicting statement_order defaults (False vs True); guarded_preserved_edge_attributes_kwargs unguarded.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "_kept_conflicts_extra omits native=_is_falkor_tx(tx); unguarded preserved_edge_attributes kwarg.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Up to 4 sequential DB queries (40s) per decide_edge_invalidation call; untimed tx conflict write.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero tests for fenced conflict write, Falkor driver detection, cross-ns _stored_source, unstamped cause, or reference_time preservation.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Conflicting defaults, unread owner field, duplicated Falkor detection, split source/said queries.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Stale 'Neo4j only' docstrings and stale graphiti-core 0.31.2.post1 version in error message.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "reference_time loss disables statement-order protection; unstamped legacy cause can expire human edge.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "report_read('stored_edge_source') omits group_id; fail-closed log omits edge UUIDs/reason; recorded count ignored.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Unfenced conflict write races erasure; missing kept_episode_uuids; NULL cause_episode_uuids.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "_STORED_EDGE_SOURCE_CYPHER and stored_sources cache completely unscoped.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "r.reference_time omitted from GUARD_PRESERVED_EDGE_ATTRIBUTES; _as_utc leaves non-UTC offsets unnormalized.",
+      "verdict": "fail"
+    }
+  ]
+}
