@@ -1,4 +1,4 @@
-"""Operator-only observation staging. A validated upload cannot publish a graph.
+"""Agent-tier observation staging (receive-mode gated). A validated upload cannot publish a graph.
 
 The legacy archive protocol has no reliable way to negotiate a content type. Distinct
 tool names and a separate receiver root prevent downgrades and cross-format resumes.
@@ -268,6 +268,12 @@ def _stage(operation: str, principal: str, **kwargs: _Arg) -> dict[str, Any]:
 
 
 class _ObservationTool(_StagingTool):
+    # Agent tier: a remote client with a client token or OAuth grant publishes its own scan.
+    # The snapshot (source-archive) staging tools stay operator. Publication is still gated by
+    # the receive-mode env, the hosted-repository allowlist and the P3 order/ownership guards.
+    required_tier = "agent"
+    oauth_scopes = ("menhir:write",)
+
     def timeout_for(self, **_unused: object) -> int:
         return 60
 

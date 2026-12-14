@@ -20,11 +20,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock, RLock
-from typing import Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.structure_write_fence import WriteAttribution
 
 logger = logging.getLogger(__name__)
 
@@ -596,6 +599,7 @@ class FalkorLiteRepository:
     def publish_project(
         self, claim: Any, scan: Any, session_id: str, user_id: str,
         observation_at: int | None = None,
+        attribution: WriteAttribution | None = None,
     ) -> dict[str, int]:
         """Publish this specific structure operation in one guarded native command."""
         from menhir.infrastructure.structure_write_fence import (
@@ -607,7 +611,8 @@ class FalkorLiteRepository:
         )
 
         query, params = _project_publication_statement(
-            self, claim, scan, session_id, user_id, observation_at=observation_at
+            self, claim, scan, session_id, user_id, observation_at=observation_at,
+            attribution=attribution,
         )
         rows = self.execute(query, params)
         if not rows:
@@ -730,6 +735,7 @@ def _project_publication_statement(
     session_id: str,
     user_id: str,
     observation_at: int | None = None,
+    attribution: WriteAttribution | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Prepare only StructureGraphWriter's project operation, never arbitrary callbacks.
 
@@ -742,8 +748,8 @@ def _project_publication_statement(
     from menhir.infrastructure.structure_write_fence import (
         _STRUCTURE_NAME_OWNERSHIP_CYPHER,
         _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-        _STRUCTURE_OBSERVATION_RECORD_CYPHER,
         _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+        record_cypher_for,
     )
 
     if (
@@ -822,6 +828,8 @@ def _project_publication_statement(
         "observation_at": observation_at,
     })
     parameters["structure_name"] = str(scan.name)
+    if attribution is not None:
+        parameters.update(attribution.params())
     parts = [
         _STRUCTURE_PUBLICATION_GUARD_CYPHER,
         _STRUCTURE_OBSERVATION_ORDER_CYPHER,
@@ -845,7 +853,7 @@ WHERE coalesce(actual{i}=$snapshot{i},false)
     # returns no rows WITHOUT an error, so nothing earlier rolls back. Every step below either
     # keeps its row or raises, and a raise rolls this SET back with the writes.
     # test_concurrent_observation_order_ends_at_newer_falkor exercises the filtered gate.
-    parts.append("WITH identity AS p" + _STRUCTURE_OBSERVATION_RECORD_CYPHER)
+    parts.append("WITH identity AS p" + record_cypher_for(attribution))
     parts.append("WITH 0 AS stage_initial")
     previous = "stage_initial"
     edge_counts = ["$project_fixed_edges"]

@@ -80,7 +80,7 @@ async def test_registration_and_runtime_guard(
     assert set(OBSERVATION_STAGING_TOOLS).isdisjoint(ALL_TOOLS)
     assert set(OBSERVATION_STAGING_TOOLS).issubset(registered_tools())
     for cls in OBSERVATION_STAGING_TOOLS:
-        assert cls.required_tier == "operator" and cls.oauth_scopes == ("menhir:admin",)
+        assert cls.required_tier == "agent" and cls.oauth_scopes == ("menhir:write",)
     monkeypatch.setenv("MENHIR_SNAPSHOT_RECEIVE_MODE", "off")
     assert set(OBSERVATION_STAGING_TOOLS).isdisjoint(registered_tools())
     with pytest.raises(McpToolRefusal, match="disabled"):

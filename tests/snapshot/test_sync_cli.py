@@ -132,6 +132,56 @@ def test_upload_with_a_non_operator_key_names_the_tier(
     assert "operator-tier" in result.output
 
 
+def test_send_observation_accepts_an_agent_key_alone(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The observation tools are agent-tier, so an agent key alone must be enough to send."""
+    from menhir.snapshot.upload_client import UploadOutcome
+
+    monkeypatch.setenv("MENHIR_BACKEND_URL", "https://example.invalid")
+    monkeypatch.delenv("MENHIR_OPERATOR_KEY", raising=False)
+    monkeypatch.delenv("MENHIR_API_KEY", raising=False)
+    monkeypatch.setenv("MENHIR_AGENT_KEY", "an-agent-key")
+    monkeypatch.setattr("menhir.cli.sync.build_plan", lambda *_a, **_k: pytest.fail("Archive fallback"))
+    seen: dict[str, object] = {}
+
+    def fake_init(self: object, url: str, *, auth_key: str, **_kwargs: object) -> None:
+        seen.update(url=url, key=auth_key)
+
+    def fake_upload_bytes(self: object, payload: bytes, **_kwargs: object) -> UploadOutcome:
+        return UploadOutcome(
+            upload_id="x",
+            state="VALIDATED",
+            chunk_bytes=4,
+            total_chunks=1,
+            sent_chunks=1,
+            bytes_sent=1,
+            applied={"ok": True, "applied": True, "outcome": "skipped", "project_id": "p", "scan_generation": 2},
+        )
+
+    monkeypatch.setattr("menhir.snapshot.upload_client.ObservationUploader.__init__", fake_init)
+    monkeypatch.setattr("menhir.snapshot.upload_client.ObservationUploader.upload_bytes", fake_upload_bytes)
+
+    result = runner.invoke(app, ["sync", str(repo), "--send-observation", "widget"])
+
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert seen["key"] == "an-agent-key"
+
+
+def test_send_observation_without_any_key_names_the_agent_key(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MENHIR_BACKEND_URL", "https://example.invalid")
+    for name in ("MENHIR_OPERATOR_KEY", "MENHIR_API_KEY", "MENHIR_AGENT_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+    result = runner.invoke(app, ["sync", str(repo), "--send-observation", "widget"])
+
+    assert result.exit_code == 2
+    assert "MENHIR_AGENT_KEY" in result.output
+    assert "MENHIR_OPERATOR_KEY" in result.output
+
+
 def test_a_secret_refusal_blocks_the_upload_before_any_network_call(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

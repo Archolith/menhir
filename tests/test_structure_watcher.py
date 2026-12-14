@@ -93,7 +93,7 @@ class _StubGraphAdapter:
     def refresh_indexed_binding(self, *args: object, **kwargs: object) -> bool:
         return False
 
-    def write_project_structure(self, scan: object, session_id: str, user_id: str) -> dict[str, int]:
+    def write_project_structure(self, scan: object, session_id: str, user_id: str, **_: object) -> dict[str, int]:
         self._write_calls.append((getattr(scan, "name", ""), session_id, user_id))
         return {"entities": 5, "edges": 3}
 

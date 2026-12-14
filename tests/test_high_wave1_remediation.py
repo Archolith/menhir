@@ -469,7 +469,7 @@ def test_cf103_rescan_refuses_a_root_outside_the_allowed_ingest_roots(monkeypatc
         graph_adapter=SimpleNamespace(
             get_project_root_path=lambda name: None,
             begin_structure_scan=lambda claim: 1,
-            write_project_structure=lambda scan, session_id, user_id: {},
+            write_project_structure=lambda scan, session_id, user_id, **kw: {},
             remote_structure_project_names=set,
             neo4j=SimpleNamespace(
                 execute=lambda cypher, params=None: (

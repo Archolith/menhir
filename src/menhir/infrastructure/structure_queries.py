@@ -43,9 +43,10 @@ from menhir.infrastructure.structure_write_fence import (
     _name_owner_message,
     _STRUCTURE_NAME_OWNERSHIP_CYPHER,
     _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-    _STRUCTURE_OBSERVATION_RECORD_CYPHER,
     _STRUCTURE_PUBLICATION_GUARD_CYPHER,
     raise_if_stale_observation,
+    WriteAttribution,
+    record_cypher_for,
     structure_name_owners,
 )
 
@@ -916,7 +917,7 @@ class StructureGraphWriter:
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
         *, project_id: str, claim: IdentityClaim | None = None, scan_generation: int | None = None,
-        observation_at: int | None = None,
+        observation_at: int | None = None, attribution: WriteAttribution | None = None,
     ) -> bool:
         """Update only the evidence binding when an unchanged scan was skipped.
 
@@ -959,11 +960,13 @@ class StructureGraphWriter:
                 "identity_generation": claim.generation, "scan_generation": scan_generation,
                 "structure_name": project_name, "observation_at": observation_at,
             })
+            if attribution is not None:
+                params.update(attribution.params())
             query = (
                 _STRUCTURE_PUBLICATION_GUARD_CYPHER
                 + _STRUCTURE_OBSERVATION_ORDER_CYPHER
                 + _STRUCTURE_NAME_OWNERSHIP_CYPHER
-                + _STRUCTURE_OBSERVATION_RECORD_CYPHER
+                + record_cypher_for(attribution)
                 + " CALL { WITH p " + query + " } RETURN updated"
             )
         rows = self.neo4j.execute(query, params)

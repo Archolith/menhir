@@ -617,6 +617,7 @@ class GraphBackend(ABC):
         *,
         host: str | None = None,
         observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> dict[str, int]:
         raise GraphOperationNotImplemented(self.name, "structure.write_project_structure")
 
@@ -647,6 +648,7 @@ class GraphBackend(ABC):
         claim: Any,
         scan_generation: int,
         observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> bool:
         raise GraphOperationNotImplemented(self.name, "structure.refresh_indexed_binding")
 

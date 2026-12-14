@@ -598,11 +598,14 @@ class FalkorBackend(GraphBackend):
         *,
         host: str | None = None,
         observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> dict[str, int]:
         from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
         from menhir.infrastructure.structure_write_fence import (
+            WRITE_AUTH_SYSTEM,
             IdentityClaim,
             StaleStructureScan,
+            WriteAttribution,
             admit_structure_writer,
             release_structure_writer,
         )
@@ -627,12 +630,15 @@ class FalkorBackend(GraphBackend):
                 "Structure scan has no graph-issued generation. Begin a fresh scan before "
                 "traversal; a captured payload cannot be authorized at write time."
             )
+        if attribution is None:
+            attribution = WriteAttribution(by=user_id, source=session_id, auth=WRITE_AUTH_SYSTEM)
         handle = admit_structure_writer(
             self._store, label=str(getattr(scan, "name", "") or ""), claim=claim
         )
         try:
             return self._store.publish_project(
-                claim, scan, session_id, user_id, observation_at=observation_at
+                claim, scan, session_id, user_id, observation_at=observation_at,
+                attribution=attribution,
             )
         finally:
             release_structure_writer(self._store, handle)
@@ -700,6 +706,7 @@ class FalkorBackend(GraphBackend):
         claim: Any,
         scan_generation: int,
         observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> bool:
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
@@ -712,7 +719,7 @@ class FalkorBackend(GraphBackend):
             return StructureGraphWriter(self._store).refresh_indexed_binding(
                 project_name, fingerprint, commit, repository, dirty,
                 project_id=claim.project_id, claim=claim, scan_generation=scan_generation,
-                observation_at=observation_at,
+                observation_at=observation_at, attribution=attribution,
             )
         finally:
             release_structure_writer(self._store, handle)
@@ -1303,7 +1310,10 @@ class FalkorBackend(GraphBackend):
         rows = self._store.execute(
             """
             MATCH (n:Entity {structure_role: 'project'})
+            OPTIONAL MATCH (pi:ProjectIdentity {project_id: n.structure_project_id})
             RETURN n.structure_project AS name, n.content AS description,
+                   pi.last_write_by AS lw_by, pi.last_write_source AS lw_source,
+                   pi.last_write_auth AS lw_auth, pi.last_write_at AS lw_at,
                    coalesce(properties(n)['stack'], '') AS stack,
                    coalesce(properties(n)['root_path'], '') AS root_path,
                    properties(n)['files_eligible'] AS files_eligible,
@@ -1321,6 +1331,16 @@ class FalkorBackend(GraphBackend):
                 "files_eligible": r.get("files_eligible"),
                 "files_indexed": r.get("files_indexed"),
                 "partial_index": bool(r.get("partial_index")),
+                "last_write": (
+                    {
+                        "by": r.get("lw_by"),
+                        "source": r.get("lw_source"),
+                        "auth": r.get("lw_auth"),
+                        "at": r.get("lw_at"),
+                    }
+                    if r.get("lw_by") is not None
+                    else None
+                ),
             }
             for r in rows
             if r.get("name")

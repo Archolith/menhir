@@ -18,7 +18,8 @@ Use this file when the work is about tool selection, resource usage, bootstrap r
 
 Operators can run `menhir sync --check --observation` locally to inspect structural metadata
 before opting into `menhir sync --send-observation PROJECT_KEY`. The latter requires a server
-with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive` and operator access. Use an opaque quota key of
+with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive` and agent-tier access (the observation tools are
+agent tier; source-archive snapshot staging stays operator). Use an opaque quota key of
 1–128 ASCII letters, digits, underscores or hyphens. The CLI handles observation chunks and
 sends an envelope with the host label, scan root path and scan start time (Unix nanoseconds);
 `--name` and `--host-label` override the project name and host label (defaults: directory name

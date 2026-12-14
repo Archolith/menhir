@@ -69,12 +69,14 @@ class SchedulerGraphAdapter(Protocol):
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str,
         dirty: bool, *, claim: Any, scan_generation: int, observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> bool:
         ...
 
     def write_project_structure(
         self, scan: "ProjectScanResult", session_id: str, user_id: str,
         *, host: str | None = None, observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> dict[str, int]:
         ...
 

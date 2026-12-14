@@ -12,6 +12,8 @@ from enum import Enum
 from typing import Any
 
 __all__ = [
+    "DEFAULT_STAGED_BYTES_PER_PRINCIPAL",
+    "ERR_PRINCIPAL_BYTES",
     "ERR_CHUNK_CONFLICT",
     "ERR_CHUNK_DIGEST",
     "ERR_CHUNK_ENCODING",
@@ -46,6 +48,9 @@ ERR_DISK_BUDGET = "snapshot.upload.staging_disk_budget"
 #: is not in a state the caller can reason about or retry into; it must start a new one.
 ERR_STAGING_LOST = "snapshot.upload.staged_bytes_lost"
 ERR_SIZE = "snapshot.upload.declared_size_rejected"
+#: One principal holds too many staged bytes (reservations plus sealed blobs not yet dropped).
+ERR_PRINCIPAL_BYTES = "snapshot.upload.staged_bytes_for_principal"
+DEFAULT_STAGED_BYTES_PER_PRINCIPAL = 512 * 1024 * 1024
 
 
 class UploadState(str, Enum):
@@ -90,6 +95,28 @@ class StagingQuotas:
     #: Total staged bytes allowed before a new begin is refused. A begin must fail before the
     #: disk does: the gate requires proving refusal happens ahead of exhaustion, not at it.
     disk_budget_bytes: int = 4 * 1024 * 1024 * 1024
+    #: Bytes one principal may hold at once: a RECEIVING upload counts its declared size, any
+    #: other upload counts the blob still on disk. ``None`` means ``DEFAULT_STAGED_BYTES_PER_PRINCIPAL``
+    #: clamped to the disk budget, so a small test budget does not need to restate it; an explicit
+    #: value above the disk budget is refused. Under the shared static key the principal is a
+    #: self-declared header, so this is a fairness limit, not isolation: the disk budget is the
+    #: real bound.
+    max_staged_bytes_per_principal: int | None = None
+
+    def __post_init__(self) -> None:
+        explicit = self.max_staged_bytes_per_principal
+        if explicit is not None and explicit > self.disk_budget_bytes:
+            raise ValueError(
+                "max_staged_bytes_per_principal must not exceed disk_budget_bytes "
+                f"({explicit} > {self.disk_budget_bytes})"
+            )
+
+    @property
+    def principal_cap_bytes(self) -> int:
+        """The effective per-principal held-bytes cap."""
+        if self.max_staged_bytes_per_principal is not None:
+            return self.max_staged_bytes_per_principal
+        return min(DEFAULT_STAGED_BYTES_PER_PRINCIPAL, self.disk_budget_bytes)
 
 
 @dataclass(frozen=True)

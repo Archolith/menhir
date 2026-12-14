@@ -27,9 +27,12 @@ class StructureMixin:
         *,
         host: str | None = None,
         observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> dict[str, int]:
         """Write a project's structure graph, subject to the migration fence."""
         kwargs: dict[str, Any] = {}
+        if attribution is not None:
+            kwargs["attribution"] = attribution
         if host is not None:
             kwargs["host"] = host
         if observation_at is not None:
@@ -78,8 +81,11 @@ class StructureMixin:
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
         *, claim: Any, scan_generation: int, observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> bool:
         kwargs: dict[str, Any] = {}
+        if attribution is not None:
+            kwargs["attribution"] = attribution
         if observation_at is not None:
             kwargs["observation_at"] = observation_at
         return self._backend.refresh_indexed_binding(

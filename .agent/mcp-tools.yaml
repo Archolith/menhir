@@ -3,7 +3,7 @@ mcp:
   groups:
     ingest:
       ids: [mcp.tool.add_memory, mcp.tool.add_memory_and_track]
-    # Only when snapshot receive is enabled. Requires operator tier.
+    # Only when snapshot receive is enabled. Agent tier (source-archive snapshot staging is operator).
     observation_staging:
       ids: [mcp.tool.begin_project_observation, mcp.tool.put_project_observation_chunk, mcp.tool.get_project_observation_status, mcp.tool.abort_project_observation, mcp.tool.apply_project_observation]
     processing:

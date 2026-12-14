@@ -22,10 +22,14 @@ def _send(
     from .snapshot.upload_client import ObservationUploader, SnapshotUploadError
 
     url = os.environ.get("MENHIR_BACKEND_URL", "").strip()
-    key = os.environ.get("MENHIR_OPERATOR_KEY", "").strip()
+    key = (
+        os.environ.get("MENHIR_AGENT_KEY", "").strip()
+        or os.environ.get("MENHIR_OPERATOR_KEY", "").strip()
+    )
     if not url or not key:
         sys.exit(
-            "Set MENHIR_BACKEND_URL and MENHIR_OPERATOR_KEY to stage an observation."
+            "Set MENHIR_BACKEND_URL and MENHIR_AGENT_KEY (or MENHIR_OPERATOR_KEY) "
+            "to stage an observation."
         )
     try:
         outcome = ObservationUploader(url, auth_key=key).upload_bytes(
@@ -62,7 +66,7 @@ def main() -> None:
     parser.add_argument(
         "--send-observation",
         metavar="PROJECT_KEY",
-        help="Send metadata to MENHIR_BACKEND_URL using MENHIR_OPERATOR_KEY and apply it.",
+        help="Send metadata to MENHIR_BACKEND_URL using MENHIR_AGENT_KEY (or MENHIR_OPERATOR_KEY) and apply it.",
     )
     parser.add_argument("--name", help="Project display name (default: directory name).")
     parser.add_argument(

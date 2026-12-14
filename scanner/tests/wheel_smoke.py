@@ -87,6 +87,40 @@ class InstalledScannerTest(unittest.TestCase):
                     main()
                 call.assert_not_called()
 
+    def test_agent_key_alone_is_accepted(self) -> None:
+        env = {
+            "MENHIR_BACKEND_URL": "https://example.invalid",
+            "MENHIR_AGENT_KEY": "agent-private-key",
+        }
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, env):
+            os.environ.pop("MENHIR_OPERATOR_KEY", None)
+            (Path(folder) / "app.py").write_text("def f(): pass\n", encoding="utf-8")
+            begin = {
+                "observation_schema": 1,
+                "upload_id": "receipt-2",
+                "chunk_bytes": 1024,
+                "total_chunks": 1,
+            }
+            args = ["menhir_scanner", folder, "--send-observation", "sample"]
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(sys, "stdout", io.StringIO()) as output,
+                patch.object(
+                    ObservationUploader,
+                    "_call",
+                    side_effect=[
+                        begin,
+                        {},
+                        {"state": "VALIDATED"},
+                        {"applied": True, "outcome": "written", "project_id": "p-2"},
+                    ],
+                ) as call,
+            ):
+                main()
+                self.assertIn("Applied observation to project 'p-2'", output.getvalue())
+                self.assertNotIn("agent-private-key", output.getvalue())
+                self.assertEqual(call.call_count, 4)
+
     def test_expected_observation_matches_when_configured(self) -> None:
         expected_path = os.environ.get("MENHIR_EXPECTED_OBSERVATION")
         if not expected_path:

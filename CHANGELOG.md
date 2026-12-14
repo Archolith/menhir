@@ -1,3 +1,30 @@
+## 2026-12-13 - Observation tools move to agent tier; held-bytes quotas; write attribution (P4)
+
+- The five observation tools (`begin_project_observation`, `put_project_observation_chunk`,
+  `get_project_observation_status`, `abort_project_observation`, `apply_project_observation`) are
+  now agent tier (OAuth scope `menhir:write`). The snapshot staging tools, `host_repository` and
+  `unhost_repository` stay operator tier; `list_hosted_repositories` stays readonly. The receive-mode
+  gate still applies.
+- Staging quotas count held bytes: a RECEIVING upload counts its declared size, any other staged
+  upload counts the bytes still on disk (zero once dropped). New `max_staged_bytes_per_principal`
+  (default 512 MiB, never above `disk_budget_bytes`; an explicit larger value is refused at
+  construction) and the instance `disk_budget_bytes` are both enforced at begin and re-checked after
+  the reservation is written, so concurrent begins cannot both be admitted. The refusal code is
+  `snapshot.upload.staged_bytes_for_principal`. Sealed-but-unapplied uploads no longer escape the
+  caps.
+- Every structure publication records who wrote it on the project identity, in the same statement
+  as the publication check (`last_write_by`, `last_write_source`, `last_write_auth`,
+  `last_write_at`). A refused write leaves the previous attribution untouched.
+  `query_structure(query_type="projects")` rows carry a `last_write` object (null if never
+  attributed). Source is `observation:<upload_id>` for remote applies, the session id for local
+  ingest, and `system:watcher` / `system:rescan` for background writes.
+- Under the shared static key the principal is the self-declared `x-menhir-user-id`, so the
+  per-principal cap is fairness, not isolation, and attribution reports `auth: self_declared`.
+  Registered client tokens and OAuth report `verified`; background writes report `system`.
+- `menhir sync --send-observation` and the standalone `menhir-scanner --send-observation` now accept
+  an agent key: `MENHIR_AGENT_KEY`, then (CLI only) `MENHIR_API_KEY`, then `MENHIR_OPERATOR_KEY`.
+  Plain `menhir sync` (source-archive upload) still requires `MENHIR_OPERATOR_KEY`.
+
 ## 2026-12-13 - Apply client observations to remote projects (P3b)
 
 - `begin_project_observation` now requires `host_label`, `root_path` and `scan_started_at`
@@ -179,16 +206,4 @@
   module set. `scripts/quality_ratchet_baseline.json` regenerated with
   rule totals unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Docs: describe the code layout after the god-file decomposition
-
-- `.agent/work-sections.md`, `.agent/architecture.md`, `docs/your-data.md` and
-  `.agent/workflows/troubleshoot_enrichment_stalls.md` now name each split
-  facade together with its `<stem>_<topic>.py` submodule family (globs where
-  they match exactly the facade and its own modules), and architecture.md
-  explains the facade convention and that tests patch the owner submodule.
-- Removed the leftover "(stacked)" markers from the split entries in
-  `CHANGELOG.md` and `CHANGELOG-archive.md`.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
 

@@ -933,8 +933,12 @@ class RuntimeProviderAdminOpsMixin:
         principal: str,
         upload_id: str,
     ) -> dict[str, Any]:
+        from menhir.core.request_context import request_write_auth
         from menhir.services.observation_apply import apply_observation
 
+        # Captured HERE, on the request's context, and passed explicitly: `apply_observation`
+        # runs on a worker thread, and attribution must not depend on a ContextVar crossing it.
+        write_auth = request_write_auth()
         result = await self._off_loop(
             apply_observation,
             self.built.graph_adapter,
@@ -945,6 +949,7 @@ class RuntimeProviderAdminOpsMixin:
             scan_started_at=scan_started_at,
             principal=principal,
             upload_id=upload_id,
+            write_auth=write_auth,
         )
         if inspect.isawaitable(result):
             result = await result

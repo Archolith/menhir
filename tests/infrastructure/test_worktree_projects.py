@@ -92,7 +92,7 @@ def harness(monkeypatch, tmp_path):
                 return [{"bound_root": (params or {}).get("root_path"), "state": "bound"}]
             return []
 
-    def _write(scan, session_id, user_id):
+    def _write(scan, session_id, user_id, **_kw):
         stored[scan.project_id] = {
             "name": scan.name,
             "root": scan.root_path,
@@ -263,7 +263,7 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
         get_scan_fingerprint=lambda name, **kw: "old",
         begin_structure_scan=lambda claim: 1,
         refresh_indexed_binding=lambda *a, **k: False,
-        write_project_structure=lambda scan, s, u: writes.append(scan.name) or {},
+        write_project_structure=lambda scan, s, u, **kw: writes.append(scan.name) or {},
     )
 
     with patch(
