@@ -120,7 +120,10 @@ def test_cf47_the_mutation_predicate_is_emitted_from_the_domain_constants() -> N
 
 def test_cf47_the_repository_no_longer_hand_writes_the_predicates() -> None:
     """Every literal the old block spelled out is gone from the repository."""
-    source = (_SRC / "infrastructure/correlation_queries.py").read_text(encoding="utf-8")
+    source = "".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((_SRC / "infrastructure").glob("correlation_queries*.py"))
+    )
     assert "coalesce(survivor.freshness, 'ACTIVE') IN ['ACTIVE']" not in source
     assert "coalesce(survivor.scope, '') <> 'PROMOTED'" not in source
     assert "mutable_eligibility_cypher(native=native)" in source

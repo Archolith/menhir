@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.scalar_view_repository import ScalarViewRepositoryMixin
 from menhir.infrastructure.view_models import (
     AdmissionAuditKind, CounterKind, ScalarHistoryKind, ScalarStateKind, TimelineKind,
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
     from menhir.extensions import RuntimeExtensions
 
 
+@graph_operations("views")
 class ViewRepository(
     ViewWriteRepositoryMixin, ScalarViewRepositoryMixin, ViewQueryRepositoryMixin
 ):

@@ -31,8 +31,15 @@ from menhir.infrastructure.structure_queries import (
     STRUCTURE_SOURCE_CONFIDENCE,
 )
 
-_STRUCTURE_QUERIES = (Path(__file__).resolve().parents[1]
-                      / "src" / "menhir" / "infrastructure" / "structure_queries.py")
+_STRUCTURE_QUERIES_DIR = (Path(__file__).resolve().parents[1]
+                          / "src" / "menhir" / "infrastructure")
+
+
+def _structure_source() -> str:
+    return "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted(_STRUCTURE_QUERIES_DIR.glob("structure_queries*.py"))
+    )
 
 
 # --------------------------------------------------------------- the divergence, pinned
@@ -53,7 +60,7 @@ def test_project_scan_is_structural_not_agent():
 
 def test_the_scanner_does_not_restate_the_confidence():
     """It must DERIVE. Naming SOURCE_CONFIDENCE_STRUCTURAL again is exactly how the two parted."""
-    body = _STRUCTURE_QUERIES.read_text(encoding="utf-8")
+    body = _structure_source()
     code = "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("#"))
     assert "SOURCE_CONFIDENCE_STRUCTURAL" not in code
 
@@ -67,7 +74,7 @@ def test_the_cypher_literals_still_match_the_declared_source():
     rename (`'project-scan-v2'`) fail to match at all, so the literal goes UNSEEN rather than caught.
     Mutation testing found exactly that hole in the first version of this test.
     """
-    body = _STRUCTURE_QUERIES.read_text(encoding="utf-8")
+    body = _structure_source()
     literals = set(re.findall(r"\bsource = '([^']*)'", body))
     assert literals == {STRUCTURE_SOURCE}, literals
 
@@ -119,6 +126,6 @@ def test_a_writer_may_stamp_below_the_tier_but_the_table_states_the_ceiling():
     """structure_queries stamps an INFERRED import target source='project-scan' at agent tier,
     because the node's existence is inferred rather than scanned. That downgrade is legitimate and
     deliberate; this test records that the table states a ceiling, not a mandate."""
-    body = _STRUCTURE_QUERIES.read_text(encoding="utf-8")
+    body = _structure_source()
     assert '"sc_inferred": SOURCE_CONFIDENCE_AGENT' in body
     assert SOURCE_CONFIDENCE_AGENT < source_confidence_for(STRUCTURE_SOURCE)

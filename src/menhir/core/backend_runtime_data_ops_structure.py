@@ -5,7 +5,10 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.repo_topology import RootKind
 from .request_context import get_request_tier
 from .backend_shared import _project_scan_from_dict, _push_background_error, _to_jsonable
 
@@ -36,6 +39,13 @@ class StructureOpsMixin:
             ensure_scan_root_owns_identity,
         )
         from menhir.infrastructure.repo_topology import classify_root
+        from menhir.services.remote_projects import refuse_if_remote
+
+        remote_name = (
+            scan.get("name", "") if isinstance(scan, dict) else getattr(scan, "name", "")
+        )
+        if remote_name:
+            refuse_if_remote(self.built.graph_adapter, str(remote_name))
 
         scan_obj = _project_scan_from_dict(scan)
 
@@ -51,7 +61,7 @@ class StructureOpsMixin:
         #
         # `allow_unobservable_root`: the payload's root_path may legitimately name a directory
         # that exists only on the sender's machine, so shape cannot be observed here. That makes
-        # the worktree/submodule refusal unavailable BY CONSTRUCTION on this path -- stated
+        # the submodule refusal unavailable BY CONSTRUCTION on this path -- stated
         # rather than silently true -- while the recorded-root refusal, which is what catches a
         # fork, still applies with full force.
         identity_tier = get_request_tier()
@@ -118,8 +128,9 @@ class StructureOpsMixin:
             root_path=scan_obj.root_path,
         )
         scan_obj.project_id = bound_id
+        write_topology = await _asyncio.to_thread(classify_root, scan_obj.root_path)
         ensure_scan_root_owns_identity(
-            topology=await _asyncio.to_thread(classify_root, scan_obj.root_path),
+            topology=write_topology,
             project_name=scan_obj.name,
             recorded_root_path=await self._off_loop(
                 self.built.graph_adapter.get_project_root_path, scan_obj.name
@@ -143,20 +154,30 @@ class StructureOpsMixin:
             root = str(ensure_ingest_path_allowed(scan_obj.root_path, tier=tier))
             name = scan_obj.name
             _asyncio.create_task(
-                self._background_symbol_rescan(root, name, session_id, user_id, tier=tier),
+                self._background_symbol_rescan(
+                    root, name, session_id, user_id, tier=tier,
+                    expected_kind=write_topology.kind,
+                ),
                 name=f"menhir-symbol-rescan-{name}",
             )
+        from menhir.core.request_context import request_write_auth
+        from menhir.infrastructure.structure_write_fence import WriteAttribution
+
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.write_project_structure,
                 scan_obj,
                 session_id,
                 user_id,
+                attribution=WriteAttribution(
+                    by=user_id, source=session_id, auth=request_write_auth()
+                ),
             )
         )
 
     async def _background_symbol_rescan(
-        self, root: str, name: str, session_id: str, user_id: str, *, tier: str | None
+        self, root: str, name: str, session_id: str, user_id: str, *, tier: str | None,
+        expected_kind: RootKind | None = None,
     ) -> None:
         import asyncio as _asyncio
         import logging as _logging
@@ -165,6 +186,18 @@ class StructureOpsMixin:
         from menhir.infrastructure.project_scanner import ProjectScanner as _PS
 
         _log = _logging.getLogger(__name__)
+        from menhir.domain.project_identity import ProjectIdentityRefused as _Refused
+        from menhir.infrastructure.structure_write_fence import (
+            WRITE_AUTH_SYSTEM,
+            WriteAttribution,
+        )
+        from menhir.services.remote_projects import refuse_if_remote
+
+        try:
+            refuse_if_remote(self.built.graph_adapter, name)
+        except _Refused as exc:
+            _log.warning("Background symbol rescan skipped: %s", exc)
+            return
         if not root or not await _asyncio.to_thread(_os.path.isdir, root):
             return
         # Re-checked here rather than trusted from the scheduling site: this coroutine is a
@@ -193,6 +226,7 @@ class StructureOpsMixin:
                 ),
                 tier=tier,
                 force=False,
+                expected_kind=expected_kind,
             )
         except ProjectIdentityRefused as exc:
             _log.warning("Background symbol rescan refused: project=%s error=%s", name, exc)
@@ -232,6 +266,9 @@ class StructureOpsMixin:
                 fresh_scan,
                 session_id,
                 user_id,
+                attribution=WriteAttribution(
+                    by=user_id, source="system:rescan", auth=WRITE_AUTH_SYSTEM
+                ),
             )
             _log.info(
                 "Background symbol rescan complete: project=%s symbols=%d",

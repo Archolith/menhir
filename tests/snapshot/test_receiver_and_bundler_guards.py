@@ -185,6 +185,58 @@ def test_a_terminal_record_survives_until_exactly_its_retention_boundary(
         receiver.status(upload_id=record.upload_id, principal="alice")
 
 
+def _terminal_with_apply(
+    tmp_path: Path, clock: FakeClock, apply: dict | None
+) -> tuple[StagingReceiver, str]:
+    receiver = StagingReceiver(
+        tmp_path / "s",
+        limits=_LIMITS,
+        quotas=StagingQuotas(terminal_retention_s=1),
+        clock=clock,
+    )
+    record = receiver.begin(principal="alice", project_key="p", declared_bytes=16)
+    aborted = receiver.abort(upload_id=record.upload_id, principal="alice")
+    receiver.write_record(replace(aborted, apply=apply))
+    (receiver.root / record.upload_id / "blob").write_bytes(b"staged")
+    return receiver, record.upload_id
+
+
+def test_sweep_keeps_a_terminal_record_whose_apply_is_in_flight(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    receiver, upload_id = _terminal_with_apply(
+        tmp_path, clock, {"status": "applying", "started_at": clock.now - 10}
+    )
+    clock.advance(5)  # well past the 1s retention
+
+    receiver.sweep()
+
+    assert (receiver.root / upload_id / "blob").exists()
+    assert receiver.status(upload_id=upload_id, principal="alice")
+
+
+@pytest.mark.parametrize(
+    "apply",
+    [
+        {"status": "applying", "started_at": -5000.0},  # older than an hour: stale
+        {"status": "applying", "started_at": True},  # bool is not a timestamp
+        {"status": "applying"},
+        {"status": "applied", "started_at": -1.0, "result": {}},
+    ],
+)
+def test_sweep_reclaims_terminal_records_without_a_live_apply(
+    tmp_path: Path, clock: FakeClock, apply: dict
+) -> None:
+    receiver, upload_id = _terminal_with_apply(tmp_path, clock, apply)
+    clock.advance(5)
+    if apply.get("started_at") == -5000.0:
+        clock.advance(3600)
+
+    receiver.sweep()
+
+    assert not (receiver.root / upload_id).exists()
+
+
 # --- bundler.py: the git failure paths -------------------------------------------------------------
 
 

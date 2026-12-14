@@ -52,7 +52,8 @@ class RootKind(Enum):
     """``.git`` is a directory: an independent clone. Safe to scan under its own identity."""
 
     WORKTREE = "worktree"
-    """A second checkout of a repository that has a primary worktree elsewhere."""
+    """A live linked worktree of a repository whose primary checkout is elsewhere. Scannable as
+    its own project; ``primary_worktree`` is informational only."""
 
     SUBMODULE = "submodule"
     """A nested repository owned by a superproject. Has no alternate primary checkout."""
@@ -91,19 +92,28 @@ class RootTopology:
 
     @property
     def is_secondary_checkout(self) -> bool:
-        """True when scanning this root would write under another checkout's identity."""
-        return self.kind in (RootKind.WORKTREE, RootKind.SUBMODULE)
+        """True when scanning this root would write under another checkout's identity.
+
+        Only a submodule now. A live linked worktree is its own project (P2): it is a new
+        directory like any clone, bound to its own identity, and the fork rule keeps it from
+        sharing a name with another root.
+        """
+        return self.kind is RootKind.SUBMODULE
 
     @property
     def may_scan(self) -> bool:
         """True only for shapes OBSERVED to own their identity outright.
+
+        A live linked worktree (resolvable ``commondir``) qualifies: it has its own directory,
+        its own identity binding and its own structure rows. A stale or unresolvable worktree is
+        :attr:`RootKind.UNRESOLVABLE` and does not.
 
         :attr:`RootKind.MISSING` is excluded deliberately: nothing was observed, so this cannot
         be a positive answer. Callers that legitimately accept an unobservable root -- the
         compatibility write path, where a remote client scanned on its own machine -- must handle
         that kind explicitly rather than reading silence as approval.
         """
-        return self.kind in (RootKind.CLONE, RootKind.PLAIN)
+        return self.kind in (RootKind.CLONE, RootKind.PLAIN, RootKind.WORKTREE)
 
 
 def _read_gitdir_pointer(git_file: Path) -> Path | None:
@@ -220,7 +230,7 @@ def classify_root(root: str | Path) -> RootTopology:
             root=root_path,
             gitdir=gitdir,
             primary_worktree=common.parent,
-            detail="worktree; the primary checkout holds this repository's identity",
+            detail="linked worktree; scannable as its own project",
         )
 
     # A `.git` file in a layout this does not recognise. Refuse rather than guess -- an

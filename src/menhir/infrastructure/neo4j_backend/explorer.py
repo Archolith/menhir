@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.verbatim_skip_status import (
     effective_processing_row,
     effective_state_cypher,
@@ -86,6 +87,7 @@ def _project_status_rows(
     return out
 
 
+@graph_operations("explorer")
 class Neo4jExplorerRepository:
     """Read-only explorer queries over the Neo4j memory graph."""
 

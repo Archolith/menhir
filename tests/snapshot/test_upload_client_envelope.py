@@ -79,7 +79,13 @@ def test_observation_refusal_surfaces_server_code(
     _install(monkeypatch, opener)
     client = ObservationUploader("https://example.invalid", auth_key="test")
     with pytest.raises(SnapshotUploadError) as refused:
-        client.upload_bytes(_payload(), project_key="project-1")
+        client.upload_bytes(
+            _payload(),
+            project_key="project-1",
+            host_label="client",
+            root_path="/private",
+            scan_started_at=1_000_000_000_000,
+        )
     assert refused.value.code == "observation.scanner_version"
     assert "Server expects scanner 99" in str(refused.value)
     assert opener.tools == ["begin_project_observation"]
@@ -89,6 +95,10 @@ def test_observation_refusal_surfaces_server_code(
     assert begin_args["scanner"] == contract["scanner"]
     assert begin_args["policy"] == contract["policy"]
     assert begin_args["languages"] == contract["languages"]
+    assert begin_args["host_label"] == "client"
+    assert begin_args["root_path"] == "/private"
+    assert begin_args["scan_started_at"] == 1_000_000_000_000
+    assert "name" not in begin_args
 
 
 def test_archive_refusal_surfaces_server_code(
@@ -161,7 +171,7 @@ def test_json_rpc_error_stays_tool_unavailable(monkeypatch: pytest.MonkeyPatch) 
     _install(monkeypatch, opener)
     client = ObservationUploader("https://example.invalid", auth_key="test")
     with pytest.raises(SnapshotUploadError) as refused:
-        client.upload_bytes(_payload(), project_key="project-1")
+        client.upload_bytes(_payload(), project_key="project-1", host_label="client", root_path="/work/p", scan_started_at=1)
     assert refused.value.code == "sync.server.tool_unavailable"
     assert "Method not found" in str(refused.value)
 
@@ -182,7 +192,7 @@ def test_is_error_non_json_text_stays_tool_unavailable(
     _install(monkeypatch, opener)
     client = ObservationUploader("https://example.invalid", auth_key="test")
     with pytest.raises(SnapshotUploadError) as refused:
-        client.upload_bytes(_payload(), project_key="project-1")
+        client.upload_bytes(_payload(), project_key="project-1", host_label="client", root_path="/work/p", scan_started_at=1)
     assert refused.value.code == "sync.server.tool_unavailable"
 
 
@@ -202,7 +212,7 @@ def test_is_error_structured_content_only_surfaces_server_code(
     _install(monkeypatch, opener)
     client = ObservationUploader("https://example.invalid", auth_key="test")
     with pytest.raises(SnapshotUploadError) as refused:
-        client.upload_bytes(_payload(), project_key="project-1")
+        client.upload_bytes(_payload(), project_key="project-1", host_label="client", root_path="/work/p", scan_started_at=1)
     assert refused.value.code == "observation.policy_version"
     assert "Server expects policy 99" in str(refused.value)
 

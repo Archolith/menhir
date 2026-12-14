@@ -29,6 +29,7 @@ if _TYPE_CHECKING:
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
@@ -98,6 +99,7 @@ def affected_paths(path: str | None, old_path: str | None, operation: str | None
     return out
 
 
+@graph_operations("tool_events")
 class ToolEventRepository:
     """Mark structure-file nodes dirty from normalized tool/file events, and detect stale anchors.
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.verbatim_skip_status import (
     SKIP_PROJECTION_FIELDS,
     effective_processing_row,
@@ -116,6 +117,7 @@ _EFFECTIVE_STATE_CYPHER = (
 )
 
 
+@graph_operations("explorer")
 class FalkorExplorerRepository:
     """Self-contained FalkorDBLite read queries backing the explorer UI."""
 
