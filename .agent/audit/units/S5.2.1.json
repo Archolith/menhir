@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "id": "S5.2.1",
+  "title": "query_structure MCP tool",
+  "responsibility": "The query_structure MCP tool: QueryStructureTool.endpoint dispatches the 13 query modes (projects, overview, files, imports, tests, endpoints, dependencies, cross_refs, blast_radius, affected_tests, symbols, context, documents), refuses an unknown project before any empty answer, normalizes the path argument to the stored spelling, labels stale and never-scanned projects, qualifies every 'nothing found' answer with the project's index coverage, probes whether an exact path is indexed, and formats the blast-radius, affected-tests, symbols, context and overview payloads. It reads the structure graph only through backend.query_structure; the read engine belongs to S5.2.3 and the path rewrite rules to S5.2.2.",
+  "parent": "S5.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/mcp/tools/recall/query_structure.py"
+  ],
+  "watches": [
+    "src/menhir/domain/structure_paths.py",
+    "src/menhir/infrastructure/graph_structure_reads.py",
+    "src/menhir/infrastructure/structure_queries_reads.py",
+    "src/menhir/infrastructure/structure_queries_index.py",
+    "src/menhir/infrastructure/memory_graph_adapter_structure.py",
+    "src/menhir/core/backend_runtime_data_ops_structure.py",
+    "src/menhir/mcp/tools/base.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/recall/query_structure.py#query_structure",
+    "src/menhir/mcp/tools/recall/query_structure.py#QueryStructureTool",
+    "src/menhir/mcp/tools/recall/query_structure.py#QueryStructureTool.endpoint",
+    "src/menhir/mcp/tools/recall/query_structure.py#QueryStructureTool._dispatch",
+    "src/menhir/mcp/tools/recall/query_structure.py#_negative_qualifier",
+    "src/menhir/mcp/tools/recall/query_structure.py#_path_indexed",
+    "src/menhir/mcp/tools/recall/query_structure.py#_format_blast_radius",
+    "src/menhir/mcp/tools/recall/query_structure.py#_format_affected_tests"
+  ],
+  "tests": [
+    "tests/test_query_structure_tool.py",
+    "tests/test_structure_query_paths.py",
+    "tests/test_cf164_structure_query_allowlist.py",
+    "tests/test_structure_edges_c2.py",
+    "tests/mcp/test_coercion_and_namespace_notes.py",
+    "tests/mcp/test_error_contract_conflict_recall.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Unknown project is refused before any empty answer: every mode except projects raises McpToolRefusal when project is empty (query_structure.py:206-207), then fetches the projects listing and raises code not_found with the known-project sample when the name is absent (:209-212, :855-867). A missing project must never read as an empty result."
+    },
+    {
+      "id": "I2",
+      "text": "Coverage is derived once from the listing already fetched (:218-224) and becomes the _negative_qualifier suffix passed explicitly into _dispatch (:225, :240-243, :265-271). _negative_qualifier has three states: coverage unknown is an unverified, not-evidence-of-absence note (:544-549), partial is a partial note (:550-555), and only a known complete index yields ' (project fully indexed)' (:556). Unknown must never be reported as complete; _coverage_caveat mirrors the same three states for blast radius (:510-532). _empty_prefix drops the fully-indexed wording because an absent prefix is not proof the directory does not exist (:500-507)."
+    },
+    {
+      "id": "I3",
+      "text": "The projects mode tags each row by _root_status, which has three states ok, missing and unscanned, with unscanned meaning no root_path recorded (:32-46); it appends [STALE], [NEVER SCANNED] and [PARTIAL INDEX] tags and trailing STALE, NEVER SCANNED and PARTIAL INDEX sections (:143-184), and appends orphan-structure-project rows only when they are dicts carrying entities and a name (:185-203). The stale banner for a project-scoped query is label-only: it prefixes the text and never filters or refuses (:227-232, :253), and it is kept with a not_indexed refusal (:244-249). Possible-issue #1301: _root_status calls os.path.isdir on the server's filesystem (:46), but the checkout may not exist on the server host (structure_paths.py:7-8 says as much), so a remote or containerised server labels every project [STALE]."
+    },
+    {
+      "id": "I4",
+      "text": "Path spelling is normalized before dispatch only for the modes in _NORMALIZED_QUERY_TYPES (files, imports, tests, symbols, context) and for the comma-separated blast_radius and affected_tests; files and symbols keep a trailing slash as a prefix (:436-457). The rewrite is echoed as a Note ahead of the answer, and an absolute path outside the root gets a distinct note (:460-470, :234-238). The documents mode is not in that set, so its path filter is passed through unnormalized (:413-416). The blast_radius and affected_tests branches re-split the already comma-joined string (:374, :388), so a file name containing a comma cannot be queried."
+    },
+    {
+      "id": "I5",
+      "text": "An empty answer for an exact path probes _path_indexed, which reuses the context query: an error payload means False, a payload carrying path means True, and an exception or anything else means None (:473-487). Only False refuses with code not_indexed (imports :307-309, tests :328-329, symbols :398-402); None falls through to the qualified empty answer. A directory prefix never probes and answers _empty_prefix (:399-400). context refuses not_indexed on its error payload (:771-775)."
+    },
+    {
+      "id": "I6",
+      "text": "blast_radius and affected_tests refuse rather than answer when the requested paths are unindexed: _format_blast_radius raises not_indexed from data['unindexed_paths'] (:559-580). _format_affected_tests raises not_indexed with the recommended full-suite command when the test set is empty and either paths are unindexed or the index is partial, while a depth-truncated empty set is a plain answer that says it is not evidence (:673-711). A non-empty selector still flags unindexed paths and the depth limit as INCOMPLETE (:715-727). Commands are printed per stack root, falling back to the single test_command (:742-745). depth_truncated and function_callers_truncated are surfaced as caveats (:600-604, :614-617, :628-631)."
+    },
+    {
+      "id": "I7",
+      "text": "namespace is forwarded only by blast_radius, where it scopes the open-TODO and linked-memory sections (:375-383); every other mode ignores it, and affected_tests passes only file_paths (:389-391). ValueError from the dispatch becomes McpToolRefusal with code invalid_argument (:251-252); an unrecognized query_type raises McpToolRefusal listing the 13 modes (:429-433), though 'projects' is handled before dispatch (:135)."
+    },
+    {
+      "id": "I8",
+      "text": "Possible-issue #1301, documents doc_type filter is unreachable from this tool: the documents branch builds kwargs from path only (:413-416), so the doc_type parameter the backend reads (core/backend_runtime_data_ops_structure.py:289-297) and query_documents' document_type argument (structure_queries_reads.py:61-82) are never set by a caller of this tool, although the comment at :414 names it. The tag a document shows comes from the row's doc_type (:421-426)."
+    },
+    {
+      "id": "I9",
+      "text": "Tool registration: QueryStructureTool is NAMESPACED, readonly tier, read-only and non-destructive, with oauth scope menhir:read (:97-111), and the module-level query_structure function is a thin wrapper that forwards to QueryStructureTool().execute (:58-94). The description steers decisions and rationale to recall_memories, not to this tool (:106-110)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.2.2",
+    "S5.2.3"
+  ],
+  "exclusions": []
+}

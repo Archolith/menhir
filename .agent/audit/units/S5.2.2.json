@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "S5.2.2",
+  "title": "Query path normalization",
+  "responsibility": "Pure string translation of a caller's path spelling into the stored structure_path form that every structure query matches against: backslashes to slashes, leading ./ and / stripped, an absolute path under the project root made repo-relative (Windows drive, Git Bash /c/ and WSL /mnt/c/ spellings compared case-insensitively), an absolute path outside the root left absolute so it reports as not indexed, and de-duplication of a path list with a rewrite map for echoing. It never touches the filesystem. Anchoring-time path handling belongs to S5.3.",
+  "parent": "S5.2",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/structure_paths.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/tools/recall/query_structure.py",
+    "src/menhir/infrastructure/structure_queries_index.py",
+    "src/menhir/infrastructure/structure_queries_reads.py",
+    "src/menhir/infrastructure/graph_structure_reads.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/structure_paths.py#normalize_query_path",
+    "src/menhir/domain/structure_paths.py#normalize_query_paths",
+    "src/menhir/domain/structure_paths.py#path_relative_to_root",
+    "src/menhir/domain/structure_paths.py#is_absolute_spelling"
+  ],
+  "tests": [
+    "tests/test_structure_query_paths.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Pure string work: the module imports only re and never touches the filesystem, because the server may not hold the project's checkout (structure_paths.py:7-13)."
+    },
+    {
+      "id": "I2",
+      "text": "normalize_query_path turns backslashes into slashes and trims whitespace (:55), strips repeated leading ./ and any leading / (:36-40, :64), and drops trailing slashes except when prefix=True and the input ended in one, so `src/` stays a directory prefix and cannot match `src_old/` (:56, :65-66). An empty result stays empty even for a prefix query (:66)."
+    },
+    {
+      "id": "I3",
+      "text": "An absolute path is read against root_path: path_relative_to_root returns the remainder when the path is under the root, None otherwise or when no root is recorded (:69-83). When both sides are Windows-drive spellings (C:/, /c/ or /mnt/c/) the compare is case-insensitive on the lowercased drive form (:75-79, :20-28); otherwise the compare is an exact string prefix on root + '/' (:81-82)."
+    },
+    {
+      "id": "I4",
+      "text": "An absolute drive path outside the root is returned forward-slashed but still absolute (:59-61), so it reports as not indexed instead of matching a different repo-relative file; a plain leading / that is not a drive spelling is read as repo-relative (/src/a.py becomes src/a.py) (:62). is_absolute_spelling is true for a leading / or a C:/ drive prefix (:31-33). Observation, possible-issue #1301: _POSIX_DRIVE matches any single-letter first directory (:17), so a repo-relative `/a/b.py` is classified as a drive path and returned unchanged as absolute (:60-61) rather than read as `a/b.py`."
+    },
+    {
+      "id": "I5",
+      "text": "normalize_query_paths trims, drops empty and empty-after-normalization entries, de-duplicates so the first spelling wins, and returns a rewrite map of each caller spelling that changed (:86-105); the tool echoes that map as Notes. It normalizes without prefix mode, so a trailing slash is always dropped for path lists (:98)."
+    },
+    {
+      "id": "I6",
+      "text": "Consumers apply this module once at the entry and the read engine does not re-normalize: StructureGraphWriter._query_path and _query_paths read the project root only when a path is absolute (structure_queries_index.py:122-135), and GraphStructureReads states it performs no normalization of its own (graph_structure_reads.py:9-12, :464-467). The only public surface is the three names in __all__ (:108-112); path_relative_to_root is also importable by name."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.2.1",
+    "S5.2.3"
+  ],
+  "exclusions": []
+}

@@ -546,10 +546,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/domain/structure_paths.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/structure_temporal.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1014,10 +1010,6 @@
       "reason": "New module (42dad280, #1251-#1257): backend repository protocols shared by Neo4j and Falkor; unassigned pending subsection mapping (P5, S7.1 candidate)."
     },
     {
-      "path": "src/menhir/infrastructure/graph_structure_reads.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/infrastructure/graph_telemetry.py",
       "reason": "New module (42dad280, #1251-#1257): per-family graph operation telemetry decorator; unassigned pending subsection mapping (P5, S7.3 candidate)."
     },
@@ -1302,10 +1294,6 @@
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
-      "path": "src/menhir/infrastructure/structure_queries_reads.py",
-      "reason": "Unassigned pending subsection mapping (P5); split out of src/menhir/infrastructure/structure_queries.py by the god-file reduction."
-    },
-    {
       "path": "src/menhir/infrastructure/sync_llm.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -1563,10 +1551,6 @@
     },
     {
       "path": "src/menhir/mcp/tools/recall/__init__.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/mcp/tools/recall/query_structure.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
     {
