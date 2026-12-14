@@ -1,3 +1,18 @@
+## 2026-12-11 - Split the structure_queries god file into core and writer mixins
+
+- `src/menhir/infrastructure/structure_queries.py` (2,058 lines) is now a facade:
+  `structure_queries_core.py` (shared constants/helpers, logger name preserved) plus
+  five `StructureGraphWriter` mixins — `_project` (`write_project`), `_index`
+  (document writes, coverage/path queries, beacon guards, binding refresh, mtimes),
+  `_cleanup` (stale cleanup), `_reads` (query_structure read side), and `_writes`
+  (private symbol/entity/edge writes). The facade keeps the dataclass fields, so
+  the `__init__` signature is unchanged; bodies moved verbatim.
+- Auto-mutation census entries relocate to the owning mixins; the source-confidence
+  SSOT test scans the whole `structure_queries*.py` family.
+  `scripts/quality_ratchet_baseline.json` redistributed with rule totals unchanged
+  (two modules join the writer's existing import-cycle component).
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-12 - Split cli/setup into core and topic modules
 
 - `src/menhir/cli/setup.py` (987 lines) is now a facade re-exporting

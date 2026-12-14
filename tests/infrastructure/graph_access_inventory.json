@@ -720,10 +720,27 @@
   "src/menhir/infrastructure/structural_anchoring.py": {
     "query": 3
   },
-  "src/menhir/infrastructure/structure_queries.py": {
-    "construction": 16,
-    "driver": 51,
-    "query": 30
+  "src/menhir/infrastructure/structure_queries_cleanup.py": {
+    "driver": 7,
+    "query": 7
+  },
+  "src/menhir/infrastructure/structure_queries_index.py": {
+    "construction": 3,
+    "driver": 12,
+    "query": 7
+  },
+  "src/menhir/infrastructure/structure_queries_project.py": {
+    "driver": 1,
+    "query": 1
+  },
+  "src/menhir/infrastructure/structure_queries_reads.py": {
+    "construction": 13,
+    "driver": 19,
+    "query": 6
+  },
+  "src/menhir/infrastructure/structure_queries_writes.py": {
+    "driver": 12,
+    "query": 9
   },
   "src/menhir/infrastructure/structure_write_fence.py": {
     "query": 8
