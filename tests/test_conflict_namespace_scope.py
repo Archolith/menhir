@@ -232,12 +232,16 @@ def test_pairing_is_namespace_scoped_at_the_only_writer() -> None:
         except (OSError, TypeError):  # slot wrappers, descriptors, C-level attrs
             return ""
 
-    writers = [
-        name
-        for klass in ConsolidationRepository.__mro__
-        for name, obj in vars(klass).items()
-        if inspect.isfunction(obj) and "conflict_group_id  =" in _body(obj)
-    ]
+    # The facade's @graph_operations wrapper and the mixin method it wraps are one writer, so
+    # de-duplicate by the unwrapped function.
+    writers = list(
+        {
+            id(inspect.unwrap(obj)): name
+            for klass in ConsolidationRepository.__mro__
+            for name, obj in vars(klass).items()
+            if inspect.isfunction(obj) and "conflict_group_id  =" in _body(obj)
+        }.values()
+    )
     assert writers == ["set_conflict"], f"a second writer of conflict_group_id appeared: {writers}"
 
 

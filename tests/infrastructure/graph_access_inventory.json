@@ -404,10 +404,31 @@
     "driver": 6,
     "query": 5
   },
-  "src/menhir/infrastructure/consolidation_queries.py": {
-    "driver": 36,
-    "query": 44,
-    "transaction": 2
+  "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py": {
+    "driver": 4,
+    "query": 5
+  },
+  "src/menhir/infrastructure/consolidation_queries_conflict_status.py": {
+    "driver": 7,
+    "query": 9,
+    "transaction": 1
+  },
+  "src/menhir/infrastructure/consolidation_queries_decay.py": {
+    "driver": 10,
+    "query": 10
+  },
+  "src/menhir/infrastructure/consolidation_queries_maintenance.py": {
+    "driver": 4,
+    "query": 3
+  },
+  "src/menhir/infrastructure/consolidation_queries_resolve.py": {
+    "driver": 3,
+    "query": 9,
+    "transaction": 1
+  },
+  "src/menhir/infrastructure/consolidation_queries_session.py": {
+    "driver": 8,
+    "query": 8
   },
   "src/menhir/infrastructure/correlation_queries.py": {
     "query": 15
