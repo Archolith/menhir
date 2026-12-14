@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
 from menhir.domain.temporal import parse_iso8601
+from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 if TYPE_CHECKING:
@@ -554,12 +555,23 @@ class FalkorLiteRepository:
 
         # No retry is safer than automatic replay after an ambiguous socket failure. The permission
         # to re-execute is accepted for interface compatibility, not interpreted as a requirement.
-        result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
-        return _rows_from_falkor_result(result)
+        try:
+            result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
+            rows = _rows_from_falkor_result(result)
+        except Exception as exc:
+            log_graph_execution("falkor", query, "error", error_class=type(exc).__name__)
+            raise
+        log_graph_execution("falkor", query, "success", rows=len(rows))
+        return rows
 
     def execute_write(self, work: Any, *, timeout_s: float | None = None) -> Any:
         _ = (work, timeout_s)
-        raise NotImplementedError("Falkor callbacks require an operation-specific atomic native command")
+        # Named missing-operation error (#1254): callers that distinguish capability gaps
+        # from transient failures must be able to see this one. Lazy import: graph_backend
+        # is above this module in the import graph only under TYPE_CHECKING.
+        from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+
+        raise GraphOperationNotImplemented("falkor", "execute_write")
 
     def execute_atomic_writes(self, work: Callable[[Any], _T], *, timeout_s: float | None = None) -> _T:
         """Run a callback of blind writes as one atomic native command.

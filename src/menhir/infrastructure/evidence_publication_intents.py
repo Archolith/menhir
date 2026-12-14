@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import uuid as uuidlib
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
     normalize_namespace,
     namespace_to_group_id,
@@ -77,6 +78,7 @@ __all__ = [
 
 
 @dataclass(frozen=True)
+@graph_operations("publication_intents")
 class EvidencePublicationIntentRepository:
     """Neo4j persistence boundary for Graphiti publication intent transitions."""
 

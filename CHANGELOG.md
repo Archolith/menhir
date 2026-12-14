@@ -219,4 +219,3 @@
   module set. `scripts/quality_ratchet_baseline.json` regenerated with
   rule totals unchanged.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-

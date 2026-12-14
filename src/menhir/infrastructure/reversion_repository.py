@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
 #: Marker key prefixes. One marker per (lane, turn); `_RECORD_CYPHER` builds
@@ -55,6 +56,7 @@ def _ids(values: list[str] | None) -> list[str]:
     return [str(v) for v in (values or []) if v]
 
 
+@graph_operations("reversion")
 class PerceptionReversionRepository:
     """Rule-B queries for the scalar (`:TypedAssertion`, ordinal 0) lane."""
 
