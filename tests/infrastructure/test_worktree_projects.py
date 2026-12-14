@@ -114,6 +114,7 @@ def harness(monkeypatch, tmp_path):
             remote_structure_project_names=lambda: set(),
             get_scan_fingerprint=lambda name, **kw: None,
             get_project_root_path=lambda name: roots.get(name),
+            get_structure_existing_names=lambda name, project_id: [],
             write_project_structure=_write,
             backend=build_graph_backend(_Neo4j()),
         )

@@ -105,6 +105,10 @@ class StructureMixin:
     def get_project_root_path(self, project_name: str) -> str | None:
         return self._backend.get_project_root_path(project_name)
 
+    def get_structure_existing_names(self, project_name: str, project_id: str) -> list[str]:
+        """Other names *project_id* is already indexed under; non-empty means a rename."""
+        return self._backend.get_structure_existing_names(project_name, project_id)
+
     def query_structure(self, project: str, query_type: str, **kwargs: Any) -> Any:
         if query_type not in self.STRUCTURE_QUERY_TYPES:
             # Same message and type as before: an unknown type was already a ValueError, and a

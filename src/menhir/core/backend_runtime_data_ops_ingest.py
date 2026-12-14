@@ -12,7 +12,7 @@ from .request_context import get_request_tier
 from .backend_shared import _push_background_error
 
 if TYPE_CHECKING:
-    from menhir.infrastructure.structure_write_fence import WriteAttribution
+    from menhir.infrastructure.structure_write_fence import IdentityClaim, WriteAttribution
 
 
 def _local_write_attribution(user_id: str, session_id: str) -> WriteAttribution:
@@ -32,6 +32,25 @@ class IngestScanMixin:
         if project_name:
             refuse_if_remote(self.built.graph_adapter, project_name)
         return project_name
+
+    async def _refuse_structure_rename(self, project_name: str, claim: IdentityClaim) -> None:
+        """Refuse before the scan when this identity is already indexed under another name.
+
+        The fingerprint lookup is keyed by (name, id), so a rename would scan in full and only
+        fail in the detached write. The gate in `_do_write` stays as the race backstop.
+        """
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict, _name_conflict_message,
+        )
+
+        existing_names = await self._off_loop(
+            self.built.graph_adapter.get_structure_existing_names,
+            project_name, claim.project_id,
+        )
+        if existing_names:
+            raise StructureNameConflict(
+                _name_conflict_message(project_name, claim.project_id, list(existing_names))
+            )
 
     async def ingest_document(
         self,
@@ -200,12 +219,13 @@ class IngestScanMixin:
             # lets each decide -- retry with an action, or skip and report.
             return resolution.as_dict()
 
+        await self._refuse_structure_rename(project_name, claim)
+
         scan_generation = await self._off_loop(
             self.built.graph_adapter.begin_structure_scan, claim
         )
-        scanner = ProjectScanner()
         try:
-            scan = await asyncio.to_thread(scanner.scan, path, project_name)
+            scan = await asyncio.to_thread(ProjectScanner().scan, path, project_name)
         except (OSError, ScanSelectionRefused) as exc:
             # A failed walk leaves the existing index untouched. Give stdio callers
             # the reason through the backend refusal path instead of an opaque 500.

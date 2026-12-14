@@ -543,3 +543,72 @@ def test_concurrent_publish_of_one_unclaimed_name_has_one_owner_neo4j(
         )
         assert isinstance(refused[0], StructureNameOwned), f"round {round_no}: {refused[0]!r}"
         assert len(projects) == 1, f"round {round_no}: {len(projects)} project entities"
+
+
+# ---------------------------------------------------------------------------
+# (c) Local ingest of an indexed folder under a new name is refused up front
+# ---------------------------------------------------------------------------
+
+
+def _local_rename_refused_before_scan(repo, adapter, tmp_path, monkeypatch):
+    """Ingest a folder as A, re-ingest it as B: refused, B absent, A untouched."""
+    import asyncio
+    from types import SimpleNamespace
+
+    import menhir.core.backend_runtime_data_ops_ingest as ingest_mod
+    from menhir.core import ingest_guard
+    from menhir.core.backend_runtime_data_ops import RuntimeProviderDataOpsMixin
+    from menhir.infrastructure.structure_write_fence import StructureNameConflict
+
+    _patch_hosted(monkeypatch)
+    monkeypatch.setattr(ingest_guard, "allowed_ingest_roots", lambda: [tmp_path])
+    monkeypatch.setattr(ingest_mod, "get_request_tier", lambda: "operator")
+    root = tmp_path / "renamed-checkout"
+    root.mkdir()
+    (root / "main.py").write_text("print('hi')\n", encoding="utf-8")
+
+    ops = RuntimeProviderDataOpsMixin()
+
+    async def _off_loop(fn, *a, **kw):
+        return await asyncio.to_thread(fn, *a, **kw)
+
+    ops._off_loop = _off_loop  # type: ignore[method-assign]
+    ops.built = SimpleNamespace(graph_adapter=adapter)
+
+    async def ingest(name: str, **kw: Any):
+        result = await ops.scan_and_write_project(
+            str(root), name=name, force=True, session_id="s", user_id="u", **kw
+        )
+        pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        return result
+
+    first = asyncio.run(ingest("rename-a", identity_action="new"))
+    assert first["project_id"]
+    before = _state(repo, "rename-a")
+    assert before, "the first ingest did not write"
+    assert _project_fingerprint(repo, "rename-a", first["project_id"])
+
+    with pytest.raises(StructureNameConflict) as excinfo:
+        asyncio.run(ingest("rename-b"))
+
+    assert "already indexed as 'rename-a'" in str(excinfo.value)
+    assert _entity_count(repo, "rename-b") == 0, "the refused rename wrote a B project"
+    assert _state(repo, "rename-a") == before, "the refused rename changed A"
+
+    # Same folder, same name stays a normal re-ingest.
+    again = asyncio.run(ingest("rename-a"))
+    assert again["project_id"] == first["project_id"]
+
+
+def test_local_rename_refused_before_scan_neo4j(test_neo4j_repo, tmp_path, monkeypatch):
+    _local_rename_refused_before_scan(
+        test_neo4j_repo, _neo4j_adapter(test_neo4j_repo), tmp_path, monkeypatch
+    )
+
+
+def test_local_rename_refused_before_scan_falkor(falkor_repo, tmp_path, monkeypatch):
+    _local_rename_refused_before_scan(
+        falkor_repo, MemoryGraphAdapter(falkor_repo), tmp_path, monkeypatch
+    )
