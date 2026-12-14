@@ -1,0 +1,345 @@
+"""#1197. Run Graphiti's real extraction and publication against an owned FalkorDBLite store."""
+
+from __future__ import annotations
+
+import asyncio
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from menhir.config import MemorySettings
+from menhir.core import runtime_preflight
+from menhir.core.runtime import start_runtime, stop_runtime
+from menhir.infrastructure.falkor import FalkorStoreBusy
+from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
+from menhir.infrastructure.publish_fence import MenhirPublishFence, PublishFenced
+
+NAMES = ("Ada North", "Juniper Atlas")
+FACT = "Ada North maintains Juniper Atlas."
+BODY = "The Juniper Atlas maintenance assignment belongs to Ada North."
+
+
+def _response(model: Any) -> dict[str, Any]:
+    if model.__name__ in {"CombinedExtraction", "ExtractedEntities", "ExtractedEdges"}:
+        payload: dict[str, Any] = {
+            "extracted_entities": [
+                {"name": NAMES[0], "entity_type_id": 0},
+                {"name": NAMES[1], "entity_type_id": 0},
+            ],
+            "edges": [
+                {
+                    "source_entity_name": NAMES[0],
+                    "target_entity_name": NAMES[1],
+                    "relation_type": "MAINTAINS",
+                    "fact": FACT,
+                }
+            ],
+        }
+        if model.__name__ == "ExtractedEntities":
+            del payload["edges"]
+        elif model.__name__ == "ExtractedEdges":
+            del payload["extracted_entities"]
+    elif model.__name__ == "NodeResolutions":
+        payload = {
+            "entity_resolutions": [
+                {"id": 0, "name": NAMES[0], "duplicate_candidate_id": -1},
+                {"id": 1, "name": NAMES[1], "duplicate_candidate_id": -1},
+            ],
+        }
+    elif model.__name__ == "SummarizedEntities":
+        payload = {
+            "summaries": [
+                {"name": NAMES[0], "summary": FACT},
+                {"name": NAMES[1], "summary": FACT},
+            ],
+        }
+    elif model.__name__ == "EdgeTimestamps":
+        payload = {
+            "valid_at": None,
+            "invalid_at": None,
+        }
+    elif model.__name__ == "EdgeDuplicate":
+        payload = {
+            "duplicate_facts": [],
+            "contradicted_facts": [],
+        }
+    elif model.__name__ == "BatchEdgeTimestamps":
+        payload = {"timestamps": [{"valid_at": None, "invalid_at": None}]}
+    elif model.__name__ == "EdgeDuplicateBatch":
+        payload = {
+            "edge_resolutions": [
+                {"request_id": 0, "duplicate_facts": [], "contradicted_facts": []}
+            ]
+        }
+    else:
+        raise ValueError(f"Unknown model type: {model.__name__}")
+    return model.model_validate(payload).model_dump()
+
+
+def test_responses_match_graphiti_contracts() -> None:
+    from graphiti_core.prompts.dedupe_edges import EdgeDuplicate, EdgeDuplicateBatch
+    from graphiti_core.prompts.dedupe_nodes import NodeResolutions
+    from graphiti_core.prompts.extract_edges import (
+        BatchEdgeTimestamps,
+        EdgeTimestamps,
+        ExtractedEdges,
+    )
+    from graphiti_core.prompts.extract_nodes import (
+        ExtractedEntities,
+        SummarizedEntities,
+    )
+    from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction
+
+    combined = _response(CombinedExtraction)
+    assert [item["name"] for item in combined["extracted_entities"]] == list(NAMES)
+    assert combined["edges"][0]["fact"] == FACT
+    for model in (
+        ExtractedEntities,
+        ExtractedEdges,
+        NodeResolutions,
+        SummarizedEntities,
+        EdgeTimestamps,
+        EdgeDuplicate,
+        EdgeDuplicateBatch,
+        BatchEdgeTimestamps,
+    ):
+        assert _response(model)
+
+
+def _install_providers(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
+    from graphiti_core.embedder.openai import OpenAIEmbedder
+
+    from menhir.infrastructure.graphiti_llm_adapter import MenhirOpenAIGenericClient
+
+    calls: list[str] = []
+
+    async def generate(
+        self: Any, messages: Any, response_model: Any = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        assert messages and response_model is not None
+        calls.append(response_model.__name__)
+        return _response(response_model)
+
+    async def embed(self: Any, input_data: Any) -> list[float]:
+        return [1.0] + [0.0] * (self.config.embedding_dim - 1)
+
+    async def batch(self: Any, input_data_list: list[str]) -> list[list[float]]:
+        return [await embed(self, text) for text in input_data_list]
+
+    async def rank(
+        self: Any, query: str, passages: list[str]
+    ) -> list[tuple[str, float]]:
+        return [(text, 1.0) for text in passages]
+
+    monkeypatch.setattr(runtime_preflight, "venv_guard_applies", lambda: False)
+    monkeypatch.setattr(
+        runtime_preflight, "check_llama_connectivity", lambda **kw: True
+    )
+    monkeypatch.setattr(MenhirOpenAIGenericClient, "generate_response", generate)
+    monkeypatch.setattr(OpenAIEmbedder, "create", embed)
+    monkeypatch.setattr(OpenAIEmbedder, "create_batch", batch)
+    monkeypatch.setattr(OpenAIRerankerClient, "rank", rank)
+    return calls
+
+
+async def test_native_combined_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the pinned extractor and provider fixtures even without the Linux runtime."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from graphiti_core.nodes import EpisodeType, EpisodicNode
+    from menhir.infrastructure.graphiti_extraction_policy import (
+        _run_graphiti_combined_extraction,
+        begin_extraction_receipt,
+        clear_extraction_receipt,
+    )
+
+    from menhir.infrastructure.graphiti_llm_adapter import MenhirOpenAIGenericClient
+
+    calls = _install_providers(monkeypatch)
+    now = datetime.now(UTC)
+    ep = EpisodicNode(
+        name="assignment",
+        group_id="fixture",
+        source=EpisodeType.text,
+        source_description="agent",
+        content=BODY,
+        valid_at=now,
+        created_at=now,
+    )
+    clients = SimpleNamespace(
+        llm_client=MenhirOpenAIGenericClient(client=object()),
+        max_coroutines=1,
+        prompt_config=None,
+    )
+    receipt = begin_extraction_receipt(ep.uuid, BODY, source_description="agent")
+    try:
+        nodes, edges, _ = await _run_graphiti_combined_extraction(
+            clients, ep, [], None, None, None, receipt
+        )
+    finally:
+        clear_extraction_receipt()
+    assert receipt.graphiti_episode_uuid == ep.uuid
+    assert "CombinedExtraction" in calls
+    assert [node.name for node in nodes] == list(NAMES)
+    assert len(edges) == 1
+    edge = edges[0]
+    assert (edge.source_node_uuid, edge.target_node_uuid) == (
+        nodes[0].uuid,
+        nodes[1].uuid,
+    )
+    assert (edge.name, edge.fact, edge.group_id, edge.episodes) == (
+        "MAINTAINS",
+        FACT,
+        ep.group_id,
+        [ep.uuid],
+    )
+
+
+async def _check_ready(ctx: Any, ns: str, queued: str, twin: str) -> None:
+    adapter = ctx.built.graph_adapter
+    status = adapter.fetch_episode_processing(queued)
+    assert status["processing_state"] == "READY"
+    assert status["resolved_episode_uuid"] == twin
+    assert adapter.fetch_memory_by_uuid(twin, namespace=ns)
+    assert not adapter.fetch_memory_by_uuid(twin, namespace=ns + "-other")
+    rows = ctx.built.neo4j.execute(
+        "MATCH (ep:Episodic {uuid:$twin})-[:MENTIONS]->(a:Entity)-[r:RELATES_TO]->(b:Entity) "
+        "MATCH (ep)-[:MENTIONS]->(b) "
+        "RETURN ep.group_id AS ep_group, a.group_id AS src_group, b.group_id AS dst_group, "
+        "r.group_id AS rel_group, a.name AS src, b.name AS dst, r.name AS relation, "
+        "r.fact AS fact, r.episodes AS evidence",
+        params={"twin": twin},
+    )
+    assert len(rows) == 1, rows
+    row = rows[0]
+    assert all(
+        row[k] == ns for k in ("ep_group", "src_group", "dst_group", "rel_group")
+    )
+    assert (row["src"], row["dst"]) == NAMES
+    assert row["relation"] == "MAINTAINS" and row["fact"] == FACT
+    assert twin in row["evidence"]
+    result = await ctx.built.context_builder.build_context(
+        NAMES[1], max_tokens=800, namespace=ns
+    )
+    assert FACT in result.context, result.context
+
+
+def _check_veto(store: Any, queued: str, twin: str) -> None:
+    rows = store.execute(
+        "MATCH (q:Episodic {uuid:$q}) RETURN q.resolved_episode_uuid AS linked, q.processing_state AS state",
+        params={"q": queued},
+    )
+    assert len(rows) == 1 and not rows[0]["linked"] and rows[0]["state"] != "READY", (
+        rows
+    )
+    assert not store.execute(
+        "MATCH (t:Episodic {uuid:$id}) RETURN t.uuid", params={"id": twin}
+    )
+    assert not store.execute(
+        "MATCH (n:Entity) WHERE n.name IN $names RETURN n.uuid",
+        params={"names": list(NAMES)},
+    )
+    assert not store.execute(
+        "MATCH ()-[r:RELATES_TO]->() WHERE r.fact = $fact RETURN r.uuid",
+        params={"fact": FACT},
+    )
+
+
+@pytest.mark.online
+@pytest.mark.timeout(180)
+@pytest.mark.parametrize("revoke", [False, True], ids=["published", "ownership-lost"])
+async def test_native_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revoke: bool
+) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    from scripts.falkordblite_compatibility import required_versions
+
+    expected = required_versions()
+    installed = {name: version(name) for name in expected}
+    print("Native publication dependencies", installed)
+    assert installed == expected
+    settings = MemorySettings(
+        graph_backend="falkor",
+        falkor_db_path=str(tmp_path / "publication.rdb"),
+        neo4j_uri="bolt://127.0.0.1:1",
+        local_llm_embed_model="nomic-embed-text",
+        benchmark_mode=False,
+        recall_rerank_enabled=False,
+        anchored_time_resolver_enabled=False,
+    )
+    ns = "native-" + uuid4().hex[:10]
+    calls = _install_providers(monkeypatch)
+    before = MenhirPublishFence.before_write
+    observed: list[tuple[str, str, str]] = []
+
+    async def observe(self: MenhirPublishFence, tx: Any, **kwargs: Any) -> None:
+        claim = self.claim
+        twin = kwargs["episode_uuid"]
+        assert twin == claim.reserved_twin_uuid
+        if revoke:
+            # Change the persisted owner at the last possible moment. The real fence decides.
+            await tx.run(
+                "MATCH (q:Episodic {uuid:$q, processing_owner:$owner}) SET q.processing_owner = 'replacement'",
+                q=claim.q_uuid,
+                owner=claim.worker_id,
+            )
+        try:
+            await before(self, tx, **kwargs)
+        except PublishFenced as exc:
+            observed.append((claim.q_uuid, twin, exc.reason))
+            raise
+        observed.append((claim.q_uuid, twin, "accepted"))
+
+    monkeypatch.setattr(MenhirPublishFence, "before_write", observe)
+    ctx = await start_runtime(settings)
+    try:
+        assert build_graph_backend(ctx.built.neo4j).name == "falkor"
+        assert ctx.scheduler is not None and ctx.capabilities.enrichment_ready
+        with pytest.raises(FalkorStoreBusy), open_graph_store(settings) as other:
+            other.execute("RETURN 1 AS probe")
+        result = await ctx.built.ingest_service.queue_episode_for_enrichment(
+            episode=BODY,
+            session=ctx.session,
+            source="agent",
+            namespace=ns,
+            store_only=False,
+        )
+        queued = result.episode_id
+        assert queued
+        for _ in range(300):
+            status = ctx.built.graph_adapter.fetch_episode_processing(queued) or {}
+            if status.get("processing_state") in {"READY", "FAILED"} or (
+                revoke and observed
+            ):
+                break
+            await asyncio.sleep(0.1)
+        assert observed, (status, calls)
+        assert "CombinedExtraction" in calls or {
+            "ExtractedEntities",
+            "ExtractedEdges",
+        } <= set(calls)
+        twin = observed[0][1]
+        assert twin and twin != queued
+        assert observed == [(queued, twin, "owner_changed" if revoke else "accepted")]
+        if revoke:
+            _check_veto(ctx.built.neo4j, queued, twin)
+        else:
+            await _check_ready(ctx, ns, queued, twin)
+    finally:
+        await stop_runtime()
+
+    if revoke:
+        # Inspect persisted state without starting a worker that could reclaim the abandoned lease.
+        with open_graph_store(settings) as store:
+            _check_veto(store, queued, twin)
+    else:
+        reopened = await start_runtime(settings)
+        try:
+            await _check_ready(reopened, ns, queued, twin)
+        finally:
+            await stop_runtime()
