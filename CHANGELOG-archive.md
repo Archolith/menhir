@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S1.1 ownership mapping
+
+- Section-audit registry: new units S1.1.1 (episode and document write intake with size bounds), S1.1.2 (TurnEvidence capture and episode admission), S1.1.3 (secret scrubbing, scanning and blocking), S1.1.4 (snapshot sync client), S1.1.5 (snapshot receive and staging) and S1.1.6 (snapshot extraction and promotion). 43 paths left `baseline.json` (788 to 745). Mapping only: no source behaviour changes.
+- Left in the baseline with the units watching them: `core/ingest_guard.py` and `core/backend_runtime_data_ops_ingest.py` (generic filesystem containment, S5.1), `api/routes_support_context.py` (mixed models, S6.1), `cli/hook.py`, the mixed S7.1 evidence and graph-write modules, the admission-gate modules and the ADR 0011 offline migration tooling. Known gaps are recorded in the invariants: #1273 (turn evidence fetch ignores namespace), #1274 (`TurnEvidenceRequest` unbounded) and #1275 (`_belief_commit_context` has no production caller).
+
 ## 2026-12-14 - Section audits P5: S6.2 ownership mapping
 
 - Section-audit registry: new units S6.2.1 (request authentication and credential tiers), S6.2.2 (client policy and per-client restrictions), S6.2.3 (embedded OAuth 2.1 authorization-server flows), S6.2.4 (OAuth token verification, keys and stores) and S6.2.5 (namespace pin and isolation). 45 paths left `baseline.json` (833 to 788). Mapping only: no source behaviour changes.

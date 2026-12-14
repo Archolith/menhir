@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "id": "S4.2.4",
+  "title": "Resolution transaction, listing queries and bridges",
+  "responsibility": "Execute conflict resolution as one locked transaction: keep both, replace, or discard_new; absorb removed content under the erasure copy fence, refuse PROMOTED targets, mark members GONE, bridge neighbour edges, and estimate bridge capacity. Implemented for Neo4j in ConflictBridgesMixin and ConflictResolveMixin and for FalkorDBLite in _consolidation_cypher_resolve.py and _consolidation_cypher_resolution.py.",
+  "parent": "S4.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
+    "src/menhir/infrastructure/consolidation_queries_resolve.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
+    "src/menhir/infrastructure/consolidation_queries.py",
+    "src/menhir/infrastructure/consolidation_queries_core.py",
+    "src/menhir/infrastructure/falkor_backend/consolidation.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+    "src/menhir/services/lifecycle_conflicts.py",
+    "src/menhir/services/correlation_service.py",
+    "src/menhir/services/lifecycle_consolidation.py",
+    "src/menhir/infrastructure/memory_queries_overview.py",
+    "src/menhir/mcp/tools/conflict/resolve_conflict.py",
+    "src/menhir/mcp/tools/conflict/list_conflicts.py",
+    "src/menhir/core/backend_client_ops_conflicts.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/mcp/tools/ops/get_memory_stats.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.list_conflict_groups",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.list_conflict_pairs",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.bridge_edges_for_node",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.bridge_edges_for_nodes",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.bridge_edges_for_nodes_detailed",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin.estimate_bridges_for_nodes",
+    "src/menhir/infrastructure/consolidation_queries_resolve.py#ConflictResolveMixin",
+    "src/menhir/infrastructure/consolidation_queries_resolve.py#ConflictResolveMixin.resolve_conflict_group",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py#resolve_conflict_group_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py#list_conflict_groups_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py#bridge_edges_for_nodes_detailed_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py#estimate_bridges_for_nodes_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py#requeue_conflicts_for_llm_review_falkor"
+  ],
+  "tests": [
+    "tests/test_conflict_resolve_tx.py",
+    "tests/test_conflict_resolve_tx_online.py",
+    "tests/test_erasure_r2_absorption_online.py",
+    "tests/test_decay_delete_bridges_live.py",
+    "tests/test_decay_delete_saga.py",
+    "tests/test_backend_estimate_bridges.py",
+    "tests/test_conflict_namespace_scope.py",
+    "tests/test_memory_graph_adapter_methods.py",
+    "tests/infrastructure/test_falkor_pipeline.py",
+    "tests/infrastructure/test_falkor_tier3.py",
+    "tests/test_cf120b_conflict_created_at_live.py",
+    "tests/test_same_tenant_links_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "list_conflict_groups clamps the limit to 1..200 in both backends (consolidation_queries_conflict_bridges.py:64; falkor_backend/_consolidation_cypher_resolution.py:78). created_before is applied after group-age aggregation, not as a member-level predicate (consolidation_queries_conflict_bridges.py:72-79, :94, :132; falkor_backend/_consolidation_cypher_resolution.py:85-88, :103, :164). The group age is min(conflict_created_at) over the members that match the status and tenant filters, not over every member of the group (:88-94, :118-124; :94-103, :147-156), and the LIMIT is applied to groups before the members are read in the include_all_members path (:97-98; :106, :114-134). The default order is newest first (:83; :89)."
+    },
+    {
+      "id": "I2",
+      "text": "Every member read and write is tenant-scoped and lifecycle-protected: Neo4j listing applies tenant_scope_cypher and automatic_lifecycle_protection_cypher to the group match and the member match (consolidation_queries_conflict_bridges.py:88-101, :118-122); resolve locks and mutates only in-namespace, lifecycle-protected group members (consolidation_queries_resolve.py:84-89, :170-183, :192-203, :320-360). Falkor listing applies tenant scope and the non-derived/retaining-view filters (falkor_backend/_consolidation_cypher_resolution.py:94-101, :116-122, :147-154); its resolve reads members the same way (_consolidation_cypher_resolve.py:114-129, :141-156) and the single atomic write scopes keep, removed and remaining members by the namespace predicate (:274, :284, :295). Falkor takes no per-member lock in the replace path; atomicity comes from that one statement plus the copy fence."
+    },
+    {
+      "id": "I3",
+      "text": "keep_both clears the group and sets the resolution status on all in-scope members in one write: Neo4j locks the members then writes in one transaction (consolidation_queries_resolve.py:92-121); Falkor does it in one statement under the conflict:governance fence lock (falkor_backend/_consolidation_cypher_resolve.py:46-75). replace and discard_new refuse PROMOTED targets before locking unless allowed (validated_removals :126-165, called at :184 Neo4j; :80-112, called at :130 Falkor), re-check under the lock and turn a failure into the member_changed refusal (:218-225 Neo4j, :164-169 Falkor). The GONE write re-checks PROMOTED and raises member_changed when a removed member left or was promoted (:320-346 Neo4j); Falkor does the same in one atomic statement whose can_apply guard needs every removed member matched (:282-304, :364-373). Falkor replace/discard_new does not take the conflict:governance fence lock, unlike keep_both."
+    },
+    {
+      "id": "I4",
+      "text": "Absorption runs under the erasure copy fence: fence keys are captured before the lock (:185-190 Neo4j, :131-138 Falkor), a cross-fence target raises ConflictResolveRefused/FalkorConflictResolveRefused (:253-257 Neo4j, :190-194 Falkor), and discard_new skips absorption when content overlap is >= 0.85 (:243-252 Neo4j, :188-189 Falkor). An erasure between the reads and the write is refused as erasure_fence (execute_copy_fenced :392-405 Neo4j, :390-395 Falkor)."
+    },
+    {
+      "id": "I5",
+      "text": "The bridge runs in the same transaction as the resolve, skipping hubs over the neighbour cap (consolidation_queries_resolve.py:378-380; falkor_backend/_consolidation_cypher_resolve.py:218-240 plans the bridges, hubs skipped at :230-232, and the bridge pairs are created inside the single atomic statement :339-355). estimate_bridges_for_nodes is read-only and reports over_cap for neighbours above MAX_BRIDGE_NEIGHBOURS (consolidation_queries_conflict_bridges.py:226-256, cap at :254; falkor_backend/_consolidation_cypher_resolution.py:215-238, cap passed as max_bridge_neighbours at :236). Neo4j bridging is also reachable outside the resolve through bridge_edges_for_nodes_detailed (:188-224)."
+    },
+    {
+      "id": "I6",
+      "text": "Known gap #1293: resolve_conflict asks for 5000 groups (src/menhir/mcp/tools/conflict/resolve_conflict.py:17, :96), but listing clamps to the newest 200 (consolidation_queries_conflict_bridges.py:64; falkor_backend/_consolidation_cypher_resolution.py:78), so an older group can legitimately be 'not found'. Lookup is not complete."
+    },
+    {
+      "id": "I7",
+      "text": "Unused bridge helpers: list_conflict_pairs (consolidation_queries_conflict_bridges.py:143-153) and bridge_edges_for_node (:155-168) are compatibility wrappers with no production caller outside facade/test delegation; a grep of src/ finds only the facade delegation at memory_graph_adapter_conflicts.py:44 and :52, and the only tests are tests/test_memory_graph_adapter_methods.py:782-791 and :814-831. There is no Falkor counterpart of either."
+    },
+    {
+      "id": "I8",
+      "text": "Stray function per R2: requeue_conflicts_for_llm_review_falkor is defined in falkor_backend/_consolidation_cypher_resolution.py:21-65, but it is conflict-state requeue logic, not resolution logic; it is imported and re-exported by falkor_backend/_consolidation_cypher.py:47-49 and falkor_backend/consolidation.py:33 (import) and :352 (the call). Its tenant-scoped requeue semantics are recorded in S4.2.2 I5."
+    }
+  ],
+  "audits": [
+    "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10",
+    "A11", "A12", "A13", "A14", "A15", "X01", "X02", "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
