@@ -5,9 +5,9 @@ Part of TurnEvidenceRepository; composed by menhir.infrastructure.turn_evidence_
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.turn_evidence_payload import MAX_TURN_CHARS, prepare_provenance
 from menhir.domain.namespace import normalize_namespace, stamped_namespace
 from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
@@ -45,7 +45,7 @@ class TurnEvidenceRecordMixin:
         `source_client`/`hook_version` are additive PROVENANCE labels (which producer captured this,
         at what version) and are optional — older callers that omit them store nulls. `prompt_hash`
         is derived server-side from `text` so it is always present and client-independent. Free-form
-        `metadata` (project_root/git_branch/git_commit/...) is stored verbatim as JSON.
+        `metadata` (project_root/git_branch/git_commit/...) is bounded and scrubbed before storage as JSON.
 
         `recorded_at` is always the server receive time and remains the monotonic processing cursor.
         `occurred_at` is optional world time supplied by replay/import producers; live host hooks omit
@@ -78,24 +78,23 @@ class TurnEvidenceRecordMixin:
                 "namespace_key": namespace_key,
                 "role": role,
                 "declarant": declarant,
-                "text": text[:8000],
+                "text": text[:MAX_TURN_CHARS],
                 "session_id": session_id,
                 "occurred_at": normalized_occurred_at,
                 # Stamped so an unspecified namespace lands in 'default' (#170). turn_key stays
                 # derived from the raw value so a retried pre-stamp turn still merges onto its node.
                 "namespace": stamped_namespace(namespace),
                 "source_kind": source_kind,
-                "source_id": source_id,
-                "source_client": source_client,
-                "hook_version": hook_version,
-                "cwd": cwd,
-                "transcript_path": transcript_path,
-                "triage_reason": list(triage_reason or []),
-                "triage_version": triage_version,
+                **prepare_provenance(
+                    session_id=session_id, namespace=namespace, prompt_id=prompt_id,
+                    declarant=declarant, source_kind=source_kind, source_id=source_id,
+                    source_client=source_client, hook_version=hook_version, cwd=cwd,
+                    transcript_path=transcript_path, triage_reason=triage_reason,
+                    triage_version=triage_version, metadata=metadata,
+                ),
                 "prompt_length": len(text),
                 "prompt_hash": derive_prompt_hash(text),
                 "prompt_id": (prompt_id or None),
-                "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
         row = rows[0] if rows else {}

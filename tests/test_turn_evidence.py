@@ -572,3 +572,31 @@ def test_repair_context_nodes_are_built_with_defanged_content():
     assert len(built) == 1
     assert "</PREVIOUS MESSAGES>" not in built[0].content
     assert "<CURRENT MESSAGE>" not in built[0].content
+
+
+@pytest.mark.parametrize("backend", ["neo4j", "falkor"])
+def test_turn_provenance_is_bounded_and_scrubbed_before_dispatch(monkeypatch, backend):
+    from menhir.infrastructure.falkor_backend import turn_evidence as falkor
+
+    monkeypatch.setenv("MENHIR_SECRET_POLICY", "redact")
+    fake = FakeNeo4j(default=[{"turn_id": "tid", "created": True, "recorded_at": "now"}])
+    if backend == "neo4j":
+        repo = TurnEvidenceRepository(fake)
+    else:
+        monkeypatch.setattr(falkor, "record_turn_evidence_falkor", lambda store, params: store.execute("", params))
+        repo = falkor.FalkorTurnEvidenceRepository(fake)
+    token = "ghp_" + "x" * 36
+    repo.record_turn_evidence(
+        text="example", triage_reason=["reason " + token], cwd="/" + token, transcript_path=token,
+        source_client=token, hook_version=token, source_id=token, metadata={"nested": [token]},
+    )
+    params = fake.executed[-1][1]
+    assert token not in str(params)
+    assert "[REDACTED:" in params["triage_reason"][0]
+    assert "[REDACTED:" in json.loads(params["metadata_json"])["nested"][0]
+    fake.executed.clear()
+    with pytest.raises(ValueError):
+        repo.record_turn_evidence(text="example", metadata={"k": "x" * 16384})
+    with pytest.raises(ValueError):
+        repo.record_turn_evidence(text="example", session_id=token)
+    assert not fake.executed

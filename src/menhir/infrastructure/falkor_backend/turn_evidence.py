@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from typing import Any
 
 from menhir.infrastructure.graph_telemetry import graph_operations
@@ -25,6 +24,7 @@ from menhir.domain.namespace import (
     turn_evidence_cursor_keys,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.turn_evidence_payload import MAX_TURN_CHARS, prepare_provenance
 from menhir.infrastructure.episode_lifecycle import (
     QUEUE_SOURCE_CAPTURE_VERSION,
     source_embedding_population_cypher,
@@ -209,22 +209,21 @@ class FalkorTurnEvidenceRepository:
                 "namespace_key": namespace_key,
                 "role": role,
                 "declarant": declarant,
-                "text": clean[:8000],
+                "text": clean[:MAX_TURN_CHARS],
                 "session_id": session_id,
                 "occurred_at": occurred_at,
                 "namespace": stamped_namespace(namespace),
                 "source_kind": source_kind,
-                "source_id": source_id,
-                "source_client": source_client,
-                "hook_version": hook_version,
-                "cwd": cwd,
-                "transcript_path": transcript_path,
-                "triage_reason": list(triage_reason or []),
-                "triage_version": triage_version,
+                **prepare_provenance(
+                    session_id=session_id, namespace=namespace, prompt_id=prompt_id,
+                    declarant=declarant, source_kind=source_kind, source_id=source_id,
+                    source_client=source_client, hook_version=hook_version, cwd=cwd,
+                    transcript_path=transcript_path, triage_reason=triage_reason,
+                    triage_version=triage_version, metadata=metadata,
+                ),
                 "prompt_length": len(clean),
                 "prompt_hash": hashlib.sha256(clean.encode("utf-8", "replace")).hexdigest(),
                 "prompt_id": prompt_id or None,
-                "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
         row = rows[0] if rows else {}

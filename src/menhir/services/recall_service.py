@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 from menhir.domain.models import FreshnessState, NodeScope, ProcessingState
 from menhir.domain.truth.kinds import DIVERSITY_FAMILY as _FRONTIER_DIVERSITY_FAMILY
 from menhir.domain.recall import (
+    MAX_RECALL_QUERY_CHARS,
     CandidateData,
     QueryPreset,
     RecallResult,
@@ -126,6 +127,8 @@ class RecallService(RecallSupportMixin):
         source_memory_limit: int | None = None, counted_verdict_limit: int | None = None,
         source_memory_sources: tuple[str, ...] | None = None,
     ) -> RecallResult:
+        if len(query) > MAX_RECALL_QUERY_CHARS:
+            raise ValueError(f"Recall query exceeds {MAX_RECALL_QUERY_CHARS} characters")
         return await run_recall(
             self, query,
             preset=preset,

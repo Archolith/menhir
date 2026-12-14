@@ -12,6 +12,7 @@ from menhir.domain.retrieval_tuning import CandidateSource, RetrievalScoreKind
 from menhir.domain.truth.labels import WardenLabel
 
 MAX_EXPLICIT_RECALL_RESULTS = 50
+MAX_RECALL_QUERY_CHARS = 8_000
 
 
 class InvalidQueryPresetError(ValueError):
