@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
+from menhir.domain.bootstrap_scope import normalize_bootstrap_scope_for_flag
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import encode_instant
@@ -29,6 +30,10 @@ class TemporalRepository:
 
     def _instant_parameter(self, name: str) -> str:
         return f"${name}" if dialect_for(self.neo4j).native else f"datetime(${name})"
+
+    def _now_instant(self) -> str:
+        now = datetime.now(timezone.utc).isoformat()
+        return encode_instant(now) if dialect_for(self.neo4j).native else now
 
     # ------------------------------------------------------------------
     # Write
@@ -111,10 +116,19 @@ class TemporalRepository:
                 )
 
         node_uuid = str(uuid4())
-        now = datetime.now(timezone.utc).isoformat()
-        if dialect_for(self.neo4j).native:
+
+        # Validate and normalise the target date on both dialects before anything is written.
+        try:
             target_date = date.fromisoformat(target_date).isoformat()
-            now = encode_instant(now)
+        except ValueError as exc:
+            raise ValueError(
+                f"target_date must be a valid ISO date (YYYY-MM-DD), got {target_date!r}"
+            ) from exc
+
+        # A bootstrap pin is a retained startup pin; it requires flagged=true.
+        bootstrap_scope = normalize_bootstrap_scope_for_flag(bootstrap_scope, user_flagged)
+
+        now = self._now_instant()
         node_name = (name or content)[:60]
         group_id = namespace_to_group_id(namespace)
         node_namespace = stamped_namespace(namespace)
@@ -193,7 +207,7 @@ class TemporalRepository:
 
     def complete_temporal(self, uuid: str) -> bool:
         """Mark a TEMPORAL node as completed. Returns True if it was open."""
-        now = datetime.now(timezone.utc).isoformat()
+        now = self._now_instant()
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid, type: 'TEMPORAL'}})

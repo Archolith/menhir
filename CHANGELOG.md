@@ -1,3 +1,24 @@
+## 2026-12-15 - Turn-evidence writes respect erasure; admission and intake validation
+
+- `write_turn_evidence` (Neo4j and FalkorDB) writes nothing while an erase is in flight on the silo
+  fence, or when the turn already stored under that key carries an `ErasureMarker`; it no longer
+  re-stamps `evidence_generation` on a re-record. Once an erase has finished and deleted the turn,
+  a retry with the same `turn_key` still recreates it: the turn_key tombstone is not built yet.
+  A refused write is reported, not hidden: `POST /api/turn-evidence` answers 503 with `Retry-After`,
+  and the capture CLI prints "not recorded" and counts the capture as failed.
+- `evaluate_user_tier_claim` grants the user tier only to a turn whose role and declarant are both
+  `user`. `POST /api/turn-evidence` normalises `declarant` (`User` becomes `user`, blank is absent)
+  and rejects unknown values with 400; the capture hooks drop a non-string prompt instead of stringifying it.
+- Idempotency keys are normalised in one place (strip, blank is absent, 256 characters) for REST,
+  MCP and intake; the request digest uses the normalised bootstrap scope and user statement.
+  `user_statement` has the same size bound as an episode. An episode READY with null touch counts
+  is reported INGESTED with zero counts instead of FAILED. A retry that spans this upgrade and sent
+  a non-canonical key, bootstrap scope or user statement may be treated as a new or conflicting
+  request.
+- `create_temporal` validates `target_date` on both engines, applies the bootstrap-scope pin rule
+  and encodes its instants on FalkorDB (also `complete_temporal`); a blank `valid_at` is refused.
+- The conflict list orders members by UTC instant, not by rendered string.
+
 ## 2026-12-14 - Evidence linkage stays inside one silo and respects erasure
 
 - `link_episode_admission` only draws `:ADMITTED_ON` between an episode and a turn in the same silo,
@@ -192,17 +213,3 @@
   `test_local_scanning_is_untouched_by_this_work`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-13 - Preview and stage project structure from a local scanner
-
-- Added a standalone scanner and `menhir sync . --check --observation` for offline review.
-  Use `--send-observation PROJECT_KEY` to send structural metadata to an enabled MCP receiver.
-  A validation receipt leaves the graph unchanged. Plain sync still uploads source archives.
-- The observation is lossless for the scan: it carries signatures, first docstring lines,
-  descriptions, decorators, overloads, every edge and all coverage lists, and
-  `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
-  same graph. Validation enforces safety bounds and refuses the whole observation instead of
-  dropping rows. No file contents or source bodies are sent. A signature ends where the
-  declaration's body begins (tree-sitter languages cut at the body node, whitespace collapsed,
-  160 characters at most); a declaration with no body keeps its first source line. Scanner
-  schema version 13 invalidates stored fingerprints so projects re-scan.
-- Local `ingest_project` continues to use the shared scanner directly.

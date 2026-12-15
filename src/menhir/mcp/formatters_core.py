@@ -8,6 +8,8 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
+from menhir.domain.temporal import parse_iso8601
+
 logger = logging.getLogger("menhir.mcp.formatters")
 
 
@@ -24,11 +26,9 @@ def _parse_graph_datetime(value: object | None) -> datetime | None:
     iso_value = _coerce_iso(value)
     if not iso_value:
         return None
-    candidate = iso_value.replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(candidate)
-    except ValueError:
+    parsed = parse_iso8601(iso_value)
+    if parsed is None:
         return None
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc)
-    return parsed
+    return parsed.astimezone(timezone.utc)

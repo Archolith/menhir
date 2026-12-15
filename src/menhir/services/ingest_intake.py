@@ -22,6 +22,7 @@ from menhir.domain.ingest import (
     episode_ingest_key,
     episode_request_digest,
     is_constraint_violation,
+    normalize_idempotency_key,
 )
 from menhir.domain.models import ProcessingState
 from menhir.domain.secret_scrub import ScrubbedText, prepare_memory_text
@@ -165,7 +166,7 @@ class IngestIntakeMixin:
         episode uuid and the evidence projection uuid (or None) to enqueue.
         """
 
-        validate_memory_payload(episode, diff)
+        validate_memory_payload(episode, diff, user_statement=user_statement)
 
         # #577: scrub before the digest, evidence, or the episode sees the text. Under policy
         # 'refuse' this raises SecretRefused (a ValueError) before anything is persisted.
@@ -177,6 +178,9 @@ class IngestIntakeMixin:
             episode, diff, getattr(self, "_graphiti_episode_max_estimated_tokens", None)
         )
         user_statement = prepare_memory_text(user_statement) if user_statement else user_statement
+        if user_statement is not None:
+            # The stored statement is the redacted text; re-check the same bound on it (#876).
+            validate_redacted_memory_payload(user_statement)
         redacted_kinds = tuple(dict.fromkeys(
             kind
             for scrubbed in (episode, diff, user_statement)
@@ -204,28 +208,32 @@ class IngestIntakeMixin:
         episode_name = f"episode-{session.session_id}-{episode_uuid}"
         reference_time = _parse_occurred_at(occurred_at)
         normalized_bootstrap_scope = normalize_bootstrap_scope_for_flag(bootstrap_scope, flagged)
+        normalized_user_statement = (user_statement or "").strip() or None
 
         # Idempotent submit: a repeat of the same key + content returns the existing anchor and
         # does nothing else. Outside the try below so a conflict propagates instead of FAILED.
+        # A blank key is treated as absent: no lookup, no anchor.
         ingest_key: str | None = None
         ingest_digest: str | None = None
         if idempotency_key is not None:
-            ingest_key = episode_ingest_key(idempotency_key, normalize_namespace(namespace))
-            ingest_digest = episode_request_digest(
-                content=episode,
-                diff=diff,
-                source=source,
-                flagged=flagged,
-                bootstrap_scope=bootstrap_scope,
-                occurred_at=occurred_at,
-                role=role,
-                turn_evidence_uuid=turn_evidence_uuid,
-                user_statement=user_statement,
-                store_only=store_only,
-            )
-            existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
-            if existing is not None:
-                return self._idempotent_replay_result(existing, ingest_digest)
+            key = normalize_idempotency_key(idempotency_key)
+            if key is not None:
+                ingest_key = episode_ingest_key(key, normalize_namespace(namespace))
+                ingest_digest = episode_request_digest(
+                    content=episode,
+                    diff=diff,
+                    source=source,
+                    flagged=flagged,
+                    bootstrap_scope=normalized_bootstrap_scope,
+                    occurred_at=occurred_at,
+                    role=role,
+                    turn_evidence_uuid=turn_evidence_uuid,
+                    user_statement=normalized_user_statement,
+                    store_only=store_only,
+                )
+                existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
+                if existing is not None:
+                    return self._idempotent_replay_result(existing, ingest_digest)
 
         agent_quoted_turn_id: str | None = None
         statement_text = (user_statement or "").strip()
@@ -320,6 +328,12 @@ class IngestIntakeMixin:
                         prompt_id=ingest_key or episode_uuid,
                     )
                     agent_quoted_turn_id = str(recorded.get("turn_id") or "").strip() or None
+                    if agent_quoted_turn_id is None:
+                        logger.warning(
+                            "agent_quoted turn evidence was not recorded for session=%s "
+                            "(erase in progress or turn erased); memory proceeds without it",
+                            session.session_id,
+                        )
                 except Exception:
                     logger.warning(
                         "Failed to record agent_quoted turn evidence for session=%s; "
@@ -626,8 +640,8 @@ class IngestIntakeMixin:
                 return IngestResult(
                     episode_id=episode_uuid,
                     status=IngestStatus.INGESTED,
-                    nodes_touched=int(processing_row.get("enriched_nodes_touched", 0)),
-                    edges_touched=int(processing_row.get("enriched_edges_touched", 0)),
+                    nodes_touched=int(processing_row.get("enriched_nodes_touched", 0) or 0),
+                    edges_touched=int(processing_row.get("enriched_edges_touched", 0) or 0),
                 )
             elif processing_state == ProcessingState.FAILED:
                 # Enrichment failed
