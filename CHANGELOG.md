@@ -1,3 +1,17 @@
+## 2026-12-15 - Credential scrub and scan fixes
+
+- Multi-line PEM private keys are redacted whole (header, body and footer; an unterminated block to
+  the end of the text). Before, only the header line was replaced and the key body leaked.
+- `ScrubbedText` records the policy it was minted under. Text minted under `off` is re-scanned when a
+  `redact` or `refuse` policy sees it, instead of being passed through as already scrubbed.
+- `redact` replaces all hits in one pass, so a short hit cannot match inside an earlier placeholder.
+  `scrub_payload` also scrubs string dict keys.
+- Credential scans run in a worker thread in `ScrubbingBackend` and `ScrubbingAPIRoute`, and the
+  detector serialises its process-global settings swap with a lock.
+- `menhir secrets scan` (both engines) no longer skips `:TurnEvidence` (it has no `uuid`), also scans
+  `:WorkArtifact` bodies, skips erased and marker-erased nodes, and a `None` namespace scans the
+  default silo rather than every namespace.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
@@ -191,20 +205,3 @@
   160 characters at most); a declaration with no body keeps its first source line. Scanner
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
-
-## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
-
-- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
-  process (once per xdist worker, no on-disk cache) and shared by the census
-  tests that used to re-walk and re-parse it. Assertions unchanged.
-- The `timing` lane collects only the files in `tests/timing_files.txt`
-  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
-  platform and online jobs of both workflows);
-  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
-  that list.
-- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
-  the per-test `DETACH DELETE` is unchanged.
-- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
-  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
-  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
-  bound) moved to the timing lane. No assertion changed.
