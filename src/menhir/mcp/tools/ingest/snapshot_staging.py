@@ -34,11 +34,13 @@ what plan invariant 5 forbids.
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+import threading
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from menhir.config.snapshot_mode import (
     SNAPSHOT_RECEIVE_MODE_ENV,
-    SnapshotReceiveMode,
     snapshot_receive_mode,
 )
 from menhir.mcp.contracts import ToolScope
@@ -56,13 +58,6 @@ __all__ = [
     "snapshot_receive_mode",
     "staging_enabled",
 ]
-
-#: P2B: the mode is declared in `menhir.config.snapshot_mode`, not parsed here. This module used
-#: to own the env read and compare it to a literal; that is exactly the shape that lets `receive`
-#: drift into doing something `shadow` should. Re-exported so existing callers and tests keep
-#: their import site.
-MODE_OFF = SnapshotReceiveMode.OFF.value
-MODE_STAGING = SnapshotReceiveMode.RECEIVE.value
 
 _DISABLED_MESSAGE = (
     "snapshot receive is disabled. It is an operator surface (plan P2A/P2B), enabled only by "
@@ -94,6 +89,24 @@ def _receiver() -> StagingReceiver:
     would be a second place for state to live.
     """
     return StagingReceiver(_staging_root())
+
+
+_T = TypeVar("_T")
+
+#: The receiver does synchronous directory scans, hashing and file writes. They run off the event
+#: loop, but one at a time: until now the loop itself serialized them, and the receiver has no
+#: locking of its own, so letting two run in parallel threads would be a new race.
+_RECEIVER_LOCK = threading.Lock()
+
+
+def _serialized(call: Callable[[], _T]) -> _T:
+    with _RECEIVER_LOCK:
+        return call()
+
+
+async def _in_worker(call: Callable[[], _T]) -> _T:
+    """Run a blocking receiver call on a worker thread, keeping the event loop free."""
+    return await asyncio.to_thread(_serialized, call)
 
 
 def _principal() -> str:
@@ -171,12 +184,15 @@ class BeginProjectSnapshotTool(_StagingTool):
             chunk_bytes: Optional chunk size, bounded by the server's hard ceiling.
         """
         self._guard()
+        principal = _principal()
         try:
-            record = _receiver().begin(
-                principal=_principal(),
-                project_key=project_key,
-                declared_bytes=int(declared_bytes),
-                chunk_bytes=int(chunk_bytes) if chunk_bytes else None,
+            record = await _in_worker(
+                lambda: _receiver().begin(
+                    principal=principal,
+                    project_key=project_key,
+                    declared_bytes=int(declared_bytes),
+                    chunk_bytes=int(chunk_bytes) if chunk_bytes else None,
+                )
             )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
@@ -230,14 +246,17 @@ class PutProjectSnapshotChunkTool(_StagingTool):
             digest: SHA-256 of the decoded bytes, lowercase hex.
         """
         self._guard()
+        principal = _principal()
         try:
-            record = _receiver().put_chunk(
-                upload_id=upload_id,
-                principal=_principal(),
-                index=int(index),
-                data_b64=data_b64,
-                declared_len=int(declared_len),
-                digest=digest,
+            record = await _in_worker(
+                lambda: _receiver().put_chunk(
+                    upload_id=upload_id,
+                    principal=principal,
+                    index=int(index),
+                    data_b64=data_b64,
+                    declared_len=int(declared_len),
+                    digest=digest,
+                )
             )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
@@ -257,8 +276,11 @@ class GetProjectSnapshotStatusTool(_StagingTool):
     async def endpoint(self, upload_id: str) -> str:
         """Return state, received/missing chunks, and any sanitized failure code."""
         self._guard()
+        principal = _principal()
         try:
-            record = _receiver().status(upload_id=upload_id, principal=_principal())
+            record = await _in_worker(
+                lambda: _receiver().status(upload_id=upload_id, principal=principal)
+            )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
         return self.render_json(_record_json(record))
@@ -277,8 +299,11 @@ class AbortProjectSnapshotTool(_StagingTool):
     async def endpoint(self, upload_id: str) -> str:
         """Cancel the upload and drop its bytes. Repeating this is not an error."""
         self._guard()
+        principal = _principal()
         try:
-            record = _receiver().abort(upload_id=upload_id, principal=_principal())
+            record = await _in_worker(
+                lambda: _receiver().abort(upload_id=upload_id, principal=principal)
+            )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
         return self.render_json(_record_json(record))

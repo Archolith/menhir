@@ -215,8 +215,10 @@ class SnapshotLimits:
     max_total_bytes: int = 256 * 1024 * 1024
     #: The uploaded archive itself. Owner-approved pilot candidate.
     max_compressed_bytes: int = 64 * 1024 * 1024
-    #: Zip-bomb guard: expanded bytes divided by compressed bytes, checked during extraction.
-    max_expansion_ratio: float = 20.0
+    #: Zip-bomb guard: expanded bytes divided by compressed bytes, per archive entry, enforced by
+    #: `archive_plan.plan_archive`. Source text compresses 3-5x and minified or generated files
+    #: perhaps 20x, so 100 sits far above any real repository and far below a bomb (1000x+).
+    max_expansion_ratio: float = 100.0
     #: One path, UTF-8 bytes.
     max_path_bytes: int = 1024
     #: One path segment, UTF-8 bytes. 255 is the common filesystem ceiling.
@@ -231,9 +233,9 @@ class SnapshotLimits:
             )
 
 
-#: The current envelope: approved pilot quotas plus an unmeasured chunk size. Import this rather
-#: than constructing SnapshotLimits() ad hoc, so P2A's measured update lands in one place. The name
-#: stays PROVISIONAL until `chunk_bytes` is measured -- that is the value gating P2B.
+#: The current envelope: approved pilot quotas plus the P2A-measured chunk size. Import this
+#: rather than constructing SnapshotLimits() ad hoc, so a later measured update lands in one place.
+#: The name stays PROVISIONAL because `max_file_bytes` and the quotas are still untested policy.
 PROVISIONAL_LIMITS = SnapshotLimits()
 
 
@@ -382,15 +384,21 @@ class SnapshotManifest:
         byte total and tree digest must match the records rather than being believed.
         """
         try:
-            protocol_version = int(raw["protocol_version"])
-            policy_version = int(raw["policy_version"])
+            protocol_version = _strict_int(raw["protocol_version"])
+            policy_version = _strict_int(raw["policy_version"])
             display_name = str(raw["display_name"])
-            declared_count = int(raw["file_count"])
-            declared_bytes = int(raw["total_bytes"])
+            declared_count = _strict_int(raw["file_count"])
+            declared_bytes = _strict_int(raw["total_bytes"])
             declared_digest = str(raw["tree_digest"])
+            deleted_count = _strict_int(raw.get("deleted_count") or 0)
+            if deleted_count < 0:
+                raise ValueError("deleted_count must not be negative")
             raw_files = raw["files"]
             if not isinstance(raw_files, list):
                 raise TypeError("files must be a list")
+            raw_omissions = raw.get("omissions") or []
+            if not isinstance(raw_omissions, list):
+                raise TypeError("omissions must be a list")
         except (KeyError, TypeError, ValueError) as exc:
             raise BundleFormatError(ERR_MANIFEST_MALFORMED, str(exc)) from exc
 
@@ -404,9 +412,14 @@ class SnapshotManifest:
         records: list[FileRecord] = []
         for entry in raw_files:
             try:
-                path = normalize_bundle_path(str(entry["path"]), limits)
-                size = int(entry["size"])
-                sha = str(entry["sha256"])
+                raw_path = entry["path"]
+                if not isinstance(raw_path, str):
+                    raise TypeError("path must be a string")
+                path = normalize_bundle_path(raw_path, limits)
+                size = _strict_int(entry["size"])
+                sha = entry["sha256"]
+                if not isinstance(sha, str):
+                    raise TypeError("sha256 must be a string")
                 executable = bool(entry.get("executable", False))
             except BundlePathError:
                 raise
@@ -435,23 +448,36 @@ class SnapshotManifest:
             # useful anyway and the code is what a caller acts on.
             raise BundleFormatError(ERR_MANIFEST_DIGEST_MISMATCH)
 
-        omissions = tuple(
-            Omission(path=str(item["path"]), reason=str(item["reason"]))
-            for item in (raw.get("omissions") or [])
-            if isinstance(item, Mapping) and "path" in item and "reason" in item
-        )
+        # An omission the server drops reads as a deletion, so a malformed one is refused rather
+        # than skipped.
+        omissions: list[Omission] = []
+        for item in raw_omissions:
+            if (
+                not isinstance(item, Mapping)
+                or not isinstance(item.get("path"), str)
+                or not isinstance(item.get("reason"), str)
+            ):
+                raise BundleFormatError(ERR_MANIFEST_MALFORMED, "omission must have a path and reason")
+            omissions.append(Omission(path=item["path"], reason=item["reason"]))
         return cls(
             display_name=display_name,
             files=ordered,
-            omissions=omissions,
+            omissions=tuple(omissions),
             project_id=(str(raw["project_id"]) if raw.get("project_id") else None),
             source_id=(str(raw["source_id"]) if raw.get("source_id") else None),
             provenance=GitProvenance.from_mapping(raw.get("provenance")),
             protocol_version=protocol_version,
             policy_version=policy_version,
-            deleted_count=int(raw.get("deleted_count") or 0),
+            deleted_count=deleted_count,
             _tree_digest=actual_digest,
         )
+
+
+def _strict_int(value: Any) -> int:
+    """An integer as JSON spells it. Refuses bool, float and numeric strings instead of coercing."""
+    if type(value) is not int:
+        raise TypeError("expected an integer")
+    return value
 
 
 def _check_unique(records: Sequence[FileRecord]) -> None:

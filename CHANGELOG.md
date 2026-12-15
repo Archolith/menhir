@@ -1,3 +1,17 @@
+## 2026-12-15 - Snapshot bundles stay inside the repository and inside the limits
+
+- `menhir sync` no longer follows a symlink or Windows junction at a tracked path (or in a parent
+  directory) out of the repository; such paths are omitted, and `write_bundle` re-checks containment.
+- The archive planner enforces `SnapshotLimits.max_expansion_ratio` (now 100, the value it already
+  used), refuses entries claiming bytes from zero compressed bytes, and checks the raw entry name so
+  a backslash is refused on Windows too.
+- The file-count limit counts only files that would be bundled, so a late `.env` refusal is not hidden.
+- `prod.env`-style names are refused as secret risks. Manifest parsing refuses malformed omissions
+  and bool/float/negative counts instead of crashing or coercing. A failed `git status` stops the sync.
+- Upload client: broken replies, empty MCP content and bad chunk plans become upload errors and abort
+  the reservation. Keyless loopback now hides the snapshot staging tools; staging endpoints run their
+  file work off the event loop.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
@@ -191,20 +205,3 @@
   160 characters at most); a declaration with no body keeps its first source line. Scanner
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
-
-## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
-
-- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
-  process (once per xdist worker, no on-disk cache) and shared by the census
-  tests that used to re-walk and re-parse it. Assertions unchanged.
-- The `timing` lane collects only the files in `tests/timing_files.txt`
-  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
-  platform and online jobs of both workflows);
-  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
-  that list.
-- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
-  the per-test `DETACH DELETE` is unchanged.
-- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
-  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
-  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
-  bound) moved to the timing lane. No assertion changed.
