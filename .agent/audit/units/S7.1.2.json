@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "S7.1.2",
+  "title": "Cypher dialect and query builder",
+  "responsibility": "The engine-neutral Cypher dialect (Neo4j versus Falkor spellings of now, labels and property removal), the Cypher fluent query builder, and shared Cypher fragments. Owns src/menhir/infrastructure/cypher_dialect.py and cypher.py.",
+  "parent": "S7.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/cypher_dialect.py",
+    "src/menhir/infrastructure/cypher.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/falkor.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/infrastructure/consolidation_queries_core.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/cypher_dialect.py#CypherDialect",
+    "src/menhir/infrastructure/cypher_dialect.py#dialect_for",
+    "src/menhir/infrastructure/cypher_dialect.py#literal_identifier",
+    "src/menhir/infrastructure/cypher.py#Cypher",
+    "src/menhir/infrastructure/cypher.py#non_derived_view_cypher",
+    "src/menhir/infrastructure/cypher.py#build_reset_or_fail_query"
+  ],
+  "tests": [
+    "tests/infrastructure/test_cypher_dialect.py",
+    "tests/infrastructure/test_cypher_dialect_live.py",
+    "tests/test_cypher.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/cypher_dialect.py: literal_identifier (68-76) accepts only [A-Za-z_][A-Za-z0-9_]* and raises ValueError otherwise; CypherDialect.labels (136-146) writes only validated literal labels on Falkor and uses :$($param) on Neo4j."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/cypher_dialect.py: dialect_for (201-208) reads type(repository).cypher_engine and returns the Falkor dialect only for 'falkor'; any other value gets the Neo4j dialect."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/cypher_dialect.py: on Falkor, now and now_params (122-128) bind a $param holding _falkor_now() (86-92), a datetime.now(UTC).isoformat() string that tests/infrastructure/test_cypher_dialect.py::test_falkor_now_is_encode_instant_spelling checks is unchanged by encode_instant; on Neo4j they render datetime()."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/cypher_dialect.py: remove_keys (152-167) and keep_only_keys (169-194) render static REMOVE/SET on Falkor and FOREACH on Neo4j; with no keys remove_keys renders SET x += {} on both engines (162) while keep_only_keys on Falkor with nothing kept renders SET x = {} (185)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/cypher.py: memory_timestamp_cypher (31-67) returns null for unsupported input through its final ELSE null (63-66), and memory_recency_cypher (70-77) uses raw fields when native is true and normalized timestamps otherwise."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/cypher.py: the Cypher builder (80-281) merges consecutive WHERE, SET, ON_CREATE_SET, ON_MATCH_SET and RETURN operations (_MERGEABLE 99-102, _merge_consecutive_ops 221-233)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/cypher.py: non_derived_view_cypher (371-390) requires not is_view, not is_quantstate and view_kind IS NULL, and ENTITY_METADATA_FIELDS (406-466) must stay below it (comment 404-405); EPISODE_NOT_MARKED is marker_absent_cypher('n') (368)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/cypher.py: build_reset_or_fail_query (569-618) adds EPISODE_NOT_MARKED to the WHERE (591) and gates on $max_attempts exhaustion (593-595); FORCE_RESET_SET is at 624-637."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
