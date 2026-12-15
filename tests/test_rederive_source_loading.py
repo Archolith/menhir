@@ -240,7 +240,10 @@ def test_apply_guard_is_null_safe_on_both_dialects(store_cls, flagged_at, kind, 
     """``coalesce(toString(x['rederive_flagged_at']), '') = coalesce($flagged_at, '')`` on both
     dialect paths, so a NULL stored value matches a None/'' param instead of failing CAS forever.
     No ``datetime()`` may appear on the Falkor path."""
-    store = store_cls([
+    # S1 W4: an entity apply first reads the Entity's own fence key (key_from_uuid) and verifies it
+    # against the loaded key; that lookup is not part of the fence sequence asserted below.
+    lead = [[{"fence_key": NAMESPACE}]] if kind == "entity" else []
+    store = store_cls(lead + [
         [],  # the fence lock
         [{"epoch": EPOCH, "erasing_ops": 0, "marked": []}],  # COPY_RECHECK_CYPHER
         [{"c": 1}],  # the write
@@ -255,6 +258,7 @@ def test_apply_guard_is_null_safe_on_both_dialects(store_cls, flagged_at, kind, 
     )
 
     assert applied is True
+    store.calls = store.calls[len(lead):]
     write_query = store.calls[2][0]
     guard = f"coalesce(toString({var}['rederive_flagged_at']), '') = coalesce($flagged_at, '')"
     assert guard in write_query
