@@ -16,7 +16,7 @@ from menhir.infrastructure.self_binding import (
 )
 from menhir.domain.utils import source_confidence_for
 
-from menhir.infrastructure.publish_fence import FenceLost
+from menhir.infrastructure.publish_fence import find_fence_exception
 from menhir.infrastructure.telemetry import (
     record_lifecycle_event,
     record_mcp_event,
@@ -112,9 +112,9 @@ async def stamp_and_finalize(
                 await _fenced_write_off_loop(
                     ctx, lambda ex: link_self_tiers(namespace, **_executor_kw(ex))
                 )
-            except FenceLost:
-                raise  # the worker requeues; never swallowed as a best-effort failure
-            except Exception:
+            except Exception as exc:
+                if find_fence_exception(exc) is not None:
+                    raise  # the worker requeues; never swallowed as a best-effort failure
                 logger.debug(
                     "link_self_tiers failed episode_id=%s", ctx.episode_uuid, exc_info=True
                 )
@@ -297,9 +297,9 @@ async def stamp_and_finalize(
             [e for e in extracted_edges if not getattr(e, "fact_source", None)],
             _compose_ctx_episode_body(ctx),
         )
-    except FenceLost:
-        raise
-    except Exception:
+    except Exception as exc:
+        if find_fence_exception(exc) is not None:
+            raise
         logger.warning(
             "Edge fact repair failed (best-effort) episode_id=%s", ctx.episode_uuid, exc_info=True
         )
@@ -336,9 +336,9 @@ async def stamp_and_finalize(
                 corr_result = await correlation_service.check_correlation(
                     node.uuid, node_query, namespace=namespace,
                 )
-            except FenceLost:
-                raise
-            except Exception:
+            except Exception as exc:
+                if find_fence_exception(exc) is not None:
+                    raise
                 logger.warning(
                     "Correlation check failed for node=%s (best-effort)", node.uuid, exc_info=True
                 )
@@ -359,9 +359,9 @@ async def stamp_and_finalize(
                     "Correlation check: node=%s related=%d merged=%d conflicts=%d",
                     node.uuid, corr_result.related, corr_result.merged, corr_result.conflicts,
                 )
-    except FenceLost:
-        raise
-    except Exception:
+    except Exception as exc:
+        if find_fence_exception(exc) is not None:
+            raise
         logger.warning("Correlation check failed (best-effort)", exc_info=True)
     # #655: persist conflicts found at write time instead of waiting for consolidation.
     if conflict_pairs and ctx.lifecycle_service is not None:
@@ -372,9 +372,9 @@ async def stamp_and_finalize(
             await asyncio.to_thread(_fence_check, ctx)
             try:
                 recorded = await ctx.lifecycle_service.record_conflict_pair(source_uuid, target_uuid)
-            except FenceLost:
-                raise
-            except Exception:
+            except Exception as exc:
+                if find_fence_exception(exc) is not None:
+                    raise
                 logger.warning(
                     "Conflict queue write failed for %s <-> %s (best-effort)",
                     source_uuid, target_uuid, exc_info=True,
@@ -412,9 +412,9 @@ async def stamp_and_finalize(
                     source_node_uuid=node_uuid,
                     source_episode_uuid=resolved_episode_uuid,
                 )
-            except FenceLost:
-                raise
-            except Exception:
+            except Exception as exc:
+                if find_fence_exception(exc) is not None:
+                    raise
                 logger.warning(
                     "Rehydrate node failed (best-effort) node=%s episode_id=%s",
                     node_uuid, ctx.episode_uuid, exc_info=True,
