@@ -8,7 +8,7 @@ from typing import Any
 
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
-from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY_FALKOR
+from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
 from menhir.infrastructure.erasure_fence import (
     fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
@@ -453,7 +453,7 @@ class FalkorTurnEvidenceRepository:
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 4))
         rows = self._repo.execute(
-            PRECEDING_TURN_QUERY_FALKOR,
+            PRECEDING_TURN_QUERY,
             params={"turn_id": turn_id, "limit": safe_limit, "namespace": namespace},
         )
         return [dict(row) for row in reversed(rows)]

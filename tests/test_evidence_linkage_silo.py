@@ -23,9 +23,15 @@ from menhir.infrastructure.falkor import FalkorLiteRepository
 pytestmark = pytest.mark.unit
 
 
+class _NativeMock(MagicMock):
+    """A FalkorLiteRepository stand-in carrying the marker `dialect_for` reads."""
+
+    cypher_engine = "falkor"
+
+
 def _repo(rows, *, native: bool = False) -> EpisodeLifecycleRepository:
     repo = EpisodeLifecycleRepository.__new__(EpisodeLifecycleRepository)
-    repo.neo4j = MagicMock(spec=FalkorLiteRepository) if native else MagicMock()
+    repo.neo4j = _NativeMock(spec=FalkorLiteRepository) if native else MagicMock()
     repo.neo4j.execute.return_value = rows
     return repo
 

@@ -253,7 +253,7 @@ class EpisodeReadyMixin:
             coverage_set_clauses("n", "READY", clock_expr=self._clock_expression)
         )
         # FalkorDB rejects the correlated NOT EXISTS marker subquery: use OPTIONAL MATCH there.
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             marker_guard = ""
             marker_lookup = (
                 f'{marker_native_match_cypher("t", "_emt", id_prop="turn_id")}\n'

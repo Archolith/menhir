@@ -7,8 +7,23 @@ projection that an earlier attempt never enqueued.
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import NamedTuple, Protocol
 from uuid import uuid4
+
+
+class EvidenceProjectionAdapter(Protocol):
+    """The adapter surface projection needs; ``find_pending_evidence_projection_uuid`` is optional."""
+
+    def create_evidence_projection(
+        self,
+        *,
+        turn_evidence_uuid: str,
+        projection_uuid: str,
+        name: str,
+        session_id: str,
+        user_id: str,
+        namespace: str | None,
+    ) -> str | None: ...
 
 
 class ProjectionOutcome(NamedTuple):
@@ -20,7 +35,7 @@ class ProjectionOutcome(NamedTuple):
 
 
 def project_admitted_turn(
-    adapter: Any,
+    adapter: EvidenceProjectionAdapter,
     *,
     turn_evidence_uuid: str,
     session_id: str,

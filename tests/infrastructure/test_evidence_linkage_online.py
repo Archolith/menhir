@@ -126,3 +126,55 @@ def test_null_namespace_turn_round_trips_on_falkor_sentinel(repo) -> None:
     _, turn = _seed(repo, namespace=None)
     adapter = MemoryGraphAdapter(neo4j=repo)
     assert adapter.fetch_turn_evidence(turn) is not None
+
+
+def _seed_dialogue(repo, namespace: str) -> tuple[str, str, str]:
+    """Two earlier turns (user, assistant) and an anchor turn, in one session."""
+    from datetime import UTC, datetime, timedelta
+
+    from menhir.infrastructure.falkor import encode_instant
+
+    base = datetime.now(UTC)
+    ids = [f"t-{uuid4().hex}" for _ in range(3)]
+    for i, (turn, role) in enumerate(zip(ids, ["user", "assistant", "user"], strict=True)):
+        at = base + timedelta(seconds=i)
+        repo.execute(
+            "CREATE (:TurnEvidence {turn_id:$t, role:$r, declarant:$r, text:$x, session_id:'s', "
+            "namespace:$ns, turn_key:$t, recorded_at:$at, occurred_at:$at})",
+            {"t": turn, "r": role, "x": f"text {i}", "ns": namespace,
+             "at": encode_instant(at) if isinstance(repo, FalkorLiteRepository) else at},
+        )
+    return ids[0], ids[1], ids[2]
+
+
+def test_preceding_context_blank_namespace_and_marker(repo) -> None:
+    adapter = MemoryGraphAdapter(neo4j=repo)
+    first, second, anchor = _seed_dialogue(repo, "default")
+    got = adapter.load_preceding_turn_evidence_context(anchor, namespace="  ", limit=4)
+    assert [r["turn_id"] for r in got] == [first, second]
+    _mark(repo, first)
+    got = adapter.load_preceding_turn_evidence_context(anchor, namespace="default", limit=4)
+    assert [r["turn_id"] for r in got] == [second]
+    _mark(repo, anchor)
+    assert adapter.load_preceding_turn_evidence_context(anchor, namespace="default") == []
+
+
+def test_preceding_context_refused_while_fence_held(repo) -> None:
+    adapter = MemoryGraphAdapter(neo4j=repo)
+    _, _, anchor = _seed_dialogue(repo, "alpha")
+    repo.execute(
+        "MERGE (f:EvidenceNamespaceFence {namespace_key:'alpha'}) SET f.erasing_ops = ['op-1']")
+    assert adapter.load_preceding_turn_evidence_context(anchor, namespace="alpha") == []
+
+
+def test_load_user_evidence_skips_marked_turns_and_held_fence(repo) -> None:
+    adapter = MemoryGraphAdapter(neo4j=repo)
+    first, _, anchor = _seed_dialogue(repo, "beta")
+    rows = adapter._turn_evidence.load_user_evidence("beta")
+    assert {r["uuid"] for r in rows} == {first, anchor}
+    _mark(repo, first)
+    rows = adapter._turn_evidence.load_user_evidence("beta")
+    assert {r["uuid"] for r in rows} == {anchor}
+    repo.execute(
+        "MERGE (f:EvidenceNamespaceFence {namespace_key:'beta'}) SET f.erasing_ops = ['op-1']")
+    assert adapter._turn_evidence.load_user_evidence("beta") == []

@@ -85,8 +85,8 @@ class TestNeo4jReaders:
 class TestFalkorReadsUseNativeMarkerForm:
     """FalkorDB rejects `NOT EXISTS { MATCH (:ErasureMarker {subject_uuid: t.turn_id}) }`."""
 
-    def test_preceding_turn_falkor_variant(self):
-        from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY_FALKOR as q
+    def test_preceding_turn_is_portable(self):
+        q = PRECEDING_TURN_QUERY
 
         assert "NOT EXISTS" not in q
         assert "OPTIONAL MATCH (_emc:ErasureMarker" in q

@@ -235,7 +235,7 @@ class EvidenceProjectionMixin:
         ErasureMarker. A refusal yields no linked row -> False.
         """
         warn_if_on_event_loop("link_episode_admission")
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         marker_lookup = (
             "OPTIONAL MATCH (_em_e:ErasureMarker {subject_uuid: $episode_uuid})\n"
             "            OPTIONAL MATCH (_em_t:ErasureMarker {subject_uuid: $turn_evidence_uuid})\n"
