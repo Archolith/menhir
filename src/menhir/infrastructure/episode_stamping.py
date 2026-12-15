@@ -120,10 +120,18 @@ class EpisodeStampingRepository(_EpisodeGraphTime):
                 "n.scope = 'SESSION'",
                 "n.source = $source",
                 "n.source_confidence = $source_confidence",
-                "n.user_flagged = CASE WHEN $bootstrap_scope IS NOT NULL THEN true"
+                # Pin state follows the queue twin's CURRENT stored values (read in this
+                # statement), never the values the worker read at claim time: an unflag, flag
+                # or priority change landing after the claim must not be undone here. Without
+                # a linked queue twin the worker's scope is the only source.
+                "n.user_flagged = CASE WHEN q IS NOT NULL THEN coalesce(q.user_flagged, false)"
+                " WHEN $bootstrap_scope IS NOT NULL THEN true"
                 " ELSE coalesce(n.user_flagged, false) END",
-                "n.bootstrap_scope = CASE WHEN $bootstrap_scope IS NULL"
-                " THEN n.bootstrap_scope ELSE $bootstrap_scope END",
+                "n.bootstrap_scope = CASE WHEN q IS NOT NULL THEN q.bootstrap_scope"
+                " WHEN $bootstrap_scope IS NULL THEN n.bootstrap_scope"
+                " ELSE $bootstrap_scope END",
+                "n.pin_priority = CASE WHEN q IS NOT NULL THEN q.pin_priority"
+                " ELSE n.pin_priority END",
                 "n.session_id = $session_id",
                 "n.user_id = $user_id",
                 "n.namespace = $namespace",
@@ -147,13 +155,21 @@ class EpisodeStampingRepository(_EpisodeGraphTime):
                 episodic_params["belief_commit"] = belief_commit
                 episodic_params["belief_branch"] = belief_branch
 
+            # The publish link (q.resolved_episode_uuid) precedes this statement in the worker,
+            # so a flag/unflag landing before the link reached only q; reading q here closes
+            # that window. The no-op write on q takes its lock first, serialising against a
+            # concurrent flag/unflag of the pair.
             episodic_query = (
-                Cypher()
-                .match("(n:Episodic)")
-                .where("n.uuid IN $uuids")
-                .set(episodic_sets)
-                .return_raw("count(DISTINCT n) AS nodes_touched")
-                .build()
+                "MATCH (n:Episodic) WHERE n.uuid IN $uuids "
+                "OPTIONAL MATCH (q:Episodic) "
+                f"WHERE q.resolved_episode_uuid = n.uuid AND q.uuid <> n.uuid "
+                f"AND {same_tenant_cypher('q', 'n')} "
+                "WITH n, collect(q) AS qs "
+                "WITH n, head(qs) AS q "
+                "FOREACH (_ IN CASE WHEN q IS NULL THEN [] ELSE [1] END | "
+                "SET q.user_flagged = coalesce(q.user_flagged, false)) "
+                f"SET {', '.join(episodic_sets)} "
+                "RETURN count(DISTINCT n) AS nodes_touched"
             )
             episodic_rows = self._execute(episodic_query, params=episodic_params, executor=neo4j)
             if episodic_rows:

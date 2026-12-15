@@ -79,13 +79,18 @@ def test_pin_counts_use_the_same_filter_as_the_pin_list() -> None:
     clauses, expected_params = _flagged_pin_filter("ws", "tenant-a")
     assert expected_params["tenant_namespaces"] == ["tenant-a"]
     assert "group_ids" not in expected_params
-    twin_clause = _flagged_twin_exclusion_cypher()
+    twin_clause = _flagged_twin_exclusion_cypher(render_native=False)
     for query, params in neo4j.calls:
         assert all(clause in query for clause in clauses)
         assert {k: v for k, v in params.items() if k != "limit"} == expected_params
-        # List, counts and version all exclude the Graphiti twin the same way,
-        # so counts/version describe exactly the returned set.
+        # List, counts and version all suppress the Graphiti twin only when its
+        # same-tenant queue twin would itself be returned by the same read.
         assert twin_clause in query
+        assert "coalesce(_q.user_flagged, false) = true" in query
+        assert "_q.bootstrap_scope IN $allowed_scopes" in query
+        assert "collect(CASE WHEN _qv THEN _q.uuid END) AS _qs" in query
+        assert "WHERE size(_qs) = 0" in query
+        assert "WITH n, _q WHERE _q IS NULL" not in query
 
 def test_stamping_a_flagged_ingest_flags_the_graphiti_twin_too() -> None:
     neo4j = _RecordingNeo4j([{"nodes_touched": 1}])
@@ -98,7 +103,7 @@ def test_stamping_a_flagged_ingest_flags_the_graphiti_twin_too() -> None:
         source="agent", source_confidence=0.9, namespace="ns", bootstrap_scope="general",
     )
     query, params = neo4j.calls[0]
-    assert "n.user_flagged = CASE WHEN $bootstrap_scope IS NOT NULL THEN true" in query
+    assert "n.user_flagged = CASE WHEN q IS NOT NULL THEN coalesce(q.user_flagged, false)" in query
     assert params["bootstrap_scope"] == "general"
 
 

@@ -100,26 +100,34 @@ def _flagged_pin_filter(
     return where, params
 
 
-def _flagged_twin_exclusion_cypher() -> str:
-    """Exclude a Graphiti twin when its same-tenant queue twin is also flagged.
+def _flagged_twin_exclusion_cypher(render_native=False) -> str:
+    """Suppress a Graphiti twin only when its queue twin would itself be returned.
 
-    Both twins are now flagged -- the queue twin carries ``user_flagged=true``
-    and the Graphiti twin is stamped flagged for a bootstrap ingest -- so
-    without this the same memory would be returned twice. The queue twin is
-    kept. ``OPTIONAL MATCH ... WITH n, _q WHERE _q IS NULL`` is used instead of
-    an existence subquery because FalkorDB rejects that form when the
-    pattern property compares against another node.
-    Same-tenant is both the requested scope (``tenant_scope_cypher('_q')`` on
-    the shared ``$tenant_namespaces`` param) and pairwise canonical equality
-    with ``n`` (``same_tenant_cypher``), so a foreign queue node pointing at
-    ``n`` never suppresses it, scoped or unscoped.
+    Both twins may be flagged, so without this the same memory is listed twice;
+    the queue twin is kept. A twin ``n`` is suppressed only when a same-tenant
+    queue twin ``_q`` (``_q.resolved_episode_uuid = n.uuid``) is itself in the
+    pin set: flagged, scope in ``$allowed_scopes``, non-structural, same tenant
+    and visible. A pin held only by ``n`` (or whose queue twin is out of scope)
+    therefore stays listed.
+
+    The visibility predicate is projected per node (``_qv``) rather than put in
+    the OPTIONAL MATCH WHERE: FalkorDB does not evaluate its pattern
+    comprehensions there, and an existence subquery comparing against another
+    node is rejected. ``collect`` skips nulls, so ``size(_qs) = 0`` means
+    "no qualifying queue twin".
     """
+    q_visibility = default_recall_visibility_cypher("_q", native=render_native)
     return (
         "OPTIONAL MATCH (_q:Episodic) "
         "WHERE _q.resolved_episode_uuid = n.uuid "
+        "AND coalesce(_q.user_flagged, false) = true "
+        "AND _q.bootstrap_scope IN $allowed_scopes "
+        f"AND {non_structural_memory_cypher('_q')} "
         f"AND {tenant_scope_cypher('_q')} "
         f"AND ({same_tenant_cypher('_q', 'n')}) "
-        "WITH n, _q WHERE _q IS NULL"
+        f"WITH n, _q, (CASE WHEN _q IS NULL THEN false ELSE ({q_visibility}) END) AS _qv "
+        "WITH n, collect(CASE WHEN _qv THEN _q.uuid END) AS _qs "
+        "WHERE size(_qs) = 0"
     )
 
 flagged_pin_filter = _flagged_pin_filter
@@ -157,7 +165,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
             builder.with_clause(
                 f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
             ).where("_vis")
-        builder.raw(_flagged_twin_exclusion_cypher())
+        builder.raw(_flagged_twin_exclusion_cypher(render_native=native))
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS, "n.pin_priority AS pin_priority")
@@ -202,7 +210,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
             MATCH (n)
             WHERE {" AND ".join(where)}
             {vis_clause}
-            {_flagged_twin_exclusion_cypher()}
+            {_flagged_twin_exclusion_cypher(render_native=native)}
             RETURN n.bootstrap_scope AS bootstrap_scope, count(n) AS pins
             """,
             params=params,
@@ -244,7 +252,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
             MATCH (n)
             WHERE {" AND ".join(where)}
             {vis_clause}
-            {_flagged_twin_exclusion_cypher()}
+            {_flagged_twin_exclusion_cypher(render_native=native)}
             WITH n ORDER BY n.uuid
             RETURN collect(n.uuid) AS uuids
             """,

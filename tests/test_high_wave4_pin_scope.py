@@ -118,6 +118,8 @@ def _flagged_call(namespace: str | None) -> tuple[str, dict[str, Any]]:
 def test_cf216_a_named_namespace_scopes_the_flagged_read() -> None:
     """readonly tier, returns MEMORY_RETURN_FIELDS (content and summary), and the workspace
     convention is that agents call this at the start of every session."""
+    from menhir.infrastructure.memory_queries_flagged import _flagged_twin_exclusion_cypher
+
     query, params = _flagged_call("tenant-a")
     # Tenant scope matches both twins: queue twin (namespace only) and Graphiti twin (group_id).
     assert (
@@ -127,11 +129,16 @@ def test_cf216_a_named_namespace_scopes_the_flagged_read() -> None:
     assert params["tenant_namespaces"] == ["tenant-a"]
     assert "$group_ids" not in query
     assert "group_ids" not in params
-    # Both twins are flagged now, so the Graphiti twin is excluded when its
-    # same-tenant queue twin exists (OPTIONAL MATCH style, Falkor-safe).
-    assert "OPTIONAL MATCH (_q:Episodic)" in query
+    # Both twins are flagged now, so the Graphiti twin is suppressed only when its
+    # same-tenant queue twin would itself be returned by this read (Falkor-safe form).
+    twin_clause = _flagged_twin_exclusion_cypher(render_native=False)
+    assert twin_clause in query
     assert "_q.resolved_episode_uuid = n.uuid" in query
-    assert "WITH n, _q WHERE _q IS NULL" in query
+    assert "coalesce(_q.user_flagged, false) = true" in query
+    assert "_q.bootstrap_scope IN $allowed_scopes" in query
+    assert "collect(CASE WHEN _qv THEN _q.uuid END) AS _qs" in query
+    assert "WHERE size(_qs) = 0" in query
+    assert "WITH n, _q WHERE _q IS NULL" not in query
 
 
 def test_cf216_default_namespace_maps_to_the_empty_group_id() -> None:
@@ -178,7 +185,8 @@ def test_cf216_bootstrap_version_is_scoped_with_the_rows_it_describes() -> None:
     # The version must describe exactly the returned set, twin exclusion included.
     assert "OPTIONAL MATCH (_q:Episodic)" in query
     assert "_q.resolved_episode_uuid = n.uuid" in query
-    assert "WITH n, _q WHERE _q IS NULL" in query
+    assert "coalesce(_q.user_flagged, false) = true" in query
+    assert "WHERE size(_qs) = 0" in query
 
 
 def test_cf216_tool_declares_namespace_so_the_pin_can_reach_it() -> None:
