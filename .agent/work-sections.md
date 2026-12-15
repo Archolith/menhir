@@ -10,6 +10,11 @@ This document divides `menhir` into **8 large sections** (`S1`–`S8`) and **27 
   - Use the listed **Code** and **Test** anchors as the starting point for `workflows/run_and_test.md` targeted verification.
   - Shared-infra changes in `S7` (e.g., `settings.py`, `runtime.py`, `schema.py`, `memory_graph_adapter*`, `pyproject.toml`) escalate to broader/full CI verification.
   - Keep product-capability changes in sync with `../../archolith-atlas` (`npm run check`).
+  - **Permanent section audits:** this document owns the parent subsection IDs. Accountable
+    review units (`Sx.y.z`), their owned/watched paths and the temporary unassigned baseline
+    live in the registry under [`audit/`](audit/README.md) — do not maintain a second
+    handwritten file list here. The **Code** anchors below are starting points, not ownership
+    assignments; an assignment is never inferred from a filename or an import alone.
 
 ---
 
