@@ -68,6 +68,21 @@ def _is_billing_value(value: object) -> bool:
     )
 
 
+def billing_marker_in_text(text: str) -> bool:
+    """Whether persisted failure text names a billing state: a billing code, prefix or message.
+
+    The text form of ``is_billing_state``. A failure re-read from ``processing_error`` has lost
+    its exception, so ``billing_hard_limit_reached`` or ``credit_balance_too_low`` survive only as
+    words in the message.
+    """
+    lowered = text.lower()
+    return (
+        any(code in lowered for code in _NOT_RETRYABLE_CODES)
+        or any(prefix in lowered for prefix in _NOT_RETRYABLE_CODE_PREFIXES)
+        or any(marker in lowered for marker in _NOT_RETRYABLE_MESSAGE_MARKERS)
+    )
+
+
 def is_billing_state(exc: BaseException) -> bool:
     """Whether a provider status error says billing/quota, by code, type or message."""
     if _is_billing_value(getattr(exc, "code", None)) or _is_billing_value(getattr(exc, "type", None)):

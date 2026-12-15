@@ -1,23 +1,13 @@
-"""`menhir sync`: send this machine's project structure to a remote Menhir.
+"""Local project preview and explicit metadata staging alongside legacy archive sync.
 
-Plan: ``.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md``.
-
-``--check`` runs entirely locally: it reads the repository, applies the selection policy, and
-prints what a sync WOULD upload, making no network call and writing no archive. Without it the
-same plan is built and then uploaded, which became possible once P2A measured the transport and
-P2B built the client.
-
-**A refusal stops a send, structurally.** The blocked check runs before the upload branch rather
-than inside it, so while a secret-risk path stands there is no code path that reaches the network.
-
-The report deliberately prints full paths for refusals and omissions. That is safe precisely
-because it never leaves the user's machine; the same strings are forbidden in anything the server
-logs or emits (plan invariant 5).
+Observation commands never enter the archive path. Local diagnostics and JSON may
+contain sensitive project names. Keep both out of server telemetry.
 """
 
 from __future__ import annotations
 
 import tempfile
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -32,6 +22,11 @@ from menhir.snapshot.bundler import (
     write_bundle,
 )
 from menhir.snapshot.policy import SelectionPolicy
+from menhir.snapshot.observation_envelope import (
+    EnvelopeError,
+    default_host_label,
+    validate_envelope,
+)
 from menhir.snapshot.protocol import PROVISIONAL_LIMITS, chunk_count
 from menhir.snapshot.upload_client import SnapshotUploader, SnapshotUploadError
 
@@ -69,7 +64,7 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
     echo(
         f"archive size    <= {upper_bound} bytes "
         f"({chunk_count(upper_bound, limits.chunk_bytes)} chunks at "
-        f"{limits.chunk_bytes}-byte chunks, provisional)"
+        f"{limits.chunk_bytes}-byte chunks)"
     )
     echo(f"tree digest     {manifest.tree_digest}")
 
@@ -107,12 +102,13 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
         echo("An override applies to the run you type it on; it is not remembered.")
 
 
-def _remote_target(settings: MemorySettings) -> tuple[str, str]:
-    """Resolve the remote URL and the key that can actually drive the snapshot tools.
+def _remote_target(settings: MemorySettings, *, observation: bool = False) -> tuple[str, str]:
+    """Resolve the remote URL and the key that can actually drive the receive tools.
 
-    Deliberately NOT `resolve_backend_auth_key`: that returns the agent key, and the receive tools
-    are operator-tier. Sending an agent key produces a permission refusal that says nothing about
-    tiers, so the caller would go looking for a broken server instead of a wrong key.
+    The source-archive snapshot tools are operator-tier, so that path takes the operator key only:
+    an agent key there produces a permission refusal that says nothing about tiers, and the caller
+    would go looking for a broken server instead of a wrong key. The observation tools are
+    agent-tier, so that path takes the agent key, then the legacy API key, then the operator key.
     """
     url = (settings.backend_url or "").strip()
     if not url:
@@ -121,6 +117,21 @@ def _remote_target(settings: MemorySettings) -> tuple[str, str]:
             "Run `menhir sync --check` to see what a sync would send, without a network call."
         )
         raise typer.Exit(code=2)
+
+    if observation:
+        key = (
+            (settings.agent_key or "").strip()
+            or (settings.api_key or "").strip()
+            or (settings.operator_key or "").strip()
+        )
+        if not key:
+            typer.echo(
+                "menhir sync --send-observation needs MENHIR_AGENT_KEY.\n"
+                "The observation tools are agent-tier; MENHIR_API_KEY or MENHIR_OPERATOR_KEY\n"
+                "also work, in that order after the agent key."
+            )
+            raise typer.Exit(code=2)
+        return url, key
 
     key = (settings.operator_key or "").strip()
     if not key:
@@ -151,8 +162,12 @@ def _upload(plan: BundlePlan, *, settings: MemorySettings) -> None:
 
     with tempfile.TemporaryDirectory(prefix="menhir-sync-") as workspace:
         archive = Path(workspace) / "bundle.zip"
-        with archive.open("wb") as handle:
-            write_bundle(plan, handle)
+        try:
+            with archive.open("wb") as handle:
+                write_bundle(plan, handle)
+        except (BundlerError, OSError) as exc:
+            echo(f"bundle failed   {exc}")
+            raise typer.Exit(code=1) from exc
 
         size = archive.stat().st_size
         echo("")
@@ -193,6 +208,63 @@ def _upload(plan: BundlePlan, *, settings: MemorySettings) -> None:
     echo("graph: that arrives with later phases of the snapshot plan.")
 
 
+def _observation(
+    path: Path, project_key: str | None, name: str | None = None, host_label: str | None = None
+) -> None:
+    from menhir.snapshot.observation import encode_observation
+    from menhir.snapshot.observation_scan import scan_observation
+
+    host_label = host_label or default_host_label()
+    root = path.resolve(strict=True)
+    scan_started_at = time.time_ns()
+    try:
+        envelope = validate_envelope(host_label, str(root), scan_started_at, name)
+    except EnvelopeError as exc:
+        typer.echo(
+            f"Observation upload refused ({ascii(exc.code)}): {ascii(str(exc))}", err=True
+        )
+        raise typer.Exit(code=1) from exc
+    try:
+        payload = encode_observation(scan_observation(root))
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Local observation failed: {ascii(str(exc))}", err=True)
+        raise typer.Exit(code=1) from exc
+    if project_key is None:
+        typer.echo(payload, nl=False)
+        typer.echo(f"Local preview only. Review {len(payload)} bytes for sensitive names.", err=True)
+        return
+
+    from menhir.snapshot.upload_client import ObservationUploader
+
+    url, key = _remote_target(MemorySettings.from_env(), observation=True)
+    try:
+        result = ObservationUploader(url, auth_key=key).upload_bytes(
+            payload,
+            project_key=project_key,
+            host_label=host_label,
+            root_path=str(root),
+            scan_started_at=scan_started_at,
+            name=envelope.name,
+            apply=True,
+        )
+    except SnapshotUploadError as exc:
+        typer.echo(
+            f"Observation upload refused ({ascii(exc.code)}): {ascii(str(exc))}. No source archive sent.",
+            err=True,
+        )
+        raise typer.Exit(code=1) from exc
+    if result.state != "VALIDATED":
+        typer.echo("Server did not confirm observation validation.", err=True)
+        raise typer.Exit(code=1)
+    applied = result.applied or {}
+    typer.echo(f"Validated {len(payload)} bytes. Staging receipt {ascii(result.upload_id)}.")
+    typer.echo(
+        f"Applied observation: {applied.get('outcome', 'unknown')} "
+        f"(project {applied.get('project_id', 'unknown')}, "
+        f"scan generation {applied.get('scan_generation', 'unknown')})"
+    )
+
+
 def sync(
     path: Annotated[
         Path | None, typer.Argument(help="Project directory (default: current directory).")
@@ -203,8 +275,23 @@ def sync(
             "--check", help="Report what would be uploaded. Local only: no network, no archive."
         ),
     ] = False,
+    observation: Annotated[
+        bool,
+        typer.Option("--observation", help="With --check, print structural JSON locally. Never upload."),
+    ] = False,
+    send_observation: Annotated[
+        str | None,
+        typer.Option("--send-observation", metavar="PROJECT_KEY", help="Stage structural JSON only."),
+    ] = None,
     name: Annotated[
         str | None, typer.Option("--name", help="Project display name (default: directory name).")
+    ] = None,
+    host_label: Annotated[
+        str | None,
+        typer.Option(
+            "--host-label",
+            help="Host label for the observation envelope (default: sanitized hostname).",
+        ),
     ] = None,
     allow_path: Annotated[
         list[str] | None,
@@ -214,12 +301,23 @@ def sync(
         ),
     ] = None,
 ) -> None:
-    """Send this repository's structure to a remote Menhir, or report what would be sent.
+    """Preview structural metadata or send a source archive to a remote Menhir.
 
-    `--check` is local only: it reads the repository, applies the selection policy and prints the
-    plan, making no network call and writing no archive. Without it, the same plan is built and
-    then actually uploaded.
+    Use --check --observation for an offline metadata preview. Use --check alone
+    to inspect the source archive plan. Plain sync uploads selected source files.
     """
+    if observation or send_observation is not None:
+        preview = observation and check and send_observation is None
+        send = bool(send_observation) and not observation and not check
+        if not (preview or send) or allow_path or (preview and name is not None):
+            typer.echo(
+                "Choose --check --observation or --send-observation PROJECT_KEY. "
+                "Omit --allow-path (and --name with --check --observation). No files sent.",
+                err=True,
+            )
+            raise typer.Exit(code=2)
+        return _observation(path or Path.cwd(), send_observation, name=name, host_label=host_label)
+
     policy = SelectionPolicy(
         max_file_bytes=PROVISIONAL_LIMITS.max_file_bytes,
         allowed_secret_paths=frozenset(allow_path or ()),
@@ -231,7 +329,7 @@ def sync(
             policy=policy,
             limits=PROVISIONAL_LIMITS,
         )
-    except BundlerError as exc:
+    except (BundlerError, OSError) as exc:
         typer.echo(f"{exc}")
         raise typer.Exit(code=1) from exc
 

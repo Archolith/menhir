@@ -113,7 +113,10 @@ class GetEnrichmentStatusTool(BaseTextTool):
                 timed_out=timed_out,
             )
 
-        row = effective_processing_row(await backend.fetch_episode_processing(normalized_uuid))
+        scope_kw: dict[str, str] = {"namespace": namespace} if namespace else {}
+        row = effective_processing_row(
+            await backend.fetch_episode_processing(normalized_uuid, **scope_kw)
+        )
         history = []
         if row is not None:
             history.append(

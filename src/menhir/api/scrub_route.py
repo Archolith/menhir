@@ -6,6 +6,7 @@ through ``scrub_payload`` before it leaves, and a detector failure withholds the
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, Callable, Coroutine
 
@@ -54,6 +55,6 @@ class ScrubbingAPIRoute(APIRoute):
 
         async def scrubbing_handler(request: Request) -> Response:
             response = await original_handler(request)
-            return _scrub_response(response)
+            return await asyncio.to_thread(_scrub_response, response)
 
         return scrubbing_handler

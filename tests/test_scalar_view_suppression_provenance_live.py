@@ -127,3 +127,35 @@ def test_historical_query_suppresses_nothing(seeded):
         "How many rare coins did I used to own?", rows, {ids["stale_mem"], ids["curr_mem"]}
     )
     assert plan.intent is QueryIntent.PREVIOUS_VALUE and not plan.any_suppressed
+
+
+@pytest.mark.parametrize("namespace", ["default", "", "team"])
+def test_suppression_scopes_both_assertions_and_the_view(namespace: str) -> None:
+    from unittest.mock import Mock
+
+    store = Mock()
+    store.execute.return_value = []
+    TypedAssertionRepository(store).suppressible_provenance(namespace=namespace, candidate_uuids=["n"])
+    query = store.execute.call_args.args[0]
+    params = store.execute.call_args.kwargs["params"]
+    expected = {"team"} if namespace == "team" else {"", "default"}
+    assert set(params["tenant_namespaces"]) == expected
+    for field in ("c.namespace", "a.namespace", "v.group_id"):
+        assert f"{field} IN $tenant_namespaces" in query
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("legacy", ["staleA.namespace", "currA.namespace", "v.group_id"])
+def test_mixed_default_spellings_suppress_only_stale_memory(test_neo4j_repo, legacy):
+    """#1277: any one of the three records can predate namespace normalization."""
+    ids = {key: uuidlib.uuid4().hex for key in ("subj", "stale_ep", "curr_ep", "stale_mem", "curr_mem")}
+    test_neo4j_repo.execute(
+        _SEED + f"\nSET {legacy} = ''", {**ids, "ns": "default", "old": OLD, "now": NOW},
+    )
+    candidates = [ids["stale_mem"], ids["curr_mem"]]
+    repo = TypedAssertionRepository(test_neo4j_repo)
+    for namespace in ("default", ""):
+        rows = repo.suppressible_provenance(namespace=namespace, candidate_uuids=candidates)
+        plan = plan_view_suppression("How many rare coins do I own right now?", rows, set(candidates))
+        assert plan.suppressed_uuids == {ids["stale_mem"]}
+    assert repo.suppressible_provenance(namespace="other", candidate_uuids=candidates) == []

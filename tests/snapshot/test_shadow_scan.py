@@ -7,14 +7,13 @@ repository, bundle it, extract it the way the server would, scan both ends with 
 and compare. Anything that differs is either a real loss or a fingerprint that is measuring the
 wrong thing -- and the second is the failure mode worth guarding, because it looks like the first.
 
-`project_scanner` is not modified by any of this. `test_local_scanning_is_untouched_by_this_work`
-asserts that directly rather than trusting the diff.
+Local scanning now shares the client's selection ruleset; `tests/test_scan_selection_parity.py`
+replaces the old guard that asserted `project_scanner` was unchanged.
 """
 
 from __future__ import annotations
 
 import io
-import subprocess
 import zipfile
 from pathlib import Path
 
@@ -192,26 +191,3 @@ def test_the_report_states_counts_and_does_not_assert_partial_index(
     fields = set(vars(report))
     assert {"files_discovered", "files_eligible", "files_indexed"} <= fields
     assert "partial_index" not in fields
-
-
-# --- the constraint on this work ------------------------------------------------------------------
-
-
-def test_local_scanning_is_untouched_by_this_work() -> None:
-    """The snapshot work must not change how a local scan behaves.
-
-    Asserted against git rather than by reading the diff: `project_scanner.py` is the local scan
-    path, and this phase consumes it without owning it. If the snapshot work ever needs the scanner
-    to behave differently, that is a conversation, not a commit.
-    """
-    scanner = Path("src/menhir/infrastructure/project_scanner.py")
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", "HEAD", "--", str(scanner)],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
-    assert changed.stdout.strip() == "", (
-        "project_scanner.py has uncommitted changes; local scanning is outside this work's scope"
-    )

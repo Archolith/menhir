@@ -36,3 +36,6 @@ deploy/changes/releases/** -text
 
 # Concurrent changelog entries merge without conflicts
 .agent/CHANGELOG.md merge=union
+.agent/CHANGELOG-archive.md merge=union
+CHANGELOG.md merge=union
+CHANGELOG-archive.md merge=union

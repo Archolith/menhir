@@ -27,6 +27,7 @@ from menhir.infrastructure.graph_repository_contracts import (
 )
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
 
 class FactoriesMixin:
@@ -102,6 +103,11 @@ class FactoriesMixin:
         )
 
         return FalkorViewProjectionRepairRepository(self._store)
+
+    def hosted_repositories(self) -> HostedRepositoryRegistry:
+        from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
+
+        return HostedRepositoryRegistry(self._store)
 
     def project_identity_bindings(self) -> ProjectIdentityBindingRepositoryContract:
         from menhir.infrastructure.falkor_backend.repairs_and_bindings import (

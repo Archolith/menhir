@@ -34,15 +34,17 @@ what plan invariant 5 forbids.
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+import threading
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from menhir.config.snapshot_mode import (
     SNAPSHOT_RECEIVE_MODE_ENV,
-    SnapshotReceiveMode,
     snapshot_receive_mode,
 )
 from menhir.mcp.contracts import ToolScope
-from menhir.mcp.service_access import get_mcp_session
+from menhir.mcp.service_access import get_mcp_session, get_pinned_namespace
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.snapshot.receive import ReceiveError, StagingReceiver, UploadRecord
@@ -56,13 +58,6 @@ __all__ = [
     "snapshot_receive_mode",
     "staging_enabled",
 ]
-
-#: P2B: the mode is declared in `menhir.config.snapshot_mode`, not parsed here. This module used
-#: to own the env read and compare it to a literal; that is exactly the shape that lets `receive`
-#: drift into doing something `shadow` should. Re-exported so existing callers and tests keep
-#: their import site.
-MODE_OFF = SnapshotReceiveMode.OFF.value
-MODE_STAGING = SnapshotReceiveMode.RECEIVE.value
 
 _DISABLED_MESSAGE = (
     "snapshot receive is disabled. It is an operator surface (plan P2A/P2B), enabled only by "
@@ -96,6 +91,46 @@ def _receiver() -> StagingReceiver:
     return StagingReceiver(_staging_root())
 
 
+def _swept_receiver() -> StagingReceiver:
+    """A receiver whose idle/terminal uploads have just been swept.
+
+    There is no background timer in this process, so the sweep runs on every operation (as the
+    observation tools do), not only on `begin`: an upload idle past its TTL must not be
+    revivable by a late chunk, and terminal bytes must not outlive their retention while only
+    status calls arrive.
+    """
+    receiver = _receiver()
+    receiver.sweep()
+    return receiver
+
+
+def _scope_namespace() -> str | None:
+    """The caller's pinned namespace, or None when unpinned (then ownership alone applies).
+
+    OBJECT tools cannot have the pin injected as an argument, so a pinned caller is held to
+    uploads begun in its own namespace here.
+    """
+    return get_pinned_namespace() or None
+
+
+_T = TypeVar("_T")
+
+#: The receiver does synchronous directory scans, hashing and file writes. They run off the event
+#: loop, but one at a time: until now the loop itself serialized them, and the receiver has no
+#: locking of its own, so letting two run in parallel threads would be a new race.
+_RECEIVER_LOCK = threading.Lock()
+
+
+def _serialized(call: Callable[[], _T]) -> _T:
+    with _RECEIVER_LOCK:
+        return call()
+
+
+async def _in_worker(call: Callable[[], _T]) -> _T:
+    """Run a blocking receiver call on a worker thread, keeping the event loop free."""
+    return await asyncio.to_thread(_serialized, call)
+
+
 def _principal() -> str:
     """The authenticated caller an upload is bound to (invariant 2).
 
@@ -108,6 +143,7 @@ def _principal() -> str:
 
 def _record_json(record: UploadRecord) -> dict[str, Any]:
     """The client-facing view: progress and identifiers, no content and no internal paths."""
+    missing = record.missing
     return {
         "ok": True,
         "upload_id": record.upload_id,
@@ -116,8 +152,8 @@ def _record_json(record: UploadRecord) -> dict[str, Any]:
         "total_chunks": record.total_chunks,
         "received_chunks": len(record.received),
         "received_bytes": record.received_bytes,
-        "missing_chunks": record.missing[:64],
-        "missing_count": len(record.missing),
+        "missing_chunks": missing[:64],
+        "missing_count": len(missing),
         "failure_code": record.failure_code,
     }
 
@@ -169,14 +205,20 @@ class BeginProjectSnapshotTool(_StagingTool):
             declared_bytes: Size of the archive the caller intends to send. A claim used for the
                 chunk plan and an early refusal; what actually lands is counted chunk by chunk.
             chunk_bytes: Optional chunk size, bounded by the server's hard ceiling.
+            namespace: Silo the upload belongs to (a pinned client is forced to its own). Later
+                chunk, status and abort calls from a pinned client reach only its own uploads.
         """
         self._guard()
+        principal = _principal()
         try:
-            record = _receiver().begin(
-                principal=_principal(),
-                project_key=project_key,
-                declared_bytes=int(declared_bytes),
-                chunk_bytes=int(chunk_bytes) if chunk_bytes else None,
+            record = await _in_worker(
+                lambda: _receiver().begin(
+                    principal=principal,
+                    project_key=project_key,
+                    declared_bytes=int(declared_bytes),
+                    chunk_bytes=None if chunk_bytes is None else int(chunk_bytes),
+                    namespace=namespace,
+                )
             )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
@@ -230,14 +272,19 @@ class PutProjectSnapshotChunkTool(_StagingTool):
             digest: SHA-256 of the decoded bytes, lowercase hex.
         """
         self._guard()
+        principal = _principal()
+        scope = _scope_namespace()
         try:
-            record = _receiver().put_chunk(
-                upload_id=upload_id,
-                principal=_principal(),
-                index=int(index),
-                data_b64=data_b64,
-                declared_len=int(declared_len),
-                digest=digest,
+            record = await _in_worker(
+                lambda: _swept_receiver().put_chunk(
+                    upload_id=upload_id,
+                    principal=principal,
+                    namespace=scope,
+                    index=int(index),
+                    data_b64=data_b64,
+                    declared_len=int(declared_len),
+                    digest=digest,
+                )
             )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
@@ -257,8 +304,14 @@ class GetProjectSnapshotStatusTool(_StagingTool):
     async def endpoint(self, upload_id: str) -> str:
         """Return state, received/missing chunks, and any sanitized failure code."""
         self._guard()
+        principal = _principal()
+        scope = _scope_namespace()
         try:
-            record = _receiver().status(upload_id=upload_id, principal=_principal())
+            record = await _in_worker(
+                lambda: _swept_receiver().status(
+                    upload_id=upload_id, principal=principal, namespace=scope
+                )
+            )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
         return self.render_json(_record_json(record))
@@ -277,8 +330,14 @@ class AbortProjectSnapshotTool(_StagingTool):
     async def endpoint(self, upload_id: str) -> str:
         """Cancel the upload and drop its bytes. Repeating this is not an error."""
         self._guard()
+        principal = _principal()
+        scope = _scope_namespace()
         try:
-            record = _receiver().abort(upload_id=upload_id, principal=_principal())
+            record = await _in_worker(
+                lambda: _swept_receiver().abort(
+                    upload_id=upload_id, principal=principal, namespace=scope
+                )
+            )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
         return self.render_json(_record_json(record))

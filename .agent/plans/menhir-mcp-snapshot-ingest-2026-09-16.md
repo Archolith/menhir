@@ -5,7 +5,107 @@ artifact_type: plan
 artifact_status: IMPLEMENTING
 ---
 
-# MCP-bundled remote project snapshot ingest
+# Remote project ingest with a local Menhir scanner
+
+## Decision · December 13, 2026
+
+Run the existing project scanner where the checkout lives. Send a versioned description of the
+code graph over MCP. Menhir owns authorization, validation, storage and publication. Start with
+a one-shot CLI usable by developers and CI. A local MCP adapter can call the same library later.
+A remote MCP endpoint cannot read a developer's local path.
+
+This section replaces the September P0–P6 execution order and the earlier decision to defer
+client-produced scans. The September material below preserves the archive protocol and experiments
+for maintainers. Its milestones, open decisions and upload instructions no longer drive delivery.
+The CLI now supports local preview and explicit metadata staging. Plain sync still sends source archives.
+
+### Implementation checkpoint
+
+S0 and the transfer portion of S2 are available for operator testing. The standalone wheel and
+server share scanner sources. Use [the CLI instructions](../../docs/post-install.md#send-structural-metadata-only)
+to preview or stage an observation. Validation checks shape and integrity only. S1 remains
+the gate for durable graph publication. No workspace pointers, shared promotion or CI trust
+are enabled by this change.
+
+One local Windows measurement used a temporary Git repository containing the 20 Python files
+from src/menhir/snapshot, including the new scanner modules. With Python allocation tracing
+enabled, scan, encode and decode took 1.00 s and peaked at 1.67 MB for 18,861 bytes of JSON.
+Planning and writing the same files to an in-memory ZIP took 0.20 s and peaked at 0.42 MB for
+80,172 bytes. Both paths selected all 20 files. This is a single fixture, excluding transport
+and server parsing. It demonstrates a bandwidth saving at a local CPU and memory cost.
+
+## Why and scope
+
+Uploading a repository just to parse it remotely requires archive staging, extraction and a second
+filesystem traversal. Local parsing also works for private checkouts and uncommitted edits.
+The cost moves to client packaging and parser compatibility. A client can omit files or fabricate
+edges. An immutable root makes rollback possible but cannot prove completeness.
+
+- Extract one scanner library from project_scanner and polyglot_treesitter with no server, graph
+  or model dependencies. Keep archolith-menhir-client lightweight. Offer scanner and MCP dependencies
+  as an optional install and reuse the existing menhir sync command surface without competing
+  console entry points. Keep server-local ingest_project working for self-hosted checkouts.
+- Use full structural observations first. Defer deltas, watchers, a resident service, source uploads
+  and semantic enrichment. Do not require an agent to relay the payload through its context.
+- Preserve selection policy, secret exclusions and local refusal reporting. Apply them before parsing
+  and ensure excluded files cannot reappear through imported names or derived records.
+
+## Observation v1
+
+ProjectScanResult is an internal input. Build an explicit allowlist serializer shared with the
+server-local parity tests. Never serialize the dataclass wholesale.
+
+| Part | Contract |
+| --- | --- |
+| Envelope | Schema, scanner and selection-policy versions, parser versions, commit, normalised repository locator and dirty state, coverage counts (discovered, eligible, indexed, omitted files), digest over deterministic sorted records and metadata. |
+| Structure | Every `ProjectScanResult` field except `name`, `root_path`, `project_id` and the identity and scan generations: stack, descriptions, directory purposes, file roles, mtimes, stack roots and test runners, every symbol row (signature, first docstring line, decorator, parent, kind, line; overloads are separate rows), dependencies, endpoints, import, test and call edges (carried as the scanner produced them, including edges to unscanned targets), cross-project references, truncated and unread file lists and nested repositories. `observation_to_scan` rebuilds the scan so remote and local ingest write the same graph. |
+| Excluded | Source bytes and bodies, absolute roots, credentials in locators, server identity and generation fields. Validation checks bounds (length caps, control characters, non-negative ints, finite mtimes) and refuses the whole observation on any violation; it never drops or rewrites a row. |
+| Authority | Server-issued upload handle bound to authenticated owner, project, workspace, generation and expiry. Reject client authority fields, graph IDs, arbitrary labels and write instructions. |
+
+Names and paths can still be sensitive. The proposed sync --check runs offline and previews the
+exact outbound records, sizes, omissions and refusal reasons. Keep local diagnostics separate.
+Fail closed on missing required parsers, unsupported versions or privacy-policy failures.
+
+## Publication invariants
+
+1. Authorize before accepting bytes and again before publishing. Reuse bounded MCP transfer and
+   retry mechanics where compatible. Negotiate a distinct observation format before sending.
+   Keep archive and observation sessions separate. Verify lengths, quotas, digest, normalized
+   paths, unique keys, allowed edge types, endpoint membership and record counts before writing.
+2. Build a fresh, isolated snapshot root. Adapt snapshot_structure and promotion behind the
+   canonical backend interfaces. Never pass remote observations to the in-place local prune writer.
+   Bind reads, receipts, pointers, retention and cleanup to the same owner and project.
+3. Default to a private workspace view. Even a clean checkout claiming full coverage cannot
+   replace shared state. Partial, truncated or dirty scans remain explicitly labeled and selectable
+   for inspection only. Preserve the previous complete pointer. A missing file cannot delete
+   another view's evidence.
+4. Shared publication requires a separately authorized CI identity bound to the repository and
+   revision, verified run provenance and passing coverage policy. Until those checks exist,
+   disable shared promotion. A digest establishes integrity only. Never treat self-reported
+   metadata as verified Beacon evidence.
+5. Publish by atomic generation check. A retry returns the same receipt. A stale or failed write
+   leaves the prior view readable. Retain the previous good root for rollback and reclaim only
+   unreferenced roots after a grace period. Expose counts and error codes without payload logging.
+
+## Delivery and acceptance
+
+| Order | Work and exit test |
+| --- | --- |
+| S0 · Local proof | On Python and mixed-language fixtures, compare the allowed subset of local scan output with decoded v1 records. Include nested repos, ignored files, dirty trees, truncation, secret canaries and parser failure. Verify zero network calls and measure bytes, time and peak memory against the archive baseline. |
+| S1 · Read and ownership | Resolve [ownership and isolation](menhir-snapshot-multi-tenant-architecture-2026-09-20.md) before durable writes. With synthetic roots, prove two users with identical project names cannot read, publish or purge each other's data. Verify local query behavior stays unchanged. |
+| S2 · Transfer | Add capability negotiation and staged observation validation behind an opt-in flag. Exercise malformed references, oversized inputs, interrupted resume, replay, unsupported peers and expiry. No source fallback. |
+| S3 · Private pilot | Wire [publication and reads](menhir-snapshot-wiring-to-working-sync-2026-09-20.md). Sync a fixture, query a known call edge, repeat, then race a stale scan and inject a failed write. Confirm rollback, isolation, cleanup and unchanged shared state on each supported backend before enabling it. |
+| S4 · Rollout | Pilot trusted CI separately. Document CLI migration, MCP capabilities, metadata disclosure, scope rules, retention, rollback and changelog before switching defaults. Add the optional local MCP adapter only after CLI parity. |
+
+Keep existing archive sessions pinned to their original protocol until completion or expiry.
+During migration require explicit selection of the new mode. When it becomes the default,
+an old server must produce an actionable incompatibility error. Never retry with source.
+Rollback disables new observation uploads and restores the last good pointer without enabling
+archive upload. Preserve server-local scans throughout.
+
+---
+
+## September 2026 design record
 
 ## Execution status (2026-09-16)
 

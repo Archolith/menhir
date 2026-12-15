@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import threading
 from typing import Any
 
 from menhir.config import redact_uri_credentials
-from menhir.core.tenancy import require_own_object
+from menhir.core.tenancy import pinned_namespace, require_own_object
+from menhir.domain.namespace import namespace_spellings
 from menhir.infrastructure.providers import ProviderConfig
 from menhir.services.embedding_identity import (
     LEGACY_EMBEDDING_MODELS,
@@ -141,9 +143,29 @@ class RuntimeProviderAdminOpsMixin:
             )
         )
 
+    async def _episode_in_scope(self, episode_uuid: str, namespace: str | None) -> bool:
+        """Whether *episode_uuid* exists inside the caller's namespace scope.
+
+        Enforced here, inside the backend op, so REST, MCP, CLI and scheduler callers all get it.
+        A pinned caller's pin wins over the passed ``namespace``. ``namespace=None`` with no pin
+        is the explicit unscoped operator/scheduler call (every silo). A uuid outside the scope
+        answers exactly like a missing uuid: the caller must not learn it exists elsewhere. A node
+        with no provable namespace is outside every scope (fail closed).
+        """
+        scope: str | None = pinned_namespace(getattr(self.built, "settings", None)) or namespace
+        spellings = namespace_spellings(scope)
+        if spellings is None:
+            return True
+        owners = await self._off_loop(
+            self.built.graph_adapter.fetch_node_namespaces, [episode_uuid]
+        )
+        return owners.get(episode_uuid) in spellings
+
     async def fetch_episode_processing(
-        self, episode_uuid: str
+        self, episode_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
+        if not await self._episode_in_scope(episode_uuid, namespace):
+            return None
         row = await self._off_loop(
             self.built.graph_adapter.fetch_episode_processing, episode_uuid
         )
@@ -190,7 +212,11 @@ class RuntimeProviderAdminOpsMixin:
             await self._off_loop(self.built.ingest_service.get_failed_enrichment_count)
         )
 
-    async def force_reset_failed_episode(self, episode_uuid: str) -> bool:
+    async def force_reset_failed_episode(
+        self, episode_uuid: str, *, namespace: str | None = None
+    ) -> bool:
+        if not await self._episode_in_scope(episode_uuid, namespace):
+            return False
         return bool(
             await self._off_loop(
                 self.built.graph_adapter.force_reset_failed_episode, episode_uuid
@@ -198,8 +224,11 @@ class RuntimeProviderAdminOpsMixin:
         )
 
     async def force_release_episode_lease(
-        self, episode_uuid: str, *, max_attempts: int | None = None
+        self, episode_uuid: str, *, max_attempts: int | None = None,
+        namespace: str | None = None,
     ) -> bool:
+        if not await self._episode_in_scope(episode_uuid, namespace):
+            return False
         attempts = (
             max_attempts
             if max_attempts is not None
@@ -907,6 +936,68 @@ class RuntimeProviderAdminOpsMixin:
                 source=source,
                 limit=limit,
                 **scope,
+            )
+        )
+
+    async def host_repository(
+        self, remote_url: str, *, hosted_by: str = ""
+    ) -> dict[str, Any]:
+        return _to_jsonable(
+            await self._off_loop(
+                self.built.graph_adapter.backend.hosted_repositories().host,
+                remote_url,
+                hosted_by=hosted_by,
+            )
+        )
+
+    async def apply_project_observation(
+        self,
+        observation: dict[str, Any],
+        *,
+        host_label: str,
+        root_path: str,
+        name: str,
+        scan_started_at: int,
+        principal: str,
+        upload_id: str,
+    ) -> dict[str, Any]:
+        from menhir.core.request_context import request_write_auth
+        from menhir.services.observation_apply import apply_observation
+
+        # Captured HERE, on the request's context, and passed explicitly: `apply_observation`
+        # runs on a worker thread, and attribution must not depend on a ContextVar crossing it.
+        write_auth = request_write_auth()
+        result = await self._off_loop(
+            apply_observation,
+            self.built.graph_adapter,
+            observation,
+            host_label=host_label,
+            root_path=root_path,
+            name=name,
+            scan_started_at=scan_started_at,
+            principal=principal,
+            upload_id=upload_id,
+            write_auth=write_auth,
+        )
+        if inspect.isawaitable(result):
+            result = await result
+        return _to_jsonable(result)
+
+    async def unhost_repository(self, remote_url: str) -> dict[str, Any]:
+        return _to_jsonable(
+            await self._off_loop(
+                self.built.graph_adapter.backend.hosted_repositories().unhost,
+                remote_url,
+            )
+        )
+
+    async def list_hosted_repositories(
+        self, *, include_unhosted: bool = False
+    ) -> list[dict[str, Any]]:
+        return _to_jsonable(
+            await self._off_loop(
+                self.built.graph_adapter.backend.hosted_repositories().list,
+                include_unhosted=include_unhosted,
             )
         )
 

@@ -306,6 +306,22 @@ def _refuse_unplanned(repo: Any, g: str, q: str, t: str) -> None:
     )
 
 
+def _refuse_unplanned_legacy(repo: Any, g: str, q: str, t: str) -> None:
+    """Legacy twin: queue owner present, publish_seq NULL (property absent)."""
+    repo.execute(
+        "CREATE (:Episodic {uuid: $u, group_id: $g, menhir_memory_uuid: $q})",
+        params={"u": f"{g}-extra-legacy-twin", "g": g, "q": f"{g}-extra-q"},
+    )
+
+
+def _refuse_unplanned_seq_only(repo: Any, g: str, q: str, t: str) -> None:
+    """Seq-only twin: publish_seq present, queue owner NULL (property absent)."""
+    repo.execute(
+        "CREATE (:Episodic {uuid: $u, group_id: $g, ingest_graphiti_publish_seq: 99})",
+        params={"u": f"{g}-extra-seq-twin", "g": g},
+    )
+
+
 def _refuse_not_ready(repo: Any, g: str, q: str, t: str) -> None:
     repo.execute(
         "MATCH (n:Episodic {uuid: $q}) SET n.processing_state = 'PENDING'", params={"q": q})
@@ -346,6 +362,8 @@ def _refuse_erasing_ops(repo: Any, g: str, q: str, t: str) -> None:
     ("seed", "reason"),
     [
         (_refuse_unplanned, "unplanned_twins:"),
+        (_refuse_unplanned_legacy, "unplanned_twins:"),
+        (_refuse_unplanned_seq_only, "unplanned_twins:"),
         (_refuse_not_ready, "not_ready:"),
         (_refuse_twin_changed, "twin_changed:"),
         (_refuse_assertion, "twin_anchored_assertions:"),

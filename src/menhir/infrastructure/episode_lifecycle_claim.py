@@ -55,6 +55,7 @@ class EpisodeClaimMixin:
             WHERE {_TWIN_LINK_SET} AND {EPISODE_NOT_MARKED}
             MATCH {_TWIN_LINK_MATCH}
             WITH n, g,
+                 [(g)-[m:MENTIONS]->(:Entity) | m.uuid] AS episodic_edge_uuids,
                  [(g)-[:MENTIONS]->(e:Entity)
                   | {{uuid: e.uuid, name: e.name, content: e.content}}] AS entities,
                  [(s:Entity)-[r:RELATES_TO]->(t:Entity)
@@ -64,7 +65,7 @@ class EpisodeClaimMixin:
             RETURN g.uuid AS resolved_episode_uuid,
                    [x IN entities | x.uuid] AS entity_uuids,
                    [x IN edges | x.uuid] AS edge_uuids,
-                   entities, edges,
+                   episodic_edge_uuids, entities, edges,
                    n.resolved_extraction_outcome AS extraction_outcome,
                    n.resolved_policy_empty_reason AS policy_empty_reason,
                    coalesce(n.resolved_self_bound, false) AS self_bound,
@@ -85,6 +86,9 @@ class EpisodeClaimMixin:
             "resolved_episode_uuid": resolved,
             "entity_uuids": list(dict.fromkeys(str(u) for u in (row.get("entity_uuids") or []) if u)),
             "edge_uuids": list(dict.fromkeys(str(u) for u in (row.get("edge_uuids") or []) if u)),
+            "episodic_edge_uuids": list(
+                dict.fromkeys(str(u) for u in (row.get("episodic_edge_uuids") or []) if u)
+            ),
             "namespace": row.get("namespace"),
             "fence_namespace_key": str(row.get("fence_namespace_key") or "default"),
             "extraction_outcome": row.get("extraction_outcome"),

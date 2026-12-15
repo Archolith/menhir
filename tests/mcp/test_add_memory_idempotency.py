@@ -210,3 +210,14 @@ async def test_temporal_does_not_validate_unused_key(monkeypatch) -> None:
     await AddMemoryTool().endpoint(text="dentist", type="TEMPORAL", valid_at="2027-02-16",
                                    idempotency_key="k" * 300)
     backend.create_temporal.assert_awaited_once()
+
+
+async def test_blank_whitespace_valid_at_is_refused_like_absent(monkeypatch) -> None:
+    """Catches regression where whitespace-only valid_at reaches the direct TEMPORAL write."""
+    backend = _fake_backend()
+    monkeypatch.setattr(AddMemoryTool, "get_backend", lambda self: backend)
+    with pytest.raises(
+        McpToolRefusal, match="^Cannot store memory: type=TEMPORAL requires valid_at"
+    ):
+        await AddMemoryTool().endpoint(text="dentist", type="TEMPORAL", valid_at="   ")
+    backend.create_temporal.assert_not_awaited()

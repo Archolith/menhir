@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.domain.namespace import tenant_scope_cypher
 from menhir.infrastructure.episode_lifecycle import EpisodeLifecycleRepository
 
 
@@ -31,12 +32,13 @@ class _RecordingNeo4j:
         self.executed_queries.append(query)
         self.executed_params.append(params)
         tokens = [str(t).lower() for t in params.get("tokens") or []]
-        namespace = params.get("namespace")
+        # The shared tenancy predicate binds the accepted spellings (None = unscoped).
+        tenant_namespaces = params.get("tenant_namespaces")
         out: list[dict[str, object]] = []
         for row in self.rows:
             if str(row.get("processing_state") or "") not in {"PENDING", "ENRICHING"}:
                 continue
-            if namespace is not None and row.get("namespace") != namespace:
+            if tenant_namespaces is not None and row.get("namespace") not in tenant_namespaces:
                 continue
             content = str(row.get("content") or "").lower()
             name = str(row.get("name") or "").lower()
@@ -72,8 +74,8 @@ def test_pending_episode_fetch_isolates_foreign_namespace() -> None:
     assert [r["uuid"] for r in tenant_a_rows] == ["ep-a"]
 
     cypher = repo.neo4j.executed_queries[-1]
-    assert "($namespace IS NULL OR n.namespace = $namespace)" in cypher
-    assert repo.neo4j.executed_params[-1]["namespace"] == "tenant-a"
+    assert tenant_scope_cypher("n") in cypher
+    assert repo.neo4j.executed_params[-1]["tenant_namespaces"] == ["tenant-a"]
 
 
 def test_pending_episode_fetch_omitted_namespace_preserves_global_behavior() -> None:
@@ -88,7 +90,7 @@ def test_pending_episode_fetch_omitted_namespace_preserves_global_behavior() -> 
     rows = repo.fetch_relevant_pending_episodes("zephyr")
 
     assert {r["uuid"] for r in rows} == {"ep-a", "ep-b"}
-    assert repo.neo4j.executed_params[-1]["namespace"] is None
+    assert repo.neo4j.executed_params[-1]["tenant_namespaces"] is None
 
 
 @pytest.mark.online

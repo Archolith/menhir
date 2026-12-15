@@ -416,3 +416,93 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                 field,
                 exc_info=True,
             )
+
+    def record_memory_revision_unless_erased(
+        self,
+        *,
+        node_uuid: str,
+        field: str,
+        old_value: str | None,
+        new_value: str | None,
+        changed_by: str,
+        episode_uuid: str | None = None,
+    ) -> bool:
+        """Persist a revision unless the node is an erasure subject (W1).
+
+        The erasure check and the insert run in ONE ``BEGIN IMMEDIATE``
+        transaction, so an erasure recorded between a graph mutation and this
+        write cannot be raced by a late archive row. Any ``purged_at`` counts:
+        a purged subject stays erased. Returns True when a row was written.
+        """
+
+        if field not in self._VALID_FIELDS:
+            raise ValueError(
+                f"Invalid revision field {field!r}; expected one of {self._VALID_FIELDS}"
+            )
+        if changed_by not in self._VALID_CHANGED_BY:
+            raise ValueError(
+                f"Invalid changed_by {changed_by!r}; expected one of {self._VALID_CHANGED_BY}"
+            )
+        max_val_len = _MAX_REVISION_VALUE_LEN
+        if old_value and len(old_value) > max_val_len:
+            old_value = old_value[:max_val_len] + "...[truncated]"
+        if new_value and len(new_value) > max_val_len:
+            new_value = new_value[:max_val_len] + "...[truncated]"
+        self._ensure_ready()
+        try:
+            with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                tables = {
+                    str(row[0])
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table' "
+                        "AND name IN ('erasure_subjects', 'erased_subject_denylist')"
+                    ).fetchall()
+                }
+                if "erasure_subjects" in tables:
+                    erased = conn.execute(
+                        """
+                        SELECT 1 FROM erasure_subjects
+                        WHERE subject_type IN
+                            ('NODE_UUID', 'DERIVED_UUID', 'EPISODE_UUID', 'FLAGGED_UUID')
+                          AND subject_value = ?
+                        LIMIT 1
+                        """,
+                        (node_uuid,),
+                    ).fetchone()
+                    if erased is not None:
+                        return False
+                if "erased_subject_denylist" in tables:
+                    denied = conn.execute(
+                        "SELECT 1 FROM erased_subject_denylist WHERE subject_value = ? LIMIT 1",
+                        (node_uuid,),
+                    ).fetchone()
+                    if denied is not None:
+                        return False
+                conn.execute(
+                    """
+                    INSERT INTO memory_revisions (
+                        recorded_at, node_uuid, field, old_value, new_value,
+                        changed_by, episode_uuid
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        _utc_now_iso(),
+                        node_uuid,
+                        field,
+                        old_value,
+                        new_value,
+                        changed_by,
+                        episode_uuid,
+                    ),
+                )
+                conn.commit()
+                return True
+        except sqlite3.Error:
+            logger.warning(
+                "Failed to record memory revision node=%s field=%s",
+                node_uuid,
+                field,
+                exc_info=True,
+            )
+            return False

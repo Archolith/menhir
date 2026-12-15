@@ -219,8 +219,10 @@ def test_a_complete_root_whose_lease_expired_cannot_be_published(repo, pid) -> N
 
 def test_renewing_keeps_a_long_build_publishable(repo, pid) -> None:
     """A lease checked once before a long operation is a lease that expires during it."""
-    building = begin_root(repo, project_id=pid, view_key=VIEW, snapshot_id="snap-1", lease_seconds=0)
-    assert read_root(repo, root_id=building.root_id).lease_live is False
+    # Renewal is for a lease still live: an EXPIRED lease is never renewed (the sweeper may already
+    # be entitled to retire the root), see test_view_cas_and_sweep_both_engines_online.
+    building = begin_root(repo, project_id=pid, view_key=VIEW, snapshot_id="snap-1", lease_seconds=30)
+    assert read_root(repo, root_id=building.root_id).lease_live is True
 
     renewed = renew_root(repo, root_id=building.root_id, lease_seconds=900)
 

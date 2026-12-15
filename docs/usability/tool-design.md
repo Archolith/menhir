@@ -3,8 +3,8 @@
 Use this for any new tool and for any change to a tool's name, arguments, output, errors or
 access. **Must** rules block a merge. **Should** rules need a stated reason in the PR to skip.
 
-Menhir registers 62 permanent tools (`ALL_TOOLS` in `src/menhir/mcp/tools/__init__.py`), plus
-4 snapshot-staging tools behind a flag. Measured production use concentrates on five of them
+Menhir registers the permanent tools in `ALL_TOOLS` (`src/menhir/mcp/tools/__init__.py`), plus
+4 archive and 4 observation staging tools behind the receive flag. Measured production use concentrates on five tools
 ([#432]). Every tool added makes the others harder to find, so the first question is always
 whether a new tool is needed at all.
 

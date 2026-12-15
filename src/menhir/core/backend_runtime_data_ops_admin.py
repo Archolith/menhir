@@ -6,7 +6,7 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 from __future__ import annotations
 
 from typing import Any
-from menhir.domain.namespace import DEFAULT_NAMESPACE
+from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 from .request_context import get_request_session
 from .tenancy import pinned_namespace, require_own_object
 from .backend_shared import _to_jsonable
@@ -202,7 +202,7 @@ class NamespaceMemoryAdminMixin:
         if target is None:
             return {"reason": INVALID_TARGET, "purged": {}}
         await self._require_own_memory(target)
-        scope = pinned_namespace() or (namespace or "").strip() or None
+        scope = pinned_namespace() or (normalize_namespace(namespace) if namespace is not None else None)
         outcome = await self._off_loop(
             self._erasure().erase_memory, target, caller_namespace=scope
         )
