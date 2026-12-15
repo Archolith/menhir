@@ -253,8 +253,10 @@ def test_the_sweep_finishes_a_purge_that_died_halfway(repo, pid) -> None:
     sweep_view_roots(repo, project_id=pid)
     assert _count(repo, root_id) == 0
 
-    # Re-add rows under the already-ABANDONED root, as a purge killed mid-batch would leave.
+    # Re-add rows under the already-ABANDONED root, as a purge killed mid-batch would leave: the
+    # purge never reached its "nothing left" marker, so the root is still a candidate.
     _content(repo, pid, count=3)(root_id, lambda: None)
+    repo.execute("MATCH (r:ViewRoot {root_id: $root}) REMOVE r.purged_at", {"root": root_id})
     assert read_root(repo, root_id=root_id).state == ROOT_ABANDONED
 
     report = sweep_view_roots(repo, project_id=pid)

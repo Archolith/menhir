@@ -63,6 +63,20 @@
 - `menhir secrets scan` (both engines) no longer skips `:TurnEvidence` (it has no `uuid`), also scans
   `:WorkArtifact` bodies, skips erased and marker-erased nodes, and a `None` namespace scans the
   default silo rather than every namespace.
+## 2026-12-15 - Canonical view CAS, root lease transitions and extraction lease files
+
+- `publish_root` and `restore_previous` take the view's write lock (`cas_probe`) before the
+  generation is compared, so two publishers that read generation G can no longer both commit; the
+  loser waits and is refused as superseded. `publish_root` with a non-zero expected generation
+  matches the view instead of merging it, so a refusal no longer leaves an empty `:CanonicalView`.
+- `renew_root`, `complete_root` and `retire_root` lock the root before their `WHERE`. `renew_root`
+  now refuses an expired lease (it used to resurrect one the sweeper could already retire).
+- `sweep_view_roots` skips purged roots (new `purged_at`) and the view's own current/previous roots,
+  so neither fills the limit and starves the rest, and `purged_roots` counts only roots that held
+  nodes. Existing roots without `purged_at` are marked on their next purge.
+- Extraction lease files are written whole to a temp file and linked or renamed into place, a torn
+  highest file occupies its generation as an expired lease instead of wedging `acquire`, only the
+  highest file is read, and superseded generations are pruned on acquire.
 
 ## 2026-12-14 - Client sync functional-test fixes
 
@@ -257,3 +271,4 @@
   160 characters at most); a declaration with no body keeps its first source line. Scanner
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
+

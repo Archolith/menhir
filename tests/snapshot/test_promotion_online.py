@@ -261,16 +261,18 @@ def test_a_write_that_outlives_its_lease_publishes_nothing(repo, pid) -> None:
 def test_renewing_during_a_long_write_keeps_the_promotion_alive(repo, pid) -> None:
     """The same write, renewing. This is what a batching writer must do between batches.
 
-    The lease is expired from under the writer mid-write rather than started at zero: `renew` takes
-    the promotion's own lease length, so renewing a zero-second lease renews it to zero and would
-    prove nothing. A first version of this test did exactly that.
+    The lease is shortened to a few seconds from under the writer mid-write rather than started at
+    zero: `renew` takes the promotion's own lease length, so renewing a zero-second lease renews it
+    to zero and would prove nothing. It must still be LIVE when renewed -- an expired lease is
+    never renewed.
     """
 
     def _write(root_id: str, renew_lease) -> None:
         repo.execute(
-            "MATCH (r:ViewRoot {root_id: $root}) SET r.lease_expires_at = 0", {"root": root_id}
+            "MATCH (r:ViewRoot {root_id: $root}) SET r.lease_expires_at = timestamp() + 30000",
+            {"root": root_id},
         )
-        assert read_root(repo, root_id=root_id).lease_live is False
+        assert read_root(repo, root_id=root_id).lease_live is True
         renew_lease()
 
     outcome = promote_snapshot(
