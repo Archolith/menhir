@@ -47,6 +47,18 @@
     {
       "id": "I5",
       "text": "Every kept edge is recorded as one conflict row per kept edge and cause edge, with a derived uuid so a repeat write is idempotent."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graphiti_edge_invalidation.py: `decide_edge_invalidation` checks `_authority_keeps` before `_statement_order` and otherwise returns INVALIDATE, with any exception returning KEEP (132-144). `_authority_keeps` records a `KeptEdge` only for `contradiction` (162-164), whereas `_cause_said_earlier` records both statement-order reasons with `kept_by='statement_order'` (198-202). `_cause_said_earlier` applies only to `newer_candidate`/`contradiction`, treats missing times as no veto, and requires `cause_said < target_said` (175-191)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graphiti_edge_invalidation.py: `_cause_source` uses the stored `r.source` when present and otherwise falls back to the per-call `state.source` (229-237). `_stored_source` reads Neo4j by edge uuid and caches per guard state (239-250), while `_stored_said` caches by `(group_id, uuid)` and applies `tenant_scope_params(group_id)` (204-220). `_STORED_EDGE_SOURCE_CYPHER` selects `r.source` by uuid with LIMIT 1 and no tenant fragment (51-53)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graphiti_edge_invalidation.py: `kept_conflict_rows` derives each row uuid with `uuid5(NAMESPACE_URL, 'menhir:edge-conflict:...')` and dedupes by that uuid via `setdefault` (295-318). `KEPT_CONFLICT_CYPHER` MERGEs on that uuid, sets `status='unresolved'` only ON CREATE, and on repeats only bumps `last_seen_at`/`seen_count` and appends a new `cause_episode_uuid` (64-80). `record_kept_conflicts_in_tx` propagates Cypher errors so the publish transaction rolls back (348-364), and `invalidation_hook_kwargs` raises RuntimeError when the installed Graphiti lacks `edge_invalidation_hook` and has no `**kwargs` (394-416). `GUARD_PRESERVED_EDGE_ATTRIBUTES` is `('source',)` and `guarded_preserved_edge_attributes_kwargs` always returns it non-empty without duplicates (381-391)."
     }
   ],
   "audits": [

@@ -61,6 +61,34 @@
     {
       "id": "I5",
       "text": "A deadline overrun is manual review."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/enrichment_failures.py: `classify_enrichment_failure` checks self-subject endpoint collision before deadline, quota, transient-payment and budget grades, so transient words in that error cannot make it retryable (`classify_enrichment_failure` (182-194)). After the budget and context-window grades, unknown remote timeout markers return manual_review before parse-error, terminal-marker and retryable-marker checks (`classify_enrichment_failure` (229-243)). A blank error text returns retryable only after type-based retryable grades, and any other unmatched non-blank text returns manual_review (`classify_enrichment_failure` (245-252))."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/enrichment_failures.py: `persisted_failure_text` prefixes the transient-payment reason code only when a transient payment refusal is found in the exception chain and the code is absent from its text, preserving the original text otherwise (`persisted_failure_text` (158-170)). `is_budget_refusal` matches the normalized exception type before message markers, while `is_session_window_refusal` additionally requires a budget refusal and the session-window message marker, failing closed otherwise (`is_budget_refusal` (134-143), `is_session_window_refusal` (146-155))."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/scheduler_tasks_conflicts.py: `retry_process_candidate` computes a completed twin link, classification, recoverable context-window mismatch and session-window refusal before any gate, and uses the larger context-window cap only for that mismatch (`retry_process_candidate` (88-107)). A completed link bypasses only the terminal/manual-review gate, while attempt exhaustion, the separate transient-retry cap and backoff still apply before requeue (`retry_process_candidate` (109-169), `retry_process_candidate` (171-196)). Session-window refusals raise the delay to at least the configured session-window seconds before the waiting decision (`retry_process_candidate` (173-192))."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/scheduler_tasks_conflicts.py: `retry_failed_enrichments` fetches candidates with the configured limit, processes them sequentially with one shared timestamp, and returns candidate and action counts plus queue depth (`retry_failed_enrichments` (199-232)). Parking is attempted only for terminal or exhausted actions when the adapter exposes `park_failed_episode_retry` and the row has a uuid and failure timestamp, and a parking exception is logged without stopping the pass (`retry_failed_enrichments` (211-227)). The conflict helpers are thin delegations with fixed defaults: auto-resolve 14 days and limit 50, confirm limit 20, and unresolved review limit 50 with unresolved status (`auto_resolve_conflicts` (22-33), `confirm_conflicts` (36-42), `review_unresolved_conflicts` (45-64))."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/scheduler_tasks_core.py: this shared-constants module defines the scheduler_tasks logger name, `_NEVER_RETRIED_CLASSIFICATIONS` as terminal and manual_review, and `_PENDING_CONFLICT_WARN_S` as an alias of `STALE_PENDING_CONFLICT_SECONDS` imported from memory_queries (`logger` (9-17))."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/scheduler_tasks_queue.py: `_parse_timestamp` returns None for missing or unparseable values, converts a trailing Z to an offset, and treats naive parsed timestamps as UTC (`_parse_timestamp` (16-30)). `compute_failed_retry_delay_s` coerces attempts to at least 1 and returns 30 times 2 to the power of attempts minus 1 (`compute_failed_retry_delay_s` (33-35)). `recover_stale_leases` delegates with the given limit, default 100, and returns stale resets, queued count and current queue depth (`recover_stale_leases` (38-50))."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/scheduler_tasks_queue.py: `observe_queue_health` fetches the memory overview in a thread and warns on stale pending conflicts only when the oldest parsed timestamp exceeds `_PENDING_CONFLICT_WARN_S` (`observe_queue_health` (70-94)). If grouping failed-episode error signatures raises, it logs a warning and returns the already-built result without classification fields (`observe_queue_health` (96-102)). Budget-parked counting requires both a budget refusal and a never-retried classification, and the stuck-backlog warning is emitted only when the stuck total is positive and a worst never-retried signature was tracked (`observe_queue_health` (104-143))."
     }
   ],
   "audits": [

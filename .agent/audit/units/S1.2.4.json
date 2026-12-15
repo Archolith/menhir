@@ -57,6 +57,86 @@
     {
       "id": "I3",
       "text": "When the model profile enables pruning (off by default), an edge restated inside a fuller edge is dropped from the extraction output before it reaches the graph, and synthetic membership edges are neither pruned nor used as keepers."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/edge_containment.py: `_compatible` refuses pruning when either fact has polarity or modality markers, when both edges use the same endpoint pair in either direction, or when the dropped source is not an endpoint of the keeper (`_compatible` (106-123)). It also refuses when the dropped target is neither a keeper endpoint nor named by tokens contained in the keeper fact, when valid_at or invalid_at differs, or when any dropped attribute is absent or unequal on the keeper (`_compatible` (124-136))."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/edge_containment.py: `fact_tokens` lowercases, strips possessives, removes stopwords by raw or normalized token, and normalizes a trailing plural s except ss endings (`fact_tokens` (41-57)). `prune_contained_edges` is a no-op below two edges, considers edges richest-first by token then fact length, and requires a non-empty token subset of an already kept edge plus `_compatible` (`prune_contained_edges` (147-179)). Pruned edge episode uuids are merged into the keeper, then orphaned endpoints except protected uuids are removed from nodes and index_map (`prune_contained_edges` (183-197))."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy.py: this facade re-exports the split topic-module surface from core, receipt, endpoints, payload, instructions, repair_context, self_binding, clients and anchored_time modules, and lists those names in `__all__` for compatibility with existing imports (`graphiti_extraction_policy` (24-143), `__all__` (147-250))."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py: `_ClientsView` and `_PayloadSanitizingLLMClient` are per-call compositions that delegate other attributes without mutating the real clients bundle (`_ClientsView` (66-78), `_PayloadSanitizingLLMClient` (81-103)). The sanitizing proxy rewrites only responses whose response model is named CombinedExtraction, delegating all other responses unchanged (`generate_response` (105-123))."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py: `_run_graphiti_combined_extraction` falls back to the active receipt and asserts one exists, records the Graphiti episode uuid and non-blank previous-episode texts, and raises on a declared endpoint when the reserved marker prefix appears in episode, previous or repair-context texts (`_run_graphiti_combined_extraction` (140-169)). An inferred-endpoint prefix collision instead withdraws the inferred endpoint, and during repair it also recomputes instructions without endpoint instructions (`_run_graphiti_combined_extraction` (170-176), `_run_graphiti_combined_extraction` (218-227))."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py: the runner performs at most one relationless repair and at most one unresolved-author correction, each replacing nodes, edges and index_map wholesale through `_extract` (`_run_graphiti_combined_extraction` (202-254), `_run_graphiti_combined_extraction` (278-301)). Self and inferred binding run only after those repair branches, contained-edge pruning runs only after binding with bound self uuids protected, and anchored-time overlay runs last on final edges (`_run_graphiti_combined_extraction` (302-344)). `_apply_anchored_time` skips in order for no edges, non-user turn, missing speech time, over 40 edges, turn over 4000 chars, or no cue, and on exception records internal_error while leaving Graphiti times in place (`_apply_anchored_time` (391-405), `_apply_anchored_time` (472-477))."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_core.py: the receipt is a mutable object stored in a ContextVar so child-task mutations are visible to the parent, unlike a ContextVar rebind inside the child (`CombinedExtractionReceipt` (36-46), `_extraction_receipt` (182-185)). Receipt defaults fail closed for identity: `self_identity` is None and both self bind modes default to OFF (`CombinedExtractionReceipt` (58-84))."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_core.py: `_attach_check` makes no attacher call when there are no written candidates, and a non-ok attacher outcome leaves answers as None for the final overlay decision (`_attach_check` (271-288)). `_with_world_end` sets world_end only for point_event or state kinds with their own invalid_at, no expired_at, and a reason other than no_item (`_with_world_end` (298-309))."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py: subject and inferred marker guards are active only in ENFORCE mode, and reserved-marker checks are case-insensitive prefix checks (`_subject_marker_guard_active` (35-55)). `_inferred_marker_rejects_edge` rejects foreign inferred markers and marker-prefix text in relation or fact unless the active marker is an endpoint and no foreign prefix remains after removing it (`_inferred_marker_rejects_edge` (58-70))."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py: `_is_synthesizable_endpoint` rejects non-strings, blanks and non-synthesizable pronoun or role labels, then requires a literal whole-token sequence in current or previous grounding text when any grounding text is available (`_is_synthesizable_endpoint` (131-162)). `_sanitize_combined_entity` accepts entity_name or entity as fallback name keys and defaults an unparseable entity_type_id to -1, while `_sanitize_combined_edge` drops rows with any blank required field and filters episode_indices to non-bool ints defaulting to [0] (`_sanitize_combined_entity` (165-184), `_sanitize_combined_edge` (187-204))."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py: `_relation_completeness_instructions` returns an empty string for non-first-person text, and `_relationless_repair_instructions` returns only the repair core in that case (`_relation_completeness_instructions` (71-82), `_relationless_repair_instructions` (102-119)). First-person rules bind to the opaque marker when an endpoint is supplied and otherwise to `user` (`_first_person_self_binding` (52-65))."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py: `_is_bare_name_mention` requires a non-first-person turn whose normalized text equals the entity name, has at most 8 words, contains no auxiliary verb token, and has no sentence punctuation or newline in the stripped inner text (`_is_bare_name_mention` (165-181)). `_is_claimless_question` requires at least one sentence, no first-person reference, and every sentence ending with a question mark (`_is_claimless_question` (184-190)). `_unresolved_author_aliases` returns empty when there is no self-subject endpoint or when the marker is absent and the text is not first-person (`_unresolved_author_aliases` (193-205))."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py: `_sanitize_combined_payload` returns non-dict data unchanged, records raw entity and edge counts before dropping malformed rows, and drops entities or edges carrying reserved markers other than the active marker when the corresponding guard is active (`_sanitize_combined_payload` (143-177), `_sanitize_combined_payload` (188-224)). During an attempted relationless repair with context texts, edges without a current-message anchor token in source, target or fact are dropped and counted (`_sanitize_combined_payload` (227-240), `_edge_has_current_message_anchor` (112-128))."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py: endpoint closure checks known entities first, then receipt-grounded subject or inferred markers, then unresolved self-like endpoints normalized once to `user`, then synthesizable endpoints grounded in current or previous texts (`_sanitize_combined_payload` (261-312)). On assistant turns, an edge with a self-label endpoint is counted as self-echo and dropped (`_sanitize_combined_payload` (266-271), `_sanitize_combined_payload` (313-316)). Titled-list membership edges are added only when the extractor produced no edges before self-echo filtering and at least 3 parsed items match extracted entities (`_sanitize_combined_payload` (318-345))."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py: `parse_titled_list` requires a colon and newline, a title of at most 8 words that is not a turn role or self label, at least 3 items, and refuses the whole block if any item exceeds 6 words, starts with a listed verb or pronoun clause, or contains sentence punctuation (`parse_titled_list` (42-95))."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py: `begin_extraction_receipt` allows an inferred endpoint only in ENFORCE mode, forbids combining it with an anchored endpoint, and requires episode and namespace scope to match the receipt (`begin_extraction_receipt` (193-208)). An anchored endpoint likewise requires ENFORCE mode, trusted user-turn evidence, and matching episode, namespace and turn-evidence uuids (`begin_extraction_receipt` (209-231)). It then creates the Menhir-owned marker EntityNode before model output and activates the receipt in the ContextVar (`begin_extraction_receipt` (242-271))."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py: `policy_empty_reason` returns None for a missing receipt and checks assistant-self-only, claimless-question, bare-entity, both-passes-self-only, context-unsupported, unresolved-author and self-echo clauses in that order (`policy_empty_reason` (130-171)). `owned_anchored_time_report` returns None without an owner, prefers the owner-matching per-call slot over the receipt report, and requires the report owner to match before following uuid reseeds (`owned_anchored_time_report` (299-310)). `clear_extraction_receipt` sets the receipt ContextVar to None (`clear_extraction_receipt` (341-348))."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py: `_load_relationless_repair_context` clears the loader before calling it so it runs once, fails open to an empty tuple on loader exception, and bounds total text to `_RELATIONLESS_REPAIR_CONTEXT_MAX_CHARS` keeping newest turns first (`_load_relationless_repair_context` (52-92)). `_neutralize_prompt_delimiters` replaces angle brackets in the four prompt section tags, matched case-insensitively, inside context text (`_neutralize_prompt_delimiters` (95-116))."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py: `_relationless_repair_previous_episodes` returns previous episodes unchanged for empty context, otherwise appends neutralized EpisodicNode context episodes in the primary episode group (`_relationless_repair_previous_episodes` (119-157)). `_needs_relationless_repair` is true only for a receipt with raw entities, zero raw edges, no list membership edges, no assistant-self-only flag, and no surviving edges (`_needs_relationless_repair` (160-172))."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py: `_bind_subject_endpoint` raises unless ENFORCE mode, endpoint, identity and owned node are present and prove the self subject with matching marker name and namespace group (`_bind_subject_endpoint` (187-202)). It also raises for foreign or duplicate marker nodes, blank or duplicate extracted uuids, pre-stamped reserved uuids, wrong marker group, or a marker edge lacking current-episode or index attribution (`_bind_subject_endpoint` (204-230)). Unresolved author alias nodes and their edges are quarantined on copies, and the original nodes, edges and index_map are published only after validation and binding succeed (`_bind_subject_endpoint` (232-265))."
     }
   ],
   "audits": [
