@@ -147,6 +147,57 @@ def test_an_empty_update_list_does_not_reach_the_database() -> None:
     assert neo4j.queries == [], "an empty update list still issued a query"
 
 
+@pytest.mark.unit
+def test_update_edge_facts_types_relationship_as_relates_to() -> None:
+    """#1244: write_edge_facts must type the relationship as :RELATES_TO so Neo4j uses the
+    relation_uuid range index instead of scanning every relationship per update row."""
+    from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+    from menhir.infrastructure.falkor_backend.consolidation import FalkorConsolidationRepository
+
+    updates = [{"uuid": "e1", "fact": "repaired", "fact_source": "original"}]
+
+    for repo_cls in (ConsolidationRepository, FalkorConsolidationRepository):
+        recorded = _RecordingNeo4j()
+        repo = repo_cls(recorded)
+        repo.update_edge_facts(updates)
+        assert len(recorded.queries) == 1
+        query = recorded.queries[0]
+        assert "MATCH ()-[r:RELATES_TO]->()" in query, repo_cls.__name__
+        assert "MATCH ()-[r]->()" not in query, repo_cls.__name__
+
+
+@pytest.mark.online
+def test_update_edge_facts_explain_avoids_all_relationships_scan(test_neo4j_repo) -> None:
+    """#1244: Neo4j EXPLAIN for write_edge_facts must not plan AllRelationshipsScan."""
+    from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+
+    test_neo4j_repo.execute(
+        "CREATE INDEX relation_uuid IF NOT EXISTS FOR ()-[r:RELATES_TO]-() ON (r.uuid)"
+    )
+    recorded = _RecordingNeo4j()
+    ConsolidationRepository(recorded).update_edge_facts(
+        [{"uuid": "e1", "fact": "x", "fact_source": "original"}]
+    )
+    query = recorded.queries[0]
+    with test_neo4j_repo._driver.session(database=test_neo4j_repo._database) as session:
+        summary = session.run(
+            f"EXPLAIN {query}",
+            updates=[{"uuid": "e1", "fact": "x", "fact_source": "original"}],
+        ).consume()
+
+    operators: list[str] = []
+
+    def _collect(plan: Any) -> None:
+        if plan is None:
+            return
+        operators.append(str(plan.operator_type))
+        for child in getattr(plan, "children", ()) or ():
+            _collect(child)
+
+    _collect(summary.plan)
+    assert not any("AllRelationshipsScan" in op for op in operators), operators
+
+
 # ---------------------------------------------------------------------------
 # Offline ratchet: the shape, not this one instance.
 # ---------------------------------------------------------------------------

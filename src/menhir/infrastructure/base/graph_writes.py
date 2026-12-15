@@ -29,12 +29,17 @@ def map_replay_instants(
 def write_edge_facts(
     execute: Callable[..., list[dict[str, Any]]], updates: list[dict[str, str]]
 ) -> int:
+    """Update facts and provenance on RELATES_TO edges by uuid.
+
+    Typed on ``:RELATES_TO`` so Neo4j uses the ``relation_uuid`` range index instead of a full
+    ``AllRelationshipsScan`` per update row (#1244).
+    """
     if not updates:
         return 0
     rows = execute(
         """
         UNWIND $updates AS update
-        MATCH ()-[r]->()
+        MATCH ()-[r:RELATES_TO]->()
         WHERE r.uuid = update.uuid
         SET r.fact = update.fact, r.fact_source = update.fact_source
         RETURN count(r) AS updated
