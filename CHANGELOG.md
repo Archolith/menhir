@@ -14,6 +14,46 @@
   LLM calls only (edge repair, identity judge, rehydration merge), never on a call that runs graph
   writes. A lost claim (`FenceLost`) still reaches the worker, which must not compensate.
 - The FalkorDB zero-extraction reset skips erased episodes and clears the full retry state.
+## 2026-12-15 - Namespace erase covers rederive repairs, legacy rows and the rederive state machine
+
+- Namespace erase and `count_namespace` select rows by the normalized tenant silo (`coalesce(namespace, group_id)`, blank = `default`), so legacy NULL and `default` rows are erased and a NULL-namespace sibling no longer keeps or wrongly deletes a shared assertion head. `DerivedRederiveRepair` queue nodes are erased with their namespace.
+- Rebuild erase refuses a legacy twin without publish_seq or a twin in another namespace, and counts a shared entity once.
+- Rederive loads only usable, unblocked sources before the bound (200, `sources_truncated` flag) and passes source times to the LLM; an entity with no supported source gets an empty summary instead of failing.
+- A re-flagged terminal repair returns to `pending` with counters cleared; exhausted attempts from any failure path count as `failed`; malformed rows are marked obsolete; a missing re-embed operation stops the pass without spending an attempt.
+- Erasure telemetry connections are closed after use.
+
+## 2026-12-15 - Turn-evidence writes respect erasure; admission and intake validation
+
+- `write_turn_evidence` (Neo4j and FalkorDB) writes nothing while an erase is in flight on the silo
+  fence, or when the turn already stored under that key carries an `ErasureMarker`; it no longer
+  re-stamps `evidence_generation` on a re-record. Once an erase has finished and deleted the turn,
+  a retry with the same `turn_key` still recreates it: the turn_key tombstone is not built yet.
+  A refused write is reported, not hidden: `POST /api/turn-evidence` answers 503 with `Retry-After`,
+  and the capture CLI prints "not recorded" and counts the capture as failed.
+- `evaluate_user_tier_claim` grants the user tier only to a turn whose role and declarant are both
+  `user`. `POST /api/turn-evidence` normalises `declarant` (`User` becomes `user`, blank is absent)
+  and rejects unknown values with 400; the capture hooks drop a non-string prompt instead of stringifying it.
+- Idempotency keys are normalised in one place (strip, blank is absent, 256 characters) for REST,
+  MCP and intake; the request digest uses the normalised bootstrap scope and user statement.
+  `user_statement` has the same size bound as an episode. An episode READY with null touch counts
+  is reported INGESTED with zero counts instead of FAILED. A retry that spans this upgrade and sent
+  a non-canonical key, bootstrap scope or user statement may be treated as a new or conflicting
+  request.
+- `create_temporal` validates `target_date` on both engines, applies the bootstrap-scope pin rule
+  and encodes its instants on FalkorDB (also `complete_temporal`); a blank `valid_at` is refused.
+- The conflict list orders members by UTC instant, not by rendered string.
+## 2026-12-15 - Publish fence binds to the node's namespace (S1 audit lane 1)
+
+- Publish, copy and requeue lock the fence of the namespace stored on the queue node, never the
+  claim's namespace and never a `'default'` fallback. A blank claim key, a mismatched key or a
+  missing node fails closed (`claim_namespace_blank`, `namespace_mismatch`, `queue_node_missing`,
+  `key_node_missing`, `key_mismatch`). `requeue_fenced` now takes the fence lock and refuses while
+  an erase is in flight or the episode is marked erased.
+- The worker recognises fence exceptions through `__cause__`, `__context__` and exception groups.
+  Fence reasons are classified in `infrastructure/fence_reasons.py`: permanent reasons park the
+  episode for review, transient ones requeue, unknown ones stay retryable under the attempt cap.
+- FalkorDBLite publish writes the publish_seq bump and the twin link in one final statement, so a
+  mid-publish failure leaves no commit marker. Graphiti's own entity writes are still not rolled back.
 ## 2026-12-15 - Snapshot promotion, extraction worker and writer hardening
 
 - `promote_snapshot` reads the view generation before building, so a promotion that landed during

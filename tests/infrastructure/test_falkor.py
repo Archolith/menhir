@@ -555,6 +555,9 @@ async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_
     class PublishFenced(Exception):
         pass
 
+    # S1 W4: the fence key is read from the queue node; model the node's stored namespace.
+    monkeypatch.setattr(repo, "execute", lambda *_a, **_k: [{"node_key": "tenant-a"}])
+
     fence = SimpleNamespace(
         claim=SimpleNamespace(
             q_uuid="q-1",

@@ -67,6 +67,7 @@ LOCK_AND_READ_CYPHER = (
     f"({EPISODE_NOT_ERASED}) AS not_erased, "
     f"({EPISODE_NOT_MARKED}) AS no_marker, "
     "t IS NOT NULL AS twin_found, t.menhir_memory_uuid AS twin_owner, "
+    f"{fence_key_cypher('t')} AS twin_key, "
     f"CASE WHEN t IS NULL THEN true ELSE {marker_absent_cypher('t')} END AS twin_no_marker, "
     "CASE WHEN t IS NULL THEN 0 ELSE COUNT { (t)-[:ADMITTED_ON]->(:TurnEvidence) } END "
     "AS anchored_turns, "
@@ -76,18 +77,22 @@ LOCK_AND_READ_CYPHER = (
     "WHERE a.episode_uuid = t.uuid } END AS anchored_assertions"
 )
 
-#: Step 3: twins of the namespace that the plan does not cover.
+#: Step 3: twins of the namespace that the plan does not cover. A twin is marked by
+#: either ``menhir_memory_uuid`` (its queue owner) or ``ingest_graphiti_publish_seq``:
+#: legacy twins predate the publish seq and carry NULL for it, but are still twins,
+#: and a twin with a publish seq but no queue owner is still a twin.
 UNPLANNED_CYPHER = (
     "MATCH (t:Episodic) "
-    "WHERE t.ingest_graphiti_publish_seq IS NOT NULL "
+    "WHERE (t.menhir_memory_uuid IS NOT NULL OR t.ingest_graphiti_publish_seq IS NOT NULL) "
     f"AND {fence_key_cypher('t')} = $namespace_key "
     "AND NOT t.uuid IN $twin_uuids "
     "RETURN count(t) AS n"
 )
 
-#: Step 5: unknown-provenance count for one twin's entities (read only).
-UNKNOWN_CYPHER = DERIVED_ENTITY_MATCH_SCOPED + " RETURN unknown_n"
 
+#: Step 5: unknown-provenance entities for one source (read only), with uuids so
+#: ``_count_unknown`` can count an entity shared by several sources once.
+UNKNOWN_CYPHER = DERIVED_ENTITY_MATCH_SCOPED + " RETURN unknown_n, unknown_uuids"
 #: Step 6.
 BUMP_EPOCH_CYPHER = (
     "MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
@@ -132,7 +137,7 @@ ENTITY_CYPHER = (
     DERIVED_ENTITY_MATCH_SCOPED
     + """
     FOREACH (e IN doomed | DETACH DELETE e)
-    RETURN unknown_n, entities_deleted_uuids, size(shared) AS shared_n
+    RETURN unknown_n, entities_deleted_uuids, entities_flagged_uuids, size(shared) AS shared_n
     """
 )
 
@@ -230,7 +235,7 @@ def _row_refusal(row: dict | None, q: str, twin: str, namespace_key: str) -> str
     """The first failed check of one planned row, or None."""
     if row is None or not row.get("found"):
         return f"queue_node_missing:{q}"
-    reason = _queue_refusal(row, namespace_key) or _twin_refusal(row, q, twin)
+    reason = _queue_refusal(row, namespace_key) or _twin_refusal(row, q, twin, namespace_key)
     return f"{reason}:{q}" if reason is not None else None
 
 
@@ -246,11 +251,13 @@ def _queue_refusal(row: dict, namespace_key: str) -> str | None:
     return None
 
 
-def _twin_refusal(row: dict, q: str, twin: str) -> str | None:
+def _twin_refusal(row: dict, q: str, twin: str, namespace_key: str) -> str | None:
     if row.get("twin_uuid") != twin:
         return "twin_changed"
     if not row.get("twin_found"):
         return "twin_missing"
+    if normalize_namespace(row.get("twin_key")) != normalize_namespace(namespace_key):
+        return "twin_namespace_mismatch"
     if row.get("twin_owner") != q:
         return "twin_owner_mismatch"
     for carrier in ("turns", "views", "assertions"):
@@ -277,11 +284,12 @@ def _count_unplanned(tx: _Tx, namespace_key: str, twins: list[str]) -> int:
 
 
 def _count_unknown(tx: _Tx, sources: list[str], params: dict[str, object]) -> int:
-    total = 0
+    seen: set[str] = set()
     for source in sources:
         rows = list(tx.execute(UNKNOWN_CYPHER, {**params, "node_uuid": source}))
-        total += int(dict(rows[0]).get("unknown_n") or 0) if rows else 0
-    return total
+        row = dict(rows[0]) if rows else {}
+        seen.update(str(u) for u in row.get("unknown_uuids") or [] if u)
+    return len(seen)
 
 
 def _bump_epoch(tx: _Tx, namespace_key: str) -> int:
@@ -306,13 +314,13 @@ def _erase_edges(tx: _Tx, twins: list[str], params: dict[str, object]) -> tuple[
 def _erase_entities(tx: _Tx, sources: list[str], params: dict[str, object]) -> tuple[int, int]:
     """Delete entities only the planned sources supported; returns (deleted, kept)."""
     deleted: set[str] = set()
-    kept = 0
+    kept: set[str] = set()
     for source in sources:
         rows = list(tx.execute(ENTITY_CYPHER, {**params, "node_uuid": source}))
         row = dict(rows[0]) if rows else {}
         deleted.update(str(u) for u in row.get("entities_deleted_uuids") or [])
-        kept += int(row.get("shared_n") or 0)
-    return len(deleted), kept
+        kept.update(str(u) for u in row.get("entities_flagged_uuids") or [])
+    return len(deleted), len(kept)
 
 
 def _reset_and_delete(tx: _Tx, plan: list[tuple[str, str]], run_id: str) -> int:

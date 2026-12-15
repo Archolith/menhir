@@ -5,6 +5,7 @@ Part of menhir.mcp.formatters; re-exported by that facade.
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 from menhir.domain.models import ProcessingState
 from menhir.mcp.formatters_core import _parse_graph_datetime
@@ -56,11 +57,11 @@ def _resolve_conflict_status_filter(status: str) -> tuple[str, str | None]:
     return normalized.upper(), normalized
 
 
-def _node_sort_key(member: dict[str, object]) -> tuple[int, str]:
+def _node_sort_key(member: dict[str, object]) -> tuple[int, datetime | str]:
     node_created = _parse_graph_datetime(member.get("node_created_at"))
     if node_created is None:
         return (1, str(member.get("uuid") or ""))
-    return (0, node_created.isoformat())
+    return (0, node_created)
 
 
 def _coerce_conflict_members(row: dict[str, object]) -> list[dict[str, object]]:

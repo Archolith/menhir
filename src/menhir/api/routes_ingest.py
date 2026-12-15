@@ -10,6 +10,7 @@ from typing import Annotated
 from fastapi import HTTPException, Query, Request
 from menhir.domain.ingest import IdempotencyKeyConflict
 from menhir.domain.session import new_session
+from menhir.domain.turn_role import TURN_ROLES, normalize_turn_role
 from menhir.mcp.service_access import get_request_session
 from menhir.services.evidence_projection import project_admitted_turn
 from .routes_support import (
@@ -154,6 +155,14 @@ async def record_turn_evidence(request: Request, body: TurnEvidenceRequest) -> T
         raise HTTPException(status_code=400, detail="text is required")
     if body.role not in ("user", "assistant", "tool", "agent"):
         raise HTTPException(status_code=400, detail="role must be one of user|assistant|tool|agent")
+    declarant = None
+    if (body.declarant or "").strip():
+        declarant = normalize_turn_role(body.declarant)
+        if declarant is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"declarant must be one of {'|'.join(sorted(TURN_ROLES))}",
+            )
     adapter = getattr(runtime_ctx.built, "graph_adapter", None)
     if adapter is None or not hasattr(adapter, "record_turn_evidence"):
         raise HTTPException(status_code=503, detail="turn-evidence capture unavailable")
@@ -162,7 +171,7 @@ async def record_turn_evidence(request: Request, body: TurnEvidenceRequest) -> T
             adapter.record_turn_evidence,
             text=text,
             role=body.role,
-            declarant=body.declarant,
+            declarant=declarant,
             session_id=body.session_id,
             occurred_at=body.occurred_at,
             namespace=_resolve_namespace(request, body.namespace),
@@ -180,6 +189,13 @@ async def record_turn_evidence(request: Request, body: TurnEvidenceRequest) -> T
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not str(result.get("turn_id") or "").strip():
+        # The write was refused (erase in flight, or the turn was erased): not a success.
+        raise HTTPException(
+            status_code=503,
+            headers={"Retry-After": "5"},
+            detail="turn was not recorded: an erase is in progress or the turn was erased",
+        )
     return TurnEvidenceResponse(
         turn_id=result["turn_id"],
         created=result["created"],

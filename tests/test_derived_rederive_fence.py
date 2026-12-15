@@ -404,7 +404,10 @@ _BRANCHES = [
 def test_every_apply_branch_runs_under_the_copy_fence(name: str, extra: dict, fragment: str):
     """The recheck statement runs inside the apply's transaction, before the branch's write, with
     the loaded fence key and the source uuids the caller read."""
-    store = _FencedNeo4j([
+    # S1 W4: an entity apply first reads the Entity's own fence key (key_from_uuid) and verifies it
+    # against the loaded key; that lookup is not part of the fence sequence asserted below.
+    lead = [[{"fence_key": FENCE_KEY}]] if extra["item_kind"] == "entity" else []
+    store = _FencedNeo4j(lead + [
         [],  # the fence lock
         [{"epoch": EPOCH, "erasing_ops": 0, "marked": []}],  # COPY_RECHECK_CYPHER
         [{"c": 1}],  # the branch's write
@@ -414,6 +417,7 @@ def test_every_apply_branch_runs_under_the_copy_fence(name: str, extra: dict, fr
     applied = repo.apply_derived_rederive(**_BASE_APPLY, **extra)
 
     assert applied is True
+    store.calls = store.calls[len(lead):]
     queries = [query for query, _ in store.calls]
     assert len(queries) == 3
     assert "EvidenceNamespaceFence" in queries[0]  # the fence lock precedes the recheck
@@ -468,12 +472,14 @@ def test_a_fenced_recheck_refuses_every_branch_before_any_write(
 ):
     """An erase that moved the epoch, is in flight, or marked a cited source refuses the copy:
     ``CopyFenced`` is raised and no write statement is executed."""
-    store = _FencedNeo4j([[], [row]])
+    lead = [[{"fence_key": FENCE_KEY}]] if extra["item_kind"] == "entity" else []
+    store = _FencedNeo4j(lead + [[], [row]])
     repo = MemoryQueryRepository(store)
 
     with pytest.raises(CopyFenced) as excinfo:
         repo.apply_derived_rederive(**_BASE_APPLY, **extra)
 
+    store.calls = store.calls[len(lead):]
     assert excinfo.value.reason == reason
     assert len(store.calls) == 2  # lock + recheck only
     assert not any(fragment in query for query, _ in store.calls)
