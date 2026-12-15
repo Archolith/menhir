@@ -12,7 +12,7 @@ from menhir.domain.bootstrap_scope import (
     normalize_pin_priority,
 )
 from menhir.domain.recall_visibility import memory_retired_cypher
-from menhir.domain.retention import destructive_retention_allowed_cypher
+from menhir.domain.retention import destructive_retention_allowed_cypher, same_tenant_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import marker_absent_cypher
@@ -223,9 +223,9 @@ class MemoryRetentionMixin(MemoryQueryBase):
     #: as two index-backed matches (an OR between them would defeat both indexes).
     _EPISODE_PAIR_MATCH = (
         "OPTIONAL MATCH (pa:Episodic {uuid: n.resolved_episode_uuid}) "
-        "WHERE n:Episodic AND pa.uuid <> n.uuid "
+        f"WHERE n:Episodic AND pa.uuid <> n.uuid AND {same_tenant_cypher('pa', 'n')} "
         "OPTIONAL MATCH (pb:Episodic) "
-        "WHERE n:Episodic AND pb.resolved_episode_uuid = n.uuid AND pb.uuid <> n.uuid "
+        f"WHERE n:Episodic AND pb.resolved_episode_uuid = n.uuid AND pb.uuid <> n.uuid AND {same_tenant_cypher('pb', 'n')} "
         "WITH n, pa, collect(pb) AS pbs "
         "WITH n, [n] + CASE WHEN pa IS NULL THEN [] ELSE [pa] END + pbs AS nodes "
     )

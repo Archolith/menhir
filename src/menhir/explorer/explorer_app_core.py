@@ -50,6 +50,8 @@ class _ScrubbingTemplates(Jinja2Templates):
         if args and isinstance(args[0], str):  # legacy (name, context)
             if len(args) > 1:
                 args = (args[0], _scrub_or_withhold(args[1]), *args[2:])
+            elif "context" in kwargs:
+                kwargs["context"] = _scrub_or_withhold(kwargs["context"])
         else:
             if len(args) > 2:
                 args = (*args[:2], _scrub_or_withhold(args[2]), *args[3:])

@@ -7,9 +7,21 @@ import logging
 import sqlite3
 from typing import Any
 
+from menhir.domain.payload_scrub import PayloadScrubFailed, scrub_payload
 from menhir.infrastructure.telemetry.helpers import _json_default, _utc_now_iso
 
 logger = logging.getLogger(__name__)
+
+
+def _scrub_lab_payloads(
+    request_payload: dict[str, Any], result_payload: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Credential-scrub a lab run before it is stored; ``None`` when the scan failed (not saved)."""
+    try:
+        return scrub_payload(request_payload), scrub_payload(result_payload)
+    except PayloadScrubFailed:
+        logger.warning("Lab run not saved: the credential scan failed")
+        return None
 
 
 class _EventStoreLabRunsMixin:
@@ -21,10 +33,17 @@ class _EventStoreLabRunsMixin:
     ) -> int | None:
         """Persist one Recall Lab result and return its run id.
 
-        The payload is stored exactly as the writer's reveal mode produced it, so a run written
-        with reveal on holds raw memory content and the raw query. Redaction is applied at READ
-        time by the explorer history routes (``redact_recall_lab_history_row``).
+        The payload is stored as the writer's reveal mode produced it, EXCEPT that recognised
+        credentials are always redacted first (S1 draft 032): a run written with reveal on holds
+        raw memory content and the raw query but never a credential. Privacy redaction of the
+        rest is applied at READ time by the explorer history routes
+        (``redact_recall_lab_history_row``). If the credential scan fails the run is not saved.
         """
+
+        scrubbed = _scrub_lab_payloads(request_payload, result_payload)
+        if scrubbed is None:
+            return None
+        request_payload, result_payload = scrubbed
 
         judgment = result_payload.get("judgment") or {}
         arm_summaries = [
@@ -135,7 +154,13 @@ class _EventStoreLabRunsMixin:
         durable erasure lineage when the caller does not explicitly supply ``namespace``.
         Synthetic fixtures have no tenant owner, so they are stamped with an explicit lab scope
         rather than NULL; NULL is reserved for genuine pre-lineage historical residue.
+        Credentials are redacted before storage.
         """
+
+        scrubbed = _scrub_lab_payloads(request_payload, result_payload)
+        if scrubbed is None:
+            return None
+        request_payload, result_payload = scrubbed
 
         arm_summaries = [
             {

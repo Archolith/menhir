@@ -30,9 +30,15 @@ def _parse_timestamp(value: object | None) -> datetime | None:
     return parsed
 
 
+#: Ceiling on the failed-enrichment backoff. The context-window retry budget allows many attempts,
+#: and an uncapped 30 * 2**n would defer a late retry by days.
+MAX_FAILED_RETRY_DELAY_S = 3600
+
+
 def compute_failed_retry_delay_s(processing_attempts: object | None) -> int:
     attempts = max(1, int(processing_attempts or 1))
-    return 30 * (2 ** max(0, attempts - 1))
+    # The exponent is clamped as well, so a huge attempt count never builds a huge integer.
+    return min(MAX_FAILED_RETRY_DELAY_S, 30 * (2 ** min(attempts - 1, 16)))
 
 
 async def recover_stale_leases(

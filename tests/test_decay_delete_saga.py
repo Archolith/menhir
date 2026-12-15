@@ -141,7 +141,9 @@ def test_the_statement_gets_the_snapshots_relationship_fingerprint(journal):
 
     gate = adapter.calls[0][1]
     assert gate["read_rel_count"] == 3, "parallel edges are counted"
-    assert gate["read_rel_signatures"] == ["MENTIONS|in|e1", "RELATES_TO|out|p1"]
+    assert gate["read_rel_signatures"] == [
+        "MENTIONS|in|e1", "RELATES_TO|out|p1", "RELATES_TO|out|p1",
+    ], "a multiset: a parallel edge swapped for one to a new peer must change the fingerprint"
 
 
 def test_decay_delete_refused_by_the_statement_is_skipped_not_deleted(journal):

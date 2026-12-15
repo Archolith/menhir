@@ -696,3 +696,60 @@ async def test_erasure_strips_every_text_property_of_a_shared_entity_on_both_eng
     leftover = {k for k in rows[0]["keys"] if k not in allowed and not k.startswith("rederive_")}
     assert leftover == set(), f"text properties survived the erasure: {sorted(leftover)}"
     assert rows[0]["summary"] == ""
+
+
+@pytest.mark.online
+def test_fetch_node_receipts_namespace_scope_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    backend = build_graph_backend(erasure_repo)
+    ent_a, ent_b, ep_a, ep_b = (str(uuid4()) for _ in range(4))
+    erasure_repo.execute(
+        """
+        CREATE (na:Entity {uuid: $ea, namespace: 'A', group_id: 'A', name: 'A node'})
+        CREATE (nb:Entity {uuid: $eb, namespace: 'B', group_id: 'B', name: 'B node'})
+        CREATE (pa:Episodic {uuid: $pa, namespace: 'A', group_id: 'A', content: 'a ep', source: 's'})
+        CREATE (pb:Episodic {uuid: $pb, namespace: 'B', group_id: 'B', content: 'b ep', source: 's'})
+        CREATE (pa)-[:MENTIONS]->(na)
+        CREATE (pb)-[:MENTIONS]->(nb)
+        CREATE (pb)-[:MENTIONS]->(na)
+        """,
+        {"ea": ent_a, "eb": ent_b, "pa": ep_a, "pb": ep_b},
+    )
+    row_a = backend.fetch_node_receipts(ent_a, namespace="A")
+    assert row_a is not None
+    assert {ep["uuid"] for ep in row_a["episodes"]} == {ep_a}
+    assert backend.fetch_node_receipts(ent_b, namespace="A") is None
+    assert backend.fetch_node_receipts(ent_a, namespace="B") is None
+    row_b = backend.fetch_node_receipts(ent_b, namespace="B")
+    assert row_b is not None and {ep["uuid"] for ep in row_b["episodes"]} == {ep_b}
+    row_all = backend.fetch_node_receipts(ent_a)
+    assert row_all is not None and {ep["uuid"] for ep in row_all["episodes"]} == {ep_a, ep_b}
+
+
+@pytest.mark.online
+def test_consolidation_session_skips_memory_retired_on_both_engines(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    backend = build_graph_backend(erasure_repo)
+    cons = backend.consolidation()
+    live, retired = (str(uuid4()) for _ in range(2))
+    sid = f"sess-{uuid4().hex}"
+    erasure_repo.execute(
+        """
+        CREATE (:Entity {uuid: $live, namespace: 'A', group_id: 'A', name: 'live',
+                         scope: 'SESSION', session_id: $sid, content: 'live'})
+        CREATE (:Entity {uuid: $retired, namespace: 'A', group_id: 'A', name: 'retired',
+                         scope: 'SESSION', session_id: $sid, content: 'retired',
+                         memory_retired: true})
+        """,
+        {"live": live, "retired": retired, "sid": sid},
+    )
+    assert [r["uuid"] for r in cons.fetch_session_entities(session_id=sid)] == [live]
+    assert cons.promote_to_persistent([live, retired]) == [live]
+    rows = erasure_repo.execute(
+        "MATCH (n:Entity) WHERE n.uuid IN $ids RETURN n.uuid AS uuid, n.scope AS scope ORDER BY uuid",
+        {"ids": [live, retired]},
+    )
+    by_uuid = {r["uuid"]: r["scope"] for r in rows}
+    assert by_uuid == {live: "PERSISTENT", retired: "SESSION"}

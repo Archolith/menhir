@@ -526,6 +526,7 @@ def bind_inferred_self(
     original_name = getattr(keeper, "name", None)
     attributes = getattr(keeper, "attributes", None)
     original_attributes = dict(attributes) if isinstance(attributes, dict) else None
+    original_attributes_ref = attributes
     original_endpoints = [
         (e, getattr(e, "source_node_uuid", None), getattr(e, "target_node_uuid", None))
         for e in edges
@@ -539,8 +540,7 @@ def bind_inferred_self(
         try:
             keeper.uuid = original_uuid
             keeper.name = original_name
-            if original_attributes is not None:
-                keeper.attributes = original_attributes
+            keeper.attributes = original_attributes_ref
         except Exception:  # noqa: BLE001 - the raise below is what callers act on
             logger.exception("Inferred-self rollback could not restore node identity")
         for edge, source, target in original_endpoints:

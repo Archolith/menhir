@@ -34,7 +34,7 @@ from menhir.snapshot.extract_worker import (
     run_extraction,
 )
 from menhir.snapshot.extraction_lease import LeaseStore
-from menhir.snapshot.extraction_writer import ExtractionError
+from menhir.snapshot.extraction_writer import ERR_ROOT_EXISTS, ExtractionError
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
 
@@ -183,6 +183,52 @@ def test_an_unreadable_reply_is_not_mistaken_for_success(
         _run(tmp_path, leases, child_argv=_child_that("print('not json')"))
 
     assert excinfo.value.code == ERR_WORKER_UNREADABLE
+
+
+def test_a_pre_existing_root_is_refused_before_the_child_starts(
+    tmp_path: Path, leases: LeaseStore
+) -> None:
+    """An existing root must not be clobbered or reused; nothing is spawned and it stays intact."""
+    root = tmp_path / "roots" / "snap-1"
+    root.mkdir(parents=True)
+    sentinel = root / "sentinel.txt"
+    sentinel.write_bytes(b"pre-existing")
+
+    with pytest.raises(ExtractionError) as excinfo:
+        _run(tmp_path, leases)
+
+    assert excinfo.value.code == ERR_ROOT_EXISTS
+    assert sentinel.read_bytes() == b"pre-existing"
+
+
+def test_a_child_printing_a_list_is_unreadable(tmp_path: Path, leases: LeaseStore) -> None:
+    """A JSON array is not an extraction result, whatever the exit code."""
+    root = tmp_path / "roots" / "snap-1"
+    with pytest.raises(ExtractionError) as excinfo:
+        _run(
+            tmp_path,
+            leases,
+            child_argv=_child_that("import json, sys; sys.stdout.write(json.dumps([]))"),
+        )
+
+    assert excinfo.value.code == ERR_WORKER_UNREADABLE
+    assert not root.exists()
+
+
+def test_a_child_printing_ok_without_fields_is_unreadable(
+    tmp_path: Path, leases: LeaseStore
+) -> None:
+    """`{"ok": true}` is a dict, but it is not a readable WorkerOutcome."""
+    root = tmp_path / "roots" / "snap-1"
+    with pytest.raises(ExtractionError) as excinfo:
+        _run(
+            tmp_path,
+            leases,
+            child_argv=_child_that("import json, sys; sys.stdout.write(json.dumps({'ok': True}))"),
+        )
+
+    assert excinfo.value.code == ERR_WORKER_UNREADABLE
+    assert not root.exists()
 
 
 def test_a_childs_refusal_crosses_as_a_code_and_its_message_does_not(

@@ -15,6 +15,8 @@ from menhir.domain.secret_scrub import (
     non_refusing_policy,
     prepare_memory_text,
 )
+from menhir.domain.self_identity import normalize_logical_namespace
+from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.graphiti_candidate_capture import mark_capture_incomplete
 from menhir.infrastructure.publish_fence import (
     LINK_OUTCOME_COLLAPSED,
@@ -78,23 +80,37 @@ def compose_episode_body(claimed: dict[str, object], max_estimated_tokens: int |
     enforces it.
     """
 
-    content = str(claimed.get("content") or "")
+    content = prepare_memory_text(str(claimed.get("content") or ""), policy=non_refusing_policy())
     diff = claimed.get("diff")
     if not diff:
-        return prepare_memory_text(content, policy=non_refusing_policy())
-    diff_text = str(diff).strip()
-    if not diff_text:
-        return prepare_memory_text(content, policy=non_refusing_policy())
+        return content
+    raw_diff = str(diff).strip()
+    if not raw_diff:
+        return content
+    # Redact BEFORE truncating: slicing raw text can cut a secret in half so no pattern matches the
+    # remainder, and a redaction marker can be longer than the value it replaced, so the budget is
+    # judged on the redacted body.
+    diff_text = prepare_memory_text(raw_diff, policy=non_refusing_policy())
     header = f"{content}\n\n--- git diff ---\n"
     marker = "\n... [diff truncated]"
     keep = MAX_DIFF_CHARS
+    budget_chars = None
     if max_estimated_tokens is not None and max_estimated_tokens > 0:
-        keep = min(keep, CHARS_PER_ESTIMATED_TOKEN * max_estimated_tokens - len(header) - len(marker))
-        if keep <= 0:
-            return prepare_memory_text(content, policy=non_refusing_policy())
-    if len(diff_text) > keep:
-        diff_text = diff_text[:keep] + marker
-    return prepare_memory_text(f"{header}{diff_text}", policy=non_refusing_policy())
+        budget_chars = CHARS_PER_ESTIMATED_TOKEN * max_estimated_tokens
+        keep = min(keep, budget_chars - len(header) - len(marker))
+    while keep > 0:
+        candidate = diff_text[:keep] + marker if len(diff_text) > keep else diff_text
+        body = prepare_memory_text(f"{header}{candidate}", policy=non_refusing_policy())
+        if budget_chars is None or len(body) <= budget_chars:
+            return body
+        # The final pass can only grow the text by redacting a cut fragment; shrink by the overshoot.
+        keep -= len(body) - budget_chars
+    return content
+
+
+def claimed_namespace(ctx: EnrichmentContext) -> str:
+    """The logical namespace of the claimed episode: the one normalizer every pipeline step uses."""
+    return normalize_logical_namespace(ctx.claimed.get("namespace"))
 
 
 def _compose_ctx_episode_body(ctx: EnrichmentContext) -> str:
@@ -118,6 +134,12 @@ def coerce_reference_time(value: object | None) -> datetime:
 
     if hasattr(value, "to_native"):
         value = value.to_native()
+    if isinstance(value, str):
+        # ISO-8601 text: what a claim stores from the API, and what Falkor reads back for an
+        # instant (``Z``, offsets, or a ``[UTC]`` suffix). Unparseable text stays loud below.
+        parsed = parse_iso8601(value)
+        if parsed is not None:
+            value = parsed
     if isinstance(value, datetime):
         if value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)

@@ -13,6 +13,7 @@
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
 
+
 ## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
 
 - `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per

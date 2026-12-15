@@ -22,6 +22,7 @@ from menhir.mcp.tools.ingest.snapshot_staging import (
     _StagingTool,
     _principal,
     _record_json,
+    _scope_namespace,
 )
 from menhir.snapshot.observation import (
     MAX_OBSERVATION_BYTES,
@@ -141,6 +142,7 @@ def _record_with_apply(
         failure_code=record.failure_code,
         envelope=record.envelope,
         apply=apply,
+        namespace=record.namespace,
         validated=validated,
         validation_digest=validation_digest,
     )
@@ -170,8 +172,12 @@ def _validate_sealed_payload(
         return None, error, None
 
 
-def _put(receiver: StagingReceiver, principal: str, **kwargs: _Arg) -> UploadRecord:
-    record = receiver.status(principal=principal, upload_id=kwargs["upload_id"])
+def _put(
+    receiver: StagingReceiver, principal: str, scope: str | None, **kwargs: _Arg
+) -> UploadRecord:
+    record = receiver.status(
+        principal=principal, namespace=scope, upload_id=kwargs["upload_id"]
+    )
     index = kwargs["index"]
     expected = min(
         record.chunk_bytes, record.declared_bytes - index * record.chunk_bytes
@@ -200,10 +206,12 @@ def _put(receiver: StagingReceiver, principal: str, **kwargs: _Arg) -> UploadRec
             "observation.chunk",
             "Sealed observation unchanged. Retry with the original bytes.",
         )
-    return receiver.put_chunk(principal=principal, **kwargs)
+    return receiver.put_chunk(principal=principal, namespace=scope, **kwargs)
 
 
-def _stage(operation: str, principal: str, **kwargs: _Arg) -> dict[str, Any]:
+def _stage(
+    operation: str, principal: str, scope: str | None = None, **kwargs: _Arg
+) -> dict[str, Any]:
     with _LOCK:
         receiver = StagingReceiver(state_dir() / "observation-staging")
         if operation == "begin":
@@ -213,18 +221,19 @@ def _stage(operation: str, principal: str, **kwargs: _Arg) -> dict[str, Any]:
                 declared_bytes=kwargs["declared_bytes"],
                 chunk_bytes=kwargs["chunk_bytes"],
                 envelope=kwargs.get("envelope"),
+                namespace=str(kwargs.get("namespace") or ""),
             )
             needs_validation = False
         else:
             receiver.sweep()
             if operation == "abort":
-                record = receiver.abort(principal=principal, **kwargs)
+                record = receiver.abort(principal=principal, namespace=scope, **kwargs)
                 needs_validation = False
             elif operation == "put":
-                record = _put(receiver, principal, **kwargs)
+                record = _put(receiver, principal, scope, **kwargs)
                 needs_validation = record.state is UploadState.SEALED
             else:
-                record = receiver.status(principal=principal, **kwargs)
+                record = receiver.status(principal=principal, namespace=scope, **kwargs)
                 needs_validation = record.state is UploadState.SEALED
             already_validated = needs_validation and _read_validation_marker(receiver, record)[0]
 
@@ -243,7 +252,7 @@ def _stage(operation: str, principal: str, **kwargs: _Arg) -> dict[str, Any]:
     if validation_error is not None:
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
-            record = receiver.status(principal=principal, upload_id=record.upload_id)
+            record = receiver.status(principal=principal, namespace=scope, upload_id=record.upload_id)
             if record.state is UploadState.SEALED:
                 _fail_sealed_record(receiver, record)
         raise validation_error from None
@@ -251,7 +260,7 @@ def _stage(operation: str, principal: str, **kwargs: _Arg) -> dict[str, Any]:
     if needs_validation and not already_validated:
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
-            record = receiver.status(principal=principal, upload_id=record.upload_id)
+            record = receiver.status(principal=principal, namespace=scope, upload_id=record.upload_id)
             if record.state is UploadState.SEALED and not _read_validation_marker(receiver, record)[0]:
                 record = _ValidatedRecord(
                     **record.__dict__,  # type: ignore[arg-type]
@@ -288,7 +297,9 @@ class _ObservationTool(_StagingTool):
             )
         try:
             return self.render_json(
-                await asyncio.to_thread(_stage, operation, _principal(), **kwargs)
+                await asyncio.to_thread(
+                    _stage, operation, _principal(), _scope_namespace(), **kwargs
+                )
             )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
@@ -391,6 +402,7 @@ class BeginProjectObservationTool(_ObservationTool):
             declared_bytes=declared_bytes,
             chunk_bytes=size,
             envelope=asdict(envelope),
+            namespace=namespace,
         )
 
 
@@ -460,7 +472,9 @@ class ApplyProjectObservationTool(_ObservationTool):
         "repeating the call returns the stored outcome without applying again."
     )
 
-    def _apply_begin(self, upload_id: str, principal: str) -> dict[str, Any]:
+    def _apply_begin(
+        self, upload_id: str, principal: str, scope: str | None
+    ) -> dict[str, Any]:
         """Claim a validated upload for apply, or return its stored verdict.
 
         Runs under `_LOCK`: sweeps, loads the owned record, honours a stored
@@ -471,7 +485,7 @@ class ApplyProjectObservationTool(_ObservationTool):
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
             receiver.sweep()
-            record = receiver.status(principal=principal, upload_id=upload_id)
+            record = receiver.status(principal=principal, namespace=scope, upload_id=upload_id)
             apply = record.apply or {}
             status = apply.get("status")
             if status in ("applied", "refused"):
@@ -529,12 +543,12 @@ class ApplyProjectObservationTool(_ObservationTool):
             return {"envelope": envelope, "blob": blob}
 
     def _apply_finish(
-        self, upload_id: str, principal: str, result: dict[str, Any]
+        self, upload_id: str, principal: str, scope: str | None, result: dict[str, Any]
     ) -> None:
         """Store the apply verdict and drop the staged bytes, under `_LOCK`."""
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
-            record = receiver.status(principal=principal, upload_id=upload_id)
+            record = receiver.status(principal=principal, namespace=scope, upload_id=upload_id)
             validated, digest = _read_validation_marker(receiver, record)
             status = "applied" if result.get("applied") else "refused"
             receiver.write_record(
@@ -548,12 +562,12 @@ class ApplyProjectObservationTool(_ObservationTool):
             )
             receiver.drop_blob(upload_id)
 
-    def _apply_clear(self, upload_id: str, principal: str) -> None:
+    def _apply_clear(self, upload_id: str, principal: str, scope: str | None) -> None:
         """Clear a claimed apply after a backend failure, leaving the blob."""
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
             try:
-                record = receiver.status(principal=principal, upload_id=upload_id)
+                record = receiver.status(principal=principal, namespace=scope, upload_id=upload_id)
             except ReceiveError:
                 return
             validated, digest = _read_validation_marker(receiver, record)
@@ -567,12 +581,12 @@ class ApplyProjectObservationTool(_ObservationTool):
                 )
             )
 
-    def _apply_fail_invalid(self, upload_id: str, principal: str) -> None:
+    def _apply_fail_invalid(self, upload_id: str, principal: str, scope: str | None) -> None:
         """Fail a claimed upload whose bytes no longer decode, under `_LOCK`."""
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
             try:
-                record = receiver.status(principal=principal, upload_id=upload_id)
+                record = receiver.status(principal=principal, namespace=scope, upload_id=upload_id)
             except ReceiveError:
                 return
             if record.state is UploadState.SEALED:
@@ -609,8 +623,9 @@ class ApplyProjectObservationTool(_ObservationTool):
                 code="snapshot.upload.not_found",
             )
         principal = _principal()
+        scope = _scope_namespace()
         try:
-            begin = await asyncio.to_thread(self._apply_begin, upload_id, principal)
+            begin = await asyncio.to_thread(self._apply_begin, upload_id, principal, scope)
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
         stored = begin.get("stored")
@@ -621,7 +636,7 @@ class ApplyProjectObservationTool(_ObservationTool):
         try:
             observation = await asyncio.to_thread(decode_observation, blob)
         except ObservationError:
-            await asyncio.to_thread(self._apply_fail_invalid, upload_id, principal)
+            await asyncio.to_thread(self._apply_fail_invalid, upload_id, principal, scope)
             raise McpToolRefusal(
                 "Observation is invalid. "
                 "Re-scan with a compatible scanner; no graph changed.",
@@ -638,10 +653,10 @@ class ApplyProjectObservationTool(_ObservationTool):
                 upload_id=upload_id,
             )
         except Exception:
-            await asyncio.to_thread(self._apply_clear, upload_id, principal)
+            await asyncio.to_thread(self._apply_clear, upload_id, principal, scope)
             raise
         try:
-            await asyncio.to_thread(self._apply_finish, upload_id, principal, result)
+            await asyncio.to_thread(self._apply_finish, upload_id, principal, scope, result)
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
         return self._render_result(upload_id, result)

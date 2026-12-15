@@ -34,8 +34,9 @@ def compute_tree_digest(records: Sequence[FileRecord]) -> str:
     Covers path, size, content digest and the executable bit -- and nothing else. Project name,
     ids, HEAD and timestamps are deliberately outside it, so the same bytes produce the same
     digest whatever the snapshot is called or when it was taken. Records must already be sorted
-    (:func:`sort_records`); the caller's order is hashed as given so that a mis-ordered manifest
-    fails the digest check instead of being silently accepted.
+    (:func:`sort_records`); the caller's order is hashed as given. The server parser sorts before
+    hashing, so a mis-ordered manifest is normalized rather than refused; the digest still pins
+    path, size, content and mode.
     """
     digest = hashlib.sha256()
     digest.update(_TREE_DIGEST_DOMAIN)

@@ -140,10 +140,12 @@ class EpisodeIntakeMixin:
         deleted_entity_uuids: list[str] | None = None,
         *,
         namespace: str | None = None,
+        receipt_op: str | None = None,
     ) -> dict[str, object]:
         """See MemoryQueries.scrub_merge_audit_for_episodes."""
         return self._memory_queries.scrub_merge_audit_for_episodes(
-            erased_uuids, deleted_entity_uuids or [], namespace=namespace)
+            erased_uuids, deleted_entity_uuids or [], namespace=namespace,
+            **({"receipt_op": receipt_op} if receipt_op else {}))
 
     def list_episodes_missing_content_embedding(
         self,

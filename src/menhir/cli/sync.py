@@ -64,7 +64,7 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
     echo(
         f"archive size    <= {upper_bound} bytes "
         f"({chunk_count(upper_bound, limits.chunk_bytes)} chunks at "
-        f"{limits.chunk_bytes}-byte chunks, provisional)"
+        f"{limits.chunk_bytes}-byte chunks)"
     )
     echo(f"tree digest     {manifest.tree_digest}")
 
@@ -162,8 +162,12 @@ def _upload(plan: BundlePlan, *, settings: MemorySettings) -> None:
 
     with tempfile.TemporaryDirectory(prefix="menhir-sync-") as workspace:
         archive = Path(workspace) / "bundle.zip"
-        with archive.open("wb") as handle:
-            write_bundle(plan, handle)
+        try:
+            with archive.open("wb") as handle:
+                write_bundle(plan, handle)
+        except (BundlerError, OSError) as exc:
+            echo(f"bundle failed   {exc}")
+            raise typer.Exit(code=1) from exc
 
         size = archive.stat().st_size
         echo("")
@@ -325,7 +329,7 @@ def sync(
             policy=policy,
             limits=PROVISIONAL_LIMITS,
         )
-    except BundlerError as exc:
+    except (BundlerError, OSError) as exc:
         typer.echo(f"{exc}")
         raise typer.Exit(code=1) from exc
 
