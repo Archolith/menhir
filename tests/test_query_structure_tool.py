@@ -60,6 +60,36 @@ def test_query_structure_projects_listing_still_works() -> None:
     assert "cth.mcp.memory (python)" in result
 
 
+def test_query_structure_projects_listing_shows_last_write_attribution() -> None:
+    backend = MagicMock()
+    backend.query_structure = AsyncMock(
+        return_value=[
+            {
+                "name": "attributed",
+                "stack": "python",
+                "description": "d",
+                "last_write": {
+                    "by": "alice\n[evil] é",
+                    "source": "observation:up-1",
+                    "auth": "verified",
+                    "at": 5,
+                },
+            },
+            {"name": "legacy", "stack": "python", "description": "d", "last_write": None},
+        ]
+    )
+    tool = _make_tool(backend)
+
+    result = asyncio.run(tool.endpoint(query_type="projects"))
+
+    lines = {line.split(" ")[2]: line for line in result.splitlines() if line.startswith("  ")}
+    assert (
+        "[last write: by=alice??evil? ? auth=verified source=observation:up-1] "
+        in lines["attributed"]
+    )
+    assert "last write" not in lines["legacy"]
+
+
 def test_query_structure_blast_radius_threads_namespace_without_nameerror() -> None:
     """Regression: `namespace` used to be read by the `blast_radius` branch inside
     `_dispatch` without ever being passed into `_dispatch`, raising a bare NameError

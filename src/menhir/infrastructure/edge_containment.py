@@ -36,6 +36,7 @@ _STOPWORDS = frozenset(
 )  # fmt: skip
 _TOKEN = re.compile(r"[a-z0-9]+")
 _POSSESSIVE = re.compile(r"'s\b")
+_NEGATIVE_CONTRACTION = re.compile(r"\b([a-z]+)'t\b")
 
 
 def _normalize(token: str) -> str:
@@ -66,7 +67,7 @@ def fact_tokens(fact: str) -> frozenset[str]:
 _MARKERS = frozenset(
     {
         "not", "no", "never", "nor", "neither", "none", "nothing", "nobody", "nowhere",
-        "without", "cannot", "t",
+        "without", "cannot",
         "can", "could", "would", "should", "will", "may", "might", "shall", "must", "maybe",
         "perhaps", "possibly", "probably", "likely", "unlikely", "if", "unless",
         "plan", "plans", "planned", "planning", "intend", "intends", "intended", "want",
@@ -94,10 +95,12 @@ _MARKERS = frozenset(
 def fact_markers(fact: str) -> frozenset[str]:
     """Polarity and modality words of ``fact`` ("n't" counts as "not")."""
     text = (fact or "").lower().replace("’", "'").replace("‘", "'")
+    # Only an apostrophe contraction is a negation; a bare "t" is "T-shirt" or "AT&T".
+    text = _NEGATIVE_CONTRACTION.sub(r"\1 not", text)
     out = set()
     for raw in _TOKEN.findall(text):
         if raw in _MARKERS:
-            out.add("not" if raw in ("t", "cannot") else raw)
+            out.add("not" if raw == "cannot" else raw)
             if raw == "cannot":
                 out.add("can")
     return frozenset(out)

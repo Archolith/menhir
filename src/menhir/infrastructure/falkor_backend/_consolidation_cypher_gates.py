@@ -5,6 +5,7 @@ Part of menhir.infrastructure.falkor_backend._consolidation_cypher; re-exported 
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 from uuid import uuid4
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
@@ -13,8 +14,10 @@ from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import RETENTION_SOURCE_RELATIONSHIP, same_tenant_cypher
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
+from menhir.infrastructure.publish_fence import COPY_NODE_KEY_CYPHER
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
     _reTAINING_view_optional, _harmful_allowed_scalar, _today_iso, _normalize_dt,
+    _lifecycle_mutation_protection_scalar,
 )
 
 def _check_decay_delete_gate_falkor(
@@ -77,8 +80,9 @@ def _check_decay_delete_gate_falkor(
     sigs = [s for s in (rows[0].get("raw_sigs") or []) if s is not None]
     if len(sigs) != int(read_rel_count):
         return False
-    sig_set = set(sigs)
-    return all(s in sig_set for s in read_rel_signatures)
+    # Multiset equality: a parallel edge swapped for one to a new peer keeps the count and the
+    # set of signatures a deduplicated comparison sees.
+    return Counter(sigs) == Counter(read_rel_signatures)
 
 
 def _bridge_neighbor_read(*, scoped: bool, carry: str = "") -> str:
@@ -202,7 +206,12 @@ def bridge_and_delete_falkor(
     read_rel_count: int,
     read_rel_signatures: list[str],
 ) -> dict[str, Any]:
-    with repo.fence_locks.hold(f"decay:{node_uuid}"):
+    # The node's namespace fence lock: the same one erasure seals and copy-fenced writes take, so
+    # no erase or copy interleaves with the gate check, bridge creation and delete. (The old key
+    # was a str passed where hold() takes an iterable of keys, i.e. one lock per character.)
+    found = repo.execute(COPY_NODE_KEY_CYPHER, {"uuid": node_uuid})
+    fence_key = str((dict(found[0]).get("fence_key") if found else "") or "") or "default"
+    with repo.fence_locks.hold([fence_key]):
         if not _check_decay_delete_gate_falkor(
             repo,
             node_uuid,
@@ -283,8 +292,8 @@ def update_sharpness_falkor(repo: Any, node_uuid: str, sharpness: float) -> bool
         MATCH (n:Entity {{uuid: $node_uuid}})
         WHERE {non_derived_view_cypher("n")}
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        WITH n, count(_rv) AS _rv_cnt, ({_lifecycle_mutation_protection_scalar("n")}) AS _lifecycle_ok
+        WHERE _rv_cnt = 0 AND _lifecycle_ok
         SET n.sharpness = $sharpness
         RETURN count(n) AS updated
         """,

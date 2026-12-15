@@ -390,7 +390,8 @@ def is_inferred_self_attributes(attributes: Any) -> bool:
     if not isinstance(attributes, Mapping):
         return False
     role = str(attributes.get("entity_role") or "").strip().casefold()
-    return role == INFERRED_SELF_ENTITY_ROLE or attributes.get("self_tier") is not None
+    tier = str(attributes.get("self_tier") or "").strip().casefold()
+    return role == INFERRED_SELF_ENTITY_ROLE or tier == INFERRED_SELF_TIER
 
 
 @dataclass(frozen=True, slots=True)
@@ -449,8 +450,9 @@ def inferred_subject_endpoint_for_claim(
         return None
     if claimed.get("is_evidence_projection") is True and not _is_agent_quoted(claimed):
         return None
-    if str(turn_role or "").strip().lower() in _INFERRED_REFUSED_ROLES:
-        return None
+    for role in (turn_role, claimed.get("turn_evidence_role")):
+        if str(role or "").strip().lower() in _INFERRED_REFUSED_ROLES:
+            return None
     if _fold_source_kind(str(claimed.get("source") or "")) in _NEVER_SELF_SOURCE_KINDS:
         return None
     episode_uuid = str(claimed.get("uuid") or "").strip()
@@ -665,6 +667,8 @@ def eligible_self_evidence(context: SelfIdentityContext | None) -> bool:
     # EXPLICIT_SELF_SUBJECT is valid only as the node-scoped promotion of a trusted human turn.
     # Requiring the episode and exact node UUID prevents an episode-wide declaration from falling
     # back to the same name-shaped inference this contract exists to remove.
+    if not isinstance(context.evidence_kind, SelfEvidenceKind):
+        return False
     return bool(
         context.speaker_role is SpeakerRole.USER
         and str(context.episode_uuid or "").strip()

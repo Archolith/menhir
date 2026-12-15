@@ -13,7 +13,7 @@ from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.publish_fence import execute_copy_fenced
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
-    _reTAINING_view_optional, _harmful_allowed_scalar, _today_iso,
+    _reTAINING_view_optional, _harmful_allowed_scalar, _today_iso, _lifecycle_mutation_protection_scalar,
 )
 
 def increment_edge_weight_falkor(repo: Any, edge_uuid: str) -> bool:
@@ -67,13 +67,15 @@ def fetch_decay_candidates_falkor(
         if max_sharpness is not None
         else ""
     )
+    # MemoryTypePolicy decides TEMPORAL by target_date, not edge count.
     query = f"""
         MATCH (n:Entity)
         WHERE n.scope = 'PERSISTENT'
           AND n.freshness = $freshness
           AND {recency} IS NOT NULL AND {recency} < $cutoff
-          AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count
+          AND (coalesce(toInteger(n.edge_count), 0) < $max_edge_count OR n.type = 'TEMPORAL')
           AND NOT coalesce(n.rederive_pending, false)
+          AND NOT coalesce(n.decay_exempt, false)
           {sharpness_clause}
         WITH n, ({_harmful_allowed_scalar("n")}) AS _harmful_ok
         WHERE _harmful_ok
@@ -96,6 +98,7 @@ def fetch_decay_candidates_falkor(
                n.freshness AS freshness,
                n.user_flagged AS user_flagged,
                n.last_accessed AS last_accessed,
+               coalesce(n.decay_exempt, false) AS decay_exempt,
                {canonical_tenant_cypher("n")} AS namespace,
                coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
                CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today
@@ -152,6 +155,7 @@ def compress_node_falkor(
         WHERE _rv_cnt = 0 AND _harmful_ok
           AND n.scope = 'PERSISTENT' AND n.freshness = 'ACTIVE'
           AND NOT coalesce(n.rederive_pending, false)
+          AND NOT coalesce(n.decay_exempt, false)
           AND coalesce(n.content, '') = coalesce($read_content, '')
           AND (coalesce($read_content, '') <> ''
                OR coalesce(n.summary, '') = coalesce($read_summary, ''))
@@ -191,7 +195,9 @@ def fetch_rehydration_state_falkor(repo: Any, node_uuid: str) -> dict[str, objec
                coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
                size(coalesce(n.absorbed_from, [])) AS absorbed_count,
                fence_key AS fence_key,
-               coalesce(f.erasure_epoch, 0) AS fence_epoch
+               coalesce(f.erasure_epoch, 0) AS fence_epoch,
+               true AS found,
+               coalesce(n.rederive_pending, false) AS rederive_pending
         """,
         params={"node_uuid": node_uuid},
     )
@@ -204,6 +210,8 @@ def fetch_rehydration_state_falkor(repo: Any, node_uuid: str) -> dict[str, objec
             "absorbed_count": 0,
             "fence_key": None,
             "fence_epoch": None,
+            "found": False,
+            "rederive_pending": False,
         }
     return dict(rows[0])
 
@@ -221,14 +229,13 @@ def complete_rehydration_falkor(
     query = f"""
         MATCH (n:Entity {{uuid: $node_uuid}})
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        WITH n, count(_rv) AS _rv_cnt, ({_lifecycle_mutation_protection_scalar("n")}) AS _lifecycle_ok
+        WHERE _rv_cnt = 0 AND _lifecycle_ok
           AND n.scope = 'PERSISTENT' AND n.freshness = 'COMPRESSED'
-          AND {non_derived_view_cypher("n")}
+          AND NOT coalesce(n.rederive_pending, false)
           AND ($updated_content IS NULL OR (
                 coalesce(n.content, '') = coalesce($read_summary, '')
-                AND coalesce(n.original_content, '') = coalesce($read_base, '')
-                AND NOT coalesce(n.rederive_pending, false)))
+                AND coalesce(n.original_content, '') = coalesce($read_base, '')))
         SET n.content = coalesce($updated_content, n.content),
             n.freshness = 'ACTIVE',
             n.last_accessed = $now,

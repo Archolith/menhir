@@ -55,10 +55,13 @@ class _Adapter:
     def list_structure_projects(self):
         return self.rec.list_projects()
 
+    def remote_structure_project_names(self):
+        return set()
+
     def get_scan_fingerprint(self, project_name: str):
         return self.rec.fingerprint(project_name)
 
-    def write_project_structure(self, scan, session_id: str, user_id: str):
+    def write_project_structure(self, scan, session_id: str, user_id: str, **_):
         return self.rec.write_structure(scan, session_id, user_id)
 
 

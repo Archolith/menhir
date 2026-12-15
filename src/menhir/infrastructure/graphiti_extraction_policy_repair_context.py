@@ -41,8 +41,11 @@ from menhir.infrastructure.graphiti_extraction_policy_instructions import (
 def _model_profile_for_clients(clients: Any) -> ModelProfile:
     """Profile of the extraction LLM; anything without a string model name gets the default."""
     llm = getattr(clients, "llm_client", None)
+    config = getattr(llm, "config", None)
     model = getattr(llm, "model", None)
-    base_url = getattr(getattr(llm, "config", None), "base_url", None)
+    if not isinstance(model, str):
+        model = getattr(config, "model", None)
+    base_url = getattr(config, "base_url", None)
     return resolve_model_profile(
         model if isinstance(model, str) else None,
         endpoint=base_url if isinstance(base_url, str) else None,

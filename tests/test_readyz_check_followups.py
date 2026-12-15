@@ -109,7 +109,8 @@ async def test_snapshot_receive_mode_changes_the_digest(monkeypatch) -> None:
     off = await compute_metadata()
     monkeypatch.setenv(SNAPSHOT_RECEIVE_MODE_ENV, "receive")
     receive = await compute_metadata()
-    assert receive.tool_count == off.tool_count + 4
+    # Each protocol has separate begin, put, status and abort handlers, plus observation apply.
+    assert receive.tool_count == off.tool_count + 9
     assert receive.sha256 != off.sha256
 
 

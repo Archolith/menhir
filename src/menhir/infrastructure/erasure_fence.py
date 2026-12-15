@@ -14,7 +14,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-exported)
+    ERASURE_MARKER_LABEL,
+    FENCE_LABEL,
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    fence_key_cypher,
+    marker_native_match_cypher,
+)
+from menhir.infrastructure.erasure_receipts import Store
 
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
@@ -36,6 +46,14 @@ class ErasureFenceRepository:
 
     def release(self, op_id: str) -> list[str]:
         return release_memory(self._store, op_id)
+
+    def read_purge_receipt(self, op_id: str) -> tuple[set[str], set[str]]:
+        from menhir.infrastructure.erasure_receipts import read_receipt
+        return read_receipt(self._store, op_id)
+
+    def clear_purge_receipt(self, op_id: str) -> None:
+        from menhir.infrastructure.erasure_receipts import clear_receipt
+        clear_receipt(self._store, op_id)
 
     def release_orphans(self, journal: GraphOperationsJournal) -> list[str]:
         return release_orphaned_erasing_ops(self._store, journal)
@@ -98,13 +116,12 @@ def warn_if_on_event_loop(op: str) -> None:
         FENCE_LOCK_ON_EVENT_LOOP, op, stack_info=True,
     )
 
-FENCE_LABEL = "EvidenceNamespaceFence"
-
 #: A statement that writes a fence node, which takes its write lock: a MERGE on the label, or a
 #: SET of a fence property in a statement that names the label. Reads take no lock and don't match.
 _FENCE_MERGE_RE = re.compile(r"MERGE\s*\(\s*\w*\s*:\s*" + FENCE_LABEL + r"\b", re.IGNORECASE)
 _FENCE_SET_RE = re.compile(
-    r"\bSET\b[^;]*?\b\w+\.(?:lock_nonce|erasure_epoch|erasing_ops|generation)\s*=(?!=)",
+    r"\bSET\b[^;]*?\b\w+\.(?:lock_nonce|erasure_epoch|erasing_ops|generation|locked_at|publish_seq)\s*=(?!=)"
+    r"|\bSET\s+\w+\s*\+=|\b(?:REMOVE|DELETE)\s+\w+",
     re.DOTALL | re.IGNORECASE,
 )
 
@@ -127,23 +144,14 @@ def guard_fence_lock_query(query: Any) -> None:
         warn_if_on_event_loop("neo4j_execute_fence_lock")
 
 
-#: Label of the permanent per-uuid erase marker.
-ERASURE_MARKER_LABEL = "ErasureMarker"
+def marker_absent_cypher(var: str, *, id_prop: str = "uuid") -> str:
+    """G-q: true when no erase marker exists for ``var.<id_prop>`` (``turn_id`` for :TurnEvidence)."""
+    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.{id_prop}}}) }}"
 
 
-def fence_key_cypher(var: str) -> str:
-    """The ``EvidenceNamespaceFence.namespace_key`` of node ``var``.
-
-    Same mapping as the single-memory cascade (``memory_queries.py``): ``namespace`` wins over
-    ``group_id``, and blank or missing maps to ``'default'`` (physical group_id ``''``).
-    """
-    raw = f"trim(toString(coalesce({var}.namespace, {var}.group_id, '')))"
-    return f"CASE WHEN {raw} = '' THEN 'default' ELSE {raw} END"
-
-
-def marker_absent_cypher(var: str) -> str:
-    """G-q: true when no erase marker exists for ``var.uuid``."""
-    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.uuid}}) }}"
+def turn_marker_absent_cypher(var: str) -> str:
+    """G-q for a :TurnEvidence node ``var``: its erase marker is keyed on ``turn_id``, not ``uuid``."""
+    return marker_absent_cypher(var, id_prop="turn_id")
 
 
 def marker_absent_for_param_cypher(param: str) -> str:
@@ -206,6 +214,18 @@ _TARGET_KEYS_CYPHER = _fill(
     MATCH (n:Entity) WHERE n.uuid IN $targets RETURN @KN@ AS key, n.uuid AS uuid
     UNION
     MATCH (n:TurnEvidence) WHERE n.turn_id IN $targets RETURN @KN@ AS key, n.turn_id AS uuid
+    UNION
+    MATCH (n:TypedAssertion)
+    WHERE n.assertion_id IN $targets OR n.episode_uuid IN $targets OR n.subject_uuid IN $targets
+    UNWIND [n.assertion_id, n.episode_uuid, n.subject_uuid] AS target_id
+    WITH n, target_id WHERE target_id IN $targets
+    RETURN @KN@ AS key, target_id AS uuid
+    UNION
+    MATCH (n:TypedEventAssertion)
+    WHERE n.episode_uuid IN $targets OR n.turn_evidence_uuid IN $targets
+    UNWIND [n.episode_uuid, n.turn_evidence_uuid] AS target_id
+    WITH n, target_id WHERE target_id IN $targets
+    RETURN @KN@ AS key, target_id AS uuid
     """,
     KN=fence_key_cypher("n"),
 )
@@ -217,10 +237,11 @@ _LOCK_QUEUE_NODES_CYPHER = _fill(
     OPTIONAL MATCH (b1:Episodic)
     WHERE b1.uuid = t.menhir_memory_uuid AND @KB1@ IN $keys
     OPTIONAL MATCH (b2:Episodic)
-    WHERE t.processing_state IS NULL AND b2.resolved_episode_uuid = t.uuid AND @KB2@ IN $keys
+    WHERE (b2.resolved_episode_uuid = t.uuid OR t.uuid IN coalesce(b2.reserved_twin_uuids, []))
+      AND @KB2@ IN $keys
     WITH collect(DISTINCT t) + collect(DISTINCT b1) + collect(DISTINCT b2) AS cands
     UNWIND cands AS c
-    WITH DISTINCT c WHERE c.processing_state IS NOT NULL
+    WITH DISTINCT c ORDER BY c.uuid
     SET c.lock_nonce = $nonce
     RETURN collect(c.uuid) AS qs
     """,
@@ -241,8 +262,12 @@ SEAL_CLOSURE_CYPHER = _fill(
         UNWIND qnodes AS q
         OPTIONAL MATCH (q)-[:ADMITTED_ON]->(turn:TurnEvidence)
         WHERE @KT@ IN $keys
-        RETURN collect(DISTINCT turn) AS turns
+        RETURN collect(DISTINCT turn) AS admitted
     }
+    OPTIONAL MATCH (direct:TurnEvidence)
+    WHERE direct.turn_id IN $targets AND @KD@ IN $keys
+    WITH qnodes, admitted, collect(DISTINCT direct) AS directs
+    WITH qnodes, admitted + directs AS turns
     OPTIONAL MATCH (proj:Episodic)
     WHERE proj.evidence_projection_of IN [t IN turns | t.turn_id] AND @KP@ IN $keys
     WITH qnodes, turns, collect(DISTINCT proj) AS projs
@@ -276,6 +301,7 @@ SEAL_CLOSURE_CYPHER = _fill(
             | x.uuid] AS unfenced
     """,
     KQ=fence_key_cypher("q"),
+    KD=fence_key_cypher("direct"),
     KT=fence_key_cypher("turn"),
     KP=fence_key_cypher("proj"),
     KTW=fence_key_cypher("tw"),
@@ -306,7 +332,8 @@ _MARKER_CYPHER = _marker_cypher(native=False)
 
 _PRIMARY_MARKER_CYPHER = (
     f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) WHERE m.subject_uuid IN $targets "
-    f"SET m.sealed_epoch = $epoch, m.subject_uuids = $subjects"
+    f"MATCH (f:{FENCE_LABEL}) WHERE f.namespace_key = m.namespace_key "
+    "SET m.sealed_epoch = f.erasure_epoch, m.subject_uuids = $subjects"
 )
 
 
@@ -318,9 +345,12 @@ def _lock_and_bump(
     dialect = FALKOR if native else NEO4J
     now_expr = dialect.now("fence_now")
     params_extra: dict[str, Any] = dialect.now_params("fence_now")
+    # Normal publish traffic rewrites locked_at. Only a fresh seal should extend
+    # the single-owner recovery window for a markerless operation.
+    stamp = f", f.last_seal_at = {now_expr}" if native else ""
     for key in sorted(keys):
         rows = tx.execute(
-            fence_lock_cypher("$key", now_expression=now_expr) + " " + _BUMP_AND_APPEND,
+            fence_lock_cypher("$key", now_expression=now_expr) + stamp + " " + _BUMP_AND_APPEND,
             {"key": key, "fence_nonce": nonce, "op_id": op_id, **params_extra},
         )
         for row in rows:
@@ -359,7 +389,7 @@ def _seal_memory_body(
         _LOCK_QUEUE_NODES_CYPHER, {"targets": targets, "keys": keys, "nonce": nonce}
     )
     qs = [str(u) for u in (locked[0].get("qs") if locked else []) or []]
-    rows = tx.execute(SEAL_CLOSURE_CYPHER, {"qs": qs, "keys": keys})
+    rows = tx.execute(SEAL_CLOSURE_CYPHER, {"qs": qs, "keys": keys, "targets": targets})
     row = rows[0] if rows else {}
     items: dict[str, str] = dict(target_key)
     for group in ("queues", "turns", "projections", "raw_captures"):
@@ -388,12 +418,24 @@ def _seal_memory_body(
         "op_id": op_id,
     }
     marker_params.update((FALKOR if native else NEO4J).now_params("fence_now"))
-    tx.execute(_marker_cypher(native=native), marker_params)
     subjects = sorted(target_key)
-    tx.execute(
-        _PRIMARY_MARKER_CYPHER,
-        {"op_id": op_id, "targets": subjects, "epoch": epoch, "subjects": subjects},
-    )
+    if native:
+        # Use one auto-commit statement so primary marker metadata cannot be
+        # stranded by a process crash between MERGE and the primary update.
+        marker_params["subjects"] = subjects
+        tx.execute(
+            _marker_cypher(native=True)
+            + " WITH m WHERE m.subject_uuid IN $subjects "
+            + f"MATCH (f:{FENCE_LABEL}) WHERE f.namespace_key = m.namespace_key "
+            + "SET m.sealed_epoch = f.erasure_epoch, m.subject_uuids = $subjects",
+            marker_params,
+        )
+    else:
+        tx.execute(_MARKER_CYPHER, marker_params)
+        tx.execute(
+            _PRIMARY_MARKER_CYPHER,
+            {"op_id": op_id, "targets": subjects, "subjects": subjects},
+        )
     return SealResult(
         namespace_keys=keys,
         closure_uuids=list(items),
@@ -416,7 +458,7 @@ def seal_memory(
     """
     warn_if_on_event_loop("seal_memory")
     targets = [str(u) for u in dict.fromkeys(target_uuids) if u]
-    scope = (caller_namespace or "").strip()
+    scope = normalize_namespace(caller_namespace) if caller_namespace is not None else ""
     scope_key = scope
 
     if _is_falkor(neo4j):
@@ -429,6 +471,12 @@ def seal_memory(
                 f"seal targets resolve to fence keys {keys}, outside {scope!r}; refusing"
             )
         with neo4j.fence_locks.hold(keys):
+            current = neo4j.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
+            # Compare identities too, since two targets can swap keys.
+            if {(r["uuid"], r["key"]) for r in current} != {
+                (r["uuid"], r["key"]) for r in found
+            }:
+                raise RuntimeError("seal targets changed while acquiring fence locks")
             return _seal_memory_body(
                 neo4j,
                 op_id,
@@ -437,7 +485,7 @@ def seal_memory(
                 scope_key,
                 native=True,
                 prelocked_keys=keys,
-                prefound=found,
+                prefound=current,
             )
 
     def work(tx: Any) -> SealResult:
@@ -449,7 +497,7 @@ def seal_memory(
 def seal_namespace(neo4j: Any, op_id: str, namespace: str) -> SealResult:
     """Seal one namespace for a namespace erase: epoch bump plus ``erasing_ops`` (no per-member markers)."""
     warn_if_on_event_loop("seal_namespace")
-    key = str(namespace or "").strip() or "default"
+    key = normalize_namespace(namespace)
 
     if _is_falkor(neo4j):
         with neo4j.fence_locks.hold([key]):
@@ -475,10 +523,17 @@ def _release_memory_body(
         )
         keys = sorted({str(r["key"]) for r in held if r.get("key") is not None})
     released: list[str] = []
-    epoch = 0
     dialect = FALKOR if native else NEO4J
     now_expr = dialect.now("fence_now")
     params_extra: dict[str, Any] = dialect.now_params("fence_now")
+    # Native execution auto-commits each statement. Stamp primary markers before
+    # the operation disappears from the fence in the same atomic write.
+    stamp = (
+        "WITH f OPTIONAL MATCH (m:ErasureMarker {op_id: $op_id}) "
+        "WHERE m.namespace_key = f.namespace_key AND m.sealed_epoch IS NOT NULL "
+        "WITH f, collect(m) AS primaries "
+        "FOREACH (m IN primaries | SET m.released_epoch = f.erasure_epoch, m.cascade_done = true) "
+    ) if native else ""
     for key in sorted(keys):
         rows = tx.execute(
             "MATCH (f:EvidenceNamespaceFence {namespace_key: $key}) "
@@ -486,18 +541,19 @@ def _release_memory_body(
             f"SET f.lock_nonce = $nonce, f.locked_at = {now_expr}, "
             "f.erasing_ops = [o IN f.erasing_ops WHERE o <> $op_id], "
             "f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1 "
-            "RETURN f.namespace_key AS key, f.erasure_epoch AS epoch",
+            f"{stamp}RETURN f.namespace_key AS key, f.erasure_epoch AS epoch",
             {"key": key, "op_id": op_id, "nonce": nonce, **params_extra},
         )
         for row in rows:
             released.append(str(row["key"]))
-            epoch = max(epoch, int(row.get("epoch") or 0))
-    if released:
+    if released and not native:
         tx.execute(
             f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
             "WHERE m.sealed_epoch IS NOT NULL "
-            "SET m.released_epoch = $epoch, m.cascade_done = true",
-            {"op_id": op_id, "epoch": epoch},
+            f"MATCH (f:{FENCE_LABEL}) WHERE f.namespace_key = m.namespace_key "
+            "AND f.namespace_key IN $released "
+            "SET m.released_epoch = f.erasure_epoch, m.cascade_done = true",
+            {"op_id": op_id, "released": released},
         )
     return released
 
@@ -542,13 +598,54 @@ _OP_MARKER_AGE_CYPHER = (
 
 _OP_MARKER_SEALED_AT_CYPHER = (
     f"OPTIONAL MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
-    "RETURN count(m) AS markers, min(m.sealed_at) AS oldest_sealed_at"
+    "RETURN count(m) AS markers, CASE WHEN count(m.sealed_at) = count(m) THEN max(m.sealed_at) END AS newest_sealed_at"
 )
 
 _OP_FENCE_LOCKED_AT_CYPHER = (
     f"OPTIONAL MATCH (f:{FENCE_LABEL}) WHERE $op_id IN coalesce(f.erasing_ops, []) "
-    "RETURN min(f.locked_at) AS oldest_locked_at"
+    "WITH f, coalesce(f.last_seal_at, f.locked_at) AS stamp "
+    "RETURN CASE WHEN count(stamp) = count(f) THEN max(stamp) END AS newest_locked_at"
 )
+
+
+def _hold_absent_op(
+    neo4j: Store,
+    journal: GraphOperationsJournal,
+    op_id: str,
+    absent_grace_s: float,
+) -> bool:
+    """Return True when an erasing op with no journal row must stay held (logged)."""
+    if _is_falkor(neo4j):
+        age = neo4j.execute(_OP_MARKER_SEALED_AT_CYPHER, params={"op_id": op_id})
+        markers = int(age[0].get("markers") or 0) if age else 0
+        newest = age[0].get("newest_sealed_at") if age else None
+        age_s: float | None = None
+        if newest is not None:
+            age_s = (datetime.now(UTC) - _decode_falkor_instant(newest)).total_seconds()
+        elif markers == 0:
+            # Single-owner FalkorDBLite: a crash between _lock_and_bump and _marker_cypher
+            # leaves erasing_ops set with 0 markers. Use the latest seal (legacy locked_at) so the
+            # namespace cannot wedge permanently.
+            locked = neo4j.execute(_OP_FENCE_LOCKED_AT_CYPHER, params={"op_id": op_id})
+            locked_at = locked[0].get("newest_locked_at") if locked else None
+            if locked_at is not None:
+                age_s = (datetime.now(UTC) - _decode_falkor_instant(locked_at)).total_seconds()
+        hold = age_s is None or float(age_s) < absent_grace_s
+    else:
+        age = neo4j.execute(_OP_MARKER_AGE_CYPHER, params={"op_id": op_id})
+        markers = int(age[0].get("markers") or 0) if age else 0
+        age_s = age[0].get("age_s") if age else None
+        hold = not markers or age_s is None or float(age_s) < absent_grace_s
+    if hold:
+        logger.warning(
+            "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
+            op_id,
+            markers,
+            age_s,
+        )
+        return True
+    # A journal entry may have appeared during the age lookup.
+    return journal.get(op_id) is not None
 
 
 def release_orphaned_erasing_ops(
@@ -570,43 +667,10 @@ def release_orphaned_erasing_ops(
         row = journal.get(op_id)
         if row is not None and str(row.get("state") or "") == "PREPARED":
             continue
-        if row is None:
-            if _is_falkor(neo4j):
-                age = neo4j.execute(_OP_MARKER_SEALED_AT_CYPHER, params={"op_id": op_id})
-                markers = int(age[0].get("markers") or 0) if age else 0
-                oldest = age[0].get("oldest_sealed_at") if age else None
-                age_s: float | None = None
-                if oldest is not None:
-                    age_s = (datetime.now(UTC) - _decode_falkor_instant(oldest)).total_seconds()
-                elif markers == 0:
-                    # Single-owner FalkorDBLite: a crash between _lock_and_bump and _marker_cypher
-                    # leaves erasing_ops set with 0 markers. Fall back to f.locked_at so the
-                    # namespace cannot wedge permanently.
-                    locked = neo4j.execute(_OP_FENCE_LOCKED_AT_CYPHER, params={"op_id": op_id})
-                    locked_at = locked[0].get("oldest_locked_at") if locked else None
-                    if locked_at is not None:
-                        age_s = (datetime.now(UTC) - _decode_falkor_instant(locked_at)).total_seconds()
-                if age_s is None or float(age_s) < absent_grace_s:
-                    logger.warning(
-                        "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
-                        op_id,
-                        markers,
-                        age_s,
-                    )
-                    continue
-            else:
-                age = neo4j.execute(_OP_MARKER_AGE_CYPHER, params={"op_id": op_id})
-                markers = int(age[0].get("markers") or 0) if age else 0
-                age_s = age[0].get("age_s") if age else None
-                if not markers or age_s is None or float(age_s) < absent_grace_s:
-                    logger.warning(
-                        "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
-                        op_id,
-                        markers,
-                        age_s,
-                    )
-                    continue
-        release_memory(neo4j, op_id)
+        if row is None and _hold_absent_op(neo4j, journal, op_id, absent_grace_s):
+            continue
+        if not release_memory(neo4j, op_id):
+            continue
         released.append(op_id)
         logger.warning(
             "released orphaned erasing op %s (journal state %s)",

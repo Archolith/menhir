@@ -7,7 +7,11 @@ from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
-from menhir.domain.ingest import IDEMPOTENCY_CONFLICT_MESSAGE, IdempotencyKeyConflict
+from menhir.domain.ingest import (
+    IDEMPOTENCY_CONFLICT_MESSAGE,
+    IdempotencyKeyConflict,
+    normalize_idempotency_key as _normalize_idempotency_key,
+)
 from menhir.domain.turn_role import TURN_ROLES
 
 
@@ -16,17 +20,17 @@ def failed_write_reason(result: dict) -> str:
     return str(result.get("error") or "").strip() or "reason unavailable (see the server log)"
 
 
-IDEMPOTENCY_KEY_MAX_CHARS = 256
-
-
 def normalize_idempotency_key(idempotency_key: str | None) -> str | None:
-    """The stripped key, None when blank; refuses one over the limit before anything is written."""
-    key = (idempotency_key or "").strip() or None
-    if key is not None and len(key) > IDEMPOTENCY_KEY_MAX_CHARS:
-        raise McpToolRefusal(
-            f"Cannot store memory: idempotency_key must be at most {IDEMPOTENCY_KEY_MAX_CHARS} characters."
-        )
-    return key
+    """The stripped key, None when blank; refuses one over the limit before anything is written.
+
+    Delegates to the shared domain helper so REST, MCP, and direct intake normalize identically;
+    the domain's ``ValueError`` becomes an MCP refusal with the same message.
+    """
+
+    try:
+        return _normalize_idempotency_key(idempotency_key)
+    except ValueError as exc:
+        raise McpToolRefusal(f"Cannot store memory: {exc}") from exc
 
 
 def idempotency_conflict_refusal(exc: ValueError) -> McpToolRefusal | None:
@@ -158,11 +162,13 @@ class AddMemoryTool(BaseTextTool):
             raise McpToolRefusal("Cannot store memory: bootstrap_scope requires flagged=true.")
 
         # #670: TEMPORAL without valid_at used to queue an ordinary memory with nothing said.
-        if type.upper() == "TEMPORAL" and not valid_at:
-            raise McpToolRefusal(
-                "Cannot store memory: type=TEMPORAL requires valid_at (YYYY-MM-DD).",
-                hint="Pass valid_at for a time-bound reminder, or omit type for an ordinary memory.",
-            )
+        if type.upper() == "TEMPORAL":
+            valid_at = (valid_at or "").strip()
+            if not valid_at:
+                raise McpToolRefusal(
+                    "Cannot store memory: type=TEMPORAL requires valid_at (YYYY-MM-DD).",
+                    hint="Pass valid_at for a time-bound reminder, or omit type for an ordinary memory.",
+                )
 
         # TEMPORAL direct-write path — bypasses Graphiti enrichment queue
         if type.upper() == "TEMPORAL" and valid_at:

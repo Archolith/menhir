@@ -64,15 +64,17 @@ GATE_REFUSED = "GATE_REFUSED"
 
 
 def _relationship_fingerprint(state: Mapping[str, Any]) -> tuple[int, list[str]]:
-    """Incident-relationship count and distinct ``type|direction|peer`` signatures of a snapshot.
+    """Incident-relationship count and the ``type|direction|peer`` signature multiset of a snapshot.
 
     The decay delete statement recomputes both under the node lock and refuses on a difference, so
-    the journaled snapshot still describes exactly what is destroyed.
+    the journaled snapshot still describes exactly what is destroyed. Duplicates are kept: parallel
+    edges to one peer are separate relationships, and a swap of one for an edge to a new peer must
+    change the fingerprint.
     """
     rels = list(state.get("relationships") or [])
-    sigs = sorted({
+    sigs = sorted(
         f"{r['type']}|{r['direction']}|{r.get('peer_identity')}" for r in rels
-    })
+    )
     return len(rels), sigs
 
 

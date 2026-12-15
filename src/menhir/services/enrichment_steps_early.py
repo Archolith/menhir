@@ -27,6 +27,7 @@ from menhir.services.enrichment_steps_finalize import (
     _coverage_receipt,
 )
 from menhir.services.enrichment_steps_helpers import (
+    claimed_namespace,
     _executor_kw,
     _compose_ctx_episode_body,
     build_episode_preflight_rejection,
@@ -90,7 +91,7 @@ async def finalize_from_link(ctx: EnrichmentContext) -> bool:
         return not cleared
     from menhir.domain.namespace import namespace_to_group_id
 
-    namespace = str(ctx.claimed.get("namespace") or "default")
+    namespace = claimed_namespace(ctx)
     group_id = namespace_to_group_id(namespace if namespace != "default" else None)
     entity_details = artifact.get("entity_details") or {}
     edge_details = artifact.get("edge_details") or {}
@@ -119,7 +120,10 @@ async def finalize_from_link(ctx: EnrichmentContext) -> bool:
             )
             for u in (artifact.get("edge_uuids") or [])
         ],
-        episodic_edges=[],
+        # The MENTIONS edges the publish created: they take the same metadata stamp as a fresh run.
+        episodic_edges=[
+            SimpleNamespace(uuid=str(u)) for u in (artifact.get("episodic_edge_uuids") or [])
+        ],
         self_bound=bool(artifact.get("self_bound")),
         policy_empty_reason=artifact.get("policy_empty_reason"),
     )
@@ -149,7 +153,8 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
         # text (#662). No raw-capture copy: it was never retired if the episode later succeeded.
         await embed_episode_content(ctx)
 
-        failed = ctx.graph_adapter.mark_episode_failed(
+        failed = await asyncio.to_thread(
+            ctx.graph_adapter.mark_episode_failed,
             ctx.episode_uuid,
             str(preflight_rejection["error"]),
             worker_id=ctx.worker_id,

@@ -10,8 +10,9 @@ from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
-    _reTAINING_view_optional, _harmful_allowed_scalar,
+    _reTAINING_view_optional, _harmful_allowed_scalar, _lifecycle_mutation_protection_scalar,
 )
+
 
 def fetch_session_entities_falkor(
     repo: Any, *, session_id: str | None = None, max_age_hours: float = 0
@@ -29,8 +30,8 @@ def fetch_session_entities_falkor(
         MATCH (n:Entity)
         WHERE {" AND ".join(clauses)}
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        WITH n, count(_rv) AS _rv_cnt, ({_lifecycle_mutation_protection_scalar("n")}) AS _lifecycle_ok
+        WHERE _rv_cnt = 0 AND _lifecycle_ok
         RETURN n.uuid AS uuid,
                n.name AS name,
                n.content AS content,
@@ -55,8 +56,8 @@ def promote_to_persistent_falkor(repo: Any, node_uuids: list[str]) -> list[str]:
         WHERE n.uuid IN $uuids AND n.scope = 'SESSION'
           AND {non_derived_view_cypher("n")}
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        WITH n, count(_rv) AS _rv_cnt, ({_lifecycle_mutation_protection_scalar("n")}) AS _lifecycle_ok
+        WHERE _rv_cnt = 0 AND _lifecycle_ok
         SET n.scope = 'PERSISTENT',
             n.freshness = 'ACTIVE',
             n.promoted_at = $now,

@@ -11,6 +11,7 @@ Pure module: no network, no I/O, and secret values are never logged.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 
 from detect_secrets.core.scan import scan_line
@@ -59,6 +60,20 @@ _FULL_TOKEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (_GITLAB_TOKEN_KIND, re.compile(r"glcbt-(?:[0-9a-fA-F]{2}_)?[A-Za-z0-9_\-]{20,}")),
 )
 
+# detect-secrets scans one line at a time, so a PEM body (base64 lines with no marker of their own)
+# would survive a redaction of the header line. The whole armored block is matched here, and an
+# unterminated one (a truncated paste) runs to the end of the text.
+_PRIVATE_KEY_KIND = "Private Key"
+_PEM_BLOCK = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    r".*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
+    re.DOTALL,
+)
+
+# transient_settings swaps a process-global; concurrent scans (event-loop threads, writers) must not
+# interleave their enter/exit or one scan runs with another's restored configuration.
+_SCAN_LOCK = threading.RLock()
+
 
 @dataclass(frozen=True)
 class SecretHit:
@@ -70,22 +85,24 @@ def detect_secrets(text: str) -> list[SecretHit]:
     """Return the distinct credentials recognised in ``text``, in first-seen order."""
     hits: list[SecretHit] = []
     seen: set[tuple[str, str]] = set()
-    with transient_settings(_CONFIG):
+
+    blocks = [m.group(0) for m in _PEM_BLOCK.finditer(text)]
+
+    def add(kind: str, value: str) -> None:
+        if value and (kind, value) not in seen:
+            seen.add((kind, value))
+            hits.append(SecretHit(kind=kind, value=value))
+
+    for block in blocks:
+        add(_PRIVATE_KEY_KIND, block)
+    with _SCAN_LOCK, transient_settings(_CONFIG):
         for line in text.splitlines():
-            found_pairs = [(found.type, found.secret_value) for found in scan_line(line)]
-            found_pairs += [
-                (kind, m.group(0))
-                for kind, pattern in _FULL_TOKEN_PATTERNS
-                for m in pattern.finditer(line)
-            ]
-            for kind, value in found_pairs:
-                if not value:
-                    continue
-                key = (kind, value)
-                if key in seen:
-                    continue
-                seen.add(key)
-                hits.append(SecretHit(kind=kind, value=value))
+            for found in scan_line(line):
+                if not any(found.secret_value in block for block in blocks):
+                    add(found.type, found.secret_value)
+            for kind, pattern in _FULL_TOKEN_PATTERNS:
+                for m in pattern.finditer(line):
+                    add(kind, m.group(0))
     return hits
 
 
@@ -109,12 +126,16 @@ class ScrubbedText(str):
     """
 
     kinds: tuple[str, ...]
+    policy: str
 
-    def __new__(cls, value: str, kinds: tuple[str, ...], _token: object = None) -> "ScrubbedText":
+    def __new__(
+        cls, value: str, kinds: tuple[str, ...], _token: object = None, policy: str = "redact"
+    ) -> "ScrubbedText":
         if _token is not _MINT:
             raise TypeError("ScrubbedText is created only by prepare_memory_text")
         obj = super().__new__(cls, value)
         obj.kinds = kinds
+        obj.policy = policy
         return obj
 
 
@@ -138,18 +159,19 @@ def prepare_memory_text(raw: str, *, policy: str | None = None) -> ScrubbedText:
 
     ``refuse`` raises ``SecretRefused`` (a ``ValueError``) when anything is recognised.
     """
-    if isinstance(raw, ScrubbedText):
-        return raw
     chosen = policy if policy is not None else resolve_policy()
     if chosen not in _POLICIES:
         raise ValueError("policy must be 'redact', 'refuse' or 'off'")
+    # Text minted under 'off' was never scanned: only 'off' may accept it as is.
+    if isinstance(raw, ScrubbedText) and (raw.policy != "off" or chosen == "off"):
+        return raw
     if chosen == "off":
-        return ScrubbedText(raw, (), _MINT)  # operator opted out: store as given
-    text, hits = redact(raw)
+        return ScrubbedText(raw, (), _MINT, "off")  # operator opted out: store as given
+    text, hits = redact(str(raw))
     kinds = tuple(dict.fromkeys(h.kind for h in hits))
     if hits and chosen == "refuse":
         raise SecretRefused(kinds)
-    return ScrubbedText(text, kinds, _MINT)
+    return ScrubbedText(text, kinds, _MINT, chosen)
 
 
 #: Episode content is truncated before embedding so a pathological payload cannot blow the
@@ -176,7 +198,8 @@ def redact(text: str) -> tuple[str, list[SecretHit]]:
     hits = detect_secrets(text)
     if not hits:
         return text, hits
-    redacted = text
-    for hit in sorted(hits, key=lambda h: len(h.value), reverse=True):
-        redacted = redacted.replace(hit.value, f"[REDACTED:{hit.kind}]")
-    return redacted, hits
+    kind_of = {h.value: h.kind for h in reversed(hits)}
+    ordered = sorted(kind_of, key=len, reverse=True)
+    # One pass: a shorter hit can never match inside an earlier placeholder.
+    pattern = re.compile("|".join(re.escape(v) for v in ordered))
+    return pattern.sub(lambda m: f"[REDACTED:{kind_of[m.group(0)]}]", text), hits

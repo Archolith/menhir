@@ -138,9 +138,11 @@ class MemoryReadMixin:
             uuids, namespace
         )
 
-    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+    def load_derived_rederive_item(
+        self, item_kind: str, item_uuid: str, namespace: str | None = None
+    ) -> dict[str, Any] | None:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
         return MemoryQueryRepository(self._store)._load_derived_rederive_item_impl(
-            item_kind, item_uuid
+            item_kind, item_uuid, namespace
         )
