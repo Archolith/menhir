@@ -12,6 +12,7 @@ from menhir.domain.recall_visibility import (
     memory_retired_cypher,
 )
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -62,6 +63,7 @@ class EpisodeProcessingMixin:
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
                 "(($worker_id IS NULL AND NOT $transient_requeue)"
                 " OR (n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id"
@@ -133,10 +135,13 @@ class EpisodeProcessingMixin:
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
+                # A supplied claim instant is always checked (not only for a transient requeue), so
+                # a worker whose claim expired and was re-taken cannot requeue the new claim's row.
                 f"(($worker_id IS NULL AND NOT $transient_requeue) OR (n.processing_state = 'ENRICHING' AND "
-                f"n.processing_owner = $worker_id AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL "
-                f"AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))",
+                f"n.processing_owner = $worker_id AND (($claim_started_at IS NULL AND NOT $transient_requeue) "
+                f"OR (n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))",
             )
             .set(
                 (
@@ -205,7 +210,8 @@ class EpisodeProcessingMixin:
         query = (
             Cypher()
             .match("(n:Episodic)")
-            .where("n.uuid = $episode_uuid")
+            # An erased or erase-marked episode reads as missing: its status row is not served.
+            .where("n.uuid = $episode_uuid", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
             .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
             .return_fields(
                 MEMORY_RETURN_FIELDS,
@@ -244,7 +250,9 @@ class EpisodeProcessingMixin:
             .where(
                 "n.processing_state IN ['PENDING', 'ENRICHING']",
                 *retired_where,
-                "($namespace IS NULL OR n.namespace = $namespace)",
+                EPISODE_NOT_ERASED,
+                EPISODE_NOT_MARKED,
+                tenant_scope_cypher("n"),
                 "((coalesce(n.scope, '') <> '' AND n.scope <> 'SESSION') OR "
                 "($include_session AND ($session_id IS NULL OR coalesce(n.session_id, '') = $session_id)))",
                 "ANY(token IN $tokens"
@@ -275,7 +283,7 @@ class EpisodeProcessingMixin:
         return self._execute(
             cypher,
             params={
-                "tokens": tokens, "limit": safe_limit, "namespace": namespace,
+                "tokens": tokens, "limit": safe_limit, **tenant_scope_params(namespace),
                 "include_session": include_session, "session_id": session_id,
             },
         )

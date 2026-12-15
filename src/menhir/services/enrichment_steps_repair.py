@@ -5,7 +5,6 @@ Part of menhir.services.enrichment_steps; re-exported by that facade.
 
 from __future__ import annotations
 
-import asyncio
 import re
 from typing import Any
 
@@ -14,10 +13,19 @@ from menhir.infrastructure.graphiti_helpers import (
     SYNTHETIC_FACT_PREFIX,
     strip_synthetic_prefix,
 )
+from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.infrastructure.publish_fence import FenceLost
 from menhir.services.enrichment_steps_context import (
     logger,
     EnrichmentContext,
 )
+
+from menhir.services.enrichment_steps_finalize import _fenced_write_off_loop as fenced_write_off_loop
+
+
+#: Post-publish best-effort calls are bounded so a hung LLM call cannot block edge repair.
+#: Tests monkeypatch this module global.
+_POST_PUBLISH_CALL_TIMEOUT_S = 60.0
 
 
 # ---------------------------------------------------------------------------
@@ -53,7 +61,9 @@ async def _repair_synthetic_edge_facts(
             if uuid and fact:
                 updates.append({"uuid": uuid, "fact": fact, "fact_source": "original"})
         if updates:
-            await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
+            await fenced_write_off_loop(
+                ctx, lambda ex: ctx.graph_adapter.update_edge_facts(updates, executor=ex)
+            )
         return
 
     repaired: list[str | None]
@@ -72,7 +82,15 @@ async def _repair_synthetic_edge_facts(
             })
 
         try:
-            repaired = await ctx.llm.repair_edge_facts(episode_content, stubs)
+            repaired = await await_with_backoff_aware_timeout(
+                ctx.llm.repair_edge_facts(episode_content, stubs),
+                timeout_s=_POST_PUBLISH_CALL_TIMEOUT_S,
+            )
+        except TimeoutError:
+            logger.warning(
+                "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid
+            )
+            repaired = [None] * len(synthetic_edges)
         except Exception:
             logger.debug("Edge fact repair LLM call failed", exc_info=True)
             repaired = [None] * len(synthetic_edges)
@@ -112,7 +130,9 @@ async def _repair_synthetic_edge_facts(
             })
 
     if updates:
-        await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
+        await fenced_write_off_loop(
+            ctx, lambda ex: ctx.graph_adapter.update_edge_facts(updates, executor=ex)
+        )
 
     # #878: count what was written, so a rejected model answer counts as a fallback.
     repaired_count = sum(1 for u in updates if u["fact_source"] == "llm_repaired")
@@ -172,7 +192,7 @@ def _is_admissible_repaired_fact(candidate: object) -> bool:
     return not _CONTROL_CHARS_RE.search(candidate)
 
 
-def _anchor_to_structural_entities(
+async def _anchor_to_structural_entities(
     ctx: EnrichmentContext,
     extracted_node_uuids: list[str],
     episode_body: str,
@@ -231,13 +251,17 @@ def _anchor_to_structural_entities(
             for scope, relative_paths in by_scope.items():
                 if remaining <= 0:
                     break
-                linked = ctx.graph_adapter.anchor_semantic_to_structural(
-                    extracted_node_uuids,
-                    relative_paths,
-                    anchor_source=f"{source}_path",
-                    weight=weight,
-                    project_filter=list(scope),
-                    max_edges=remaining,
+                linked = await fenced_write_off_loop(
+                    ctx,
+                    lambda ex: ctx.graph_adapter.anchor_semantic_to_structural(
+                        extracted_node_uuids,
+                        relative_paths,
+                        anchor_source=f"{source}_path",
+                        weight=weight,
+                        project_filter=list(scope),
+                        max_edges=remaining,
+                        executor=ex,
+                    ),
                 )
                 remaining -= linked
                 counts[source] += linked
@@ -251,8 +275,12 @@ def _anchor_to_structural_entities(
                 total, counts["narrative"], counts["diff"], ctx.episode_uuid,
             )
     except GraphOperationNotImplemented:
+        logger.debug("Structural anchoring not implemented (non-fatal) episode=%s", ctx.episode_uuid)
+        return counts
+    except FenceLost:
         raise
     except Exception:
         logger.debug("Structural anchoring failed (non-fatal) episode=%s", ctx.episode_uuid, exc_info=True)
+        return counts
 
     return counts

@@ -57,9 +57,12 @@ class ForceReleaseEnrichmentLeaseTool(BaseTextTool):
         if refusal:
             raise McpToolRefusal(refusal, code="outside_namespace")
 
+        # The backend op re-checks the scope itself; an unscoped call passes no kwarg (explicit).
+        scope_kw: dict[str, str] = {"namespace": namespace} if namespace else {}
         released = await backend.force_release_episode_lease(
             normalized_uuid,
             max_attempts=await backend.get_max_enrichment_attempts(),
+            **scope_kw,
         )
         if not released:
             raise McpToolRefusal(
@@ -77,10 +80,10 @@ class ForceReleaseEnrichmentLeaseTool(BaseTextTool):
 
         queued = False
         queue_result = "not_requested"
-        row = await backend.fetch_episode_processing(normalized_uuid)
+        row = await backend.fetch_episode_processing(normalized_uuid, **scope_kw)
         state = str(row.get("processing_state") or "") if row else ""
         if requeue and state == "PENDING":
-            queued = await backend.enqueue_pending_episode(normalized_uuid)
+            queued = await backend.enqueue_pending_episode(normalized_uuid, **scope_kw)
             queue_result = "queued" if queued else "not_queued_pending_queue_recovery"
         elif requeue:
             queue_result = f"skipped_state_{state.lower() or 'missing'}"

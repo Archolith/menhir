@@ -169,5 +169,8 @@ class EpisodeResetMixin:
     def increment_edge_weights(self, edge_uuids: list[str]) -> int:
         return self._consolidation.increment_edge_weights(edge_uuids)
 
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
+    def update_edge_facts(self, updates: list[dict[str, str]], executor: object | None = None) -> int:
+        # executor is accepted for call-site fencing; the underlying consolidation write does not
+        # yet accept an executor, so it is not forwarded. graph_writes/falkor are intentionally
+        # not edited here; consolidation.update_edge_facts needs executor plumbing.
         return self._consolidation.update_edge_facts(updates)
