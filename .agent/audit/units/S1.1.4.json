@@ -56,6 +56,26 @@
     {
       "id": "I5",
       "text": "The server's chunk plan wins: `SnapshotUploader.upload` may request `chunk_bytes`, but uses the `chunk_bytes` and `total_chunks` returned by `begin_project_snapshot`, retries only once with no chunk size when the server rejects the declared size, and treats any other refusal as final (`src/menhir/snapshot/upload_client.py:228-309`)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/snapshot/archive_plan.py: `plan_archive` (121-214) is a pure decision over the zip central directory: it opens nothing on disk beyond the given Path or bytes, writes nothing, and raises BundleFormatError on the first violation instead of collecting them (6-8, 124-129). An unreadable archive raises ERR_ARCHIVE_UNREADABLE (130-137); the entry count is checked against limits.max_file_count before any per-entry work (142-148); every error carries a stable code and a fixed message that never echoes the attacker-chosen path (169, 174, 180)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/snapshot/archive_plan.py: per entry, in order: a positively non-regular entry (symlink, device, socket) is refused, while an archive from a non-Unix host or with no recorded mode type is accepted (92-108, 156-160); the archive's own name is re-normalised with normalize_bundle_path and a BundlePathError is re-raised as BundleFormatError with its code (162-170); a duplicate path and a case-fold plus NFC collision are refused rather than reconciled (172-181, 111-118); the declared file_size is checked against max_file_bytes, then a per-entry expansion ratio above MAX_EXPANSION_RATIO=100 (skipped when compress_size is 0), then the running total against max_total_bytes (183-204, 67). Declared sizes only refuse early and are never trusted as small; the writing half must still count bytes (22-25)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/snapshot/archive_plan.py: the plan keeps the normalised path as the name to write under and the raw archive name only for opening the entry; raw_name must not reach a log or an error (76-85, 208-212). Directories are skipped (88-89) and bytes input is wrapped in a BytesIO (132, 217-220). ERR_ARCHIVE_UNREADABLE and ERR_ARCHIVE_ENTRY_NOT_REGULAR are declared here, additive to the frozen protocol codes (57-61)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/snapshot/protocol_digest.py: `compute_tree_digest` (31-51) hashes a domain separator then, per record in the caller's order, path, decimal size, sha256 and the executable bit with NUL and newline separators, and returns sha256:<hex>; it does not sort, so a mis-ordered manifest fails the digest check (24, 36-38, 40-51). `sort_records` orders by the UTF-8 bytes of the path, independent of locale (54-60). `b64_encoded_len` and `chunk_count` raise ValueError on a negative length or a non-positive chunk size, and zero bytes is zero chunks (63-76). The module is re-exported by the protocol facade; import from the facade (3-4, 14-20)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/snapshot/protocol_records.py: the wire record types are frozen dataclasses with as_json and no validation of their own: FileRecord (122-137), Omission (140-148), and GitProvenance (31-78), with OmissionReason as a plain constants class (105-119). `GitProvenance.from_mapping` parses untrusted input, returns defaults for a non-mapping, treats blank strings as absent and always forces quality back to self_reported so a client cannot claim trusted_automation (80-102, 94, 27-28); dirty is bool() of the raw value (93), so any truthy non-boolean such as the string 'false' reads as dirty. Provenance is a claim, never authorization, and tree_digest is the authoritative statement about the uploaded bytes (22-26, 57-62)."
     }
   ],
   "audits": [

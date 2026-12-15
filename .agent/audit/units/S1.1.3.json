@@ -70,6 +70,38 @@
     {
       "id": "I4",
       "text": "JSON REST responses are scrubbed by ScrubbingAPIRoute, awaited backend results are scrubbed by wrap_backend, and recall results pass scrub_recall_result before return."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/domain/secret_scrub.py: detection is bounded to a fixed allow-list of 22 detect-secrets plugins with no filters and no entropy plugins (19-47), plus four own full-token patterns for GitHub and GitLab tokens because the plugins capture only the prefix and left the token body behind (49-60). `detect_secrets` returns distinct (kind, value) pairs per line in first-seen order and skips empty values (69-89). `redact` replaces longest values first so a shorter hit cannot split a longer one, and returns the original text when nothing is found (174-182). `SecretHit.value` carries the raw secret, so callers must not log it (63-66); SecretRefused carries kinds only (96-101)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/domain/secret_scrub.py: `resolve_policy` reads MENHIR_SECRET_POLICY, defaults to redact when unset or blank, and raises ValueError for any other value (121-128); `non_refusing_policy` is off when the operator chose off and redact otherwise, so worker and failure paths never raise on legacy rows (131-133). Under policy refuse `prepare_memory_text` raises SecretRefused before returning anything, an explicit policy outside the three values raises ValueError, and policy off mints a ScrubbedText with no kinds (136-152). `embed_input_text` redacts first and truncates to EMBED_MAX_CHARS (8,000) second, using the non-refusing policy (155-164); `ensure_scrubbed` passes None through and otherwise scrubs a plain str so repositories never store raw text (167-171)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/payload_scrub.py: `_walk` redacts only string leaves of dicts, lists, tuples, sets and frozensets, leaves keys and non-string leaves alone, and rebuilds namedtuple and set subclasses with their own type (24-37); `scrub_payload` returns the value untouched under policy off and converts any detector exception into PayloadScrubFailed(WITHHELD_MESSAGE) after logging without the value (40-48). resolve_policy() is called outside that try (42), so an invalid MENHIR_SECRET_POLICY raises a bare ValueError rather than PayloadScrubFailed."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/recall_secret_guard.py: `scrub_recall_result` (47-62) redacts name, content and temporal-fact text of ranked results and the content of source memories, returning the original objects when nothing changed (21-44, 52-57), is a no-op under policy off (50-51), and fails closed: any exception, including an invalid policy value, logs without the value and returns the result with results emptied, source_memories None and WITHHELD_NOTE appended to any existing note (49, 58-61)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/api/scrub_route.py: `ScrubbingAPIRoute.get_route_handler` wraps every route handler so each response passes through `_scrub_response` (51-59). `_scrub_response` scrubs only responses whose media type is application/json and whose body is bytes; any other response, including a streaming body, and an unparseable JSON body pass through unchanged (19-27). A PayloadScrubFailed replaces the response with HTTP 500 and WITHHELD_MESSAGE (28-31); an unchanged payload returns the original object (32-33); a changed payload is rebuilt with the same response type, status code and background task and with content-length and content-type recomputed (34-47)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/core/backend_scrub.py: `ScrubbingBackend.__getattr__` forwards attribute access to the wrapped backend and returns non-callables untouched (23-26); a callable is wrapped so the decision is made per call: a non-awaitable result, including a sync callable's or an async generator's, is returned as is, and an awaitable result is awaited and passed through scrub_payload exactly once (28-39). Arguments are never scrubbed (module docstring 1-7) and writes to attributes go to the inner backend (43-44). `wrap_backend` is idempotent (47-51)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/cli/secrets_cmd.py: `menhir secrets scan` requires --namespace and is read-only: it opens the graph store, calls scan_namespace and prints counts by memory type and kind, never a value (19-46); it exits 1 when any node has a hit and 0 otherwise (47-48, EXIT_FINDINGS at 16), so a clean scan means nothing recognised, not nothing sensitive."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/secret_scan.py: `scan_namespace` pages the namespace through graph.secret_scan_page in BATCH=500 pages keyed by the last uuid and stops on an empty or short page (46-68, 17); each node's content, summary, name, text and diff strings are scanned with detect_secrets and only the set of kinds per node is counted, so a node with several hits of one kind counts once (18, 54-65). ScanReport holds counts only and no value ever leaves the function (20-36); the module writes nothing."
     }
   ],
   "audits": [

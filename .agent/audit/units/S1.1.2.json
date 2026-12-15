@@ -90,6 +90,34 @@
     {
       "id": "I8",
       "text": "The user-evidence loader returns only turns with role='user' and declarant='user' and non-empty text, filtered by the tenant key predicate, ordered by occurred_at then recorded_at then turn_id and bounded by $limit; NUL-bearing parameters are rewritten before the C parameter parser sees them (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:50-88`)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/cli/turn_capture.py: harness-injected blocks are stripped from the prompt BEFORE triage and before storage, so machine text is never recorded as declarant='user': `strip_harness_blocks` removes balanced blocks whose close tag must match the opening tag, then removes any opened-but-unclosed block to end of prompt, deliberately dropping a turn rather than storing wrong provenance (64-107); `build_capture_record` returns None for a blank prompt, an empty stripped text or a non-candidate (136-146), and otherwise always stamps role='user' and declarant='user' (156-159)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/cli/turn_capture.py: the capture namespace is the hook's workspace argument, else MENHIR_TURN_NAMESPACE, else None (the default silo), never the cwd folder name (147-154), and a client namespace pin overwrites it at write time in both the local and the remote recorder (181-184, 230-233). `_open_recorder` routes a falkor backend with a backend_url to the owning runtime (212-213) and turns an exclusively-owned embedded store into a RuntimeError naming the fix (219-226); imports stay inside the function so a dropped prompt loads no graph code (194-204)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/cli/turn_capture.py: `run_capture` (285-311) never writes to stdout and never raises into the user's turn: an interactive stdin, unparseable JSON or a non-dict payload return False (296-306), triage runs before any connection is opened (307-310), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-272); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (273-281), and a stuck connection is abandoned with the thread (254-256)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/domain/turn_role.py: TURN_ROLES is the five-member set user, assistant, tool, agent, system (13), wider than the four-member EVIDENCE_ROLES the repository accepts (src/menhir/infrastructure/turn_evidence_repository_core.py:154); STORE_ONLY_TURN_ROLES is {'assistant'} (17). `resolve_turn_role` (41-67) trusts the linked turn's role only when exactly one turn is linked (a true int equal to 1), the memory content equals the stripped turn text, the turn is not agent_quoted and both namespaces normalise equal (51-60); otherwise it falls back to the normalised declared turn_role and finally to 'unknown' (64-67). It never parses a role prefix out of the text (3). `normalize_turn_role` returns None for a non-string or non-member (33-38) and `is_agent_quoted` accepts any spelling of agent_quoted (23-30)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/turn_evidence_repository.py: a composition facade with no logic of its own: it re-exports the shared constants and helpers from turn_evidence_repository_core (42-44) and composes TurnEvidenceRecordMixin, TurnEvidenceClaimsMixin, TurnEvidenceOccurrencesMixin and TurnEvidencePurgeMixin (45-48, 94-99) into TurnEvidenceRepository under the graph_operations('turn_evidence') decorator (93), whose constructor only stores the Neo4j handle (102-103). __all__ also lists private names and stdlib/domain modules (50-90) purely so existing callers and tests keep importing them from this path (40-41)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: `record_turn_evidence` (21-107) refuses blank text and a role outside EVIDENCE_ROLES with ValueError before any write (53-58), scrubs the text and the metadata JSON through ensure_scrubbed (56, 98), defaults declarant to the role (59), derives or namespace-scopes the turn_key (62-69), stores at most 8,000 characters of text while prompt_length and prompt_hash use the full scrubbed text (81, 95-96), and writes through write_turn_evidence with the operation id turn-evidence:<key> and a stamped namespace while the key stays derived from the raw namespace so retried pre-stamp turns still merge (70-86). `load_preceding_context` (154-180) takes the caller's namespace as a required keyword (CF-236) and passes it to PRECEDING_TURN_QUERY with the limit clamped to 1-4 (175-178), returning oldest first (180)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (182-207) and `list_dirty_evidence_namespaces` (117-137) both select only role='user' AND declarant='user' rows with non-empty text, through _silo_query/_silo_params (121-126, 192-205); `fetch_by_uuid` (139-152) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (109-115) is a global count of any role='user' evidence used only by the scalar visibility gate."
     }
   ],
   "audits": [
