@@ -132,6 +132,7 @@ class MemoryQueryMixin:
         erased_uuids: list[str] | None = None,
         deletable_entity_uuids: list[str] | None = None,
         scope_namespace: str | None = None,
+        receipt_op: str | None = None,
     ) -> dict[str, object]:
         """delete_memory returning the full cascade result; erased_uuids spans the whole erasure.
 
@@ -143,7 +144,9 @@ class MemoryQueryMixin:
         extra: dict[str, object] = {"erased_uuids": erased_uuids} if erased_uuids else {}
         if deletable_entity_uuids is not None:
             extra["deletable_entity_uuids"] = list(deletable_entity_uuids)
-        if scope_namespace:
+        if receipt_op:
+            extra["receipt_op"] = receipt_op
+        if scope_namespace is not None:
             extra["scope_namespace"] = scope_namespace
         result = self._memory_queries.delete_memory_with_scalar_cascade(
             node_uuid, operation_id=operation_id, **extra)

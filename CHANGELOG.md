@@ -12,6 +12,23 @@
 - Ingest intake recovers a pending evidence projection the way the REST route does.
 - FalkorDB's null-namespace cursor key no longer maps to `__nul__null`, a legal namespace. Watermarks
   stored under the old key on existing FalkorDB data are orphaned once: null-namespace turns replay.
+## 2026-12-14 - Preserve erasure recovery state and namespace scope
+
+- Native release now records the marker epoch in the same write that clears the namespace fence.
+- Memory deletion and merge-audit cleanup record affected IDs in the graph until the SQLite inventory commits.
+  Replay reads these IDs after a crash without deleting the derived nodes a second time.
+- Erasure replay acquires a missing seal, retains recorded closure members and deletes a namespace in bulk.
+- The backend client, runtime and coordinator preserve explicit default scope through replay.
+- Erasure fences and scalar cleanup include assertion targets. Markers record each namespace's own epochs.
+- Sealing includes direct turns and twin roots. Rebuild and evidence lookups preserve explicit default scope.
+- Native seals revalidate targets under lock and write primary metadata with their markers.
+- Subject suppression covers pending and permanent keys in batches. Erasure checkpoints each cascade result.
+- Tests cover replay, target scope, suppression and gate detection in the text-writer lint.
+
+- `erasure_coordinator.py` keeps the subject inventory pending when the residual check finds content.
+- `test_erasure_coordinator.py` checks the persisted inventory after an interrupted SQLite purge.
+- `erasure_compensation.py` clears pending twin work only after the coordinator confirms success.
+- `test_erasure_compensation.py` covers rejected outcomes, retry success and the unlinked twin sweep.
 
 ## 2026-12-14 - Client sync functional-test fixes
 

@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from menhir.domain.erasure import ERASED_MARKER
+
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.telemetry.recorders import record_failure_event
@@ -117,18 +119,16 @@ def _file_bytes(db: Path) -> bytes:
 # ---------------------------------------------------------------------------------- T7 (unit)
 
 
-@P0
 def test_t7_replay_purges_derived_item_deleted_before_second_delete_raised(tmp_path):
     """Two targets; the first delete removes derived entity X, the second raises; replay must
-    purge X's sidecar row. Breaks today because X is discovered only in memory (derived
-    ``extra_uuids``) and is lost when the graph delete raises; fixed when deleted uuids are
-    durably appended to the op marker inside the deleting statement (A-8 / C-F9)."""
+    purge X's sidecar row. Checkpoint each result before advancing to another graph target."""
     canary = f"CANARY-T7-{uuid.uuid4()}"
     target, twin, derived_x = _id(), _id(), _id()
     adapter = FakeAdapter(twins=[twin], derived_on={target: [derived_x]}, fail_on={twin})
     coord, db = _coordinator(tmp_path, adapter)
     _seed_failure(db, derived_x, canary)
-    assert _failure_rows(db, derived_x)  # precondition: the row exists
+    [(row_id, error)] = _failure_rows(db, derived_x)
+    assert error == canary
 
     with pytest.raises(RuntimeError):  # the induced mid-saga crash (not AssertionError)
         coord.erase_memory(target)
@@ -138,6 +138,7 @@ def test_t7_replay_purges_derived_item_deleted_before_second_delete_raised(tmp_p
             "SELECT op_id FROM graph_operations WHERE operation_kind = 'EXPLICIT_ERASURE'"
         ).fetchone()
 
+    assert coord.subjects.has_live_erasure(subject_type="DERIVED_UUID", subject_value=derived_x)
     adapter.fail_on.clear()  # the replay's graph delete succeeds; X is already gone, so
     # the real graph reports no derived uuids for it any more.
     coord.replay_prepared_row(
@@ -145,8 +146,9 @@ def test_t7_replay_purges_derived_item_deleted_before_second_delete_raised(tmp_p
         owner_token=coord.journal.get(op_id)["owner_token"],
     )
 
-    rows = _failure_rows(db, derived_x)
-    assert not rows, f"derived item's sidecar row survived the replayed erase: {rows!r}"
+    # CF-165 keeps the diagnostic row and replaces its NOT NULL text with a fixed marker.
+    assert _failure_rows(db, derived_x) == [(row_id, ERASED_MARKER)]
+    assert coord.subjects.count_unpurged(op_id) == 0
 
 
 # ---------------------------------------------------------------------------------- T9

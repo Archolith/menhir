@@ -14,11 +14,11 @@ erased beyond which subject keys were targeted.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +50,12 @@ class ErasureSubjectError(Exception):
 _LOOKUP_CHUNK = 500
 
 
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone() is not None
+
+
 def suppressed_node_uuids(db_path, candidates) -> frozenset[str]:
     """Of ``candidates``, which node uuids a live (unpurged) erasure covers.
 
@@ -61,8 +67,6 @@ def suppressed_node_uuids(db_path, candidates) -> frozenset[str]:
     Fails CLOSED -- an error suppresses every candidate. Serving content this exists to
     withhold is worse than a read returning nothing.
     """
-    import logging
-
     wanted = [str(c) for c in candidates if c]
     if not wanted:
         return frozenset()
@@ -91,7 +95,7 @@ def suppressed_node_uuids(db_path, candidates) -> frozenset[str]:
                             "SELECT DISTINCT subject_value FROM erasure_subjects "
                             # CF-335: a flagged live item's node-keyed rows quote the
                             # erased text until its column purge finishes.
-                            "WHERE subject_type IN ('NODE_UUID', 'DERIVED_UUID', 'FLAGGED_UUID') "
+                            "WHERE subject_type IN ('NODE_UUID', 'DERIVED_UUID', 'FLAGGED_UUID', 'EPISODE_UUID') "
                             f"AND purged_at IS NULL AND subject_value IN ({placeholders})",
                             chunk,
                         ).fetchall()
@@ -200,7 +204,8 @@ class ErasureSubjectStore:
         for subject_type, subject_value in subjects:
             if subject_type not in SUBJECT_TYPES:
                 raise ErasureSubjectError(f"unknown subject_type {subject_type!r}")
-            if not str(subject_value or "").strip():
+            subject_value = str(subject_value or "").strip()
+            if not subject_value:
                 continue
             rows.append((op_id, subject_type, subject_value, now))
         if not rows:
@@ -232,13 +237,17 @@ class ErasureSubjectStore:
 
     @staticmethod
     def _is_explicit_erasure(connection: sqlite3.Connection, op_id: str) -> bool:
-        try:
-            row = connection.execute(
-                "SELECT 1 FROM graph_operations WHERE op_id = ? AND operation_kind = ?",
-                (op_id, _EXPLICIT_ERASURE_KIND),
-            ).fetchone()
-        except sqlite3.OperationalError:  # no journal table in this database
+        # Standalone inventories have no journal and only confer temporary suppression.
+        # A damaged journal, by contrast, must abort the write.
+        if not _has_table(connection, "graph_operations"):
+            logging.getLogger(__name__).warning(
+                "No graph_operations journal. Recording temporary suppression only."
+            )
             return False
+        row = connection.execute(
+            "SELECT 1 FROM graph_operations WHERE op_id = ? AND operation_kind = ?",
+            (op_id, _EXPLICIT_ERASURE_KIND),
+        ).fetchone()
         return row is not None
 
     def mark_purged(
@@ -286,7 +295,6 @@ class ErasureSubjectStore:
         ``unpurged_only=True`` filters to ``purged_at IS NULL`` -- that is how a resumed
         erasure finds the remaining work.
         """
-        self._ensure_ready()
         sql = "SELECT * FROM erasure_subjects WHERE op_id = ?"
         params: list[Any] = [op_id]
         if subject_type is not None:
@@ -298,31 +306,58 @@ class ErasureSubjectStore:
             sql += " AND purged_at IS NULL"
         sql += " ORDER BY id ASC"
         with connect_telemetry_db(self.db_path) as conn:
+            if not _has_table(conn, "erasure_subjects"):
+                return []
             conn.row_factory = sqlite3.Row
             rows = conn.execute(sql, params).fetchall()
             return [dict(r) for r in rows]
 
     def has_live_erasure(self, *, subject_type: str, subject_value: str) -> bool:
-        """True when any row matches that subject with ``purged_at IS NULL``.
+        """Check pending work and permanent explicit-erasure closure keys."""
+        return bool(self.suppressed_subjects([(subject_type, subject_value)]))
 
-        This is the read-suppression predicate: an erasure that has PREPARED but not finished
-        purging must already suppress reads of its subjects.
-        """
-        if subject_type not in SUBJECT_TYPES:
-            raise ErasureSubjectError(f"unknown subject_type {subject_type!r}")
-        self._ensure_ready()
+    def suppressed_subjects(
+        self, subjects: Iterable[tuple[str, str]]
+    ) -> set[tuple[str, str]]:
+        """Resolve one page with a single connection and bounded indexed lookups."""
+        by_kind: dict[str, set[str]] = {}
+        for kind, value in subjects:
+            if kind not in SUBJECT_TYPES:
+                raise ErasureSubjectError(f"unknown subject_type {kind!r}")
+            by_kind.setdefault(kind, set()).add(value)
+        found: set[tuple[str, str]] = set()
+        if not by_kind:
+            return found
         with connect_telemetry_db(self.db_path) as conn:
-            row = conn.execute(
-                "SELECT 1 FROM erasure_subjects "
-                "WHERE subject_type = ? AND subject_value = ? AND purged_at IS NULL LIMIT 1",
-                (subject_type, subject_value),
-            ).fetchone()
-            return row is not None
+            inventory = _has_table(conn, "erasure_subjects")
+            denied = _has_table(conn, "erased_subject_denylist")
+            for kind, candidates in by_kind.items():
+                values = list(candidates)
+                for start in range(0, len(values), _LOOKUP_CHUNK):
+                    chunk = values[start : start + _LOOKUP_CHUNK]
+                    slots = ",".join("?" for _ in chunk)
+                    if inventory:
+                        rows = conn.execute(
+                            "SELECT subject_value FROM erasure_subjects "
+                            "WHERE subject_type = ? AND purged_at IS NULL "
+                            f"AND subject_value IN ({slots})",
+                            (kind, *chunk),
+                        )
+                        found.update((kind, row[0]) for row in rows)
+                    if denied and kind in CLOSURE_SUBJECT_TYPES:
+                        rows = conn.execute(
+                            "SELECT subject_value FROM erased_subject_denylist "
+                            f"WHERE subject_value IN ({slots})",
+                            chunk,
+                        )
+                        found.update((kind, row[0]) for row in rows)
+        return found
 
     def count_unpurged(self, op_id: str) -> int:
         """Count the op's rows still awaiting purge."""
-        self._ensure_ready()
         with connect_telemetry_db(self.db_path) as conn:
+            if not _has_table(conn, "erasure_subjects"):
+                return 0
             row = conn.execute(
                 "SELECT COUNT(*) FROM erasure_subjects WHERE op_id = ? AND purged_at IS NULL",
                 (op_id,),
