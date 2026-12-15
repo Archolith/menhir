@@ -8,6 +8,9 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
+from menhir.infrastructure.erasure_fence import (
+    fence_idle_cypher, fence_idle_match_cypher, turn_marker_absent_cypher,
+)
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import _norm_instant
 
@@ -47,15 +50,24 @@ def record_turn_evidence_falkor(repo: Any, params: dict[str, Any]) -> list[dict[
     )
 
 
+#: What FalkorDB's C parameter parser sees in place of a NUL byte. It must contain a character a legal
+#: namespace cannot (`_GROUP_ID_SAFE_PATTERN` is ``[a-zA-Z0-9_-]+``), or the null-namespace cursor key
+#: ``"\x00null"`` would collapse onto a real namespace's key (it used to become ``__nul__null``).
+#: Watermark nodes already written under the old key on an existing FalkorDB are orphaned once, so
+#: the null-namespace rows are replayed a single time.
+FALKOR_NUL_REPLACEMENT = "::nul::"
+
+
 def sanitize_silo_params_falkor(params: dict[str, Any]) -> dict[str, Any]:
     """Replace NUL-containing sentinel keys that FalkorDB's C parameter parser rejects."""
     out: dict[str, Any] = {}
     for k, v in params.items():
         if isinstance(v, str) and "\x00" in v:
-            out[k] = v.replace("\x00", "__nul__")
+            out[k] = v.replace("\x00", FALKOR_NUL_REPLACEMENT)
         elif isinstance(v, list):
             out[k] = [
-                item.replace("\x00", "__nul__") if isinstance(item, str) and "\x00" in item else item
+                item.replace("\x00", FALKOR_NUL_REPLACEMENT)
+                if isinstance(item, str) and "\x00" in item else item
                 for item in v
             ]
         else:
@@ -74,6 +86,10 @@ def load_user_evidence_falkor(
         MATCH (t:TurnEvidence)
         WHERE {te_in_keys}
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+              AND {turn_marker_absent_cypher("t")}
+        {fence_idle_match_cypher("t")}
+        WITH t, _ef
+        WHERE {fence_idle_cypher()}
         WITH collect(t) AS ts, max(t.recorded_at) AS newest
         UNWIND ts AS t
         RETURN t.turn_id AS uuid,

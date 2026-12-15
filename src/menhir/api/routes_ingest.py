@@ -6,12 +6,12 @@ Part of menhir.api.routes; handlers register on the shared router at import.
 from __future__ import annotations
 
 import asyncio
-from uuid import uuid4
 from typing import Annotated
 from fastapi import HTTPException, Query, Request
 from menhir.domain.ingest import IdempotencyKeyConflict
 from menhir.domain.session import new_session
 from menhir.mcp.service_access import get_request_session
+from menhir.services.evidence_projection import project_admitted_turn
 from .routes_support import (
     MemoryRequest, MemoryResponse, EpisodeAdmissionRequest, EpisodeAdmissionResponse, TurnEvidenceRequest, TurnEvidenceResponse, _get_backend, _require_runtime_context, _require_tier, _resolve_caller_session, _resolve_namespace,
 )
@@ -249,27 +249,17 @@ async def link_episode_admission(
     )
     if linked and not store_only and hasattr(adapter, "create_evidence_projection"):
         session = get_request_session()
-        projection_uuid = await asyncio.to_thread(
-            adapter.create_evidence_projection,
+        # Shared with ingest intake (create, else recover the PENDING node an earlier attempt left).
+        outcome = await asyncio.to_thread(
+            project_admitted_turn,
+            adapter,
             turn_evidence_uuid=turn_evidence_uuid,
-            projection_uuid=str(uuid4()),
-            name=f"evidence-projection-{turn_evidence_uuid}",
             session_id=getattr(session, "session_id", "") or "",
             user_id=getattr(session, "user_id", "") or "",
             namespace=resolved_namespace,
         )
-        queue_uuid = projection_uuid
-        if queue_uuid is None and hasattr(
-            adapter, "find_pending_evidence_projection_uuid"
-        ):
-            # Creation is idempotent. If an earlier request created the durable PENDING node but
-            # failed while enqueueing it, the retry must recover and enqueue that same node rather
-            # than interpreting "already exists" as completed work.
-            queue_uuid = await asyncio.to_thread(
-                adapter.find_pending_evidence_projection_uuid,
-                turn_evidence_uuid=turn_evidence_uuid,
-                namespace=resolved_namespace,
-            )
+        queue_uuid = outcome.queue_uuid
+        projection_uuid = queue_uuid if outcome.created else None
         if queue_uuid:
             # False is an idempotent outcome (already queued, or it raced into ENRICHING), not a
             # refusal. Exceptions remain visible, and a retry can recover the durable PENDING node.

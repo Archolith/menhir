@@ -1,3 +1,18 @@
+## 2026-12-14 - Evidence linkage stays inside one silo and respects erasure
+
+- `link_episode_admission` only draws `:ADMITTED_ON` between an episode and a turn in the same silo,
+  with or without a caller namespace; `''`, no namespace and `default` are one silo, and a blank
+  caller namespace means `default`. A refused link returns False, so `POST /api/episode-admission`
+  and ingest intake create no projection after it. Evidence projections are stamped with the turn's
+  canonical silo (`default`, never `''`).
+- The link, the projection, `fetch_by_uuid`, `load_preceding_context` and `load_user_evidence`
+  (Neo4j and FalkorDB) return or write nothing for a turn or episode with an `ErasureMarker`, or in
+  a silo with an erase in flight. Verbatim-skip checks the turn and projection markers too.
+- `load_preceding_context` no longer returns nothing for a blank or padded namespace.
+- Ingest intake recovers a pending evidence projection the way the REST route does.
+- FalkorDB's null-namespace cursor key no longer maps to `__nul__null`, a legal namespace. Watermarks
+  stored under the old key on existing FalkorDB data are orphaned once: null-namespace turns replay.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
@@ -191,20 +206,3 @@
   160 characters at most); a declaration with no body keeps its first source line. Scanner
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
-
-## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
-
-- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
-  process (once per xdist worker, no on-disk cache) and shared by the census
-  tests that used to re-walk and re-parse it. Assertions unchanged.
-- The `timing` lane collects only the files in `tests/timing_files.txt`
-  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
-  platform and online jobs of both workflows);
-  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
-  that list.
-- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
-  the per-test `DETACH DELETE` is unchanged.
-- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
-  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
-  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
-  bound) moved to the timing lane. No assertion changed.

@@ -20,6 +20,13 @@ from menhir.infrastructure.cypher import (
     EPISODE_NOT_MARKED,
     Cypher,
 )
+from menhir.infrastructure.erasure_fence import (
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    fence_key_cypher,
+    marker_absent_cypher,
+    turn_marker_absent_cypher,
+)
 from menhir.domain.graphiti_replay_receipt import (
     CONTEXT_TWIN_FIELDS,
     FINALIZE_INTERRUPTED,
@@ -257,6 +264,8 @@ class EpisodeReadyMixin:
               AND n.resolved_episode_uuid IS NULL
               AND NOT coalesce(n.verbatim_skip_revoked, false)
               AND n.content IS NOT NULL AND trim(n.content) <> ''
+            {fence_idle_match_cypher("n")}
+            WITH n, _ef WHERE {fence_idle_cypher()}
             WITH n, [(n)-[:ADMITTED_ON]->(t:TurnEvidence) | t] AS turns
             WHERE size(turns) = 1 AND n.content = turns[0].text
             WITH n, turns[0] AS t
@@ -266,10 +275,9 @@ class EpisodeReadyMixin:
               AND p.content = n.content
               AND p.diff IS NULL
               AND p.processing_state IN ['PENDING', 'ENRICHING', 'READY']
-              AND CASE WHEN trim(coalesce(p.namespace, '')) = '' THEN 'default'
-                  ELSE trim(p.namespace) END
-                = CASE WHEN trim(coalesce(n.namespace, '')) = '' THEN 'default'
-                  ELSE trim(n.namespace) END
+              AND {turn_marker_absent_cypher("t")}
+              AND {marker_absent_cypher("p")}
+              AND {fence_key_cypher("p")} = {fence_key_cypher("n")}
             WITH n, collect(p) AS ps
             WHERE size(ps) = 1
             WITH n, ps[0] AS p

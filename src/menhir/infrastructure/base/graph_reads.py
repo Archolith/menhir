@@ -1,5 +1,12 @@
 """Cypher reads shared by the graph backends."""
 
+from menhir.infrastructure.erasure_fence import (
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    fence_key_cypher,
+    turn_marker_absent_cypher,
+)
+
 # The integrity audit compares stored properties across namespaces, including inconsistent rows.
 CROSS_NAMESPACE_QUERY = (
     "MATCH (a) WHERE toLower(a.namespace) = $nl OR toLower(a.group_id) = $gl "
@@ -12,22 +19,29 @@ CROSS_NAMESPACE_QUERY = (
     "WITH a, split, count(r) AS crossing RETURN sum(split) + sum(crossing) AS c"
 )
 
-PRECEDING_TURN_QUERY = """
-MATCH (current:TurnEvidence {turn_id: $turn_id})
+# The caller's `$namespace` is normalized HERE the same way a stored namespace is (blank means
+# 'default', padding is trimmed): comparing the normalized node value to the raw parameter made a
+# '' or padded namespace match nothing. The anchor and every prior turn must also be free of an
+# ErasureMarker, and the silo must not be mid-erase (an in-flight `erasing_ops` on its fence).
+PRECEDING_TURN_QUERY = f"""
+MATCH (current:TurnEvidence {{turn_id: $turn_id}})
 WHERE current.session_id IS NOT NULL
       AND current.recorded_at IS NOT NULL
-      AND CASE WHEN trim(coalesce(current.namespace, '')) = '' THEN 'default'
-               ELSE trim(current.namespace) END = $namespace
+      AND {fence_key_cypher("current")} =
+          CASE WHEN trim(coalesce($namespace, '')) = '' THEN 'default'
+               ELSE trim($namespace) END
+      AND {turn_marker_absent_cypher("current")}
+{fence_idle_match_cypher("current")}
+WITH current, _ef
+WHERE {fence_idle_cypher()}
 MATCH (prior:TurnEvidence)
-WHERE CASE WHEN trim(coalesce(prior.namespace, '')) = '' THEN 'default'
-           ELSE trim(prior.namespace) END =
-      CASE WHEN trim(coalesce(current.namespace, '')) = '' THEN 'default'
-           ELSE trim(current.namespace) END
+WHERE {fence_key_cypher("prior")} = {fence_key_cypher("current")}
       AND prior.session_id = current.session_id
       AND prior.turn_id <> current.turn_id
       AND prior.recorded_at < current.recorded_at
       AND prior.role IN ['user', 'assistant']
       AND prior.text IS NOT NULL AND trim(prior.text) <> ''
+      AND {turn_marker_absent_cypher("prior")}
 WITH prior
 ORDER BY prior.recorded_at DESC, prior.turn_key DESC
 LIMIT $limit

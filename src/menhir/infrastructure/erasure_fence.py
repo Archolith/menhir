@@ -141,9 +141,29 @@ def fence_key_cypher(var: str) -> str:
     return f"CASE WHEN {raw} = '' THEN 'default' ELSE {raw} END"
 
 
-def marker_absent_cypher(var: str) -> str:
-    """G-q: true when no erase marker exists for ``var.uuid``."""
-    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.uuid}}) }}"
+def marker_absent_cypher(var: str, *, id_prop: str = "uuid") -> str:
+    """G-q: true when no erase marker exists for ``var.<id_prop>`` (``turn_id`` for :TurnEvidence)."""
+    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.{id_prop}}}) }}"
+
+
+def turn_marker_absent_cypher(var: str) -> str:
+    """G-q for a :TurnEvidence node ``var``: its erase marker is keyed on ``turn_id``, not ``uuid``."""
+    return marker_absent_cypher(var, id_prop="turn_id")
+
+
+def fence_idle_match_cypher(var: str, *, fence_var: str = "_ef") -> str:
+    """OPTIONAL MATCH of the namespace fence node of ``var``, for a READ that must not cross an
+    in-flight erase. Follow it with ``WITH <vars>, <fence_var> WHERE {fence_idle_cypher()}``. A
+    missing fence node (no erase ever ran in the silo) leaves ``fence_var`` null, which is idle."""
+    return (
+        f"OPTIONAL MATCH ({fence_var}:{FENCE_LABEL}) "
+        f"WHERE {fence_var}.namespace_key = {fence_key_cypher(var)}"
+    )
+
+
+def fence_idle_cypher(fence_var: str = "_ef") -> str:
+    """True when no erase holds the fence matched by :func:`fence_idle_match_cypher`."""
+    return f"coalesce(size({fence_var}.erasing_ops), 0) = 0"
 
 
 def marker_absent_for_param_cypher(param: str) -> str:
