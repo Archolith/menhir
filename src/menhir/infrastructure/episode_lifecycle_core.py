@@ -26,7 +26,7 @@ from menhir.infrastructure.falkor import (
     FalkorLiteRepository,
     encode_instant,
 )
-from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -286,8 +286,12 @@ class _EpisodeGraphTime:
     _backend: GraphBackend | None = None
 
     @property
+    def _dialect(self) -> CypherDialect:
+        return dialect_for(self.neo4j)
+
+    @property
     def _clock_expression(self) -> str:
-        return dialect_for(self.neo4j).now("episode_now")
+        return self._dialect.now("episode_now")
 
     @property
     def _lease_deadline_expression(self) -> str:

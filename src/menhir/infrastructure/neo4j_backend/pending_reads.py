@@ -185,18 +185,25 @@ class PendingReadMixin:
         )
         return [dict(row) for row in rows]
 
-    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+    def fetch_node_receipts(
+        self, node_uuid: str, namespace: str | None = None
+    ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
-        query = """
-            MATCH (n:Entity {uuid: $uuid})
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        query = f"""
+            MATCH (n:Entity {{uuid: $uuid}})
+            WHERE {tenant_scope_cypher("n")}
             OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
+              WHERE {tenant_scope_cypher("epi")}
             OPTIONAL MATCH (receipt:Episodic)
               WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
+                AND {tenant_scope_cypher("receipt")}
             WITH n,
                  [ e IN collect(
                      CASE WHEN epi IS NULL THEN null ELSE
-                       {uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}
+                       {{uuid: epi.uuid, source: epi.source, content: epi.content,
+                        created_at: epi.created_at, episode_id: receipt.uuid}}
                      END
                    ) WHERE e IS NOT NULL ] AS episodes
             RETURN n.uuid AS uuid,
@@ -205,7 +212,7 @@ class PendingReadMixin:
                    episodes,
                    [ (n)-[supported_by]->(ev:Evidence)
                      WHERE type(supported_by) = $supported_by_type
-                     | {kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]} ] AS evidence,
+                     | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
                      WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
         """
@@ -216,6 +223,7 @@ class PendingReadMixin:
                 "supported_by_type": "SUPPORTED_BY",
                 "evidence_kind_key": "kind",
                 "evidence_ref_key": "ref",
+                **tenant_scope_params(namespace),
             },
         )
         return dict(rows[0]) if rows else None

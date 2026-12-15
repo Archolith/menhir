@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from menhir.services.erasure_veto import ErasedSubjectError, ErasureVeto, LiveErasureLookup
+from menhir.services.erasure_veto import ErasedSubjectError, ErasureVeto
 
 
 class FakeLookup:
@@ -66,14 +66,14 @@ def test_node_not_individually_named_is_suppressed_by_namespace_erasure() -> Non
 
 
 @pytest.mark.unit
-def test_blank_and_none_are_not_matches_and_issue_no_lookup() -> None:
+def test_empty_namespace_checks_default_and_none_is_unscoped() -> None:
     veto, lookup = make_veto({("NAMESPACE", "")})
     assert veto.is_suppressed(node_uuid=None, namespace=None) is False
-    assert veto.is_suppressed(node_uuid="", namespace="") is False
+    assert veto.is_suppressed(node_uuid="", namespace="") is True
     assert veto.is_suppressed(node_uuid="n-1", namespace=None) is False
     assert ("NODE_UUID", "n-1") in lookup.calls
-    assert ("NAMESPACE", "") not in lookup.calls
-    assert not any(t == "namespace" and v in ("", None) for t, v in lookup.calls)
+    assert ("NAMESPACE", "") in lookup.calls
+    assert ("NAMESPACE", None) not in lookup.calls
 
 
 @pytest.mark.unit

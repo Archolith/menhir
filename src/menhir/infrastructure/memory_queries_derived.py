@@ -11,6 +11,7 @@ import json
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.anchored_time_persist import PRESERVED_EDGE_ATTRIBUTES
 from menhir.infrastructure.cypher_dialect import CypherDialect
+from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.graph_text_inventory import (
     ABSORBED_BLOCK_SEPARATOR,
     ENTITY_STRUCTURAL_PROPERTIES,
@@ -235,6 +236,7 @@ class DerivedErasureMixin(MemoryQueryBase):
             + cls._holder_scrub_fragment(dialect).replace("__DELETED__", "[]").replace(
                 "__CARRY__", "edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,"
             ).replace("__CUT_SET__", "$erased_uuids")
+            + receipt_clause("edges_deleted_uuids", "edges_flagged_uuids + [h IN holders | h.uuid]")
             + "RETURN edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,\n"
             "               [h IN holders | h.uuid] AS holders_flagged_uuids\n"
         )

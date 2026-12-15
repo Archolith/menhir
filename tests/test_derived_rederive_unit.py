@@ -23,7 +23,7 @@ class FakeAdapter:
     def list_pending_derived_rederive(self, limit):
         return [r for r in self.repairs.values() if r["status"] == "pending"][:limit]
 
-    def load_derived_rederive_item(self, kind, uuid):
+    def load_derived_rederive_item(self, kind, uuid, namespace=None):
         return self.items.get((kind, uuid))
 
     def apply_derived_rederive(self, **kw):
@@ -63,6 +63,7 @@ def _item(sources=("remaining source",)):
     return {
         "pending": True, "flagged_at": "2026-11-09T00:00:00Z", "episodes": ["e1"],
         "text": "old fact", "name": "Thing", "sources": list(sources),
+        "fence_key": "default", "epoch": 0, "fenced": False,
     }
 
 

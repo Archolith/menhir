@@ -500,8 +500,11 @@
     "query": 8
   },
   "src/menhir/infrastructure/erasure_fence.py": {
-    "query": 18,
+    "query": 20,
     "transaction": 3
+  },
+  "src/menhir/infrastructure/erasure_receipts.py": {
+    "query": 2
   },
   "src/menhir/infrastructure/erasure_subjects.py": {
     "query": 2
@@ -533,7 +536,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py": {
-    "query": 6
+    "query": 7
   },
   "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py": {
     "query": 7
@@ -731,8 +734,8 @@
   },
   "src/menhir/infrastructure/memory_queries_rederive.py": {
     "construction": 2,
-    "driver": 12,
-    "query": 10
+    "driver": 14,
+    "query": 12
   },
   "src/menhir/infrastructure/memory_queries_retention.py": {
     "driver": 9,

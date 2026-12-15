@@ -576,16 +576,28 @@ def _units(stmts: list[ast.stmt], mod: _Mod, res: _Resolver, cls: str) -> list[t
     return units
 
 
-def _evidence(source: str, text: str) -> tuple[str, ...]:
-    both = source + "\n" + text
+def _evidence(stmts: list[ast.stmt], text: str) -> tuple[str, ...]:
+    # Python identifiers plus resolved query units. Raw source includes comments
+    # and docstrings, which can describe a missing gate as easily as a real one.
+    names = set()
+    for stmt in stmts:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.keyword) and node.arg:
+                names.add(node.arg)
+    query = re.sub(r"/\*.*?\*/", " ", _blank_strings(text), flags=re.S)
+    both = "\n".join([*names, query])
     ev = []
-    if "execute_copy_fenced" in source:
+    if "execute_copy_fenced" in names:
         ev.append("copy_fenced")
-    if "run_fenced" in source:
+    if "run_fenced" in names:
         ev.append("run_fenced")
-    if "check_fence" in source or "_fence_check" in source:
+    if "check_fence" in names or "_fence_check" in names:
         ev.append("check_fence")
-    if "MenhirPublishFence" in source or "after_write_extras" in source or "with_extras" in source:
+    if "MenhirPublishFence" in names or "after_write_extras" in names or "with_extras" in names:
         ev.append("publish_extra")
     if any(t in both for t in ("ErasureMarker", "marker_absent", "EPISODE_NOT_MARKED")):
         ev.append("g_q")
@@ -595,7 +607,7 @@ def _evidence(source: str, text: str) -> tuple[str, ...]:
 
 
 def _scan_unit_set(
-    mod: _Mod, qualname: str, units: list[tuple[str, int]], source: str
+    mod: _Mod, qualname: str, units: list[tuple[str, int]], stmts: list[ast.stmt]
 ) -> list[Site]:
     if not units:
         return []
@@ -604,7 +616,7 @@ def _scan_unit_set(
         for var, labs in _bindings(text).items():
             func_bind[var] |= labs
     all_text = "\n".join(t for t, _ in units)
-    evidence = _evidence(source, all_text)
+    evidence = _evidence(stmts, all_text)
     sites: list[Site] = []
     seen: set[tuple[str, str, int]] = set()
     for text, line in units:
@@ -633,10 +645,7 @@ def collect_text_writers(roots=DEFAULT_ROOTS) -> list[Site]:
             if scope.node is None:
                 continue
             units = _units(scope.stmts, mod, res, scope.cls)
-            node = scope.node
-            lo = min([node.lineno] + [d.lineno for d in node.decorator_list])  # type: ignore[attr-defined]
-            source = "\n".join(mod.lines[lo - 1: node.end_lineno])  # type: ignore[attr-defined]
-            sites.extend(_scan_unit_set(mod, scope.qualname, units, source))
+            sites.extend(_scan_unit_set(mod, scope.qualname, units, scope.stmts))
     # Module level: statements outside any function, plus constants no function resolved.
     for mod in index.values():
         stmts = next(s.stmts for s in _scopes(mod) if s.node is None)
@@ -653,8 +662,7 @@ def collect_text_writers(roots=DEFAULT_ROOTS) -> list[Site]:
             text = res.eval(node, mod, cname)
             if text is not None:
                 units.append((text, getattr(node, "lineno", 0)))
-        src = "\n".join(mod.lines)
-        sites.extend(_scan_unit_set(mod, "<module>", units, src if False else ""))
+        sites.extend(_scan_unit_set(mod, "<module>", units, []))
     return sorted(set(sites), key=lambda s: (s.path, s.function, s.line, s.label, s.prop))
 
 
@@ -958,3 +966,19 @@ def _census_markdown() -> str:
 
 if __name__ == "__main__":
     sys.stdout.write(_census_markdown() + "\n")
+
+
+def test_gate_evidence_excludes_comments_and_docstrings(tmp_path) -> None:
+    body = """
+def w(neo):
+    '''check_fence MenhirPublishFence ErasureMarker created_epoch EvidenceNamespaceFence'''
+    # run_fenced execute_copy_fenced
+    neo.execute('MATCH (n:Entity) SET n.content = $c /* ErasureMarker */ // EvidenceNamespaceFence created_epoch')
+
+def guarded(neo):
+    neo.run_fenced('MATCH (n:Entity) SET n.content = $c')
+"""
+    sites = collect_text_writers([_write_tree(tmp_path, body)])
+    assert {site.function: site.gate_evidence for site in sites} == {
+        "w": (), "guarded": ("run_fenced",),
+    }

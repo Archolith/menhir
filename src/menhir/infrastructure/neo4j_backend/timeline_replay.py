@@ -122,11 +122,9 @@ class TimelineReplayMixin:
         return [str(row["name"]) for row in rows if row.get("name")]
 
     def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
-        from menhir.infrastructure.neo4j_backend.operator_reads import SECRET_SCAN_QUERY
+        from menhir.infrastructure.secret_scan_queries import secret_scan_page
 
-        return self._store.execute(
-            SECRET_SCAN_QUERY, {"after": after, **tenant_scope_params(namespace), "batch": limit}
-        )
+        return secret_scan_page(self._store.execute, namespace, after=after, limit=limit)
 
     def carry_verbatim_replay(self, target: GraphBackend, namespace: str) -> int:
         from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher

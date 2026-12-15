@@ -514,7 +514,9 @@ class GraphBackend(ABC):
         """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""
         raise GraphOperationNotImplemented(self.name, "list_pending_derived_rederive")
 
-    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+    def load_derived_rederive_item(
+        self, item_kind: str, item_uuid: str, namespace: str | None = None
+    ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.load_derived_rederive_item")
 
     def fetch_result_provenance(
@@ -522,7 +524,9 @@ class GraphBackend(ABC):
     ) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_result_provenance")
 
-    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+    def fetch_node_receipts(
+        self, node_uuid: str, namespace: str | None = None
+    ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
         raise GraphOperationNotImplemented(self.name, "fetch_node_receipts")
 

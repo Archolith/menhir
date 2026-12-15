@@ -155,6 +155,32 @@ def _sql(db: Path, sql: str, params: tuple = ()) -> list[tuple]:
 
 # ------------------------------------------------------------------ tests
 @pytest.mark.online
+def test_graph_commit_leaves_recoverable_purge_ids(test_neo4j_repo, tmp_path) -> None:
+    from menhir.infrastructure.erasure_receipts import clear_receipt, read_receipt
+
+    repo = test_neo4j_repo
+    op = uuidlib.uuid4().hex
+    tag = f"test-dcl-receipt-{op}"
+    try:
+        ids = _seed_base(repo, tag)
+        adapter, _, _, _ = _coordinator(repo, tmp_path)
+        # Intentionally bypass the SQLite checkpoint and discard the cascade result.
+        adapter.delete_memory_detailed(
+            ids["twin"], erased_uuids=[ids["queue"], ids["twin"]],
+            deletable_entity_uuids=[ids["entity"]], receipt_op=op,
+        )
+        deleted, flagged = read_receipt(repo, op)
+        assert {ids["entity"], ids["edge"]} <= deleted
+        assert ids["entity2"] not in deleted | flagged
+        assert read_receipt(repo, op + "-other") == (set(), set())
+        clear_receipt(repo, op)
+        assert read_receipt(repo, op) == (set(), set())
+    finally:
+        clear_receipt(repo, op)
+        _cleanup(repo, tag)
+
+
+@pytest.mark.online
 def test_single_source_entity_and_fact_are_deleted_and_recorded(
     test_neo4j_repo, tmp_path
 ) -> None:

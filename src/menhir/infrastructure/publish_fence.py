@@ -692,6 +692,7 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
     nothing is written (the erased memory must not be touched) and False is returned. Logs a
     ``publish_fenced`` lifecycle event either way.
     """
+    warn_if_on_event_loop("requeue_fenced")
     if isinstance(neo4j, FalkorLiteRepository):
         with neo4j.fence_locks.hold([claim.namespace_key]):
             prior = neo4j.execute(

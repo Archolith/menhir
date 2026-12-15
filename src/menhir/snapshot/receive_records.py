@@ -7,11 +7,14 @@ receiver's docstring for the plan invariants this vocabulary serves.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
 __all__ = [
+    "MAX_UPLOAD_CHUNKS",
+    "is_upload_id",
     "DEFAULT_STAGED_BYTES_PER_PRINCIPAL",
     "ERR_PRINCIPAL_BYTES",
     "ERR_CHUNK_CONFLICT",
@@ -51,6 +54,15 @@ ERR_SIZE = "snapshot.upload.declared_size_rejected"
 #: One principal holds too many staged bytes (reservations plus sealed blobs not yet dropped).
 ERR_PRINCIPAL_BYTES = "snapshot.upload.staged_bytes_for_principal"
 DEFAULT_STAGED_BYTES_PER_PRINCIPAL = 512 * 1024 * 1024
+#: Upper bound on chunks per upload, which is also the floor on chunk size (declared / this).
+#: Without it ``chunk_bytes=1`` on a 64 MiB upload plans 67M chunks and every status call
+#: materialises them. It matches the bound on an observation upload.
+MAX_UPLOAD_CHUNKS = 4096
+
+
+def is_upload_id(name: str) -> bool:
+    """Whether a staging-root entry name is a server-minted upload id (lowercase hex)."""
+    return bool(name) and all(c in "0123456789abcdef" for c in name)
 
 
 class UploadState(str, Enum):
@@ -140,6 +152,12 @@ class UploadRecord:
     envelope: dict | None = None
     #: Apply verdict for a validated observation: ``{'status': ..., 'started_at': ..., 'result': ...}``.
     apply: dict | None = None
+    #: Namespace declared at begin (after any pin). Empty for uploads that predate the field.
+    namespace: str = ""
+
+    def expected_chunk_len(self, index: int) -> int:
+        """Exact decoded length chunk ``index`` must have: full size, except the last remainder."""
+        return min(self.chunk_bytes, self.declared_bytes - index * self.chunk_bytes)
 
     @property
     def complete(self) -> bool:
@@ -168,10 +186,18 @@ class UploadRecord:
             data["envelope"] = self.envelope
         if self.apply is not None:
             data["apply"] = self.apply
+        if self.namespace:
+            data["namespace"] = self.namespace
         return data
 
     @classmethod
     def from_json(cls, raw: dict[str, Any]) -> UploadRecord:
+        if not isinstance(raw, dict) or not isinstance(raw.get("received") or {}, dict):
+            raise ValueError("upload record is not a JSON object")
+        created_at, updated_at = float(raw["created_at"]), float(raw["updated_at"])
+        if not (math.isfinite(created_at) and math.isfinite(updated_at)):
+            # NaN compares false against every TTL, so a NaN timestamp would never expire.
+            raise ValueError("upload record timestamps must be finite")
         return cls(
             upload_id=str(raw["upload_id"]),
             principal=str(raw["principal"]),
@@ -180,11 +206,12 @@ class UploadRecord:
             declared_bytes=int(raw["declared_bytes"]),
             chunk_bytes=int(raw["chunk_bytes"]),
             total_chunks=int(raw["total_chunks"]),
-            created_at=float(raw["created_at"]),
-            updated_at=float(raw["updated_at"]),
+            created_at=created_at,
+            updated_at=updated_at,
             received={int(k): str(v) for k, v in (raw.get("received") or {}).items()},
             received_bytes=int(raw.get("received_bytes") or 0),
             failure_code=raw.get("failure_code"),
             envelope=raw.get("envelope") if isinstance(raw.get("envelope"), dict) else None,
             apply=raw.get("apply") if isinstance(raw.get("apply"), dict) else None,
+            namespace=str(raw.get("namespace") or ""),
         )

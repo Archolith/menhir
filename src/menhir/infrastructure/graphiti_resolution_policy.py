@@ -181,17 +181,26 @@ async def _existing_canonical_node(clients: Any, extracted: Any, identity: Any) 
         report_read("canonical_self_lookup", str(extracted.uuid), [])
         return _stamp_canonical_self(extracted, identity)
     report_read("canonical_self_lookup", str(extracted.uuid), [stored])
-    if identity is not None:
-        from menhir.domain.namespace import namespace_to_group_id
+    if identity is None:
+        raise RuntimeError(
+            "canonical-self resolution requires the active self identity; refusing to return "
+            "a stored node without a namespace check"
+        )
+    from menhir.domain.namespace import namespace_to_group_id
 
-        expected_group = namespace_to_group_id(identity.namespace)
-        actual_group = getattr(stored, "group_id", None)
-        if actual_group is None or str(actual_group) != expected_group:
-            raise RuntimeError(
-                f"stored canonical-self node {extracted.uuid!r} belongs to physical group "
-                f"{actual_group!r}, expected {expected_group!r} for logical namespace "
-                f"{identity.namespace!r}; refusing cross-namespace resolution"
-            )
+    expected_group = namespace_to_group_id(identity.namespace)
+    actual_group = getattr(stored, "group_id", None)
+    if actual_group is None or str(actual_group) != expected_group:
+        raise RuntimeError(
+            f"stored canonical-self node {extracted.uuid!r} belongs to physical group "
+            f"{actual_group!r}, expected {expected_group!r} for logical namespace "
+            f"{identity.namespace!r}; refusing cross-namespace resolution"
+        )
+    if not _is_canonical_self_candidate(stored, identity):
+        raise RuntimeError(
+            f"stored node {extracted.uuid!r} carries no canonical-self marker and is not the "
+            "namespace's canonical uuid; refusing to resolve it as the human"
+        )
     return stored
 
 
@@ -421,15 +430,13 @@ class MenhirIdentityGateHook:
 
         collector = _resolution_telemetry.get()
         if veto_reason:
-            episode = getattr(context, "episode", None)
-            ep_content = episode.content[:120] if episode is not None else ""
+            # Entity names and episode text are user content: log lengths and the reason class only.
             _identity_gate_logger.warning(
-                "Identity gate VETO: %r merged into %r by LLM — %s. "
-                "Overriding to new entity. Episode: %s",
-                ext_name,
-                cand_name,
-                veto_reason,
-                ep_content,
+                "Identity gate VETO: extracted name (%d chars) merged into candidate (%d chars) "
+                "by LLM — %s. Overriding to new entity.",
+                len(ext_name),
+                len(cand_name),
+                veto_reason.split(":", 1)[0],
             )
             if collector is not None:
                 collector.identity_gate_vetoes += 1

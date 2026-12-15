@@ -53,6 +53,7 @@ class PendingEpisodeMixin:
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
     ) -> str:
+        name = str(ensure_scrubbed(name))
         content = ensure_scrubbed(content)
         diff = ensure_scrubbed(diff)
         ingest_key_set = (

@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from menhir.domain.namespace import namespace_to_group_ids
+from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.timeline import (
     TimelineEntry,
     TimelineFact,
@@ -489,7 +490,7 @@ async def run_recall_timeline(
         if history_note is not None:
             note = f"{note} {history_note}" if note else history_note
 
-    return TimelineResult(
+    return await asyncio.to_thread(scrub_read_result, TimelineResult(
         thread="subject" if subject_uuid else "namespace",
         subject_uuid=subject_uuid,
         subject_name=subject_name,
@@ -498,4 +499,4 @@ async def run_recall_timeline(
         next_cursor=next_cursor,
         histories=histories,
         note=note,
-    )
+    ))
