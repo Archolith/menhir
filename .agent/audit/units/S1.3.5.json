@@ -74,6 +74,34 @@
     {
       "id": "I7",
       "text": "Rederive reads and writes are fenced to the item's namespace, and a namespace erase leaves no rederive repair state naming that namespace unless the retention is documented."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/memory_queries_derived.py: `_derived_edge_body` (136-198) strips the erased episode uuids from every RELATES_TO edge that lists them, deletes edges left with no episodes (dead_edges, 145-147, 183), and for surviving edges blanks `fact` and `fact_embedding`, removes the anchored-time keys, sets rederive_pending and writes a DerivedRederiveRepair node (156-182); it then DETACH DELETEs any EdgeInvalidationConflict tied to a deleted or flagged edge or to an erased cause episode (187-195, CF-331). The scoped variants add a namespace filter on the edge and conflict (199-217); the target-absent statements append the holder scrub to the same statement (230-262)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/memory_queries_derived.py: `_derived_entity_write` (338-394) blanks `summary`, nulls `content` and keeps only structural keys, the summary and `rederive_*` keys on shared entities (CF-330, 343-354), writes a DerivedRederiveRepair per shared entity (355-362), DETACH DELETEs doomed entities and any raw-capture entity pointing at an erased uuid even with no MENTIONS link (363-375, CF-327), and runs the CF-332 holder scrub that cuts absorbed blocks and blanks the holder's summary (`_holder_scrub_fragment`, 87-130). An entity is doomed only when no non-erased episode mentions it, no live fact edge touches it, and it is in `$deletable_entity_uuids` when that is given (289-300); entities with a fact edge that has no episodes are counted as unknown provenance and are neither deleted nor flagged (283-287, 301-304). FalkorDB uses a per-candidate row match instead (308-328, selected at 407)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/memory_queries_derived.py: the module-level constants `DERIVED_ENTITY_MATCH_SCOPED`, `DERIVED_EDGE_NS_FILTER` and `DERIVED_CONFLICT_NS_FILTER` (439-443) expose the erase classification so the #469 rebuild erase (`namespace_rebuild_erase`) classifies edges and entities exactly as erasure does. `_ENTITY_SCRUB_KEEP_KEYS` (38-48) is the FalkorDB keep set and `_ENTITY_KEEP_KEYS` (52) plus the `rederive_` prefix is the Neo4j one."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/memory_queries_rederive.py: `apply_derived_rederive` (101-188) is a compare-and-set write that returns True only when the count of matched items is above zero (187-188). Facts need `rederive_pending`, an equal `rederive_flagged_at` and an equal raw `episodes` list (139-143); entities need the same flag and timestamp and an episode set equal in both directions (178-181). Delete removes the fact edge and marks the repair 'deleted' (155-162); a rewrite clears the flag, sets 'done', or 'embed_pending' when `embedding_missing` (163-173); `reembed` writes only `fact_embedding` for an 'embed_pending' repair whose edge is unflagged and whose fact still equals `new_text` (144-154) and returns False without a vector (145-146)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/memory_queries_rederive.py: the queue-state writers only match specific statuses. `mark_derived_rederive_status` and `defer_derived_rederive` touch only 'pending' or 'embed_pending' repairs (190-224), `record_derived_rederive_failure` only 'pending' (320-332, status 'failed' at the cap) and `record_derived_rederive_embed_failure` only 'embed_pending' (294-306, 'embed_failed' at the cap, class name truncated to 80 chars). `requeue_failed_derived_rederive` (241-279) moves only 'failed' repairs older than the cooldown and under max_requeues back to 'pending' with attempts reset, keeping the repair key. `load_derived_rederive_item` reads at most 20 source episodes ordered by uuid (77-90)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/derived_rederive.py: `run_derived_rederive` (222-428) returns `{\"skipped\": \"no_llm\"}` when the LLM has no callable `rederive_from_sources` (248-249). A provider fault (`_is_provider_fault`, 49-66) defers the item and stops the batch without spending an attempt (323-332); `LlmUsageControlSignal` and `GraphOperationNotImplemented` stop the batch without a deferral or attempt (312-322, 395-403); any other error or a None verdict records a failure attempt, with status 'failed' at MAX_ATTEMPTS=5 plus a failure event (335-359). With no remaining sources a fact edge is deleted and an entity gets an empty summary (290-302); an 'unsupported' verdict on a fact deletes it (361-365). The apply is CAS-guarded and a failed CAS only counts cas_failed (388-394)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/derived_rederive.py: the embedding path (#1005) keeps a rewritten fact when its embedding fails and queues it as 'embed_pending' when an embedder is configured (369-382). `_reembed_pending` (171-219) probes the embedder once after a failure: if down it defers and stops (214-217), if up it spends one of MAX_EMBED_ATTEMPTS=3. `_requeue_failed` (140-168) is best-effort (REQUEUE_COOLDOWN_DAYS=7, limit 5, MAX_REQUEUES=3). The result carries JOB_FAILED_KEY only for provider_unavailable or missing_operation stops, an embedder stop, or any error; a budget refusal does not (421-426). No item text is logged; failures record only the exception class name."
     }
   ],
   "audits": [

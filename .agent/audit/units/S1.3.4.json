@@ -61,6 +61,46 @@
     {
       "id": "I5",
       "text": "Every function that writes inventoried memory text is registered in the fence registry, which the text-writer lint test enforces; the subject export has no production caller, so its reachability is unproven."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/erasure_fence.py: `seal_memory` (405-446) and `_seal_memory_body` (331-402) pre-read target fence keys before any lock (344), return an empty SealResult when none resolve (346-347), raise PermissionError when keys differ from the caller scope (348-351, CF-326), lock fences in sorted key order bumping `erasure_epoch` and appending the op id (`_lock_and_bump`, 313-328), lock queue nodes (358-360) and only then read the closure (362); link/twin uuids that exist in an unlocked namespace are not marked (373-382), and one ErasureMarker per closure uuid is MERGEd before the primary fields are set on the targets (386-396). On FalkorDB the same body runs under `fence_locks.hold(keys)` (431-441), on Neo4j in one `execute_write` (443-446)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/erasure_fence.py: `release_memory` (505-527) removes the op id from every fence's `erasing_ops` and bumps the epoch, stamping `released_epoch` and `cascade_done` on sealed markers only when something was released (495-501), so a repeat call returns [] (idempotent). `release_orphaned_erasing_ops` (554-616) leaves PREPARED journal rows alone (571-572), releases a terminal row, and releases an op absent from the journal only when its markers are older than ORPHAN_ABSENT_GRACE_S (3600 s); with no markers on Neo4j it holds and logs (601-608), while on FalkorDB it falls back to the fence `locked_at` so a crash between lock and marker write cannot wedge the namespace (581-588)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/erasure_fence.py: the shared predicates are `fence_key_cypher` (134-141, namespace wins over group_id, blank maps to 'default'), `marker_absent_cypher` and `marker_absent_for_param_cypher` (144-151, the G-q predicate), and `fence_lock_cypher` (155-166, a MERGE plus SET that takes the node write lock). `is_fence_lock_query` (112-117) matches only a MERGE on the fence label or a SET of lock_nonce, erasure_epoch, erasing_ops or generation; `warn_if_on_event_loop` (84-99) logs an ERROR with the FENCE_LOCK_ON_EVENT_LOOP marker and never raises."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/erasure_subjects.py: `record_subjects` (180-231) validates every subject_type against SUBJECT_TYPES (raising ErasureSubjectError), skips blank values, inserts with INSERT OR IGNORE so a re-run PREPARE is idempotent, and with a caller-supplied `conn` never commits (226-227). Only closure subject types of an EXPLICIT_ERASURE op are copied to `erased_subject_denylist` (217-225, 233-242); flagged and context-holder subjects never are. `mark_purged` (244-274) stamps only rows with `purged_at IS NULL`. The table holds identifiers and status only, never content (module docstring 9-12)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/erasure_subjects.py: `suppressed_node_uuids` (53-116) answers in one chunked query (500 per chunk) which candidate node uuids are covered by an unpurged NODE_UUID, DERIVED_UUID or FLAGGED_UUID subject or by the permanent denylist (88-108), treats a missing `erasure_subjects` table as nothing suppressed (71-79), and fails closed by returning every candidate on any other exception (110-116). `has_live_erasure` (305-320) raises ErasureSubjectError for an unknown type, and `_ensure_ready` (136-177) creates the tables and indexes, so reads through the store can issue DDL."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/graph_text_inventory.py: data-only module. `GRAPH_TEXT_INVENTORY` (153-192) lists each text-holding label or relationship type with its holder selectors and erase action; `Entity` text is inverted, so `is_text_property` (202-206) treats every Entity property outside `ENTITY_STRUCTURAL_PROPERTIES` (67-144) as text and any other label only when the (label, property) pair is listed (195-199). A new Entity property is therefore text by default until added to the structural allowlist."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/erasure_fence_registry.py: data-only registry. `COPIERS` (59-367) holds one `CopierEntry` per function that writes inventoried memory text, with a `Gate` of G-q, G-create, G-copy, G-fenced, G-publish, exempt or UNFENCED (33-40). Entries marked UNFENCED (for example `write_edge_facts`, `merge_entity`, `restore_merge_snapshot`, `write_turn_evidence`, `_record_cypher`, `apply_derived_rederive`, view writes at 174-223, plus two operator scripts) are the recorded current violators, and per the docstring (21-22) their notes must start with R2, P5, owner-accepted or UNTRIAGED. Nothing in this module enforces a gate at run time; the T14 lint test does."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/erasure_veto.py: `ErasureVeto` (58-148) is a frozen dataclass with a mutable in-instance cache, so it must be short-lived per request (62-66). `_is_suppressed` (74-97) fails closed: any exception from `lookup.has_live_erasure` is logged and treated as suppressed (84-94), and the result, including a failure, is cached when `cache_enabled` (95-96). `is_suppressed` (99-114) checks NODE_UUID then NAMESPACE and makes no lookup for blank values; `filter_rows` (116-135) drops suppressed rows and passes through rows missing both keys; `assert_readable` (137-149) raises `ErasedSubjectError`. The subject-type constants (38-39) must match `ErasureSubjectStore.SUBJECT_TYPES`."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/subject_export.py: `export_subject_data` (185-228) reads the whole suppression state first (210) and refuses with `ExportRefused` if the sidecar is missing or unreadable (`_read_suppression_state` 139-182; a missing `erasure_subjects` table is the only case that returns an empty state, 157-160) or if the requested namespace is under live erasure (212-216). The sidecar is opened with a `mode=ro` URI (`_connect_readonly` 125-136), so the export cannot write. If `_export` raises, the whole output directory is removed with rmtree, whether or not it existed before the call (223-228)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/services/subject_export.py: `_export` (231-351) withholds nodes whose uuid or namespace is in the suppression set (236-244) and exports a relationship only when neither endpoint is suppressed and both endpoints are in the exported node set (270-279). `_export_sidecar` (354-410) drives table selection from `CONTENT_COLUMNS`, omits under a namespace filter any table with no resolvable key column and names it in the manifest (391-396), and adds `_suppression_clauses` (437-456) so rows addressed by a suppressed node, namespace, episode or session are excluded. Embedding properties are dropped from every row (`EXCLUDED_PROPERTIES` 66-68, `_clean` 107-108)."
     }
   ],
   "audits": [

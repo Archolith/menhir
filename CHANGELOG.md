@@ -1,3 +1,12 @@
+## 2026-12-15 - Section audits P5: file-level invariants backfill (S1.3)
+
+- Added file-level invariants to the five S1.3 units that owned unnamed files, so `uncovered.py S1.3` now reports 0 unnamed (was 38): S1.3.1 +7 (I7-I13, 6 files), S1.3.2 +12 (I6-I17, 10 files), S1.3.3 +14 (I6-I19, 13 files), S1.3.4 +10 (I6-I15, 6 files), S1.3.5 +7 (I8-I14, 3 files).
+- No ownership, baseline or test change: only `invariants` arrays in `.agent/audit/units/S1.3.{1,2,3,4,5}.json` were appended to; existing invariants and every other field are untouched. Each new invariant starts with its repo path and cites line numbers read in the current tree.
+- Possible issue #1324: `mcp/tools/ingest/retire_memory.py:73` calls `backend.retire_memory(node_uuid, reason=reason)` without `retired_by`, so `memory_retired_by` is always empty for MCP retires.
+- Possible issue #1324: `services/subject_export.py:223-228` removes the whole output directory with rmtree when `_export` fails, even if the caller's directory existed beforehand.
+- Possible issue #1324: `infrastructure/memory_queries_erasure.py:571-572` returns the empty result silently when the fence-lock match finds no row (namespace changed between preflight and lock).
+- Possible issue #1324: `services/erasure_backfill.py:45` says "these five" but `CONTENT_BEARING_OPERATIONS` (54-61) lists six entries.
+
 ## 2026-12-15 - Section audits P5: file-level invariants backfill (S1.2)
 
 - Added file-level invariants to the seven S1.2 units that owned unnamed files, so `uncovered.py S1.2` now reports 0 unnamed (was 49): S1.2.1 +48 (I10-I57, 22 files), S1.2.2 +19 (I5-I23, 8 files), S1.2.3 +7 (I6-I12, 4 files), S1.2.4 +20 (I4-I23, 9 files), S1.2.5 +3 (I6-I8, 1 file), S1.2.6 +12 (I6-I17, 4 files), S1.2.7 +3 (I5-I7, 1 file).
@@ -66,12 +75,4 @@
 - Deviations from the parent scope: the routes and the adapter mixin go to S5.3.2 because the scope names `POST /api/tool-events`; `tests/test_diff_attachment.py` is not listed because it exercises no S5.3 module. `domain/git_staleness.py` is the S8.1 opt-in slice and S5.3.4 says in its responsibility that the module defines no staleness logic despite its name.
 - Left in the baseline: mixed `infrastructure/falkor_backend/misc.py` (Falkor anchoring twins plus the personal-memory and consolidation watermarks, watched by S5.3.1) and `cli/hook.py`.
 - Known gaps are recorded in the invariants, not fixed: possible-issue #1304 (S5.3.1: the anchor edge uuid is dashed on Neo4j and `.hex` on Falkor; S5.3.2: `ToolEventRequest` fields that no route reads and a `clear_file_dirty` with no `src` caller; S5.3.3: the duplicated `ALLOWED_VERIFICATION_OUTCOMES` and the hard-coded stale reason) and possible-issue #1286 (S5.3.3: `label_stale_anchors` has no production caller and recall inlines the label).
-- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
-
-## 2026-12-14 - Section audits P5: S5.2 ownership mapping
-
-- Section-audit registry: new units S5.2.1 (query_structure MCP tool), S5.2.2 (query path normalization) and S5.2.3 (structure read engine and coverage-aware impact). 4 paths moved out of `baseline.json` (458 to 454): `mcp/tools/recall/query_structure.py`, `domain/structure_paths.py`, `infrastructure/graph_structure_reads.py`, `infrastructure/structure_queries_reads.py`. Mapping only: no source behaviour changes.
-- Deviation from the parent scope (`structure_queries*.py`): the structure graph writer (`structure_queries.py`, `_core`, `_project`, `_index`, `_cleanup`, `_writes`) is owned by S5.1.5, because the S5.2 scope covers the 13 query modes only. S5.2 units watch those files; `structure_queries_reads.py` is the one `structure_queries*` file S5.2 owns. `domain/structure_paths.py` is not in the S5.2 Code list but is the query-time path normalizer, so S5.2.2 owns it (anchoring-time path handling stays with S5.3).
-- Left in the baseline: mixed modules `memory_graph_adapter_structure.py`, `core/backend_protocol_structure.py`, `core/backend_runtime_data_ops_structure.py`, `falkor_backend/coverage_structure.py`, `neo4j_backend/entity_reads.py`, `falkor_backend/backend_reads.py`, `falkor_backend/reads_provenance.py` (S7.1 rule); unwired `domain/structure_temporal.py` and `domain/structural_expansion.py`. The two live structure tests are not listed because they import only the writer facade.
-- Known gaps are recorded in the invariants under possible-issue #1301: the tool's `documents` mode never passes `doc_type` and `_root_status` checks the server filesystem (S5.2.1); a single-letter first directory is read as a drive path (S5.2.2); a stale comment at `graph_structure_reads.py:304-308`, the routing split where documents, dependencies and cross_refs bypass `structure_reads()`, a stale `:1096` reference, and the unfiltered importer and test side in `query_imports`, `query_tests` and the blast-radius TESTS query (S5.2.3).
 - Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
