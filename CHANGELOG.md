@@ -1,3 +1,16 @@
+## 2026-12-15 - Publish fence binds to the node's namespace (S1 audit lane 1)
+
+- Publish, copy and requeue lock the fence of the namespace stored on the queue node, never the
+  claim's namespace and never a `'default'` fallback. A blank claim key, a mismatched key or a
+  missing node fails closed (`claim_namespace_blank`, `namespace_mismatch`, `queue_node_missing`,
+  `key_node_missing`, `key_mismatch`). `requeue_fenced` now takes the fence lock and refuses while
+  an erase is in flight or the episode is marked erased.
+- The worker recognises fence exceptions through `__cause__`, `__context__` and exception groups.
+  Fence reasons are classified in `infrastructure/fence_reasons.py`: permanent reasons park the
+  episode for review, transient ones requeue, unknown ones stay retryable under the attempt cap.
+- FalkorDBLite publish writes the publish_seq bump and the twin link in one final statement, so a
+  mid-publish failure leaves no commit marker. Graphiti's own entity writes are still not rolled back.
+
 ## 2026-12-15 - Enrichment steps and retry policy fixes (S1 audit lane 8)
 
 - Failure classification: a typed deadline/budget error with no message is graded, not defaulted to

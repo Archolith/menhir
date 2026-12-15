@@ -237,42 +237,27 @@ def test_seal_blocks_behind_in_flight_copy_and_stale_epoch_is_then_refused(
 
 @pytest.mark.online
 @pytest.mark.parametrize("blank", ["", None, "   "])
-def test_blank_namespace_key_maps_to_default(test_neo4j_repo, blank) -> None:
+def test_blank_namespace_key_fails_closed_never_default(test_neo4j_repo, blank) -> None:
+    """S1 W4: a blank key with no key_from_uuid is refused; 'default' is never locked."""
     repo = test_neo4j_repo
     tag = f"gcopy-{uuidlib.uuid4().hex[:8]}"
     key = f"{tag}-blank"
     try:
-        # The wipe fixture clears the graph, so the 'default' fence is ours for this test.
-        base = publish_fence.read_copy_epoch(repo, "default")
-        publish_fence.execute_copy_fenced(
-            repo, blank, base, [], lambda tx: tx.execute(
-                "MERGE (p:CopyProbe {k: $k})", {"k": key}
-            ),
-        )
+        with pytest.raises(publish_fence.CopyFenced) as refused:
+            publish_fence.execute_copy_fenced(
+                repo, blank, 0, [], lambda tx: tx.execute(
+                    "MERGE (p:CopyProbe {k: $k})", {"k": key}
+                ),
+            )
+        assert refused.value.reason == "key_node_missing"
+        assert repo.execute(
+            "MATCH (p:CopyProbe {k: $k}) RETURN count(p) AS c", params={"k": key}
+        )[0]["c"] == 0
         fences = repo.execute(
-            "MATCH (f:EvidenceNamespaceFence {namespace_key: 'default'}) RETURN count(f) AS c"
-        )
-        assert int(fences[0]["c"]) == 1
-        empty = repo.execute(
-            "MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key IN ['', 'None'] "
+            "MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key IN ['default', '', 'None'] "
             "RETURN count(f) AS c"
         )
-        assert int(empty[0]["c"]) == 0
-        # a stale default epoch is refused through the blank spelling too
-        op = uuidlib.uuid4().hex
-        seal_namespace(repo, op, "default")
-        try:
-            with pytest.raises(publish_fence.CopyFenced):
-                publish_fence.execute_copy_fenced(
-                    repo, blank, base, [], lambda tx: tx.execute(
-                        "MERGE (p:CopyProbe {k: $k})", {"k": key + "-2"}
-                    ),
-                )
-        finally:
-            release_memory(repo, op)
-        assert repo.execute(
-            "MATCH (p:CopyProbe {k: $k}) RETURN count(p) AS c", params={"k": key + "-2"}
-        )[0]["c"] == 0
+        assert int(fences[0]["c"]) == 0
     finally:
         repo.execute("MATCH (p:CopyProbe) WHERE p.k STARTS WITH $t DETACH DELETE p", params={"t": tag})
 
