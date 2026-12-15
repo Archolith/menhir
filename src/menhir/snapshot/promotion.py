@@ -158,8 +158,8 @@ def promote_snapshot(
             # nothing to roll back, which is the entire reason the write happens off to the side.
             logger.warning(
                 "Promotion write failed before the flip; the root stays unreferenced and will be "
-                "reclaimed when its lease expires",
-                exc_info=True,
+                "reclaimed when its lease expires (%s)",
+                type(exc).__name__,
             )
             raise PromotionError(
                 ERR_PROMOTION_WRITE_FAILED,
@@ -255,10 +255,10 @@ def _compensate(
             neo4j, project_id=project_id, view_key=view_key, expected_generation=generation
         )
         return
-    except Exception:
+    except Exception as restore_exc:
         logger.error(
-            "Compensation failed for a published promotion; marking the view degraded",
-            exc_info=True,
+            "Compensation failed for a published promotion; marking the view degraded (%s)",
+            type(restore_exc).__name__,
         )
 
     try:

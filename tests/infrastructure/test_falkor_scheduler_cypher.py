@@ -87,8 +87,8 @@ def test_falkor_retry_candidates_and_linked_twin_artifact(tmp_path: Path) -> Non
             "CREATE (g:Episodic {uuid: $twin, name: 'twin-multi', namespace: $ns, group_id: $ns}) "
             "CREATE (e1:Entity {uuid: $e1, name: 'Linked Entity A', namespace: $ns, group_id: $ns}) "
             "CREATE (e2:Entity {uuid: $e2, name: 'Linked Entity B', namespace: $ns, group_id: $ns}) "
-            "CREATE (g)-[:MENTIONS]->(e1) "
-            "CREATE (g)-[:MENTIONS]->(e2)",
+            "CREATE (g)-[:MENTIONS {uuid: 'm-t1-a'}]->(e1) "
+            "CREATE (g)-[:MENTIONS {uuid: 'm-t1-b'}]->(e2)",
             {
                 "u": ep_t1_multi,
                 "ns": ns,
@@ -189,6 +189,7 @@ def test_falkor_retry_candidates_and_linked_twin_artifact(tmp_path: Path) -> Non
         assert artifact_multi["resolved_episode_uuid"] == twin_t1_multi
         assert artifact_multi["completed"] is True
         assert set(artifact_multi["entity_uuids"]) == {ent_t1_a, ent_t1_b}
+        assert set(artifact_multi["episodic_edge_uuids"]) == {"m-t1-a", "m-t1-b"}
 
         artifact_outcome = adapter.linked_twin_artifact(ep_t1_outcome)
         assert artifact_outcome is not None

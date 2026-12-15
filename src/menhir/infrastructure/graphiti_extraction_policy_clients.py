@@ -5,6 +5,7 @@ Part of menhir.infrastructure.graphiti_extraction_policy; re-exported by that fa
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from typing import Any
 
@@ -151,14 +152,10 @@ async def _run_graphiti_combined_extraction(
     declared_endpoint = receipt.self_subject_endpoint
     endpoint = declared_endpoint  # Transport exists regardless of grammar or model output.
     if declared_endpoint is not None:
-        if receipt.relationless_repair_context_loader is not None:
-            receipt.relationless_repair_context_texts = _load_relationless_repair_context(
-                receipt
-            )
+        # Repair context is loaded (and its turn ids recorded) only when a repair pass uses it.
         collision_texts = (
             receipt.episode_text,
             *receipt.previous_episode_texts,
-            *receipt.relationless_repair_context_texts,
         )
         if any(
             SUBJECT_ENDPOINT_MARKER_PREFIX.casefold() in text.casefold()
@@ -205,8 +202,9 @@ async def _run_graphiti_combined_extraction(
         receipt.relationless_initial_entity_count = receipt.raw_entity_count
         receipt.relationless_initial_edge_count = receipt.raw_edge_count
         if not receipt.relationless_repair_context_texts:
-            receipt.relationless_repair_context_texts = _load_relationless_repair_context(
-                receipt
+            # The loader reads the graph synchronously; keep that off the event loop.
+            receipt.relationless_repair_context_texts = await asyncio.to_thread(
+                _load_relationless_repair_context, receipt
             )
         if declared_endpoint is not None and any(
             SUBJECT_ENDPOINT_MARKER_PREFIX.casefold() in text.casefold()
@@ -289,6 +287,11 @@ async def _run_graphiti_combined_extraction(
         correction_instructions = _combine_extraction_instructions(
             effective_instructions,
             _subject_endpoint_correction_instructions(endpoint),
+            (
+                _RELATIONLESS_REPAIR_CONTEXT_INSTRUCTIONS
+                if receipt.relationless_repair_context_texts
+                else None
+            ),
             endpoint_instructions,
         )
         correction_previous_episodes = _relationless_repair_previous_episodes(

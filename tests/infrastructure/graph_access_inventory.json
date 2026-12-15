@@ -536,7 +536,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py": {
-    "query": 6
+    "query": 7
   },
   "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py": {
     "query": 7
@@ -1018,6 +1018,6 @@
     "query": 3
   },
   "src/menhir/snapshot/view_root.py": {
-    "query": 8
+    "query": 9
   }
 }

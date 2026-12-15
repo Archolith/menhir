@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 from typer.testing import CliRunner
@@ -33,6 +34,8 @@ def _fake_execute(rows):
 
     def execute(query, params):
         calls.append((query, dict(params)))
+        if "RELATES_TO" in query or "n:Evidence" in query:
+            return []
         return [r for r in rows if r["uuid"] > params["after"]][: params["batch"]]
 
     execute.calls = calls  # type: ignore[attr-defined]
@@ -51,15 +54,15 @@ def test_query_is_read_only() -> None:
     execute = _fake_execute(_rows())
     scan_namespace(execute, "work")
     for query, _ in execute.calls:
-        upper = query.upper()
-        assert not any(w in upper for w in ("CREATE", "MERGE", "SET ", "DELETE", "REMOVE"))
+        assert not re.search(r"\b(CREATE|MERGE|SET|DELETE|REMOVE)\b", query.upper())
 
 
 def test_pages_through_all_batches(monkeypatch) -> None:
     monkeypatch.setattr(secret_scan, "BATCH", 2)
     execute = _fake_execute(_rows())
     report = scan_namespace(execute, "work")
-    assert report.nodes_scanned == 3 and len(execute.calls) == 2
+    node_pages = [c for c in execute.calls if "MATCH (n)\n" in c[0]]
+    assert report.nodes_scanned == 3 and len(node_pages) == 2
 
 
 def test_cli_prints_counts_only_and_exits_1_on_findings(monkeypatch) -> None:

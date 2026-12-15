@@ -7,6 +7,7 @@ generators and non-callable attributes pass through untouched. A scan failure ra
 """
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 from typing import Any
@@ -34,7 +35,8 @@ class ScrubbingBackend:
                 return result
 
             async def _await_and_scrub() -> Any:
-                return scrub_payload(await result)
+                # The detector is synchronous CPU work; keep it off the event loop.
+                return await asyncio.to_thread(scrub_payload, await result)
 
             return _await_and_scrub()
 
@@ -42,6 +44,9 @@ class ScrubbingBackend:
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(object.__getattribute__(self, "_inner"), name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(object.__getattribute__(self, "_inner"), name)
 
 
 def wrap_backend(backend: Any) -> Any:

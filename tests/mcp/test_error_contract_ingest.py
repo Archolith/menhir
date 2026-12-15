@@ -377,7 +377,9 @@ async def test_snapshot_staging_receive_error_keeps_its_code(monkeypatch, cls, k
         snapshot_staging, "get_mcp_session", lambda: SimpleNamespace(user_id="u", session_id="s")
     )
     boom = MagicMock(side_effect=ReceiveError("snapshot.upload.not_found", "no such upload"))
-    receiver = SimpleNamespace(begin=boom, put_chunk=boom, status=boom, abort=boom)
+    receiver = SimpleNamespace(
+        begin=boom, put_chunk=boom, status=boom, abort=boom, sweep=lambda: {}
+    )
     monkeypatch.setattr(snapshot_staging, "_receiver", lambda: receiver)
     result = await cls().execute(**kwargs)
     error = error_of(result, code="snapshot.upload.not_found")

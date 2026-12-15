@@ -368,3 +368,48 @@ async def test_begin_refuses_bad_envelope_without_reserving(
 
     assert excinfo.value.code == code
     assert not (tmp_path / "observation-staging").exists()
+
+
+async def test_a_pinned_caller_in_another_namespace_cannot_read_abort_put_or_apply(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """W17: same principal, namespace B pinned; namespace A's observation upload is not found."""
+    from menhir.mcp.tools.ingest.observation_staging import (
+        AbortProjectObservationTool,
+        GetProjectObservationStatusTool,
+    )
+
+    payload = encode_observation(ProjectScanResult("demo", "", "unknown", ""))
+    contract = observation_contract()
+    upload_id = json.loads(
+        await BeginProjectObservationTool().endpoint(
+            "demo", len(payload), contract["schema"], contract["scanner"], contract["policy"],
+            contract["languages"], HOST_LABEL, ROOT_PATH, SCAN_STARTED_AT, namespace="silo-a",
+        )
+    )["upload_id"]
+    await _put(upload_id, payload)
+    fake = FakeBackend()
+    apply_tool = _tool(fake, monkeypatch)
+
+    monkeypatch.setattr(snapshot_staging, "get_pinned_namespace", lambda: "silo-b", raising=False)
+    for call in (
+        GetProjectObservationStatusTool().endpoint(upload_id),
+        AbortProjectObservationTool().endpoint(upload_id),
+        PutProjectObservationChunkTool().endpoint(
+            upload_id, 0, base64.b64encode(payload).decode("ascii"), len(payload),
+            hashlib.sha256(payload).hexdigest(),
+        ),
+        apply_tool.endpoint(upload_id),
+    ):
+        with pytest.raises(McpToolRefusal) as excinfo:
+            await call
+        assert excinfo.value.code == "snapshot.upload.not_found"
+    assert fake.calls == []
+    assert (_staging_dir(tmp_path, upload_id) / "blob").exists()
+    assert _record(tmp_path, upload_id)["state"] == "SEALED"
+
+    monkeypatch.setattr(snapshot_staging, "get_pinned_namespace", lambda: "silo-a", raising=False)
+    applied = json.loads(await apply_tool.endpoint(upload_id))
+    assert applied["applied"] is True
+    assert len(fake.calls) == 1
+    assert _record(tmp_path, upload_id)["namespace"] == "silo-a"

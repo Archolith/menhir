@@ -11,6 +11,9 @@ from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.namespace import normalize_namespace, stamped_namespace
 from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
+from menhir.infrastructure.erasure_fence_cypher import (
+    fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
+)
 from menhir.infrastructure.turn_evidence_repository_core import (
     _silo_query, _silo_params, EVIDENCE_ROLES, _normalize_occurred_at, derive_turn_key, _namespace_scoped_key, derive_prompt_hash,
 )
@@ -141,6 +144,10 @@ class TurnEvidenceRecordMixin:
         rows = self._neo4j.execute(
             """
             MATCH (t:TurnEvidence {turn_id: $turn_id})
+            """ + marker_native_match_cypher("t", "_em", id_prop="turn_id") + """
+            """ + fence_idle_match_cypher("t") + """
+            WITH t, _em, _ef
+            WHERE _em IS NULL AND """ + fence_idle_cypher() + """
             RETURN t.turn_id AS turn_id, t.role AS role, t.declarant AS declarant,
                    t.text AS text, t.session_id AS session_id, t.namespace AS namespace,
                    t.source_kind AS source_kind,
@@ -193,6 +200,10 @@ class TurnEvidenceRecordMixin:
             MATCH (t:TurnEvidence)
             WHERE __IN_KEYS__
                   AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+            """ + marker_native_match_cypher("t", "_em", id_prop="turn_id") + """
+            """ + fence_idle_match_cypher("t") + """
+            WITH t, _em, _ef
+            WHERE _em IS NULL AND """ + fence_idle_cypher() + """
             WITH collect(t) AS ts, max(t.recorded_at) AS newest
             UNWIND ts AS t
             RETURN t.turn_id AS uuid,

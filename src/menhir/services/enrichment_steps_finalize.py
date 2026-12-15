@@ -35,7 +35,7 @@ from menhir.services.enrichment_steps_context import (
     EnrichmentContext,
     replay_capture_enabled,
 )
-from menhir.services.enrichment_steps_helpers import record_retention_sources
+from menhir.services.enrichment_steps_helpers import claimed_namespace, record_retention_sources
 
 
 # ---------------------------------------------------------------------------
@@ -59,6 +59,34 @@ async def _fenced_write_off_loop(ctx: EnrichmentContext, call: Callable[[Any], A
     return await asyncio.to_thread(_fenced_write, ctx, call)
 
 
+async def _stamp_progress(ctx: EnrichmentContext, **fields: object) -> None:
+    """Progress stamp on a worker thread (a graph write must not run on the event loop).
+
+    CF-233: the stamp did not apply when ``update_episode_processing`` returns False. The sibling
+    terminal writes (mark_episode_ready/mark_episode_failed) have the identical bool contract and
+    every caller checks it; a worker whose lease had already gone kept running the pipeline --
+    LLM calls included -- until the terminal write finally refused.
+
+    Reported, NOT acted on, because False is ambiguous: episode_stamping returns it for lost
+    ownership, for a missing node, AND for a call with no fields to set. Treating it as proof of
+    ownership loss would repeat CF-205 exactly.
+    """
+    stamped_ok = await asyncio.to_thread(
+        ctx.graph_adapter.update_episode_processing,
+        ctx.episode_uuid,
+        worker_id=ctx.worker_id,
+        steps_total=ctx.processing_steps_total,
+        **fields,
+    )
+    if not stamped_ok:
+        logger.warning(
+            "Episode progress stamp did not apply episode_id=%s worker=%s; "
+            "the episode is no longer owned by this worker or no longer exists",
+            ctx.episode_uuid,
+            ctx.worker_id,
+        )
+
+
 def _record_retention_fenced(ctx: EnrichmentContext, entity_uuids: list[str]) -> None:
     """RETENTION_SOURCE edges under the claim fence (R2 CF-337).
 
@@ -71,7 +99,7 @@ def _record_retention_fenced(ctx: EnrichmentContext, entity_uuids: list[str]) ->
             ctx.graph_adapter,
             entity_uuids,
             source_episode_uuid=ctx.episode_uuid,
-            namespace=str(ctx.claimed.get("namespace") or "default"),
+            namespace=claimed_namespace(ctx),
             executor=ex,
         ))
     except ValueError:
@@ -146,7 +174,8 @@ async def _mark_ready(
         and getattr(ctx, "gate_fence", None) is not None
         and replay_capture_enabled(ctx)
     ):
-        return ctx.graph_adapter.mark_episode_ready(
+        return await asyncio.to_thread(
+            ctx.graph_adapter.mark_episode_ready,
             ctx.episode_uuid,
             worker_id=ctx.worker_id,
             resolved_episode_uuid=resolved_episode_uuid,

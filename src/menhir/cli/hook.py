@@ -94,6 +94,27 @@ def _strip_menhir_hook_commands(entry: object) -> tuple[int, int]:
 # hook run
 # ---------------------------------------------------------------------------
 
+def _safe_exc_detail(exc: Exception) -> str:
+    """Collapsed, redacted, truncated ``str(exc)`` for hook failure reporting; "" on any failure.
+
+    Redact the full collapsed message before truncating: truncating first could cut a
+    credential so the detector no longer recognises it. ``redact`` (unlike
+    ``prepare_memory_text`` under policy ``refuse``) does not raise on a hit, but the
+    whole body is still guarded so a scrub failure can never crash the hook -- the
+    caller then falls back to the exception class name only.
+    """
+    try:
+        from menhir.domain.secret_scrub import redact
+
+        collapsed = " ".join(str(exc).split())
+        if not collapsed:
+            return ""
+        redacted, _hits = redact(collapsed)
+        return redacted[:240]
+    except Exception:
+        return ""
+
+
 @hook_app.command()
 def run(
     query: Annotated[str, typer.Option(help="Override recall query.")] = "",
@@ -129,7 +150,10 @@ def run(
     except Exception as exc:
         # Never crash in hook mode -- let Claude Code proceed. But a failure must not be
         # indistinguishable from an empty graph (CF-40), so it is reported in the payload too.
-        detail = " ".join(str(exc).split())[:240]
+        # The message is surfaced (collapsed, redacted, truncated by _safe_exc_detail) because
+        # actionable hints live there (e.g. MENHIR_BACKEND_URL); on any scrub failure the
+        # helper returns "" and only the class name is reported.
+        detail = _safe_exc_detail(exc)
         reason = f"unexpected {type(exc).__name__}: {detail}" if detail else f"unexpected {type(exc).__name__}"
         print(f"menhir hook: {reason}, emitting empty response", file=sys.stderr)
         print(

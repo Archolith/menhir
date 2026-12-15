@@ -739,8 +739,10 @@ class StubMemoryGraphAdapter:
                     "absorbed_count": row.get("absorbed_count", 0),
                     "fence_key": row.get("fence_key"),
                     "fence_epoch": row.get("fence_epoch"),
+                    "found": True,
+                    "rederive_pending": bool(row.get("rederive_pending", False)),
                 }
-        return {"content": None, "original_content": None}
+        return {"content": None, "original_content": None, "found": False}
 
     def complete_rehydration(
         self, node_uuid: str, updated_content: str | None = None, **_fence: object
