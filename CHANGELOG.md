@@ -1,3 +1,18 @@
+## 2026-12-15 - Canonical view CAS, root lease transitions and extraction lease files
+
+- `publish_root` and `restore_previous` take the view's write lock (`cas_probe`) before the
+  generation is compared, so two publishers that read generation G can no longer both commit; the
+  loser waits and is refused as superseded. `publish_root` with a non-zero expected generation
+  matches the view instead of merging it, so a refusal no longer leaves an empty `:CanonicalView`.
+- `renew_root`, `complete_root` and `retire_root` lock the root before their `WHERE`. `renew_root`
+  now refuses an expired lease (it used to resurrect one the sweeper could already retire).
+- `sweep_view_roots` skips purged roots (new `purged_at`) and the view's own current/previous roots,
+  so neither fills the limit and starves the rest, and `purged_roots` counts only roots that held
+  nodes. Existing roots without `purged_at` are marked on their next purge.
+- Extraction lease files are written whole to a temp file and linked or renamed into place, a torn
+  highest file occupies its generation as an expired lease instead of wedging `acquire`, only the
+  highest file is read, and superseded generations are pruned on acquire.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
@@ -192,19 +207,3 @@
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
 
-## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
-
-- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
-  process (once per xdist worker, no on-disk cache) and shared by the census
-  tests that used to re-walk and re-parse it. Assertions unchanged.
-- The `timing` lane collects only the files in `tests/timing_files.txt`
-  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
-  platform and online jobs of both workflows);
-  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
-  that list.
-- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
-  the per-test `DETACH DELETE` is unchanged.
-- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
-  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
-  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
-  bound) moved to the timing lane. No assertion changed.
