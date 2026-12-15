@@ -23,12 +23,13 @@ class ProjectionDefinitionMixin:
     """Definition publishing and dirty-target computation."""
 
     def _require_current_definition(
-        self, *, definition_id: str, definition_version: int, coordinate: bool = True
+        self, *, definition_id: str, definition_version: int, coordinate: bool = True,
+        reader: GraphExecutor | None = None,
     ) -> None:
         query = "MATCH (d:ProjectionDefinitionState {definition_id: $definition_id}) "
         if coordinate:
             query += "SET d.coordination_epoch = coalesce(d.coordination_epoch, 0) + 1 "
-        rows = self._repo.execute(
+        rows = (reader if reader is not None else self._repo).execute(
             query + "RETURN d.current_version AS current_version",
             {"definition_id": definition_id},
         )

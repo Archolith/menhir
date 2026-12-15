@@ -1,10 +1,16 @@
 ---
 artifact_schema: 1
 artifact_type: plan
-artifact_status: APPROVED
+artifact_status: DEFERRED
 ---
 
-# P3 extraction: threat model and mechanism
+# Deferred archive extraction design
+
+The [December 13 parent plan](menhir-mcp-snapshot-ingest-2026-09-16.md) removes extraction from the default remote path. Keep existing archive safeguards for legacy sessions. Do not add an extraction worker to observation ingest.
+
+---
+
+## September 2026 design record
 
 Parent plan: `.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md` (P3)
 Status: **APPROVED 2026-09-17. Four decisions taken; see "Decisions" below.**

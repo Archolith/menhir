@@ -530,6 +530,7 @@ class ProjectIdentityBindingRepositoryContract(Protocol):
         resolve_conflict: bool = False,
         publication_pending: bool = False,
         repository: str | None = None,
+        host: str | None = None,
     ) -> BindingState: ...
 
 

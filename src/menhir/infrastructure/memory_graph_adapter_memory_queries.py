@@ -132,6 +132,7 @@ class MemoryQueryMixin:
         erased_uuids: list[str] | None = None,
         deletable_entity_uuids: list[str] | None = None,
         scope_namespace: str | None = None,
+        receipt_op: str | None = None,
     ) -> dict[str, object]:
         """delete_memory returning the full cascade result; erased_uuids spans the whole erasure.
 
@@ -143,7 +144,9 @@ class MemoryQueryMixin:
         extra: dict[str, object] = {"erased_uuids": erased_uuids} if erased_uuids else {}
         if deletable_entity_uuids is not None:
             extra["deletable_entity_uuids"] = list(deletable_entity_uuids)
-        if scope_namespace:
+        if receipt_op:
+            extra["receipt_op"] = receipt_op
+        if scope_namespace is not None:
             extra["scope_namespace"] = scope_namespace
         result = self._memory_queries.delete_memory_with_scalar_cascade(
             node_uuid, operation_id=operation_id, **extra)
@@ -266,8 +269,10 @@ class MemoryQueryMixin:
     def list_pending_derived_rederive(self, limit: int) -> list[dict]:
         return self._memory_queries.list_pending_derived_rederive(limit)
 
-    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict | None:
-        return self._memory_queries.load_derived_rederive_item(item_kind, item_uuid)
+    def load_derived_rederive_item(
+        self, item_kind: str, item_uuid: str, namespace: str | None = None
+    ) -> dict | None:
+        return self._memory_queries.load_derived_rederive_item(item_kind, item_uuid, namespace)
 
     def apply_derived_rederive(self, **kwargs) -> bool:
         return self._memory_queries.apply_derived_rederive(**kwargs)
@@ -326,9 +331,11 @@ class MemoryQueryMixin:
         """Raw who-said-it signals (episode sources, first seen, turn ids) per result id."""
         return self._memory_queries.fetch_result_provenance(uuids, namespace)
 
-    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+    def fetch_node_receipts(
+        self, node_uuid: str, namespace: str | None = None
+    ) -> dict[str, object] | None:
         """Receipts for one node: its MENTIONS source episodes + SUPPORTED_BY evidence + ANCHORED_TO paths."""
-        return self._memory_queries.fetch_node_receipts(node_uuid)
+        return self._memory_queries.fetch_node_receipts(node_uuid, namespace=namespace)
 
     def fetch_adjacency_pairs(
         self,

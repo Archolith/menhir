@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 
 
@@ -18,7 +19,7 @@ class MemoryErasureMixin(MemoryQueryBase):
     def erase_target_namespace_keys(self, node_uuid: str) -> list[str]:
         """The canonical namespace keys of every node an erase of ``node_uuid`` addresses.
 
-        Entity/Episodic by uuid, TurnEvidence by turn_id, TypedAssertion by its ids. Empty when the
+        Entity/Episodic by uuid, TurnEvidence by turn_id, assertions by their cascade ids. Empty when the
         target is absent. The cascade and the coordinator's scope check share this (CF-326).
         """
         rows = self.neo4j.execute(
@@ -26,6 +27,9 @@ class MemoryErasureMixin(MemoryQueryBase):
             OPTIONAL MATCH (target)
             WHERE ((target:Entity OR target:Episodic) AND target.uuid = $node_uuid)
                OR (target:TurnEvidence AND target.turn_id = $node_uuid)
+               OR (target:TypedEventAssertion AND (
+                   target.episode_uuid = $node_uuid OR target.turn_evidence_uuid = $node_uuid
+               ))
                OR (target:TypedAssertion AND (
                    target.assertion_id = $node_uuid
                    OR target.episode_uuid = $node_uuid
@@ -57,6 +61,7 @@ class MemoryErasureMixin(MemoryQueryBase):
         erased_uuids: Sequence[str] | None = None,
         deletable_entity_uuids: Sequence[str] | None = None,
         scope_namespace: str | None = None,
+        receipt_op: str | None = None,
     ) -> dict[str, Any]:
         """Delete one memory/observation and its authoritative scalar assertions atomically.
 
@@ -66,8 +71,8 @@ class MemoryErasureMixin(MemoryQueryBase):
         crash can delay View repair, but can never make the work undiscoverable (G15/G20).
         """
         namespace_keys = self.erase_target_namespace_keys(node_uuid)
-        scope = (scope_namespace or "").strip()
-        if scope and namespace_keys and namespace_keys != [normalize_namespace(scope)]:
+        scope = normalize_namespace(scope_namespace) if scope_namespace is not None else None
+        if scope and namespace_keys and namespace_keys != [scope]:
             # CF-326: a scoped caller never cascades into another namespace, even when it names
             # an existing foreign node (e.g. a TurnEvidence turn_id the ownership guard missed).
             raise PermissionError(
@@ -82,20 +87,19 @@ class MemoryErasureMixin(MemoryQueryBase):
             # Target already gone: its derived fact edges can still carry the erased text. A
             # scoped caller (pinned, or naming a namespace) touches only its own namespace: an
             # absent uuid passes the ownership guard, so it must not reach other silos (F4).
-            scope = (scope_namespace or "").strip()
             dialect = self._dialect
             if scope:
                 stmt = self._derived_edge_only_scoped_statement(dialect)
                 edge_rows = self._execute_erasure(
                     stmt,
                     params={"node_uuid": node_uuid, "erased_uuids": erased,
-                            "namespace_key": scope},
+                            "namespace_key": scope, "receipt_op": receipt_op},
                 )
             else:
                 stmt = self._derived_edge_only_statement(dialect)
                 edge_rows = self._execute_erasure(
                     stmt,
-                    params={"node_uuid": node_uuid, "erased_uuids": erased},
+                    params={"node_uuid": node_uuid, "erased_uuids": erased, "receipt_op": receipt_op},
                 )
             edge_row = dict(edge_rows[0]) if edge_rows else {}
             result["derived_edges_deleted_uuids"] = list(edge_row.get("edges_deleted_uuids") or [])
@@ -117,6 +121,7 @@ class MemoryErasureMixin(MemoryQueryBase):
             node_uuid,
             operation_id=operation_id,
             namespace_key=namespace_keys[0],
+            receipt_op=receipt_op,
             erased_uuids=erased or [node_uuid],
             deletable_entity_uuids=deletable_entity_uuids,
         )
@@ -153,6 +158,7 @@ class MemoryErasureMixin(MemoryQueryBase):
         *,
         operation_id: str,
         namespace_key: str,
+        receipt_op: str | None = None,
         erased_uuids: Sequence[str] | None = None,
         deletable_entity_uuids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
@@ -250,6 +256,9 @@ class MemoryErasureMixin(MemoryQueryBase):
             OPTIONAL MATCH (target)
             WHERE ((target:Entity OR target:Episodic) AND target.uuid = $node_uuid)
                OR (target:TurnEvidence AND target.turn_id = $node_uuid)
+               OR (target:TypedEventAssertion AND (
+                   target.episode_uuid = $node_uuid OR target.turn_evidence_uuid = $node_uuid
+               ))
                OR (target:TypedAssertion AND (
                    target.assertion_id = $node_uuid
                    OR target.episode_uuid = $node_uuid
@@ -552,6 +561,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                  edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
                  entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             FOREACH (h IN orphan_heads | DETACH DELETE h)
+            {receipt_clause("edges_deleted_uuids + entities_deleted_uuids", "edges_flagged_uuids + entities_flagged_uuids")}
             RETURN assertions_deleted, memory_touched, repairs,
                    size([h IN orphan_heads WHERE h IS NOT NULL]) AS heads_deleted,
                    dependent_views_retired, dependent_views_scrubbed,
@@ -563,6 +573,7 @@ class MemoryErasureMixin(MemoryQueryBase):
             params={
                 "node_uuid": node_uuid,
                 "operation_id": operation_id,
+                "receipt_op": receipt_op,
                 "namespace_key": namespace_key,
                 "erased_uuids": erased,
                 "deletable_entity_uuids": deletable,

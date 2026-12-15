@@ -83,6 +83,36 @@ class TemporalBackend(Protocol):
         """
         ...
 
+    async def host_repository(
+        self, remote_url: str, *, hosted_by: str = ""
+    ) -> dict[str, Any]:
+        """Mark a remote repository as hosted in the graph."""
+        ...
+
+    async def apply_project_observation(
+        self,
+        observation: dict[str, Any],
+        *,
+        host_label: str,
+        root_path: str,
+        name: str,
+        scan_started_at: int,
+        principal: str,
+        upload_id: str,
+    ) -> dict[str, Any]:
+        """Apply a client-supplied project observation to the structure graph."""
+        ...
+
+    async def unhost_repository(self, remote_url: str) -> dict[str, Any]:
+        """Mark a hosted repository as no longer hosted."""
+        ...
+
+    async def list_hosted_repositories(
+        self, *, include_unhosted: bool = False
+    ) -> list[dict[str, Any]]:
+        """List repositories marked as hosted in the graph."""
+        ...
+
     async def fetch_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:

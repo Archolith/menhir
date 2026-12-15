@@ -149,11 +149,10 @@ def test_a_malformed_omission_is_silently_dropped_which_is_worth_knowing() -> No
     Pinned as-is because changing it is a product decision, not a test fix. If the leniency is
     intended, this test documents it; if it is not, this is where the change lands.
     """
-    parsed = SnapshotManifest.from_mapping(_raw(omissions=[{"path": "a"}]))  # no reason
+    with pytest.raises(BundleFormatError) as excinfo:
+        SnapshotManifest.from_mapping(_raw(omissions=[{"path": "a"}]))  # no reason
 
-    assert parsed.omissions == (), (
-        "behaviour changed: malformed omissions are no longer dropped"
-    )
+    assert excinfo.value.code == ERR_MANIFEST_MALFORMED
 
 
 # --- boundaries: at the limit, and one past -------------------------------------------------------
@@ -355,6 +354,7 @@ def test_an_omission_missing_its_path_is_dropped_like_one_missing_its_reason() -
     entry silently -- see the characterisation test above for why that is flagged rather than
     fixed.
     """
-    parsed = SnapshotManifest.from_mapping(_raw(omissions=[{"reason": "oversize"}]))
+    with pytest.raises(BundleFormatError) as excinfo:
+        SnapshotManifest.from_mapping(_raw(omissions=[{"reason": "oversize"}]))
 
-    assert parsed.omissions == ()
+    assert excinfo.value.code == ERR_MANIFEST_MALFORMED

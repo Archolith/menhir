@@ -111,7 +111,7 @@ def test_workspace_beats_env_namespace(monkeypatch):
 def test_run_capture_passes_workspace_namespace(monkeypatch):
     """Catches run_capture dropping the hook's --workspace on the way to the record."""
     monkeypatch.delenv("MENHIR_TURN_NAMESPACE", raising=False)
-    recorder, close = MagicMock(), MagicMock()
+    recorder, close = MagicMock(return_value={"turn_id": "t-1"}), MagicMock()
     assert turn_capture.run_capture(
         stdin=io.StringIO(_payload("The deploy failed again.")),
         opener=MagicMock(return_value=(recorder, close)), namespace="proj") is True
@@ -154,9 +154,20 @@ def test_non_candidate_and_harness_only_prompts_are_dropped():
 
 
 @pytest.mark.unit
+def test_non_string_prompts_are_dropped():
+    """Catches coercing a non-string prompt with str() into a candidate user turn."""
+    script = _load_script_core()
+    for prompt in (123, {"prompt": "I have 25 postcards"}):
+        assert turn_capture.build_capture_record({"prompt": prompt}) is None
+        assert script.build_payload(
+            {"prompt": prompt}, source_kind="k", source_client="c", hook_version="v",
+            triage_version="t", git_fn=lambda *a, **k: None) is None
+
+
+@pytest.mark.unit
 def test_run_capture_records_candidate_and_prints_nothing(capsys):
     """Catches a dropped candidate or any stdout leak into the user's prompt."""
-    recorder, close, opener = MagicMock(), MagicMock(), MagicMock()
+    recorder, close, opener = MagicMock(return_value={"turn_id": "t-1"}), MagicMock(), MagicMock()
     opener.return_value = (recorder, close)
     assert turn_capture.run_capture(stdin=io.StringIO(_payload("The deploy failed again.")), opener=opener) is True
     recorder.assert_called_once()
@@ -165,6 +176,30 @@ def test_run_capture_records_candidate_and_prints_nothing(capsys):
     assert kwargs["text"] == "The deploy failed again."
     close.assert_called_once()
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("returned", [{"turn_id": ""}, {}, None])
+def test_refused_write_is_not_reported_as_recorded(capsys, returned):
+    """Catches an empty turn_id (erase in flight) returning True, raising, or writing to stdout."""
+    recorder, close = MagicMock(return_value=returned), MagicMock()
+    opener = MagicMock(return_value=(recorder, close))
+    assert turn_capture.run_capture(
+        stdin=io.StringIO(_payload("The deploy failed again.")), opener=opener) is False
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "not recorded" in captured.err
+    close.assert_called_once()
+
+
+@pytest.mark.unit
+def test_recorded_turn_with_id_still_succeeds(capsys):
+    """Catches the empty-id check rejecting a normal write."""
+    recorder, close = MagicMock(return_value={"turn_id": "t-1"}), MagicMock()
+    opener = MagicMock(return_value=(recorder, close))
+    assert turn_capture.run_capture(
+        stdin=io.StringIO(_payload("The deploy failed again.")), opener=opener) is True
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.unit
@@ -179,7 +214,7 @@ def test_dropped_prompt_never_opens_the_graph(capsys):
 @pytest.mark.unit
 def test_three_repeats_with_distinct_prompt_ids_are_three_records():
     """Catches collapsing repeated turns that carry distinct prompt_ids into one record."""
-    recorder, close = MagicMock(), MagicMock()
+    recorder, close = MagicMock(return_value={"turn_id": "t-1"}), MagicMock()
     opener = MagicMock(return_value=(recorder, close))
     for prompt_id in ("p1", "p2", "p3"):
         assert turn_capture.run_capture(

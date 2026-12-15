@@ -39,7 +39,7 @@
       }
     }
   },
-  "canonical_digest": "6e9198d7018d246ecbcec501797f456f09bd1e3106fbfe8fe301eaedfc5eea0e",
+  "canonical_digest": "715db1c5aba51b809b074c5058ecc70e92ae5b02edf5419a192d27015692b56f",
   "clients": {
     "example-chatgpt-web": {
       "label": "chatgpt-chat",
@@ -384,6 +384,6 @@
       ]
     }
   },
-  "profile_catalog": 4,
+  "profile_catalog": 5,
   "version": 3
 }

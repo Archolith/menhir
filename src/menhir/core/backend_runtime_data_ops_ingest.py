@@ -5,15 +5,63 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from typing import TYPE_CHECKING, Any
+from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.text_io import read_text_utf8
 from menhir.services.project_ingest import build_project_narrative
 from .request_context import get_request_tier
 from .backend_shared import _push_background_error
 
+if TYPE_CHECKING:
+    from menhir.infrastructure.structure_write_fence import IdentityClaim, WriteAttribution
+
+
+#: Strong references to detached ingest writes (the event loop holds tasks weakly).
+_INGEST_WRITE_TASKS: set[asyncio.Task[None]] = set()
+
+
+def _retain_task(task: asyncio.Task[None]) -> None:
+    _INGEST_WRITE_TASKS.add(task)
+    task.add_done_callback(_INGEST_WRITE_TASKS.discard)
+
+
+def _local_write_attribution(user_id: str, session_id: str) -> WriteAttribution:
+    """Who asked for this local write and how far that id can be trusted (request-scoped)."""
+    from menhir.core.request_context import request_write_auth
+    from menhir.infrastructure.structure_write_fence import WriteAttribution as _Attribution
+
+    return _Attribution(by=user_id, source=session_id, auth=request_write_auth())
+
 
 class IngestScanMixin:
     """Document ingest and project scan/write."""
+
+    def _refuse_remote_project(self, project_name: str) -> str:
+        from menhir.services.remote_projects import refuse_if_remote
+
+        if project_name:
+            refuse_if_remote(self.built.graph_adapter, project_name)
+        return project_name
+
+    async def _refuse_structure_rename(self, project_name: str, claim: IdentityClaim) -> None:
+        """Refuse before the scan when this identity is already indexed under another name.
+
+        The fingerprint lookup is keyed by (name, id), so a rename would scan in full and only
+        fail in the detached write. The gate in `_do_write` stays as the race backstop.
+        """
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict, _name_conflict_message,
+        )
+
+        existing_names = await self._off_loop(
+            self.built.graph_adapter.get_structure_existing_names,
+            project_name, claim.project_id,
+        )
+        if existing_names:
+            raise StructureNameConflict(
+                _name_conflict_message(project_name, claim.project_id, list(existing_names))
+            )
 
     async def ingest_document(
         self,
@@ -27,26 +75,35 @@ class IngestScanMixin:
         adopt_project_id: str | None = None,
     ) -> dict[str, Any]:
         import asyncio
+        from pathlib import Path
 
         from menhir.core.ingest_guard import ensure_ingest_path_allowed
         from menhir.domain.project_identity import OPERATOR_TIER, ProjectIdentityRefused
         from menhir.services.project_identity_service import settle_project_identity
 
+        target_name = project or Path(path).parent.name or Path(path).stem
+        self._refuse_remote_project(target_name)
+
         # SEC-02: confine non-operator callers to the allowed ingest roots before reading.
         tier = get_request_tier()
-        p = ensure_ingest_path_allowed(path, tier=tier)
+        # Path.resolve/exists/is_file hit the filesystem; keep them off the event loop.
+        def _resolve_ingest_path() -> tuple[Path, bool, str, str]:
+            resolved = ensure_ingest_path_allowed(path, tier=tier)
+            not_regular = resolved.exists() and not resolved.is_file()
+            return resolved, not_regular, str(resolved.resolve()), str(resolved.parent.resolve())
+
+        p, not_regular, structure_path, parent_root = await asyncio.to_thread(_resolve_ingest_path)
         # A FIFO or device file would block or never end the read below. A missing path keeps
         # its ordinary not-found error from the read.
-        if p.exists() and not p.is_file():
+        if not_regular:
             from menhir.core.ingest_guard import IngestPathNotAllowedError
 
             raise IngestPathNotAllowedError(f"ingest path {p} is not a regular file")
         structure_project = project or p.parent.name or p.stem
-        structure_path = str(p.resolve())
         recorded_root_path = await self._off_loop(
             self.built.graph_adapter.get_project_root_path, structure_project
         )
-        identity_root = recorded_root_path or str(p.parent.resolve())
+        identity_root = recorded_root_path or parent_root
 
         if identity_action and tier != OPERATOR_TIER:
             raise ProjectIdentityRefused(
@@ -70,7 +127,8 @@ class IngestScanMixin:
             return resolution.as_dict()
 
         content_raw = await asyncio.to_thread(read_text_utf8, p)
-        content_excerpt = content_raw[:2000]
+        # Scrub before slicing so a credential cut by the 2000-char boundary is still recognised.
+        content_excerpt = str(ensure_scrubbed(content_raw))[:2000]
         narrative = content_raw[:4000]
 
         await asyncio.to_thread(
@@ -110,14 +168,14 @@ class IngestScanMixin:
         import asyncio
         import logging as _logging
         from menhir.core.ingest_guard import ensure_ingest_path_allowed
-        from menhir.infrastructure.project_scanner import ProjectScanner
+        from menhir.infrastructure.project_scanner import ProjectScanner, ScanSelectionRefused
         _log = _logging.getLogger(__name__)
         from menhir.domain.project_identity import ensure_scan_root_owns_identity
         from menhir.infrastructure.repo_topology import classify_root
         # SEC-02: confine non-operator callers to the allowed ingest roots before scanning.
         tier = get_request_tier()
-        path = str(ensure_ingest_path_allowed(path, tier=tier))
-        project_name = name or path.rstrip("/\\").split("/")[-1].split("\\")[-1]
+        project_name = self._refuse_remote_project(name or path.rstrip("/\\").split("/")[-1].split("\\")[-1])
+        path = str(await asyncio.to_thread(ensure_ingest_path_allowed, path, tier=tier))
 
         # CF-257 phase 0. Project identity is a directory basename, so a worktree, a submodule or
         # a fork sharing that basename writes into the canonical project's silo -- and because the
@@ -178,13 +236,14 @@ class IngestScanMixin:
             # lets each decide -- retry with an action, or skip and report.
             return resolution.as_dict()
 
+        await self._refuse_structure_rename(project_name, claim)
+
         scan_generation = await self._off_loop(
             self.built.graph_adapter.begin_structure_scan, claim
         )
-        scanner = ProjectScanner()
         try:
-            scan = await asyncio.to_thread(scanner.scan, path, project_name)
-        except OSError as exc:
+            scan = await asyncio.to_thread(ProjectScanner().scan, path, project_name)
+        except (OSError, ScanSelectionRefused) as exc:
             # A failed walk leaves the existing index untouched. Give stdio callers
             # the reason through the backend refusal path instead of an opaque 500.
             raise ValueError(f"Project scan refused: {exc}") from exc
@@ -210,6 +269,7 @@ class IngestScanMixin:
                     scan.indexed_dirty,
                     claim=claim,
                     scan_generation=scan_generation,
+                    attribution=_local_write_attribution(user_id, session_id),
                 )
                 return {
                     "counts": {},
@@ -240,7 +300,11 @@ class IngestScanMixin:
         # Write in background — Neo4j MERGE for thousands of symbols/edges can exceed
         # the HTTP client timeout.  Scan meta is available immediately; write completes
         # asynchronously and is logged on completion.
-        async def _do_write() -> None:
+        # The default argument is evaluated here, on the request, so the detached task keeps the
+        # request's attribution rather than relying on contextvars reaching the worker thread.
+        async def _do_write(
+            attribution: object = _local_write_attribution(user_id, session_id),
+        ) -> None:
             try:
                 # CF-257 phase 0. The ownership decision above was made BEFORE the scan, and
                 # scanning a large tree takes minutes; this task then runs later still. In that
@@ -264,6 +328,9 @@ class IngestScanMixin:
                         ),
                         tier=tier,
                         force=force_identity,
+                        # Kind captured at scan start: a root that changed shape since (clone ->
+                        # worktree, worktree -> submodule) stops, not only a non-scannable one.
+                        expected_kind=topology.kind,
                     )
                 except ProjectIdentityRefused as exc:
                     _log.warning(
@@ -279,6 +346,7 @@ class IngestScanMixin:
                     scan,
                     session_id,
                     user_id,
+                    attribution=attribution,
                 )
                 _log.info(
                     "scan_and_write_project complete: project=%s entities=%s edges=%s symbols=%d call_edges=%d",
@@ -298,7 +366,9 @@ class IngestScanMixin:
                     session_id, f"ingest {project_name} failed: {exc}"
                 )
 
-        asyncio.create_task(_do_write(), name=f"menhir-ingest-{project_name}")
+        # Hold a strong reference: the loop keeps only weak refs to tasks, so an unreferenced
+        # detached write can be garbage-collected mid-flight.
+        _retain_task(asyncio.create_task(_do_write(), name=f"menhir-ingest-{project_name}"))
         return {
             "counts": {},
             "narrative": narrative,

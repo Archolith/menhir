@@ -477,6 +477,29 @@ class TestBackendRoundTrip:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    async def test_structure_rename_refusal_keeps_its_type_over_http(self, backend_client_like_uvicorn):
+        """A local re-ingest under a new name is a 409 on the wire and a StructureNameConflict again
+        in the client, so the MCP tool can report `name_conflict` in HTTP mode too."""
+        from unittest.mock import AsyncMock
+
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict,
+            _name_conflict_message,
+        )
+
+        message = _name_conflict_message("new", "pid-1", ["old"])
+        bc, ctx = backend_client_like_uvicorn
+        with patch(
+            "menhir.core.backend_runtime_data_ops_ingest.IngestScanMixin.scan_and_write_project",
+            new=AsyncMock(side_effect=StructureNameConflict(message)),
+        ):
+            with pytest.raises(StructureNameConflict, match="already indexed as 'old'"):
+                await bc.scan_and_write_project(
+                    "/x", name="new", force=False, session_id="s", user_id="u"
+                )
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
     async def test_delete_namespace_pin_refusal_is_a_permission_error_over_http(self, backend_client_like_uvicorn):
         bc, ctx = backend_client_like_uvicorn
         with patch(

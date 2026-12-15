@@ -22,6 +22,7 @@ from menhir.infrastructure.project_scanner_core import (
     ScanReadError,
     ScanPathRefused,
     _SCAN_ROOT,
+    _SELECTED_FILES,
     _refuse_uncontained,
     _is_dir_link,
     _read_text_for_scan,
@@ -54,6 +55,11 @@ from menhir.infrastructure.project_scanner_core import (
     _WINDOWS_RESERVED,
     _STACK_SIGNALS,
     _KNOWN_PORTS,
+)
+from menhir.infrastructure.project_scanner_selection import (
+    ScanSelectionRefused,
+    SelectionRules,
+    read_git_candidates,
 )
 from menhir.infrastructure.project_scanner_classification import (
     _load_gitignore,
@@ -140,6 +146,7 @@ __all__ = [
     'SCANNER_SCHEMA_VERSION',
     'ScanPathRefused',
     'ScanReadError',
+    'ScanSelectionRefused',
     'StackRoot',
     'SymbolEntry',
     'TestEdge',
@@ -235,11 +242,14 @@ class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
     def scan(self, root: str | Path, name: str | None = None) -> ProjectScanResult:
+        """Scan *root* under the one selection ruleset (see project_scanner_selection)."""
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
+        selection = _SELECTED_FILES.set({})
         try:
             return self._scan(root, name)
         finally:
+            _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
     def _scan(self, root: Path, name: str | None) -> ProjectScanResult:
@@ -247,7 +257,10 @@ class ProjectScanner:
             raise ValueError(f"Not a directory: {root}")
 
         project_name = name or root.name
-        gitignore_patterns = _load_gitignore(root)
+        git = read_git_candidates(root)
+        rules = SelectionRules(root, git)
+        # Git mode lets Git decide what is ignored; walk mode applies the root's own .gitignore.
+        gitignore_patterns = _load_gitignore(root) if git is None else []
         binding_before = _read_git_binding(root, ignore=_is_beacon_root_artifact)
 
         # Walk and collect
@@ -270,6 +283,9 @@ class ProjectScanner:
                 full_d = os.path.join(dirpath, d)
                 if d in _ALWAYS_SKIP_DIRS or (at_root and d in _ROOT_ONLY_SKIP_DIRS):
                     continue
+                # Selection runs AFTER the nested-repo boundary check below, so a submodule or
+                # clone the Git file list would reject (for example a gitlink absent from the
+                # candidate set) is still recorded as containment.
                 if _is_nested_repo(full_d):
                     # Boundary, not a subtree: record the containment, do not descend.
                     #
@@ -291,11 +307,17 @@ class ProjectScanner:
                             NestedRepo(rel_path=rel, name=os.path.basename(rel))
                         )
                     continue
-                if _matches_gitignore(full_d, root, gitignore_patterns):
+                rel_d = os.path.relpath(full_d, root).replace("\\", "/")
+                if git is not None:
+                    if rel_d not in git.directories:
+                        continue
+                elif _matches_gitignore(full_d, root, gitignore_patterns):
                     continue
                 if _is_dir_link(full_d) or not is_contained_dir(full_d, root):
                     # os.walk does not follow symlinks but does enter Windows junctions; one
                     # pointing back into the root would loop or index files twice.
+                    continue
+                if not rules.directory_selected(full_d, rel_d):
                     continue
                 kept_dirs.append(d)
             dirnames[:] = kept_dirs
@@ -312,7 +334,14 @@ class ProjectScanner:
                 rel = os.path.relpath(full, root).replace("\\", "/")
                 if _is_beacon_root_artifact(rel) or rel == _LEGACY_IDENTITY_FILE:
                     continue
-                if _matches_gitignore(full, root, gitignore_patterns):
+                if git is not None:
+                    if rel not in git.files:
+                        continue
+                elif _matches_gitignore(full, root, gitignore_patterns):
+                    continue
+                if os.path.islink(full):
+                    # In-root or not, a symlink is never indexed or read (counted as omitted).
+                    rules.omitted += 1
                     continue
                 try:
                     contained = check_contained_regular_file(full, root)
@@ -320,9 +349,15 @@ class ProjectScanner:
                     # Absence must not authorize pruning: an unexaminable file refuses the scan.
                     raise OSError(f"Project scan could not stat {full}: {error}") from error
                 if not contained:
-                    # A symlink out of the root, or a FIFO/device: never index or read it.
+                    # A FIFO/device or a path resolving outside the root: never index or read it.
                     logger.info("Project scan skipped %s: not a regular file inside the root", rel)
+                    rules.omitted += 1
                     continue
+                if not rules.file_selected(full, rel):
+                    continue
+                selected = _SELECTED_FILES.get()
+                assert selected is not None
+                selected[Path(full)] = os.path.getsize(full)
                 all_rel_paths.append(rel)
 
         # Build per-file mtime map + project fingerprint (single walk)
@@ -392,6 +427,7 @@ class ProjectScanner:
             files_eligible=files_eligible,
             files_indexed=files_indexed,
             nested_repos=sorted(nested_repos, key=lambda r: r.rel_path),
+            omitted_files=rules.omitted_files(len(all_rel_paths)),
         )
 
         # Parse imports, test edges, endpoints, cross-project refs

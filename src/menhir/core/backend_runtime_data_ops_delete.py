@@ -166,7 +166,12 @@ class NamespaceDeleteMixin:
             "not_covered": sorted(not_covered),
         }
 
-    async def enqueue_pending_episode(self, episode_uuid: str) -> bool:
+    async def enqueue_pending_episode(
+        self, episode_uuid: str, *, namespace: str | None = None
+    ) -> bool:
+        # ``_episode_in_scope`` lives on RuntimeProviderAdminOpsMixin (same composed provider).
+        if not await self._episode_in_scope(episode_uuid, namespace):  # type: ignore[attr-defined]
+            return False
         return bool(
             await self.built.ingest_service.enqueue_pending_episode(episode_uuid)
         )

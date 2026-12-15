@@ -19,7 +19,7 @@ class OperationsBackend(Protocol):
         ...
 
     async def fetch_episode_processing(
-        self, episode_uuid: str
+        self, episode_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Fetch processing status for an episode."""
         ...
@@ -39,12 +39,15 @@ class OperationsBackend(Protocol):
         """Get current failed enrichment count tracked by the ingest service."""
         ...
 
-    async def force_reset_failed_episode(self, episode_uuid: str) -> bool:
+    async def force_reset_failed_episode(
+        self, episode_uuid: str, *, namespace: str | None = None
+    ) -> bool:
         """Reset a failed episode to pending state."""
         ...
 
     async def force_release_episode_lease(
-        self, episode_uuid: str, *, max_attempts: int | None = None
+        self, episode_uuid: str, *, max_attempts: int | None = None,
+        namespace: str | None = None,
     ) -> bool:
         """Force-release an enrichment lease."""
         ...

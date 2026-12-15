@@ -16,6 +16,7 @@ from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.consolidation_queries_core import (
     automatic_lifecycle_protection_cypher,
     harmful_automatic_mutation_allowed_cypher,
+    lifecycle_mutation_protection_cypher,
 )
 
 
@@ -44,7 +45,7 @@ class SessionMixin:
 
         query = (Cypher()
             .match("(n:Entity)")
-            .where("n.scope = 'SESSION'", automatic_lifecycle_protection_cypher("n"))
+            .where("n.scope = 'SESSION'", lifecycle_mutation_protection_cypher("n"))
             .where_if(session_id is not None, "n.session_id = $session_id")
             .where_if(
                 max_age_hours > 0,
@@ -101,7 +102,7 @@ class SessionMixin:
         query = (Cypher()
             .match("(n:Entity)")
             .where("n.uuid IN $uuids", "n.scope = 'SESSION'",
-                   automatic_lifecycle_protection_cypher("n"))
+                   lifecycle_mutation_protection_cypher("n"))
             .set(("n.scope = 'PERSISTENT'",
                   "n.freshness = 'ACTIVE'",
                   "n.promoted_at = datetime()",

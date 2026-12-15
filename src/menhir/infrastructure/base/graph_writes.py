@@ -3,6 +3,8 @@
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher, marker_native_match_cypher
+
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_backend import GraphBackend
 
@@ -50,12 +52,23 @@ def write_turn_evidence(
     occurred_at_expression: str,
     params: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    """Write one TurnEvidence node, refusing (zero rows) while an erase is in flight on the
+    namespace fence or when an ErasureMarker exists for the turn already stored under this key.
+
+    Not refused: a retry with the same turn_key AFTER an erase finished. The erased turn node is
+    gone and erasing_ops is empty, so nothing is left to match; the turn is recreated. Closing that
+    needs a turn_key tombstone recorded by the erase saga (not built yet)."""
     return execute(
         f"""
         MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
         ON CREATE SET f.generation = 0, f.created_at = {now_expression}
         SET f.lock_nonce = $operation_id, f.locked_at = {now_expression}
         WITH f
+        WHERE {fence_idle_cypher("f")}
+        OPTIONAL MATCH (t0:TurnEvidence {{turn_key: $turn_key}})
+        WITH f, t0
+        {marker_native_match_cypher("t0", "_em", id_prop="turn_id")}
+        WITH f, _em WHERE _em IS NULL
         MERGE (t:TurnEvidence {{turn_key: $turn_key}})
         ON CREATE SET
             t.turn_id = {turn_id_expression},
@@ -87,8 +100,7 @@ def write_turn_evidence(
                 t.occurred_at,
                 {occurred_at_expression}
             ),
-            t.evidence_finalized = true,
-            t.evidence_generation = f.generation
+            t.evidence_finalized = true
         RETURN t.turn_id AS turn_id, coalesce(t._created, false) AS created,
                toString(t.recorded_at) AS recorded_at,
                toString(t.occurred_at) AS occurred_at

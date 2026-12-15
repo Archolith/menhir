@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import textwrap
 from pathlib import Path
 
@@ -348,7 +349,8 @@ class TestCrossProjectRefs:
         proj_a = projects / "cth.mcp.memory"
         proj_a.mkdir()
         _write(proj_a, "pyproject.toml", "[project]\nname='cth.mcp.memory'\n")
-        _write(proj_a, ".env", "SCHEDULER_URL=http://localhost:8082\n")
+        # A real .env is secret-named and omitted by the unified selection; .env.example is not.
+        _write(proj_a, ".env.example", "SCHEDULER_URL=http://localhost:8082\n")
 
         # Create sibling so scanner can find it
         proj_b = projects / "cth.mcp.scheduler"
@@ -683,7 +685,8 @@ class TestNestedRepoBoundary:
     def test_scanning_a_repo_directly_still_works(self, tmp_path):
         """The root's own `.git` must not make the scan boundary-out immediately."""
         root = _make_python_project(tmp_path)
-        _write(root, ".git/HEAD", "ref: refs/heads/main\n")
+        # A real repository: an unreadable fake .git now refuses the scan (git mode, no guessing).
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
 
         result = ProjectScanner().scan(root)
 

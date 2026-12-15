@@ -32,6 +32,7 @@ PARENTS: dict[str, list[str]] = {
         "read_flagged_memories",
         "build_context",
         "get_provenance",
+        "list_hosted_repositories",
     ],
     "write": [
         "add_memory",
@@ -40,6 +41,8 @@ PARENTS: dict[str, list[str]] = {
         "ingest_project",
         "add_candidate",
         "review_candidate",
+        "host_repository",
+        "unhost_repository",
     ],
     "structure": [
         "query_structure",

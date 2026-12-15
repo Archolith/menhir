@@ -9,7 +9,12 @@ if _TYPE_CHECKING:
 
 from typing import Any
 
-from menhir.domain.namespace import namespace_to_group_id
+from menhir.domain.namespace import (
+    namespace_spellings,
+    namespace_to_group_id,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.infrastructure.episode_lifecycle import _EpisodeGraphTime
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.domain.secret_scrub import ensure_scrubbed, non_refusing_policy
@@ -20,6 +25,7 @@ from menhir.infrastructure.cypher import (
     Cypher,
     EPISODE_PROCESSING_FIELDS,
     LLM_RESET_SET,
+    RETRY_STATE_RESET_SET,
     build_reset_or_fail_query,
 )
 from menhir.infrastructure.namespace_rebuild_erase import (
@@ -95,6 +101,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .where(
                 "n.processing_state = 'PENDING'",
                 "coalesce(toInteger(n.processing_attempts), 0) >= $max_attempts",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
             )
             .set(
@@ -136,8 +143,8 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                     "n.processing_stage = 'queued'",
                     "n.processing_progress = 0.0",
                     "n.processing_steps_completed = 0",
-                    "n.processing_llm_tasks_attempt = 0",
-                    "n.processing_attempts = 0",
+                    # Every retry, backoff and park field, so a parked row is claimable again.
+                    *RETRY_STATE_RESET_SET,
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
                     f"n.processing_heartbeat_at = {self._clock_expression}",
@@ -210,14 +217,15 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         """
         safe_limit = max(1, min(limit, 200))
         states = [str(state).strip().upper() for state in (processing_states or []) if str(state).strip()]
-        ns = str(namespace).strip() if namespace is not None else ""
+        scoped = namespace_spellings(namespace) is not None
         # The listing is filtered on the raw state (it is the queue); the extra columns let
         # reporters of a row's status project a verbatim-skipped client.
         query = (
             Cypher()
             .match("(n:Episodic)")
             .where_if(bool(states), "n.processing_state IN $states")
-            .where_if(bool(ns), "coalesce(n.namespace, 'default') = $namespace")
+            .where(EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
+            .where_if(scoped, tenant_scope_cypher("n"))
             .raw(skip_projection_lookup_cypher("n", "p"))
             .return_fields(
                 EPISODE_PROCESSING_FIELDS,
@@ -233,8 +241,8 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .build()
         )
         params: dict[str, Any] = {"states": states, "limit": safe_limit}
-        if ns:
-            params["namespace"] = ns
+        if scoped:
+            params.update(tenant_scope_params(namespace))
         return self._execute(query, params=params)
 
     def fetch_stale_enriching_episodes(
@@ -251,6 +259,8 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                 "n.processing_state = 'ENRICHING'",
                 f"(n.processing_lease_expires_at < {self._clock_expression}"
                 " OR ($include_missing_lease = true AND n.processing_lease_expires_at IS NULL))",
+                EPISODE_NOT_ERASED,
+                EPISODE_NOT_MARKED,
             )
             .return_fields(
                 EPISODE_PROCESSING_FIELDS,
@@ -281,6 +291,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                 " AND n.extraction_skipped_for IS NOT NULL)",
                 # Store-only episodes are never extracted; resetting one would loop forever.
                 "coalesce(n.extraction_mode, '') <> 'store_only'",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
             )
             .set(
@@ -289,12 +300,11 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                     "n.processing_stage = 'queued'",
                     "n.processing_progress = 0.0",
                     "n.processing_steps_completed = 0",
-                    "n.processing_llm_tasks_attempt = 0",
+                    *RETRY_STATE_RESET_SET,
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
                     f"n.processing_heartbeat_at = {self._clock_expression}",
                     "n.processing_error = 'zero_extraction_reset'",
-                    "n.processing_attempts = 0",
                 )
             )
             .return_raw("count(n) AS reset")
@@ -329,6 +339,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                 "coalesce(n.user_flagged, false) = false",
                 "NOT EXISTS { MATCH (n)-[]-(e:Entity) }",
                 "coalesce(trim(n.content), '') = ''",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
                 f"n.created_at < datetime() - duration({{days: {age_days}}})",
             )
@@ -571,6 +582,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .where(
                 "n.processing_state = 'PENDING'",
                 "coalesce(toInteger(n.processing_attempts), 0) >= $max_attempts",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
             )
             # The fence epoch is read with the content it guards (G-copy, CF-327).

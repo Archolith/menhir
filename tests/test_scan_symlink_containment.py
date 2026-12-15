@@ -93,11 +93,15 @@ def test_source_symlink_out_of_the_root_is_not_indexed(repo: Path, outside: Path
     assert "app.py" in {f.rel_path for f in scan.files}
 
 
-def test_symlink_inside_the_root_is_still_indexed(repo: Path) -> None:
+def test_symlink_inside_the_root_is_omitted_and_counted(repo: Path) -> None:
+    # Unified selection (scanner v14): a symlink is never indexed, even one inside the root.
     (repo / "pkg").mkdir()
     _symlink(repo / "app.py", repo / "pkg" / "alias.py")
     scan = _scan_with_timeout(repo)
-    assert "pkg/alias.py" in {f.rel_path for f in scan.files}
+    indexed = {f.rel_path for f in scan.files}
+    assert "pkg/alias.py" not in indexed
+    assert "app.py" in indexed
+    assert scan.omitted_files == 1
 
 
 def test_read_refused_when_a_file_is_swapped_after_the_walk(repo: Path, outside: Path) -> None:
