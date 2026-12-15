@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "S7.3.5",
+  "title": "Feature-flag registry",
+  "responsibility": "The declarative inventory of Menhir's feature and control switches: the FeatureFlag record, the settings-backed and env-only entries with their defaults, categories, descriptions and recall-affecting marks, the prerequisite and observation-only annotations, the empty documentation-exemption ledger, the RETIRED map of removed settings and the startup warning for retired settings explicitly set to false. It is metadata only; settings remain the runtime authority. Owns src/menhir/config/feature_flags.py. The sibling config/feature_scope.py is unwired (only the config package re-exports it) and stays in the baseline.",
+  "parent": "S7.3",
+  "risk": "low",
+  "owns": [
+    "src/menhir/config/feature_flags.py"
+  ],
+  "watches": [
+    "src/menhir/config/settings_model.py",
+    "src/menhir/config/settings_model_core.py",
+    "src/menhir/config/settings_model_env.py",
+    "src/menhir/core/bootstrap.py"
+  ],
+  "entry_points": [
+    "src/menhir/config/feature_flags.py#FeatureFlag",
+    "src/menhir/config/feature_flags.py#warn_retired_settings_set_false"
+  ],
+  "tests": [
+    "tests/test_feature_flag_registry.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/config/feature_flags.py: FeatureFlag (16-30) is a frozen dataclass (setting, env_var, default, category, description, recall_affecting, then aliases, requires, requirement_scope, emission_requires, version_bump, observation_only and documented). The module is metadata only (docstring 1-5): nothing here reads or enforces a value, and the _REQUIRES and _REQUIREMENT_SCOPE tables (194-202) describe prerequisites without imposing runtime validation (comment 198)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/config/feature_flags.py: FEATURES (209-221) is built from the settings snapshots in _SETTINGS (34 onward, snapshots of code defaults) and the env-only reads in _ENV_ONLY (150-192, whose defaults are the raw read's absent value, docstring 3-4); an entry is observation_only when it is in _OBSERVATION (204-207) and version_bump when in _VERSIONED (203, empty)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/config/feature_flags.py: EXEMPT (224) is an empty dict, a ratchet the registry test pins with assert EXEMPT == {} (tests/test_feature_flag_registry.py:103), so growth needs a deliberate reviewed change. RETIRED (225-333) maps both the setting and the env name of each removed switch to a dated reason, and the test iterates it (tests/test_feature_flag_registry.py:119)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/config/feature_flags.py: warn_retired_settings_set_false (338-356) warns only about retired MENHIR_ names set to a false-like value (_FALSE_VALUES 335), logs the names and never the values (docstring 340-341, log call 352-355), and returns the sorted names. It is called at startup from core/bootstrap.py (import at 11)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/config/feature_flags.py: the loopback_profile entry (104-105) describes only 'default' (core + curate) and 'operator' (every tool), but settings_model_core.LOOPBACK_PROFILES (settings_model_core.py:19) also accepts 'lean', so the registry description is incomplete for one of the three accepted profiles."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

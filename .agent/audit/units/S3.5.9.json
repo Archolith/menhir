@@ -2,16 +2,17 @@
   "schema": 1,
   "id": "S3.5.9",
   "title": "Recall usefulness feedback",
-  "responsibility": "Mint and consume recall receipts. mcp/feedback.py defines the usefulness score scale, mints a best-effort recall_id for each recall response (stamped into JSON payloads or appended as a text footer), and optionally logs the query and ordered result ids when the telemetry flag is on. The rate_recall tool maps a useful, partial, noise or unused label onto the most relevant receipt in the telemetry sidecar and returns the stored rating. Ratings are an operational signal only and never touch the memory graph.",
+  "responsibility": "Mint and consume recall receipts. mcp/feedback.py defines the usefulness score scale, mints a best-effort recall_id for each recall response (stamped into JSON payloads or appended as a text footer), and optionally logs the query and ordered result ids when the telemetry flag is on. The rate_recall tool maps a useful, partial, noise or unused label onto the most relevant receipt in the telemetry sidecar and returns the stored rating. Ratings are an operational signal only and never touch the memory graph. It also owns the sidecar persistence for those receipts and query logs: recall_store_receipts.py and recall_store_query_log.py under src/menhir/infrastructure/telemetry/.",
   "parent": "S3.5",
   "risk": "medium",
   "owns": [
+    "src/menhir/infrastructure/telemetry/recall_store_query_log.py",
+    "src/menhir/infrastructure/telemetry/recall_store_receipts.py",
     "src/menhir/mcp/feedback.py",
     "src/menhir/mcp/tools/ops/rate_recall.py"
   ],
   "watches": [
     "src/menhir/mcp/contracts_tool.py",
-    "src/menhir/infrastructure/telemetry/recall_store_receipts.py",
     "src/menhir/infrastructure/telemetry/recall_store.py",
     "src/menhir/mcp/telemetry/__init__.py",
     "src/menhir/mcp/service_access.py",
@@ -24,9 +25,10 @@
     "src/menhir/mcp/tools/ops/rate_recall.py#rate_recall"
   ],
   "tests": [
+    "tests/test_cf165_persistence_boundary.py",
     "tests/test_recall_feedback.py",
     "tests/test_recall_query_log.py",
-    "tests/test_cf165_persistence_boundary.py"
+    "tests/test_telemetry_stats.py"
   ],
   "invariants": [
     {
@@ -51,11 +53,19 @@
     },
     {
       "id": "I6",
-      "text": "rate_recall identifies the caller from get_request_session (rate_recall.py:93-95) and passes recall_id or None to record_recall_feedback. reason is accepted but never persisted (reason=None, :107; CF-165). A missing match raises McpToolRefusal(code='not_found') (:109-115). The scoping lives in the store: a token is matched within the caller's session or client (unscoped when the caller presents neither identity), and without a token the most recent unrated receipt for the session, then the client, is rated (enforced in watched recall_store_receipts.py:38+)."
+      "text": "rate_recall identifies the caller from get_request_session (rate_recall.py:93-95) and passes recall_id or None to record_recall_feedback. reason is accepted but never persisted (reason=None, :107; CF-165). A missing match raises McpToolRefusal(code='not_found') (:109-115). The scoping lives in the store: a token is matched within the caller's session or client (unscoped when the caller presents neither identity), and without a token the most recent unrated receipt for the session, then the client, is rated (enforced in the owned recall_store_receipts.py, see I8)."
     },
     {
       "id": "I7",
       "text": "Tool contract: ToolScope.GLOBAL, required_tier 'agent', oauth scope menhir:write (rate_recall.py:72-76), because it writes only a telemetry sidecar score and has no tenant object to check. Neither file reads or writes the memory graph, so a rating never changes heat, ranking or promotion of any memory."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/telemetry/recall_store_receipts.py: record_recall_receipt (12-36) is INSERT OR IGNORE and best-effort. record_recall_feedback (38-119) matches a token within the caller's session or client (60-83) with an unscoped fallback when the caller presents neither (84-88); without a token it claims the newest unrated receipt under BEGIN IMMEDIATE (94-107) and then UPDATEs the score (110-117). fetch_usefulness_stats (121-162) averages over scored receipts only (docstring 126-128), consistent with 'unused' being excluded from the average (I1). Callers: mcp/feedback.py:68, mcp/tools/ops/rate_recall.py:99, explorer/explorer_app_helpers.py:111."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/telemetry/recall_store_query_log.py: initialize_recall_query_log_schema (16-42) creates the query log and record_recall_query (46-97) stores only the SHA-256 of the query when store_query_text is False (88-89), which feedback.py sets from privacy_redact (I5). It is best-effort and swallows every exception (96-97). Callers: mcp/feedback.py:106 and api/routes_recall.py:29; the off-loop wrapper is async_writer.py:169-175."
     }
   ],
   "audits": [

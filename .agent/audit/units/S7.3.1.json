@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "id": "S7.3.1",
+  "title": "Telemetry store core, connection seam, off-loop writer, lineage schema",
+  "responsibility": "The SQLite telemetry sidecar's core: the McpTelemetryStore class composed from the sibling mixins and its process-wide singleton, the connect_telemetry_db connection seam (busy timeout, WAL, secure_delete, synchronous=NORMAL on the writer thread) and the telemetry value redaction helpers, the single-thread off-loop FIFO writer with its bounded queue and drain, the idempotent schema migrations with the CF-165 lineage guards and pre-cf29 sentinels, the module-level record_* recorder wrappers (best-effort, bounded failure counting), the package facade with its enable_* switches, and the recall-store mixin composition. Owns store.py, helpers.py, async_writer.py, schema_migrations.py, recorders.py, recall_store.py and the package __init__.py under src/menhir/infrastructure/telemetry/.",
+  "parent": "S7.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/telemetry/__init__.py",
+    "src/menhir/infrastructure/telemetry/async_writer.py",
+    "src/menhir/infrastructure/telemetry/helpers.py",
+    "src/menhir/infrastructure/telemetry/recall_store.py",
+    "src/menhir/infrastructure/telemetry/recorders.py",
+    "src/menhir/infrastructure/telemetry/schema_migrations.py",
+    "src/menhir/infrastructure/telemetry/store.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/telemetry/event_store.py",
+    "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/paths.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/infrastructure/erasure_subjects.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/telemetry/store.py#McpTelemetryStore",
+    "src/menhir/infrastructure/telemetry/helpers.py#connect_telemetry_db",
+    "src/menhir/infrastructure/telemetry/helpers.py#add_column_if_missing",
+    "src/menhir/infrastructure/telemetry/async_writer.py#TelemetryWriter",
+    "src/menhir/infrastructure/telemetry/async_writer.py#OffLoopObservabilityWritesMixin",
+    "src/menhir/infrastructure/telemetry/schema_migrations.py#ensure_lineage_columns",
+    "src/menhir/infrastructure/telemetry/schema_migrations.py#ensure_replay_observation_schema",
+    "src/menhir/infrastructure/telemetry/recorders.py#record_mcp_event",
+    "src/menhir/infrastructure/telemetry/recorders.py#record_failure_event",
+    "src/menhir/infrastructure/telemetry/recorders.py#record_llm_usage_event",
+    "src/menhir/infrastructure/telemetry/recall_store.py#TelemetryRecallStoreMixin"
+  ],
+  "tests": [
+    "tests/test_telemetry_off_loop_writer.py",
+    "tests/test_telemetry_drain_timeout_warning.py",
+    "tests/test_telemetry_synchronous_normal.py",
+    "tests/infrastructure/test_cf145_telemetry_wal.py",
+    "tests/infrastructure/test_cf276_telemetry_conn_closed.py",
+    "tests/test_mcp_telemetry.py",
+    "tests/test_cf118_telemetry_preview_after_gates.py",
+    "tests/test_sidecar_lineage_columns.py",
+    "tests/infrastructure/test_cf178_failure_count_bound.py",
+    "tests/test_telemetry_logger_binding.py",
+    "tests/test_concurrent_schema_add_column.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/telemetry/helpers.py: connect_telemetry_db (66-107) is the one connection seam: busy_timeout (83, default from MENHIR_TELEMETRY_BUSY_TIMEOUT_S, 53), secure_delete and temp_store=MEMORY (88), WAL (94), and synchronous=NORMAL only when running on the writer thread (98-106). add_column_if_missing (29-45) treats 'duplicate column name' as success (43-45), so concurrent migrators converge."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/telemetry/helpers.py: _preview_of (144-165) always redacts; _redact_telemetry_value (259-292) keeps only keys in _SAFE_TELEMETRY_STRING_KEYS (175-250) or structural values (_STRUCTURAL_VALUE_RE, 256) and strips URI userinfo through settings_helpers.redact_uri_credentials (284-287). _safe_preview_of (295-302) is an alias, so there is no unredacted preview path."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/telemetry/async_writer.py: TelemetryWriter (40-113) is one FIFO thread over a queue capped at _QUEUE_MAX = 10_000 (23); submit returns False on a full queue (48-55), so a burst drops telemetry rather than blocking. drain (65-81) returns True at once on the writer thread or when nothing is pending, and drain_strict (83-87) raises TelemetryDrainTimeout. An atexit drain (178-185) flushes on exit."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/telemetry/async_writer.py: OffLoopObservabilityWritesMixin (119-175) offloads exactly seven methods (record, record_failure, record_episode_task_event, record_lifecycle_event, record_lifecycle_action, record_llm_usage_event, record_recall_query); the docstring (122-126) says record_memory_revision, record_merge and record_destructive_op stay synchronous. Read-your-writes comes from McpTelemetryStore._connect draining the writer once initialized (store.py:87-94); on a drain timeout the read still proceeds with a warning that queued writes may be missing, so a slow disk degrades to a stale read rather than a failure."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/telemetry/store.py: McpTelemetryStore (52-60) composes the mixins and telemetry_store (397) is the process singleton. _ensure_ready (97-393) creates every table and finishes with ensure_lineage_columns(conn) (391); it repeats the WAL pragma (112-115) that connect_telemetry_db already applies (commented as harmless duplication)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/telemetry/schema_migrations.py: _ensure_forward_lineage_guards (32-307) installs the CF-165 triggers (recall_receipts reason triggers 55-75, merge_audit inference trigger 235-260 and drop-unowned trigger 264-279). ensure_lineage_columns (315-386) stamps legacy rows with the _PRE_CF29_SENTINEL 'pre-cf29' (312, 353-359), nulls recall_receipts.reason (361-363) and ends by calling ensure_erasure_denylist (386). ensure_replay_observation_schema (389-466) is the replay-observation counterpart."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/telemetry/recorders.py: the module-level record_* wrappers are best-effort (_log_telemetry_persist_failure 100-109). record_llm_usage_event (25-74) drops anything not completed or failed or without call_id (39-40), uses the '__non_episode__' sentinel (53) and stores the error as '[redacted]' (68). record_failure_event (183-245) redacts unscoped failures (220-221, 232, 240). _bump_failure_count (86-97) bounds its per-operation map at _TELEMETRY_FAILURE_COUNTS_MAX = 512 (80)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/telemetry/__init__.py: facade re-exports of the store, recorders and connection helper, plus the enable_llm_usage_telemetry (29-34) and enable_operator_warning_persistence (37-43) switches. src/menhir/infrastructure/telemetry/recall_store.py: TelemetryRecallStoreMixin is a pure mixin composition of the receipts, query-log, folds, diagnostics, sessions and archive mixins with no logic of its own (class at 16)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

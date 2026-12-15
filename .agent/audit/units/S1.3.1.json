@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S1.3.1",
   "title": "Decay, compression & rehydration",
-  "responsibility": "Age PERSISTENT memories by freshness and sharpness, compress stale content to a summary after archiving it, restore it from a trusted base on rehydration, and run gated decay deletes only under the automatic-delete mode.",
+  "responsibility": "Age PERSISTENT memories by freshness and sharpness, compress stale content to a summary after archiving it, restore it from a trusted base on rehydration, and run gated decay deletes only under the automatic-delete mode. It also owns the telemetry-sidecar archive reads that decay rehydration uses: src/menhir/infrastructure/telemetry/recall_store_archive.py.",
   "parent": "S1.3",
   "risk": "high",
   "owns": [
@@ -11,6 +11,7 @@
     "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
     "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
     "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/infrastructure/telemetry/recall_store_archive.py",
     "src/menhir/services/lifecycle_decay.py",
     "src/menhir/services/lifecycle_models.py"
   ],
@@ -65,6 +66,10 @@
     {
       "id": "I5",
       "text": "Compress and decay writes carry the read epoch and fence key, so a write after an erasure seal or epoch bump is refused."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/telemetry/recall_store_archive.py: get_decay_original_content (22-50) and get_original_content (52-96) return the archived pre-compression text for services/lifecycle_decay.py (calls at :153 and :239), and an erasure vetoes the read (get_original_content 76-77) through _erasure_suppresses (12-20), which fails closed."
     }
   ],
   "audits": [

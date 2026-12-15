@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "S7.3.4",
+  "title": "Telemetry erasure inventory, purge, denylist",
+  "responsibility": "The telemetry sidecar's side of subject erasure: the content-column registry that classifies every sidecar column (CONTENT_COLUMNS and NON_CONTENT_COLUMNS, the closure subject types and the denylist exclusions), the purge that blanks content for a set of erased subjects without committing, the residual and unaddressable-content counts and the residue waiver, and the denylist triggers that stop erased subjects being written back. The erasure coordinator, subject export and fence stay with S1.3.3 and S1.3.4, which watch these files. Owns erasure_inventory.py, erasure_purge.py and erasure_denylist.py under src/menhir/infrastructure/telemetry/.",
+  "parent": "S7.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/telemetry/schema_migrations.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/subject_export.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/infrastructure/graphiti_observation_store.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py#ContentColumn",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py#ErasureShape",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py#classified_columns",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py#ErasureSubjects",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py#PurgeResult",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py#purge_content",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py#count_residual_content",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py#count_unaddressable_content",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py#record_residue_waiver",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py#ensure_erasure_denylist",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py#drop_erasure_denylist_triggers"
+  ],
+  "tests": [
+    "tests/test_erasure_purge.py",
+    "tests/test_erasure_purge_indexed_subject.py",
+    "tests/test_sidecar_erasure_inventory.py",
+    "tests/test_sidecar_inventory_coverage.py",
+    "tests/test_sidecar_physical_erasure.py",
+    "tests/test_cf179_lab_table_erasure.py",
+    "tests/test_erasure_text_writer_lint.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: every sidecar column is classified exactly once: CONTENT_COLUMNS (from 105; ContentColumn 48-81, shapes in ErasureShape 25-45) or NON_CONTENT_COLUMNS (402-680), and classified_columns() (735-737) is the union that the coverage test compares against the live schema. No CONTENT_COLUMNS entry uses ErasureShape.UNADDRESSABLE today (the name appears only at 34, 43 and 57), which is why count_unaddressable_content in erasure_purge.py (424-496) is expected to find nothing."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: CLOSURE_SUBJECT_TYPES (685) is ('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID') and is read by infrastructure/erasure_subjects.py (import 26, use 219); CONTEXT_HOLDER_COLUMNS (689-695) is the narrow allow-list a CONTEXT_HOLDER_UUID purge may blank (failure_events.error and the llm_usage_events provider_usage_json and error columns), and DENYLIST_EXCLUDED (717-732) lists the columns the denylist skips, with the reason strings in 697-713."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/telemetry/erasure_purge.py: purge_content (499-571) never commits (docstring 507-510), so the coordinator owns the transaction; it returns early with skipped_no_subjects when the subject set is empty (531-536), writes ERASED_MARKER into NOT NULL columns instead of NULL (559-561) and applies the UPDATE at 562-566. purge_filter handling is at 538-544."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/telemetry/erasure_purge.py: _where_clause_for (187-256) ORs across all subject keys for TWO_PARTY_UUID and ANY_SUBJECT shapes (246-254), so a row naming either party of a merge is erased; ErasureSubjects (56-77) and _bucket_for (109-123) map key columns to subject buckets, and PurgeResult (89-106) reports skipped_no_subjects."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/telemetry/erasure_purge.py: count_residual_content (289-327) counts non-blank content after a purge, waived_ceilings (346) and record_residue_waiver (365-421) record an accepted residue ceiling in _WAIVER_TABLE (330), and count_unaddressable_content (424-496) counts content no subject set can reach. The coordinator calls purge_content at services/erasure_coordinator.py:286 and 484, count_residual_content at 485 and count_unaddressable_content at 288 and 546; subject_export.py:384 reuses the unaddressable count."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/telemetry/erasure_denylist.py: denylist_plan (46-63) skips DENYLIST_EXCLUDED, the journal tables and INDEXED_SUBJECT columns (51-54); trigger_statements (76-99) installs BEFORE INSERT and BEFORE UPDATE OF triggers that RAISE(IGNORE), and the UPDATE trigger lets blanking writes (NULL, '' or the erased marker) through (94-95) so the purge itself is not blocked."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/telemetry/erasure_denylist.py: ensure_erasure_denylist (140-160) is idempotent and is called from schema_migrations.py:386 and infrastructure/pending_actions.py:154 (import 32); replay_trigger_statements (109-137) guards the two retained replay-observation tables (insert ignored when the observation names a denylisted uuid or its gate_epoch is below the namespace erasure floor, vectors ignored without a live parent payload), and drop_erasure_denylist_triggers (163-180) is the down-migration: it drops every generated trigger and keeps the denylist rows unless drop_table is set."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

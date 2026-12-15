@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "S7.3.3",
+  "title": "Lifecycle audit, merge audit, retention pruning, client/session registry",
+  "responsibility": "The telemetry sidecar's lifecycle audit trail: lifecycle events and actions, the merge audit (with its fail-loud read for recoverability), memory revisions, the tiered retention pruning and revision pruning that the maintenance scheduler drives, the operation, feature and lifecycle summaries, and the session and client last-accessed registry. Owns lifecycle_store.py, lifecycle_store_stats.py and recall_store_sessions.py under src/menhir/infrastructure/telemetry/.",
+  "parent": "S7.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+    "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
+    "src/menhir/infrastructure/telemetry/recall_store_sessions.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/telemetry/store.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/services/scheduler_tasks_telemetry.py",
+    "src/menhir/services/legacy_unmerge_coordinator.py",
+    "src/menhir/services/merge_recoverability.py",
+    "src/menhir/cli/hook.py",
+    "src/menhir/mcp/service_access.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/telemetry/lifecycle_store.py#TelemetryLifecycleStoreMixin",
+    "src/menhir/infrastructure/telemetry/lifecycle_store.py#MergeAuditUnavailable",
+    "src/menhir/infrastructure/telemetry/lifecycle_store.py#initialize_lifecycle_schema",
+    "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py#TelemetryRetentionStatsMixin",
+    "src/menhir/infrastructure/telemetry/recall_store_sessions.py#TelemetryClientSessionsMixin"
+  ],
+  "tests": [
+    "tests/test_high_wave11_telemetry_retention.py",
+    "tests/test_telemetry_stats.py",
+    "tests/test_telemetry_retention_same_date.py",
+    "tests/test_issue_961_touch_session_blank_ids.py",
+    "tests/test_telemetry_logger_binding.py",
+    "tests/test_cf232_legacy_unmerge_ownership.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/telemetry/lifecycle_store.py: record_lifecycle_action (192-246) rejects an action or trigger outside _VALID_ACTIONS and _VALID_TRIGGERS (181-190) with ValueError (208-215) but swallows sqlite3.Error (240-246); record_merge (248-293) also swallows sqlite3.Error with a warning (287-293); record_memory_revision (366-418) raises ValueError on an unknown field or changed_by (378-385), truncates values to _MAX_REVISION_VALUE_LEN = 100_000 (26, 386-390) and swallows sqlite3.Error (412-418). Audit writes never fail the mutation they describe."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/telemetry/lifecycle_store.py: fetch_merge_audit (295-364) is deliberately the opposite of the write side: it raises MergeAuditUnavailable on sqlite3.Error (332-346, CF-205; class 93-100) so recoverability never mistakes an unreadable audit for an empty one, and it drops rows whose survivor or absorbed node is erased through suppressed_node_uuids (348-364). fetch_recent_lifecycle_events (140-175) clamps its limit to 1..200 (173)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py: _RETENTION_TIERS (35-47) lists nine tables; merge_audit and conflict_resolutions are deliberately absent (comment 13-34) so recoverability evidence is never pruned, and session_registry and client_registry are not tiered either. prune_telemetry_tables (49-96) compares dates with substr(replace(col,'T',' '),1,19) (85), skips tables that do not exist (80-81) and finishes by calling prune_operation_snapshots (92)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py: prune_operation_snapshots (98-119) nulls before_snapshot_json only for ENTITY_DELETE, SESSION_TTL_DELETE and DECAY_DELETE operations in COMMITTED, FAILED or REVERSED state, keeping the rows themselves. prune_old_revisions (121-141) requires retention_days (no default, docstring 124-125) and floors it at one day (138)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py: the read summaries are fetch_lifecycle_actions_summary (143-177), fetch_operation_stats (186-238) and fetch_feature_stats (240-321); _percentile (179-184) is shared with the read-only tool-usage query."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/telemetry/recall_store_sessions.py: touch_session (15-51) never lets a blank client id or name overwrite a stored non-empty one (CASE at 37-40; None counts as blank, #961), and get_session_last_accessed (53-63) reads it back. touch_client (65-88), get_client_last_accessed (90-101) and list_clients (103-112) keep the client registry the same way."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

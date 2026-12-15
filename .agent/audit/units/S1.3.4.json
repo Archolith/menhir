@@ -22,7 +22,6 @@
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",
     "src/menhir/infrastructure/telemetry/erasure_inventory.py",
     "src/menhir/infrastructure/telemetry/erasure_purge.py",
-    "src/menhir/infrastructure/telemetry/recall_store_archive.py",
     "src/menhir/services/erasure_coordinator.py"
   ],
   "entry_points": [
