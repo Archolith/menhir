@@ -13,9 +13,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Protocol
 
-from menhir.infrastructure.circuit_breaker import provider_unavailable_reason, should_trip_circuit
+from menhir.infrastructure.circuit_breaker import (
+    provider_unavailable_reason,
+    should_trip_circuit,
+)
 from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 from menhir.infrastructure.observability import LlmUsageControlSignal
 from menhir.infrastructure.openai_rate_limit import (
@@ -23,6 +27,7 @@ from menhir.infrastructure.openai_rate_limit import (
     find_provider_status_error,
     rate_limit_category,
 )
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.telemetry import record_failure_event
 from menhir.services.scheduler_protocols import JOB_FAILED_KEY
 
@@ -168,6 +173,63 @@ async def _requeue_failed(graph_adapter: Any) -> int:
     return len(rows)
 
 
+class _ReembedGraph(Protocol):
+    """The graph-adapter calls one 'embed_pending' re-embed makes."""
+
+    load_derived_rederive_item: Callable[..., object]
+    mark_derived_rederive_status: Callable[..., object]
+    apply_derived_rederive: Callable[..., object]
+
+
+async def _reembed_one(
+    graph_adapter: _ReembedGraph, embedder: object, repair: dict, counts: dict
+) -> str | None:
+    """Re-embed one 'embed_pending' repair. Return None when it is settled or deferred, else the fault name."""
+    repair_key = str(repair.get("repair_key") or "")
+    item_uuid = str(repair.get("item_uuid") or "")
+    namespace = repair.get("namespace")
+    try:
+        item = await _call(
+            graph_adapter.load_derived_rederive_item, "fact", item_uuid, namespace=namespace
+        )
+        if item is None or item.get("pending"):
+            # Gone, or re-flagged by a later erasure whose own repair rewrites it.
+            await _call(graph_adapter.mark_derived_rederive_status, repair_key, "obsolete")
+            counts["obsolete"] += 1
+            return None
+        if item.get("fenced"):
+            # An erase is sealing this namespace or one of its sources: leave the repair
+            # pending and untouched (no attempt spent); the erase's own repair supersedes it.
+            await _defer(graph_adapter, repair_key)
+            counts["fenced"] += 1
+            return None
+        text = str(item.get("text") or "")
+        if not text.strip():
+            await _call(graph_adapter.mark_derived_rederive_status, repair_key, "done")
+            return None
+        vector = await _embed_or_none(embedder, text)
+        if vector is None:
+            return "embedding_failed"
+        applied = await _call(
+            graph_adapter.apply_derived_rederive,
+            repair_key=repair_key, item_kind="fact", item_uuid=item_uuid, flagged_at=None,
+            episodes=[], new_text=text, embedding=vector, reembed=True,
+            namespace=namespace, fence_key=item.get("fence_key"),
+            read_epoch=item.get("epoch"),
+        )
+        counts["reembedded" if applied else "cas_failed"] += 1
+        return None
+    except CopyFenced as fenced:
+        await _defer(graph_adapter, repair_key)
+        counts["fenced"] += 1
+        logger.info("derived_rederive repair=%s re-embed fenced (%s)", repair_key, fenced.reason)
+        return None
+    except Exception as exc:  # class name only
+        fault = type(exc).__name__
+        logger.warning("derived_rederive repair=%s re-embed errored: %s", repair_key, fault)
+        return fault
+
+
 async def _reembed_pending(graph_adapter: Any, embedder: Any, limit: int, counts: dict) -> bool:
     """Embed facts rewritten while the embedder failed ('embed_pending', #1005).
 
@@ -184,33 +246,9 @@ async def _reembed_pending(graph_adapter: Any, embedder: Any, limit: int, counts
         item_uuid = str(repair.get("item_uuid") or "")
         if not repair_key or not item_uuid:
             continue
-        try:
-            item = await _call(graph_adapter.load_derived_rederive_item, "fact", item_uuid)
-            if item is None or item.get("pending"):
-                # Gone, or re-flagged by a later erasure whose own repair rewrites it.
-                await _call(graph_adapter.mark_derived_rederive_status, repair_key, "obsolete")
-                counts["obsolete"] += 1
-                continue
-            text = str(item.get("text") or "")
-            if not text.strip():
-                await _call(graph_adapter.mark_derived_rederive_status, repair_key, "done")
-                continue
-            vector = await _embed_or_none(embedder, text)
-            if vector is not None:
-                applied = await _call(
-                    graph_adapter.apply_derived_rederive,
-                    repair_key=repair_key, item_kind="fact", item_uuid=item_uuid, flagged_at=None,
-                    episodes=[], new_text=text, embedding=vector, reembed=True,
-                )
-                if applied:
-                    counts["reembedded"] += 1
-                else:
-                    counts["cas_failed"] += 1
-                continue
-            fault = "embedding_failed"
-        except Exception as exc:  # class name only
-            fault = type(exc).__name__
-            logger.warning("derived_rederive repair=%s re-embed errored: %s", repair_key, fault)
+        fault = await _reembed_one(graph_adapter, embedder, repair, counts)
+        if fault is None:
+            continue
         if not await _embedder_is_up(embedder):
             await _defer(graph_adapter, repair_key)
             counts["stopped_embedding"] = "embedder_unavailable"
@@ -252,6 +290,7 @@ async def run_derived_rederive(
         "processed": 0, "rewritten": 0, "deleted": 0, "obsolete": 0,
         "cas_failed": 0, "errors": 0, "failed": 0,
         "requeued": 0, "reembedded": 0, "embedding_missing": 0, "embed_failed": 0,
+        "fenced": 0,
     }
     counts["requeued"] = await _requeue_failed(graph_adapter)
     # Once the embedder is down this run, later rewrites skip it and queue a re-embed.
@@ -267,11 +306,21 @@ async def run_derived_rederive(
         missing_embedding = False
 
         try:
-            item = await _call(graph_adapter.load_derived_rederive_item, kind, item_uuid)
+            namespace = repair.get("namespace")
+            item = await _call(
+                graph_adapter.load_derived_rederive_item, kind, item_uuid, namespace=namespace
+            )
             if item is None or not item.get("pending"):
-                # Item deleted, or already repaired/cleared by another path.
+                # Item deleted (or outside the repair's namespace), or already repaired/cleared.
                 await _call(graph_adapter.mark_derived_rederive_status, repair_key, "obsolete")
                 counts["obsolete"] += 1
+                continue
+            if item.get("fenced"):
+                # A cited source is sealed or an erase is in flight on the namespace. Empty
+                # sources here mean "being erased", not "unsupported": never delete or blank, and
+                # never send content to the LLM. Leave it pending, no attempt spent.
+                await _defer(graph_adapter, repair_key)
+                counts["fenced"] += 1
                 continue
 
             sources = list(item.get("sources") or [])
@@ -279,6 +328,9 @@ async def run_derived_rederive(
                 "repair_key": repair_key,
                 "item_kind": kind,
                 "item_uuid": item_uuid,
+                "namespace": namespace,
+                "fence_key": item.get("fence_key"),
+                "read_epoch": item.get("epoch"),
                 "flagged_at": item.get("flagged_at"),
                 # CAS compares the RAW stored list (facts); `episodes` is de-duplicated for sources.
                 "episodes": list(
@@ -395,6 +447,12 @@ async def run_derived_rederive(
         except LlmUsageControlSignal:
             counts["stopped"] = "llm_usage_control"
             break
+        except CopyFenced as fenced:
+            # An erase touched the namespace between load and apply (G-copy refused the write):
+            # nothing was written; stays pending and re-reads next run, no attempt spent.
+            await _defer(graph_adapter, repair_key)
+            counts["fenced"] += 1
+            logger.info("derived_rederive repair=%s fenced (%s)", repair_key, fenced.reason)
         except GraphOperationNotImplemented as exc:
             # Missing operation (backend + operation names only, no graph data): surface it
             # separately -- stop the batch, leave the item pending, spend no attempt (#1254).

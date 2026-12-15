@@ -269,8 +269,10 @@ class MemoryQueryMixin:
     def list_pending_derived_rederive(self, limit: int) -> list[dict]:
         return self._memory_queries.list_pending_derived_rederive(limit)
 
-    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict | None:
-        return self._memory_queries.load_derived_rederive_item(item_kind, item_uuid)
+    def load_derived_rederive_item(
+        self, item_kind: str, item_uuid: str, namespace: str | None = None
+    ) -> dict | None:
+        return self._memory_queries.load_derived_rederive_item(item_kind, item_uuid, namespace)
 
     def apply_derived_rederive(self, **kwargs) -> bool:
         return self._memory_queries.apply_derived_rederive(**kwargs)
