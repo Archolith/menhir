@@ -268,7 +268,8 @@ SEAL_CLOSURE_CYPHER = _fill(
     }
     OPTIONAL MATCH (direct:TurnEvidence)
     WHERE direct.turn_id IN $targets AND @KD@ IN $keys
-    WITH qnodes, admitted + collect(DISTINCT direct) AS turns
+    WITH qnodes, admitted, collect(DISTINCT direct) AS directs
+    WITH qnodes, admitted + directs AS turns
     OPTIONAL MATCH (proj:Episodic)
     WHERE proj.evidence_projection_of IN [t IN turns | t.turn_id] AND @KP@ IN $keys
     WITH qnodes, turns, collect(DISTINCT proj) AS projs
