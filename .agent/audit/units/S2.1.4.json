@@ -59,6 +59,18 @@
     {
       "id": "I6",
       "text": "_make_self_seam builds a fresh per-call seam whose cache is keyed by raw namespace spelling: ensure_self_entity is called at most once per namespace per run (failures are cached as empty for that run), a falsy namespace or any ensure_self_entity exception returns None (logged) so self-binding is skipped and the subject falls through to ordinary binding, never crashing perception; success returns (uuid, SELF_SUBJECT_DISPLAY)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/typed_scalar_service.py: `ensure_scalar_state_activated` always calls adapter.activate_scalar_state() with no schema-ready precheck, then raises ScalarStateNotActivatedError when scalar_state_schema_ready() is false, and returns the result with schema_ready True (60-74); `ensure_activated` runs it at most once per service instance and sets _activated only after it returns (99-105). `perceive_and_persist` calls it after validating k and threshold and before any extraction (186-189), and `repair_pending_bindings` calls it first and rejects a bool, negative or non-int limit (319-321)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/typed_scalar_service.py: the extraction audit is one event per pass, 'rows_dropped' or 'rows_clean', with kept, dropped, by_reason, k and episode counts (198-201, 238-249); per-sample proposal detail is built only when the audit is enabled, is limited to _AUDIT_PROPOSALS_PER_SAMPLE (64) proposals per sample with the overflow counted (28, 225-237), and `_proposal_audit_summary` carries offsets and normalized values but no quote text (31-49)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/typed_scalar_service.py: the gate is called with align_spans=True always, resolve_bridges=counting_match and counting_v2 forwarded only when true (203, 250-254); under defer_rebuild the rebuild callback is a stub returning complete False so rows keep projection_pending (258-261), else history-enabled services use rebuild_scalar_projections and others rebuild_scalar_state with the one captured as_of (262-267). Clean turns are the episode uuids no sample marked unclean, empty unless every sample reported its marks, and a None mark clears them all (207-208, 291-295); they are returned under clean_turns only when report_clean_turns is set (296-297) and with spans only under defer_rebuild (298-305). The lookup seam is optional and read through getattr on the adapter (284-285, 345-346)."
     }
   ],
   "audits": [

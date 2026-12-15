@@ -1,3 +1,11 @@
+## 2026-12-14 - Section audits P5: S5.3 ownership mapping
+
+- Section-audit registry: new units S5.3.1 (anchor extraction and linking), S5.3.2 (Hook Center tool events and stale detection), S5.3.3 (stale-anchor advisory constants and labeling helper) and S5.3.4 (git change record value type). 7 paths moved out of `baseline.json` (454 to 447): `infrastructure/structural_anchoring.py`, `infrastructure/tool_event_repository.py`, `api/routes_tool_events.py`, `api/routes_support_tool_events.py`, `infrastructure/memory_graph_adapter_tool_events.py`, `services/stale_labeling.py`, `domain/git_staleness.py`. Mapping only: no source behaviour changes.
+- Deviations from the parent scope: the routes and the adapter mixin go to S5.3.2 because the scope names `POST /api/tool-events`; `tests/test_diff_attachment.py` is not listed because it exercises no S5.3 module. `domain/git_staleness.py` is the S8.1 opt-in slice and S5.3.4 says in its responsibility that the module defines no staleness logic despite its name.
+- Left in the baseline: mixed `infrastructure/falkor_backend/misc.py` (Falkor anchoring twins plus the personal-memory and consolidation watermarks, watched by S5.3.1) and `cli/hook.py`.
+- Known gaps are recorded in the invariants, not fixed: possible-issue #1304 (S5.3.1: the anchor edge uuid is dashed on Neo4j and `.hex` on Falkor; S5.3.2: `ToolEventRequest` fields that no route reads and a `clear_file_dirty` with no `src` caller; S5.3.3: the duplicated `ALLOWED_VERIFICATION_OUTCOMES` and the hard-coded stale reason) and possible-issue #1286 (S5.3.3: `label_stale_anchors` has no production caller and recall inlines the label).
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
 ## 2026-12-14 - Section audits P5: S5.2 ownership mapping
 
 - Section-audit registry: new units S5.2.1 (query_structure MCP tool), S5.2.2 (query path normalization) and S5.2.3 (structure read engine and coverage-aware impact). 4 paths moved out of `baseline.json` (458 to 454): `mcp/tools/recall/query_structure.py`, `domain/structure_paths.py`, `infrastructure/graph_structure_reads.py`, `infrastructure/structure_queries_reads.py`. Mapping only: no source behaviour changes.

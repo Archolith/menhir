@@ -48,6 +48,22 @@
     {
       "id": "I6",
       "text": "Fallback spellings are syntactic only and priority-ordered: _subject_spellings is the lowercased target then _subject_variants (leading-determiner drop; 'new' dropped only after a possessive determiner, never after 'the' or bare; '_'/'-' replaced by space), deduplicated, with no stemming, synonyms, or substring matching; a variant in SELF_TOKENS is skipped in _match_from_candidates."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/typed_scalar_rules_binding.py: `SELF_TOKENS` is the exact allowlist user, the user, i, me, myself, deliberately narrower than the extraction-time set and never a prefix match (35); `_is_self_reference` strips and lowercases before the lookup (47-49); `SELF_SUBJECT_DISPLAY` is 'user' (39); `ResolveSelfSubject` and `LookupNamespaceEntities` are injected seams (44, 112), so the module stays offline-testable."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/typed_scalar_rules_binding.py: `_resolve_subject` orders binding as self_echo through the self seam only, failing closed to (None, None) when it is absent or yields nothing (283-289); then a first-person subject through the seam, with a refusal of the lexical fallback when a namespace was given and the seam failed (CF-131, 290-311); then exact local candidates, where any non-absent non-unique result refuses and does not consult the repository (312-316); then the optional namespace lookup, only for a non-blank namespace and with any lookup exception swallowed as no rows (317-325)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/typed_scalar_rules_binding.py: `_match_from_candidates` tries the exact normalized name first, returns ABSENT for a blank target, AMBIGUOUS for two or more matches and INVALID for a blank uuid, and only for ABSENT falls back to `_subject_variants`, skipping any variant that is itself a SELF_TOKEN (184-224). `_bind_from_candidates` and `_bind_subject` return (uuid, display) only for UNIQUE (227-251). `_subject_variants` strips one leading determiner, strips 'new' only after a possessive and never after 'the', and replaces _ and - with spaces (98-152); `_subject_spellings` is the target plus its variants, deduplicated (155-167)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/typed_scalar_rules_binding.py: `_assertion_from_proposal` copies span, ordinal, episode and count fields from the proposal into the TypedAssertion unchanged, so its source_key equals the proposal's, and computes absolute_semantics deterministically from the stated span (328-351). `counting_subject_echoes_object` imports `family_tokens` and `relation_tokens` inside the function (75), and returns False for a blank, self-token or possessive-led subject and for a possessive-marked name (77-83). The module imports `classify_absolute_semantics` from the semantics module at top level (16) and `TypedScalarProposal` only under TYPE_CHECKING (20-21)."
     }
   ],
   "audits": [

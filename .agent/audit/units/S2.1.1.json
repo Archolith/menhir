@@ -66,6 +66,50 @@
     {
       "id": "I6",
       "text": "The model's when is a cross-check only: resolve_temporal_disposition persists only a source-derived explicit date or None/episode reference, drops a contradicting model date, and otherwise ignores an unsupported model date."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/typed_scalar_rules_parse.py: `extract_typed_scalars_once` returns [] for no episodes (124-125); a None system_prompt, or the default prompt with approximate on, resolves to the scalar-lane prompt or its approximate variant, and None allowed_operations resolves to MODEL_OPERATIONS (126-131). A whole-response parse failure calls on_drop once and on_unclean(None) and yields zero rows, otherwise rows are flattened by `_expand_episode_envelopes` (138-144). A per-row drop is attributed to its episode only when on_unclean is supplied (147-150), and the function writes nothing (docstring 113). claim_ordinal is passed through unchanged (153), so identity comes from the located span."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/typed_scalar_rules_parse.py: `parse_scalar_row` drops with exactly one reason and returns None (175-177 not_an_object, 183-185 missing_required_field, 188-190 bad_attribute_or_operation, 193-195 bad_value_kind, 202-204 bad_optional_field, 207-209 bad_episode_index, 211-213 unresolvable_episode). Kind-specific value derivation is source-authoritative: duration is converted to seconds (256-261), money and measurement units come only from the quote (262-272), clock_time comes only from the quote (274-279), and a numberless count stop (`I don't have cats anymore`) becomes absolute 0 whatever number the model gave, only when some allowed operation sets a value (280-285). A model count that fails validate_value is dropped before source authority can correct it (287-294)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/typed_scalar_rules_parse.py: the counting-occurrence branch of `parse_scalar_row` (224-267) requires a countable value_kind (225-227) and an importance in IMPORTANCE_LEVELS (228-232), forces count unit to '' and treats a missing value as 1 (236-239), drops a count other than 1 that the span does not state (245-247), and resolves a money occurrence only with an explicit currency in the quote (248-253). `_occurrence_count_value` accepts only a non-bool int, a finite whole float or an all-digit string, and only values >= 1 (435-449)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/typed_scalar_rules_parse.py: the order of the late `parse_scalar_row` checks is load-bearing for drop reasons: boolean source polarity (316-320), strict `when` (322-325), unique span grounding (327-331), then count_value_unresolved (333-335), so an ambiguous span is reported as ungrounded first. The activity-scalar guard (341-350) and the occurrence veto (354-365, `_occurrence_vetoed_v2` only under counting_v2) follow, then hedge handling (374-379: with approximate on and not a numberless stop a single-number approximation is relabelled to APPROXIMATE_OPERATION, otherwise `is_ambiguous_exact` drops hedged_value), ended_state for non-boolean value operations (384-389), temporal disposition with drop reason temporal_<disposition> (396-400), and last value_not_in_span for money and measurement (404-406) and `_scalar_source_mismatch` (407-414)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/typed_scalar_rules_prompt.py: `TYPED_SCALAR_SYSTEM_PROMPT` (14-182) tells the model to emit only operation absolute, delta or expire (45-46), to copy stated_span verbatim and omit a row it cannot copy (173-175), and to return exactly one envelope per numbered episode with an empty observations array for none (177-181). The default prompt tells the model to emit NOTHING for approximate totals and values (86-88, 153-156); the model never emits `approximate`. `TYPED_SCALAR_SYSTEM_PROMPT_APPROXIMATE` is derived from it once at import (229), so a drifted rule block fails at import time through the AssertionError at 222-223; the flag-off prompt is never edited (184-186). The module has no logic beyond `_approximate_prompt` (216-225)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/typed_scalar_rules_proposal.py: `TypedScalarProposal` is a frozen dataclass (51-52) whose `source_key` is computed by the domain `build_source_key` from episode_uuid, offsets and claim_ordinal (94-101), so it cannot drift from the persisted assertion; `slot_key` lowercases and strips attribute, scope, value_kind and unit and ignores the subject (83-92); `normalized_value` is the gate's vote key (103-107)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/typed_scalar_rules_proposal.py: `_parse_json_array` strips code fences and a '+' before a number, parses decimals as Decimal, and returns ([], 'malformed_json') on a JSON error or ([], 'not_a_json_array') for a non-list; a bare dict is accepted only when it has both episode and observations (125-138). `_expand_episode_envelopes` treats a response with no envelope as a flat legacy array and marks the whole sample unclean (160-163), and per envelope drops a non-dict or bad index or non-list observations (bad_episode_envelope, 168-177), a repeated index (duplicate_episode_envelope, 178-181), an observation whose own episode differs from its envelope (episode_envelope_mismatch, 188-192) and one drop per missing envelope (196-200). `_req_episode_index` rejects bool and non-int and out-of-range pointers (504-511)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/typed_scalar_rules_proposal.py: value coercion never fabricates a value: `_coerce_value` only rescues quoted numbers, two-element ranges and string trims and leaves everything else for validate_value (204-225); `_as_number` leaves a bool or non-numeric string unchanged (228-246). Duration is canonicalised to seconds: colon M:SS and H:MM:SS with 00-59 seconds and minutes, sign allowed only for deltas, a mixed colon and numeric range deliberately left unconverted (249-296), otherwise through the closed unit table (330-349). Money uses Decimal and a [lo, hi] list only when both ends parse (321-327)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/services/typed_scalar_rules_proposal.py: source-derived helpers fail closed to None. Currency is usd only when the quote states $, usd or dollars (352-354); a measurement unit needs one canonical unit across all amounts in the quote (357-370); a clock needs exactly one hh:mm match, a supported meridiem and a valid hour, and refuses a bare time glued to an unsupported suffix (373-398); `_count_value_from_source` ignores calendar dates, needs exactly one number token not joined to another number word (458-460) or one between/from range for non-deltas (447-456), and takes a delta sign from the verb words, then a leading minus, then the model's sign (466-473). `_numberless_count_stop` needs an ended-state quote, no partial-reduction word and no number (483-488). `_boolean_source_polarity` abstains on uncertainty, returns False for ended or negative wording and True only for the closed 'subject have/has' form (491-502)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/services/typed_scalar_rules_source.py: `_SNAKE_RE` is the canonical-attribute gate (21), and `_canon_modifier` is the idempotent scope and unit normaliser that trims, lowercases and collapses whitespace and hyphen runs to one underscore (154-157). `_canon_attribute` strips a leading current, latest, previous or prior (and cue variants) only when that cue word is not in the grounded quote (160-173). `_ended_state` is true for ended-state wording unless the habit idiom 'am used to', a current cue or a restoration cue is present (119-145)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/services/typed_scalar_rules_source.py: `_normalize_interval_frequency` rewrites exact interval wording to a rate per one base period, and abstains (returns None, leaving the model value) when the quote has more than one interval phrase (196-198), a non-attributable number ahead of 'every' (214-219, the 2-books-every-week case) or a count joined to another number word (220-221). `_joined_to_number` is the shared check that a token is glued to another number word or digit run (65-71). Module `logger` keeps the original menhir.services.typed_scalar_rules name after the split (227-228). Its regex and unit tables are data only; `_CURRENT_RE` is imported from the temporal module (12)."
     }
   ],
   "audits": [

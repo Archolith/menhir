@@ -50,6 +50,10 @@
     {
       "id": "I6",
       "text": "Refusal contexts and rule seam: the composer abstains on question/hypothetical/modal/hedge/past-only/temporal-tail/one-off/list sentence contexts, requires the subject in the exact SELF_TOKENS allowlist (plural 'we/our' rejected), requires sets_value(operation) and a passing validate_value, allows exactly one value_kind-compatible rule match (else REASON_RULE_AMBIGUOUS/REASON_RELATION_UNKNOWN/REASON_CONSTRAINT_MISMATCH), and requires every consumed regex group to lie inside the claim span (REASON_CLAIM_INCOMPLETE); compose_scalar_identity additionally rejects caller-supplied relation/target when derivation_kind/rule_id are still the fallback defaults. (src/menhir/services/structural_scalar_composer.py:164-213; src/menhir/services/structural_scalar_composer_safety.py:82-100; src/menhir/services/structural_scalar_composer_rules.py:227-380; src/menhir/services/compositional_scalar_identity.py:69-74)"
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/structural_scalar_composer_constants.py: constants only and no imports; STRUCTURAL_COMPOSER_VERSION is 'structural-v4' (7), the outcomes are composed and abstained (9-10), there are 18 REASON_* codes (12-29) and `STRUCTURAL_REASON_CODES` is a frozenset of exactly those 18 (31-50), and `CHECKS` is the fixed 14-name tuple of check identifiers (52-67). The facade re-exports them (module docstring 1-5), so adding a reason code requires adding it to both the constant list and the frozenset."
     }
   ],
   "audits": [

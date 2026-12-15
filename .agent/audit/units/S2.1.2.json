@@ -52,6 +52,38 @@
     {
       "id": "I6",
       "text": "`classify_absolute_semantics` returns `correction` only for value-setting operations whose stated span contains a correction cue or `not X, Y`; every other operation/span is `ordinary`, the classification is span-only, and it is absent from assertion identity keys."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/typed_scalar_rules_grounding.py: `_req_str` returns a trimmed string only for a non-blank str and `_opt_str` returns '' for an absent or null key and None for a present non-string (39-60), so a required field never gets a default and an optional list or object field is dropped, not stringified. `_parse_iso_strict` requires the whole string to parse as ISO (naive becomes UTC) and `_normalize_when` returns (True, None) for absent, null or blank, (False, None) for a non-string or unparseable value, so a malformed date never reaches valid_at (62-93)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/typed_scalar_rules_grounding.py: `_ground_span` returns offsets only when the stripped quote occurs exactly once, case-insensitively, over the original text so offsets survive Unicode lowercasing (96-109). `_stated_numbers` and `_span_states_value` back the money and measurement check (`_VALUE_IN_SPAN_KINDS`, 115): digits with separators and scale suffixes count only at their scaled value, number words 0-100 plus dozen and half count, loose words do not (148-164), and a range needs both ends while a negative also matches its magnitude (167-181)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/typed_scalar_rules_grounding.py: `_scalar_source_mismatch` (410-472) checks only duration, frequency, weekday, status and boolean (187, 419-422), exempts expire (416-422), returns value_not_in_span when no position states the value (438-439), returns hedged_value when the sentence ends in '?' (440-443), and judges negation and hedging per position on the clause before it (445-472), where hedging uses `_SOURCE_UNCERTAIN_RE` and aspiration but not a stated record (451-453). For a self-reference boolean or status a 'who/whose' sentence or a boolean sentence with no first person gives value_not_in_span (455-460), a past-state word negates a non-false boolean or status (462-463), and a False boolean needs a stated negative or ended state (464-467). A value is accepted if any one position is neither hedged nor negated (468-469)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/typed_scalar_rules_grounding.py: `_attributed_drop` wraps a row's drop seam so every reason also calls unclean(index), except the span-judgement reasons occurrence_not_happened, hedged_value and ended_state (`_SPAN_JUDGEMENT_DROPS`, 475-489). Position helpers fail closed: frequency counts need an agreeing period (315-344), attribute positions need every non-neutral token (360-377), and status uses exact words so unemployed never reads as employed (380-393). The module imports `_is_self_reference` from the binding module (27)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/typed_scalar_rules_semantics.py: `advisory_subject_uuid` returns the deterministic sentinel 'unbound:<source_key>' (41-46), which cannot collide with a real entity uuid and keeps a re-perceived unbindable claim on the same head (35-40). The long header comment about binding (24-33) sits in this module and describes binding behaviour implemented elsewhere. `classify_absolute_semantics` returns 'correction' only when the operation sets a value and the stated span itself carries a cue or a 'not X,' shape (63-77)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/typed_scalar_rules_semantics.py: `_hedge_signals` returns discrete (or/either), approx, tentative and range for a span, with explicit dates stripped first and 'the next time around' idioms removed before approx detection, and no approx, tentative or range signals for a list or tuple value (311-336); `is_ambiguous_exact` consults it only for set and adjust operations (306-308), and `_approximate_relabel` accepts only a set operation whose only signal is approx and whose value passes validate_value for the approximate operation (339-351). `_AMBIG_TENTATIVE_RE` words always drop, flag on or off (107-110)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/typed_scalar_rules_semantics.py: `_occurrence_vetoed_v2` vetoes a counted happening when a relative-future phrase is in the clause prefix or span (207-208), when a negator, modal or intent-plus-to word governs the first content word at or before the span (212-217), or when one lies within three non-adverb words before the span with only pronouns, auxiliaries and adverbs between (218-233); a bare negator elsewhere does not veto. `_activity_source_context` is the clause prefix to span end and `_activity_clause_context` is the full punctuation-bounded clause (149-154, 237-249). `_activity_scalar_admission_reason` applies only to set or adjust count rows whose attribute ends in _count (263-268), returns activity_modal_or_hypothetical when a modal precedes the count cue (272-273), and for set operations returns activity_event_bounded_occurrence or activity_single_occurrence (285-293)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/typed_scalar_rules_temporal.py: `_parse_source_date` resolves only ISO YYYY-MM-DD and 'Month D, YYYY' to midnight in the episode-reference timezone (else UTC), returns (None, True) for an impossible calendar date or a month and day with no year, and (None, False) otherwise (83-114). `resolve_temporal_disposition` returns current_observation for a non-value operation or empty span (154-158), then in order drops bounded_unsupported (159-160), past_only without a current cue (161-162), date_conflict when the model day differs from the source day (165-167), explicit_time with the source-derived timestamp (168), future_unresolved (169-170), unresolved_date (171-172), and ignores a model date with no source date (unsupported_date, keep, None, 173-174). `_resolve_valid_time` picks explicit, then episode_reference, then learned_fallback (187-191)."
     }
   ],
   "audits": [
