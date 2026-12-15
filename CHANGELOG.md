@@ -1,3 +1,9 @@
+## 2026-12-15 - Edge-invalidation guard stays inside the episode namespace
+
+- The guard's stored-source lookup is scoped to the edge's own namespace and cached by (namespace, uuid), so a uuid held by another namespace can no longer make an agent cause look human. A stored cause with no `r.source` is treated as unstamped, not as the calling episode's source.
+- Kept-edge conflict records written inside the publish transaction now use the FalkorDB statement on FalkorDB (the extra reads the dialect from its own transaction), are bounded by a timeout, record a fail-closed keep as `kept_by = 'error'`, carry `namespace`, and append `cause_episode_uuids` as a list. A record is matched on (kept edge, cause edge, group), so rows written under the old uuid derivation are updated, not duplicated. Without a publish fence the record is written without fact text, and a failed write is logged with the ids and counted (`kept_conflict_write_failed`).
+- `_records` accepts empty and list driver results; `_is_falkor_driver` reads `GraphProvider.FALKORDB`; a hook context without `episode` no longer raises.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
@@ -191,20 +197,3 @@
   160 characters at most); a declaration with no body keeps its first source line. Scanner
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
-
-## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
-
-- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
-  process (once per xdist worker, no on-disk cache) and shared by the census
-  tests that used to re-walk and re-parse it. Assertions unchanged.
-- The `timing` lane collects only the files in `tests/timing_files.txt`
-  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
-  platform and online jobs of both workflows);
-  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
-  that list.
-- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
-  the per-test `DETACH DELETE` is unchanged.
-- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
-  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
-  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
-  bound) moved to the timing lane. No assertion changed.
