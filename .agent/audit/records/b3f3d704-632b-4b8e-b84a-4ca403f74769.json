@@ -1,0 +1,219 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "be47e8683bc0c9b2099206bbcaeda63fedba0d49",
+        "path": "src/menhir/domain/belief.py"
+      },
+      {
+        "blob": "f43e634873f8be9e78b2d0b100c0a9a9a58bb81c",
+        "path": "src/menhir/domain/exhaustion.py"
+      },
+      {
+        "blob": "3ed8c7d0ad38ed11ea3abfdef04e08bffcb12912",
+        "path": "src/menhir/domain/intent_affinity.py"
+      },
+      {
+        "blob": "dbe79d7c51ec04ba989e735a557f68aabb87c229",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "827024990ab53355ecf2860f9ef4adc0e4c7f82b",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "cad3bc9690acd1ecd99b05e4bd79d77cfc087e10",
+        "path": "src/menhir/domain/query_intent.py"
+      },
+      {
+        "blob": "e3106cf366993174795a1bcb18f9c4e34437273a",
+        "path": "src/menhir/domain/scope.py"
+      },
+      {
+        "blob": "dd4586af7ce5a7163821dd956498d8d6ee8dd972",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "b8c322fc8fcc4f4963d3c4847f89cac4df56e236",
+        "path": "src/menhir/domain/temporal_lens.py"
+      },
+      {
+        "blob": "bf3a8ee58b73eddb8da6ba5094afb69f7d361333",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "bb6b52d0ede62e3b5cc1a879471bf1b4977c9e61",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "2a12ef997b2a53467eba368665281923e49a6eb9",
+        "path": "src/menhir/services/oracle_executor.py"
+      },
+      {
+        "blob": "2377bc8e8fbd5728cafa03ce0ccea98b2421f824",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "1069af634669bc5e3e661ad938fc48fe70a8d328",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "de42f090c07a084cb2b3e5fedd3c9ca657939344",
+        "path": "tests/test_assertion_pipeline.py"
+      },
+      {
+        "blob": "9cce2dd412e8c1c8f937257b110fee3ae77a2488",
+        "path": "tests/test_conflict_recall_flags.py"
+      },
+      {
+        "blob": "944c81411454094600fbb2068d74bbdc94960bd3",
+        "path": "tests/test_warden_safety_matrix.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_assertion_pipeline.py tests/test_conflict_recall_flags.py tests/test_warden_safety_matrix.py",
+        "result": "pass (68 passed)"
+      }
+    ],
+    "unit_definition_digest": "042da9debbb5e14f69f9656ef45594d71970fabc1033fe39394d37679ff9f505"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F01",
+      "audit": "X03",
+      "summary": "AssertionPipeline.run admits future-dated (valid_at>now) and world-expired (invalid_at<=now) candidates as current truth when as_of_time=None, and admits NOT_YET_KNOWN/NOT_YET_VALID anachronisms under historical intent (assertion_pipeline.py:107-155, warden.py:147-158).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F02",
+      "audit": "A02",
+      "summary": "AssertionPipeline._INTENT maps TemporalLens.ANY ('any', verify_currentness) to QueryIntent.CURRENT, causing OracleAdmissionWarden/ContradictionWarden to REFUSE superseded/conflicted candidates instead of surfacing them side by side (assertion_pipeline.py:45,123).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F03",
+      "audit": "A08",
+      "summary": "AssertionPipeline.__init__ uses 'wardens or default' (reproduced offline: AssertionPipeline(wardens=[]).wardens has length 2), ignores contradiction_interrupt=True when custom wardens are supplied, aliases caller's list, and uses truthiness on executor (assertion_pipeline.py:89-96; duplicate of #1289).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F04",
+      "audit": "A03",
+      "summary": "unsettled_conflict omits conflict_group_id guard (unlike recorded_conflict and pending_conflict, #1289); whitespace-only conflict_group_id is truthy and conflict_status is case-sensitive (assertion_pipeline.py:137-141).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F05",
+      "audit": "A06",
+      "summary": "OracleExecutor.prefetch causes split-snapshot Oracle/Warden drift (oracles see post-prefetch metadata, wardens see pre-prefetch candidates) and raises unhandled KeyError at by_id[cid] if prefetch/executor introduces any extra candidate ID (assertion_pipeline.py:115-132).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F06",
+      "audit": "A06",
+      "summary": "Duplicate candidate.id in candidates duplicates oracle results in OracleExecutor, overwrites by_id with last occurrence while preserving first position, and causes frontier warden_status.state='partial' (assertion_pipeline.py:119-122).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F07",
+      "audit": "X01",
+      "summary": "AssertionPipeline.run applies no erasure fence before dispatching candidate.content to oracles/models or admitting candidates, and _candidate_scope fails open on missing/empty namespace (X02) and does not strip whitespace (assertion_pipeline.py:77-80,113-155).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F08",
+      "audit": "A09",
+      "summary": "ATTENUATE score damping never updates rank or reorders outcome.ranked/admitted (making attenuation a no-op in recall); ExhaustionWarden/retrieval_stats is unwired; recorded/pending/unsettled conflict metadata is inert under default contradiction_interrupt=False (assertion_pipeline.py:88-95,130-154).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F09",
+      "audit": "A05",
+      "summary": "Total oracle outage fails open to ADMIT ('oracle-clean') without flagging; _resolve_intent cannot distinguish default 'current' from caller-pinned intent='current' and silently falls back on unknown/uppercase intent strings; _resolve_intent docstring omits RECALL_PERSONAL_HISTORY (assertion_pipeline.py:45,102-111,126,144-154).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b3f3d704-632b-4b8e-b84a-4ca403f74769/F10",
+      "audit": "A11",
+      "summary": "Zero tests for end-to-end run() under intent='any'/verify_currentness, wardens=[], prefetch/extra IDs, duplicate candidate IDs, ATTENUATE+FLAG, X03 future/anachronistic admission, X02 missing namespace, or outage oracle_failures.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b3f3d704-632b-4b8e-b84a-4ca403f74769",
+  "reviewed_at": "2026-12-15T21:50:58Z",
+  "reviewed_commit": "f6f064d7abb88f6009dc5ed8410945f6d1c818f7",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.4.3; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.4.3",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "pass",
+    "A02": "fail",
+    "A03": "fail",
+    "A04": "pass",
+    "A05": "fail",
+    "A06": "fail",
+    "A07": "pass",
+    "A08": "fail",
+    "A09": "fail",
+    "A10": "pass",
+    "A11": "fail",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "pass",
+    "A15": "pass",
+    "X01": "fail",
+    "X02": "pass",
+    "X03": "fail"
+  }
+}
