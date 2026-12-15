@@ -12,13 +12,14 @@ from menhir.domain.namespace import (
     tenant_scope_params,
     turn_evidence_cursor_keys,
 )
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import FALKOR_NUL_REPLACEMENT
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 
 _TE_IN_KEYS = tenant_scope_cypher("t")
 
 
 def _sanitize_keys(keys: list[str]) -> list[str]:
-    return [k.replace("\x00", "__nul__") if "\x00" in k else k for k in keys]
+    return [k.replace("\x00", FALKOR_NUL_REPLACEMENT) if "\x00" in k else k for k in keys]
 
 
 @graph_operations("personal_memory")

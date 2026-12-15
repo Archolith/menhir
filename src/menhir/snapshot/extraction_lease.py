@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -106,59 +107,115 @@ class LeaseStore:
         """The highest-generation lease on record, or None.
 
         Highest rather than most-recently-modified: mtime is a filesystem fact and generations are
-        ours, and only one of those is monotonic under a clock change.
+        ours, and only one of those is monotonic under a clock change. The generation is the
+        zero-padded file name, so only the highest file is opened -- the cost does not grow with
+        how many leases the project has ever had.
+
+        A highest file that cannot be parsed (a crash left it torn) still OCCUPIES its generation:
+        it is returned as an already-expired lease with no holder. Skipping it would let the next
+        claim compute that same generation, hit the exclusive create on the torn file and be
+        refused as "held" forever. Treating it as expired evidence of nothing keeps invariant 11
+        (an unreadable file is never trusted as a claim) while still moving the generation forward.
         """
         directory = self._project_dir(project_key)
         if not directory.is_dir():
             return None
-        best: ExtractionLease | None = None
-        for child in directory.iterdir():
-            if child.suffix != ".json":
-                continue
-            try:
-                raw = json.loads(child.read_text(encoding="utf-8"))
-                lease = ExtractionLease(
-                    project_key=project_key,
-                    upload_id=str(raw["upload_id"]),
-                    owner=str(raw["owner"]),
-                    generation=int(raw["generation"]),
-                    expires_at=float(raw["expires_at"]),
-                )
-            except (OSError, ValueError, KeyError, TypeError):
-                # An unreadable lease file is not evidence of anything, so it is ignored rather
-                # than trusted or treated as a claim (invariant 11).
-                continue
-            if best is None or lease.generation > best.generation:
-                best = lease
-        return best
+        names = sorted(
+            child.name
+            for child in directory.iterdir()
+            if child.suffix == ".json" and child.stem.isdigit()
+        )
+        if not names:
+            return None
+        top = directory / names[-1]
+        try:
+            raw = json.loads(top.read_text(encoding="utf-8"))
+            return ExtractionLease(
+                project_key=project_key,
+                upload_id=str(raw["upload_id"]),
+                owner=str(raw["owner"]),
+                generation=int(raw["generation"]),
+                expires_at=float(raw["expires_at"]),
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            return ExtractionLease(
+                project_key=project_key,
+                upload_id="",
+                owner="",
+                generation=int(top.stem),
+                expires_at=0.0,
+            )
 
-    def _write_exclusive(self, lease: ExtractionLease) -> None:
-        """Create this generation's file, or fail because someone else already did.
-
-        `O_CREAT | O_EXCL` is the entire concurrency control. Anything that reads and then writes
-        -- including "check it is free, then claim it" -- is the check-then-act that P2B's quota
-        bug was.
-        """
-        directory = self._project_dir(lease.project_key)
-        directory.mkdir(parents=True, exist_ok=True)
-        target = directory / f"{lease.generation:012d}.json"
-        payload = json.dumps(
+    @staticmethod
+    def _payload(lease: ExtractionLease, expires_at: float) -> str:
+        return json.dumps(
             {
                 "upload_id": lease.upload_id,
                 "owner": lease.owner,
                 "generation": lease.generation,
-                "expires_at": lease.expires_at,
+                "expires_at": expires_at,
             },
             sort_keys=True,
         )
+
+    def _stage(self, directory: Path, payload: str) -> Path:
+        """Write `payload` completely to a sibling temp file and return it.
+
+        The `.tmp` suffix keeps it invisible to `_current`, so a crash here leaves an ignorable
+        stray file rather than a torn lease.
+        """
+        directory.mkdir(parents=True, exist_ok=True)
+        staged = directory / f".{uuid.uuid4().hex}.tmp"
+        with open(staged, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        return staged
+
+    def _write_exclusive(self, lease: ExtractionLease) -> None:
+        """Create this generation's file, or fail because someone else already did.
+
+        The exclusive create (`os.link` of a fully written temp file, which fails if the target
+        exists) is the entire concurrency control. Anything that reads and then writes --
+        including "check it is free, then claim it" -- is the check-then-act that P2B's quota
+        bug was. Linking a complete file, rather than `O_EXCL`-creating the target and writing
+        into it, means no reader or crash can ever observe an empty or torn lease file.
+        """
+        directory = self._project_dir(lease.project_key)
+        target = directory / f"{lease.generation:012d}.json"
+        staged = self._stage(directory, self._payload(lease, lease.expires_at))
         try:
-            handle = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.link(staged, target)
         except FileExistsError as exc:
             raise LeaseError(
                 ERR_LEASE_HELD, "another worker claimed this project first"
             ) from exc
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(payload)
+        finally:
+            staged.unlink(missing_ok=True)
+
+    def _replace(self, lease: ExtractionLease, expires_at: float) -> None:
+        """Atomically overwrite this generation's file; readers see the old or the new, never half."""
+        directory = self._project_dir(lease.project_key)
+        staged = self._stage(directory, self._payload(lease, expires_at))
+        try:
+            os.replace(staged, directory / f"{lease.generation:012d}.json")
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+
+    def _prune(self, lease: ExtractionLease) -> None:
+        """Delete files for generations below `lease`'s. Best effort.
+
+        Generations stay monotonic because the HIGHEST file is never removed; everything beneath it
+        is superseded history that no check can match, and keeping it only made `_current` slower.
+        """
+        directory = self._project_dir(lease.project_key)
+        for child in directory.iterdir():
+            if child.suffix == ".json" and child.stem.isdigit() and int(child.stem) < lease.generation:
+                try:
+                    child.unlink()
+                except OSError:
+                    pass
 
     # -- operations -------------------------------------------------------------------------
 
@@ -180,6 +237,7 @@ class LeaseStore:
             expires_at=now + self.ttl_s,
         )
         self._write_exclusive(lease)
+        self._prune(lease)
         return lease
 
     def check(self, lease: ExtractionLease) -> None:
@@ -212,19 +270,7 @@ class LeaseStore:
         """
         self.check(lease)
         renewed = replace(lease, expires_at=self._clock() + self.ttl_s)
-        target = self._project_dir(lease.project_key) / f"{lease.generation:012d}.json"
-        target.write_text(
-            json.dumps(
-                {
-                    "upload_id": renewed.upload_id,
-                    "owner": renewed.owner,
-                    "generation": renewed.generation,
-                    "expires_at": renewed.expires_at,
-                },
-                sort_keys=True,
-            ),
-            encoding="utf-8",
-        )
+        self._replace(renewed, renewed.expires_at)
         return renewed
 
     def release(self, lease: ExtractionLease) -> None:
@@ -244,16 +290,4 @@ class LeaseStore:
         #
         # Leaving a tombstone keeps generations monotonic for the life of the project, so evidence
         # from turn N can never be mistaken for authority in turn N+1.
-        target = self._project_dir(lease.project_key) / f"{lease.generation:012d}.json"
-        target.write_text(
-            json.dumps(
-                {
-                    "upload_id": lease.upload_id,
-                    "owner": lease.owner,
-                    "generation": lease.generation,
-                    "expires_at": 0.0,
-                },
-                sort_keys=True,
-            ),
-            encoding="utf-8",
-        )
+        self._replace(lease, 0.0)

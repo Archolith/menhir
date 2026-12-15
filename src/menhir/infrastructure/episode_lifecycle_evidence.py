@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 
 from menhir.domain.namespace import (
+    normalize_namespace,
     tenant_scope_cypher,
     tenant_scope_params,
 )
@@ -43,7 +44,7 @@ class EvidenceProjectionMixin:
 
     def create_evidence_projection(
         self, *, turn_evidence_uuid: str, projection_uuid: str, name: str,
-        session_id: str, user_id: str, namespace: str,
+        session_id: str, user_id: str, namespace: str | None,
     ) -> str | None:
         # No scrub here: content is copied from :TurnEvidence.text in-query, already scrubbed at record_turn_evidence (#577).
         """Mint a NON-RECALLABLE `:Episodic` carrying a captured turn's VERBATIM text, so entities
@@ -93,9 +94,10 @@ class EvidenceProjectionMixin:
         from the caller meant an unpinned caller projecting a turn in namespace X produced a
         projection in the default silo -- the content separated from its own tenant, a latent
         mis-filing that predates the tenancy work and that a caller-derived value could never fix.
-
         `namespace=None` does not filter, so an unpinned deployment reaches every turn exactly as
-        before and each projection now lands in the right silo.
+        before and each projection lands in the right silo. A blank namespace means `default`. The
+        stamped silo is the canonical spelling (`fence_key_cypher`): a legacy `''` or missing turn
+        namespace yields `'default'`, never `''`.
         """
         warn_if_on_event_loop("create_evidence_projection")
         # G-create: lock the turn's namespace fence in the same statement; refuse while an erase holds
@@ -118,7 +120,7 @@ class EvidenceProjectionMixin:
             MATCH (t:TurnEvidence {{turn_id: $turn_evidence_uuid}})
             WHERE t.role = 'user' AND t.declarant = 'user'
               AND t.text IS NOT NULL AND trim(t.text) <> ''
-              AND ($namespace IS NULL OR coalesce(t.namespace, 'default') = $namespace)
+              AND ($namespace_key IS NULL OR {fence_key_cypher("t")} = $namespace_key)
             WITH t
             {fence_lock_cypher(fence_key_cypher("t"), now_expression=self._clock_expression)}
             WITH t, f
@@ -141,7 +143,7 @@ class EvidenceProjectionMixin:
                 p.bootstrap_scope = null,
                 p.session_id = $session_id,
                 p.user_id = $user_id,
-                p.namespace = coalesce(t.namespace, 'default'),
+                p.namespace = {fence_key_cypher("t")},
                 p.created_at = {self._clock_expression},
                 p.last_accessed = {self._clock_expression},
                 p.sharpness = 0.0,
@@ -181,7 +183,7 @@ class EvidenceProjectionMixin:
                 # A FILTER on which turns this caller may reach -- NOT the value stamped on the
                 # projection, which is inherited from the turn itself. None means "do not
                 # filter" and keeps an unpinned caller's reach exactly as it was.
-                "namespace": (str(namespace).strip() or None) if namespace else None,
+                "namespace_key": None if namespace is None else normalize_namespace(namespace),
                 # From the SSOT, never a literal. `source_confidence_for`'s own docstring records
                 # that hardcoding this value here was drift (SSOT-09), and the tier ladder is the
                 # kind of thing that gets tuned -- a literal would keep passing tests while silently
@@ -222,21 +224,51 @@ class EvidenceProjectionMixin:
         edge inside another tenant's graph. The predicate is on both MATCHes rather than one,
         because scoping only the episode would still let a caller's own memory be joined to
         someone else's captured turn, which is the direction that leaks.
+
+        The two endpoints must always be in the same silo: ``fence_key(e) = fence_key(t)``, so
+        ``''``/null/``'default'`` are one silo and a cross-silo pair is refused even when
+        ``namespace=None``. A caller scope is normalized (blank -> ``'default'``) and bound as
+        ``$namespace_key``; the old ``$namespace``/coalesce predicates are gone.
+
+        The statement takes the turn's namespace fence lock and refuses while an erase holds it
+        (``coalesce(size(f.erasing_ops), 0) = 0``) or while either endpoint carries an
+        ErasureMarker. A refusal yields no linked row -> False.
         """
-        ns = str(namespace).strip() if namespace is not None else ""
+        warn_if_on_event_loop("link_episode_admission")
+        native = self._dialect.native
+        marker_lookup = (
+            "OPTIONAL MATCH (_em_e:ErasureMarker {subject_uuid: $episode_uuid})\n"
+            "            OPTIONAL MATCH (_em_t:ErasureMarker {subject_uuid: $turn_evidence_uuid})\n"
+            "            WITH e, t, f, _em_e, _em_t"
+            if native else ""
+        )
+        marker_guard = (
+            "_em_e IS NULL AND _em_t IS NULL"
+            if native
+            else f"{marker_absent_for_param_cypher('episode_uuid')}\n"
+            f"              AND {marker_absent_for_param_cypher('turn_evidence_uuid')}"
+        )
+        namespace_key = None if namespace is None else normalize_namespace(namespace)
         rows = self._execute(
-            """
-            MATCH (e:Episodic {uuid: $episode_uuid})
-            WHERE $namespace IS NULL OR coalesce(e.namespace, 'default') = $namespace
-            MATCH (t:TurnEvidence {turn_id: $turn_evidence_uuid})
-            WHERE $namespace IS NULL OR coalesce(t.namespace, 'default') = $namespace
+            f"""
+            MATCH (e:Episodic {{uuid: $episode_uuid}})
+            MATCH (t:TurnEvidence {{turn_id: $turn_evidence_uuid}})
+            WHERE {fence_key_cypher("e")} = {fence_key_cypher("t")}
+              AND ($namespace_key IS NULL OR {fence_key_cypher("e")} = $namespace_key)
+            WITH e, t
+            {fence_lock_cypher(fence_key_cypher("t"), now_expression=self._clock_expression)}
+            WITH e, t, f
+            {marker_lookup}
+            WHERE coalesce(size(f.erasing_ops), 0) = 0
+              AND {marker_guard}
             MERGE (e)-[:ADMITTED_ON]->(t)
             RETURN count(*) AS linked
             """,
             params={
                 "episode_uuid": episode_uuid,
                 "turn_evidence_uuid": turn_evidence_uuid,
-                "namespace": ns or None,
+                "namespace_key": namespace_key,
+                "fence_nonce": uuid.uuid4().hex,
             },
         )
         return bool(rows and int(rows[0].get("linked") or 0) > 0)

@@ -54,8 +54,8 @@ def _seed(neo4j: Any, tag: str, *, state: str = "FAILED", outcome: str | None, m
                 q.retry_parked_for = toString(q.processing_completed_at),
                 q.retry_parked_reason = 'terminal')
         FOREACH (_ IN CASE WHEN $mentions THEN [1] ELSE [] END |
-            CREATE (g)-[:MENTIONS]->(a:Entity {uuid: $tag + '-alice', name: 'Alice', group_id: $tag})
-            CREATE (g)-[:MENTIONS]->(b:Entity {uuid: $tag + '-acme', name: 'Acme', group_id: $tag})
+            CREATE (g)-[:MENTIONS {uuid: $tag + '-m-alice'}]->(a:Entity {uuid: $tag + '-alice', name: 'Alice', group_id: $tag})
+            CREATE (g)-[:MENTIONS {uuid: $tag + '-m-acme'}]->(b:Entity {uuid: $tag + '-acme', name: 'Acme', group_id: $tag})
             CREATE (a)-[:RELATES_TO {uuid: $tag + '-edge', name: 'WORKS_AT',
                                      fact: '[synthetic] alice acme', episodes: [$twin]}]->(b))
         """,
@@ -80,6 +80,7 @@ def test_legacy_link_with_mentions_stays_a_completion_and_carries_its_text(g) ->
     artifact = repo.linked_twin_artifact(q)
     assert artifact["completed"] is True
     assert {d["name"] for d in artifact["entity_details"].values()} == {"Alice", "Acme"}
+    assert set(artifact["episodic_edge_uuids"]) == {f"{tag}-m-alice", f"{tag}-m-acme"}
     edge = artifact["edge_details"][f"{tag}-edge"]
     assert edge["fact"] == "[synthetic] alice acme"
     assert edge["source_node_uuid"] == f"{tag}-alice"

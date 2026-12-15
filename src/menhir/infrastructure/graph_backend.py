@@ -514,7 +514,9 @@ class GraphBackend(ABC):
         """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""
         raise GraphOperationNotImplemented(self.name, "list_pending_derived_rederive")
 
-    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+    def load_derived_rederive_item(
+        self, item_kind: str, item_uuid: str, namespace: str | None = None
+    ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.load_derived_rederive_item")
 
     def fetch_result_provenance(

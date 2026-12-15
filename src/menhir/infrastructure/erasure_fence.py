@@ -16,6 +16,14 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-exported)
+    ERASURE_MARKER_LABEL,
+    FENCE_LABEL,
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    fence_key_cypher,
+    marker_native_match_cypher,
+)
 from menhir.infrastructure.erasure_receipts import Store
 
 if TYPE_CHECKING:
@@ -108,8 +116,6 @@ def warn_if_on_event_loop(op: str) -> None:
         FENCE_LOCK_ON_EVENT_LOOP, op, stack_info=True,
     )
 
-FENCE_LABEL = "EvidenceNamespaceFence"
-
 #: A statement that writes a fence node, which takes its write lock: a MERGE on the label, or a
 #: SET of a fence property in a statement that names the label. Reads take no lock and don't match.
 _FENCE_MERGE_RE = re.compile(r"MERGE\s*\(\s*\w*\s*:\s*" + FENCE_LABEL + r"\b", re.IGNORECASE)
@@ -138,23 +144,14 @@ def guard_fence_lock_query(query: Any) -> None:
         warn_if_on_event_loop("neo4j_execute_fence_lock")
 
 
-#: Label of the permanent per-uuid erase marker.
-ERASURE_MARKER_LABEL = "ErasureMarker"
+def marker_absent_cypher(var: str, *, id_prop: str = "uuid") -> str:
+    """G-q: true when no erase marker exists for ``var.<id_prop>`` (``turn_id`` for :TurnEvidence)."""
+    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.{id_prop}}}) }}"
 
 
-def fence_key_cypher(var: str) -> str:
-    """The ``EvidenceNamespaceFence.namespace_key`` of node ``var``.
-
-    Same mapping as the single-memory cascade (``memory_queries.py``): ``namespace`` wins over
-    ``group_id``, and blank or missing maps to ``'default'`` (physical group_id ``''``).
-    """
-    raw = f"trim(toString(coalesce({var}.namespace, {var}.group_id, '')))"
-    return f"CASE WHEN {raw} = '' THEN 'default' ELSE {raw} END"
-
-
-def marker_absent_cypher(var: str) -> str:
-    """G-q: true when no erase marker exists for ``var.uuid``."""
-    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.uuid}}) }}"
+def turn_marker_absent_cypher(var: str) -> str:
+    """G-q for a :TurnEvidence node ``var``: its erase marker is keyed on ``turn_id``, not ``uuid``."""
+    return marker_absent_cypher(var, id_prop="turn_id")
 
 
 def marker_absent_for_param_cypher(param: str) -> str:

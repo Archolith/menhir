@@ -15,7 +15,6 @@ from typing import (
 
 from menhir.domain.self_identity import (
     inferred_subject_endpoint_for_claim,
-    normalize_logical_namespace,
     self_context_for_pending_episode,
     self_subject_endpoint_for_claim,
 )
@@ -28,6 +27,7 @@ from menhir.domain.secret_scrub import embed_input_text
 from menhir.domain.turn_role import resolve_turn_role
 from menhir.infrastructure.evidence_publication_intents import (
     PublicationDispatchSuppressed,
+    PublicationQuarantined,
 )
 from menhir.infrastructure.graphiti_candidate_capture import (
     CandidateCapture,
@@ -46,8 +46,10 @@ from menhir.services.enrichment_steps_context import (
     replay_capture_enabled,
 )
 from menhir.services.enrichment_steps_failure import add_episode_with_timeout
+from menhir.services.enrichment_steps_finalize import _stamp_progress
 from menhir.services.enrichment_steps_helpers import (
     _compose_ctx_episode_body,
+    claimed_namespace,
     coerce_reference_time,
 )
 from menhir.services.enrichment_steps_stamp import stamp_and_finalize
@@ -74,7 +76,7 @@ async def run_graphiti_extraction(
 
     from menhir.domain.namespace import namespace_to_group_id
 
-    namespace = str(ctx.claimed.get("namespace") or "default")
+    namespace = claimed_namespace(ctx)
     group_id = namespace_to_group_id(namespace if namespace != "default" else None)
 
     self_bind_mode = resolve_bind_mode(
@@ -93,32 +95,14 @@ async def run_graphiti_extraction(
         else None
     )
 
-    stamped_ok = ctx.graph_adapter.update_episode_processing(
-        ctx.episode_uuid,
-        worker_id=ctx.worker_id,
+    await _stamp_progress(
+        ctx,
         stage="graphiti_extracting",
         substage="awaiting_graphiti_response",
         progress=20.0,
-        steps_total=ctx.processing_steps_total,
         steps_completed=1,
         llm_active_task="memory: graphiti add_episode",
     )
-    if not stamped_ok:
-        # CF-233: the stamp did not apply. The sibling terminal writes
-        # (mark_episode_ready/mark_episode_failed) have the identical bool contract and
-        # every caller checks it; these five discarded it, so a worker whose lease had
-        # already gone kept running the pipeline -- LLM calls included -- until the
-        # terminal write finally refused.
-        #
-        # Reported, NOT acted on, because False is ambiguous: episode_stamping returns
-        # it for lost ownership, for a missing node, AND for a call with no fields to
-        # set. Treating it as proof of ownership loss would repeat CF-205 exactly.
-        logger.warning(
-            "Episode progress stamp did not apply episode_id=%s worker=%s; "
-            "the episode is no longer owned by this worker or no longer exists",
-            ctx.episode_uuid,
-            ctx.worker_id,
-        )
     record_lifecycle_event(
         component="ingest_worker",
         event="graphiti_extracting",
@@ -174,7 +158,7 @@ async def run_graphiti_extraction(
                 Callable[[], tuple[tuple[str, str], ...]] | None
             ) = None
             if turn_evidence_uuid:
-                repair_namespace = normalize_logical_namespace(ctx.claimed.get("namespace"))
+                repair_namespace = namespace
 
                 def _load_relationless_repair_context() -> tuple[tuple[str, str], ...]:
                     # turn_evidence_uuid is caller-supplied. Scoping the read to THIS episode's
@@ -286,6 +270,14 @@ async def run_graphiti_extraction(
                         publication_transition.reason,
                         publication_transition.candidate_count,
                         publication_transition.tombstone_count,
+                    )
+                    # Quarantined artifacts are not this episode's evidence: stamping them and
+                    # marking READY would publish what the intent just withdrew. Fail instead;
+                    # the message carries no retryable marker (and no ids, whose digits could spell
+                    # one), so the episode parks for review.
+                    raise PublicationQuarantined(
+                        "Graphiti evidence quarantined by publication intent "
+                        f"(reason: {publication_transition.reason or 'unspecified'})"
                     )
         except Exception:  # re-raised; record telemetry for any graphiti failure
             record_lifecycle_event(

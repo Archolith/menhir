@@ -25,7 +25,7 @@ def _walk(value: Any) -> Any:
     if isinstance(value, str):
         return redact(value)[0] if value else value
     if isinstance(value, dict):
-        return {k: _walk(v) for k, v in value.items()}
+        return {(_walk(k) if isinstance(k, str) else k): _walk(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_walk(v) for v in value]
     if isinstance(value, tuple):

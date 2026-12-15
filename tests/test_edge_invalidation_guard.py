@@ -286,6 +286,7 @@ def test_kept_conflict_rows_maps_fields_including_group_id():
         "kept_edge_uuid": "KE",
         "cause_edge_uuid": "CE",
         "group_id": "ns-9",
+        "namespace": "ns-9",
         "reason": "contradiction",
         "cause_source": "agent_inference",
         "kept_fact": "lives in Paris",
@@ -407,7 +408,8 @@ async def test_add_episode_binds_and_resets_state_and_records_kept_conflicts():
     assert len(writes) == 1
     (row,) = writes[0]["rows"]
     assert (row["kept_edge_uuid"], row["cause_edge_uuid"]) == ("T", "C")
-    assert (row["group_id"], row["kept_fact"], row["cause_source"]) == ("ns", "Paris", "claude-code")
+    # The unfenced path copies no fact text; the edges hold it.
+    assert (row["group_id"], row["kept_fact"], row["cause_source"]) == ("ns", "", "claude-code")
 
 
 @pytest.mark.unit
