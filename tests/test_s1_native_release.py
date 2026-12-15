@@ -1,0 +1,80 @@
+"""Check release ordering and failure isolation across native namespace keys."""
+
+from unittest.mock import Mock, patch
+
+import pytest
+
+from menhir.infrastructure import erasure_fence as ef
+
+pytestmark = pytest.mark.unit
+
+
+def test_release_retry_after_second_key_interruption():
+    repo = Mock()
+    repo.execute.side_effect = [[{"key": "a", "epoch": 6}], RuntimeError("interrupt")]
+    with pytest.raises(RuntimeError, match="interrupt"):
+        ef._release_memory_body(repo, "op", native=True, keys=["b", "a"])
+    assert [c.args[1]["key"] for c in repo.execute.call_args_list] == ["a", "b"]
+    for call in repo.execute.call_args_list:
+        stmt = call.args[0]
+        assert "m.namespace_key = f.namespace_key" in stmt
+        assert "m.released_epoch = f.erasure_epoch" in stmt
+        assert "m.sealed_epoch IS NOT NULL" in stmt
+        assert "m.cascade_done = true" in stmt
+        assert "WHERE $op_id IN coalesce(f.erasing_ops, [])" in stmt
+    repo.execute.side_effect = [[], [{"key": "b", "epoch": 14}]]
+    assert ef._release_memory_body(repo, "op", native=True, keys=["a", "b"]) == ["b"]
+
+
+def test_release_memory_body_native_single_key():
+    """One atomic statement per key: removes op, updates primary markers, single call."""
+    tx = Mock()
+    tx.execute.return_value = [{"key": "ns", "epoch": 8}]
+
+    result = ef._release_memory_body(tx, "op", native=True, keys=["ns"])
+
+    assert result == ["ns"]
+    # Exactly one execute call — the atomic statement, no second transaction.
+    assert tx.execute.call_count == 1
+    query, params = tx.execute.call_args[0]
+    assert params["key"] == "ns"
+    assert params["op_id"] == "op"
+    # Primary-marker-only update: sealed_epoch IS NOT NULL filter.
+    assert "m.sealed_epoch IS NOT NULL" in query
+    assert "released_epoch" in query
+    assert "cascade_done" in query
+    # Removes op from erasing_ops on the fence.
+    assert "erasing_ops" in query
+
+
+def test_release_memory_body_native_empty_response():
+    """Empty response yields [] with no follow-up calls."""
+    tx = Mock()
+    tx.execute.return_value = []
+
+    result = ef._release_memory_body(tx, "op", native=True, keys=["ns"])
+
+    assert result == []
+    assert tx.execute.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# release_orphaned_erasing_ops
+# ---------------------------------------------------------------------------
+
+def test_release_orphaned_absent_markerless_op_held():
+    """Absent journal row with no markers is held, not released."""
+    repo = Mock()
+    journal = Mock()
+    journal.get.return_value = None
+    repo.execute.side_effect = [
+        [{"op": "op"}],            # distinct erasing ops from fences
+        [{"markers": 0, "age_s": None}],  # marker age query: no markers
+    ]
+
+    with patch("menhir.infrastructure.erasure_fence._is_falkor", return_value=False):
+        with patch("menhir.infrastructure.erasure_fence.release_memory") as mock_release:
+            result = ef.release_orphaned_erasing_ops(repo, journal, absent_grace_s=0)
+
+    assert result == []
+    mock_release.assert_not_called()

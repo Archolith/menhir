@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 from uuid import uuid4
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, FORCE_RESET_SET
 from menhir.infrastructure.erasure_fence import (
     fence_key_cypher,
@@ -331,6 +332,7 @@ def erase_namespace_for_rebuild(
     """Erase the namespace's Graphiti layer in one transaction. Raises ``EraseRefused``."""
     if isinstance(neo4j, FalkorLiteRepository):
         raise EraseRefused("requires_neo4j")
+    namespace_key = normalize_namespace(namespace_key)
     plan = [(str(q), str(t)) for q, t in planned]
     twins = [t for _, t in plan]
     # Enrichment records RETENTION_SOURCE on the queue node, so the queue nodes are erased
