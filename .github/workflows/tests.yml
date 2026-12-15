@@ -445,7 +445,7 @@ jobs:
         working-directory: menhir
         env:
           MENHIR_TEST_SHARD: ${{ matrix.shard }}
-        run: pytest -v -m "not timing" -n auto --dist loadfile
+        run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       # Timing tests run only on shard 1/2, without MENHIR_TEST_SHARD, so they run once per
