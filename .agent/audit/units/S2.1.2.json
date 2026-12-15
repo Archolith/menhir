@@ -67,7 +67,7 @@
     },
     {
       "id": "I10",
-      "text": "src/menhir/services/typed_scalar_rules_grounding.py: `_attributed_drop` wraps a row's drop seam so every reason also calls unclean(index), except the span-judgement reasons occurrence_not_happened, hedged_value and ended_state (`_SPAN_JUDGEMENT_DROPS`, 475-489). Position helpers fail closed: frequency counts need an agreeing period (315-344), attribute positions need every non-neutral token (360-377), and status uses exact words so unemployed never reads as employed (380-393). The module imports `_is_self_reference` from the binding module (27)."
+      "text": "src/menhir/services/typed_scalar_rules_grounding.py: `_attributed_drop` wraps a row's drop seam so every reason also calls unclean(index), except the span-judgement reasons occurrence_not_happened, hedged_value and ended_state (`_SPAN_JUDGEMENT_DROPS`, 475-489). Position helpers fail closed: frequency counts need an agreeing period when the unit names one (315-344), attribute positions need every non-neutral token (360-377), and status uses exact words so unemployed never reads as employed (380-393). The module imports `_is_self_reference` from the binding module (27)."
     },
     {
       "id": "I11",
@@ -79,7 +79,7 @@
     },
     {
       "id": "I13",
-      "text": "src/menhir/services/typed_scalar_rules_semantics.py: `_occurrence_vetoed_v2` vetoes a counted happening when a relative-future phrase is in the clause prefix or span (207-208), when a negator, modal or intent-plus-to word governs the first content word at or before the span (212-217), or when one lies within three non-adverb words before the span with only pronouns, auxiliaries and adverbs between (218-233); a bare negator elsewhere does not veto. `_activity_source_context` is the clause prefix to span end and `_activity_clause_context` is the full punctuation-bounded clause (149-154, 237-249). `_activity_scalar_admission_reason` applies only to set or adjust count rows whose attribute ends in _count (263-268), returns activity_modal_or_hypothetical when a modal precedes the count cue (272-273), and for set operations returns activity_event_bounded_occurrence or activity_single_occurrence (285-293)."
+      "text": "src/menhir/services/typed_scalar_rules_semantics.py: `_occurrence_vetoed_v2` vetoes a counted happening when a relative-future phrase is in the clause prefix or span (207-208), when a negator, modal or intent-plus-to word governs the first content word at or before the span (212-217), or when one lies within three non-adverb words before the span with only pronouns, auxiliaries and adverbs between (218-233); a bare negator elsewhere does not veto. `_activity_source_context` is the clause prefix to span end and `_activity_clause_context` is the full punctuation-bounded clause (149-154, 237-249). `_activity_scalar_admission_reason` applies only to set or adjust count rows whose attribute ends in _count (263-268), returns activity_modal_or_hypothetical when a modal precedes the count cue (272-273), and for set operations returns None unless an activity total token is present (277-279), and then returns activity_event_bounded_occurrence or activity_single_occurrence (285-293)."
     },
     {
       "id": "I14",

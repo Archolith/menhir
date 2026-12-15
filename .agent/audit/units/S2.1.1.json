@@ -69,7 +69,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/services/typed_scalar_rules_parse.py: `extract_typed_scalars_once` returns [] for no episodes (124-125); a None system_prompt, or the default prompt with approximate on, resolves to the scalar-lane prompt or its approximate variant, and None allowed_operations resolves to MODEL_OPERATIONS (126-131). A whole-response parse failure calls on_drop once and on_unclean(None) and yields zero rows, otherwise rows are flattened by `_expand_episode_envelopes` (138-144). A per-row drop is attributed to its episode only when on_unclean is supplied (147-150), and the function writes nothing (docstring 113). claim_ordinal is passed through unchanged (153), so identity comes from the located span."
+      "text": "src/menhir/services/typed_scalar_rules_parse.py: `extract_typed_scalars_once` returns [] for no episodes (124-125); a None system_prompt, or the default prompt with approximate on, resolves to the scalar-lane prompt or its approximate variant, and None allowed_operations resolves to MODEL_OPERATIONS (126-131). A whole-response parse failure calls on_drop once and on_unclean(None), each only when supplied, and yields zero rows, otherwise rows are flattened by `_expand_episode_envelopes` (138-144). A per-row drop is attributed to its episode only when on_unclean is supplied (147-150), and the function writes nothing (docstring 113). claim_ordinal is passed through unchanged (153), so identity comes from the located span."
     },
     {
       "id": "I8",
@@ -97,7 +97,7 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/services/typed_scalar_rules_proposal.py: value coercion never fabricates a value: `_coerce_value` only rescues quoted numbers, two-element ranges and string trims and leaves everything else for validate_value (204-225); `_as_number` leaves a bool or non-numeric string unchanged (228-246). Duration is canonicalised to seconds: colon M:SS and H:MM:SS with 00-59 seconds and minutes, sign allowed only for deltas, a mixed colon and numeric range deliberately left unconverted (249-296), otherwise through the closed unit table (330-349). Money uses Decimal and a [lo, hi] list only when both ends parse (321-327)."
+      "text": "src/menhir/services/typed_scalar_rules_proposal.py: value coercion never fabricates a value: `_coerce_value` only rescues quoted numbers, two-element ranges, string trims and 'true'/'false' strings for boolean kinds, and leaves everything else for validate_value (204-225); `_as_number` leaves a bool or non-numeric string unchanged (228-246). Duration is canonicalised to seconds: colon M:SS and H:MM:SS with 00-59 seconds and minutes, sign allowed only for deltas, a mixed colon and numeric range deliberately left unconverted (249-296), otherwise through the closed unit table (330-349). Money uses Decimal and a [lo, hi] list only when both ends parse (321-327)."
     },
     {
       "id": "I15",

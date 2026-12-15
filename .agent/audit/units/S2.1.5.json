@@ -55,7 +55,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/services/typed_scalar_rules_binding.py: `_resolve_subject` orders binding as self_echo through the self seam only, failing closed to (None, None) when it is absent or yields nothing (283-289); then a first-person subject through the seam, with a refusal of the lexical fallback when a namespace was given and the seam failed (CF-131, 290-311); then exact local candidates, where any non-absent non-unique result refuses and does not consult the repository (312-316); then the optional namespace lookup, only for a non-blank namespace and with any lookup exception swallowed as no rows (317-325)."
+      "text": "src/menhir/services/typed_scalar_rules_binding.py: `_resolve_subject` orders binding as self_echo through the self seam only, failing closed to (None, None) when it is absent or yields nothing (283-289); then a first-person subject through the seam, with a refusal of the lexical fallback when a namespace was given and the seam failed (CF-131, 290-311); then exact local candidates, where any non-absent non-unique result refuses and does not consult the repository (312-316); then the optional namespace lookup, only for a truthy namespace (it is not stripped, so a whitespace-only namespace still looks up) and with any lookup exception swallowed as no rows (317-325)."
     },
     {
       "id": "I9",

@@ -62,7 +62,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/services/typed_scalar_service.py: `ensure_scalar_state_activated` always calls adapter.activate_scalar_state() with no schema-ready precheck, then raises ScalarStateNotActivatedError when scalar_state_schema_ready() is false, and returns the result with schema_ready True (60-74); `ensure_activated` runs it at most once per service instance and sets _activated only after it returns (99-105). `perceive_and_persist` calls it after validating k and threshold and before any extraction (186-189), and `repair_pending_bindings` calls it first and rejects a bool, negative or non-int limit (319-321)."
+      "text": "src/menhir/services/typed_scalar_service.py: `ensure_scalar_state_activated` always calls adapter.activate_scalar_state() with no schema-ready precheck, then raises ScalarStateNotActivatedError when scalar_state_schema_ready() is false, and returns the result with schema_ready True (60-74); `ensure_activated` runs it at most once per service instance and sets _activated only after it returns (99-105). `perceive_and_persist` calls it after validating k and threshold and before any extraction (186-189), and `repair_pending_bindings` rejects a bool, negative or non-int limit first (319-320) and then calls it (321)."
     },
     {
       "id": "I8",

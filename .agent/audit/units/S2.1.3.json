@@ -59,7 +59,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/services/typed_scalar_rules_gate.py: `TypedScalarDecision` is a frozen record with evidence_tier defaulting to PERCEPTION_EVIDENCE_TIER 'agent' (33, 58-74) and the veto labels commit, self_consistency, tie and ungrounded (36-39). `_validate_threshold` rejects bool, non-numeric, non-finite and values outside (0, 1] with ValueError (42-49). The vote sentinels _VOTE_ABSENT and _VOTE_CONFLICTED are control-prefixed so no real label collides with them (54-55). `_readable_vote` only renders labels for the audit trail and returns unknown shapes unchanged (383-395)."
+      "text": "src/menhir/services/typed_scalar_rules_gate.py: `TypedScalarDecision` is a frozen record with evidence_tier defaulting to PERCEPTION_EVIDENCE_TIER 'agent' (33, 58-74) and the veto labels commit, self_consistency, tie and ungrounded (36-39). `_validate_threshold` rejects bool, non-numeric, non-finite and values outside (0, 1] with ValueError (42-49). The vote sentinels _VOTE_ABSENT and _VOTE_CONFLICTED are control-prefixed so no real label collides with them (54-55). `_readable_vote` only renders labels for the audit trail and returns unknown shapes with the \\x1f separator replaced by `|` (383-395)."
     },
     {
       "id": "I10",
