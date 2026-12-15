@@ -47,6 +47,7 @@ from typing import Any, Callable
 
 from menhir.snapshot.canonical_view import (
     ERR_VIEW_ALREADY_CURRENT,
+    ERR_VIEW_SUPERSEDED,
     ViewError,
     mark_degraded,
     publish_root,
@@ -195,7 +196,13 @@ def promote_snapshot(
             # The previous attempt published and the caller never learned it. Reporting this as a
             # failure would invite a rebuild-and-republish of a snapshot that is already live.
             current = read_view(neo4j, project_id=project_id, view_key=view_key)
-            generation = current.generation if current else expected
+            if current is None or current.current_root != root_id:
+                # Another publisher moved the view after the CAS refusal. Verifying or rolling
+                # back at its generation would undo a root that is not ours.
+                raise ViewError(
+                    ERR_VIEW_SUPERSEDED, "this view moved on before the retry could be confirmed"
+                ) from exc
+            generation = current.generation
             _verify_after_flip(
                 neo4j,
                 project_id=project_id,
@@ -241,9 +248,9 @@ def _verify_before_flip(root_id: str, verify_before_flip: Callable[[str], None] 
         verify_before_flip(root_id)
     except Exception as exc:
         logger.warning(
-            "Promotion write failed before the flip; the root stays unreferenced and will be "
-            "reclaimed when its lease expires",
-            exc_info=True,
+            "Promotion verification failed before the flip; the root stays unreferenced and "
+            "will be reclaimed when its lease expires (%s)",
+            type(exc).__name__,
         )
         raise PromotionError(
             ERR_PROMOTION_WRITE_FAILED,

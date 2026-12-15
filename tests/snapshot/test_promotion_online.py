@@ -20,6 +20,7 @@ import pytest
 
 from menhir.snapshot.canonical_view import (
     CANONICAL_VIEW_CONSTRAINTS,
+    ERR_VIEW_ALREADY_CURRENT,
     ERR_VIEW_DEGRADED,
     ERR_VIEW_SUPERSEDED,
     ViewError,
@@ -257,6 +258,58 @@ def test_an_already_current_retry_still_runs_post_flip_verification(repo, pid) -
 
     assert outcome.already_current is True
     assert len(seen) == 1
+
+
+def test_an_already_current_retry_never_compensates_another_publishers_root(
+    repo, pid, monkeypatch
+) -> None:
+    """A is refused as already-current, then B publishes before A re-reads the view.
+
+    A's failing verifier must not roll back or degrade B's root.
+    """
+    import menhir.snapshot.promotion as promotion
+
+    promote_snapshot(
+        repo, project_id=pid, view_key=VIEW, snapshot_id="snap-1", write_structure=_writer()
+    )
+    real_publish = promotion.publish_root
+    state = {"raced": False}
+    other: dict[str, str] = {}
+
+    def _publish_then_race(*args, **kwargs):
+        try:
+            return real_publish(*args, **kwargs)
+        except ViewError as exc:
+            if exc.code == ERR_VIEW_ALREADY_CURRENT and not state["raced"]:
+                state["raced"] = True
+                other["root"] = promote_snapshot(
+                    repo,
+                    project_id=pid,
+                    view_key=VIEW,
+                    snapshot_id="snap-b",
+                    write_structure=_writer(),
+                ).root_id
+            raise
+
+    monkeypatch.setattr(promotion, "publish_root", _publish_then_race)
+
+    def _reject(root_id: str) -> None:
+        raise ValueError("verification failed")
+
+    with pytest.raises(ViewError) as excinfo:
+        promote_snapshot(
+            repo,
+            project_id=pid,
+            view_key=VIEW,
+            snapshot_id="snap-1",
+            write_structure=_writer(),
+            verify_after_flip=_reject,
+        )
+
+    assert excinfo.value.code == ERR_VIEW_SUPERSEDED
+    view = read_view(repo, project_id=pid, view_key=VIEW)
+    assert view.current_root == other["root"]
+    assert view.degraded is False
 
 
 def test_an_interrupted_post_flip_verification_still_compensates(repo, pid) -> None:
