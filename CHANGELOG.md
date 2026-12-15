@@ -90,6 +90,24 @@
 - The guard's stored-source lookup is scoped to the edge's own namespace and cached by (namespace, uuid), so a uuid held by another namespace can no longer make an agent cause look human. A stored cause with no `r.source` is treated as unstamped, not as the calling episode's source.
 - Kept-edge conflict records written inside the publish transaction now use the FalkorDB statement on FalkorDB (the extra reads the dialect from its own transaction), are bounded by a timeout, record a fail-closed keep as `kept_by = 'error'`, carry `namespace`, and append `cause_episode_uuids` as a list. A record is matched on (kept edge, cause edge, group), so rows written under the old uuid derivation are updated, not duplicated. Without a publish fence the record is written without fact text, and a failed write is logged with the ids and counted (`kept_conflict_write_failed`).
 - `_records` accepts empty and list driver results; `_is_falkor_driver` reads `GraphProvider.FALKORDB`; a hook context without `episode` no longer raises.
+## 2026-12-15 - Snapshot bundles stay inside the repository and inside the limits
+
+- `menhir sync` no longer follows a symlink or Windows junction at a tracked path (or in a parent
+  directory) out of the repository; such paths are omitted, and `write_bundle` re-checks containment.
+- The archive planner enforces `SnapshotLimits.max_expansion_ratio` (now 100, the value it already
+  used), refuses entries claiming bytes from zero compressed bytes, and checks the raw entry name so
+  a backslash is refused on Windows too.
+- The file-count limit counts only files that would be bundled, so a late `.env` refusal is not hidden.
+- `prod.env`-style names are refused as secret risks. Manifest parsing refuses malformed omissions
+  and bool/float/negative counts instead of crashing or coercing. A failed `git status` stops the sync.
+- Upload client: broken replies, empty MCP content and bad chunk plans become upload errors and abort
+  the reservation. Keyless loopback now hides the snapshot staging tools; staging endpoints run their
+  file work off the event loop.
+- Snapshot staging receiver: uploads record their namespace and a pinned caller reaches only its own;
+  every chunk must match the declared plan exactly (zero chunk size and plans over 4096 chunks are
+  refused); record changes are serialised per upload so a sweep, abort and chunk cannot overwrite
+  each other; idle uploads cannot be revived, EXPIRED/FAILED stay final, zero-byte uploads seal at
+  begin, and a non-upload directory under the staging root no longer crashes begin or sweep.
 
 ## 2026-12-14 - Client sync functional-test fixes
 

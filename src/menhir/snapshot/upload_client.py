@@ -19,6 +19,7 @@ and is silently wrong.
 from __future__ import annotations
 
 import base64
+import http.client
 import io
 import json
 import logging
@@ -182,6 +183,7 @@ class _ChunkUploader:
                 "sync.server.unreadable_reply", "the server sent invalid UTF-8"
             ) from exc
         except urllib.error.HTTPError as exc:
+            exc.close()  # an HTTPError holds the response socket until closed
             if 300 <= exc.code < 400:
                 raise SnapshotUploadError(
                     "sync.transport.redirect_refused",
@@ -191,6 +193,12 @@ class _ChunkUploader:
             raise SnapshotUploadError(
                 "sync.transport.http_error",
                 f"the server answered HTTP {exc.code} at {self.endpoint}",
+            ) from exc
+        except http.client.HTTPException as exc:
+            # IncompleteRead, BadStatusLine, RemoteDisconnected: the connection broke mid-reply.
+            raise SnapshotUploadError(
+                "sync.transport.unreachable",
+                f"the connection to {self.endpoint} broke mid-reply: {type(exc).__name__}",
             ) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise SnapshotUploadError(
@@ -368,7 +376,20 @@ class SnapshotUploader(_ChunkUploader):
                 "begin_project_snapshot",
                 {"project_key": project_key, "declared_bytes": size, "chunk_bytes": None},
             )
-        with archive.open("rb") as handle:
+        try:
+            handle = archive.open("rb")
+        except OSError as exc:
+            # The server already reserved an upload; free the slot rather than leave it to the TTL.
+            upload_id = begun.get("upload_id")
+            if isinstance(upload_id, str) and upload_id:
+                try:
+                    self._call("abort_project_snapshot", {"upload_id": upload_id})
+                except SnapshotUploadError:
+                    pass
+            raise SnapshotUploadError(
+                "sync.source.unreadable", "the bundle could not be read for upload"
+            ) from exc
+        with handle:
             return self._send(handle, kind="snapshot", begun=begun, size=size, progress=progress)
 
 
@@ -473,6 +494,10 @@ def _tool_payload(parsed: dict[str, Any]) -> Any:
     if not isinstance(result, dict):
         return parsed
     content = result.get("content")
+    if isinstance(content, list) and not content and not result.get("isError"):
+        # An envelope with no content carries no verdict. Returning the envelope itself would let
+        # `_call` read it as a successful tool reply.
+        return None
     if isinstance(content, list) and content and isinstance(content[0], dict):
         inner = content[0].get("text")
         if isinstance(inner, str):
