@@ -37,6 +37,13 @@ pytestmark = pytest.mark.unit
 _MARKER = f"{INFERRED_ENDPOINT_MARKER_PREFIX}abc"
 
 
+@pytest.fixture(autouse=True)
+def _clear_receipt():
+    """Receipts live in a ContextVar, so one left set leaks into later test files."""
+    yield
+    patches.clear_extraction_receipt()
+
+
 def test_fact_markers_ignores_standalone_t_but_keeps_contractions() -> None:
     assert fact_markers("User bought a blue T-shirt") == frozenset()
     assert fact_markers("The user works at AT&T") == frozenset()
