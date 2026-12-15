@@ -83,7 +83,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/infrastructure/metric_receipts.py: `MetricReceiptStore.append` raises MetricReceiptError for a receipt_kind outside TELEMETRY_FOLD, RUN_TALLY and LEGACY_MIGRATION before touching the database (36, 120-121). Without `conn` it opens its own connection, commits and closes it; with `conn` it only inserts and never commits, so the caller commits the receipt together with its journal row (123-151). Any sqlite3.IntegrityError is reported as `already exists; receipts are append-only` (145-148), so a NOT NULL violation on metric_uuid, view_key or receipt_kind is mislabelled with the same message. Table and indexes are created lazily once per store under a lock with a double check (53-93), and the op_id primary key is what enforces append-only (64)."
+      "text": "src/menhir/infrastructure/metric_receipts.py: `MetricReceiptStore.append` raises MetricReceiptError for a receipt_kind outside TELEMETRY_FOLD, RUN_TALLY and LEGACY_MIGRATION before touching the database (36, 120-121). Without `conn` it opens its own connection, commits and closes it; with `conn` it only inserts and never commits, so the caller commits the receipt together with its journal row (123-151). Any sqlite3.IntegrityError is reported as `already exists; receipts are append-only` (145-148), so a NOT NULL violation on metric_uuid or view_key is mislabelled with the same message (receipt_kind is validated before insertion). Table and indexes are created lazily once per store under a lock with a double check (53-93), and the op_id primary key is what enforces append-only (64)."
     },
     {
       "id": "I8",
