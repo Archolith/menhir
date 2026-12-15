@@ -45,6 +45,9 @@ class ScrubbingBackend:
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(object.__getattribute__(self, "_inner"), name, value)
 
+    def __delattr__(self, name: str) -> None:
+        delattr(object.__getattribute__(self, "_inner"), name)
+
 
 def wrap_backend(backend: Any) -> Any:
     """Return ``backend`` wrapped in a ``ScrubbingBackend`` (idempotent)."""

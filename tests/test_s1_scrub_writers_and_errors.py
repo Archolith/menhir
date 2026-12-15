@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from menhir.core.backend_scrub import ScrubbingBackend
 from menhir.domain.secret_scrub import SecretRefused
 from menhir.infrastructure.base.artifact_create import artifact_create_params
 from menhir.infrastructure.episode_lifecycle import EpisodeLifecycleRepository
@@ -384,3 +385,11 @@ def test_identity_gate_veto_log_has_no_entity_names(caplog: pytest.LogCaptureFix
     with caplog.at_level(logging.WARNING):
         asyncio.run(MenhirIdentityGateHook().evaluate_identity_gate(ctx))
     assert AWS not in caplog.text and GITHUB not in caplog.text and "VETO" in caplog.text
+
+
+def test_scrubbing_backend_forwards_attribute_deletion() -> None:
+    inner = SimpleNamespace()
+    backend = ScrubbingBackend(inner)
+    backend.new_attr = "x"
+    del backend.new_attr
+    assert not hasattr(inner, "new_attr")
