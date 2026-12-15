@@ -36,7 +36,7 @@ import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
 from menhir.domain.namespace import (
@@ -46,6 +46,9 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.self_identity import GATE_APPROVED_HUMAN_SOURCES
 from menhir.infrastructure.graphiti_candidate_capture import report_read
+
+if TYPE_CHECKING:
+    from graphiti_core.edges import EntityEdge
 
 logger = logging.getLogger(__name__)
 
@@ -154,7 +157,7 @@ class MenhirEdgeInvalidationHook:
             return EdgeInvalidationDecision.KEEP
 
     @staticmethod
-    def _record_fail_closed(state: InvalidationGuardState | None, context: Any) -> None:
+    def _record_fail_closed(state: InvalidationGuardState | None, context: object) -> None:
         """A failed decision still leaves a conflict row: the edge was kept without an answer."""
         if state is None:
             return
@@ -258,7 +261,7 @@ class MenhirEdgeInvalidationHook:
         return state.source if state is not None else None
 
     async def _stored_source(
-        self, state: InvalidationGuardState | None, edge: Any
+        self, state: InvalidationGuardState | None, edge: EntityEdge
     ) -> tuple[bool, str | None]:
         """``(found, r.source)`` of ``edge`` in its own namespace; found=False when not stored."""
         edge_uuid = str(edge.uuid)
