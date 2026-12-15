@@ -686,17 +686,7 @@ class ErasureCoordinator:
         derived["deletable"] = set(_request_fence_uuids(row))
         derived["caller_namespace"] = _request_caller_namespace(row)
         fence = self._erasure_fence()
-        group = scope = None
-        if namespaces:
-            # Group and logical namespace can differ. Only the former is a graph
-            # partition. Captured members are inventory for the sidecar purge.
-            request = json.loads(str(row.get("request_json") or "{}"))
-            group = request.get("namespace")
-            scope = request.get("scoped_namespace")
-            if not group and len(namespaces) == 1:
-                group = next(iter(namespaces))
-            if not group or {group, scope or group} != namespaces:
-                raise ValueError("namespace request does not match erasure inventory")
+        group, scope = _replay_namespace_scope(row, namespaces)
 
         def seal(op: str) -> SealResult | None:
             if fence is None:
@@ -888,6 +878,26 @@ def _request_fence_uuids(row: Mapping[str, Any]) -> list[str]:
     if not isinstance(request, dict):
         return []
     return [str(u) for u in request.get("fence_uuids") or [] if u]
+
+
+def _replay_namespace_scope(
+    row: Mapping[str, Any], namespaces: set[str]
+) -> tuple[str | None, str | None]:
+    """Return ``(group, scope)`` of a namespace erasure request, or ``(None, None)`` for a memory erasure.
+
+    Group and logical namespace can differ. Only the former is a graph partition.
+    Captured members are inventory for the sidecar purge.
+    """
+    if not namespaces:
+        return None, None
+    request = json.loads(str(row.get("request_json") or "{}"))
+    group = request.get("namespace")
+    scope = request.get("scoped_namespace")
+    if not group and len(namespaces) == 1:
+        group = next(iter(namespaces))
+    if not group or {group, scope or group} != namespaces:
+        raise ValueError("namespace request does not match erasure inventory")
+    return group, scope
 
 
 def _request_caller_namespace(row: Mapping[str, Any]) -> str | None:
