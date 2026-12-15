@@ -4,6 +4,7 @@ from menhir.infrastructure.erasure_fence import (
     fence_idle_cypher,
     fence_idle_match_cypher,
     fence_key_cypher,
+    marker_native_match_cypher,
     turn_marker_absent_cypher,
 )
 
@@ -42,6 +43,36 @@ WHERE {fence_key_cypher("prior")} = {fence_key_cypher("current")}
       AND prior.role IN ['user', 'assistant']
       AND prior.text IS NOT NULL AND trim(prior.text) <> ''
       AND {turn_marker_absent_cypher("prior")}
+WITH prior
+ORDER BY prior.recorded_at DESC, prior.turn_key DESC
+LIMIT $limit
+RETURN prior.turn_id AS turn_id, prior.role AS role, prior.text AS text,
+       toString(prior.recorded_at) AS recorded_at
+"""
+
+# Same query for FalkorDB, which rejects the correlated `NOT EXISTS { MATCH ... }` marker subquery:
+# the marker lookups are OPTIONAL MATCHes filtered with `IS NULL` instead.
+PRECEDING_TURN_QUERY_FALKOR = f"""
+MATCH (current:TurnEvidence {{turn_id: $turn_id}})
+WHERE current.session_id IS NOT NULL
+      AND current.recorded_at IS NOT NULL
+      AND {fence_key_cypher("current")} =
+          CASE WHEN trim(coalesce($namespace, '')) = '' THEN 'default'
+               ELSE trim($namespace) END
+{marker_native_match_cypher("current", "_emc", id_prop="turn_id")}
+{fence_idle_match_cypher("current")}
+WITH current, _emc, _ef
+WHERE _emc IS NULL AND {fence_idle_cypher()}
+MATCH (prior:TurnEvidence)
+WHERE {fence_key_cypher("prior")} = {fence_key_cypher("current")}
+      AND prior.session_id = current.session_id
+      AND prior.turn_id <> current.turn_id
+      AND prior.recorded_at < current.recorded_at
+      AND prior.role IN ['user', 'assistant']
+      AND prior.text IS NOT NULL AND trim(prior.text) <> ''
+{marker_native_match_cypher("prior", "_emp", id_prop="turn_id")}
+WITH prior, _emp
+WHERE _emp IS NULL
 WITH prior
 ORDER BY prior.recorded_at DESC, prior.turn_key DESC
 LIMIT $limit

@@ -9,7 +9,7 @@ from typing import Any
 from uuid import uuid4
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
 from menhir.infrastructure.erasure_fence import (
-    fence_idle_cypher, fence_idle_match_cypher, turn_marker_absent_cypher,
+    fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import _norm_instant
@@ -86,10 +86,10 @@ def load_user_evidence_falkor(
         MATCH (t:TurnEvidence)
         WHERE {te_in_keys}
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
-              AND {turn_marker_absent_cypher("t")}
+        {marker_native_match_cypher("t", "_em", id_prop="turn_id")}
         {fence_idle_match_cypher("t")}
-        WITH t, _ef
-        WHERE {fence_idle_cypher()}
+        WITH t, _em, _ef
+        WHERE _em IS NULL AND {fence_idle_cypher()}
         WITH collect(t) AS ts, max(t.recorded_at) AS newest
         UNWIND ts AS t
         RETURN t.turn_id AS uuid,

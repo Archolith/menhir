@@ -8,9 +8,9 @@ from typing import Any
 
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
-from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
+from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY_FALKOR
 from menhir.infrastructure.erasure_fence import (
-    fence_idle_cypher, fence_idle_match_cypher, turn_marker_absent_cypher,
+    fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
 from menhir.infrastructure.turn_evidence_repository import (
     EVIDENCE_ROLES,
@@ -434,10 +434,10 @@ class FalkorTurnEvidenceRepository:
         rows = self._repo.execute(
             """
             MATCH (t:TurnEvidence {turn_id: $turn_id})
-            WHERE """ + turn_marker_absent_cypher("t") + """
+            """ + marker_native_match_cypher("t", "_em", id_prop="turn_id") + """
             """ + fence_idle_match_cypher("t") + """
-            WITH t, _ef
-            WHERE """ + fence_idle_cypher() + """
+            WITH t, _em, _ef
+            WHERE _em IS NULL AND """ + fence_idle_cypher() + """
             RETURN t.turn_id AS turn_id, t.role AS role, t.declarant AS declarant,
                    t.text AS text, t.session_id AS session_id, t.namespace AS namespace,
                    t.source_kind AS source_kind,
@@ -453,7 +453,7 @@ class FalkorTurnEvidenceRepository:
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 4))
         rows = self._repo.execute(
-            PRECEDING_TURN_QUERY,
+            PRECEDING_TURN_QUERY_FALKOR,
             params={"turn_id": turn_id, "limit": safe_limit, "namespace": namespace},
         )
         return [dict(row) for row in reversed(rows)]

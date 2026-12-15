@@ -30,18 +30,28 @@ def repo(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[object]:
             r.close()
 
 
+def _instant(repo):
+    """A timestamp both engines accept as a parameter (FalkorDB has no `datetime()` function)."""
+    from datetime import UTC, datetime
+
+    from menhir.infrastructure.falkor import encode_instant
+
+    now = datetime.now(UTC)
+    return encode_instant(now) if isinstance(repo, FalkorLiteRepository) else now
+
+
 def _seed(repo, *, namespace: str | None, text: str = "I own 25 postcards") -> tuple[str, str]:
     episode = f"ep-{uuid4().hex}"
     turn = f"turn-{uuid4().hex}"
     repo.execute(
         "CREATE (:Episodic {uuid:$e, name:'m', content:'c', namespace:$ns, group_id:$ns, "
-        "source:'agent', created_at:datetime()})",
-        {"e": episode, "ns": namespace},
+        "source:'agent', created_at:$at})",
+        {"e": episode, "ns": namespace, "at": _instant(repo)},
     )
     repo.execute(
         "CREATE (:TurnEvidence {turn_id:$t, role:'user', declarant:'user', text:$x, "
-        "session_id:'s', namespace:$ns, recorded_at:datetime(), occurred_at:datetime()})",
-        {"t": turn, "x": text, "ns": namespace},
+        "session_id:'s', namespace:$ns, recorded_at:$at, occurred_at:$at})",
+        {"t": turn, "x": text, "ns": namespace, "at": _instant(repo)},
     )
     return episode, turn
 

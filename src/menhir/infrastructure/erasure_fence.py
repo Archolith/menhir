@@ -151,6 +151,15 @@ def turn_marker_absent_cypher(var: str) -> str:
     return marker_absent_cypher(var, id_prop="turn_id")
 
 
+def marker_native_match_cypher(var: str, em_var: str, *, id_prop: str = "uuid") -> str:
+    """FalkorDB form of the marker check: it rejects the ``NOT EXISTS { MATCH (...) }`` subquery with
+    a correlated property map. Follow with ``WITH ..., <em_var> WHERE <em_var> IS NULL``."""
+    return (
+        f"OPTIONAL MATCH ({em_var}:{ERASURE_MARKER_LABEL} "
+        f"{{subject_uuid: {var}.{id_prop}}})"
+    )
+
+
 def fence_idle_match_cypher(var: str, *, fence_var: str = "_ef") -> str:
     """OPTIONAL MATCH of the namespace fence node of ``var``, for a READ that must not cross an
     in-flight erase. Follow it with ``WITH <vars>, <fence_var> WHERE {fence_idle_cypher()}``. A

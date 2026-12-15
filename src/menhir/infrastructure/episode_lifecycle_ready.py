@@ -25,6 +25,7 @@ from menhir.infrastructure.erasure_fence import (
     fence_idle_match_cypher,
     fence_key_cypher,
     marker_absent_cypher,
+    marker_native_match_cypher,
     turn_marker_absent_cypher,
 )
 from menhir.domain.graphiti_replay_receipt import (
@@ -251,6 +252,21 @@ class EpisodeReadyMixin:
         cov_set = ",\n                ".join(
             coverage_set_clauses("n", "READY", clock_expr=self._clock_expression)
         )
+        # FalkorDB rejects the correlated NOT EXISTS marker subquery: use OPTIONAL MATCH there.
+        if isinstance(self.neo4j, FalkorLiteRepository):
+            marker_guard = ""
+            marker_lookup = (
+                f'{marker_native_match_cypher("t", "_emt", id_prop="turn_id")}\n'
+                f'            {marker_native_match_cypher("p", "_emp")}\n'
+                "            WITH n, t, p, _emt, _emp\n"
+                "            WHERE _emt IS NULL AND _emp IS NULL"
+            )
+        else:
+            marker_guard = (
+                f'AND {turn_marker_absent_cypher("t")}\n'
+                f'              AND {marker_absent_cypher("p")}'
+            )
+            marker_lookup = ""
         rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
@@ -275,9 +291,9 @@ class EpisodeReadyMixin:
               AND p.content = n.content
               AND p.diff IS NULL
               AND p.processing_state IN ['PENDING', 'ENRICHING', 'READY']
-              AND {turn_marker_absent_cypher("t")}
-              AND {marker_absent_cypher("p")}
               AND {fence_key_cypher("p")} = {fence_key_cypher("n")}
+              {marker_guard}
+            {marker_lookup}
             WITH n, collect(p) AS ps
             WHERE size(ps) = 1
             WITH n, ps[0] AS p

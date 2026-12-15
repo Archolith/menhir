@@ -80,3 +80,41 @@ class TestNeo4jReaders:
         repo = _Repo()
         repo.load_user_evidence("ns")
         _marker_guards(repo._neo4j.execute.call_args.args[0])
+
+
+class TestFalkorReadsUseNativeMarkerForm:
+    """FalkorDB rejects `NOT EXISTS { MATCH (:ErasureMarker {subject_uuid: t.turn_id}) }`."""
+
+    def test_preceding_turn_falkor_variant(self):
+        from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY_FALKOR as q
+
+        assert "NOT EXISTS" not in q
+        assert "OPTIONAL MATCH (_emc:ErasureMarker" in q
+        assert "OPTIONAL MATCH (_emp:ErasureMarker" in q
+        _marker_guards(q)
+
+    def test_fetch_by_uuid_falkor(self):
+        from menhir.infrastructure.falkor_backend.turn_evidence import (
+            FalkorTurnEvidenceRepository,
+        )
+
+        inner = MagicMock()
+        inner.execute.return_value = []
+        FalkorTurnEvidenceRepository(inner).fetch_by_uuid("t1")
+        q = inner.execute.call_args.args[0]
+        assert "NOT EXISTS" not in q
+        assert "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: t.turn_id})" in q
+        _marker_guards(q)
+
+    def test_load_user_evidence_falkor(self):
+        from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import (
+            load_user_evidence_falkor,
+        )
+
+        inner = MagicMock()
+        inner.execute.return_value = []
+        load_user_evidence_falkor(inner, te_in_keys="true", params={"limit": 1})
+        q = inner.execute.call_args.args[0]
+        assert "NOT EXISTS" not in q
+        assert "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: t.turn_id})" in q
+        _marker_guards(q)
