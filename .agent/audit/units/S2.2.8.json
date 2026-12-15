@@ -46,6 +46,42 @@
     {
       "id": "I5",
       "text": "Ingest-apply projections claim only their own operation-scoped receipts (consolidation without an operation id never claims them), refuse unless the live listing reproduces the approved manifest or the journal holds it on resume, and are APPLIED only when every approved receipt is complete with no erasure-excluded namespace. The scalar View writer does not check the erasure fence, so that path relies on the required offline-snapshot attestation, not on fencing in this code, to close the erasure race."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/view_projection_repair.py: `claim_pending` raises ValueError for a blank owner_id, a limit below 1, or a lease_seconds below 1 (112-118). Without an `operation_id` it excludes receipts whose `operation_kind` is in OPERATION_SCOPED_KINDS (INGEST_APPLY_SCALAR_REBUILD), so the consolidation scheduler never rebuilds an ingest-apply target at its own time and settings (129-136, 78-82). With an `operation_id` it claims only that producer's receipts (129-131), and a `namespaces` list filters by the receipt scope, with a blank name read as `default` (125-128). Eligibility is pending, failed or legacy blocked, or a claimed row whose lease has expired (141-143), and it is re-checked after the dummy `claim_lock_version` write has taken the row lock (150-155)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/view_projection_repair.py: the claim statement locks the namespace fence node, creating it at generation 0 if it is missing, and stamps the claimed fence generation and the claimed identity fields (view_key, kind, subtype, source_family, namespace, subject_uuid, predicate, domain) on the receipt (165-187). It increments `attempt_count`, issues a fresh random claim_token and sets the lease expiry (172-177), and returns rows in repair_key order (203). `ViewProjectionRepairClaim.from_row` defaults a missing namespace and namespace_key to `default` and a missing fence generation or attempt count to 0 (68-74)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/view_projection_repair.py: `complete` succeeds only when the receipt is still claimed by the same owner and token with an unexpired lease, and each identity field still equals its claimed copy (319-331). It also needs the namespace fence generation to equal the claimed generation (332-333). If a current non-retired View exists under the claimed view_key, every version must still match the claimed kind, subtype, namespace, subject, predicate and domain, and no current View at all is accepted (334-352). It returns True only when exactly one receipt was completed (363). `fail` and `terminal_not_rebuildable` go through `_finish_with_error`, which requires the same owner, token and unexpired lease, truncates the message to 4000 characters, clears the lease and counts the failure (408-442)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/view_projection_repair.py: `release` returns a claimed receipt to pending, conditional on the same owner, token and unexpired lease, and undoes the claim-time attempt increment without going below 0, without recording a failure (377-397). `produce_scalar_rebuild_receipts` raises ValueError for a blank operation_id (252-253) and MERGEs one pending receipt per target in batches of 500, setting fields only ON CREATE, so a resumed run creates none that exist and the count returned is only the newly created ones (255-296). Its repair key embeds the operation id, kind, namespace and subject (453-457), and its view_key is synthetic (`ingest-apply:<kind>:<subject>`), so no real View can match it (286). `list_scalar_rebuild_subjects` unions subjects with a typed assertion and subjects with a current non-retired scalar View, within the given namespaces, so a subject is never missed (215-237). `receipt_status_counts` counts receipts by status for one operation id (298-307)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/view_projection_repair.py: `ViewProjectionRepairService.run_pending` claims once, then dispatches and finalizes each claim in order (100-127), counting a transition that returns False as `lost_claim` rather than as its outcome (118-127). `_dispatch` maps scalar_state and scalar_history to their rebuilders with `source=view-projection-repair` and the pinned as_of, after failing a receipt that lacks view_key or subject_uuid (150-168). It returns terminal_not_rebuildable for timeline, for admission_audit and for an unknown kind (170-193), fails a counter (177-182), and turns any other exception into a `failed` outcome with the exception text (199-200). `_rebuild_outcome` is `complete` only when the result's `complete` is truthy, and otherwise fails with the reason, the first non-empty of failed_slots, stale_skipped or abstained, a string error, or a generic message (215-228)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/view_projection_repair.py: a `GraphOperationNotImplemented` from a rebuild is re-raised past the dispatch catch-all (194-198), and `run_pending` first releases the current claim and every undispatched claim of the pass, then re-raises, so the abort neither fails a receipt nor burns retry budget (113-117). `_release_claims` is best effort: it does nothing when the store has no `release`, and a release error is logged and never masks the surfaced error (130-142). `_transition` routes complete, terminal_not_rebuildable and everything else to the store's complete, terminal_not_rebuildable and fail (202-212)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/ingest_apply_projections.py: `pinned_as_of` refuses an `--as-of` that is not an ISO timestamp or that has no UTC offset, with ApplyRefused, and normalizes the result to UTC (50-58). `list_targets` returns the sorted (kind, namespace, subject) targets, with scalar_history added only when that setting is on (69-79). `build_manifest` and `run_identity` include the snapshot, sorted namespaces, as_of, settings and the declared stage version, and the identity omits the target list so a resume can match a changing target set (87-111). `dry_run` writes nothing and returns the manifest SHA and the target counts (114-142)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/ingest_apply_projections.py: `apply` refuses a negative `max_rebuilds` (183-184), checks the scope (185), and on a first run recomputes the manifest from live targets and refuses with ApplyRefused unless its digest equals the approved SHA, while a resume uses the journaled targets (189-203). A run already APPLIED is trusted only if the live receipt counts show every target complete, since a re-restored copy keeps the journal (209-217). When the run had produced receipts and some are gone, it refuses (223-233). Receipts are produced in batches of RECEIPT_BATCH with a heartbeat between them, then marked produced (235-242). The loop stops at the rebuild budget, when every namespace has an erasing state, when nothing is claimed, or after MAX_IDLE_PASSES passes with no completion (250-287), and each pass runs only for non-excluded namespaces and this run's operation id (254-266)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/ingest_apply_projections.py: the final state is APPLIED only when every target receipt is complete and no namespace was excluded for erasure (293-303); otherwise it is INCOMPLETE with a stopped reason of receipts_leased or not_rebuilt when none was set (306-309). LeaseLost during receipt production, the passes or finish returns a LEASE_LOST report (243-245, 288-291, 300-302), while a LeaseLost raised elsewhere is re-raised (311-312). Any other exception releases the run with `release_on_error` and then re-raises (313-316)."
     }
   ],
   "audits": [

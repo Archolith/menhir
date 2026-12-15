@@ -75,6 +75,138 @@
     {
       "id": "I6",
       "text": "On FalkorDBLite, dirty_target_in_transaction and writing materializers compose the queue/certification writes and the host's edits into one native atomic command via a write plan (snapshots before writes, no reads after staging, no writes after an unguarded read), failing closed with GraphOperationNotImplemented or FalkorAtomicWriteUnsupported outside that discipline and returning a deferred token whose attributes raise if read."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/cli/projection_ops.py: the `menhir projections` Typer app (19-23) is mounted by src/menhir/cli/__init__.py:18,62. Commands list/held/quarantined/migrate/retire (63-123) each delegate to services.projection_operator through `_run` (53-60), which opens the graph with `_queue` (34-45) and builds `build_graph_backend(graph).projection_lifecycle()`. Exit codes: `_emit` exits 0 when result['ok'] is truthy and 1 otherwise (48-50); any Exception from `_queue` or the operation prints {ok: false, failed: true, error} and exits 3 (57-59). `held` and `quarantined` bound --limit to 1..500 through Typer (75, 90). `retire` is a dry run unless --apply (115, 122); `migrate` has no apply flag and always passes the default apply=True (103-106)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/projection.py: `ProjectionTarget` (30-56) is frozen, requires a non-blank subject_id, a non-blank namespace when given, and a tuple-of-str key (38-47); `sort_key` (49-56) orders namespace-less targets first (0 vs 1), then namespace, subject_id, key. `ProjectionMaterialization` requires a non-empty, duplicate-free contributor_ids tuple (70-73, `_validate_ids` 211-219); `ProjectionAbstention` and `ProjectionRetirement` require a non-blank reason and allow empty contributors (84-86, 97-99). `ProjectionDefinition.__post_init__` (131-147) requires version int >= 1 (bool rejected), a non-empty frozenset of input types, and callable resolvers and fold."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/domain/projection.py: `ProjectionRegistry` (150-201) is immutable and additive: the constructor raises ValueError on a duplicate definition_id (163-166), `with_definition` raises when the id is already registered (197-200) and returns a new registry, and `definitions` is sorted by id (176-178). Replacement and version publication are deliberately not here (153-156); they live in the lifecycle repository."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/domain/projection.py: `evaluate_projection` (255-303) is a pure function. It ignores assertions whose resolved type is not in input_assertion_types (280-281), raises ValueError on a duplicate assertion id (285-286), skips targets resolved to None (290-291), requires a ProjectionTarget otherwise (292-293), then calls the fold once per target, targets ordered by sort_key and assertions ordered by id (296-301). `_validate_outcome` (223-251) rejects a non-outcome (229-233), an outcome for a different target (234-235), a Materialization whose view_kind differs from output_view_kind (236-240), and any contributor or counterevidence id outside that target's input ids (242-250)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/domain/projection_lifecycle.py: the error hierarchy is ProjectionLifecycleError(RuntimeError) (31) with five subclasses: DefinitionNotPublished (35), StaleProjectionDefinition (39), StaleProjectionWork (43), WorkAlreadyCompleted (47) and LifecycleCorruption (51). `_require_version` (60-63) rejects bool and any value below 1, or below 0 with allow_zero. The frozen dataclasses validate in `__post_init__`: ProjectionWorkToken (66-86) non-blank work_key/definition_id/reason, versions >= 1, ProjectionTarget, bool target_present; ProjectionDefinitionPublication (89-109) allows invalidated_targets 0; ProjectionFreshnessCertificate (112-136) requires non-blank projection_hash and derivation_id."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/domain/projection_lifecycle.py: `ProjectionFreshnessAssessment` (142-190) accepts only state fresh/stale/unavailable (161-162), a non-blank reason, and version/generation fields that are None or >= 1; only `applied_generation` may be 0 (169-182). `fresh` and `stale` are read-only properties of `state` (184-190)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/projection_lifecycle_types.py: `ProjectionLifecycle` (16-77) is a structural Protocol listing the backend-neutral operations: work_key, activate, publish_definition, dirty_targets, pending, commit, retained_work, retained_count, retained_token, quarantined_work, definition_current_version, definition_summaries, preparation_reports, record_preparation_report, resolve_retained_work_at_version, migrate_retained_work and retire_retained_work. It does not list retire_targets, reconcile_all_targets, dirty_target_in_transaction, assess_freshness or quarantined_pending_count, which both concrete repositories implement."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository.py: facade for the Neo4j lifecycle repository. `ProjectionLifecycleRepository(_ProjectionLifecycleWritesMixin, _ProjectionLifecycleReadsMixin)` (32-37) holds `_neo4j` and `_commit_timeout_s`. `__all__` (24-29) re-exports MaterializationCallback, PROJECTION_LIFECYCLE_SCHEMA_QUERIES, projection_lifecycle_schema_queries and the class; the method bodies live in the _writes and _reads modules."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_schema.py: PROJECTION_LIFECYCLE_SCHEMA_QUERIES (9-22) is six additive `IF NOT EXISTS` statements: unique constraints on ProjectionDefinitionState.definition_id, ProjectionWorkState.work_key, ProjectionDerivationReceipt.receipt_key and ProjectionPreparationReport.report_key, plus indexes on ProjectionWorkState.definition_id and ProjectionDerivationReceipt.derivation_id. `projection_lifecycle_schema_queries()` (25-28) returns a fresh list copy, so callers cannot mutate the tuple."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_encoding.py: identity encoding shared by the Neo4j and Falkor repositories. `_target_json` (42-43) is sort_keys, compact separators, ensure_ascii=False JSON of {namespace, subject_id, key} (28-39). `_work_key` (76-78) is sha256 of definition_id, a NUL byte and the target JSON; `_receipt_key` (81-82) is sha256 of work_key, NUL and generation. `_target_from_json` (46-73) raises ProjectionLifecycleCorruptionError for invalid JSON, a non-object, or a payload that fails ProjectionTarget. `_unique_targets` (85-95) raises ValueError on a duplicate and returns targets sorted by sort_key."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_encoding.py: `_work_token_from_row` (98-133) raises ProjectionLifecycleCorruptionError when the stored work_key differs from the key recomputed from definition_id and target (102-106), when definition_version or generation does not parse as int (107-113), when target_present is not a bool (114-118), or when ProjectionWorkToken validation fails (120-133). This is the check every read path uses to decide a row is corrupt and may be quarantined. `MaterializationCallback` (136) is Callable[[Neo4jTransaction, ProjectionWorkToken], str]; `_require_nonblank` (22-25) strips and returns the value."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_writes.py: `publish_definition` (87-192) runs in one write transaction. It MERGEs the ProjectionDefinitionState row and bumps coordination_epoch to take the row lock (108-113). A stored version above the new one raises StaleProjectionDefinitionError (126-130); an equal version with a different semantic hash raises ProjectionLifecycleCorruptionError (131-135); an equal version with the same hash is idempotent and returns changed=False (136-142). On a real bump (144-190) work at the previous version that is still pending gets review_definition_version and review_generation set (retained, 154-157), while settled work is requeued under the new version with a generation +1 and its certification cleared (158-170); invalidated_targets counts only the settled ones (171, 189)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_writes.py: `_dirty_targets_tx` (224-308) MERGEs one ProjectionWorkState per target and advances its generation (260-277) unless the row is a non-quarantined generation retained for review (254-259). A retained row makes the call raise StaleProjectionWorkError (299-300). A quarantined generation is superseded and its stored target_json is replaced (257-258, 261-265). It raises ProjectionLifecycleCorruptionError when not every requested row comes back (295-298) or the returned target set differs (302-307). `dirty_targets` (310-341) and `retire_targets` (343-374) differ only in target_present True/False; both require the definition to be current under its lock via `_require_current_definition` (194-222), which raises DefinitionNotPublished, Corruption (not unique) or StaleProjectionDefinition."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_writes.py: `dirty_target_in_transaction` (376-393) queues one target inside the caller's transaction and must be called before the host changes its input rows so every writer takes the definition lock first (379-383). `_resolve_retained_work` (433-502) requires a token older than the definition version it resolves under (444-445). Under the definition lock it matches the exact retained generation, target presence and review markers, and refuses a quarantined one (456-468). It removes the review markers, raises StaleProjectionWorkError when no row matches (486-487) or the target differs (490-491), then requeues through `_dirty_targets_tx` with target_present false when retiring (492-499). `migrate_retained_work` (395), `retire_retained_work` (405) and `resolve_retained_work_at_version` (415-431, version must be an int >= 2) are thin wrappers."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_writes.py: `reconcile_all_targets` (504-598) reads every ProjectionWorkState of the definition (530-545), raises ProjectionLifecycleCorruptionError for work at a non-current version that is not retained (549-555) or duplicate target identities (557-560), then dirties targets that are missing or absent in the desired set as present (564-568) and present targets omitted from it as absent (569-573). Unchanged membership advances no generation. `record_preparation_report` (47-79) MERGEs one node per definition and host (key joined with \\x1f, 74), never lets a non-done report overwrite a done one at the same installed_version (62-63), and deletes reports of that definition untouched for 30 days (69-71)."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py: `pending` (52-86) validates limit >= 1 and definition_version >= 1, and rejects a version without a definition_id (79-80). An unscoped call goes to `_pending_unscoped` (338-360), which is strict and raises on any corrupt row through `_pending_token` (316-336). A scoped call goes to `_pending_scoped` (362-436), which pages with an already-seen key list, skips quarantined generations (382-383), quarantines corrupt rows and keeps scanning (423-428), and raises ProjectionLifecycleCorruptionError once the scan budget max(1000, 10*limit) is used without filling the limit (431-435). A version-scoped read returns only work whose own version and the shared-current version both equal it (386-388)."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py: `_quarantine_pending_generation` (438-495) first bumps the row's coordination_epoch to take its lock, then marks quarantine only if the row is still the exact generation, target and review state that was read (456-483), logging a warning either way (485-495). `retained_work` (88-162) pages by work_key over `_RETAINED_PREDICATE` (36-41), quarantines malformed rows and continues (150-154), stops on a short page (155-156), and raises after max(1000, 10*limit) quarantines (157-161). `retained_count` (164-178) counts without parsing. `retained_token` (234-262) returns the retained generation under a work_key, or None, and raises on a duplicate (260-261)."
+    },
+    {
+      "id": "I24",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py: `commit` (517-675) fences, materializes, receipts and certifies one generation in one write transaction. It requires the current definition (543-547), re-reads the work row under a coordination_epoch bump (548-564), and raises Corruption if the persisted identity differs (570-577), StaleProjectionWorkError if the generation or presence differs (578-584), Corruption for a quarantined generation (586-592), AlreadyCompleted if applied_generation equals the token's (593-596) and StaleProjectionWorkError if it is above it (597-600). Only then does it call `materialize(tx, token)` and require a non-blank hash (602-603). The certification MERGE matches every receipt field and the hash (613-631); no match raises Corruption (658-661), which rolls the materialization back. timeout_s overrides the repository default (672-675)."
+    },
+    {
+      "id": "I25",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py: `assess_freshness` (677-869) requires definition_id and a ProjectionTarget and returns state `unavailable` for definition_not_published (731-742) or target_not_registered (745-753); it raises Corruption when work exists without a definition (732-735), the work_key resolves to another definition or target (754-762), work is at a non-current version and not retained (772-775), or the generations are invalid (776-779). Retained work is `stale` with reason version_review_required (815-820), a missing current hash is `unavailable` (821-826), and otherwise it collects every failed certification and receipt check (828-857), returning `stale` with them joined by commas, or `fresh` with certified_current (859-869)."
+    },
+    {
+      "id": "I26",
+      "text": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py: `definition_summaries` (277-314) counts, per published definition, still-pending work that is not quarantined at the shared-current version (`pending`), non-quarantined work held for review below it (`held`), and quarantined work (`quarantined`). `quarantined_work` (180-214) returns raw rows with target_json cut to 200 characters (208). `preparation_reports` (216-232) returns stored host reports, optionally for one definition. `definition_current_version` (264-275) returns None for an unpublished definition and raises Corruption when the id is not unique. `quarantined_pending_count` (497-515) counts quarantined still-dirty work."
+    },
+    {
+      "id": "I27",
+      "text": "src/menhir/services/projection_operator.py: operator functions over a `ProjectionOperatorQueue` Protocol (25-44) that return JSON-ready dicts with an `ok` flag. `list_definitions` (61-86) adds each definition's preparation reports and an `attention` list for reports at the current installed version with failed > 0 or a note (76-81). `list_held` (105-129) returns ok false for an unpublished definition (110-111), an empty page when current < 2 (112-113), and ok false with a pointer to `menhir projections quarantined` when the held read raises ProjectionLifecycleCorruptionError (118-122). `next_after` is set only when the page is full (101, 128). `list_quarantined` (89-102) is read-only."
+    },
+    {
+      "id": "I28",
+      "text": "src/menhir/services/projection_operator.py: `resolve_held` (141-201) refuses, without raising, an action other than migrate/retire (159-160), a blank or over-100-character or non-printable --by (132-138, 161-163), a blank work key (164-165), no held work under the key (167-172), a generation that no longer matches (173-178) and a shared-current version that no longer matches current_version (179-188). With apply=False it returns a dry-run result and writes nothing (189-194). Otherwise it calls `resolve_retained_work_at_version` with reason `operator_<action>:<by>` (195-198); ProjectionLifecycleError and ValueError become ok false (199-200)."
+    },
+    {
+      "id": "I29",
+      "text": "src/menhir/services/projection_reconciliation.py: `ProjectionWorkerRegistration` (19-30) pairs a ProjectionDefinition with a materializer, an optional semantic_hash (publish at startup only when set) and an optional on_retained_work policy. `ProjectionReconciliation.__post_init__` (40-50) raises ValueError unless the certificate matches its token on definition id, version, target, generation and target_present. `ProjectionReconciler.commit_tokens` (95-118) requires a non-blank operation_id (98-100), rejects tokens of another definition or version (105-108), and commits each with derivation_id = sha256 of prefix, operation_id, work_key and generation joined by NUL (109-116). `drain_pending` (127-128) reads pending work for its own definition and exact version (120-125) and commits it."
+    },
+    {
+      "id": "I30",
+      "text": "src/menhir/services/projection_upgrade.py: `publish_projection_definitions` (101-115) publishes only registrations that have a semantic_hash and calls queue.activate() once first; `_publish_one` (135-152) turns StaleProjectionDefinitionError into a report with published=False and note older_than_shared (140-148), and a published definition above version 1 starts in state running (151). A semantic hash change without a version bump propagates as ProjectionLifecycleCorruptionError (105-109). `prepare_projection_definitions` (118-132) is for tools and tests only (121-124). `ProjectionUpgradeReport` (74-95) is frozen and `as_dict` (89-95) lists its ten fields."
+    },
+    {
+      "id": "I31",
+      "text": "src/menhir/services/projection_upgrade.py: `RetainedWorkResolver` (155-290) asks the registration's on_retained_work policy about retained work in pages of 100 (41, 223-226), resumably: `_after` keeps the last work_key handled (245). A concurrent `run` returns the current report without working (205-206). It checks `should_stop` before each item (242-243, state stopped) and the budget after each item (255-256). Without a policy it only counts held work (216-220). A corrupt page is retried up to 5 consecutive times, then the pass ends with note retained_read_failed (227-239). A newer published version ends the pass with superseded_during_startup (246-251). `_resolve_token` (305-341) turns a policy exception, a non-str or unknown action into `failed` and StaleProjectionWorkError into `concurrent`; a progress-callback failure is only logged (282-290)."
+    },
+    {
+      "id": "I32",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle.py: facade for the FalkorDB implementation. `FalkorProjectionLifecycleRepository` (105-132) composes ProjectionDefinitionMixin, ProjectionPendingMixin, ProjectionFreshnessMixin, ProjectionRetainedMixin and ProjectionReconcileMixin (48-52, 105-111). Its `__all__` (54-102) re-exports the _core constants, the _tx helpers and the encoding helpers so older imports keep working (40-41). `activate` (126-132) runs `_FALKOR_INDEX_DDL` and ignores only errors containing 'already indexed'; `_lock_key` (122-124) is `projection:<definition_id>`; `work_key` (118-120) delegates to the shared `_work_key`."
+    },
+    {
+      "id": "I33",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_core.py: constants only. `_FALKOR_INDEX_DDL` (14-21) is six CREATE INDEX statements, with no unique constraints unlike the Neo4j schema. `_RETAINED_PREDICATE` (36-41) and `_REPORT_FIELDS` (44-46) mirror the Neo4j copies in projection_lifecycle_repository_reads.py:36-41 and writes.py. `_DIRTY_TARGETS_BODY` (49-78) computes `retained` from the review markers only (57-59), without the quarantine exclusion that the Neo4j `_dirty_targets_tx` has (writes.py:254-259). `_DEFINITION_GUARD` (96-100) matches the current definition version and bumps coordination_epoch. The module-level `logger` is named after the facade module (11)."
+    },
+    {
+      "id": "I34",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py: `FalkorTxAdapter` (19-82) is the transaction stand-in handed to materializers by the Falkor `commit`. It fails closed with FalkorAtomicWriteUnsupported when a write is staged after an unguarded read (61-63, 71-74) and when a read is issued via execute after writes were staged (76-80). Reads go through `snapshot(query, order_by=...)` so they are re-validated at commit (44-51); a statement counts as a write when a write keyword remains after literals and comments are stripped (15-16, 70). `_DeferredWorkToken` (85-99) raises NotImplementedError on any attribute access, because the generation is assigned server-side. `_require_retained_version` (102-104) needs an int >= 2."
+    },
+    {
+      "id": "I35",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py: `ProjectionDefinitionMixin.publish_definition` (86-169) mirrors the Neo4j version rules (stale 109-113, hash mismatch 114-118, idempotent 119-125, bump with retain and requeue 126-169) but takes `fence_locks.hold(_lock_key)` instead of a transaction (93) and uses falkor_now() timestamps. `_require_current_definition` (25-46) bumps coordination_epoch only when `coordinate` is true. `_dirty_targets_locked` (48-84) returns tokens sorted by sort_key and raises StaleProjectionWorkError for retained rows (79-82), but it does not recheck the returned target set the way the Neo4j `_dirty_targets_tx` does (302-307). `dirty_targets` (171-193) and `retire_targets` (195-217) hold the same lock key and differ only in target_present."
+    },
+    {
+      "id": "I36",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py: `assess_freshness` (26-110) is a coarser check than the Neo4j one. It returns `unavailable` for an unpublished definition or an unregistered target (60-77) and otherwise `fresh` with certified_current only when the applied and certified generations, certified version, certified hash, derivation id and receipt key and hash all agree (86-95), else `stale` with the single reason stale_or_uncertified (97-98); it has no version_review_required or per-receipt reasons. `dirty_target_in_transaction` (112-165) requires a FalkorWritePlan, else raises GraphOperationNotImplemented (133-137), stages the definition guard and dirty-target body with required=1 (144-164), and returns a `_DeferredWorkToken` (165). `quarantined_pending_count` (167-184) matches the Neo4j count."
+    },
+    {
+      "id": "I37",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py: `pending` (21-83) never quarantines: an unscoped read (28-49) and a scoped read (51-83) pass each row through `_work_token_from_row`, so one corrupt row raises ProjectionLifecycleCorruptionError instead of being skipped as in the Neo4j `_pending_scoped`. The scoped read excludes quarantined generations (58-59) and applies the same exact-version filter (61-63). `commit` (85-296) ignores timeout_s (93), runs under `fence_locks.hold` (99), repeats the Neo4j fence checks (121-157), and checks a pre-existing receipt's identity before materializing (170-187). The certification statement (194-238) is composed with the materializer's staged writes into one atomic command when any exist (245-274), and a rollback raises StaleProjectionWorkError (262-265); otherwise it runs alone (276-296)."
+    },
+    {
+      "id": "I38",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py: `ProjectionRetainedMixin` carries the read-side retained and quarantine queries, line for line like the Neo4j reads mixin but over `self._repo`: `retained_work` (25-99) with quarantine of malformed rows and the max(1000, 10*limit) budget, `retained_count` (101-115), `quarantined_work` (117-151), `preparation_reports` (153-169), `retained_token` (171-199), `definition_current_version` (201-212) and `definition_summaries` (214-251). `record_preparation_report` (253-287) uses falkor_now()/falkor_cutoff(days=30) parameters instead of datetime() (283-284) and keeps the done-not-overwritten rule (268-269)."
+    },
+    {
+      "id": "I39",
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py: `_quarantine_pending_generation` (22-48) is one MATCH/SET statement guarded on the exact version, generation, target and review state (25-32); unlike the Neo4j version it does not bump coordination_epoch first and never logs. `_resolve_retained_work` (90-169) requires an older token of the same definition (101-107), takes the definition lock, and in one statement verifies the retained generation, target and non-quarantine before removing the review markers and advancing the generation (118-141); no row raises StaleProjectionWorkError (163-166). `reconcile_all_targets` (171-305) mirrors the Neo4j diff of present and absent targets and applies additions and removals in one statement (249-295); its `retained` computation (258-260) has no quarantine exclusion, so a quarantined retained generation raises StaleProjectionWorkError (300-303) instead of being superseded."
     }
   ],
   "audits": [
