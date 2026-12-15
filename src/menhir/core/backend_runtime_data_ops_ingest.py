@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Any
+from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.text_io import read_text_utf8
 from menhir.services.project_ingest import build_project_narrative
 from .request_context import get_request_tier
@@ -126,7 +127,8 @@ class IngestScanMixin:
             return resolution.as_dict()
 
         content_raw = await asyncio.to_thread(read_text_utf8, p)
-        content_excerpt = content_raw[:2000]
+        # Scrub before slicing so a credential cut by the 2000-char boundary is still recognised.
+        content_excerpt = str(ensure_scrubbed(content_raw))[:2000]
         narrative = content_raw[:4000]
 
         await asyncio.to_thread(

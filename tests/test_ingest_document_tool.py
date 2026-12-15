@@ -254,5 +254,5 @@ def test_episode_queue_error(tmp_path) -> None:
     with patch("menhir.mcp.tools.ingest.ingest_document.get_mcp_session", return_value=_mock_session()):
         result = asyncio.run(tool.endpoint(path=str(doc)))
 
-    assert "episode queue error" in result
-    assert "neo4j down" in result
+    assert "episode queue error (RuntimeError)" in result
+    assert "neo4j down" not in result

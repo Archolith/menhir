@@ -14,10 +14,7 @@ from uuid import (
     uuid5,
 )
 
-from menhir.domain.secret_scrub import (
-    redact,
-    resolve_policy,
-)
+from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.structure_paths import normalize_query_path
 from menhir.domain.utils import (
     source_confidence_for,
@@ -122,14 +119,12 @@ def _scrub_signature(signature: str) -> str:
     """Redact recognised credentials in a symbol signature before it is stored.
 
     The scanner already elides text literals from defaults; this covers signatures that reach
-    the writer another way (caller-built structure payloads). A signature with no quote has no
-    string literal left to hold a credential, so the detector is skipped for speed.
+    the writer another way (caller-built structure payloads), including unquoted tokens, and
+    follows the configured policy (``refuse`` raises, ``off`` stores as given).
     """
-    if not signature or ("'" not in signature and '"' not in signature):
+    if not signature:
         return signature
-    if resolve_policy() == "off":
-        return signature
-    return redact(signature)[0]
+    return str(ensure_scrubbed(signature))
 
 
 def _set_properties(record: dict[str, Any], keys: tuple[str, ...]) -> dict[str, str]:

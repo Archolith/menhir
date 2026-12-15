@@ -50,6 +50,22 @@
 - `test_erasure_coordinator.py` checks the persisted inventory after an interrupted SQLite purge.
 - `erasure_compensation.py` clears pending twin work only after the coordinator confirms success.
 - `test_erasure_compensation.py` covers rejected outcomes, retry success and the unlinked twin sweep.
+## 2026-12-15 - Credential scrub on read paths, remaining writers and error text
+
+- Recall results are scrubbed in every text field (authority layer, review reason, stale-anchor and
+  provenance fields, note, query, search error, trace), off the event loop. When the scan fails the
+  existing note is dropped with the rest. `recall_history`, `recall_timeline`, the remote
+  `BackendClient` and Explorer kwargs-only `TemplateResponse(name, context=...)` are scrubbed too.
+- Also scrubbed before storage: pending episode names, artifact ids, anchors and evidence, work
+  artifact titles and code refs, todo `code_ref` (both engines), structure descriptions, docstrings
+  and signatures (unquoted tokens included; `refuse` is honoured), the document ingest excerpt and
+  Explorer lab runs.
+- Errors and logs carry the exception class, not its text: `ingest_document`, the hook, LLM retry
+  logs, the identity-gate veto log and snapshot promotion. A driver error in the idempotency lookup
+  returns a FAILED result. `menhir secrets scan` reports a busy or failing store and exits 2.
+- Erasure re-derivation no longer sends the existing fact text to the model, so deleted source
+  content cannot survive the rewrite.
+
 ## 2026-12-15 - Credential scrub and scan fixes
 
 - Multi-line PEM private keys are redacted whole (header, body and footer; an unterminated block to
