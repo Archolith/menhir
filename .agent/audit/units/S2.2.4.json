@@ -59,7 +59,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/reversion_repository.py: `PerceptionReversionRepository` (59-140) holds the scalar-lane rule-B queries, all scoped by tenant_scope_cypher plus claim ordinal 0 and the page turn ids (45-48), and every method returns an empty result without querying when the turn id list is empty after `_ids` drops falsy values (55-56, 71-73, 90-92, 109-111, 129-131). The three rank-gated methods (`scalar_prior_version_rows`, `scalar_owed_subjects`, `retire_scalar_prior_version`) also return empty when perceiver_rank <= 0, so a downgrade or non-SemVer version (rank 0) retires nothing (72-73, 110-111, 130-131). `scalar_current_version_spans` has no rank gate and skips pending-binding rows (95)."
+      "text": "src/menhir/infrastructure/reversion_repository.py: `PerceptionReversionRepository` (59-140) holds the scalar-lane rule-B queries, all scoped by tenant_scope_cypher plus claim ordinal 0 and the page turn ids (45-48), and every method returns an empty result without querying when the turn id list is empty after `_ids` drops falsy values (55-56, 71-73, 90-92, 109-111, 129-131). The three rank-gated methods (`scalar_prior_version_rows`, `scalar_owed_subjects`, `retire_scalar_prior_version`) also return empty when perceiver_rank <= 0, so a non-SemVer or out-of-range version (rank 0) retires nothing, while a downgrade to a lower valid SemVer has a positive rank and is not gated (72-73, 110-111, 130-131). `scalar_current_version_spans` has no rank gate and skips pending-binding rows (95)."
     },
     {
       "id": "I9",
@@ -67,7 +67,7 @@
     },
     {
       "id": "I10",
-      "text": "src/menhir/services/scalar_consolidation.py: `select_scalar_targets` (128-144) warns once per process when the graph holds no user TurnEvidence (18-34, never raises), returns an explicit `namespaces` list as is, and otherwise snapshots dirty namespaces via asyncio.to_thread with the max_namespaces limit (138-144). `run_scalar_consolidation` (147-446) fails closed on activation: ScalarStateActivationError or ScalarStateNotActivatedError from `ensure_activated` disables the scalar path, logs a warning and reports every target as namespaces_failed, leaving them dirty for retry (194-214); the repair branch and the page loop run only when the service exists, else every repair counter is 0 (216, 412-420). The retire rank is 0 (no retirement) when the graph lacks `retire_scalar_prior_version` (187-188)."
+      "text": "src/menhir/services/scalar_consolidation.py: `select_scalar_targets` (128-144) warns once per process when the graph holds no user TurnEvidence (18-34, never raises), returns an explicit `namespaces` list as is, and otherwise snapshots dirty namespaces via asyncio.to_thread with the max_namespaces limit (138-144). `run_scalar_consolidation` (147-446) fails closed on activation: ScalarStateActivationError or ScalarStateNotActivatedError from `ensure_activated` disables the scalar path, logs a warning and reports every target as scalar_namespaces_failed, leaving them dirty for retry (194-214); the repair branch and the page loop run only when the service exists, else every repair counter is 0 (216, 412-420). The retire rank is 0 (no retirement) when the graph lacks `retire_scalar_prior_version` (187-188)."
     },
     {
       "id": "I11",

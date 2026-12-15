@@ -66,7 +66,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/infrastructure/view_query_repository.py: `fetch_current` refuses a non-string, blank or invalid namespace with ValueError and then looks up the kind's key, so there is no implicit default namespace (64-68). `record_metric` raises ValueError for a blank `receipt_op_id` (138-142), and writes the counter kind as a METRIC with no name_embedding and no episode uuids, `type` forced to METRIC and the receipt id both stamped and refreshed on an unchanged value (143-165). `fetch_metric_state` returns the newest current version, ordered by created_at then uuid, together with `current_count` so a duplicate set cannot read as clean, and None when there is no current version (194-206). `list_metrics` is the only listing that returns :Metric nodes (221-242)."
+      "text": "src/menhir/infrastructure/view_query_repository.py: `fetch_current` refuses a non-string, blank or invalid namespace with ValueError and then looks up the kind's key, so there is no implicit default namespace (64-68). `record_metric` raises ValueError for a blank `receipt_op_id` (138-142), and writes the counter kind as a METRIC with no name_embedding and no episode uuids, `type` forced to METRIC and the receipt id both stamped and refreshed on an unchanged value (143-165). `fetch_metric_state` returns the newest current version, ordered by created_at then uuid, together with `current_count` so a duplicate set cannot read as clean, and None when there is no current version (194-206). `list_metrics` lists :Metric nodes (221-242); `metric_history` also returns Metric nodes, as the full value history of one Metric (212)."
     },
     {
       "id": "I10",

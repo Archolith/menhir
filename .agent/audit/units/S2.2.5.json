@@ -89,7 +89,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/domain/count_match.py: pure related-count rules shared by the fold and the runner, no I/O. status_of (116-126) maps an unknown or missing count_status to 'uncertain', except a row with no status stamped by a perceiver_version lacking the '+m' suffix, which is 'counted' (a carried pre-match row; decide never revisits it). family_tokens (65-75) lowercases, drops action and stop words, singularises and de-duplicates in order; family_attribute (83-89) returns '' for an empty family (the row then keeps its own attribute) and otherwise '<tokens>_count' or '<tokens>_spend' for money; match_slot_row (102-113) returns a copy with a family-keyed attribute and blank scope and never mutates the stored row."
+      "text": "src/menhir/domain/count_match.py: pure related-count rules shared by the fold and the runner, no I/O. status_of (116-126) maps an unknown or missing count_status to 'uncertain', except a row with no status stamped by a perceiver_version lacking the '+m' suffix, which is 'counted' (a carried pre-match row; decide never revisits it). family_tokens (65-75) lowercases, drops action and stop words, singularises and de-duplicates in order; family_attribute (83-89) returns '' for an empty family (the row then keeps its own attribute) and otherwise '<tokens>_count' or '<tokens>_spend' for money; match_slot_row (102-113) returns the row itself when there is no family attribute, otherwise a copy with a family-keyed attribute and blank scope, and never mutates the stored row."
     },
     {
       "id": "I9",
@@ -113,7 +113,7 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py: Falkor twins of the counting fence and occurrence queries (part of the _turn_evidence_cypher facade). claim_counting_namespace_falkor (22-56) takes or renews the CountingConsolidationWatermark lease only when it is unowned, expired or already owned by the run, bumping epoch and returning rebuild_subjects, and returns None otherwise; renew_counting_claim_falkor (59-86) and release_counting_claim_falkor (89-110) match on owner and incarnation (renew also on epoch) so a lost fence is a no-op, and release removes only the rebuilt subjects from the rebuild list. Instants are passed as encoded strings from _parse_iso/encode_instant rather than Cypher datetime(); advance_counting_cursor_falkor (113-150) returns the raw rows and the caller judges the fence, unlike the Neo4j mixin which raises CountingFenceLost."
+      "text": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py: Falkor twins of the counting fence and occurrence queries (part of the _turn_evidence_cypher facade). claim_counting_namespace_falkor (22-56) takes or renews the CountingConsolidationWatermark lease only when it is unowned, has no lease expiry, is expired or is already owned by the run, bumping epoch and returning rebuild_subjects, and returns None otherwise; renew_counting_claim_falkor (59-86) and release_counting_claim_falkor (89-110) match on owner and incarnation (renew also on epoch) so a lost fence is a no-op, and release removes only the rebuilt subjects from the rebuild list. Instants are passed as encoded strings from _parse_iso/encode_instant rather than Cypher datetime(); advance_counting_cursor_falkor (113-150) returns the raw rows and the caller judges the fence, unlike the Neo4j mixin which raises CountingFenceLost."
     },
     {
       "id": "I15",
@@ -129,7 +129,7 @@
     },
     {
       "id": "I18",
-      "text": "src/menhir/services/counting_consolidation.py: compatibility facade only; it holds no logic. It re-exports the names (including privates and third-party imports such as json, math, uuid4) from counting_consolidation_core, _run, _decide and _rebuild through __all__ (72-130), because existing callers and tests import them from this module path."
+      "text": "src/menhir/services/counting_consolidation.py: compatibility facade only; it holds no logic. It re-exports the names (including privates) from counting_consolidation_core, _run, _decide and _rebuild through __all__ (72-130), which also lists json, math and uuid4 that this module imports directly, because existing callers and tests import them from this module path."
     },
     {
       "id": "I19",
@@ -153,11 +153,11 @@
     },
     {
       "id": "I24",
-      "text": "src/menhir/services/counting_consolidation_run.py: run_counting_consolidation (64-379) is the counting-lane runner. A refused activation (ScalarStateActivationError, ScalarStateNotActivatedError) skips the whole lane (122-124). Targets are the dirty namespaces, plus (under match, if below max_namespaces) namespaces that only have pending decisions, whose listing failure is logged and ignored (136-148). Each namespace is claimed (a None claim counts as busy), and the finally block always releases the claim, passing only subjects whose owed rebuild completed (351-358). CountingFenceLost increments fenced, any other exception increments failed; neither stops other namespaces (344-350)."
+      "text": "src/menhir/services/counting_consolidation_run.py: run_counting_consolidation (64-379) is the counting-lane runner. A refused activation (ScalarStateActivationError, ScalarStateNotActivatedError) skips the whole lane (122-124). Targets are the supplied namespaces when given (136-148), otherwise the dirty namespaces plus (under match, if below max_namespaces) namespaces that only have pending decisions, whose listing failure is logged and ignored (136-148). Each namespace is claimed (a None claim counts as busy), and the finally block always releases the claim, passing only subjects whose owed rebuild completed (351-358). CountingFenceLost increments fenced, any other exception increments failed; neither stops other namespaces (344-350)."
     },
     {
       "id": "I25",
-      "text": "src/menhir/services/counting_consolidation_run.py: per page order (200-313): load batch, prior_version_occurrences, _fence (renew-as-check) before the LLM step, perceive_and_persist with write_guard=_fence and defer_rebuild=True, then the rule-B retire (reversion_carried, retire_prior_version_occurrences with promote_ids), one _rebuild_page, then under match _decide_and_rebuild on the page's bound rows, then advance_counting_cursor on the last row with a cursor_at and a lease renew. A page with no orderable cursor_at logs and breaks without advancing (297-303). After the pages, under match, the undecided sweep (UNDECIDED_SWEEP_LIMIT) and the re-decide pass (MAX_DECIDE_ATTEMPTS, REDECIDE_LIMIT, with the cooldown only for pending-only namespaces) run (323-343). build_counting_context (26-61) returns '' when no claim maps to an episode and, when fenced, wraps the block in a random nonce that appears in no episode text or captured line (59-61)."
+      "text": "src/menhir/services/counting_consolidation_run.py: per page order (200-313): load batch, prior_version_occurrences, _fence (renew-as-check) before the LLM step, perceive_and_persist with write_guard=_fence and defer_rebuild=True, then the rule-B retire (reversion_carried, retire_prior_version_occurrences, with promote_ids passed only when prior and page_ids are non-empty), one _rebuild_page, then under match _decide_and_rebuild on the page's bound rows, then advance_counting_cursor on the last row with a cursor_at and a lease renew. A page with no orderable cursor_at logs and breaks without advancing (297-303). After the pages, under match, the undecided sweep (UNDECIDED_SWEEP_LIMIT) and the re-decide pass (MAX_DECIDE_ATTEMPTS, REDECIDE_LIMIT, with the cooldown only for pending-only namespaces) run (323-343). build_counting_context (26-61) returns '' when no claim maps to an episode and, when fenced, wraps the block in a random nonce that appears in no episode text or captured line (59-61)."
     },
     {
       "id": "I26",
