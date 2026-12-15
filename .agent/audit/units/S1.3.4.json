@@ -84,7 +84,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/infrastructure/graph_text_inventory.py: data-only module. `GRAPH_TEXT_INVENTORY` (153-192) lists each text-holding label or relationship type with its holder selectors and erase action; `Entity` text is inverted, so `is_text_property` (202-206) treats every Entity property outside `ENTITY_STRUCTURAL_PROPERTIES` (67-144) as text and any other label only when the (label, property) pair is listed (195-199). A new Entity property is therefore text by default until added to the structural allowlist."
+      "text": "src/menhir/infrastructure/graph_text_inventory.py: mostly data: two small lookup functions (`inventoried_pairs`, `is_text_property`) over the inventory, no I/O. `GRAPH_TEXT_INVENTORY` (153-192) lists each text-holding label or relationship type with its holder selectors and erase action; `Entity` text is inverted, so `is_text_property` (202-206) treats every Entity property outside `ENTITY_STRUCTURAL_PROPERTIES` (67-144) as text and any other label only when the (label, property) pair is listed (195-199). A new Entity property is therefore text by default until added to the structural allowlist."
     },
     {
       "id": "I12",
@@ -96,7 +96,7 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/services/subject_export.py: `export_subject_data` (185-228) reads the whole suppression state first (210) and refuses with `ExportRefused` if the sidecar is missing or unreadable (`_read_suppression_state` 139-182; a missing `erasure_subjects` table is the only case that returns an empty state, 157-160) or if the requested namespace is under live erasure (212-216). The sidecar is opened with a `mode=ro` URI (`_connect_readonly` 125-136), so the export cannot write. If `_export` raises, the whole output directory is removed with rmtree, whether or not it existed before the call (223-228)."
+      "text": "src/menhir/services/subject_export.py: `export_subject_data` (185-228) reads the whole suppression state first (210) and refuses with `ExportRefused` if the sidecar is missing or unreadable (`_read_suppression_state` 139-182; a missing `erasure_subjects` table returns an empty state at 157-160, and an existing table with no unpurged rows also yields empty sets) or if the requested namespace is under live erasure (212-216). The sidecar is opened with a `mode=ro` URI (`_connect_readonly` 125-136), so the export cannot write. If `_export` raises, the whole output directory is removed with rmtree, whether or not it existed before the call (223-228)."
     },
     {
       "id": "I15",

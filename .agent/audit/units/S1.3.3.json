@@ -89,7 +89,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/domain/erasure.py: `ERASED_MARKER` (29) is a fixed JSON object {\"__erased__\": true, \"by\": \"CF-165\"} with sorted keys and no subject, timestamp or op id; `is_erased_marker` (32-49) is False for None, True for the empty string (legacy marker), parses a JSON string, and is True only for a dict whose `__erased__` key is True."
+      "text": "src/menhir/domain/erasure.py: `ERASED_MARKER` (29) is a fixed JSON object {\"__erased__\": true, \"by\": \"CF-165\"} with sorted keys and no subject, timestamp or op id; `is_erased_marker` (32-49) is False for None, True for the empty string (legacy marker), parses a JSON string, and otherwise is True only for a dict (or a JSON string that parses to one) whose `__erased__` key is True."
     },
     {
       "id": "I8",
@@ -105,7 +105,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/services/erasure_coordinator.py: `erase_memory` (108-219) returns nothing_to_erase for a blank uuid (128-130), applies the CF-326 scope check returning erased_incomplete/foreign_target before anything is prepared (131-143), and resolves twins and evidence uuids before PREPARE (144-159); a late twin gets one follow-up erase and a failed follow-up forces erased_incomplete (195-219). `_run` (271-344) does a dry-run purge preview with rollback (284-305) or journals PREPARE and records subjects atomically on one connection (PREPARE_FAILED on error, 315-334) before running under `owned_mutation`. `_erase_and_verify` (378-611) seals and records the closure before deletes (394-416), always releases the fence in a finally (424-435), drains telemetry before the purge (466-469), treats leftover content as RESIDUAL_CONTENT and quarantines (521-532), and converts any incomplete signal to ERASED_INCOMPLETE (582-594); `DELETION_SUCCEEDED_REASONS` is {ERASED, GRAPH_ALREADY_ABSENT} (55-69)."
+      "text": "src/menhir/services/erasure_coordinator.py: `erase_memory` (108-219) returns nothing_to_erase for a blank uuid (128-130), applies the CF-326 scope check returning erased_incomplete/foreign_target before anything is prepared (131-143), and resolves twins and evidence uuids before PREPARE (144-159); a late twin gets one follow-up erase and a failed follow-up forces erased_incomplete (195-219). `_run` (271-344) does a dry-run purge preview with rollback (284-305) or journals PREPARE and records subjects atomically on one connection (PREPARE_FAILED on error, 315-334) before running under `owned_mutation`. `_erase_and_verify` (378-611) seals and records the closure before deletes (394-416), releases the fence in a finally when sealed is not None or release_fence is true and a fence exists (424-435), drains telemetry before the purge (466-469), treats leftover content as RESIDUAL_CONTENT and quarantines (521-532), and converts any incomplete signal to ERASED_INCOMPLETE (582-594); `DELETION_SUCCEEDED_REASONS` is {ERASED, GRAPH_ALREADY_ABSENT} (55-69)."
     },
     {
       "id": "I12",
@@ -121,7 +121,7 @@
     },
     {
       "id": "I15",
-      "text": "src/menhir/infrastructure/memory_queries_erasure.py: `delete_memory_with_scalar_cascade` (52-122) raises PermissionError when a scoped caller's target resolves to other namespaces (CF-326, 69-76), runs only the derived-edge statement for a target with no namespace keys (78-110), raises RuntimeError for more than one namespace key (111-115), and otherwise issues one statement (150-597) that MERGEs and locks the EvidenceNamespaceFence with `lock_nonce` (246-248) and requires every target key to equal the fence key (265-266). Entity nodes are DETACH DELETEd; an Episodic node is kept as a content-less FAILED/deleted_by_user tombstone when PENDING/ENRICHING, already a tombstone, or it has a late twin (446-486); if the fence match returns no row the statement returns the empty result silently (571-572)."
+      "text": "src/menhir/infrastructure/memory_queries_erasure.py: `delete_memory_with_scalar_cascade` (52-122) raises PermissionError when a scoped caller's target resolves to other namespaces (CF-326, 69-76), runs only the derived-edge statement for a target with no namespace keys (78-110), raises RuntimeError for more than one namespace key (111-115), and otherwise issues one statement (150-597) that MERGEs and locks the EvidenceNamespaceFence with `lock_nonce` (246-248) and requires every target key to equal the fence key (265-266). Entity nodes are DETACH DELETEd; an Episodic node is kept as a content-less FAILED/deleted_by_user tombstone when PENDING/ENRICHING, already an unlinked tombstone (erased with no resolved twin), or it has a late twin (446-486); if the fence match returns no row the statement returns the empty result silently (571-572)."
     },
     {
       "id": "I16",

@@ -77,7 +77,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/memory_queries_derived.py: `_derived_edge_body` (136-198) strips the erased episode uuids from every RELATES_TO edge that lists them, deletes edges left with no episodes (dead_edges, 145-147, 183), and for surviving edges blanks `fact` and `fact_embedding`, removes the anchored-time keys, sets rederive_pending and writes a DerivedRederiveRepair node (156-182); it then DETACH DELETEs any EdgeInvalidationConflict tied to a deleted or flagged edge or to an erased cause episode (187-195, CF-331). The scoped variants add a namespace filter on the edge and conflict (199-217); the target-absent statements append the holder scrub to the same statement (230-262)."
+      "text": "src/menhir/infrastructure/memory_queries_derived.py: `_derived_edge_body` (136-198) strips the erased episode uuids from every RELATES_TO edge with a non-null fact that lists them, deletes edges left with no episodes (dead_edges, 145-147, 183), and for surviving edges blanks `fact` and `fact_embedding`, removes the anchored-time keys, sets rederive_pending and writes a DerivedRederiveRepair node (156-182); it then DETACH DELETEs any EdgeInvalidationConflict tied to a deleted or flagged edge or to an erased cause episode (187-195, CF-331). The scoped variants add a namespace filter on the edge and conflict (199-217); the target-absent statements append the holder scrub to the same statement (230-262)."
     },
     {
       "id": "I9",
@@ -89,7 +89,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/infrastructure/memory_queries_rederive.py: `apply_derived_rederive` (101-188) is a compare-and-set write that returns True only when the count of matched items is above zero (187-188). Facts need `rederive_pending`, an equal `rederive_flagged_at` and an equal raw `episodes` list (139-143); entities need the same flag and timestamp and an episode set equal in both directions (178-181). Delete removes the fact edge and marks the repair 'deleted' (155-162); a rewrite clears the flag, sets 'done', or 'embed_pending' when `embedding_missing` (163-173); `reembed` writes only `fact_embedding` for an 'embed_pending' repair whose edge is unflagged and whose fact still equals `new_text` (144-154) and returns False without a vector (145-146)."
+      "text": "src/menhir/infrastructure/memory_queries_rederive.py: `apply_derived_rederive` (101-188) is a compare-and-set write that returns True only when the count of matched items is above zero (187-188). Facts need `rederive_pending`, an equal `rederive_flagged_at` and an equal raw `episodes` list (139-143); entities need the same flag and timestamp and an episode set equal in both directions (178-181). Delete removes the fact edge and marks the repair 'deleted' (155-162); a rewrite clears the flag, sets 'done', or 'embed_pending' when `embedding_missing` (163-173); `reembed` writes `fact_embedding` and sets the repair to 'done' with finished_at for an 'embed_pending' repair whose edge is unflagged and whose fact still equals `new_text` (144-154) and returns False without a vector (145-146)."
     },
     {
       "id": "I12",
@@ -101,7 +101,7 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/services/derived_rederive.py: the embedding path (#1005) keeps a rewritten fact when its embedding fails and queues it as 'embed_pending' when an embedder is configured (369-382). `_reembed_pending` (171-219) probes the embedder once after a failure: if down it defers and stops (214-217), if up it spends one of MAX_EMBED_ATTEMPTS=3. `_requeue_failed` (140-168) is best-effort (REQUEUE_COOLDOWN_DAYS=7, limit 5, MAX_REQUEUES=3). The result carries JOB_FAILED_KEY only for provider_unavailable or missing_operation stops, an embedder stop, or any error; a budget refusal does not (421-426). No item text is logged; failures record only the exception class name."
+      "text": "src/menhir/services/derived_rederive.py: the embedding path (#1005) keeps a rewritten fact when its embedding fails and queues it as 'embed_pending' when an embedder is configured (369-382). `_reembed_pending` (171-219) probes the embedder once after a failure: if down it defers and stops (214-217), if up it spends one of MAX_EMBED_ATTEMPTS=3. `_requeue_failed` (140-168) is best-effort (REQUEUE_COOLDOWN_DAYS=7, limit 5, MAX_REQUEUES=3). The result carries JOB_FAILED_KEY only for provider_unavailable or missing_operation stops, an embedder stop, or any error; a budget refusal does not (421-426). No item text is logged; failures record only the exception class name, except the missing-graph-operation stop, which logs the exception object itself (321)."
     }
   ],
   "audits": [
