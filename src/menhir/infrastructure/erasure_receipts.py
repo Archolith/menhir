@@ -41,15 +41,15 @@ def receipt_clause(deleted: str, flagged: str) -> str:
     )
 
 
-def _record_field(record: Any, name: str) -> Any:
+def _record_field(record: object, name: str) -> object:
     """Return field *name* from a mapping- or attribute-style record."""
     try:
-        return record[name]
+        return record[name]  # type: ignore[index]
     except (TypeError, KeyError):
         return getattr(record, name)
 
 
-def _uuid_list(value: Any) -> list[str]:
+def _uuid_list(value: object) -> list[str]:
     """Coerce a stored property value to a list of UUID strings."""
     if value is None:
         return []

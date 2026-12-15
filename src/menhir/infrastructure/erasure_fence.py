@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.erasure_receipts import Store
 
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
@@ -610,6 +611,46 @@ _OP_FENCE_LOCKED_AT_CYPHER = (
 )
 
 
+def _hold_absent_op(
+    neo4j: Store,
+    journal: GraphOperationsJournal,
+    op_id: str,
+    absent_grace_s: float,
+) -> bool:
+    """Return True when an erasing op with no journal row must stay held (logged)."""
+    if _is_falkor(neo4j):
+        age = neo4j.execute(_OP_MARKER_SEALED_AT_CYPHER, params={"op_id": op_id})
+        markers = int(age[0].get("markers") or 0) if age else 0
+        newest = age[0].get("newest_sealed_at") if age else None
+        age_s: float | None = None
+        if newest is not None:
+            age_s = (datetime.now(UTC) - _decode_falkor_instant(newest)).total_seconds()
+        elif markers == 0:
+            # Single-owner FalkorDBLite: a crash between _lock_and_bump and _marker_cypher
+            # leaves erasing_ops set with 0 markers. Use the latest seal (legacy locked_at) so the
+            # namespace cannot wedge permanently.
+            locked = neo4j.execute(_OP_FENCE_LOCKED_AT_CYPHER, params={"op_id": op_id})
+            locked_at = locked[0].get("newest_locked_at") if locked else None
+            if locked_at is not None:
+                age_s = (datetime.now(UTC) - _decode_falkor_instant(locked_at)).total_seconds()
+        hold = age_s is None or float(age_s) < absent_grace_s
+    else:
+        age = neo4j.execute(_OP_MARKER_AGE_CYPHER, params={"op_id": op_id})
+        markers = int(age[0].get("markers") or 0) if age else 0
+        age_s = age[0].get("age_s") if age else None
+        hold = not markers or age_s is None or float(age_s) < absent_grace_s
+    if hold:
+        logger.warning(
+            "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
+            op_id,
+            markers,
+            age_s,
+        )
+        return True
+    # A journal entry may have appeared during the age lookup.
+    return journal.get(op_id) is not None
+
+
 def release_orphaned_erasing_ops(
     neo4j: Any, journal: Any, *, absent_grace_s: float = ORPHAN_ABSENT_GRACE_S
 ) -> list[str]:
@@ -629,45 +670,8 @@ def release_orphaned_erasing_ops(
         row = journal.get(op_id)
         if row is not None and str(row.get("state") or "") == "PREPARED":
             continue
-        if row is None:
-            if _is_falkor(neo4j):
-                age = neo4j.execute(_OP_MARKER_SEALED_AT_CYPHER, params={"op_id": op_id})
-                markers = int(age[0].get("markers") or 0) if age else 0
-                newest = age[0].get("newest_sealed_at") if age else None
-                age_s: float | None = None
-                if newest is not None:
-                    age_s = (datetime.now(UTC) - _decode_falkor_instant(newest)).total_seconds()
-                elif markers == 0:
-                    # Single-owner FalkorDBLite: a crash between _lock_and_bump and _marker_cypher
-                    # leaves erasing_ops set with 0 markers. Use the latest seal (legacy locked_at) so the
-                    # namespace cannot wedge permanently.
-                    locked = neo4j.execute(_OP_FENCE_LOCKED_AT_CYPHER, params={"op_id": op_id})
-                    locked_at = locked[0].get("newest_locked_at") if locked else None
-                    if locked_at is not None:
-                        age_s = (datetime.now(UTC) - _decode_falkor_instant(locked_at)).total_seconds()
-                if age_s is None or float(age_s) < absent_grace_s:
-                    logger.warning(
-                        "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
-                        op_id,
-                        markers,
-                        age_s,
-                    )
-                    continue
-            else:
-                age = neo4j.execute(_OP_MARKER_AGE_CYPHER, params={"op_id": op_id})
-                markers = int(age[0].get("markers") or 0) if age else 0
-                age_s = age[0].get("age_s") if age else None
-                if not markers or age_s is None or float(age_s) < absent_grace_s:
-                    logger.warning(
-                        "erasing op %s has no journal row here; held (markers=%d, age_s=%s)",
-                        op_id,
-                        markers,
-                        age_s,
-                    )
-                    continue
-            # A journal entry may have appeared during the age lookup.
-            if journal.get(op_id) is not None:
-                continue
+        if row is None and _hold_absent_op(neo4j, journal, op_id, absent_grace_s):
+            continue
         if not release_memory(neo4j, op_id):
             continue
         released.append(op_id)
