@@ -153,9 +153,19 @@ python -m scripts.section_audit baseline-proposal --format json
 python -m scripts.section_audit snapshot S1.3.5 --audit A05 --format json
 python -m scripts.section_audit report --format markdown
 python -m scripts.section_audit impact --base <sha> --head <sha>
+python -m scripts.section_audit ci-report --event-name pull_request --event-path <event.json> [--summary <file>]
 python -m pytest -q tests/section_audit/
 python -m pytest -q -m section_audit_live tests/section_audit/  # live-tree checks; deselected in CI until P4
 ```
+
+`ci-report` is the report-only CI entry point (P4 step 1). It reads the event
+payload (pull_request base/head SHAs, never the merge commit; merge_group
+`base_sha`/`head_sha`; push `before`/`after`), runs `validate` and the coverage
+counts at the head ref and `impact` base..head when the base commit exists,
+and prints one markdown section (also appended to `--summary`). It always
+exits 0; errors become notices. The `section-audit` job in
+`.github/workflows/tests.yml` (and its Forgejo copy) runs it with
+`fetch-depth: 0` and no secrets, and no job may `needs` it.
 
 `--ref` and `--root` are global options and precede the subcommand. Exit
 codes: `0` valid, `1` registry contract violations, `2` invalid command or
@@ -228,6 +238,30 @@ the report instead.
    `end_to_end_path`, never both; each `test_results` item is
    `{command, result}` with `pass`, `fail` or `not_run`.
 
+### Filing a finding
+
+No `section/*` or `audit/*` labels exist (decided 2026-12-14): an issue gets
+`bug`, one existing priority (`P1`-`P3`) and the existing `area:*` label, and
+the section and audit go in the body, so issue search on `Unit: S3.6.1` or
+`Audit: A06` finds them. One finding per issue:
+
+```markdown
+**Trigger.** <input or state that reaches the defect>
+
+**Observed.** <file:line evidence and the smallest repro>
+
+**Expected.** <the contract that should hold>
+
+**Impact.** <who sees what; say what reach is unconfirmed>
+
+**Acceptance check.** <the test that fails now and passes after the fix>
+
+Unit: <Sx.y.z> (parent <Sx.y>). Related units: <ids or none>.
+Audit: <Axx or Xxx> <name>. Finding: `<review-uuid>/Fnn`.
+Review: `.agent/reviews/<file>.md`. Reviewed at `<sha>`.
+Evidence level: <confirmed from code / offline repro / live engine>.
+```
+
 ### Writing a unit (lessons from the P3 pilots)
 
 All three pilot scopes found the core but missed the code that decides the
@@ -290,6 +324,9 @@ re-review against the wider scope. The section-map revision (2026-12-14)
 then moved S8.1.1 to `S2.3.1` (S8.1 dissolved) and S3.5.1 to `S3.6.1` (new
 S3.6 Scalar Authority & Suppression); both old IDs are retired in
 `history.json` with their successors, their records and findings stay as
-history, and the successors start `never_reviewed`. P4 (CI checks) and P5 (complete
-ownership) are not implemented yet; do not claim review coverage from this
+history, and the successors start `never_reviewed`. P4 step 1 (the report-only
+`ci-report` CI job) is implemented and verified on a real PR (#1258). Decided
+2026-12-14: gating (step 2) waits until P5 has mapped the existing files, so the
+job stays report-only until then; labels (step 4) are not created, and findings
+use the template under "Filing a finding". P5 (complete ownership) is not implemented yet; do not claim review coverage from this
 registry alone.
