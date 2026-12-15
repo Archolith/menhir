@@ -817,7 +817,7 @@
     "query": 3
   },
   "src/menhir/infrastructure/publish_fence.py": {
-    "query": 20,
+    "query": 22,
     "transaction": 4
   },
   "src/menhir/infrastructure/realization_coverage_repository.py": {

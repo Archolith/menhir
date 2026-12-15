@@ -246,8 +246,10 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
             if fence is None:
                 return await func(self, *args, **kwargs)
             claim = fence.claim
-            namespace_key = str(getattr(claim, "namespace_key", "") or "").strip() or "default"
             episode_uuid = _extract_fence_episode_uuid(fence, kwargs)
+            from menhir.infrastructure.publish_fence import PublishFenced, claim_lock_key
+
+            namespace_key = claim_lock_key(repo, claim, error=PublishFenced)
             async with repo.fence_locks.hold_async([namespace_key]):
                 try:
                     return await func(self, *args, **kwargs)

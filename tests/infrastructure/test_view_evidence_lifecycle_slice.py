@@ -40,7 +40,7 @@ class _CaptureNeo4j:
                 if query.startswith("MERGE (f:EvidenceNamespaceFence"):
                     return []
                 if "AS erasing_ops" in query or "AS fence_key LIMIT 1" in query:
-                    return [{"epoch": 0, "erasing_ops": 0, "marked": []}]
+                    return [{"fence_key": "default", "epoch": 0, "erasing_ops": 0, "marked": []}]
                 return outer.execute(query, params)
 
         return work(_Tx())
