@@ -60,11 +60,11 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/edge_containment.py: `_compatible` refuses pruning when either fact has polarity or modality markers, when both edges use the same endpoint pair in either direction, or when the dropped source is not an endpoint of the keeper (`_compatible` (106-123)). It also refuses when the dropped target is neither a keeper endpoint nor named by tokens contained in the keeper fact, when valid_at or invalid_at differs, or when any dropped attribute is absent or unequal on the keeper (`_compatible` (124-136))."
+      "text": "src/menhir/infrastructure/edge_containment.py: `_compatible` refuses pruning when either fact has polarity or modality markers, when both edges use the same endpoint pair in either direction, or when the dropped source is not an endpoint of the keeper (`_compatible` (106-123)). It also refuses when the dropped target is neither a keeper endpoint nor named by tokens contained in the keeper fact, when a dropped edge's valid_at or invalid_at is set and differs from the keeper's (a None dropped value never refuses), or when any dropped attribute is absent or unequal on the keeper (`_compatible` (124-136))."
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/edge_containment.py: `fact_tokens` lowercases, strips possessives, removes stopwords by raw or normalized token, and normalizes a trailing plural s except ss endings (`fact_tokens` (41-57)). `prune_contained_edges` is a no-op below two edges, considers edges richest-first by token then fact length, and requires a non-empty token subset of an already kept edge plus `_compatible` (`prune_contained_edges` (147-179)). Pruned edge episode uuids are merged into the keeper, then orphaned endpoints except protected uuids are removed from nodes and index_map (`prune_contained_edges` (183-197))."
+      "text": "src/menhir/infrastructure/edge_containment.py: `fact_tokens` lowercases, strips possessives, removes stopwords by raw or normalized token, and normalizes a trailing plural s only on tokens longer than 3 characters and not ending in ss (`fact_tokens` (41-57), `_normalize` 42). `prune_contained_edges` is a no-op below two edges, considers edges richest-first by token then fact length, and requires a non-empty token subset of an already kept edge plus `_compatible` (`prune_contained_edges` (147-179)). Pruned edge episode uuids are merged into the keeper, then orphaned endpoints except protected uuids are removed from nodes and index_map (`prune_contained_edges` (183-197))."
     },
     {
       "id": "I6",
@@ -84,7 +84,7 @@
     },
     {
       "id": "I10",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_core.py: the receipt is a mutable object stored in a ContextVar so child-task mutations are visible to the parent, unlike a ContextVar rebind inside the child (`CombinedExtractionReceipt` (36-46), `_extraction_receipt` (182-185)). Receipt defaults fail closed for identity: `self_identity` is None and both self bind modes default to OFF (`CombinedExtractionReceipt` (58-84))."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_core.py: the receipt is a mutable object stored in a ContextVar so child-task mutations are visible to the parent, unlike a ContextVar rebind inside the child (comment 36-46, `CombinedExtractionReceipt` (50-84), `_extraction_receipt` (182-185)). Receipt defaults fail closed for identity: `self_identity` is None and both self bind modes default to OFF (`CombinedExtractionReceipt` (58-84))."
     },
     {
       "id": "I11",
@@ -112,7 +112,7 @@
     },
     {
       "id": "I17",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py: endpoint closure checks known entities first, then receipt-grounded subject or inferred markers, then unresolved self-like endpoints normalized once to `user`, then synthesizable endpoints grounded in current or previous texts (`_sanitize_combined_payload` (261-312)). On assistant turns, an edge with a self-label endpoint is counted as self-echo and dropped (`_sanitize_combined_payload` (266-271), `_sanitize_combined_payload` (313-316)). Titled-list membership edges are added only when the extractor produced no edges before self-echo filtering and at least 3 parsed items match extracted entities (`_sanitize_combined_payload` (318-345))."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py: per endpoint, an assistant-turn self-label endpoint is tested for self-echo first (266-271); otherwise endpoint closure checks known entities, then receipt-grounded subject or inferred markers, then unresolved self-like endpoints normalized once to `user`, then synthesizable endpoints grounded in current or previous texts (`_sanitize_combined_payload` (261-312)). On assistant turns, an edge with a self-label endpoint is counted as self-echo and dropped (`_sanitize_combined_payload` (266-271), `_sanitize_combined_payload` (313-316)). Titled-list membership edges are added only when the extractor produced no edges before self-echo filtering and at least 3 parsed items match extracted entities (`_sanitize_combined_payload` (318-345))."
     },
     {
       "id": "I18",
@@ -120,7 +120,7 @@
     },
     {
       "id": "I19",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py: `begin_extraction_receipt` allows an inferred endpoint only in ENFORCE mode, forbids combining it with an anchored endpoint, and requires episode and namespace scope to match the receipt (`begin_extraction_receipt` (193-208)). An anchored endpoint likewise requires ENFORCE mode, trusted user-turn evidence, and matching episode, namespace and turn-evidence uuids (`begin_extraction_receipt` (209-231)). It then creates the Menhir-owned marker EntityNode before model output and activates the receipt in the ContextVar (`begin_extraction_receipt` (242-271))."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py: `begin_extraction_receipt` allows an inferred endpoint only in ENFORCE mode, forbids combining it with an anchored endpoint, and requires the episode scope to match the receipt always, but the namespace match only when `self_identity` is set (`begin_extraction_receipt` (193-208)). An anchored endpoint likewise requires ENFORCE mode, trusted user-turn evidence, and matching episode, namespace and turn-evidence uuids (`begin_extraction_receipt` (209-231)). It then creates the Menhir-owned marker EntityNode before model output and activates the receipt in the ContextVar (`begin_extraction_receipt` (242-271))."
     },
     {
       "id": "I20",

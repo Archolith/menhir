@@ -83,7 +83,7 @@
     },
     {
       "id": "I13",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_bind_inferred_endpoint` validates the preallocated owned node, episode scope, physical group, single exact marker, unique non-blank node uuids, and absence of pre-stamped reserved self uuids before any mutation (146-167). It also requires current-episode attribution on every marker edge and index_map entry `0` for the marker uuid (176-185). Work is done on deepcopy candidates and `nodes`/`edges`/`index_map` are replaced only after `bind_inferred_self` succeeds (187-204)."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_bind_inferred_endpoint` validates the preallocated owned node, episode scope, physical group, single exact marker, unique non-blank node uuids, and absence of pre-stamped reserved self uuids before any mutation (146-167). It also requires current-episode attribution on every marker edge and index_map entry `0` for the marker uuid (176-185). Only the owned author node (deepcopy) and the edges are copied; other nodes are reused, and `nodes`/`edges`/`index_map` are replaced only after `bind_inferred_self` succeeds (187-204)."
     },
     {
       "id": "I14",

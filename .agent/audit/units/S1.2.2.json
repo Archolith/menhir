@@ -64,7 +64,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/services/enrichment_steps_context.py: The module logger is kept as `menhir.services.enrichment_steps` after the split (32-33). `CombinedExtractionCollapsedError` must carry the substring `combined_extraction_collapsed` so failure classification routes it retryable rather than as empty success (36-44). `replay_capture_enabled` uses the explicit context flag when set and otherwise parses `MENHIR_GRAPHITI_REPLAY_CAPTURE` defaulting to false (102-106)."
+      "text": "src/menhir/services/enrichment_steps_context.py: The module logger is kept as `menhir.services.enrichment_steps` after the split (32-33). `CombinedExtractionCollapsedError` must carry the substring `combined_extraction_collapsed` so failure classification routes it retryable rather than as empty success (36-44); only the non-relationless collapse carries that substring, while the relationless case raises with `relationless_extraction` and retryable=false (enrichment_steps_stamp.py:186-189). `replay_capture_enabled` uses the explicit context flag when set and otherwise parses `MENHIR_GRAPHITI_REPLAY_CAPTURE` defaulting to false (102-106)."
     },
     {
       "id": "I8",
@@ -92,7 +92,7 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/services/enrichment_steps_finalize.py: `_coverage_receipt` returns `None` on `ValueError`/`AttributeError` so a receipt build failure never blocks the write, truncating the reason identifier to 120 chars (97-113). `_mark_ready` raises a replay divergence when a replay lacks claim fence, gate fence and capture, uses plain `mark_episode_ready` with worker and `claim_started_at` when capture/fences are absent, and otherwise stages the observation off-loop before the fenced ready-with-receipt write (116-162, 179-231)."
+      "text": "src/menhir/services/enrichment_steps_finalize.py: `_coverage_receipt` returns `None` on `ValueError`/`AttributeError` so a receipt build failure never blocks the write, truncating the reason identifier to 120 chars (97-113). `_mark_ready` raises a replay divergence when a replay lacks any one of claim fence, gate fence or capture, uses plain `mark_episode_ready` with worker and `claim_started_at` when capture/fences are absent, and otherwise stages the observation off-loop before the fenced ready-with-receipt write (116-162, 179-231)."
     },
     {
       "id": "I15",
@@ -108,7 +108,7 @@
     },
     {
       "id": "I18",
-      "text": "src/menhir/services/enrichment_steps_helpers.py: `_compensate_if_erased` checks `episode_erased_by_user` and compensates the twin only when erased, swallowing any exception with a warning (178-192). `link_extraction_outcome` records `EXTRACTED` when persisted, `POLICY_EMPTY`/`COLLAPSED` for a same-episode raw-nonempty receipt without persistence, and `EMPTY` otherwise, always carrying `self_bound` (195-233)."
+      "text": "src/menhir/services/enrichment_steps_helpers.py: `_compensate_if_erased` checks `episode_erased_by_user` and compensates the twin only when erased, swallowing any exception with a warning (178-192). `link_extraction_outcome` records `LINK_OUTCOME_EXTRACTED` when persisted, `LINK_OUTCOME_POLICY_EMPTY`/`LINK_OUTCOME_COLLAPSED` for a same-episode raw-nonempty receipt without persistence, and `LINK_OUTCOME_EMPTY` otherwise, always carrying `self_bound` (195-233)."
     },
     {
       "id": "I19",
