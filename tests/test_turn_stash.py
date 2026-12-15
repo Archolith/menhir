@@ -141,6 +141,20 @@ def test_a_failed_post_stashes_nothing(hook, monkeypatch):
     assert hook.read_stashed_turn_id("session-a") == "turn-previous"
 
 
+def test_a_503_refused_write_is_not_recorded_and_stashes_nothing(hook, monkeypatch, tmp_path):
+    """Catches a 503 (erase in flight) being treated as recorded or stashing a turn id."""
+    import urllib.error
+
+    def refuse(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 503, "erase in progress", {}, None)
+
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", str(tmp_path / "hook.log"))
+    monkeypatch.setattr(hook.urllib.request, "urlopen", refuse)
+    assert hook.post_evidence({"text": "x", "session_id": "session-a"}, url="http://h/x") is None
+    assert hook.read_stashed_turn_id("session-a") is None
+    assert "503" in (tmp_path / "hook.log").read_text(encoding="utf-8")
+
+
 def test_a_dropped_non_candidate_never_posts_or_stashes(hook, monkeypatch):
     posted = []
     monkeypatch.setattr(hook, "post_evidence", lambda payload, **kw: posted.append(payload))

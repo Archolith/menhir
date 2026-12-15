@@ -43,7 +43,10 @@ def test_turn_evidence_producer_locks_fence_before_merge_and_stamps_generation()
     )
     assert query.index("SET f.lock_nonce") < query.index("MERGE (t:TurnEvidence")
     assert "t.evidence_finalized = true" in query
-    assert "t.evidence_generation = f.generation" in query
+    on_match = query[query.index("ON MATCH SET"):query.index("RETURN")]
+    assert "t.evidence_generation = f.generation" not in on_match
+    assert "t.evidence_generation = f.generation" in query  # ON CREATE only
+    assert "coalesce(size(f.erasing_ops), 0) = 0" in query
     assert params["namespace_key"] == "project"
     assert result["turn_id"] == "turn-1"
 

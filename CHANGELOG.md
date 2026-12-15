@@ -6,6 +6,26 @@
 - A re-flagged terminal repair returns to `pending` with counters cleared; exhausted attempts from any failure path count as `failed`; malformed rows are marked obsolete; a missing re-embed operation stops the pass without spending an attempt.
 - Erasure telemetry connections are closed after use.
 
+## 2026-12-15 - Turn-evidence writes respect erasure; admission and intake validation
+
+- `write_turn_evidence` (Neo4j and FalkorDB) writes nothing while an erase is in flight on the silo
+  fence, or when the turn already stored under that key carries an `ErasureMarker`; it no longer
+  re-stamps `evidence_generation` on a re-record. Once an erase has finished and deleted the turn,
+  a retry with the same `turn_key` still recreates it: the turn_key tombstone is not built yet.
+  A refused write is reported, not hidden: `POST /api/turn-evidence` answers 503 with `Retry-After`,
+  and the capture CLI prints "not recorded" and counts the capture as failed.
+- `evaluate_user_tier_claim` grants the user tier only to a turn whose role and declarant are both
+  `user`. `POST /api/turn-evidence` normalises `declarant` (`User` becomes `user`, blank is absent)
+  and rejects unknown values with 400; the capture hooks drop a non-string prompt instead of stringifying it.
+- Idempotency keys are normalised in one place (strip, blank is absent, 256 characters) for REST,
+  MCP and intake; the request digest uses the normalised bootstrap scope and user statement.
+  `user_statement` has the same size bound as an episode. An episode READY with null touch counts
+  is reported INGESTED with zero counts instead of FAILED. A retry that spans this upgrade and sent
+  a non-canonical key, bootstrap scope or user statement may be treated as a new or conflicting
+  request.
+- `create_temporal` validates `target_date` on both engines, applies the bootstrap-scope pin rule
+  and encodes its instants on FalkorDB (also `complete_temporal`); a blank `valid_at` is refused.
+- The conflict list orders members by UTC instant, not by rendered string.
 ## 2026-12-15 - Snapshot promotion, extraction worker and writer hardening
 
 - `promote_snapshot` reads the view generation before building, so a promotion that landed during
