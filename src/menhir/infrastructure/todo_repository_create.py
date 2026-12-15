@@ -144,6 +144,7 @@ class TodoCreateMixin:
           - CREATED_FROM    → :Episodic matching episode_uuid
         """
         content = ensure_scrubbed(content)
+        code_ref = ensure_scrubbed(code_ref)
         safe_priority = priority if priority in _VALID_PRIORITIES else "normal"
         safe_namespace = normalize_namespace(namespace)
         todo_uuid = str(uuid4())

@@ -164,7 +164,9 @@ def _clip(text: object, limit: int = EPISODE_CLIP) -> str:
     return str(text or "")[:limit]
 
 
-def gather_evidence(candidates: list[dict[str, Any]], queries: Any) -> None:
+def gather_evidence(
+    candidates: list[dict[str, Any]], queries: Any, namespace: str | None = None,
+) -> None:
     """Fill each LLM-bound candidate's `evidence` with handle items (E1..En) and `refs`.
 
     `queries` is a MemoryQueryRepository (fetch_node_receipts, fetch_temporal_facts); both are
@@ -201,14 +203,14 @@ def gather_evidence(candidates: list[dict[str, Any]], queries: Any) -> None:
             )
         if cand["label"] != "Entity":
             continue
-        receipts = queries.fetch_node_receipts(cand["uuid"]) or {}
+        receipts = queries.fetch_node_receipts(cand["uuid"], namespace=namespace) or {}
         for ep in list(receipts.get("episodes") or [])[:MAX_EPISODES]:
-            add("source_episode", _clip(ep.get("content")), str(ep.get("uuid") or ""))
-        facts = queries.fetch_temporal_facts([cand["uuid"]]) or []
+            add("source_episode", _clip(_withhold(str(ep.get("content") or ""))), str(ep.get("uuid") or ""))
+        facts = queries.fetch_temporal_facts([cand["uuid"]], namespace=namespace) or []
         for fact in facts[:MAX_FACTS]:
             add(
                 "temporal_fact",
-                f"{_clip(fact.get('fact'))} (valid_at={fact.get('valid_at')}, "
+                f"{_clip(_withhold(str(fact.get('fact') or '')))} (valid_at={fact.get('valid_at')}, "
                 f"invalid_at={fact.get('invalid_at')}, expired_at={fact.get('expired_at')})",
                 f"fact:{cand['uuid']}",
             )

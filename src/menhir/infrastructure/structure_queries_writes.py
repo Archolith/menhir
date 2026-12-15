@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.truth.kinds import SOURCE_CONFIDENCE_AGENT
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.project_scanner import (
@@ -28,6 +29,11 @@ from menhir.infrastructure.structure_queries_core import (
     _symbol_path,
     logger,
 )
+
+
+def _scrub_row_content(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Credential-scrub the free text (descriptions, docstrings) of structure rows before storage."""
+    return [{**row, "content": str(ensure_scrubbed(row.get("content") or ""))} for row in rows]
 
 
 class StructureWritesMixin:
@@ -170,6 +176,9 @@ class StructureWritesMixin:
         native = dialect_for(self.neo4j).native
         if native and (claim is None or claim.project_id != structure_project_id):
             raise StaleStructureScan("Native document publication requires the target project's identity claim")
+        content = str(ensure_scrubbed(content))
+        if extra and isinstance(extra.get("indexed_description"), str):
+            extra = {**extra, "indexed_description": str(ensure_scrubbed(extra["indexed_description"]))}
         props = {
             **_ENTITY_DEFAULTS,
             "structure_project": structure_project,
@@ -223,6 +232,7 @@ class StructureWritesMixin:
     def _merge_entities_batch(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
+        rows = _scrub_row_content(rows)
         self.neo4j.execute(
             """
             UNWIND $rows AS row
@@ -268,6 +278,7 @@ class StructureWritesMixin:
     def _merge_symbols_batch(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
+        rows = _scrub_row_content(rows)
         self.neo4j.execute(
             """
             UNWIND $rows AS row

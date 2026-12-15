@@ -80,7 +80,7 @@ BASELINE: dict[str, int] = {
     # filter -- it compares namespace/group_id across silos (case-insensitive, split nodes), which
     # tenant_scope_cypher would stop seeing. Other predicates in the file are property maps.
     # Existing cross-silo audit and caller-scoped context moved to shared queries.
-    "infrastructure/base/graph_reads.py": 7,
+    "infrastructure/base/graph_reads.py": 6,
     # This class moved verbatim from work_artifact_repository.py during backend extraction.
     # work_artifact_base.py split into topic modules (2026-12-12): redistributed, total unchanged.
     "infrastructure/base/work_artifact_base_declarations.py": 1,
@@ -89,7 +89,6 @@ BASELINE: dict[str, int] = {
     "infrastructure/base/work_artifact_base_register.py": 1,
     "infrastructure/base/work_artifact_base_snapshots.py": 3,
     # episode_lifecycle.py split into topic modules (2026-12-11): redistributed, total unchanged.
-    "infrastructure/episode_lifecycle_evidence.py": 3,
     "infrastructure/episode_lifecycle_processing.py": 1,
     "infrastructure/episode_lifecycle_self.py": 3,
     "infrastructure/episode_maintenance.py": 3,
@@ -156,10 +155,11 @@ def test_the_detector_is_not_vacuous() -> None:
     # Floor lowered 80 -> 70 when #476 replaced memory_graph_adapter's 11 copies of the namespace
     # erase predicate with the one shared NAMESPACE_ERASE_PREDICATE (census 85 -> 74).
     # #1158 converted the moved tenancy predicates to the shared builder.
-    # Namespace-erase normalized-key conversion dropped core (12->1) and erase (2->0).
-    assert sum(census.values()) >= 50, (
-        f"detector found only {sum(census.values())}; expected ~56 after the namespace-erase "
-        "normalized-key conversion (~69 after #1158, ~92 after CF-158)"
+    # Namespace-erase normalized-key conversion dropped core (12->1) and erase (2->0), and S1
+    # batch 08 converted 4 more predicates to fence_key_cypher; the floor is the merged census.
+    assert sum(census.values()) >= 46, (
+        f"detector found only {sum(census.values())}; expected ~51 after the namespace-erase "
+        "normalized-key conversion and S1 batch 08 (~69 after #1158, ~92 after CF-158)"
     )
 
     known = (SRC / "infrastructure/memory_queries_core.py").read_text(encoding="utf-8")

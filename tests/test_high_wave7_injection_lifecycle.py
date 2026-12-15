@@ -21,14 +21,16 @@ _SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "menhir"
 # ---------------------------------------------------------------------------
 
 
-def test_cf101_the_archive_is_written_before_the_mutation() -> None:
-    """`compress_node` replaces the node body. With the archive written afterwards, a crash
-    between the two statements left the content destroyed with no copy anywhere -- on a
-    scheduled sweep with no user in the loop."""
+def test_cf101_the_body_survives_a_crash_between_compress_and_archive() -> None:
+    """`compress_node` replaces the node body. S1 W1 moved the archive row AFTER the fenced
+    write (a vetoed compression must leave no copy of erased text in SQLite); the body stays
+    recoverable because compress_node stores it as n.original_content in the same statement."""
     source = (_SRC / "services/lifecycle_decay.py").read_text(encoding="utf-8")
-    archive_at = source.index("record_memory_revision(")
+    archive_at = source.index("record_memory_revision_unless_erased,\n            node_uuid=uuid")
     compress_at = source.index("self.graph_adapter.compress_node")
-    assert archive_at < compress_at
+    assert compress_at < archive_at
+    store = (_SRC / "infrastructure/consolidation_queries_decay.py").read_text(encoding="utf-8")
+    assert "n.original_content = $source_text" in store
 
 
 def test_cf101_the_archive_ceiling_holds_a_whole_memory_body() -> None:

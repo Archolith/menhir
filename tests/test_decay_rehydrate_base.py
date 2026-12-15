@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
+from menhir.domain.memory_types import get_policy
 from menhir.infrastructure.consolidation_queries import summary_sha256
 from menhir.infrastructure.pending_actions import PendingActionStore
 from menhir.infrastructure.telemetry import record_memory_revision, telemetry_store
-from menhir.services.lifecycle_models import _DEFAULT_COMPRESS_DAYS
 from menhir.services.lifecycle_service import LifecycleService
 from tests.test_lifecycle_service import _FakeLLM
 
@@ -78,7 +78,7 @@ async def test_rehydrate_fallback_uses_the_latest_decay_row_for_the_current_summ
 
 
 @pytest.mark.asyncio
-async def test_rehydrate_fallback_falls_through_to_the_oldest_row_then_the_content(
+async def test_rehydrate_fallback_never_reads_the_oldest_archive_row(
     stub_memory_graph_adapter, stub_graphiti_client, tmp_path
 ) -> None:
     record_memory_revision(node_uuid="n-1", field="content", old_value="oldest",
@@ -87,7 +87,9 @@ async def test_rehydrate_fallback_falls_through_to_the_oldest_row_then_the_conte
     llm = _FakeLLM(merge_return="merged")
     svc = _service(stub_memory_graph_adapter, stub_graphiti_client, tmp_path, llm)
     await svc.rehydrate_node("n-1", new_context="Y", source_episode_uuid="ep-1")
-    assert llm.merge_calls == [("oldest", "Y")]
+    # W2/157: the oldest row is an SQLite source the G-copy fence cannot see; the summary read
+    # with the epoch is the only fallback.
+    assert llm.merge_calls == [("summary 2", "Y")]
 
     stub_memory_graph_adapter.candidate_metadata = [_compressed_node(uuid="n-2")]
     llm2 = _FakeLLM(merge_return="merged")
@@ -165,7 +167,7 @@ async def test_decay_compress_passes_the_content_it_read_and_the_recency_window(
 
     assert calls["a-1"]["read_content"] == "x" * 240
     assert calls["a-2"]["read_content"] is None
-    assert calls["a-1"]["min_days_since_accessed"] == _DEFAULT_COMPRESS_DAYS
+    assert calls["a-1"]["min_days_since_accessed"] == get_policy("SEMANTIC").compress_days
     assert calls["a-1"]["read_summary"] is None
     assert calls["a-2"]["read_summary"] == "y" * 240
 
@@ -232,7 +234,8 @@ async def test_contextless_rehydrate_restores_the_base_and_records_the_revision(
 
     assert seen[0][0] == "the body"
     assert seen[0][1]["read_epoch"] == 7
-    assert telemetry_store.get_original_content("n-1") == "summary 2"
+    # W2/163: a restore is not a compression; it must not log the summary as a decay revision.
+    assert telemetry_store.get_original_content("n-1") is None
 
 
 @pytest.mark.asyncio
@@ -254,7 +257,7 @@ async def test_contextless_rehydrate_without_a_known_base_only_flips_state(
     assert await svc.rehydrate_node("n-1") is True
 
     assert seen[0][0] is None
-    assert seen[0][1]["read_epoch"] is None
+    assert seen[0][1]["read_epoch"] == 7
     assert telemetry_store.get_original_content("n-1") is None
 
 

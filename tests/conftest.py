@@ -17,7 +17,6 @@ from menhir.infrastructure import LLMAdapter, PhaseOneSchemaResult, PolicyStampR
 from menhir.infrastructure import operation_owner as _operation_owner
 from menhir.infrastructure.memory_graph_adapter import is_context_window_error_text
 
-
 # Several tests need tmp_path to be outside the Git checkout so they can model
 # a directory that is not a repository. Use a Menhir-owned folder under the system
 # temp dir, not another tool's state dir (#1115), without changing process-wide
@@ -152,7 +151,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+@pytest.hookimpl(trylast=True)  # after the -m deselection, so shard weights count selected tests
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    _skip_online_unless_requested(config, items)
+    # Last, so it sees the final item list. A pytest_plugins entry is not allowed in a non-root
+    # conftest, hence the direct call. MENHIR_TEST_SHARD="i/n" keeps whole files of shard i.
+    from tests._shard_plugin import apply_shard
+
+    apply_shard(config, items)
+
+
+def _skip_online_unless_requested(config: pytest.Config, items: list[pytest.Item]) -> None:
     if config.getoption("--run-online"):
         return
 
@@ -739,8 +748,10 @@ class StubMemoryGraphAdapter:
                     "absorbed_count": row.get("absorbed_count", 0),
                     "fence_key": row.get("fence_key"),
                     "fence_epoch": row.get("fence_epoch"),
+                    "found": True,
+                    "rederive_pending": bool(row.get("rederive_pending", False)),
                 }
-        return {"content": None, "original_content": None}
+        return {"content": None, "original_content": None, "found": False}
 
     def complete_rehydration(
         self, node_uuid: str, updated_content: str | None = None, **_fence: object

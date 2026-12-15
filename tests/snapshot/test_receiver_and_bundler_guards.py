@@ -61,16 +61,18 @@ def receiver(tmp_path: Path, clock: FakeClock) -> StagingReceiver:
 # --- receive.py: the bounds at their edges ---------------------------------------------------------
 
 
-def test_a_zero_byte_upload_is_accepted(receiver: StagingReceiver) -> None:
+def test_a_zero_byte_upload_is_accepted_and_sealed_at_once(receiver: StagingReceiver) -> None:
     """Zero is the lower clause of `declared_bytes < 0 or > max`, and it is legitimate.
 
     An empty bundle is a real thing -- a repository with every file omitted by policy produces
-    one. Tightening the comparison to `<= 0` would refuse it, and no test noticed.
+    one. It has no chunk to wait for, so it is SEALED by `begin` instead of sitting in RECEIVING
+    (where `put_chunk` has no valid index) holding a concurrency slot until the TTL.
     """
     record = receiver.begin(principal="alice", project_key="p", declared_bytes=0)
 
-    assert record.state is UploadState.RECEIVING
+    assert record.state is UploadState.SEALED
     assert record.total_chunks == 0
+    assert receiver.status(upload_id=record.upload_id, principal="alice").state is UploadState.SEALED
 
 
 def test_a_declared_size_exactly_at_the_compressed_limit_is_accepted(
@@ -96,31 +98,16 @@ def test_a_declared_size_one_byte_over_the_compressed_limit_is_refused(
     assert excinfo.value.code == ERR_SIZE
 
 
-def test_a_chunk_size_of_zero_is_read_as_unspecified_not_refused(
+def test_a_chunk_size_of_zero_is_refused_and_none_means_unspecified(
     receiver: StagingReceiver,
 ) -> None:
-    """Characterises current behaviour and flags it; not changed here.
+    """An explicit zero is a statement, not "unspecified": only None selects the default."""
+    with pytest.raises(ReceiveError) as excinfo:
+        receiver.begin(principal="alice", project_key="p", declared_bytes=16, chunk_bytes=0)
+    assert excinfo.value.code == ERR_SIZE
 
-    `begin` computes `negotiated = chunk_bytes or self.limits.chunk_bytes`, and 0 is falsy, so an
-    explicit request for a zero-byte chunk silently becomes the DEFAULT rather than an error. The
-    signature is `chunk_bytes: int | None = None`, so `or` conflates "unspecified" with "zero" --
-    two different statements from a caller, given one answer.
-
-    A consequence worth recording: the `negotiated <= 0` clause on the next line is therefore
-    unreachable through the public API, which is why its mutation survives. It can only fire if
-    `limits.chunk_bytes` were itself <= 0. That makes it defensive rather than dead, but nothing
-    reaches it.
-
-    Harmless today -- the client sends a sensible size or none -- and the kind of conflation worth
-    settling deliberately rather than discovering when a client starts computing chunk sizes.
-    """
-    record = receiver.begin(
-        principal="alice", project_key="p", declared_bytes=16, chunk_bytes=0
-    )
-
-    assert record.chunk_bytes == _LIMITS.chunk_bytes, (
-        "0 no longer falls back to the default"
-    )
+    record = receiver.begin(principal="alice", project_key="p", declared_bytes=16)
+    assert record.chunk_bytes == _LIMITS.chunk_bytes
 
 
 def test_a_chunk_size_exactly_at_the_hard_ceiling_is_accepted(

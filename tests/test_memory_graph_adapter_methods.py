@@ -639,6 +639,7 @@ def test_linked_twin_artifact_returns_the_linked_twin_set() -> None:
         "resolved_episode_uuid": "episode-existing-1",
         "entity_uuids": ["entity-1", "entity-2"],
         "edge_uuids": ["edge-1"],
+        "episodic_edge_uuids": [],
         "namespace": "ns-1",
         "fence_namespace_key": "ns-1",
         "extraction_outcome": "extracted",
