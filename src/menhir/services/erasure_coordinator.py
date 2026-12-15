@@ -9,6 +9,7 @@ subjects from a graph that may already be gone.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sqlite3
@@ -281,7 +282,7 @@ class ErasureCoordinator:
         seal: Any = None,
     ) -> dict[str, Any]:
         if dry_run:
-            with self._connect() as conn:
+            with contextlib.closing(self._connect()) as conn, conn:
                 preview = purge_content(conn, purge, dry_run=True)
                 conn.rollback()
                 stranded = count_unaddressable_content(conn)
@@ -313,7 +314,7 @@ class ErasureCoordinator:
 
         token = oo.new_claim_token()
         try:
-            with self._connect() as conn:
+            with contextlib.closing(self._connect()) as conn, conn:
                 self.journal.prepare(
                     operation_kind=ERASURE_KIND,
                     request_json=_canonical(request),
@@ -364,7 +365,7 @@ class ErasureCoordinator:
     def _raise_floors(self, namespace_keys: Any, epoch: int) -> None:
         from menhir.infrastructure.graphiti_observation_store import upsert_namespace_floor
 
-        with self._connect() as conn:
+        with contextlib.closing(self._connect()) as conn, conn:
             try:
                 for key in namespace_keys:
                     upsert_namespace_floor(conn, str(key), int(epoch))
@@ -413,7 +414,7 @@ class ErasureCoordinator:
                 closure = [u for u in sealed.closure_uuids if u not in purge.node_uuids]
                 if closure:
                     # Durable before the deletes: a replay must reach what the seal found.
-                    with self._connect() as conn:
+                    with contextlib.closing(self._connect()) as conn, conn:
                         self.subjects.record_subjects(
                             op_id, [("NODE_UUID", u) for u in closure], conn=conn
                         )
@@ -454,7 +455,7 @@ class ErasureCoordinator:
             from menhir.infrastructure.telemetry.helpers import _SQLITE_BUSY_TIMEOUT_S
 
             TELEMETRY_WRITER.drain_strict(_SQLITE_BUSY_TIMEOUT_S * 2)
-            with self._connect() as conn:
+            with contextlib.closing(self._connect()) as conn, conn:
                 # This erasure's own row is still PREPARED (the purge skips unresolved rows), but
                 # a recorded attempt's exception text can quote the content being erased.
                 # Bound to this writer's claim (#406): a writer that lost the row must not rewrite
@@ -523,14 +524,14 @@ class ErasureCoordinator:
             # Residuals read zero: the NULL-payload observation rows and their index can go.
             from menhir.infrastructure import graphiti_observation_store as _obs
 
-            with self._connect() as conn:
+            with contextlib.closing(self._connect()) as conn, conn:
                 _obs.drop_purged(_obs.purged_digests(conn, op_purge), conn=conn)
                 conn.commit()
         except Exception:  # noqa: BLE001
             logger.warning("erasure %s: dropping purged observations failed", op_id, exc_info=True)
 
         try:
-            with self._connect() as conn:
+            with contextlib.closing(self._connect()) as conn, conn:
                 stranded = count_unaddressable_content(conn)
             stranded_known = True
         except Exception as exc:  # noqa: BLE001

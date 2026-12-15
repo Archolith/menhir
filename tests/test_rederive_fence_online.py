@@ -158,7 +158,7 @@ class _SpyLLM:
         self.side_effect = side_effect
         self.calls: list[dict[str, Any]] = []
 
-    async def rederive_from_sources(self, *, kind, name, current_text, sources):
+    async def rederive_from_sources(self, *, kind, name, current_text, sources, source_times=None):
         self.calls.append(
             {"kind": kind, "name": name, "current_text": current_text, "sources": list(sources)}
         )
@@ -361,9 +361,12 @@ def test_fact_citing_a_foreign_silo_episode_never_sends_its_text_to_the_llm(eras
 
         assert counts["processed"] == 1
         assert llm.calls == []  # namespace B's episode text never reached the LLM
-        assert counts["rewritten"] == 0
-        assert _edge(repo, ids["edge"]) is None  # unsupported within its own silo: deleted
-        assert _repairs(repo, tag)["fact"]["status"] == "deleted"
+        assert counts["rewritten"] == 0 and counts["deleted"] == 0
+        # Cited but unloadable (foreign silo) is "sources_unavailable", not "unsupported": kept
+        # hidden and pending, an attempt spent, never deleted on partial evidence.
+        assert counts["partial"] == 1
+        assert _edge(repo, ids["edge"]) is not None
+        assert _repairs(repo, tag)["fact"]["status"] == "pending"
         assert repo.execute(
             "MATCH (n:Episodic {uuid:$u}) RETURN n.content AS content", {"u": ids["e1"]}
         ) == [{"content": FOREIGN_TEXT}]  # the foreign episode itself is untouched

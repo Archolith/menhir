@@ -1,3 +1,11 @@
+## 2026-12-15 - Namespace erase covers rederive repairs, legacy rows and the rederive state machine
+
+- Namespace erase and `count_namespace` select rows by the normalized tenant silo (`coalesce(namespace, group_id)`, blank = `default`), so legacy NULL and `default` rows are erased and a NULL-namespace sibling no longer keeps or wrongly deletes a shared assertion head. `DerivedRederiveRepair` queue nodes are erased with their namespace.
+- Rebuild erase refuses a legacy twin without publish_seq or a twin in another namespace, and counts a shared entity once.
+- Rederive loads only usable, unblocked sources before the bound (200, `sources_truncated` flag) and passes source times to the LLM; an entity with no supported source gets an empty summary instead of failing.
+- A re-flagged terminal repair returns to `pending` with counters cleared; exhausted attempts from any failure path count as `failed`; malformed rows are marked obsolete; a missing re-embed operation stops the pass without spending an attempt.
+- Erasure telemetry connections are closed after use.
+
 ## 2026-12-14 - Rederive repair honours the erasure fence and its namespace
 
 - `load_derived_rederive_item` takes the repair's namespace, returns `fence_key`, `epoch` and `fenced`, and never returns the content of a sealed, erased or tombstoned cited episode, an episode from another namespace, or any content while an erase is in flight. A fenced item keeps its pending repair: the job defers it without an LLM call, a delete or a spent attempt (`fenced` count).
@@ -180,23 +188,3 @@
 - `normalize_repository` moved to `domain/repository_identity.py` as `remote_key` (same behaviour;
   the old name remains an alias).
 
-## 2026-12-13 - One file-selection ruleset for local ingest and client scans
-
-- `ProjectScanner.scan` now selects files exactly as the client observation scan does, so
-  `ingest_project` and `menhir sync --observation` index the same files and report the same
-  `omitted_files`. Inside a Git work tree that does not ignore the directory (linked worktrees
-  included) the candidates are tracked files plus untracked files Git does not ignore
-  (`git ls-files`); elsewhere the walk applies the root's own `.gitignore`. Both modes omit
-  secret-named files (`.env`, keys), symlinks and junctions, reserved, `:` and case-colliding
-  names, and files over 2 MB, and count them. Git mode needs the git executable; without it
-  the scan uses the walk with the root `.gitignore`. Other git failures (timeout, non-zero
-  exit, unreadable index, unmerged entries) refuse the scan. Behaviour change for local ingest: secret-named and oversize files and
-  in-root file symlinks are no longer indexed, untracked files in a repository now are, and a
-  parent repository's ignore rules apply to a subdirectory scanned on its own.
-- `scan_observation` is the shared scan plus client-only refusals (transfer limits, missing
-  parser). `snapshot/observation_scan._Selector`, the tracked-files helper and the "no tracked
-  files" refusal are gone. A `go.mod` is read through the scan reader and only when selected.
-  Scanner schema version 14 invalidates stored fingerprints so projects re-scan.
-- `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
-  `test_local_scanning_is_untouched_by_this_work`.
-- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.

@@ -21,6 +21,28 @@ from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.publish_fence import execute_copy_fenced
 
+#: Maximum valid source episodes returned for one re-derive item (#201). Blocked and
+#: empty/NULL-content episodes are filtered out in Cypher before this bound, so they
+#: cannot shadow valid ones; when more valid sources exist than the bound, the load
+#: reports ``sources_truncated`` instead of silently dropping the excess.
+MAX_REDERIVE_SOURCES = 200
+
+
+def _source_time(row: dict[str, Any]) -> str | None:
+    """Stored ``valid_at``/``created_at`` string for a source row, or None."""
+    value = row.get("source_time")
+    if value is None:
+        value = row.get("valid_at") or row.get("created_at")
+    return str(value) if value else None
+
+
+def _row_blocked(row: dict[str, Any]) -> bool:
+    """True when a source row reports a blocked (fenced/erased/marker) episode."""
+    if bool(row.get("blocked")) or bool(row.get("any_blocked")):
+        return True
+    count = row.get("blocked_count")
+    return count is not None and int(count or 0) > 0
+
 
 class DerivedRederiveMixin(MemoryQueryBase):
     """Derived-rederive repair queue reads and writes."""
@@ -42,10 +64,13 @@ class DerivedRederiveMixin(MemoryQueryBase):
 
         Returns None when the item no longer exists (or lies outside ``namespace``, when given).
         ``episodes`` is the CAS token (with ``flagged_at``); ``sources`` is the content of the
-        remaining source episodes. ``fence_key``/``epoch`` are the item's namespace fence and its
-        erasure epoch read before the content (pass both to ``apply_derived_rederive``);
-        ``fenced`` is true when an erase is in flight or has sealed a cited episode, in which case
-        ``sources`` is empty and nothing may be rewritten or deleted.
+        remaining source episodes, with ``source_times`` aligned to it (each source episode's
+        stored ``valid_at`` or ``created_at`` string, or None). Blocked and empty/NULL-content
+        episodes are filtered out in Cypher before the ``MAX_REDERIVE_SOURCES`` bound; when more
+        valid sources exist than the bound, ``sources_truncated`` is True. ``fence_key``/``epoch``
+        are the item's namespace fence and its erasure epoch read before the content (pass both to
+        ``apply_derived_rederive``); ``fenced`` is true when an erase is in flight or has sealed a
+        cited episode, in which case ``sources`` is empty and nothing may be rewritten or deleted.
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
@@ -107,10 +132,15 @@ class DerivedRederiveMixin(MemoryQueryBase):
         epoch = int(fence_row.get("epoch") or 0)
         fenced = int(fence_row.get("erasing_ops") or 0) > 0
         sources: list[str] = []
+        source_times: list[str | None] = []
+        sources_truncated = False
         if episodes and not fenced:
-            # Cited episodes are confined to the item's own silo. A sealed, erased or tombstoned one
-            # (or an erase in flight on the fence) is flagged in the same statement that would
-            # return its content, and its content is nulled there.
+            # Cited episodes are confined to the item's own silo. Blocked (sealed, erased or
+            # tombstoned, or an erase in flight on the fence) and empty/NULL-content episodes are
+            # filtered out in Cypher BEFORE the bound, so they cannot shadow valid sources (#201).
+            # A separate blocked probe over every cited episode preserves the fence contract: any
+            # blocked source fences the whole item (``fenced`` with no sources), so the job defers
+            # instead of rewriting, deleting or blanking on top of an erase.
             if native:
                 marker_lookup = (
                     "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) "
@@ -120,19 +150,41 @@ class DerivedRederiveMixin(MemoryQueryBase):
             else:
                 marker_lookup = ""
                 marked_expr = f"NOT ({EPISODE_NOT_MARKED})"
+            blocked_expr = (
+                f"(coalesce(size(f.erasing_ops), 0) > 0 OR NOT ({EPISODE_NOT_ERASED}) "
+                f"OR {marked_expr})"
+            )
+            source_params: dict[str, Any] = {
+                "episodes": episodes,
+                "fence_key": fence_key,
+                "source_limit": MAX_REDERIVE_SOURCES + 1,
+                **tenant_scope_params(fence_key),
+            }
             source_rows = self.neo4j.execute(
                 f"""
                 MATCH (n:Episodic)
                 WHERE n.uuid IN $episodes AND {tenant_scope_cypher('n')}
                 OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: $fence_key}})
                 {marker_lookup}
-                WITH n, (coalesce(size(f.erasing_ops), 0) > 0
-                         OR NOT ({EPISODE_NOT_ERASED})
-                         OR {marked_expr}) AS blocked
-                RETURN n.uuid AS uuid, blocked AS blocked,
-                       CASE WHEN blocked THEN null ELSE n.content END AS content
-                ORDER BY blocked DESC, n.uuid
-                LIMIT 20
+                WITH n, {blocked_expr} AS blocked
+                WHERE NOT blocked AND n.content IS NOT NULL AND n.content <> ''
+                RETURN n.uuid AS uuid, blocked AS blocked, n.content AS content,
+                       toString(coalesce(n.valid_at, n.created_at)) AS source_time
+                ORDER BY n.uuid
+                LIMIT $source_limit
+                """,
+                params=source_params,
+            )
+            blocked_rows = self.neo4j.execute(
+                f"""
+                MATCH (n:Episodic)
+                WHERE n.uuid IN $episodes AND {tenant_scope_cypher('n')}
+                OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: $fence_key}})
+                {marker_lookup}
+                WITH n, {blocked_expr} AS blocked
+                RETURN blocked AS blocked
+                ORDER BY blocked DESC
+                LIMIT 1
                 """,
                 params={
                     "episodes": episodes,
@@ -140,11 +192,22 @@ class DerivedRederiveMixin(MemoryQueryBase):
                     **tenant_scope_params(fence_key),
                 },
             )
-            if any(bool(s.get("blocked")) for s in source_rows):
+            if any(_row_blocked(s) for s in source_rows) or any(
+                _row_blocked(s) for s in blocked_rows
+            ):
                 fenced = True
             else:
-                sources = [str(s.get("content") or "") for s in source_rows if s.get("content")]
-        return {
+                pairs = [
+                    (str(s.get("content")), _source_time(s))
+                    for s in source_rows
+                    if s.get("content")
+                ]
+                if len(pairs) > MAX_REDERIVE_SOURCES:
+                    sources_truncated = True
+                    pairs = pairs[:MAX_REDERIVE_SOURCES]
+                sources = [content for content, _time in pairs]
+                source_times = [time for _content, time in pairs]
+        result: dict[str, Any] = {
             "pending": bool(row.get("pending")),
             "flagged_at": row.get("flagged_at"),
             "episodes": episodes,
@@ -152,10 +215,14 @@ class DerivedRederiveMixin(MemoryQueryBase):
             "text": row.get("text"),
             "name": row.get("name"),
             "sources": sources,
+            "source_times": source_times,
             "fence_key": fence_key,
             "epoch": epoch,
             "fenced": fenced,
         }
+        if sources_truncated:
+            result["sources_truncated"] = True
+        return result
 
     def apply_derived_rederive(
         self,
@@ -177,8 +244,10 @@ class DerivedRederiveMixin(MemoryQueryBase):
         """CAS write of a re-derive result; True only when it applied.
 
         Applies only if the item still has ``rederive_pending`` with the same
-        ``rederive_flagged_at`` and the same source-episode set the caller read. The repair node
-        is finished in the same statement ('done', or 'deleted' for a deleted fact edge).
+        ``rederive_flagged_at`` and the same source-episode set the caller read. The
+        ``rederive_flagged_at`` compare is NULL-safe (#204): a NULL stored value matches a
+        ``None``/``''`` ``flagged_at`` param. The repair node is finished in the same statement
+        ('done', or 'deleted' for a deleted fact edge).
 
         Runs under G-copy (``execute_copy_fenced``): ``fence_key``/``read_epoch`` are the loaded
         item's, and the write is refused (``CopyFenced`` raised, nothing written) when an erase
@@ -206,7 +275,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
         params.update(dialect.now_params("now"))
         edge_guard = (
             "coalesce(r['rederive_pending'], false) "
-            "AND toString(r['rederive_flagged_at']) = $flagged_at "
+            "AND coalesce(toString(r['rederive_flagged_at']), '') = coalesce($flagged_at, '') "
             "AND coalesce(r.episodes, []) = $episodes"
         )
         if item_kind == "fact" and reembed:
@@ -245,7 +314,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 "MATCH (e:Entity {uuid: $item_uuid}) "
                 f"WHERE {tenant_scope_cypher('e')} "
                 "AND coalesce(e['rederive_pending'], false) "
-                "AND toString(e['rederive_flagged_at']) = $flagged_at "
+                "AND coalesce(toString(e['rederive_flagged_at']), '') = coalesce($flagged_at, '') "
                 "WITH rr, e, [(ep:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e) | ep.uuid] AS cur "
                 "WHERE all(x IN cur WHERE x IN $episodes) AND all(x IN $episodes WHERE x IN cur) "
                 "SET e.summary = $new_text, "

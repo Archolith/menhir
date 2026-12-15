@@ -104,32 +104,35 @@ def test_stamp_ingest_metadata_skips_empty_batches() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.unit
 def test_count_namespace_includes_namespace_keyed_episode_lifecycle_rows() -> None:
     neo4j = _StubNeo4jRepository(responses=[[{"total": 3}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     assert adapter.count_namespace("eval-ns", namespace="eval-ns") == 3
     query = neo4j.calls[0]["query"]
-    assert "(n:Episodic AND n.namespace = $namespace)" in query
+    assert "(n:Episodic AND" in query
+    assert "coalesce(n.namespace, n.group_id, '')" in query
+    assert "$namespace_key" in query
     assert neo4j.calls[0]["params"] == {
         "group_id": "eval-ns",
         "namespace": "eval-ns",
+        "namespace_key": "eval-ns",
     }
 
 
 @pytest.mark.unit
 def test_count_namespace_counts_durable_event_log_in_namespace() -> None:
-    # The namespace blast radius must include the durable event log: every :TypedEventAssertion in
-    # the namespace and every :TypedEventAssertionHead that HAS_VERSION to an event assertion in the
-    # namespace. :EventConsolidationWatermark is already caught by group_id (namespace == group_id).
     neo4j = _StubNeo4jRepository(responses=[[{"total": 5}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     assert adapter.count_namespace("eval-ns", namespace="eval-ns") == 5
     query = neo4j.calls[0]["query"]
-    assert "(n:TypedEventAssertion AND n.namespace = $namespace)" in query
+    assert "(n:TypedEventAssertion AND" in query
     assert "(n:TypedEventAssertionHead AND EXISTS {" in query
-    assert "MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE ev.namespace = $namespace" in query
+    assert "MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion)" in query
+    assert "ev.namespace" in query and "$namespace_key" in query
+    assert "ev2.namespace" in query and "<> $namespace_key" in query
 
 
 @pytest.mark.unit

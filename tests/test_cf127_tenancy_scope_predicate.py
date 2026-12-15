@@ -100,9 +100,8 @@ BASELINE: dict[str, int] = {
     # The pre-split census counted 21 predicates in memory_queries.py against a ceiling of 23.
     # The split preserves all 21 across the five modules below.
     "infrastructure/memory_queries_candidate.py": 1,
-    "infrastructure/memory_queries_core.py": 12,
+    "infrastructure/memory_queries_core.py": 1,
     "infrastructure/memory_queries_flagged.py": 3,
-    "infrastructure/memory_queries_namespace_erase.py": 2,
     "infrastructure/memory_queries_overview.py": 3,
     "infrastructure/scalar_view_repository.py": 8,
     "infrastructure/temporal_repository.py": 1,
@@ -157,9 +156,10 @@ def test_the_detector_is_not_vacuous() -> None:
     # Floor lowered 80 -> 70 when #476 replaced memory_graph_adapter's 11 copies of the namespace
     # erase predicate with the one shared NAMESPACE_ERASE_PREDICATE (census 85 -> 74).
     # #1158 converted the moved tenancy predicates to the shared builder.
-    assert sum(census.values()) >= 65, (
-        f"detector found only {sum(census.values())}; expected ~69 after #1158 centralized the "
-        "namespace erase predicate (~92 after CF-158, ~113 counting tenancy writes)"
+    # Namespace-erase normalized-key conversion dropped core (12->1) and erase (2->0).
+    assert sum(census.values()) >= 50, (
+        f"detector found only {sum(census.values())}; expected ~56 after the namespace-erase "
+        "normalized-key conversion (~69 after #1158, ~92 after CF-158)"
     )
 
     known = (SRC / "infrastructure/memory_queries_core.py").read_text(encoding="utf-8")

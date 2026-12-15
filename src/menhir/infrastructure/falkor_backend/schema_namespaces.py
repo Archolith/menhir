@@ -33,16 +33,18 @@ class SchemaNamespaceMixin:
 
     @staticmethod
     def _namespace_doomed_prefix() -> str:
+        from menhir.domain.namespace import silo_key_cypher
         from menhir.infrastructure.memory_queries import namespace_erase_predicate
 
         predicate = namespace_erase_predicate(
-            "AND any(ns IN _ev_ns WHERE ns = $namespace) "
-            "AND NOT any(ns IN _ev_ns WHERE ns <> $namespace)"
+            "AND any(ns IN _ev_ns WHERE ns = $namespace_key) "
+            "AND NOT any(ns IN _ev_ns WHERE ns <> $namespace_key)"
         )
+        ev_silo = silo_key_cypher("ev")
         return f"""
             MATCH (n)
             OPTIONAL MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion)
-            WITH n, collect(ev.namespace) AS _ev_ns
+            WITH n, collect(CASE WHEN ev IS NULL THEN null ELSE {ev_silo} END) AS _ev_ns
             WHERE {predicate}
             WITH collect(DISTINCT n) AS direct
             CALL {{
@@ -64,22 +66,27 @@ class SchemaNamespaceMixin:
         """
 
     def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+        from menhir.domain.namespace import normalize_namespace
+
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
         rows = self._store.execute(
             self._namespace_doomed_prefix() + " RETURN size(direct) + size(subs) AS total",
-            params={"group_id": group_id, "namespace": namespace},
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return int(rows[0].get("total", 0)) if rows else 0
 
     def count_namespace_by_label(
         self, group_id: str, *, namespace: str | None = None
     ) -> dict[str, int]:
+        from menhir.domain.namespace import normalize_namespace
         from menhir.infrastructure.memory_queries import NAMESPACE_PRIMARY_LABEL_CASE
 
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
         rows = self._store.execute(
             self._namespace_doomed_prefix()
             + " UNWIND direct + subs AS n "
             "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
-            params={"group_id": group_id, "namespace": namespace},
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return {
             str(r["label"]): int(r.get("total", 0) or 0)
@@ -90,10 +97,13 @@ class SchemaNamespaceMixin:
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
+        from menhir.domain.namespace import normalize_namespace
+
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
         rows = self._store.execute(
             self._namespace_doomed_prefix()
             + " UNWIND direct + subs AS n "
             "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
-            params={"group_id": group_id, "namespace": namespace},
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
