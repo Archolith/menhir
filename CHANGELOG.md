@@ -50,6 +50,19 @@
 - `test_erasure_coordinator.py` checks the persisted inventory after an interrupted SQLite purge.
 - `erasure_compensation.py` clears pending twin work only after the coordinator confirms success.
 - `test_erasure_compensation.py` covers rejected outcomes, retry success and the unlinked twin sweep.
+## 2026-12-15 - Credential scrub and scan fixes
+
+- Multi-line PEM private keys are redacted whole (header, body and footer; an unterminated block to
+  the end of the text). Before, only the header line was replaced and the key body leaked.
+- `ScrubbedText` records the policy it was minted under. Text minted under `off` is re-scanned when a
+  `redact` or `refuse` policy sees it, instead of being passed through as already scrubbed.
+- `redact` replaces all hits in one pass, so a short hit cannot match inside an earlier placeholder.
+  `scrub_payload` also scrubs string dict keys.
+- Credential scans run in a worker thread in `ScrubbingBackend` and `ScrubbingAPIRoute`, and the
+  detector serialises its process-global settings swap with a lock.
+- `menhir secrets scan` (both engines) no longer skips `:TurnEvidence` (it has no `uuid`), also scans
+  `:WorkArtifact` bodies, skips erased and marker-erased nodes, and a `None` namespace scans the
+  default silo rather than every namespace.
 
 ## 2026-12-14 - Client sync functional-test fixes
 
@@ -229,3 +242,18 @@
 - `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
   `test_local_scanning_is_untouched_by_this_work`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-13 - Preview and stage project structure from a local scanner
+
+- Added a standalone scanner and `menhir sync . --check --observation` for offline review.
+  Use `--send-observation PROJECT_KEY` to send structural metadata to an enabled MCP receiver.
+  A validation receipt leaves the graph unchanged. Plain sync still uploads source archives.
+- The observation is lossless for the scan: it carries signatures, first docstring lines,
+  descriptions, decorators, overloads, every edge and all coverage lists, and
+  `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
+  same graph. Validation enforces safety bounds and refuses the whole observation instead of
+  dropping rows. No file contents or source bodies are sent. A signature ends where the
+  declaration's body begins (tree-sitter languages cut at the body node, whitespace collapsed,
+  160 characters at most); a declaration with no body keeps its first source line. Scanner
+  schema version 13 invalidates stored fingerprints so projects re-scan.
+- Local `ingest_project` continues to use the shared scanner directly.

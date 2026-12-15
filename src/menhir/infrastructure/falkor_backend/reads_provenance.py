@@ -382,19 +382,6 @@ class ReadsProvenanceMixin:
         return [str(row["name"]) for row in rows if row.get("name")]
 
     def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.secret_scan_queries import secret_scan_page
 
-        query = f"""
-            MATCH (n)
-            WHERE (n:Entity OR n:Episodic OR n:TurnEvidence OR n:Todo)
-              AND n.uuid > $after
-              AND {tenant_scope_cypher("n")}
-            RETURN n.uuid AS uuid, labels(n) AS labels, n.type AS type,
-                   n.content AS content, n.summary AS summary, n.name AS name,
-                   n.text AS text, n.diff AS diff
-            ORDER BY n.uuid
-            LIMIT $batch
-        """
-        return self._store.execute(
-            query, {"after": after, **tenant_scope_params(namespace), "batch": limit}
-        )
+        return secret_scan_page(self._store.execute, namespace, after=after, limit=limit)
