@@ -62,14 +62,9 @@ def _listed_approximate(
 
 def _valid_at_sort_key(raw: object) -> float:
     """valid_at as epoch seconds for ordering; unparsable or missing sorts lowest."""
-    from datetime import datetime, timezone
-    try:
-        parsed = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
-    except ValueError:
-        return float("-inf")
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.timestamp()
+    from menhir.domain.temporal import parse_iso8601  # strips Neo4j's "[UTC]" suffix (S3.6.2/F06)
+    parsed = parse_iso8601(raw)
+    return float("-inf") if parsed is None else parsed.timestamp()
 
 
 _LANE_INJECTED_SOURCES = frozenset({CandidateSource.SCALAR_AUTHORITY, CandidateSource.OBSERVATION})

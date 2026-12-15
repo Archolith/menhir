@@ -362,10 +362,8 @@ def _scalar_history_evidence_days_ago(history_view: dict[str, object]) -> float:
     has no access record, so it must not get the just-accessed bonus (#243)."""
     raw = history_view.get("last_valid_at")
     if isinstance(raw, str):
-        try:
-            raw = datetime.fromisoformat(raw.strip())
-        except ValueError:
-            raw = None
+        # parse_iso8601 strips Neo4j's toString() "[UTC]" suffix, which fromisoformat rejects (S3.6.2/F06).
+        raw = parse_iso8601(raw)
     return days_ago(raw)
 
 
