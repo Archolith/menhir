@@ -59,9 +59,9 @@ class FakeLLM:
         return self.verdict
 
 
-def _item(sources=("remaining source",)):
+def _item(sources=("remaining source",), episodes=("e1",)):
     return {
-        "pending": True, "flagged_at": "2026-11-09T00:00:00Z", "episodes": ["e1"],
+        "pending": True, "flagged_at": "2026-11-09T00:00:00Z", "episodes": list(episodes),
         "text": "old fact", "name": "Thing", "sources": list(sources),
         "fence_key": "default", "epoch": 0, "fenced": False,
     }
@@ -94,14 +94,16 @@ def test_unsupported_fact_deleted():
 
 
 def test_fact_without_sources_deleted_without_llm_call():
-    adapter = FakeAdapter({("fact", "u1"): _item(sources=())}, [_repair()])
+    # No citations remain: nothing was loaded for the cited episode, so delete without the LLM.
+    adapter = FakeAdapter({("fact", "u1"): _item(sources=(), episodes=())}, [_repair()])
     llm = FakeLLM(("supported", "x"))
     result = _run(adapter, llm)
     assert result["deleted"] == 1 and llm.calls == 0
 
 
 def test_entity_without_sources_gets_empty_summary_not_deleted():
-    adapter = FakeAdapter({("entity", "u1"): _item(sources=())}, [_repair("entity")])
+    # No citations remain: nothing was loaded for the cited episode, so blank without the LLM.
+    adapter = FakeAdapter({("entity", "u1"): _item(sources=(), episodes=())}, [_repair("entity")])
     result = _run(adapter, FakeLLM())
     assert result["rewritten"] == 1
     call = adapter.applied[0]

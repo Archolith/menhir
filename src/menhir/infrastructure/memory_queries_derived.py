@@ -122,6 +122,11 @@ class DerivedErasureMixin(MemoryQueryBase):
                           END,
                           rr.status = 'pending',
                           rr.created_at = __NOW__
+            ON MATCH SET rr.attempts = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.attempts ELSE 0 END,
+                         rr.embed_attempts = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.embed_attempts ELSE 0 END,
+                         rr.last_error = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.last_error ELSE null END,
+                         rr.last_attempt_at = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.last_attempt_at ELSE null END,
+                         rr.status = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.status ELSE 'pending' END
         )
         """
     ).replace(
@@ -180,6 +185,11 @@ class DerivedErasureMixin(MemoryQueryBase):
                           END,
                           rr.status = 'pending',
                           rr.created_at = __NOW__
+            ON MATCH SET rr.attempts = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.attempts ELSE 0 END,
+                         rr.embed_attempts = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.embed_attempts ELSE 0 END,
+                         rr.last_error = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.last_error ELSE null END,
+                         rr.last_attempt_at = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.last_attempt_at ELSE null END,
+                         rr.status = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.status ELSE 'pending' END
         )
         FOREACH (x IN dead_edges | DELETE x)
         // CF-331: a conflict record copies its kept and cause facts. It goes when either edge
@@ -286,8 +296,9 @@ class DerivedErasureMixin(MemoryQueryBase):
                  MATCH (e)-[r:RELATES_TO]-(:Entity)
                  WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
              }] AS unknown
-        WITH [e IN cands WHERE NOT e IN unknown] AS rest, size(unknown) AS unknown_n
-        WITH rest, unknown_n,
+        WITH [e IN cands WHERE NOT e IN unknown] AS rest, size(unknown) AS unknown_n,
+             [e IN unknown | e.uuid] AS unknown_uuids
+        WITH rest, unknown_n, unknown_uuids,
              [e IN rest
               WHERE NOT EXISTS {
                       MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
@@ -300,8 +311,8 @@ class DerivedErasureMixin(MemoryQueryBase):
                 // Only entities the erasure fenced at PREPARE; the rest are flagged, not deleted.
                 AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)
              ] AS doomed
-        WITH unknown_n, doomed, [e IN rest WHERE NOT e IN doomed] AS shared
-        WITH unknown_n, doomed, shared,
+        WITH unknown_n, unknown_uuids, doomed, [e IN rest WHERE NOT e IN doomed] AS shared
+        WITH unknown_n, unknown_uuids, doomed, shared,
              [e IN doomed | e.uuid] AS entities_deleted_uuids,
              [e IN shared | e.uuid] AS entities_flagged_uuids
     """
@@ -361,6 +372,11 @@ class DerivedErasureMixin(MemoryQueryBase):
                           rr.namespace = $namespace_key,
                           rr.status = 'pending',
                           rr.created_at = __NOW__
+            ON MATCH SET rr.attempts = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.attempts ELSE 0 END,
+                         rr.embed_attempts = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.embed_attempts ELSE 0 END,
+                         rr.last_error = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.last_error ELSE null END,
+                         rr.last_attempt_at = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.last_attempt_at ELSE null END,
+                         rr.status = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.status ELSE 'pending' END
         )
         FOREACH (e IN doomed | DETACH DELETE e)
         // CF-327: a raw capture is the erased episode's full text; delete it even when its

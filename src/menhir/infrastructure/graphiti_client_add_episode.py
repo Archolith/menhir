@@ -200,7 +200,12 @@ class AddEpisodeMixin:
     def _native_publish_kwargs(
         self, new_episode_uuid: str | None, publish_fence: MenhirPublishFence | None
     ) -> dict[str, Any]:
-        """Fence kwargs the installed native ``add_episode`` accepts; fail closed on a fence it cannot."""
+        """Fence kwargs the installed native ``add_episode`` accepts; fail closed on a fence it cannot.
+
+        With a fence, the reserved twin uuid must be present and match ``new_episode_uuid`` before
+        any LLM spend, and the installed add_episode must accept ``new_episode_uuid``; otherwise
+        the publish is vetoed with PublishFenced("uuid_not_reserved") instead of running unfenced.
+        """
         if new_episode_uuid is None and publish_fence is None:
             return {}
         try:
@@ -212,17 +217,32 @@ class AddEpisodeMixin:
         def accepts(name: str) -> bool:
             return name in params or accepts_kwargs
 
-        if publish_fence is not None and not accepts("publish_fence"):
-            raise RuntimeError(
-                "A publish fence was requested but the installed graphiti_core add_episode has no "
-                "publish_fence parameter (install the pinned archolith-graphiti-core); "
-                "refusing to publish unfenced."
+        if publish_fence is not None:
+            from menhir.infrastructure.publish_fence import PublishFenced
+
+            reserved_twin_uuid = str(
+                getattr(getattr(publish_fence, "claim", None), "reserved_twin_uuid", "") or ""
             )
+            if new_episode_uuid is None or str(new_episode_uuid) != reserved_twin_uuid:
+                raise PublishFenced("uuid_not_reserved")
+            # The existing RuntimeError for a missing publish_fence parameter already fails closed;
+            # only refuse a fence whose new_episode_uuid the installed add_episode cannot accept.
+            if not accepts("publish_fence"):
+                raise RuntimeError(
+                    "A publish fence was requested but the installed graphiti_core add_episode has no "
+                    "publish_fence parameter (install the pinned archolith-graphiti-core); "
+                    "refusing to publish unfenced."
+                )
+            if not accepts("new_episode_uuid"):
+                raise PublishFenced("uuid_not_reserved")
+            return {
+                "new_episode_uuid": new_episode_uuid,
+                "publish_fence": publish_fence,
+            }
+
         kwargs: dict[str, Any] = {}
         if new_episode_uuid is not None and accepts("new_episode_uuid"):
             kwargs["new_episode_uuid"] = new_episode_uuid
-        if publish_fence is not None:
-            kwargs["publish_fence"] = publish_fence
         return kwargs
 
     def _replay_kwargs(self, new_episode_uuid: str | None, receipt: Any) -> dict[str, Any]:

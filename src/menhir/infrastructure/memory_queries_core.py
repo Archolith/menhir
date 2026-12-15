@@ -16,6 +16,7 @@ import logging
 import re
 from typing import Any
 
+from menhir.domain.namespace import silo_key_cypher
 from menhir.infrastructure.vector_indexes import VectorIndexCatalog
 from menhir.infrastructure.cypher import FACT_TEXT_PRESENT
 from menhir.infrastructure.cypher_dialect import (
@@ -44,20 +45,26 @@ ADMISSION_NO_TURNS = "no_turns"
 
 _OPAQUE_DIGEST_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
 _DIGEST_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-
 # Single source of truth for what a namespace erase removes directly (over variable `n`, params
-# $group_id and $namespace). Delete, count and uuid capture all use it so they cannot drift.
-_NAMESPACE_ERASE_START = """n.group_id = $group_id
-               OR (n:Episodic AND n.namespace = $namespace)
-               OR (n:TypedAssertion AND n.namespace = $namespace)
-               OR (n:TypedAssertionHead AND n.namespace = $namespace)
-               OR (n:ScalarConsolidationWatermark AND n.namespace = $namespace)
-               OR (n:TurnEvidence AND n.namespace = $namespace)
-               OR (n:EventConsolidationWatermark AND n.group_id = $namespace)
-               OR (n:TypedEventAssertion AND n.namespace = $namespace)"""
-_NAMESPACE_ERASE_END = """
-               OR (n:Todo AND n.namespace = $namespace)
-               OR (n:WorkArtifact AND n.namespace = $namespace)"""
+# $group_id and $namespace_key). Delete, count and uuid capture all use it so they cannot drift.
+# Membership is the normalized silo key (``silo_key_cypher``: coalesce(namespace, group_id, ''),
+# trimmed, '' -> 'default'), so legacy rows with namespace NULL/''/'default' belong to the
+# default scope exactly as ``tenant_scope_cypher`` spells them, and a NULL namespace never
+# compares UNKNOWN against the erased key. $namespace_key is None only for an unscoped count,
+# where the namespace terms must contribute nothing (only the $group_id partition counts).
+_NAMESPACE_SILO = silo_key_cypher("n")
+_NAMESPACE_ERASE_START = f"""n.group_id = $group_id
+               OR (n:Episodic AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:TypedAssertion AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:TypedAssertionHead AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:ScalarConsolidationWatermark AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:TurnEvidence AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:EventConsolidationWatermark AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:TypedEventAssertion AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:DerivedRederiveRepair AND {_NAMESPACE_SILO} = $namespace_key)"""
+_NAMESPACE_ERASE_END = f"""
+               OR (n:Todo AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:WorkArtifact AND {_NAMESPACE_SILO} = $namespace_key)"""
 
 def namespace_erase_predicate(head_membership: str) -> str:
     """Build the namespace-erase closure with the engine's event-head membership expression."""
@@ -70,10 +77,10 @@ def namespace_erase_predicate(head_membership: str) -> str:
 
 NAMESPACE_ERASE_PREDICATE = (
     _NAMESPACE_ERASE_START
-    + """
-               OR (n:TypedEventAssertionHead AND EXISTS { MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE ev.namespace = $namespace }
-                   AND NOT EXISTS { MATCH (n)-[:HAS_VERSION]->(ev2:TypedEventAssertion)
-                                    WHERE ev2.namespace <> $namespace })"""
+    + f"""
+               OR (n:TypedEventAssertionHead AND EXISTS {{ MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE {silo_key_cypher('ev')} = $namespace_key }}
+                   AND NOT EXISTS {{ MATCH (n)-[:HAS_VERSION]->(ev2:TypedEventAssertion)
+                                    WHERE {silo_key_cypher('ev2')} <> $namespace_key }})"""
     + _NAMESPACE_ERASE_END
 )
 

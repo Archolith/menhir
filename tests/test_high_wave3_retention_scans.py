@@ -177,6 +177,8 @@ def test_cf168_blast_radius_and_capture_name_the_same_set() -> None:
 
     assert "TurnEvidence" in NAMESPACE_ERASE_PREDICATE
     assert "ScalarConsolidationWatermark" in NAMESPACE_ERASE_PREDICATE
+    assert "DerivedRederiveRepair" in NAMESPACE_ERASE_PREDICATE
+    assert "$namespace_key" in NAMESPACE_ERASE_PREDICATE
     source = "\n".join(
         p.read_text(encoding="utf-8")
         for p in sorted((_SRC / "infrastructure/neo4j_backend").glob("*.py"))
@@ -185,7 +187,8 @@ def test_cf168_blast_radius_and_capture_name_the_same_set() -> None:
     inline = [
         line
         for line in source.splitlines()
-        if "ScalarConsolidationWatermark" in line and "n.namespace = $namespace" in line
+        if "ScalarConsolidationWatermark" in line
+        and ("n.namespace = $namespace" in line or "n.namespace = $namespace_key" in line)
     ]
     assert inline == [], f"adapter inlines its own namespace predicate: {inline}"
 
