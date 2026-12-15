@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .evidence import build_snapshot
 from .inventory import GitEvidenceError, build_inventory
 from .registry import (
     Diagnostic,
@@ -23,6 +24,7 @@ from .registry import (
     load_registry,
     validate_registry,
 )
+from .report import build_impact, build_report, render_impact_text, render_markdown
 
 
 def _write(text: str) -> None:
@@ -123,11 +125,59 @@ def build_parser() -> argparse.ArgumentParser:
 
     proposal = sub.add_parser("baseline-proposal", help="Emit proposed baseline changes to stdout; never writes a file")
     proposal.add_argument("--format", choices=("text", "json"), default="text")
+
+    snapshot = sub.add_parser("snapshot", help="Print a record template for one unit at this snapshot (never certifies a review)")
+    snapshot.add_argument("unit_id")
+    snapshot.add_argument("--audit", action="append", default=[], help="Audit code(s) to cover; repeat or comma-separate (required)")
+    snapshot.add_argument("--evidence", action="append", default=[], help="Extra tracked evidence path to fingerprint; repeatable")
+    snapshot.add_argument("--format", choices=("text", "json"), default="json")
+
+    report = sub.add_parser("report", help="Print coverage, staleness and findings from filed evidence records")
+    report.add_argument("--format", choices=("markdown", "json"), default="markdown")
+
+    impact = sub.add_parser("impact", help="Compare two pinned trees: changed paths, affected units, new callers")
+    impact.add_argument("--base", required=True, help="Base commit/ref to compare from")
+    impact.add_argument("--head", required=True, help="Head commit/ref to compare to")
+    impact.add_argument("--format", choices=("text", "json"), default="text")
     return parser
+
+
+def _parse_audit_args(values: list[str]) -> list[str]:
+    seen: list[str] = []
+    for value in values:
+        for code in value.split(","):
+            code = code.strip()
+            if code and code not in seen:
+                seen.append(code)
+    return seen
+
+
+def _snapshot_text(record: dict[str, Any]) -> None:
+    evidence = record.get("evidence") if isinstance(record.get("evidence"), dict) else {}
+    lines = [
+        f"snapshot: {record.get('unit')} audits {', '.join(record.get('audits') or [])}",
+        f"reviewed_commit: {record.get('reviewed_commit')}",
+        f"evidence files: {len(evidence.get('files') or [])}",
+        f"observed callers: {len(evidence.get('observed_callers') or [])}",
+        f"file the completed record as .agent/audit/records/{record.get('review_uuid')}.json",
+        "complete reviewer, verdicts, findings and unknowns first; a snapshot never certifies a review",
+    ]
+    _write("\n".join(lines) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "impact":
+        try:
+            impact_payload = build_impact(Path(args.root), args.base, args.head)
+        except GitEvidenceError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+        if args.format == "json":
+            _dump_json(impact_payload)
+        else:
+            _write(render_impact_text(impact_payload))
+        return 0
     try:
         inventory = build_inventory(Path(args.root), ref=args.ref)
     except GitEvidenceError as exc:
@@ -177,6 +227,54 @@ def main(argv: list[str] | None = None) -> int:
         else:
             _scope_text(scope_payload)
         return 0
+
+    if args.command == "snapshot":
+        try:
+            data = load_registry(inventory)
+        except GitEvidenceError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+        if args.unit_id not in data.units_by_id:
+            sys.stderr.write(f"error: unknown unit {args.unit_id!r}; known units: {', '.join(sorted(data.units_by_id)) or '(none)'}\n")
+            return 2
+        audits = _parse_audit_args(args.audit)
+        if not audits:
+            sys.stderr.write("error: snapshot requires at least one --audit code\n")
+            return 2
+        codes: set[str] = set()
+        if isinstance(data.taxonomy, dict):
+            for item in data.taxonomy.get("audits") or []:
+                if isinstance(item, dict) and isinstance(item.get("code"), str):
+                    codes.add(item["code"])
+        unknown_audits = [code for code in audits if codes and code not in codes]
+        if unknown_audits:
+            sys.stderr.write(f"error: unknown audit code(s): {', '.join(unknown_audits)}\n")
+            return 2
+        try:
+            record = build_snapshot(inventory, data, args.unit_id, audits, args.evidence or None)
+        except GitEvidenceError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+        if args.format == "json":
+            _dump_json(record)
+        else:
+            _snapshot_text(record)
+        return 0
+
+    if args.command == "report":
+        try:
+            report_payload, report_diags = build_report(inventory)
+        except GitEvidenceError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+        if report_payload is None:
+            _print_diags(report_diags, "json" if args.format == "json" else "text", {"ref": inventory.ref})
+            return 1
+        if args.format == "json":
+            _dump_json(report_payload)
+        else:
+            _write(render_markdown(report_payload))
+        return 1 if report_diags else 0
 
     # validate
     try:
