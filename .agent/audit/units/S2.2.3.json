@@ -58,6 +58,54 @@
     {
       "id": "I6",
       "text": "Merge and unmerge reconciliation receipts are namespace-keyed and withheld until every affected projection completes; an unmerge records its intent before restoring rebound assertions, so a crash leaves a discoverable receiptless op for the repair pass rather than a false completion."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/scalar_state_service.py: composition facade. `ScalarStateService` inherits ScalarRebuildMixin, ScalarRepairMixin and ScalarReconcileMixin (82-86) and re-exports the helper and private names that existing callers and tests import from this module, from scalar_state_service_core, via `__all__` (41-79). Its own behaviour is `fold_entity`, a read-and-fold that reads only materializable assertions, passes include_occurrences from counting_enabled and count_match from the service (110-121); `count_match` is forced off whenever counting is disabled (100). `current_authority` and `current_expiries` always evaluate at now(UTC) when as_of is None, so a None never folds future assertions (131-132, 146-147), and return the effective tier and the Expiry per (attribute, scope, value_kind, unit) slot (133-136, 148-151)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/scalar_state_service_core.py: defines the `_AssertionSource` and `_ViewSink` structural protocols that the mixins use (19-98) and the module logger named menhir.services.scalar_state_service (16). `_retirement_reason` classifies a retired View's 4-tuple slot against the 5-tuple Expiry and Abstention slot keys with the subject dropped, as expiry, then abstain, else vanished (110-120); `_blocked_slots` returns the trailing four elements of slot keys abstaining with MALFORMED_VALID_AT (123-132). `_evaluation_time` returns as_of or now(UTC) (150-153). `_projection_complete` is the durable-completion proof: a non-dict result or complete False fails, and a history result must be None or have complete exactly True (156-161). `_count_match_audit` returns all None when the state has no count_uncertain, and otherwise dumps actions and items as exact JSON with sorted keys (135-147)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/scalar_state_service_rebuild.py: `rebuild_scalar_state` folds once at `_evaluation_time(as_of)`, writes one View per state through record_scalar_state, and treats a stale_skipped write as not written: it neither counts as desired nor protects the old View from retirement, and it makes the result complete False (33, 54-72, 160). Counted states carry scalar_basis and, only with counting enabled, the match audit fields (46-53). Provenance edge drawing is best-effort and its failure is logged without failing the rebuild (106-122). After writing, every current View whose slot is not in the desired set is retired with a reason of expiry, abstain or vanished (129-143), and a rebuild/abstain/expiry audit trail is emitted (145-156)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/scalar_state_service_rebuild.py: `rebuild_scalar_history` returns skipped with complete False and reason sink_unsupported when the sink lacks record_scalar_history (186-190), and returns complete False with error True, written 0 and retired 0 if reading or building rows raises (192-207). With counting off it drops occurrences from the rows (195-198). For each projection it writes the View, draws HISTORY_ENTRY edges from the full entry set, and fails that slot when the View uuid or edge sink is missing or when the drawn count differs from total_entry_count (226-261). Reconciliation retires stale history Views only when there are no failed slots and no malformed-time blocked slots (286-303); complete is true only with neither (311, 322-323)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/scalar_state_service_rebuild.py: `rebuild_scalar_projections` takes one evaluation time for both projections, always rebuilds state, and rebuilds history only when history_enabled, turning any history exception into complete False without failing the state rebuild (348-365). Its complete flag is `_projection_complete` over the state result plus the history result (367-372)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/scalar_state_service_reconcile.py: `_replay_merge_chain` re-runs `handle_merge` for one merge and then walks forward through downstream merges, including ones with a receipt, with `visited` keyed by (namespace, op_id) so the same op is reconciled independently per silo (54-89). An op whose reconciliation raises is recorded in errored, its downstream is not traversed, and siblings proceed (75-85); the root goes to repaired and downstream ops to downstream_replayed (86). `_downstream_index` indexes merges by absorbed uuid and skips ops without an op_id (15-24); `_terminal_survivor` follows survivors forward with a cycle guard (163-173). `_resolve_op_namespaces` and `_resolve_unmerge_namespaces` take namespaces from the repository and filter them by the allow-list (26-52)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/scalar_state_service_reconcile.py: `repair_incomplete_reconciliations` checks each namespace of each committed merge independently and skips a namespace that already has an ENTITY_MERGE receipt or has been visited (106-127), then repairs unmerges the same way against ENTITY_UNMERGE receipts, isolating a failing unmerge into errored_unmerge_op_ids (128-154); the result lists repaired and errored op ids and downstream-only replays (156-161). `repair_orphaned_assertions` returns early with zeros when there is no orphan work (190-194), stamps every examined orphan before repairing it because a successful rebind would otherwise move the row off the stamped subject (195-209), marks an orphan unresolved when it is outside the allow-list, has no lineage, or its terminal survivor does not exist (226-239), and records chain failures as errored (240-247)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/scalar_state_service_repair.py: `repair_pending_deletions` takes one evaluation time per pass (32), rebuilds both projections with history enabled whenever the sink exposes record_scalar_history, so deletion cleanup does not depend on the history flag (45-51), and marks a receipt complete only when `_projection_complete` holds; an incomplete rebuild, an invalid receipt or an exception leaves it pending and lists it in failed (35-65). `activate_due_assertions` claims due future assertions at one evaluation time and then runs the deletion repair at the same time (67-80)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/services/scalar_state_service_repair.py: `handle_merge` runs in a fixed order: retire the absorbed entity's scalar_state and scalar_history Views, rebind the assertions, rebuild the survivor, and only then write the ENTITY_MERGE receipt, withholding it when the rebuild is incomplete so the repair pass finds the merge (86-124). `handle_unmerge` writes the pending ENTITY_UNMERGE intent before restoring, because restore deletes the rebind records that carry the namespace (160-164), rebuilds the survivor, the absorbed uuid and every restored from_uuid, and writes the ENTITY_UNMERGE receipt only if every rebuild is complete (167-183). Both emit an audit event that records partial when a receipt was withheld (125-133, 184-191)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/services/typed_scalar_persistence.py: `bind_and_persist_typed_scalars` audits every gate decision, including vetoes, and persists only committed decisions that have a proposal (105-120). The evidence tier is forced to PERCEPTION_EVIDENCE_TIER so a decision cannot grant itself authority (154-158). The write-time embedding is attempted only when an embedder, a version and a stated span exist, and an embedding failure only logs a warning and never blocks the write (142-153). A store-reported binding_mismatch is counted, logged and not rebuilt (189-193); only a bound, non-pending, non-mismatch assertion rebuilds its subject (197-199), and its projection_pending marker is cleared via mark_projection_complete only when `_rebuild_succeeded` holds, otherwise the entry gets projection_incomplete and is not counted as rebuilt (200-208); everything else counts as advisory (209-210)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/services/typed_scalar_persistence.py: `_rebuild_succeeded` rejects a non-dict result, complete False, a history that is neither None nor a dict, and a history whose complete flag is false (a None history counts as success), falling back to the history error flag when complete is absent (49-60). `_counting_self_echo` is true only for a counting-lane occurrence whose claim_ordinal equals COUNTING_CLAIM_ORDINAL and whose subject restates the counted thing, so scalar rows are never affected (31-46). `_assertion_from_pending_row` rebuilds the assertion from a stored advisory with the interpretation fields, span and ordinal unchanged so the assertion_key matches, forces the perception tier and re-derives absolute_semantics from the stored span (232-261)."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/services/typed_scalar_persistence.py: `repair_pending_bindings` skips and reports a row outside an explicit namespace allow-list (305-309). An advisory row is re-resolved against the episode's current entities and left still_pending on no unique match, a store that is still pending, or a binding_mismatch, which is counted separately and left to the owner (311-343). A projection-only row with a blank or advisory-sentinel subject stays still_pending (344-351). The rebuild runs in the row's own namespace and the projection marker is cleared only on a successful rebuild (353-371); a row-level exception is counted as errored without aborting the batch (374-378), and every scanned assertion_id is passed to mark_attempted regardless of outcome (380-383)."
     }
   ],
   "audits": [

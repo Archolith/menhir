@@ -86,6 +86,82 @@
     {
       "id": "I7",
       "text": "The counting dirty-namespace and batch reads require both the counting and the scalar perceiver version, so the counting lane cannot read past the scalar cursor (`src/menhir/infrastructure/memory_graph_adapter_counting.py:14-28`)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/count_match.py: pure related-count rules shared by the fold and the runner, no I/O. status_of (116-126) maps an unknown or missing count_status to 'uncertain', except a row with no status stamped by a perceiver_version lacking the '+m' suffix, which is 'counted' (a carried pre-match row; decide never revisits it). family_tokens (65-75) lowercases, drops action and stop words, singularises and de-duplicates in order; family_attribute (83-89) returns '' for an empty family (the row then keeps its own attribute) and otherwise '<tokens>_count' or '<tokens>_spend' for money; match_slot_row (102-113) returns a copy with a family-keyed attribute and blank scope and never mutates the stored row."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/domain/count_match.py: related_sets (170-212) orders candidates by (valid_at, episode_uuid, assertion_id) (155-157) and relates each only to the pool and EARLIER page candidates of the same subject and value_kind, requiring a shared relation token or cosine >= min_cosine; ranking is shared tokens, then cosine, then assertion_id. A candidate is truncated when the pool was cut, its id is in truncated_ids, it has more than per_candidate related rows, or the per_page budget (RELATED_PER_PAGE, 200) leaves too few (205-210). relation_needles (142-152) is a substring superset of the token relation used to bound the pool query; conservative_decisions (215-238) is the code-only fallback that counts only a candidate with a family, no truncation and no related rows."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/domain/count_decide.py: pure decide step (prompt, parse, vote, rules); the runner does the I/O. The model sees only handles N*/R* (build_decide_prompt 85-116); parse_decide_response (119-150) drops any item that is malformed, names an unknown handle, repeats a candidate, targets itself or has an unknown decision, so that sample abstains for that candidate. vote (153-173) needs ceil(threshold*k) agreeing (decision, target) samples, an abstaining sample counts against, and the family is the modal non-empty family among the winners."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/domain/count_decide.py: apply_decide_rules (191-221) walks candidates in related_sets order so a later candidate can target an earlier page candidate's final decision. Candidates with no relation tokens are uncertain ('no_family'); with no related rows they are counted unless truncated (uncertain); when the decide call did not run (decided False) candidates with related rows are put in outcome.skipped and get no decision. _rule_one (224-277) enforces the code rules: no vote is uncertain 'no_agreement', a truncated candidate is never counted, a target must be in the candidate's own related set and the same subject, and a target that is not counted (or an uncertain page candidate) leaves the candidate uncertain. A repeat of a LATER-dated, current-version, counted pool row with a non-truncated candidate is recorded as one swap and returns None (270-275); a pool row already swapped onto an earlier page candidate resolves to that candidate (262-265)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/count_decision_repository.py: decisions are stored as count_* properties on the occurrence :TypedAssertion node. record_count_decisions (278-343) checks the CountingConsolidationWatermark fence (owner, incarnation, epoch) inside the same statement and writes nothing when it is lost (fence_ok false, UNWIND of an empty list, 305 and 315). A plain decision applies only to a current bound occurrence of this namespace and version and only when count_status IS NULL or the decision says redecide (307-309); every decision sets projection_pending in _SET_DECISION (87-97). A swap (313-332) sets the candidate counted and demotes the still-current counted target of the same subject to repeat/same_event in the same CALL, so both or neither change."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/count_decision_repository.py: reads are namespace-scoped by tenant_scope_cypher except pending_decision_namespaces (263-276), which is deliberately unscoped because it lists namespaces. _live and _current (31-40) restrict to counting-lane operations, claim_ordinal 1, not superseded and not binding_pending; _counted (47-51) treats a NULL count_status under a perceiver_version without '+m' as counted, mirroring status_of. redecide_occurrences (238-261) selects uncertain rows and repeat/same_event rows whose target is no longer a current counted row of the same subject, with attempts below $max, excluding rows decided by exclude_run_id, and adds the cooldown gate only when cooldown_s is given. related_counted_occurrences (157-188) returns the newest $limit rows per probe; cosine_related_counted (190-222) brute-forces count_key_embedding with vector.similarity.cosine on the same embed version."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py: Falkor twins of the counting fence and occurrence queries (part of the _turn_evidence_cypher facade). claim_counting_namespace_falkor (22-56) takes or renews the CountingConsolidationWatermark lease only when it is unowned, expired or already owned by the run, bumping epoch and returning rebuild_subjects, and returns None otherwise; renew_counting_claim_falkor (59-86) and release_counting_claim_falkor (89-110) match on owner and incarnation (renew also on epoch) so a lost fence is a no-op, and release removes only the rebuilt subjects from the rebuild list. Instants are passed as encoded strings from _parse_iso/encode_instant rather than Cypher datetime(); advance_counting_cursor_falkor (113-150) returns the raw rows and the caller judges the fence, unlike the Neo4j mixin which raises CountingFenceLost."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py: retire_prior_version_occurrences_falkor (186-244) is one fenced statement: it marks the old-version current counting occurrences superseded (retired_reason 'counting_reversion'), deletes their CURRENT edge, hands the head to the earliest unpended promote_ids row of the new version, and appends the retired subjects to the watermark rebuild_subjects; keep_ids are left current. Unlike the Neo4j mixin it returns the raw rows and does not raise CountingFenceLost. current_version_occurrence_spans_falkor (153-183) selects current-version bound rows that have a CURRENT head or are in include_ids. mark_counting_flag_state_falkor and counting_flag_sweep_targets_falkor (247-320) record and list flag/match marker drift; the sweep first creates enabled=true markers for namespaces holding current occurrences but no marker (288-303)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/turn_evidence_repository_claims.py: TurnEvidenceClaimsMixin holds the scalar and counting dirty scans and the counting fence. load_next_counting_evidence_batch and list_counting_dirty_evidence_namespaces (53-80) pass scalar_gated=True so the counting lane only sees turns at or before the scalar cursor for scalar_perceiver_version; a missing or other-version scalar cursor yields nothing. claim_counting_namespace (82-109) uses a fenced MERGE with owner, lease and epoch and returns None when another live owner holds it; renew_counting_claim (111-126) is True only for the exact (run_id, incarnation, epoch); advance_counting_cursor (146-170) raises CountingFenceLost unless the fence node matched, and moves every spelling key of the silo in one statement (via advance_keys_cypher). valid_at must be non-null for scalar rows (load_next_scalar_evidence_batch docstring, 40-45)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/turn_evidence_repository_occurrences.py: TurnEvidenceOccurrencesMixin holds the version-reversion reads and the flag sweep. prior_version_occurrences (18-42) lists CURRENT claim_ordinal-1 occurrences on the turns stamped by another perceiver_version; current_version_occurrence_spans (44-72) lists bound rows of this version that have a CURRENT head or are in include_ids. retire_prior_version_occurrences (74-129) raises CountingFenceLost when the fence statement returned no fence_ok (125-128) and otherwise returns the retired subject_uuids it added to rebuild_subjects. counting_sweep_subjects (193-222) pages with a keyset on subject_uuid over current counted occurrences UNION current counted scalar_state Views; scalar_claims_for_turns (224-247) returns current claim_ordinal-0 value claims for the counting prompt context, bounded by limit."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/services/counting_consolidation.py: compatibility facade only; it holds no logic. It re-exports the names (including privates and third-party imports such as json, math, uuid4) from counting_consolidation_core, _run, _decide and _rebuild through __all__ (72-130), because existing callers and tests import them from this module path."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/services/counting_consolidation_core.py: prompts, protocols and config for the counting lane. effective_counting_perceiver_version (89-97) is the single place the version is built: configured, plus '+x2' under extraction v2, plus the MATCH_VERSION_SUFFIX '+m' under match, so flipping either flag re-reads history. counting_system_prompt (100-102) picks the v2 or v1 prompt and appends the match addendum when match is on. CountingConsolidationGraph and CountMatchGraph (109-211) are structural Protocols for the graph adapter (match-only calls are in CountMatchGraph); CountingConsolidationConfig (214-235) is frozen and defaults extract_v2 and match to True, lease_seconds 900. COUNTING_CLAIM_ORDINAL is 1 (17) so a counting claim never shares a head with a scalar claim."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/services/counting_consolidation_decide.py: _decide_and_rebuild (67-186) decides occurrences and rebuilds their subjects. Rows already carrying a count_status are skipped unless redecide (77). The related pool comes from one batched related_counted_occurrences probe per (subject, kind, needles) plus cosine hits when an embedder and embed_version exist; a probe that returns RELATED_POOL_LIMIT rows marks its candidates truncated (96-104). The LLM decide runs DECIDE_K samples only for candidates that have related rows and relation tokens; when ctx.call_budget cannot cover DECIDE_K more calls, decided is False and those candidates are deferred (131-138, 152). ctx.fence() runs before record_count_decisions, and a not-ok fence_ok raises CountingFenceLost (155-161)."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/services/counting_consolidation_decide.py: projection_pending is set by record_count_decisions and cleared per subject only after a confirmed rebuild (162-186): _rebuild_incomplete result or an exception leaves it set for the scalar repair pass and the loop continues with the next subject, so one failed subject never stops the others. A failed key embedding only drops the cosine signal for that row (_key_vectors, 47-64). _cosine (20-24) returns 0.0 for a zero vector."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/services/counting_consolidation_rebuild.py: subject rebuild helpers and the flag sweep. reversion_carried (42-63) implements re-version rule B: a prior row is replaced when a stored current-version row overlaps its span, dropped only when its turn was read cleanly by every sample and no sample proposed an overlapping span, otherwise carried (kept with the old stamp). _overlaps (30-39) treats a row without a stored span as overlapping any claim on its turn. _rebuild_incomplete (12-18) is true only for a dict result failing _rebuild_succeeded, so a result-less sink is not treated as failure. _rebuild_page (82-101) rebuilds each touched subject once and calls mark_projection_complete only for subjects whose rebuild succeeded."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/services/counting_consolidation_rebuild.py: sweep_counting_flag_state (104-169) is LLM-free. Per target namespace it pages counting_sweep_subjects by keyset, rebuilds each subject, and counts an exception or incomplete rebuild as a failed subject; the namespace marker is written (mark_counting_flag_state) only when no subject failed, so a failure leaves the marker for the next pass (151-157). One namespace's exception increments failed and does not stop the others (162-164). match is forced off unless enabled is also on (121); with match off no match kwargs reach the graph."
+    },
+    {
+      "id": "I24",
+      "text": "src/menhir/services/counting_consolidation_run.py: run_counting_consolidation (64-379) is the counting-lane runner. A refused activation (ScalarStateActivationError, ScalarStateNotActivatedError) skips the whole lane (122-124). Targets are the dirty namespaces, plus (under match, if below max_namespaces) namespaces that only have pending decisions, whose listing failure is logged and ignored (136-148). Each namespace is claimed (a None claim counts as busy), and the finally block always releases the claim, passing only subjects whose owed rebuild completed (351-358). CountingFenceLost increments fenced, any other exception increments failed; neither stops other namespaces (344-350)."
+    },
+    {
+      "id": "I25",
+      "text": "src/menhir/services/counting_consolidation_run.py: per page order (200-313): load batch, prior_version_occurrences, _fence (renew-as-check) before the LLM step, perceive_and_persist with write_guard=_fence and defer_rebuild=True, then the rule-B retire (reversion_carried, retire_prior_version_occurrences with promote_ids), one _rebuild_page, then under match _decide_and_rebuild on the page's bound rows, then advance_counting_cursor on the last row with a cursor_at and a lease renew. A page with no orderable cursor_at logs and breaks without advancing (297-303). After the pages, under match, the undecided sweep (UNDECIDED_SWEEP_LIMIT) and the re-decide pass (MAX_DECIDE_ATTEMPTS, REDECIDE_LIMIT, with the cooldown only for pending-only namespaces) run (323-343). build_counting_context (26-61) returns '' when no claim maps to an episode and, when fenced, wraps the block in a random nonce that appears in no episode text or captured line (59-61)."
+    },
+    {
+      "id": "I26",
+      "text": "src/menhir/services/counting_consolidation_run.py: the result dict keys counting_decided_* and counting_gate_dropped are added only when match is on (375-378); with match off the result has exactly the original keys. The runner shares counting_llm.calls and call_budget with the scalar phase (151, 85)."
     }
   ],
   "audits": [

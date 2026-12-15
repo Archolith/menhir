@@ -62,6 +62,30 @@
     {
       "id": "I6",
       "text": "domain/fold_algebra.py, services/event_fold.py and services/windowed_fold.py have no production caller outside this unit (#1278); they are pure vocabulary exercised only by tests and must not be treated as running in production."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/scalar_history.py: `build_history` (186-317) is pure and builds one advisory projection per slot. It keeps only rows whose operation the table lists in history (223) and, with as_of, drops rows whose valid_at parses to a time after as_of while keeping unparseable ones in their slot so the slot can abstain (212-220). A slot containing any row with a missing or malformed valid_at abstains as a whole with MALFORMED_VALID_AT and the offending assertion ids, instead of producing a partial history (242-260, `_make_entry` 138-157); NO_VALID_ENTRIES is the fallback abstention (262-265). Entries are ordered by (parsed valid_at, assertion_id) with the epoch as the fallback and slots are visited in sorted order, so output is deterministic (235, 267-271)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/scalar_history.py: the projection's metadata is derived from the full ordered set, not the bounded payload: operation_counts, first and last valid_at, de-duplicated order-stable episode_uuids, and a 16-hex sha1 `_history_signature` over assertion_id, operation, normalized value and valid_at (125-135, 275-291). `entries` keeps only the latest max_entries (none when max_entries is 0) while `all_entries` keeps everything, and entry_count, payload_entry_count and omitted_entry_count expose the difference (79-101, 293-299). With count_match, `_match_history_rows` collapses occurrences per turn and item using the fold's dedup and drops a repeat or same_event row whose target is a current counted row, so history matches the match fold (160-183, 225-226)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/domain/scalar_state_fold.py: `fold_assertions` (220-412) is pure and deterministic for the same rows and as_of. It first drops rows whose operation is neither a value claim nor (with include_occurrences) a counting occurrence, so unknown operations form no slot and no abstention (237-243), then drops rows with valid_at after as_of, treating an unparseable valid_at as the epoch and therefore included (244-245). Slots are folded in sorted key order (261). An expire strictly later than every absolute, or with no absolute, yields an Expiry and no state; an expire at or before the latest absolute is subsumed (276-299)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/domain/scalar_state_fold.py: anchor selection takes the absolute with the greatest valid_at; a tie across distinct normalized values abstains with AMBIGUOUS_ANCHOR unless exactly one value group is marked a correction, which applies only among equal-valid_at rows (315-334). Ties that remain are broken by the last (learned_at, assertion_id) (336-338). Only numeric deltas strictly after the anchor are applied (341-344); a delta onto a non-numeric or range anchor abstains with DELTA_ON_RANGE, as does a money delta or anchor that is not a finite Decimal (346-361). Money is summed as exact Decimal while other kinds go through float and are returned as int when integral (356-368). The effective tier is the weakest contributor tier, and superseded_anchor_ids lists the other absolutes and the unapplied deltas (371-387)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/domain/scalar_state_fold.py: a slot with no absolute and occurrences folds through `_fold_counted`, or `_fold_counted_match` when count_match is on, and abstains with NO_ANCHOR when it has neither occurrences nor an absolute (302-310); a stated absolute leaves occurrences out of the state entirely (311-313). `_fold_counted` abstains with NOT_COUNTABLE outside COUNTABLE_KINDS, absorbs occurrences whose turn already carries a delta, abstains with ROUTINE_ONLY unless an applied occurrence is tracked or notable, and abstains with INVALID_AMOUNT for a non-finite money amount (432-452, 456-460). `_fold_counted_match` adds only counted rows to the value, reports repeats of a counted target as excluded and everything else live as count_uncertain, caps the item list at 20, and keeps basis counted (486-597)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/domain/scalar_state_fold.py: `_dedup_occurrences_per_turn` keeps one occurrence per (subject, attribute, value_kind, unit, turn), ignoring scope, choosing the largest value, then an empty scope, then the smallest assertion_id; in match mode the key adds the item and a counted row is preferred over an uncertain one so dedup never turns a counted happening into an excluded one (182-217). `_turn_key` identifies a turn by grounding_id before episode_uuid (162-167) and `_source_keys` returns both ids (170-172); rows with no turn key are never deduplicated (193)."
     }
   ],
   "audits": [
