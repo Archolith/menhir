@@ -1,0 +1,247 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a386daa240ead21c5c1f301e12e5332a8f217db1",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "432b9e752f9beef250d88ea44742c8b179c960d8",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "1883bb3ab4092f6f46b874d9a212d938fac4907b",
+        "path": "src/menhir/core/backend_protocol_recall.py"
+      },
+      {
+        "blob": "bd127732ef7ad7089b9070c610074a0996e375be",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "ecb10882db751aac286462760b3db173e5c1e2b0",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "85662b12ed08e50667eeb2fd03f4d1c72d844c1d",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "3f07574ae3cf543f9b14de2f22079c9397af0f23",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "8634bde147dbb78d95cba87637a99584b9306dde",
+        "path": "src/menhir/infrastructure/view_write_repository_write.py"
+      },
+      {
+        "blob": "c6f1c2c993ff22ee70e09955451291a09bfe552e",
+        "path": "src/menhir/mcp/local_profile.py"
+      },
+      {
+        "blob": "5bb4bf10689d0237b26c130c574b0c1ecdf650cf",
+        "path": "src/menhir/mcp/tool_profiles.py"
+      },
+      {
+        "blob": "9db8a39e037fb02a856517a79e2fcaa268c04d37",
+        "path": "src/menhir/mcp/tools/recall/get_scalar_view_items.py"
+      },
+      {
+        "blob": "7ca4e0e43f8fe4e2404a069ea59636aa10d08d0d",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "8074774153c0f0be48164001cfeddb0909ec8dd5",
+        "path": "src/menhir/services/occurrence_event_time.py"
+      },
+      {
+        "blob": "b2dd5e7e9e7b6269e614c8ecf8a26d04e2c86d66",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "d80b5a89db8067e2a1cd93f109b763fe0e3b7180",
+        "path": "src/menhir/services/scalar_view_items.py"
+      },
+      {
+        "blob": "86a452ed243bd6120fa912f21c7c0e65acae7269",
+        "path": "tests/e2e/test_e2e_09_scalar_state.py"
+      },
+      {
+        "blob": "488a29781fbd3a071e401d5e7f2e9e71c131355d",
+        "path": "tests/infrastructure/test_cf113_contributor_pagination.py"
+      },
+      {
+        "blob": "02b6393892a2dd908d67b667db3eb43f9b37fa2e",
+        "path": "tests/test_api_response_scrub.py"
+      },
+      {
+        "blob": "fff1b58ecf1afaaa4e4940e64e423d9c342b4b48",
+        "path": "tests/test_mcp_gateway.py"
+      },
+      {
+        "blob": "ceab45805a88e6575cb33718adbdebd90545ca97",
+        "path": "tests/test_scalar_view_collapse_drilldown.py"
+      },
+      {
+        "blob": "4474e37d22a775c568fc7c2f036812de6f32e3da",
+        "path": "tests/test_scalar_view_items_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/core/backend_runtime_data_ops_recall.py",
+      "src/menhir/mcp/tools/recall/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/infrastructure/test_cf113_contributor_pagination.py tests/test_api_response_scrub.py tests/test_mcp_gateway.py tests/test_scalar_view_collapse_drilldown.py",
+        "result": "pass (30 passed)"
+      },
+      {
+        "command": "pytest -q tests/e2e/test_e2e_09_scalar_state.py tests/test_scalar_view_items_live.py",
+        "result": "not_run (E2E / online live graph tests; require Neo4j/Falkor service)"
+      }
+    ],
+    "unit_definition_digest": "3e082ec2140d6f8c686b5c2c029a07bbc670b8bd1f7a4322954640f983f5fe8f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F01",
+      "audit": "X02",
+      "summary": "Default-silo namespace mismatch ('default' vs '') blinds drill-down on Views written with group_id='': fetch_scalar_view_items stamps namespace=None -> 'default' (reproduced offline) while fetch_scalar_authority_contributors and list_scalar_history_entries filter v.group_id = $namespace instead of tenant_scope_cypher('v'), returning total=0/items=[] on default-silo Views (violates I2) (scalar_view_items.py:38, scalar_view_repository.py:321,333,716,728, view_write_repository_write.py:375,392).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F02",
+      "audit": "X01",
+      "summary": "No erasure fence (ErasureMarker, erasing_ops, retired, view_current, evidence_quarantined, superseded) on contributor or history drill-down reads: retired/erasing Views and quarantined TurnEvidence still leak stated_span/turn_text through get_scalar_view_items and REST drill-down routes (scalar_view_repository.py:317-362,712-751, scalar_view_items.py:40-60, routes_recall.py:229-241).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F03",
+      "audit": "X02",
+      "summary": "list_scalar_history_entries joins :TurnEvidence and :Episodic with zero namespace predicate and non-deterministic collect(DISTINCT source_ep.uuid)[0]; fetch_scalar_authority_contributors uses exact t.namespace = a.namespace (missing legacy ''/NULL default-silo TurnEvidence) (scalar_view_repository.py:346-348,730-744).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F04",
+      "audit": "X03",
+      "summary": "Missing effective-time (now / NOT activation_pending) bound on fetch_scalar_authority_contributors and list_scalar_history_entries allows future-dated/pending assertions to surface as current contributors without advisory qualification (scalar_view_repository.py:319-343,714-735).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F05",
+      "audit": "A14",
+      "summary": "Occurrence contributors lose event_at/mentioned_at/source_sentence hydration on both fetch_scalar_view_items and REST scalar_authority_contributors (misattributing episode reference time as valid_at, contradicting initial recall verdicts) (scalar_view_items.py:10-20, routes_recall.py:234-240 vs recall_policies.py:147-176).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F06",
+      "audit": "A04",
+      "summary": "Non-atomic count-then-page queries (total vs contributors/entries) can emit impossible next_offset when edges shrink or drop non-empty contributors when total=0 grows between Q1 and Q2 during concurrent rebuild/erasure (scalar_view_repository.py:317-369,712-758, scalar_view_items.py:40-60).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F07",
+      "audit": "A10",
+      "summary": "list_scalar_history_entries performs OPTIONAL MATCH joins and collect(DISTINCT source_ep.uuid) over ALL history rows BEFORE SKIP/LIMIT (incomplete CF-113 fix); unbounded offset (>=2**63) causes Neo4j integer-overflow 500 (scalar_view_repository.py:708,725-735, scalar_view_items.py:37).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F08",
+      "audit": "A06",
+      "summary": "list_scalar_history_entries projects valid_at: he.valid_at without fallback to toString(a.valid_at) (returning '' when he.valid_at is NULL); value: coalesce(a.value, a.value_json) returns stringified a.value instead of typed JSON scalar for real persisted assertions (scalar_view_repository.py:353,738-739).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F09",
+      "audit": "A08",
+      "summary": "Contract & input-validation divergence: whitespace namespace='   ' is not stripped (reproduced offline: stamped_namespace('   ') == '   '); RuntimeProvider.get_scalar_view_items omits _to_jsonable(); scalar_authority_contributors returns different shape/default limit=8/no history fallback; context_builder emits unusable 'for View synthetic' hint; docstring claims empty namespace = 'default/global' contradicting I2 (get_scalar_view_items.py:21,58, backend_runtime_data_ops_recall.py:125-128, routes_recall.py:213-263, context_builder.py:485-489).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F10",
+      "audit": "A01",
+      "summary": "get_scalar_view_items is omitted from LEAN_TOOLS (while build_context instructs agents to call it, causing refusals under MENHIR_LOOPBACK_PROFILE=lean) and undocumented in SERVER_INSTRUCTIONS / docs/agent-usage.md; FalkorDB ORDER BY a.valid_at sorts ISO strings lexicographically (local_profile.py:36-49, instructions.py:13-48, scalar_view_repository.py:338-341).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c/F11",
+      "audit": "A11",
+      "summary": "Test blind spots: test_scalar_view_collapse_drilldown mocks _Adapter and never exercises /api/scalar-authority/{view_uuid}/contributors or whitespace namespace; test_cf113_contributor_pagination missed pre-SKIP OPTIONAL MATCH/collect and v.group_id=$namespace; test_api_response_scrub omits /api/scalar-authority/{view_uuid}/contributors.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b444ad1b-22d3-4bd4-8d74-0f7975eb3e5c",
+  "reviewed_at": "2026-12-15T22:04:07Z",
+  "reviewed_commit": "107dbb4f0ce554d3701e1c0827f40793eac33651",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.6.3; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.6.3",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "fail",
+    "A02": "pass",
+    "A03": "pass",
+    "A04": "fail",
+    "A05": "pass",
+    "A06": "fail",
+    "A07": "pass",
+    "A08": "fail",
+    "A09": "pass",
+    "A10": "fail",
+    "A11": "fail",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "fail",
+    "A15": "pass",
+    "X01": "fail",
+    "X02": "fail",
+    "X03": "fail"
+  }
+}
