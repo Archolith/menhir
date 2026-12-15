@@ -1,0 +1,219 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "97e3d1141691ba5bb8a6f293f1aeb59e112206dd",
+        "path": "src/menhir/api/routes_bootstrap.py"
+      },
+      {
+        "blob": "480d170f07b84c60a8becfee8d58adb163fb5c06",
+        "path": "src/menhir/api/routes_support_context.py"
+      },
+      {
+        "blob": "ed5ced10996a85f43780ae353129c6cb634b264a",
+        "path": "src/menhir/cli/output.py"
+      },
+      {
+        "blob": "bd127732ef7ad7089b9070c610074a0996e375be",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "0e1a2bc127884fc15e03f1a089369fb17e2604ea",
+        "path": "src/menhir/infrastructure/todo_repository_search.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "f98ac71bae4dac35037dc9ff1a0e187e66ed4480",
+        "path": "src/menhir/mcp/feedback.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "d8e7b578167b893785f6edaca8e23e98f7ad10bd",
+        "path": "src/menhir/mcp/formatters_warnings.py"
+      },
+      {
+        "blob": "b93b50bab53d6a7f2d546b0bd6d5afe1afbf9750",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "4ab4e762b2f55a9bbaed983a4c031b050a9ea865",
+        "path": "src/menhir/mcp/tools/recall/build_context.py"
+      },
+      {
+        "blob": "7ca4e0e43f8fe4e2404a069ea59636aa10d08d0d",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "6438c3031cb3d86a8e6f8ffa045f2c8f0fa256ad",
+        "path": "tests/test_context_builder.py"
+      },
+      {
+        "blob": "43fcada4a485368eb92d62b5c6418325163e77d8",
+        "path": "tests/test_context_builder_history_verdict.py"
+      },
+      {
+        "blob": "684eeda7c98c020f9a7a8d91b81689288a8f8468",
+        "path": "tests/test_context_packing_172.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/cli/output.py",
+      "src/menhir/mcp/tools/recall/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_context_builder.py tests/test_context_builder_history_verdict.py tests/test_context_packing_172.py",
+        "result": "pass (49 passed)"
+      }
+    ],
+    "unit_definition_digest": "fd2baffa07a48e027ca2deb8fb997f17c75cddad85659b03263ba68aa9992ab7"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F01",
+      "audit": "A02",
+      "summary": "Authority block packing uses break instead of continue on budget overflow, dropping all subsequent smaller authority verdicts (context_builder.py:491-496; duplicate of #1290).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F02",
+      "audit": "A08",
+      "summary": "MCP build_context and ContextBuilderService.build_context enforce no max_tokens bounds (unlike REST ge=100, le=10000; #1290), and backend protocol/runtime/client default to 4000 vs 2000 in service/MCP/REST (mcp/tools/recall/build_context.py:45,89, context_builder.py:304).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F03",
+      "audit": "A03",
+      "summary": "Blank-line collapsing (_BLANK_LINES) is missing on authority blocks, source memories, TODOs, notices, and hints, allowing CLI hook _trim_context (splitting on '\\n\\n') to bisect authority blocks or multi-paragraph source episodes mid-entry (context_builder.py:249,361-367,400,490,653, cli/output.py:484-524).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F04",
+      "audit": "A03",
+      "summary": "Token budget can be exceeded on empty-lines abstention path and when todo_section exceeds max_tokens (without setting truncated=True; heuristic TODOs also omit 1.3x dense factor); dropping recall_result.note fails to set truncated=True (context_builder.py:368-381,641-662).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F05",
+      "audit": "A15",
+      "summary": "recall_result.search_error is silently ignored (ContextResult has no search_error field), and empty lines after budget/warden suppression emit false 'Memory: nothing relevant found for this query.' (context_builder.py:328-337,399-417,641-647).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F06",
+      "audit": "A04",
+      "summary": "MCP BuildContextTool.endpoint runs synchronous SQLite I/O (including up to 5s TELEMETRY_WRITER.drain()) on the async event loop in _build_temporal_header and recall_receipt_footer; _build_temporal_header crashes on naive timestamps, renders negative elapsed minutes on clock skew, and silently swallows errors (mcp/tools/recall/build_context.py:14-40,113,136).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F07",
+      "audit": "X02",
+      "summary": "build_context TODO search (TodoSearchMixin.search_by_query) appends DEFAULT_NAMESPACE to tenant-pinned namespace queries (leaking default TODOs into tenant silos) and has no X01 erasure-fence check (context_builder.py:345-355, todo_repository_search.py:19-88).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F08",
+      "audit": "A06",
+      "summary": "_deduplicate omits is_superseded_view from dedup key, discards stale_anchor_info/needs_review/warden_label/temporal_facts on replacement, collapses distinct empty-normalized memories (reproduced offline: _jaccard(set(), set()) == 1.0), and breaks on Jaccard replacement without re-checking later kept items (context_builder.py:96-157).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F09",
+      "audit": "A14",
+      "summary": "Authority rendering omits verdict.unit and verdict.scope, prints '= None' for non-history None values (e.g. expired), and _source_time_lines prints 'ended None'; _pack_source_memories ignores SourceMemory.retired and uses O(N^2) re-tokenization; no X03 effective-time guard (context_builder.py:178-179,248-286,444-456).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F10",
+      "audit": "A09",
+      "summary": "BuildContextTool.endpoint docstring omits all Args: docs (invisible in MCP tools/list); MCP build_context omits _log_recall_query despite RATABLE_OPERATIONS; ContextBuilderService never forwards trace for MENHIR_FRONTIER_SHADOW; REST POST /api/context drops estimation_mode/memory_ids; session mismatch in _build_temporal_header (build_context.py:19,86-98,134-138, bootstrap.py:309-314).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F11",
+      "audit": "A11",
+      "summary": "Zero tests for warden_notice suppression, _pack_source_memories, query_hint/note drops, _count_match_lines/newer_approximate, exclude_todo_uuids, _BLANK_LINES collapsing, or MCP BuildContextTool refusal/header/footer paths.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "06e24db6-921b-45f8-b528-bb36ff69a8e6",
+  "reviewed_at": "2026-12-15T21:59:37Z",
+  "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.5.10; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.5.10",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "pass",
+    "A02": "fail",
+    "A03": "fail",
+    "A04": "fail",
+    "A05": "pass",
+    "A06": "fail",
+    "A07": "pass",
+    "A08": "fail",
+    "A09": "fail",
+    "A10": "pass",
+    "A11": "fail",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "fail",
+    "A15": "fail",
+    "X01": "pass",
+    "X02": "fail",
+    "X03": "pass"
+  }
+}
