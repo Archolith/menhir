@@ -409,27 +409,7 @@ class SnapshotManifest:
         if len(raw_files) > limits.max_file_count:
             raise BundleFormatError(ERR_LIMIT_FILE_COUNT, str(len(raw_files)))
 
-        records: list[FileRecord] = []
-        for entry in raw_files:
-            try:
-                raw_path = entry["path"]
-                if not isinstance(raw_path, str):
-                    raise TypeError("path must be a string")
-                path = normalize_bundle_path(raw_path, limits)
-                size = _strict_int(entry["size"])
-                sha = entry["sha256"]
-                if not isinstance(sha, str):
-                    raise TypeError("sha256 must be a string")
-                executable = bool(entry.get("executable", False))
-            except BundlePathError:
-                raise
-            except (KeyError, TypeError, ValueError) as exc:
-                raise BundleFormatError(ERR_MANIFEST_MALFORMED, str(exc)) from exc
-            if size < 0 or size > limits.max_file_bytes:
-                raise BundleFormatError(ERR_LIMIT_FILE_BYTES, str(size))
-            if len(sha) != 64 or not all(c in "0123456789abcdef" for c in sha):
-                raise BundleFormatError(ERR_MANIFEST_MALFORMED, "sha256 must be 64 lowercase hex")
-            records.append(FileRecord(path=path, size=size, sha256=sha, executable=executable))
+        records = [_parse_file_record(entry, limits) for entry in raw_files]
 
         ordered = tuple(sort_records(records))
         _check_unique(ordered)
@@ -448,21 +428,10 @@ class SnapshotManifest:
             # useful anyway and the code is what a caller acts on.
             raise BundleFormatError(ERR_MANIFEST_DIGEST_MISMATCH)
 
-        # An omission the server drops reads as a deletion, so a malformed one is refused rather
-        # than skipped.
-        omissions: list[Omission] = []
-        for item in raw_omissions:
-            if (
-                not isinstance(item, Mapping)
-                or not isinstance(item.get("path"), str)
-                or not isinstance(item.get("reason"), str)
-            ):
-                raise BundleFormatError(ERR_MANIFEST_MALFORMED, "omission must have a path and reason")
-            omissions.append(Omission(path=item["path"], reason=item["reason"]))
         return cls(
             display_name=display_name,
             files=ordered,
-            omissions=tuple(omissions),
+            omissions=_parse_omissions(raw_omissions),
             project_id=(str(raw["project_id"]) if raw.get("project_id") else None),
             source_id=(str(raw["source_id"]) if raw.get("source_id") else None),
             provenance=GitProvenance.from_mapping(raw.get("provenance")),
@@ -473,7 +442,46 @@ class SnapshotManifest:
         )
 
 
-def _strict_int(value: Any) -> int:
+def _parse_file_record(entry: object, limits: SnapshotLimits) -> FileRecord:
+    """Validate one untrusted manifest file entry."""
+    try:
+        if not isinstance(entry, Mapping):
+            raise TypeError("file entry must be an object")
+        raw_path = entry["path"]
+        if not isinstance(raw_path, str):
+            raise TypeError("path must be a string")
+        path = normalize_bundle_path(raw_path, limits)
+        size = _strict_int(entry["size"])
+        sha = entry["sha256"]
+        if not isinstance(sha, str):
+            raise TypeError("sha256 must be a string")
+        executable = bool(entry.get("executable", False))
+    except BundlePathError:
+        raise
+    except (KeyError, TypeError, ValueError) as exc:
+        raise BundleFormatError(ERR_MANIFEST_MALFORMED, str(exc)) from exc
+    if size < 0 or size > limits.max_file_bytes:
+        raise BundleFormatError(ERR_LIMIT_FILE_BYTES, str(size))
+    if len(sha) != 64 or not all(c in "0123456789abcdef" for c in sha):
+        raise BundleFormatError(ERR_MANIFEST_MALFORMED, "sha256 must be 64 lowercase hex")
+    return FileRecord(path=path, size=size, sha256=sha, executable=executable)
+
+
+def _parse_omissions(raw_omissions: Sequence[object]) -> tuple[Omission, ...]:
+    """An omission the server drops reads as a deletion, so a malformed one is refused."""
+    omissions: list[Omission] = []
+    for item in raw_omissions:
+        if (
+            not isinstance(item, Mapping)
+            or not isinstance(item.get("path"), str)
+            or not isinstance(item.get("reason"), str)
+        ):
+            raise BundleFormatError(ERR_MANIFEST_MALFORMED, "omission must have a path and reason")
+        omissions.append(Omission(path=item["path"], reason=item["reason"]))
+    return tuple(omissions)
+
+
+def _strict_int(value: object) -> int:
     """An integer as JSON spells it. Refuses bool, float and numeric strings instead of coercing."""
     if type(value) is not int:
         raise TypeError("expected an integer")
