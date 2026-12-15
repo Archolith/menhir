@@ -77,6 +77,19 @@
 - Extraction lease files are written whole to a temp file and linked or renamed into place, a torn
   highest file occupies its generation as an expired lease instead of wedging `acquire`, only the
   highest file is read, and superseded generations are pruned on acquire.
+## 2026-12-15 - Extraction policy sanitation and self-binding fixes (S1 W37-W42)
+
+- Combined-extraction payloads: a non-list `extracted_entities` or `edges` is a `CombinedExtractionShapeError` instead of an empty READY extraction; edge fields are stripped; reserved marker checks on edge endpoints match anywhere in the name, like entities; titled-list synthesis never mints pronoun, role or marker names; `unresolved_author_suppressed` needs at least one suppressed edge.
+- The adjacent repair context is loaded only when a repair pass runs (no READ_CONTEXT turn ids on a happy path), and the author-endpoint correction retry carries the repair-context instruction.
+- `fact_markers` counts a negation only for an apostrophe contraction (`can't`), not a bare `t` (`T-shirt`, `AT&T`).
+- Inferred-marker quarantine selects nodes by identity and also drops edges carrying marker text; `bind_inferred_self` rollback restores `attributes` even when it was `None`.
+- `is_inferred_self_attributes` accepts only `self_tier == 'inferred'`; `eligible_self_evidence` rejects an unknown evidence kind; an inferred endpoint is refused when `turn_evidence_role` is assistant/tool/system; `_existing_canonical_node` requires the active identity and a canonical-self marker (or the canonical uuid) on the stored node; `_add_episode_owned` checks the resolution hooks for inferred enforce as well.
+
+## 2026-12-15 - Edge-invalidation guard stays inside the episode namespace
+
+- The guard's stored-source lookup is scoped to the edge's own namespace and cached by (namespace, uuid), so a uuid held by another namespace can no longer make an agent cause look human. A stored cause with no `r.source` is treated as unstamped, not as the calling episode's source.
+- Kept-edge conflict records written inside the publish transaction now use the FalkorDB statement on FalkorDB (the extra reads the dialect from its own transaction), are bounded by a timeout, record a fail-closed keep as `kept_by = 'error'`, carry `namespace`, and append `cause_episode_uuids` as a list. A record is matched on (kept edge, cause edge, group), so rows written under the old uuid derivation are updated, not duplicated. Without a publish fence the record is written without fact text, and a failed write is logged with the ids and counted (`kept_conflict_write_failed`).
+- `_records` accepts empty and list driver results; `_is_falkor_driver` reads `GraphProvider.FALKORDB`; a hook context without `episode` no longer raises.
 
 ## 2026-12-14 - Client sync functional-test fixes
 

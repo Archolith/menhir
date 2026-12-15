@@ -124,6 +124,7 @@ POLICY_EMPTY_REASONS = frozenset({
     "context_unsupported_repair_edges",
     "unresolved_author_suppressed",
     "self_echo_suppressed",
+    "mixed_policy_suppression",
 })
 
 
@@ -160,14 +161,29 @@ def policy_empty_reason(receipt: "CombinedExtractionReceipt | None") -> str | No
         return "context_unsupported_repair_edges"
     if (receipt.unresolved_author_nodes_suppressed > 0
             and receipt.resolved_node_count == 0 and receipt.resolved_edge_count == 0
+            and receipt.unresolved_author_edges_suppressed > 0
             and receipt.unresolved_author_edges_suppressed
-            >= max(0, receipt.raw_edge_count - receipt.malformed_edges_dropped)):
+            >= receipt.raw_edge_count - receipt.malformed_edges_dropped):
         return "unresolved_author_suppressed"
-    if receipt.raw_edge_count <= 0:
-        return None
+    return _edge_suppression_reason(receipt)
+
+
+def _edge_suppression_reason(receipt: "CombinedExtractionReceipt") -> str | None:
+    """Label an extraction whose usable edges were all suppressed by policy, else None."""
     usable_edges = receipt.raw_edge_count - receipt.malformed_edges_dropped
-    if usable_edges > 0 and receipt.self_echo_edges_suppressed >= usable_edges:
+    if receipt.raw_edge_count <= 0 or usable_edges <= 0:
+        return None
+    if receipt.self_echo_edges_suppressed >= usable_edges:
         return "self_echo_suppressed"
+    # The three suppressors act on disjoint edges (grounding, then echo, then author), so their
+    # counts add. No single clause covers an extraction that policy emptied by several of them.
+    suppressed = (
+        receipt.self_echo_edges_suppressed
+        + receipt.context_unsupported_edges_suppressed
+        + receipt.unresolved_author_edges_suppressed
+    )
+    if receipt.resolved_edge_count == 0 and suppressed >= usable_edges:
+        return "mixed_policy_suppression"
     return None
 
 
