@@ -1,0 +1,209 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "562b917bd898e440aa951ebc95e8f8f5cf7850ec",
+        "path": "src/menhir/domain/assertion_operations.py"
+      },
+      {
+        "blob": "f27b3dfc5efaf564763e1e1409409fa5952c4010",
+        "path": "src/menhir/domain/count_match.py"
+      },
+      {
+        "blob": "51d316a6212b9ba873c64c011aaede26d3e49fd0",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "4f11701a1756c2f12fd9658e6597e19aac8136d0",
+        "path": "src/menhir/domain/scalar_view_freshness.py"
+      },
+      {
+        "blob": "cc8de00c923f4b5a86abdeef7314462904d67c09",
+        "path": "src/menhir/domain/stale_lead.py"
+      },
+      {
+        "blob": "f573ddec8c63e5b7d794c0de371e2a6d0dd2260f",
+        "path": "src/menhir/domain/typed_assertion.py"
+      },
+      {
+        "blob": "3f07574ae3cf543f9b14de2f22079c9397af0f23",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "7a27f8c84ff1fce27fadbf51667a2bc8d75d07bf",
+        "path": "src/menhir/infrastructure/view_models_scalar.py"
+      },
+      {
+        "blob": "d492329f1ff6cedf9d87a43d8317e39a0cee8f7e",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "c7d6fe729f5a668fddf3ab2b0598d950d74681c1",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "d468508e5144c4a9bf9ebdaa3d20f2a0696cabdb",
+        "path": "tests/test_stale_lead_demotion.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_stale_lead_demotion.py",
+        "result": "pass (26 passed)"
+      }
+    ],
+    "unit_definition_digest": "819a2133b5fac975eba464a9e4ea5852a5a558cfad42fbb1379e0701057713f9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F01",
+      "audit": "X03",
+      "summary": "_newer_related passes before=None on both expired and current View sites, letting future-dated assertions (valid_at > now / activation_pending=True) demote current and expired count leads (recall_pipeline_run.py:659,959,1077, scalar_view_repository.py:426-438).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F02",
+      "audit": "X01",
+      "summary": "newer_subject_assertions lacks ErasureMarker and EvidenceNamespaceFence.erasing_ops fences, allowing erase-sealed assertions to demote surviving count leads (scalar_view_repository.py:428-438, recall_pipeline_run.py:795-799).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F03",
+      "audit": "A02",
+      "summary": "related_attributes compares raw strings before lowercasing/stripping (reproduced offline: related_attributes('owned_bike_count', 'Owned_Bike_Count') == True), allowing case/whitespace-variant assertions of a View's own slot to self-demote it (stale_lead.py:40-43, typed_assertion.py:341-344).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F04",
+      "audit": "A08",
+      "summary": "newer_subject_assertions ignores a.operation, violating assertion_operations.py (UNKNOWN never demotes), bypassing counting_enabled=False for occurrences, and demoting on expire/approximate without surfacing newer_approximate (scalar_view_repository.py:428-438, recall_pipeline_run.py:785-810).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F05",
+      "audit": "A08",
+      "summary": "_newer_related/newer_subject_assertions ignores count_match family-attribute reshaping on occurrence rows, missing reshaped related occurrences or false-matching raw attributes (scalar_view_repository.py:434-435, recall_pipeline_run.py:565-569,795-810).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F06",
+      "audit": "A03",
+      "summary": "Missing/empty valid_at ('' or None) on a lead View or Expiry causes _newer_related to fail open (return []) and keep an undated lead authoritative (recall_pipeline_run.py:785,959,1077).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F07",
+      "audit": "A04",
+      "summary": "_asof_state_for and _expiry_for run synchronous graph DB I/O directly on the async event loop on two of three stale-lead paths; _newer_related catches bare except Exception instead of re-raising _PROGRAMMING_ERRORS (recall_pipeline_run.py:681-706,800-803,848,936).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F08",
+      "audit": "A14",
+      "summary": "attribute_nouns drops 2-char nouns (reproduced offline: attribute_nouns('tv_count') == frozenset()), misses -ies/-es plurals, mangles -us words, lacks 3-char stop words (has/had/got/new/old), and has dead 'owns' entry in _GENERIC (stale_lead.py:19-34).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F09",
+      "audit": "A10",
+      "summary": "_newer_related runs uncached per-slot LIMIT 500 graph queries instead of caching per subject; ScalarAuthorityVerdict omits demotion reason/attributes and audit collapses DB error vs 500-row truncation into related_stale_by=None (recall_pipeline_run.py:775-810,922,1011,1146).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F10",
+      "audit": "A01",
+      "summary": "RecallService.stale_lead_demotion has no MemorySettings, env-var, or RetrievalTuningConfig wiring (recall_service.py:96, bootstrap.py:291-308).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F11",
+      "audit": "A11",
+      "summary": "test_stale_lead_demotion.py stubs newer_subject_assertions in every pipeline test (zero coverage of scalar_view_repository.py:418-442), completely omits the as_of (before=<date>) path (I5), and pins before=None on current leads.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a",
+  "reviewed_at": "2026-12-15T16:48:42Z",
+  "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.2.4; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.2.4",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "fail",
+    "A02": "fail",
+    "A03": "fail",
+    "A04": "fail",
+    "A05": "pass",
+    "A06": "pass",
+    "A07": "pass",
+    "A08": "fail",
+    "A09": "pass",
+    "A10": "fail",
+    "A11": "fail",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "fail",
+    "A15": "pass",
+    "X01": "fail",
+    "X02": "pass",
+    "X03": "fail"
+  }
+}
