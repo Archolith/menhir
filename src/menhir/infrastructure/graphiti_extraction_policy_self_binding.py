@@ -115,15 +115,25 @@ def _quarantine_inferred_markers(
     nodes: list[Any], edges: list[Any], index_map: dict[str, list[int]],
 ) -> int:
     """Remove every inferred-marker node and each edge touching it, in place. Returns the count."""
-    marked = {
-        str(getattr(node, "uuid", "") or "") for node in nodes
-        if _is_reserved_inferred_marker(getattr(node, "name", None))
-    }
-    if not marked:
+    marked_nodes = [
+        node for node in nodes if _is_reserved_inferred_marker(getattr(node, "name", None))
+    ]
+    # Nodes are selected by identity, never by uuid: a blank or duplicated uuid (the very error
+    # that routes here) would otherwise take unrelated nodes with it.
+    marked = {str(getattr(node, "uuid", "") or "") for node in marked_nodes} - {""}
+    # Marker text in any edge's name or fact is as unsafe as marker endpoints, incident or not.
+    kept_edges = [
+        edge for edge in edges
+        if not (marked & _edge_endpoint_uuids(edge))
+        and not any(
+            _is_reserved_inferred_marker(getattr(edge, attr, None)) for attr in ("name", "fact")
+        )
+    ]
+    if not marked_nodes and len(kept_edges) == len(edges):
         return 0
-    kept_edges = [edge for edge in edges if not (marked & _edge_endpoint_uuids(edge))]
-    removed = len(marked) + len(edges) - len(kept_edges)
-    nodes[:] = [node for node in nodes if str(getattr(node, "uuid", "") or "") not in marked]
+    removed = len(marked_nodes) + len(edges) - len(kept_edges)
+    marked_ids = {id(node) for node in marked_nodes}
+    nodes[:] = [node for node in nodes if id(node) not in marked_ids]
     edges[:] = kept_edges
     for uuid in marked:
         index_map.pop(uuid, None)

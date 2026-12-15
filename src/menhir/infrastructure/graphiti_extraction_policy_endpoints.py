@@ -33,9 +33,7 @@ def _active_subject_marker(receipt: CombinedExtractionReceipt | None) -> str:
 
 
 def _is_reserved_subject_marker(value: Any) -> bool:
-    return str(value or "").casefold().startswith(
-        SUBJECT_ENDPOINT_MARKER_PREFIX.casefold()
-    )
+    return SUBJECT_ENDPOINT_MARKER_PREFIX.casefold() in str(value or "").casefold()
 
 
 def _subject_marker_guard_active(receipt: CombinedExtractionReceipt | None) -> bool:
@@ -48,7 +46,7 @@ def _active_inferred_marker(receipt: CombinedExtractionReceipt | None) -> str:
 
 
 def _is_reserved_inferred_marker(value: Any) -> bool:
-    return str(value or "").casefold().startswith(INFERRED_ENDPOINT_MARKER_PREFIX.casefold())
+    return INFERRED_ENDPOINT_MARKER_PREFIX.casefold() in str(value or "").casefold()
 
 
 def _inferred_marker_guard_active(receipt: CombinedExtractionReceipt | None) -> bool:
@@ -194,7 +192,7 @@ def _sanitize_combined_edge(item: Any) -> dict[str, Any] | None:
         val = item.get(key)
         if not isinstance(val, str) or not val.strip():
             return None  # missing/blank endpoint, relation, or fact -> drop this edge only
-        cleaned[key] = val
+        cleaned[key] = val.strip()
     idx = item.get("episode_indices")
     if isinstance(idx, list):
         clean_idx = [i for i in idx if isinstance(i, int) and not isinstance(i, bool)]

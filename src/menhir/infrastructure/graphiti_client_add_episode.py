@@ -424,7 +424,10 @@ class AddEpisodeMixin:
         native_publish_kwargs: dict[str, Any] | None = None,
         fenced: bool = False,
     ) -> Any:
-        if receipt is not None and str(receipt.self_bind_mode) == "enforce":
+        if receipt is not None and "enforce" in (
+            str(receipt.self_bind_mode),
+            str(getattr(receipt, "inferred_bind_mode", "")),
+        ):
             # A partial construction must not reopen probabilistic self resolution.
             # Check before the native add_episode call can perform any persistence.
             if not menhir_resolution_hooks_installed(self.client):

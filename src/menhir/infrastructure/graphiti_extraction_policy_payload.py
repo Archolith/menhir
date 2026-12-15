@@ -16,6 +16,7 @@ from menhir.infrastructure.graphiti_helpers import SYNTHETIC_FACT_PREFIX
 from menhir.infrastructure.graphiti_extraction_policy_core import (
     logger,
     CombinedExtractionReceipt,
+    CombinedExtractionShapeError,
     _MEMBERSHIP_RELATION,
     _SELF_ENTITY_NAME,
     _SELF_THIRD_PERSON,
@@ -26,6 +27,8 @@ from menhir.infrastructure.graphiti_extraction_policy_endpoints import (
     _normalize_endpoint_name,
     _active_subject_marker,
     _is_reserved_subject_marker,
+    _is_reserved_inferred_marker,
+    _NON_SYNTHESIZABLE_ENDPOINTS,
     _subject_marker_guard_active,
     _active_inferred_marker,
     _inferred_marker_guard_active,
@@ -128,6 +131,15 @@ def _edge_has_current_message_anchor(edge: dict[str, Any], episode_text: str) ->
     return bool(current_tokens & edge_tokens)
 
 
+def _is_mintable_list_name(name: str) -> bool:
+    """False for pronoun/role labels and reserved marker text, which no list may mint as a node."""
+    return (
+        _normalize_endpoint_name(name) not in _NON_SYNTHESIZABLE_ENDPOINTS
+        and not _is_reserved_subject_marker(name)
+        and not _is_reserved_inferred_marker(name)
+    )
+
+
 def _sanitize_combined_payload(
     data: Any,
     receipt: CombinedExtractionReceipt | None,
@@ -145,6 +157,14 @@ def _sanitize_combined_payload(
     data = dict(data)
     raw_entities = data.get("extracted_entities")
     raw_edges = data.get("edges")
+    for field, value in (("extracted_entities", raw_entities), ("edges", raw_edges)):
+        if value is not None and not isinstance(value, list):
+            # A mistyped field is a malformed response, not an empty extraction that would be
+            # marked READY with zero facts.
+            raise CombinedExtractionShapeError(
+                f"malformed JSON response: combined extraction field {field!r} must be a list, "
+                f"got {type(value).__name__}"
+            )
     raw_entities = raw_entities if isinstance(raw_entities, list) else []
     raw_edges = raw_edges if isinstance(raw_edges, list) else []
 
@@ -326,8 +346,13 @@ def _sanitize_combined_payload(
             container, items = parsed
             container_key = _normalize_endpoint_name(container)
             extracted_keys = {_normalize_endpoint_name(e["name"]) for e in entities}
-            matched = [it for it in items if _normalize_endpoint_name(it) in extracted_keys]
-            if len(matched) >= 3:
+            matched = [
+                it
+                for it in items
+                if _normalize_endpoint_name(it) in extracted_keys
+                and _is_mintable_list_name(it)
+            ]
+            if len(matched) >= 3 and _is_mintable_list_name(container):
                 if container_key not in extracted_keys:
                     entities.append({"name": container, "entity_type_id": -1})
                     extracted_keys.add(container_key)

@@ -181,17 +181,26 @@ async def _existing_canonical_node(clients: Any, extracted: Any, identity: Any) 
         report_read("canonical_self_lookup", str(extracted.uuid), [])
         return _stamp_canonical_self(extracted, identity)
     report_read("canonical_self_lookup", str(extracted.uuid), [stored])
-    if identity is not None:
-        from menhir.domain.namespace import namespace_to_group_id
+    if identity is None:
+        raise RuntimeError(
+            "canonical-self resolution requires the active self identity; refusing to return "
+            "a stored node without a namespace check"
+        )
+    from menhir.domain.namespace import namespace_to_group_id
 
-        expected_group = namespace_to_group_id(identity.namespace)
-        actual_group = getattr(stored, "group_id", None)
-        if actual_group is None or str(actual_group) != expected_group:
-            raise RuntimeError(
-                f"stored canonical-self node {extracted.uuid!r} belongs to physical group "
-                f"{actual_group!r}, expected {expected_group!r} for logical namespace "
-                f"{identity.namespace!r}; refusing cross-namespace resolution"
-            )
+    expected_group = namespace_to_group_id(identity.namespace)
+    actual_group = getattr(stored, "group_id", None)
+    if actual_group is None or str(actual_group) != expected_group:
+        raise RuntimeError(
+            f"stored canonical-self node {extracted.uuid!r} belongs to physical group "
+            f"{actual_group!r}, expected {expected_group!r} for logical namespace "
+            f"{identity.namespace!r}; refusing cross-namespace resolution"
+        )
+    if not _is_canonical_self_candidate(stored, identity):
+        raise RuntimeError(
+            f"stored node {extracted.uuid!r} carries no canonical-self marker and is not the "
+            "namespace's canonical uuid; refusing to resolve it as the human"
+        )
     return stored
 
 
