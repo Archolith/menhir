@@ -21,6 +21,7 @@ import pytest
 from menhir.snapshot.canonical_view import (
     CANONICAL_VIEW_CONSTRAINTS,
     ERR_VIEW_DEGRADED,
+    ERR_VIEW_SUPERSEDED,
     ViewError,
     mark_degraded,
     publish_root,
@@ -177,13 +178,13 @@ def test_a_failed_write_publishes_nothing_and_leaves_the_root_unreferenced(repo,
     assert set(_roots(repo, pid).values()) == {ROOT_BUILDING}
 
 
-def test_an_interrupted_write_is_treated_the_same_as_a_failed_one(repo, pid) -> None:
-    """KeyboardInterrupt is not an Exception, and the extraction writer learned that the hard way.
+def test_an_interrupted_write_propagates_and_leaves_the_root_unfinished(repo, pid) -> None:
+    """KeyboardInterrupt/cancellation must not be converted into a PromotionError.
 
     A promotion killed mid-write must not leave a root that looks finished -- and cannot, because
     nothing has marked it COMPLETE.
     """
-    with pytest.raises(PromotionError) as excinfo:
+    with pytest.raises(KeyboardInterrupt):
         promote_snapshot(
             repo,
             project_id=pid,
@@ -192,9 +193,91 @@ def test_an_interrupted_write_is_treated_the_same_as_a_failed_one(repo, pid) -> 
             write_structure=_writer(fail_with=KeyboardInterrupt()),
         )
 
-    assert excinfo.value.code == ERR_PROMOTION_WRITE_FAILED
     assert read_view(repo, project_id=pid, view_key=VIEW) is None
     assert set(_roots(repo, pid).values()) == {ROOT_BUILDING}
+
+
+def test_a_view_that_moved_during_the_build_supersedes_the_promotion(repo, pid) -> None:
+    """The generation is read BEFORE the build, so a promotion that landed meanwhile wins."""
+
+    def _write(rid: str, renew_lease) -> None:
+        promote_snapshot(
+            repo,
+            project_id=pid,
+            view_key=VIEW,
+            snapshot_id="snap-other",
+            write_structure=_writer(),
+        )
+
+    with pytest.raises(ViewError) as excinfo:
+        promote_snapshot(
+            repo, project_id=pid, view_key=VIEW, snapshot_id="snap-1", write_structure=_write
+        )
+
+    assert excinfo.value.code == ERR_VIEW_SUPERSEDED
+
+
+def test_a_reused_root_is_verified_before_the_flip(repo, pid) -> None:
+    root = begin_root(
+        repo, project_id=pid, view_key=VIEW, snapshot_id="snap-1", lease_seconds=300
+    )
+    complete_root(repo, root_id=root.root_id)
+
+    def _reject(root_id: str) -> None:
+        raise ValueError("fingerprint mismatch")
+
+    with pytest.raises(PromotionError) as excinfo:
+        promote_snapshot(
+            repo,
+            project_id=pid,
+            view_key=VIEW,
+            snapshot_id="snap-1",
+            write_structure=_writer(),
+            verify_before_flip=_reject,
+        )
+
+    assert excinfo.value.code == ERR_PROMOTION_WRITE_FAILED
+    assert read_view(repo, project_id=pid, view_key=VIEW) is None
+
+
+def test_an_already_current_retry_still_runs_post_flip_verification(repo, pid) -> None:
+    promote_snapshot(
+        repo, project_id=pid, view_key=VIEW, snapshot_id="snap-1", write_structure=_writer()
+    )
+    seen: list[str] = []
+
+    outcome = promote_snapshot(
+        repo,
+        project_id=pid,
+        view_key=VIEW,
+        snapshot_id="snap-1",
+        write_structure=_writer(),
+        verify_after_flip=seen.append,
+    )
+
+    assert outcome.already_current is True
+    assert len(seen) == 1
+
+
+def test_an_interrupted_post_flip_verification_still_compensates(repo, pid) -> None:
+    first = promote_snapshot(
+        repo, project_id=pid, view_key=VIEW, snapshot_id="snap-1", write_structure=_writer()
+    )
+
+    def _interrupt(root_id: str) -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        promote_snapshot(
+            repo,
+            project_id=pid,
+            view_key=VIEW,
+            snapshot_id="snap-2",
+            write_structure=_writer(),
+            verify_after_flip=_interrupt,
+        )
+
+    assert read_view(repo, project_id=pid, view_key=VIEW).current_root == first.root_id
 
 
 def test_verification_before_the_flip_costs_nothing_when_it_fails(repo, pid) -> None:
