@@ -15,6 +15,7 @@ from .recorders import (
     record_llm_usage_event,
     record_mcp_event,
     record_memory_revision,
+    record_memory_revision_unless_erased,
     record_merge,
 )
 from .task_ids import build_episode_task_id
@@ -57,6 +58,7 @@ __all__ = [
     "record_llm_usage_event",
     "record_mcp_event",
     "record_memory_revision",
+    "record_memory_revision_unless_erased",
     "record_merge",
     "enable_llm_usage_telemetry",
     "enable_operator_warning_persistence",

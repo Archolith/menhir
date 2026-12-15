@@ -418,6 +418,37 @@ def record_memory_revision(
         _log_telemetry_persist_failure(f"record_memory_revision:{node_uuid}:{field}", exc)
 
 
+def record_memory_revision_unless_erased(
+    *,
+    node_uuid: str,
+    field: str,
+    old_value: str | None,
+    new_value: str | None,
+    changed_by: str,
+    episode_uuid: str | None = None,
+    store: McpTelemetryStore = telemetry_store,
+) -> bool:
+    """Wrapper around ``telemetry_store.record_memory_revision_unless_erased``.
+
+    Returns False (and writes nothing) when the node is an erasure subject.
+    """
+
+    try:
+        return store.record_memory_revision_unless_erased(
+            node_uuid=node_uuid,
+            field=field,
+            old_value=old_value,
+            new_value=new_value,
+            changed_by=changed_by,
+            episode_uuid=episode_uuid,
+        )
+    except Exception as exc:  # pragma: no cover
+        _log_telemetry_persist_failure(
+            f"record_memory_revision_unless_erased:{node_uuid}:{field}", exc
+        )
+        return False
+
+
 def record_destructive_op(
     *,
     surface: str,
