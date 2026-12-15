@@ -9,17 +9,35 @@
     "src/menhir/domain/scalar_view_authority.py"
   ],
   "watches": [
+    "src/menhir/cli/bootstrap.py",
+    "src/menhir/config/authority_gates.py",
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/core/bootstrap.py",
+    "src/menhir/domain/scalar_state_fold.py",
     "src/menhir/domain/scalar_view_suppression.py",
+    "src/menhir/domain/temporal_intent.py",
+    "src/menhir/domain/temporal_lexicon.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/typed_assertion_models.py",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py",
     "src/menhir/services/recall_pipeline_run.py",
-    "src/menhir/services/recall_support_frontier.py"
+    "src/menhir/services/recall_service.py",
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/scalar_state_service.py"
   ],
   "entry_points": [
     "src/menhir/domain/scalar_view_authority.py#decide_view_authority"
   ],
   "tests": [
-    "tests/test_scalar_history_service.py",
+    "tests/test_authority_requires_lane.py",
+    "tests/test_counting_recall_authority_only.py",
+    "tests/test_history_intent_current_advisory.py",
     "tests/test_scalar_view_authority.py",
-    "tests/test_scalar_view_authority_phase_d.py"
+    "tests/test_scalar_view_authority_phase_d.py",
+    "tests/test_scalar_view_suppression.py",
+    "tests/test_scalar_view_suppression_provenance_live.py"
   ],
   "invariants": [
     {
@@ -37,6 +55,18 @@
     {
       "id": "I4",
       "text": "The authority decision is pure and side-effect-free: it computes a decision from materialised inputs and does not touch recall or storage."
+    },
+    {
+      "id": "I5",
+      "text": "The authority value is the value in effect now: an assertion whose valid_at is after now (activation_pending) never acts as the latest value."
+    },
+    {
+      "id": "I6",
+      "text": "Comparison, previous-value and future questions stay advisory even when they contain a current cue."
+    },
+    {
+      "id": "I7",
+      "text": "Suppression reads are namespace-fenced and compare the query's resolved subject with the row's subject."
     }
   ],
   "audits": [

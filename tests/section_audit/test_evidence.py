@@ -510,7 +510,8 @@ class TestRealEvidenceLive:
         payload, diags = build_report(inv)
         assert diags == []
         assert payload is not None
-        assert payload["coverage"]["counts"]["records"] == 0
+        filed = list((ROOT / ".agent" / "audit" / "records").glob("*.json"))
+        assert payload["coverage"]["counts"]["records"] == len(filed)
         units = payload["coverage"]["units"]
         assert {u["id"] for u in units} == {"S1.3.5", "S3.5.1", "S8.1.1"}
         record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01", "A05"])

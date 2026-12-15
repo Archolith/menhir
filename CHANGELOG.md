@@ -1,3 +1,15 @@
+## 2026-12-14 - Section audits P3: pilot reviews, first evidence records, widened units
+
+- Filed the three pilot reviews (S8.1.1 verifier sync, S1.3.5 derived reconstruction, S3.5.1 scalar view
+  authority) with immutable records under `.agent/audit/records/`; all offline, blocked verdicts where a live
+  engine or model was needed.
+- Confirmed findings filed as #1251-#1254 (scalar authority: future-dated suppression, comparison intent,
+  self-compared subject gate; rederive read without an erasure fence). S1.3.5/F01 duplicates #1165.
+- Widened the three units' watches, tests and invariants per the pilots' registry feedback (dispatch sites,
+  consumer chains, the reads feeding decisions, live tests); the pilot records now read `stale` by design.
+- `.agent/audit/README.md`: record workflow (snapshot UUID as finding prefix, `--evidence` for files read) and
+  "Writing a unit" lessons.
+
 ## 2026-12-13 - Section audits P2 remediation: verdict-gated coverage, drift reports
 
 - `scripts/section_audit/evidence.py`: a cell may be `current` only with a completed verdict (`pass`/`fail`) — `not_run`/`blocked` are `unknown` and all-`not_run` records are rejected at filing. Evidence completeness and the unit digest are verified against the registry at `reviewed_commit`, freshness compares working-tree bytes on local runs, and unreachable/shallow reviewed commits are `unknown` (ancestry deliberately not required; blob equality is the proof).
