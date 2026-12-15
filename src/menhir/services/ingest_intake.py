@@ -57,6 +57,7 @@ from menhir.services.enrichment_steps import (
     run_preflight_rejection,
     stamp_and_finalize,
 )
+from menhir.services.evidence_projection import project_admitted_turn
 from menhir.services.ingest_gate import IngestGate
 from menhir.services.ingest_limits import (
     validate_memory_payload,
@@ -372,8 +373,9 @@ class IngestIntakeMixin:
                 admitted_on_uuid = (turn_evidence_uuid or "").strip() or agent_quoted_turn_id
                 admission_is_load_bearing = False
             if admitted_on_uuid:
+                linked = False
                 try:
-                    self.graph_adapter.link_episode_admission(
+                    linked = bool(self.graph_adapter.link_episode_admission(
                         episode_uuid=episode_uuid,
                         turn_evidence_uuid=admitted_on_uuid,
                         # Scoped, and it was NOT before. `link_episode_admission` filters its two
@@ -387,7 +389,7 @@ class IngestIntakeMixin:
                         # passed it: one normalisation, so the edge and the projection cannot
                         # disagree about which silo this write belongs to.
                         namespace=stamped_namespace(namespace),
-                    )
+                    ))
                 except Exception:
                     if admission_is_load_bearing:
                         logger.warning(
@@ -414,16 +416,20 @@ class IngestIntakeMixin:
                 #
                 # Never for store-only: the projection is an extraction of the same text, which is
                 # exactly what store-only declines.
-                if not store_only:
+                #
+                # Never after a failed link (False return or exception): a projection for a turn no
+                # memory references, or one in another silo, is exactly the enrichment the link
+                # refused. Recovery of an already-created PENDING projection is shared with the REST
+                # route, and the queue uuid is enqueued by the caller after this returns.
+                if linked and not store_only:
                     try:
-                        evidence_projection_uuid = self.graph_adapter.create_evidence_projection(
+                        evidence_projection_uuid = project_admitted_turn(
+                            self.graph_adapter,
                             turn_evidence_uuid=admitted_on_uuid,
-                            projection_uuid=str(uuid4()),
-                            name=f"evidence-projection-{admitted_on_uuid}",
                             session_id=session.session_id,
                             user_id=session.user_id,
                             namespace=stamped_namespace(namespace),
-                        )
+                        ).queue_uuid
                     except Exception:
                         logger.debug(
                             "Failed to project turn evidence=%s; entities will come only from "

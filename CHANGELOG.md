@@ -19,6 +19,20 @@
 - `apply_derived_rederive` (rewrite, delete, entity summary, re-embed) runs under `execute_copy_fenced` and is scoped to the repair namespace; an erase since the read refuses the write. The registry entry is G-copy.
 - `list_embed_pending_derived_rederive` returns the repair namespace (#1254).
 
+## 2026-12-14 - Evidence linkage stays inside one silo and respects erasure
+
+- `link_episode_admission` only draws `:ADMITTED_ON` between an episode and a turn in the same silo,
+  with or without a caller namespace; `''`, no namespace and `default` are one silo, and a blank
+  caller namespace means `default`. A refused link returns False, so `POST /api/episode-admission`
+  and ingest intake create no projection after it. Evidence projections are stamped with the turn's
+  canonical silo (`default`, never `''`).
+- The link, the projection, `fetch_by_uuid`, `load_preceding_context` and `load_user_evidence`
+  (Neo4j and FalkorDB) return or write nothing for a turn or episode with an `ErasureMarker`, or in
+  a silo with an erase in flight. Verbatim-skip checks the turn and projection markers too.
+- `load_preceding_context` no longer returns nothing for a blank or padded namespace.
+- Ingest intake recovers a pending evidence projection the way the REST route does.
+- FalkorDB's null-namespace cursor key no longer maps to `__nul__null`, a legal namespace. Watermarks
+  stored under the old key on existing FalkorDB data are orphaned once: null-namespace turns replay.
 ## 2026-12-14 - Preserve erasure recovery state and namespace scope
 
 - Native release now records the marker epoch in the same write that clears the namespace fence.
