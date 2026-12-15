@@ -16,6 +16,7 @@ from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_receipts import Store
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.publish_fence import execute_copy_fenced
@@ -253,7 +254,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 "RETURN count(e) AS c"
             )
 
-        def work(tx: Any) -> bool:
+        def work(tx: Store) -> bool:
             rows = tx.execute(query, params)
             return bool(rows) and int(rows[0].get("c") or 0) > 0
 
