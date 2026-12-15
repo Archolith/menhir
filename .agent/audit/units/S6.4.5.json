@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "id": "S6.4.5",
+  "title": "Saga journal store",
+  "responsibility": "The durable SQLite saga journal for cross-database graph mutations: PREPARE rows under BEGIN IMMEDIATE with the reconciliation-lease gate, per-participant fencing, compare-and-set state transitions, ownership claims and death attestation, attempt recording, escalation of refused commits, and read-only keyset cursors over the journal.",
+  "parent": "S6.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graph_operations.py",
+    "src/menhir/infrastructure/graph_operations_model.py",
+    "src/menhir/infrastructure/graph_operations_prepare.py",
+    "src/menhir/infrastructure/graph_operations_transitions.py",
+    "src/menhir/infrastructure/graph_operations_ownership.py",
+    "src/menhir/infrastructure/graph_operations_reads.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/operation_owner.py",
+    "src/menhir/infrastructure/telemetry/__init__.py",
+    "src/menhir/infrastructure/telemetry/recorders.py",
+    "src/menhir/services/delete_coordinator.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/legacy_unmerge_coordinator.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/metric_write_coordinator.py",
+    "src/menhir/services/metric_write_coordinator_saga.py",
+    "src/menhir/services/unmerge_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graph_operations_prepare.py#_GraphOperationsPrepareMixin.prepare",
+    "src/menhir/infrastructure/graph_operations_transitions.py#_GraphOperationsTransitionsMixin._transition",
+    "src/menhir/infrastructure/graph_operations_ownership.py#_GraphOperationsOwnershipMixin.claim_abandoned_operation",
+    "src/menhir/infrastructure/graph_operations_reads.py#_GraphOperationsReadsMixin.iter_by_state"
+  ],
+  "tests": [
+    "tests/test_claim_abandoned_operation.py",
+    "tests/test_graph_operations_cas_transition.py",
+    "tests/test_graph_operations_cf271_owner_wiring.py",
+    "tests/test_cf271_stale_commit_after_takeover.py",
+    "tests/test_cf271_f2_commit_refused_record.py",
+    "tests/test_cf275_committed_pairs_keyset.py",
+    "tests/test_graph_operations_merges.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/graph_operations_model.py lines 23-40: OPERATION_KINDS and OPERATION_STATES are closed frozensets; lines 50-65 define _PARTICIPANT_PAIR_KINDS, _PARTICIPANT_DELETE_KINDS and _LOCK_RELEASE_STATES = {COMMITTED, REVERSED, FAILED}, so NEEDS_REVIEW keeps participant locks; line 114 defines RECONCILIATION_LEASE_NAME = \"saga-reconciliation\" and lines 117-127 define GraphOperationError and SagaWritesPausedError."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/graph_operations.py lines 59-80: GraphOperationsJournal composes _GraphOperationsPrepareMixin, _GraphOperationsTransitionsMixin, _GraphOperationsOwnershipMixin and _GraphOperationsReadsMixin, and the model import block re-exports OPERATION_KINDS, OPERATION_STATES, GraphOperationError and SagaWritesPausedError."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/graph_operations_prepare.py lines 94-246: _ensure_ready creates graph_operations with the owner_* columns, adds missing columns to pre-existing tables via PRAGMA-then-ALTER, creates graph_operation_claims, ux_graph_ops_batch_target, ux_graph_ops_unresolved_key WHERE state IN ('PREPARED', 'NEEDS_REVIEW'), graph_operation_locks and graph_operation_subjects, then runs both backfills and commits."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/graph_operations_prepare.py lines 249-306: _backfill_operation_subjects pages op_id > last_op_id in batches of 500 and inserts subjects once; _backfill_participant_locks inserts INSERT OR IGNORE locks for unresolved PREPARED/NEEDS_REVIEW participant-kind rows, idempotent on every start."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/graph_operations_prepare.py lines 337-338 reject unknown operation_kind; lines 369-371 open BEGIN IMMEDIATE (unless the passed-in connection is already in a transaction) before _assert_saga_writes_allowed so the gate check and the insert are atomic; lines 372-413 insert the journal row, participant locks, claim and subjects in one transaction, and lines 414-415 commit only when the method opened the connection."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graph_operations_prepare.py lines 443-454: _assert_saga_writes_allowed fails open only when scheduler_leases is missing; lines 466-474 fail closed on an unparseable expiry; lines 475-480 raise SagaWritesPausedError for an unexpired saga-reconciliation lease."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 417-532: _transition is a compare-and-set matching op_id, state IN allowed_from and, for PREPARED rows, owner_token IS NULL OR owner_token = token; a zero-row update changes nothing and raises StaleTransitionError (owner_mismatch or illegal_transition, lines 509-519), except when the row is already in to_state, which is an idempotent no-op (lines 497-508); leaving PREPARED retires owner_token, owner_heartbeat_at and owner_lease_expires_at lines 468-476; participant locks are deleted only for COMMITTED, REVERSED or FAILED lines 525-528, so NEEDS_REVIEW keeps the fence."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 502-507: a COMMITTED row resolved_by_token owned by another token raises StaleTransitionError with refusal REFUSAL_COMMITTED_BY_OTHER; lines 128-162 record a durable commit_refused_after_graph_work event when the refusal follows the caller's graph work; lines 177-183 allow mark_needs_review only from PREPARED; lines 234-247 clear_needs_review refuses PREPARED and refuses FAILED for EXPLICIT_ERASURE, and requires a named operator."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 255-284: record_attempt increments attempt_count only for PREPARED rows with owner_token NULL or equal to the caller's token; it returns False for terminal rows or other owners and raises GraphOperationError only for a missing operation."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 314-397: escalate_after_refused_commit runs BEGIN IMMEDIATE, requires a graph_operation_claims row for the token, requires state FAILED or COMMITTED, re-takes participant locks and refuses REFUSED_FENCE_TAKEN if a lock is held by another op or the UPDATE hits ux_graph_ops_unresolved_key, and commits only on ESCALATED."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/graph_operations_ownership.py lines 92-157: claim_abandoned_operation runs BEGIN IMMEDIATE, derives the claim lease from the row's own operation_kind, re-evaluates classify_ownership inside the transaction, refuses same-process tokens and non-ABANDONED rows, then updates only PREPARED rows with a non-null stale expiry and a different token, inserting a takeover claim."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/graph_operations_ownership.py lines 159-212: attest_owner_death requires a non-empty attested_by, runs BEGIN IMMEDIATE, and only stamps owner_death_attested_* on PREPARED rows with a non-null stale expiry, optionally bound to expected_owner_token."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/graph_operations_reads.py lines 36-86: iter_by_state validates the state and keysets on (created_at, op_id), paging to exhaustion with no snapshot; lines 147-194 page list_committed_merges/list_committed_unmerges by (created_at, rowid) to exhaustion, skipping malformed rows without consuming budget."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
