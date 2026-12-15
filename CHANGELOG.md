@@ -1,3 +1,19 @@
+## 2026-12-15 - Enrichment steps and retry policy fixes (S1 audit lane 8)
+
+- Failure classification: a typed deadline/budget error with no message is graded, not defaulted to
+  retryable; a per-job budget refusal outranks a chained transient 402; `billing_hard_limit_reached`
+  and `credit_balance_*` are billing and never retried. A publication intent that does not finalize
+  now fails the episode (`PublicationQuarantined`, parked for review) instead of stamping it READY.
+- Retry poller: `TRANSIENT_RETRY_CAP` now binds completed-link and context-window rows; the failed
+  retry backoff is capped at 3600 s; one raising candidate no longer aborts the pass (`errors` count
+  added to the result).
+- Enrichment steps: ISO-string `reference_time` is honoured; diff text is redacted before truncation
+  and the budget is judged on the redacted body; edge repair writes the prefix-stripped fallback when
+  no model is configured, tolerates unnamed edges, stores stripped facts and rejects DEL, C1, U+2028/9;
+  link finalization passes the twin's MENTIONS uuids; every step normalizes the namespace through
+  `claimed_namespace`. Graph writes and fence checks in the steps, and document-ingest path checks,
+  run off the event loop; the detached ingest write task is retained.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
@@ -191,20 +207,3 @@
   160 characters at most); a declaration with no body keeps its first source line. Scanner
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
-
-## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
-
-- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
-  process (once per xdist worker, no on-disk cache) and shared by the census
-  tests that used to re-walk and re-parse it. Assertions unchanged.
-- The `timing` lane collects only the files in `tests/timing_files.txt`
-  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
-  platform and online jobs of both workflows);
-  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
-  that list.
-- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
-  the per-test `DETACH DELETE` is unchanged.
-- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
-  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
-  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
-  bound) moved to the timing lane. No assertion changed.

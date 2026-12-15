@@ -5,6 +5,7 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.text_io import read_text_utf8
 from menhir.services.project_ingest import build_project_narrative
@@ -13,6 +14,15 @@ from .backend_shared import _push_background_error
 
 if TYPE_CHECKING:
     from menhir.infrastructure.structure_write_fence import IdentityClaim, WriteAttribution
+
+
+#: Strong references to detached ingest writes (the event loop holds tasks weakly).
+_INGEST_WRITE_TASKS: set[asyncio.Task[None]] = set()
+
+
+def _retain_task(task: asyncio.Task[None]) -> None:
+    _INGEST_WRITE_TASKS.add(task)
+    task.add_done_callback(_INGEST_WRITE_TASKS.discard)
 
 
 def _local_write_attribution(user_id: str, session_id: str) -> WriteAttribution:
@@ -75,19 +85,24 @@ class IngestScanMixin:
 
         # SEC-02: confine non-operator callers to the allowed ingest roots before reading.
         tier = get_request_tier()
-        p = ensure_ingest_path_allowed(path, tier=tier)
+        # Path.resolve/exists/is_file hit the filesystem; keep them off the event loop.
+        def _resolve_ingest_path() -> tuple[Path, bool, str, str]:
+            resolved = ensure_ingest_path_allowed(path, tier=tier)
+            not_regular = resolved.exists() and not resolved.is_file()
+            return resolved, not_regular, str(resolved.resolve()), str(resolved.parent.resolve())
+
+        p, not_regular, structure_path, parent_root = await asyncio.to_thread(_resolve_ingest_path)
         # A FIFO or device file would block or never end the read below. A missing path keeps
         # its ordinary not-found error from the read.
-        if p.exists() and not p.is_file():
+        if not_regular:
             from menhir.core.ingest_guard import IngestPathNotAllowedError
 
             raise IngestPathNotAllowedError(f"ingest path {p} is not a regular file")
         structure_project = project or p.parent.name or p.stem
-        structure_path = str(p.resolve())
         recorded_root_path = await self._off_loop(
             self.built.graph_adapter.get_project_root_path, structure_project
         )
-        identity_root = recorded_root_path or str(p.parent.resolve())
+        identity_root = recorded_root_path or parent_root
 
         if identity_action and tier != OPERATOR_TIER:
             raise ProjectIdentityRefused(
@@ -158,7 +173,7 @@ class IngestScanMixin:
         # SEC-02: confine non-operator callers to the allowed ingest roots before scanning.
         tier = get_request_tier()
         project_name = self._refuse_remote_project(name or path.rstrip("/\\").split("/")[-1].split("\\")[-1])
-        path = str(ensure_ingest_path_allowed(path, tier=tier))
+        path = str(await asyncio.to_thread(ensure_ingest_path_allowed, path, tier=tier))
 
         # CF-257 phase 0. Project identity is a directory basename, so a worktree, a submodule or
         # a fork sharing that basename writes into the canonical project's silo -- and because the
@@ -349,7 +364,9 @@ class IngestScanMixin:
                     session_id, f"ingest {project_name} failed: {exc}"
                 )
 
-        asyncio.create_task(_do_write(), name=f"menhir-ingest-{project_name}")
+        # Hold a strong reference: the loop keeps only weak refs to tasks, so an unreferenced
+        # detached write can be garbage-collected mid-flight.
+        _retain_task(asyncio.create_task(_do_write(), name=f"menhir-ingest-{project_name}"))
         return {
             "counts": {},
             "narrative": narrative,

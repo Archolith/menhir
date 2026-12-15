@@ -1786,8 +1786,8 @@ class TestEdgeFactRepair:
         assert updates[0]["fact"] == "alice manages bob"  # prefix stripped
         assert updates[0]["fact_source"] == "synthetic_fallback"
 
-    async def test_no_llm_adapter_is_noop(self, stub_memory_graph_adapter):
-        """When ctx.llm is None, repair is a no-op."""
+    async def test_no_llm_adapter_writes_fallback(self, stub_memory_graph_adapter):
+        """When ctx.llm is None the prefix-stripped fallback is still written (S1 W44)."""
         from menhir.infrastructure.graphiti_helpers import SYNTHETIC_FACT_PREFIX
         from menhir.services.enrichment_steps import _repair_synthetic_edge_facts, EnrichmentContext
 
@@ -1809,8 +1809,9 @@ class TestEdgeFactRepair:
         )
 
         await _repair_synthetic_edge_facts(ctx, edges, "content")
-        assert not hasattr(stub_memory_graph_adapter, "edge_fact_updates") or \
-               stub_memory_graph_adapter.edge_fact_updates == []
+        updates = stub_memory_graph_adapter.edge_fact_updates
+        assert [u["fact_source"] for u in updates] == ["synthetic_fallback"]
+        assert not updates[0]["fact"].startswith(SYNTHETIC_FACT_PREFIX)
 
     def test_synthetic_prefix_round_trip(self):
         """Prefix is added during synthesis and detectable downstream."""
