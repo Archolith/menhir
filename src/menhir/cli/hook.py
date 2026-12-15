@@ -129,8 +129,8 @@ def run(
     except Exception as exc:
         # Never crash in hook mode -- let Claude Code proceed. But a failure must not be
         # indistinguishable from an empty graph (CF-40), so it is reported in the payload too.
-        detail = " ".join(str(exc).split())[:240]
-        reason = f"unexpected {type(exc).__name__}: {detail}" if detail else f"unexpected {type(exc).__name__}"
+        # Class name only: the message can echo prompt text, paths or credentials.
+        reason = f"unexpected {type(exc).__name__}"
         print(f"menhir hook: {reason}, emitting empty response", file=sys.stderr)
         print(
             wrap_hook_response(

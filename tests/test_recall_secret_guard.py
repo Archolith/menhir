@@ -64,7 +64,7 @@ def test_scan_failure_withholds_text(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     out = scrub_recall_result(res)
     assert out.results == [] and out.source_memories is None
-    assert WITHHELD_NOTE in (out.note or "") and "existing" in out.note
+    assert out.note == WITHHELD_NOTE
 
 
 def test_run_recall_scrubs_regardless_of_inner_path(monkeypatch: pytest.MonkeyPatch) -> None:

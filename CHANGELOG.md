@@ -1,3 +1,19 @@
+## 2026-12-15 - Credential scrub on read paths, remaining writers and error text
+
+- Recall results are scrubbed in every text field (authority layer, review reason, stale-anchor and
+  provenance fields, note, query, search error, trace), off the event loop. When the scan fails the
+  existing note is dropped with the rest. `recall_history`, `recall_timeline`, the remote
+  `BackendClient` and Explorer kwargs-only `TemplateResponse(name, context=...)` are scrubbed too.
+- Also scrubbed before storage: pending episode names, artifact ids, anchors and evidence, work
+  artifact titles and code refs, todo `code_ref` (both engines), structure descriptions, docstrings
+  and signatures (unquoted tokens included; `refuse` is honoured), the document ingest excerpt and
+  Explorer lab runs.
+- Errors and logs carry the exception class, not its text: `ingest_document`, the hook, LLM retry
+  logs, the identity-gate veto log and snapshot promotion. A driver error in the idempotency lookup
+  returns a FAILED result. `menhir secrets scan` reports a busy or failing store and exits 2.
+- Erasure re-derivation no longer sends the existing fact text to the model, so deleted source
+  content cannot survive the rewrite.
+
 ## 2026-12-15 - Credential scrub and scan fixes
 
 - Multi-line PEM private keys are redacted whole (header, body and footer; an unterminated block to
@@ -190,18 +206,3 @@
 - `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
   `test_local_scanning_is_untouched_by_this_work`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Preview and stage project structure from a local scanner
-
-- Added a standalone scanner and `menhir sync . --check --observation` for offline review.
-  Use `--send-observation PROJECT_KEY` to send structural metadata to an enabled MCP receiver.
-  A validation receipt leaves the graph unchanged. Plain sync still uploads source archives.
-- The observation is lossless for the scan: it carries signatures, first docstring lines,
-  descriptions, decorators, overloads, every edge and all coverage lists, and
-  `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
-  same graph. Validation enforces safety bounds and refuses the whole observation instead of
-  dropping rows. No file contents or source bodies are sent. A signature ends where the
-  declaration's body begins (tree-sitter languages cut at the body node, whitespace collapsed,
-  160 characters at most); a declaration with no body keeps its first source line. Scanner
-  schema version 13 invalidates stored fingerprints so projects re-scan.
-- Local `ingest_project` continues to use the shared scanner directly.

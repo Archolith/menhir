@@ -421,15 +421,13 @@ class MenhirIdentityGateHook:
 
         collector = _resolution_telemetry.get()
         if veto_reason:
-            episode = getattr(context, "episode", None)
-            ep_content = episode.content[:120] if episode is not None else ""
+            # Entity names and episode text are user content: log lengths and the reason class only.
             _identity_gate_logger.warning(
-                "Identity gate VETO: %r merged into %r by LLM — %s. "
-                "Overriding to new entity. Episode: %s",
-                ext_name,
-                cand_name,
-                veto_reason,
-                ep_content,
+                "Identity gate VETO: extracted name (%d chars) merged into candidate (%d chars) "
+                "by LLM — %s. Overriding to new entity.",
+                len(ext_name),
+                len(cand_name),
+                veto_reason.split(":", 1)[0],
             )
             if collector is not None:
                 collector.identity_gate_vetoes += 1

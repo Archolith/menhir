@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 
 from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.contracts import ToolScope
+
+logger = logging.getLogger(__name__)
 
 
 async def ingest_document(
@@ -149,7 +152,8 @@ class IngestDocumentTool(BaseTextTool):
                     "saved). Re-running the ingest is safe: it will not create a duplicate"
                 )
             except Exception as exc:
-                episode_status = f"episode queue error: {exc}"
+                logger.warning("ingest_document episode queue failed: %s", type(exc).__name__)
+                episode_status = f"episode queue error ({type(exc).__name__}); see the server log"
         else:
             episode_status = "no content (empty file)"
 

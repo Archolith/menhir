@@ -222,7 +222,22 @@ class IngestIntakeMixin:
                 user_statement=user_statement,
                 store_only=store_only,
             )
-            existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
+            try:
+                existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
+            except Exception as lookup_exc:  # a driver error must not reach the caller verbatim
+                logger.exception(
+                    "Idempotency lookup failed for session_id=%s", session.session_id
+                )
+                return IngestResult(
+                    episode_id="",
+                    status=IngestStatus.FAILED,
+                    nodes_touched=0,
+                    edges_touched=0,
+                    error=(
+                        f"the episode could not be recorded ({type(lookup_exc).__name__}); "
+                        "see the server log"
+                    ),
+                )
             if existing is not None:
                 return self._idempotent_replay_result(existing, ingest_digest)
 
