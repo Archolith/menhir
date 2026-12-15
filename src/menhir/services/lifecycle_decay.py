@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from menhir.core.bootstrap import UnavailableGraphitiClient, UnavailableLLMAdapter
     from menhir.services.correlation_service import CorrelationService
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.pending_actions import PendingActionStore
 from menhir.infrastructure.telemetry import (
     record_lifecycle_action,
@@ -57,6 +58,9 @@ from menhir.services.lifecycle_models import (
 #: costs up to 242 s of backoff before returning None, and consecutive failures are almost
 #: certainly one shared outage rather than N independent ones.
 _MAX_CONSECUTIVE_LLM_FAILURES = 3
+
+#: A hung rehydration merge must not stall ingestion; a timeout takes the llm_failed path.
+_LLM_CALL_TIMEOUT_S = 60.0
 
 
 class LifecycleDecayMixin:
@@ -258,7 +262,14 @@ class LifecycleDecayMixin:
             )
             return False
 
-        merged = await self.llm.merge_content(existing_content, context_text)
+        try:
+            merged = await await_with_backoff_aware_timeout(
+                self.llm.merge_content(existing_content, context_text),
+                timeout_s=_LLM_CALL_TIMEOUT_S,
+            )
+        except TimeoutError:
+            logger.warning("Rehydrate LLM merge timed out for node=%s; queueing llm_failed", node_uuid)
+            merged = None
         if merged is None:
             await asyncio.to_thread(
                 self.pending_actions.upsert,

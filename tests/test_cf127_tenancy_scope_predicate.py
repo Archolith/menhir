@@ -89,7 +89,6 @@ BASELINE: dict[str, int] = {
     "infrastructure/base/work_artifact_base_register.py": 1,
     "infrastructure/base/work_artifact_base_snapshots.py": 3,
     # episode_lifecycle.py split into topic modules (2026-12-11): redistributed, total unchanged.
-    "infrastructure/episode_lifecycle_processing.py": 1,
     "infrastructure/episode_lifecycle_self.py": 3,
     "infrastructure/episode_maintenance.py": 3,
     "infrastructure/episode_stamping.py": 1,

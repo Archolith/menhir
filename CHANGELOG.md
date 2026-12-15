@@ -1,3 +1,19 @@
+## 2026-12-15 - Episode lifecycle queries and state writes (S1 audit lane 2, partial)
+
+- Lifecycle reads and resets skip erased and erase-marked episodes: `fetch_episode_processing`,
+  `list_episode_processing`, `fetch_relevant_pending_episodes` (now on the shared tenancy predicate),
+  stale/orphan/exhausted sweeps, the zero-extraction and force resets, `mark_episode_ready/failed/pending`.
+- `mark_episode_pending` checks the claim instant whenever one is supplied, not only for a transient
+  requeue, so a worker whose claim was taken over cannot requeue the new claim.
+- Admin ops `fetch_episode_processing`, `force_reset_failed_episode`, `force_release_episode_lease` and
+  `enqueue_pending_episode` enforce the caller's namespace (a pinned client's pin wins) inside the
+  backend; a foreign uuid answers like a missing one. `namespace=None` is the explicit unscoped call.
+- Force reset clears every retry, backoff and park field through one `RETRY_STATE_RESET_SET`.
+- The verbatim-skip projection lookup no longer uses `CALL (n) {}` (Neo4j 5.23+ only) or map projection.
+- Post-publish steps no longer fail a published episode on a hung model call: the timeout sits on the
+  LLM calls only (edge repair, identity judge, rehydration merge), never on a call that runs graph
+  writes. A lost claim (`FenceLost`) still reaches the worker, which must not compensate.
+- The FalkorDB zero-extraction reset skips erased episodes and clears the full retry state.
 ## 2026-12-15 - Namespace erase covers rederive repairs, legacy rows and the rederive state machine
 
 - Namespace erase and `count_namespace` select rows by the normalized tenant silo (`coalesce(namespace, group_id)`, blank = `default`), so legacy NULL and `default` rows are erased and a NULL-namespace sibling no longer keeps or wrongly deletes a shared assertion head. `DerivedRederiveRepair` queue nodes are erased with their namespace.

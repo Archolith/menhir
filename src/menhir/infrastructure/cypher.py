@@ -21,6 +21,7 @@ __all__ = [
     "FACT_TEXT_PRESENT",
     "SHADOW_CANDIDATE_FACT_EDGE_FIELDS",
     "LLM_RESET_SET",
+    "RETRY_STATE_RESET_SET",
     "build_reset_or_fail_query",
     "non_derived_view_cypher",
     "memory_timestamp_cypher",
@@ -561,6 +562,23 @@ LLM_RESET_SET = (
     "n.processing_llm_active_endpoint = null",
 )
 
+#: Every retry/backoff/park field a forced reset must clear, derived from the writers that set
+#: them (retry_after, transient_retries, fenced_requeues, retry_parked_*, processing_substage and
+#: its start time, the active LLM task fields, the attempt counters). One list so no reset site
+#: hand-lists a subset. Every assignment is a literal, valid on Neo4j and FalkorDB.
+RETRY_STATE_RESET_SET: tuple[str, ...] = (
+    *LLM_RESET_SET,
+    "n.processing_attempts = 0",
+    "n.processing_substage = null",
+    "n.processing_substage_started_at = null",
+    "n.retry_after = null",
+    "n.transient_retries = null",
+    "n.fenced_requeues = null",
+    "n.retry_parked_at = null",
+    "n.retry_parked_for = null",
+    "n.retry_parked_reason = null",
+)
+
 
 # ---------------------------------------------------------------------------
 # Reset-or-fail query template
@@ -588,7 +606,7 @@ def build_reset_or_fail_query(
     """
     return (Cypher()
         .match(match)
-        .where(*where, EPISODE_NOT_MARKED)
+        .where(*where, EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
         .with_clause(
             "n, coalesce(toInteger(n.processing_attempts), 0)"
             " >= $max_attempts AS exhausted"
@@ -622,12 +640,11 @@ def build_reset_or_fail_query(
 #: ``EpisodeMaintenanceRepository.force_reset_failed_episode`` and the in-place re-extraction
 #: rebuild erase (#469, ``namespace_rebuild_erase``), so the two resets cannot drift apart.
 FORCE_RESET_SET: tuple[str, ...] = (
+    *RETRY_STATE_RESET_SET,
     "n.processing_state = 'PENDING'",
     "n.processing_stage = 'queued'",
     "n.processing_progress = 0.0",
     "n.processing_steps_completed = 0",
-    "n.processing_llm_tasks_attempt = 0",
-    "n.processing_attempts = 0",
     "n.processing_owner = null",
     "n.processing_lease_expires_at = null",
     "n.processing_heartbeat_at = datetime()",
