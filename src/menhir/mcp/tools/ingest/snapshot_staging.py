@@ -44,7 +44,7 @@ from menhir.config.snapshot_mode import (
     snapshot_receive_mode,
 )
 from menhir.mcp.contracts import ToolScope
-from menhir.mcp.service_access import get_mcp_session
+from menhir.mcp.service_access import get_mcp_session, get_pinned_namespace
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.snapshot.receive import ReceiveError, StagingReceiver, UploadRecord
@@ -91,6 +91,28 @@ def _receiver() -> StagingReceiver:
     return StagingReceiver(_staging_root())
 
 
+def _swept_receiver() -> StagingReceiver:
+    """A receiver whose idle/terminal uploads have just been swept.
+
+    There is no background timer in this process, so the sweep runs on every operation (as the
+    observation tools do), not only on `begin`: an upload idle past its TTL must not be
+    revivable by a late chunk, and terminal bytes must not outlive their retention while only
+    status calls arrive.
+    """
+    receiver = _receiver()
+    receiver.sweep()
+    return receiver
+
+
+def _scope_namespace() -> str | None:
+    """The caller's pinned namespace, or None when unpinned (then ownership alone applies).
+
+    OBJECT tools cannot have the pin injected as an argument, so a pinned caller is held to
+    uploads begun in its own namespace here.
+    """
+    return get_pinned_namespace() or None
+
+
 _T = TypeVar("_T")
 
 #: The receiver does synchronous directory scans, hashing and file writes. They run off the event
@@ -121,6 +143,7 @@ def _principal() -> str:
 
 def _record_json(record: UploadRecord) -> dict[str, Any]:
     """The client-facing view: progress and identifiers, no content and no internal paths."""
+    missing = record.missing
     return {
         "ok": True,
         "upload_id": record.upload_id,
@@ -129,8 +152,8 @@ def _record_json(record: UploadRecord) -> dict[str, Any]:
         "total_chunks": record.total_chunks,
         "received_chunks": len(record.received),
         "received_bytes": record.received_bytes,
-        "missing_chunks": record.missing[:64],
-        "missing_count": len(record.missing),
+        "missing_chunks": missing[:64],
+        "missing_count": len(missing),
         "failure_code": record.failure_code,
     }
 
@@ -182,6 +205,8 @@ class BeginProjectSnapshotTool(_StagingTool):
             declared_bytes: Size of the archive the caller intends to send. A claim used for the
                 chunk plan and an early refusal; what actually lands is counted chunk by chunk.
             chunk_bytes: Optional chunk size, bounded by the server's hard ceiling.
+            namespace: Silo the upload belongs to (a pinned client is forced to its own). Later
+                chunk, status and abort calls from a pinned client reach only its own uploads.
         """
         self._guard()
         principal = _principal()
@@ -191,7 +216,8 @@ class BeginProjectSnapshotTool(_StagingTool):
                     principal=principal,
                     project_key=project_key,
                     declared_bytes=int(declared_bytes),
-                    chunk_bytes=int(chunk_bytes) if chunk_bytes else None,
+                    chunk_bytes=None if chunk_bytes is None else int(chunk_bytes),
+                    namespace=namespace,
                 )
             )
         except ReceiveError as exc:
@@ -247,11 +273,13 @@ class PutProjectSnapshotChunkTool(_StagingTool):
         """
         self._guard()
         principal = _principal()
+        scope = _scope_namespace()
         try:
             record = await _in_worker(
-                lambda: _receiver().put_chunk(
+                lambda: _swept_receiver().put_chunk(
                     upload_id=upload_id,
                     principal=principal,
+                    namespace=scope,
                     index=int(index),
                     data_b64=data_b64,
                     declared_len=int(declared_len),
@@ -277,9 +305,12 @@ class GetProjectSnapshotStatusTool(_StagingTool):
         """Return state, received/missing chunks, and any sanitized failure code."""
         self._guard()
         principal = _principal()
+        scope = _scope_namespace()
         try:
             record = await _in_worker(
-                lambda: _receiver().status(upload_id=upload_id, principal=principal)
+                lambda: _swept_receiver().status(
+                    upload_id=upload_id, principal=principal, namespace=scope
+                )
             )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
@@ -300,9 +331,12 @@ class AbortProjectSnapshotTool(_StagingTool):
         """Cancel the upload and drop its bytes. Repeating this is not an error."""
         self._guard()
         principal = _principal()
+        scope = _scope_namespace()
         try:
             record = await _in_worker(
-                lambda: _receiver().abort(upload_id=upload_id, principal=principal)
+                lambda: _swept_receiver().abort(
+                    upload_id=upload_id, principal=principal, namespace=scope
+                )
             )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc

@@ -462,6 +462,9 @@ def test_the_staging_endpoints_run_the_receiver_off_the_event_loop(
             value = "RECEIVING"
 
     class _Receiver:
+        def sweep(self):
+            return {}
+
         def status(self, **_kw):
             seen.append(threading.get_ident())
             return _Record()

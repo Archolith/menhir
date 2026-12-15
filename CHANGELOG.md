@@ -11,6 +11,11 @@
 - Upload client: broken replies, empty MCP content and bad chunk plans become upload errors and abort
   the reservation. Keyless loopback now hides the snapshot staging tools; staging endpoints run their
   file work off the event loop.
+- Snapshot staging receiver: uploads record their namespace and a pinned caller reaches only its own;
+  every chunk must match the declared plan exactly (zero chunk size and plans over 4096 chunks are
+  refused); record changes are serialised per upload so a sweep, abort and chunk cannot overwrite
+  each other; idle uploads cannot be revived, EXPIRED/FAILED stay final, zero-byte uploads seal at
+  begin, and a non-upload directory under the staging root no longer crashes begin or sweep.
 
 ## 2026-12-14 - Client sync functional-test fixes
 
