@@ -104,23 +104,44 @@ def test_run_fenced_blank_namespace_claim(erasure_repo) -> None:
 
 
 @pytest.mark.online
-def test_requeue_fenced_respects_erasing_ops_and_marker(erasure_repo) -> None:
-    """Old code ignored erasing_ops and markers; new code returns False and leaves state unchanged."""
+def test_requeue_fenced_refuses_marker_and_wrong_namespace_but_not_erasing_ops(erasure_repo) -> None:
+    """A requeue writes no content, so an in-flight erase does not block it (CF-324); an erased
+    episode (marker) or a claim bound to another namespace is refused and nothing is mutated."""
+    repo = erasure_repo
+    tag = f"pf-{uuid4().hex[:8]}"
+    ns_a = f"{tag}-A"
+    q_uuid = f"{tag}-q"
+    _seed_queue_and_fences(repo, ns_a, q_uuid, erasing_ops=["op"])
+
+    def state() -> str:
+        rows = repo.execute(
+            "MATCH (q:Episodic {uuid: $q}) RETURN q.processing_state AS state", {"q": q_uuid}
+        )
+        return rows[0]["state"]
+
+    wrong = ClaimFence(q_uuid, "worker", STARTED, f"{tag}-other", "twin")
+    assert requeue_fenced(repo, wrong, "test") is False  # fails on base: no namespace binding
+    assert state() == "ENRICHING"
+    repo.execute("CREATE (:ErasureMarker {subject_uuid: $q})", {"q": q_uuid})
+    claim = ClaimFence(q_uuid, "worker", STARTED, ns_a, "twin")
+    assert requeue_fenced(repo, claim, "test") is False
+    assert state() == "ENRICHING"
+
+
+@pytest.mark.online
+def test_requeue_fenced_proceeds_while_its_own_namespace_is_erasing(erasure_repo) -> None:
+    """erasing_ops on the node's own namespace does not refuse a requeue (finding 146/147 scope)."""
     repo = erasure_repo
     tag = f"pf-{uuid4().hex[:8]}"
     ns_a = f"{tag}-A"
     q_uuid = f"{tag}-q"
     _seed_queue_and_fences(repo, ns_a, q_uuid, erasing_ops=["op"])
     claim = ClaimFence(q_uuid, "worker", STARTED, ns_a, "twin")
-    result = requeue_fenced(repo, claim, "test")
-    assert result is False
-    row = repo.execute("MATCH (q:Episodic {uuid: $q}) RETURN q.processing_state AS state", {"q": q_uuid})
-    assert row[0]["state"] == "ENRICHING"
-    repo.execute("CREATE (:ErasureMarker {subject_uuid: $q})", {"q": q_uuid})
-    result = requeue_fenced(repo, claim, "test")
-    assert result is False
-    row = repo.execute("MATCH (q:Episodic {uuid: $q}) RETURN q.processing_state AS state", {"q": q_uuid})
-    assert row[0]["state"] == "ENRICHING"
+    assert requeue_fenced(repo, claim, "test") is True
+    rows = repo.execute(
+        "MATCH (q:Episodic {uuid: $q}) RETURN q.processing_state AS state", {"q": q_uuid}
+    )
+    assert rows[0]["state"] == "PENDING"
 
 
 @pytest.mark.online

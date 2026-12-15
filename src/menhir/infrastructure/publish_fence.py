@@ -787,9 +787,10 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
 
     Erase-safe: the claim is locked and re-checked before any state is mutated. A refusal returns
     False and mutates nothing (the write transaction is rolled back for Neo4j; the native path
-    returns before the requeue statement). With an erase marker or in-flight erasing ops on the
-    queue node nothing is written and False is returned. Logs a ``publish_fenced`` lifecycle event
-    either way.
+    returns before the requeue statement). With an erase marker on the queue node, a namespace
+    mismatch or a lost claim nothing is written and False is returned. In-flight ``erasing_ops``
+    do not refuse: a requeue writes no content and releases the claim, which lets the erase
+    proceed. Logs a ``publish_fenced`` lifecycle event either way.
     """
     warn_if_on_event_loop("requeue_fenced")
     if isinstance(neo4j, FalkorLiteRepository):
@@ -803,10 +804,9 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
                 _RECHECK_CYPHER_NATIVE, _claim_params_for(claim, native=True)
             )
             row = dict(rows[0]) if rows else {}
-            row.setdefault("erasing_ops", 0)
+            # erasing_ops is deliberately not a refusal: a requeue writes no content and releases
+            # the claim, so an in-flight erase may proceed (CF-324, test_erasure_r0_online).
             refuse = _failed_check(row, claim, None)
-            if refuse is None and int(row.get("erasing_ops") or 0) > 0:
-                refuse = "erasing_ops"
             if refuse is not None:
                 _log_publish_fenced(claim, refuse, "silent")
                 return False
@@ -835,10 +835,8 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
             raise FenceLost("queue_node_missing")
         rows = tx.execute(RECHECK_CYPHER, _claim_params(claim))
         row = dict(rows[0]) if rows else {}
-        row.setdefault("erasing_ops", 0)
+        # erasing_ops is deliberately not a refusal (see the native branch).
         refuse = _failed_check(row, claim, None)
-        if refuse is None and int(row.get("erasing_ops") or 0) > 0:
-            refuse = "erasing_ops"
         if refuse is not None:
             raise FenceLost(refuse)
         rows = tx.execute(REQUEUE_CYPHER, _claim_params(claim))

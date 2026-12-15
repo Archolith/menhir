@@ -411,7 +411,7 @@ def _erase_in_flight_neo4j() -> SimpleNamespace:
         if "AS erasing_ops" not in query:
             return []  # the lock statement
         return [{
-            "q_found": True, "state": "ENRICHING", "owner": "w-1", "instant_ok": True,
+            "q_found": True, "node_key": "default", "state": "ENRICHING", "owner": "w-1", "instant_ok": True,
             "no_marker": True, "epoch": 4, "erasing_ops": 1,
             "resolved": TWIN, "reserved": ["reserved-2"],
         }]
