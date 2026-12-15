@@ -59,6 +59,18 @@
     {
       "id": "I5",
       "text": "The contract survives restatement through the preserved edge attributes."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/anchored_time_persist.py: `contract_rows` is pure and emits a row only for a result whose edge uuid is among this call's `edge_uuids` (116-127). The contract string is `at1|prompt_version|model`, or `at2|...` with the attach prompt version and model appended only when the report has a non-empty attach_model (119-123). Expressions are cut to 120 characters, the anchor offset is serialized with sorted keys, and a missing planned window gives None bounds (128-131). The time_world_end, time_world_end_s and time_world_end_ns keys are added only when the result has a world_end and the report has expiry on, so a flag-off row equals the P2 row (149-153). `_epoch_s_ns` returns floor epoch seconds and the nanosecond of the second, treating a naive datetime as UTC (160-164)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/anchored_time_persist.py: both Cypher statements MATCH the edge by uuid, check eligibility (tenant scope, group_id, `time_contract IS NULL`, and this call's episode uuid in r.episodes), take the edge write lock with a dummy SET/REMOVE of `_menhir_time_lock`, and re-check eligibility under the lock before writing, so a concurrent writer cannot both pass (65-87, 92-109). EXPIRY_PERSIST_CYPHER additionally stamps `time_expiry = 'world_end'` only when the edge has no expired_at and its invalid_at matches the recorded end by epoch seconds and nanosecond, and never touches expired_at (92-109). `PRESERVED_EDGE_ATTRIBUTES` is the contract properties plus time_expiry and time_world_end (63)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/anchored_time_persist.py: `persist_statement` sets report.persist to no_episode when episode_uuid is empty and no_rows when no row survives, returning None in both cases, and otherwise returns the expiry statement only when some row carries time_world_end_s (181-195). `persist_anchored_time` runs the statement on the driver with a 5-second timeout, records `persisted` from the first record's written count (0 with no record) and `stamped` only for the expiry statement, and sets persist to ok (250-261). Any exception other than cancellation sets persist to error and logs only the class name, so ingest never fails here (262-269). `persist_anchored_time_in_tx` runs the same statement through the supplied transaction callback without a timeout or exception handler, so a Cypher error propagates and the publish rolls back and retries (198-227)."
     }
   ],
   "audits": [

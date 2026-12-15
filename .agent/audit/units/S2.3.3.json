@@ -46,6 +46,18 @@
     {
       "id": "I4",
       "text": "An unknown relation or a duplicate answer is dropped."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/anchored_time_attach.py: `ATTACH_PROMPT_VERSION` is the first 8 hex digits of a SHA-256 over SYSTEM and INSTRUCTIONS, so any wording change changes the version, the cache key and the persisted contract (43-88). `build_messages` takes only the turn, the speech date and the facts, never resolver items, so the check is blind (96-102). `parse_answers` raises ValueError for non-object output (111-113), drops an answer with an unknown relation (129-130), and drops every answer for a fact index that appears more than once, including when one of the two entries had an invalid relation, because the duplicate is counted before the relation check (123-134). Relations are start, occurrence, plan and none (90); an empty or non-string expression becomes None (131-132)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/anchored_time_attach.py: `decide` returns ATTACH_UNVERIFIED for a missing or empty answer (V3, 157-158), ATTACH_REJECTED when the answer relation differs from `REQUIRED_RELATION.get(kind)`, which maps state to start and point_event to occurrence (V2, 93, 159-160), ATTACH_REJECTED when `agrees` is false (V1, 161-162), and ATTACH_AGREE otherwise (163). For a kind outside that map (such as plan) the required relation is None, so only an answer with no relation could pass V2; `parse_answers` never produces one (129-130). `agrees` is true only when both expressions are strings that are non-blank after folding and one contains the other at the same position in the folded turn (138-152). `decide_all` decides each candidate by fact index and marks every candidate unverified when `answers` is None, meaning the check call failed (166-176)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/anchored_time_attach_client.py: `AnchoredTimeAttacher.attach` mirrors the resolver and returns an `AttachOutcome` status without raising, except for cancellation (98-149). A cache hit is skipped while replay candidate capture is active (101); a hit returns ok with copied answers and cached True (102-106). The key is a SHA-256 over ATTACH_PROMPT_VERSION, model, speech date, turn and facts (91-96). TimeoutError gives timeout, LlmUsageControlSignal gives budget, other exceptions give error, each marking the capture incomplete (123-135); a blank response gives empty and a ValueError, TypeError, AttributeError or RecursionError from `parse_answers` gives parse_error (138-144). Only ok results are cached, copied, and trimmed oldest-first to cache_size, where 0 disables the cache (145-149). Requests use max_tokens 3000 and a JSON object response format, with explicit extra_body overriding provider extras (55-62, 108-110). It reuses `_content_of` from anchored_time_resolver (23)."
     }
   ],
   "audits": [

@@ -52,6 +52,18 @@
     {
       "id": "I5",
       "text": "The tool is readonly tier."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/view_entropy.py: `probe_view_reachability` validates before any graph read or recall, raising ValueError when max_views or top_k is a bool or non-int, when max_views is outside 1..200, or when top_k is outside 1..50 (80-86). It lists views through `graph_adapter.list_views` in a worker thread with the kind, namespace and max_views limit (88-90) and skips a view with an empty name or uuid, so it is not in views_probed (94-101). Each recall runs in the View's own namespace, with an empty namespace mapped to None, the KNOWLEDGE preset, limit top_k and `update_access=False` so the probe does not reinforce what it measures (99-108). `walk_to_target` returns a 1-based rank with the memories and tokens walked, or (None, len(results), tokens) when the target is not in the results (44-57), and `reached` is true only for a non-None rank (117)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/view_entropy.py: `estimate_footprint_tokens` is a deterministic (len+3)//4 estimate with a floor of 1, deliberately not tiktoken (35-41), applied to each result's content or, when empty, its name (54). The summary reports views_probed, reached, unreached, top_k, and the median rank and median tokens over reached views only, both None when no view is reached (124-138); the return value is `{summary, views}` (139). The metric is reachability, not accuracy, and has no LLM or label input (1-24)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/mcp/tools/ops/view_entropy.py: `ViewEntropyTool` is a NAMESPACED, readonly-tier tool with the menhir:read OAuth scope, read-only hint true and destructive hint false (37-46). `endpoint` converts an empty namespace or kind to None, passes top_k and max_views to `backend.view_entropy`, and turns a ValueError from the probe into McpToolRefusal with code invalid_argument, so an out-of-range argument is a refusal rather than a crash (66-75). The result is rendered as JSON with the tool operation name and a None backend result treated as empty (76). The module-level `view_entropy` function only delegates to `ViewEntropyTool().execute` with the same arguments (10-34)."
     }
   ],
   "audits": [
