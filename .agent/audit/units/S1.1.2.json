@@ -101,11 +101,11 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/cli/turn_capture.py: `run_capture` (285-311) never writes to stdout and never raises into the user's turn: an interactive stdin, unparseable JSON or a non-dict payload return False (296-306), triage runs before any connection is opened (307-310), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-272); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (273-281), and a stuck connection is abandoned with the thread (254-256)."
+      "text": "src/menhir/cli/turn_capture.py: `run_capture` (285-311) never writes to stdout and is meant never to raise into the user's turn: an interactive stdin returns False (the `isatty()` probe at 297-298 sits outside any try, so an exception from it would propagate), as do unparseable JSON or a non-dict payload (299-306), triage runs before any connection is opened (307-310), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-272); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (273-281), and a stuck connection is abandoned with the thread (254-256)."
     },
     {
       "id": "I12",
-      "text": "src/menhir/domain/turn_role.py: TURN_ROLES is the five-member set user, assistant, tool, agent, system (13), wider than the four-member EVIDENCE_ROLES the repository accepts (src/menhir/infrastructure/turn_evidence_repository_core.py:154); STORE_ONLY_TURN_ROLES is {'assistant'} (17). `resolve_turn_role` (41-67) trusts the linked turn's role only when exactly one turn is linked (a true int equal to 1), the memory content equals the stripped turn text, the turn is not agent_quoted and both namespaces normalise equal (51-60); otherwise it falls back to the normalised declared turn_role and finally to 'unknown' (64-67). It never parses a role prefix out of the text (3). `normalize_turn_role` returns None for a non-string or non-member (33-38) and `is_agent_quoted` accepts any spelling of agent_quoted (23-30)."
+      "text": "src/menhir/domain/turn_role.py: TURN_ROLES is the five-member set user, assistant, tool, agent, system (13), wider than the four-member EVIDENCE_ROLES the repository accepts (src/menhir/infrastructure/turn_evidence_repository_core.py:154); STORE_ONLY_TURN_ROLES is {'assistant'} (17). `resolve_turn_role` (41-67) trusts the linked turn's role only when exactly one turn is linked (a true int equal to 1), the memory content and the turn text are equal after both are stripped, the turn is not agent_quoted and both namespaces normalise equal (51-60); otherwise it falls back to the normalised declared turn_role and finally to 'unknown' (64-67). It never parses a role prefix out of the text (3). `normalize_turn_role` returns None for a non-string or non-member (33-38) and `is_agent_quoted` accepts any spelling of agent_quoted (23-30)."
     },
     {
       "id": "I13",
@@ -117,7 +117,7 @@
     },
     {
       "id": "I15",
-      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (182-207) and `list_dirty_evidence_namespaces` (117-137) both select only role='user' AND declarant='user' rows with non-empty text, through _silo_query/_silo_params (121-126, 192-205); `fetch_by_uuid` (139-152) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (109-115) is a global count of any role='user' evidence used only by the scalar visibility gate."
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (182-207) and `list_dirty_evidence_namespaces` (117-137) both select only role='user' AND declarant='user' rows with non-empty text, but only `load_user_evidence` filters one silo through _silo_query/_silo_params (192-205); `list_dirty_evidence_namespaces` uses _silo_query only to group by silo across all namespaces and passes only `limit` (121-135); `fetch_by_uuid` (139-152) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (109-115) is a global count of any role='user' evidence used only by the scalar visibility gate."
     }
   ],
   "audits": [

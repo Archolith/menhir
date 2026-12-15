@@ -102,7 +102,7 @@
     },
     {
       "id": "I13",
-      "text": "src/menhir/domain/session.py: MemorySession is a frozen dataclass (10-17) and `new_session` mints a uuid4 session_id and a UTC started_at only when the caller supplies none (21-37, 32 and 34); it performs no validation of user_id."
+      "text": "src/menhir/domain/session.py: MemorySession is a frozen dataclass (10-17) and `new_session` mints a uuid4 session_id and a UTC started_at whenever the caller supplies a falsy value (`session_id or str(uuid4())`, `started_at or datetime.now(timezone.utc)`, 32 and 34), so an empty-string session_id is replaced too (21-37); it performs no validation of user_id."
     },
     {
       "id": "I14",
@@ -122,7 +122,7 @@
     },
     {
       "id": "I18",
-      "text": "src/menhir/services/ingest_intake.py: `queue_episode_for_enrichment` (74-143) runs all graph writes in one thread hop (104-112), returns an IdempotencyKey replay or FAILED result unchanged (113-114), and, when enrichment is enabled, parks no id in a queue nothing drains: without a consumer it returns a pending-recovery result (116-126, 531-540); the evidence projection is enqueued separately and a failure there is logged only (127-136). `_record_episode_for_enrichment` (145-481) validates the raw payload before scrubbing (167), scrubs episode, diff and user_statement (171-178), re-validates the redacted text (175-177), rejects a role outside TURN_ROLES (194-195) and computes the idempotency key and digest before any write, replaying an existing anchor via `_idempotent_replay_result` (209-227, 483-498)."
+      "text": "src/menhir/services/ingest_intake.py: `queue_episode_for_enrichment` (74-143) runs all graph writes in one thread hop (104-112), returns an existing `IngestResult` (replay or FAILED) unchanged (113-114), and, when enrichment is enabled, parks no id in a queue nothing drains: without a consumer it returns a pending-recovery result (116-126, 531-540); the evidence projection is enqueued separately and a failure there is logged only (127-136). `_record_episode_for_enrichment` (145-481) validates the raw payload before scrubbing (167), scrubs episode, diff and user_statement (171-178), re-validates the redacted text (175-177), rejects a role outside TURN_ROLES (194-195) and computes the idempotency key and digest before any write, replaying an existing anchor via `_idempotent_replay_result` (209-227, 483-498)."
     },
     {
       "id": "I19",

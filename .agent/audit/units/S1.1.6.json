@@ -65,7 +65,7 @@
     },
     {
       "id": "I6",
-      "text": "src/menhir/snapshot/__init__.py: a package marker with no imports and no logic; `__all__` names only the submodules bundler, policy and protocol (13) and does not list the extraction, view or promotion modules. Its docstring says nothing in the package reaches the network or the graph (7-8), which is no longer true of canonical_view.py, view_root.py and snapshot_structure.py."
+      "text": "src/menhir/snapshot/__init__.py: a package marker with no logic whose only import is `from __future__ import annotations` (11); `__all__` names only the submodules bundler, policy and protocol (13) and does not list the extraction, view or promotion modules. Its docstring says nothing in the package reaches the network or the graph (7-8), which is no longer true of canonical_view.py, view_root.py and snapshot_structure.py."
     },
     {
       "id": "I7",
@@ -81,7 +81,7 @@
     },
     {
       "id": "I10",
-      "text": "src/menhir/snapshot/extract_worker.py: the child entrypoint `_main` (177-222, guarded at 225-226) rebuilds SnapshotLimits, a LeaseStore and the ExtractionLease from the job (181-195), re-runs plan_archive and materialize so the lease and byte limits are enforced inside the child (197-205), converts any exception into {ok: false, code} with exit status 0 so no traceback crosses the boundary (206-209), and prints the root, counts and digests on success (211-221). No production module outside menhir/snapshot imports it, and it is launched only as `python -m menhir.snapshot.extract_worker` (117)."
+      "text": "src/menhir/snapshot/extract_worker.py: the child entrypoint `_main` (177-222, guarded at 225-226) rebuilds SnapshotLimits, a LeaseStore and the ExtractionLease from the job (181-195), re-runs plan_archive and materialize so the lease and byte limits are enforced inside the child (197-205), converts any exception into {ok: false, code} with exit status 0 so no traceback crosses the boundary (206-209), and prints the root, counts and digests on success (211-221). No production module outside menhir/snapshot imports it, and its default launch argv is `python -m menhir.snapshot.extract_worker`, which a caller-supplied `child_argv` overrides (117)."
     },
     {
       "id": "I11",
