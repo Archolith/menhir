@@ -23,8 +23,9 @@ from scripts.section_audit.registry import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_PARENTS = [
     "S1.1", "S1.2", "S1.3", "S2.1", "S2.2", "S2.3", "S3.1", "S3.2", "S3.3",
-    "S3.4", "S3.5", "S4.1", "S4.2", "S4.3", "S5.1", "S5.2", "S5.3", "S6.1",
-    "S6.2", "S6.3", "S7.1", "S7.2", "S7.3", "S7.4", "S8.1", "S8.2", "S8.3",
+    "S3.4", "S3.5", "S3.6", "S4.1", "S4.2", "S4.3", "S5.1", "S5.2", "S5.3",
+    "S6.1", "S6.2", "S6.3", "S6.4", "S7.1", "S7.2", "S7.3", "S7.4", "S8.1",
+    "S8.2", "S8.3",
 ]
 
 
@@ -365,6 +366,54 @@ def test_cli_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert excinfo.value.code == 2
 
 
+def add_taxonomy_codes(root: Path, *codes: str) -> None:
+    taxonomy = load_json(root, ".agent/audit/taxonomy.json")
+    for code in codes:
+        taxonomy["audits"].append({"code": code, "name": f"Synthetic {code}"})
+    save_json(root, ".agent/audit/taxonomy.json", taxonomy)
+    stage(root, ".agent/audit/taxonomy.json")
+
+
+def test_x_code_must_be_assigned_or_excluded(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_taxonomy_codes(root, "X01")
+    assert_diag(diags_for(root), value="X01", action_contains="Assign the audit or record an exclusion")
+
+    mutate_unit(root, "S1.3.5", lambda u: u["audits"].append("X01"))
+    mutate_unit(root, "S3.5.1", lambda u: u["audits"].append("X01"))
+    assert diags_for(root) == []
+
+
+def test_x_code_exclusion_needs_reason(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_taxonomy_codes(root, "X01")
+    mutate_unit(root, "S1.3.5", lambda u: u["audits"].append("X01"))
+
+    def exclude(reason: str) -> Callable[[dict[str, Any]], None]:
+        return lambda u: u["exclusions"].append({"audit": "X01", "reason": reason})
+
+    mutate_unit(root, "S3.5.1", exclude("Synthetic unit never copies memory text."))
+    assert diags_for(root) == []
+
+    mutate_unit(root, "S3.5.1", lambda u: u["exclusions"].pop())
+    mutate_unit(root, "S3.5.1", exclude(""))
+    assert_diag(diags_for(root), value="X01", action_contains="nonempty reason")
+
+
+@pytest.mark.parametrize("bad", ["Y01", "X1", "X001", "x01"])
+def test_malformed_audit_code_rejected(tmp_path: Path, bad: str) -> None:
+    root = build_repo(tmp_path / "taxonomy")
+    taxonomy = load_json(root, ".agent/audit/taxonomy.json")
+    taxonomy["audits"].append({"code": bad, "name": "Malformed"})
+    save_json(root, ".agent/audit/taxonomy.json", taxonomy)
+    stage(root, ".agent/audit/taxonomy.json")
+    assert_diag(diags_for(root), value=bad, action_contains="must match Axx or Xxx")
+
+    root = build_repo(tmp_path / "unit")
+    mutate_unit(root, "S1.3.5", lambda u: u["audits"].append(bad))
+    assert_diag(diags_for(root), value=bad, action_contains="audit codes such as A01 or X01")
+
+
 @pytest.mark.section_audit_live
 class TestRealRegistry:
     def test_real_registry_validates(self) -> None:
@@ -378,7 +427,7 @@ class TestRealRegistry:
     def test_seeded_units_and_denominator(self) -> None:
         inventory = build_inventory(REPO_ROOT)
         data = load_registry(inventory)
-        assert {"S1.3.5", "S3.5.1", "S8.1.1"} <= set(data.units_by_id)
+        assert {"S1.3.5", "S2.3.1", "S3.6.1"} <= set(data.units_by_id)
         owned: set[str] = set()
         for unit in data.units_by_id.values():
             owned.update(unit["owns"])
@@ -394,14 +443,19 @@ class TestRealRegistry:
     def test_taxonomy_covers_plan_codes(self) -> None:
         data = load_registry(build_inventory(REPO_ROOT))
         assert isinstance(data.taxonomy, dict)
-        assert [a["code"] for a in data.taxonomy["audits"]] == [f"A{i:02d}" for i in range(1, 16)]
+        assert [a["code"] for a in data.taxonomy["audits"]] == [
+            *(f"A{i:02d}" for i in range(1, 16)),
+            "X01",
+            "X02",
+            "X03",
+        ]
         assert [e["id"] for e in data.taxonomy["end_to_end_paths"]] == [f"E{i:02d}" for i in range(1, 11)]
         assert data.taxonomy["reachability"] == [
             "LIVE", "OPT_IN", "CONDITIONAL", "SHADOW", "TEST_ONLY", "BENCH_ONLY",
             "UNWIRED", "INERT", "SUPERSEDED", "ORPHANED", "RETIRED", "UNKNOWN",
         ]
 
-    @pytest.mark.parametrize("unit_id", ["S1.3.5", "S3.5.1", "S8.1.1"])
+    @pytest.mark.parametrize("unit_id", ["S1.3.5", "S2.3.1", "S3.6.1"])
     def test_real_scopes_show_evidence(self, unit_id: str) -> None:
         inventory = build_inventory(REPO_ROOT)
         scope = build_scope(inventory, unit_id)

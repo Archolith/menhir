@@ -252,6 +252,21 @@ path inspect public behavior, registration, callers, storage effects and direct 
 Reduce the baseline by the exact assigned paths. Do not hide residue under S7 or S8.
 Use these candidate cuts to start investigation. Existing parent definitions prevail.
 
+Ownership decision order (amended 2026-12-14 after the P3 pilots; see the archolith
+plan `menhir-section-map-revision-2026-12-14.md`):
+
+1. A file goes to the unit whose responsibility its code implements, including
+   backend modules: a `falkor_backend/` or `neo4j_backend/` module whose queries
+   serve one responsibility is owned by that unit, and the other backend's
+   counterpart is owned or watched by the same unit.
+2. Only the storage seam (driver, schema, composition facades, dialect, factories,
+   backend `__init__` facades) and modules that genuinely mix responsibilities go
+   to S7.1; every consuming unit watches them. Splitting a mixed module is a
+   separate refactor decision, never a P5 side effect.
+3. Each mapping PR states, per backend module, its owner and which rule applied.
+4. Every unit assigns or excludes (with a reason) the cross-cutting codes X01
+   erasure fence, X02 namespace isolation and X03 effective time.
+
 | Section | Candidate responsibilities under its existing subsections |
 |---|---|
 | S1 | 1.1 intake, document parsing, scrubbing, evidence capture · 1.2 admission, leases, extraction, identity · 1.3 decay, retention, erasure coordination, fencing, reconstruction, compensation |

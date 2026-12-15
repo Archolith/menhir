@@ -129,7 +129,7 @@ this section is the operating contract for the registry that P0/P1 built.
 
 | Path | Responsibility |
 |---|---|
-| `taxonomy.json` | A01–A15 audit codes, reachability values, and E01–E10 end-to-end paths (participating units are mapped incrementally; empty means pending, never covered) |
+| `taxonomy.json` | A01–A15 and X01–X03 audit codes, reachability values, and E01–E10 end-to-end paths (participating units are mapped incrementally; empty means pending, never covered) |
 | `units/Sx.y.z.json` | One review unit: responsibility, risk, parent, `owns`/`watches`/`entry_points`, tests, invariants, assigned audits and exclusions |
 | `baseline.json` | Temporary sorted list of tracked source paths not yet assigned to a unit, each with a reason. Seeded once from the audited base in `base_ref`; never rewritten by `validate` |
 | `history.json` | Retired unit IDs with last parent, reason and successors. IDs are never reused |
@@ -184,6 +184,10 @@ the report instead.
   reason (`exclusions`) — no silent N/A. An exclusion is a mapping/scheduling
   decision for the current assignment, not a permanent claim that an audit can
   never apply; revisit it when expanding the unit.
+- `X` codes (X01 erasure fence, X02 namespace isolation, X03 effective time) are
+  cross-cutting invariants that every unit must assign or exclude with a reason.
+  They work exactly like `A` codes (same validation, snapshot rows, coverage
+  cells and report columns); a code is `A` or `X` plus two digits.
 - An empty `tests` list requires `tests_reason` and keeps `A11` assigned, so
   the coverage gap stays an active audit instead of a footnote.
 - Invariants are statements to test during a review, seeded from traced code
@@ -282,6 +286,10 @@ with records `093f1326-…` (S8.1.1), `4b7fd77e-…` (S1.3.5) and
 `b0014f80-…` (S3.5.1); confirmed findings became issues #1251-#1254, with
 S1.3.5/F01 a duplicate of #1165. The units were then widened per the
 pilots' registry feedback, so those records now read `stale` until a
-re-review against the wider scope. P4 (CI checks) and P5 (complete
+re-review against the wider scope. The section-map revision (2026-12-14)
+then moved S8.1.1 to `S2.3.1` (S8.1 dissolved) and S3.5.1 to `S3.6.1` (new
+S3.6 Scalar Authority & Suppression); both old IDs are retired in
+`history.json` with their successors, their records and findings stay as
+history, and the successors start `never_reviewed`. P4 (CI checks) and P5 (complete
 ownership) are not implemented yet; do not claim review coverage from this
 registry alone.

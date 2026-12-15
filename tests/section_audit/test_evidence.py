@@ -347,6 +347,38 @@ def test_partial_rerun_two_audit_unit(tmp_path: Path) -> None:
     assert cell_for(coverage, "S3.5.1", "A11")["state"] == "stale"
 
 
+def add_x_codes(root: Path, codes: tuple[str, ...] = ("X01",)) -> None:
+    taxonomy = load_json(root, ".agent/audit/taxonomy.json")
+    taxonomy["audits"].extend({"code": code, "name": f"Synthetic {code}"} for code in codes)
+    save_json(root, ".agent/audit/taxonomy.json", taxonomy)
+    for unit_id in ("S1.3.5", "S3.5.1"):
+        rel = f".agent/audit/units/{unit_id}.json"
+        unit = load_json(root, rel)
+        unit["audits"].extend(codes)
+        save_json(root, rel, unit)
+    commit_all(root, "add X codes")
+
+
+def test_record_before_x_codes_reads_never_reviewed(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    write_record(root, "S1.3.5", ["A01"])
+    add_x_codes(root)
+    coverage = coverage_for(root)
+    assert cell_for(coverage, "S1.3.5", "X01")["state"] == "never_reviewed"
+    assert cell_for(coverage, "S3.5.1", "X01")["state"] == "never_reviewed"
+    assert cell_for(coverage, "S1.3.5", "A01")["state"] != "current"
+
+
+def test_snapshot_emits_not_run_row_per_x_code(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_x_codes(root, ("X01", "X02"))
+    inv = build_inventory(root)
+    record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01", "X01", "X02"])
+    assert record["verdicts"] == [
+        {"audit": code, "verdict": "not_run", "notes": ""} for code in ("A01", "X01", "X02")
+    ]
+
+
 def test_incomplete_evidence_files(tmp_path: Path) -> None:
     root = build_repo(tmp_path)
     record_uuid, _ = write_record(root, "S1.3.5", ["A01"])
@@ -513,7 +545,7 @@ class TestRealEvidenceLive:
         filed = list((ROOT / ".agent" / "audit" / "records").glob("*.json"))
         assert payload["coverage"]["counts"]["records"] == len(filed)
         units = payload["coverage"]["units"]
-        assert {u["id"] for u in units} == {"S1.3.5", "S3.5.1", "S8.1.1"}
+        assert {u["id"] for u in units} == {"S1.3.5", "S2.3.1", "S3.6.1"}
         record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01", "A05"])
         files = {f["path"]: f["blob"] for f in record["evidence"]["files"]}
         real_owned = "src/menhir/services/derived_rederive.py"

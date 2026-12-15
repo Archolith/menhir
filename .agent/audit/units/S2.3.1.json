@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "S8.1.1",
+  "id": "S2.3.1",
   "title": "Verifier sync (opt-in)",
   "responsibility": "Synchronize registered graph verifiers from live sources only when verifier sync is enabled: seed default verifiers at runtime start and periodically re-derive, stamp and flag referencing beliefs.",
-  "parent": "S8.1",
+  "parent": "S2.3",
   "risk": "medium",
   "owns": [
     "src/menhir/services/verifier_sync.py"
@@ -71,7 +71,10 @@
   "audits": [
     "A01",
     "A09",
-    "A11"
+    "A11",
+    "X01",
+    "X02",
+    "X03"
   ],
   "related": [],
   "exclusions": [

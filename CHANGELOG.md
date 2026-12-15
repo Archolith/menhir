@@ -1,3 +1,24 @@
+## 2026-12-14 - Section map: dissolve S8.1, add S3.6 scalar authority and S6.4 unattended execution
+
+- `work-sections.md`: S8.1 "opt-in & unwired" dissolved; each slice moved to the section it serves (verifier
+  sync S2.3, facets S3.1, assertion pipeline S3.4, Beacon S3.5, belief S4.1, L4 artifacts S4.3, snapshot sync
+  S1.1, git staleness S5.3). Opt-in status is now an A01 finding, not a section.
+- New S3.6 Scalar Authority & Suppression (split from S3.5) and S6.4 Unattended Execution & Recovery (scheduler,
+  jobs, leases, sagas; split from S6.3).
+- Registry: S8.1.1 -> S2.3.1 and S3.5.1 -> S3.6.1, old IDs retired in `history.json` with successors; records
+  and findings stay as history and the successors start `never_reviewed`.
+
+## 2026-12-14 - Section audits: cross-cutting X audit codes (erasure fence, namespace isolation, effective time)
+
+- Audit codes may now be `A\d{2}` or `X\d{2}` (`AUDIT_CODE_RE` in `scripts/section_audit/registry.py`, shared with
+  `evidence.py`); diagnostics name both forms. X codes follow the A-code rules: every unit assigns or excludes
+  them with a reason.
+- `.agent/audit/taxonomy.json` adds X01 Erasure fence, X02 Namespace isolation and X03 Effective time; the three
+  pilot units (S8.1.1, S1.3.5, S3.5.1) assign them. Filed records are untouched; their taxonomy digest no longer
+  matches, so their cells read stale and the X cells read `never_reviewed`.
+- Tests cover assign-or-exclude, malformed codes, pre-X records and snapshot rows.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-14 - Section audits P3: pilot reviews, first evidence records, widened units
 
 - Filed the three pilot reviews (S8.1.1 verifier sync, S1.3.5 derived reconstruction, S3.5.1 scalar view

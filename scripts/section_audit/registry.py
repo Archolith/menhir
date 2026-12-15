@@ -30,7 +30,7 @@ DEFAULT_BASELINE_REASON = "Unassigned pending subsection mapping (P5)."
 
 UNIT_ID_RE = re.compile(r"^S\d+\.\d+\.\d+$")
 PARENT_RE = re.compile(r"^S\d+\.\d+$")
-AUDIT_CODE_RE = re.compile(r"^A\d{2}$")
+AUDIT_CODE_RE = re.compile(r"^[AX]\d{2}$")
 E_PATH_RE = re.compile(r"^E\d{2}$")
 INVARIANT_ID_RE = re.compile(r"^I\d+$")
 SYMBOL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
@@ -249,7 +249,7 @@ def _validate_taxonomy(data: RegistryData, diags: list[Diagnostic]) -> set[str]:
             _check_fields(diags, TAXONOMY_PATH, "-", item, frozenset({"code", "name", "description"}), frozenset({"code", "name"}))
             code = item.get("code")
             if not isinstance(code, str) or not AUDIT_CODE_RE.match(code):
-                _diag(diags, TAXONOMY_PATH, "-", code, "Audit code must match Axx (for example A01)")
+                _diag(diags, TAXONOMY_PATH, "-", code, "Audit code must match Axx or Xxx (for example A01 or X01)")
             elif code in codes:
                 _diag(diags, TAXONOMY_PATH, code, code, "Remove the duplicate audit code")
             else:
@@ -621,7 +621,7 @@ def validate_registry(inventory: Inventory) -> list[Diagnostic]:
         audit_set: set[str] = set()
         for code in audits:
             if not isinstance(code, str) or not AUDIT_CODE_RE.match(code):
-                _diag(diags, rel, ident, code, "Audits must be audit codes such as A01")
+                _diag(diags, rel, ident, code, "Audits must be audit codes such as A01 or X01")
                 continue
             if code in audit_set:
                 _diag(diags, rel, ident, code, "Remove the duplicate audit code")
@@ -637,7 +637,7 @@ def validate_registry(inventory: Inventory) -> list[Diagnostic]:
             _check_fields(diags, rel, ident, item, frozenset({"audit", "reason"}), frozenset({"audit", "reason"}))
             code = item.get("audit")
             if not isinstance(code, str) or not AUDIT_CODE_RE.match(code):
-                _diag(diags, rel, ident, code, "Exclusion audit must be an audit code such as A04")
+                _diag(diags, rel, ident, code, "Exclusion audit must be an audit code such as A04 or X01")
                 continue
             if audit_codes and code not in audit_codes:
                 _diag(diags, rel, ident, code, "Exclusion audit code is not defined in taxonomy.json")
