@@ -1,0 +1,189 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "90dc082137b0486bc17d0bdbb20faaf6cbbe10d0",
+        "path": "src/menhir/domain/artifact_role.py"
+      },
+      {
+        "blob": "5dfab64e7ffe845e9922fea1e6ba5d89b3c362b7",
+        "path": "src/menhir/domain/self_reinforcement.py"
+      },
+      {
+        "blob": "31ecdce5c5ac040311aa38c3c49ceaac952c25bb",
+        "path": "src/menhir/domain/truth/admission_gate.py"
+      },
+      {
+        "blob": "2952dec131bf7883bb1ebe6925e7828f76365121",
+        "path": "src/menhir/domain/truth/kinds.py"
+      },
+      {
+        "blob": "8eadc72d0680dbe2766e367733a91e3d081eb9dc",
+        "path": "src/menhir/domain/utils.py"
+      },
+      {
+        "blob": "bf3a8ee58b73eddb8da6ba5094afb69f7d361333",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "220dd1b25b1f95ccb12a842302cb245853743323",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "16f6a9709d6e8094ec7bd9d81d97f562a5dffee4",
+        "path": "src/menhir/infrastructure/memory_queries_retention.py"
+      },
+      {
+        "blob": "1083c1bbc3bc9611d05c614b446a9883d464d5f6",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "f57dad797c8679f9fd475ad475fc51d770c48584",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "1069af634669bc5e3e661ad938fc48fe70a8d328",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "8a9f6a90cc53c45211181f1f087435d1a0f5090a",
+        "path": "tests/domain/test_self_reinforcement.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/retrieval_oracles.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/domain/test_self_reinforcement.py",
+        "result": "pass (7 passed)"
+      }
+    ],
+    "unit_definition_digest": "3b3bdfc9241c7e461504f746b85b3ab702c5cbb866a56352f5b120e88de8c100"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F01",
+      "audit": "A01",
+      "summary": "Guards 1, 2, and 5 (has_external_anchor, is_synthetic_only, resolve_touch, durable_heat_allowed, within_meta_depth_budget) have zero production callers in src/ while docstrings falsely claim Warden and mutator enforcement (self_reinforcement.py:8-19,56-93).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F02",
+      "audit": "A06",
+      "summary": "Unverified caller-supplied episode source labels ('test','git','log','file','external','timestamp') bypass admission_gate (which only gates 'user'/'manual') and self-certify as ANCHOR_KINDS via evidence_kind_for_source, promoting 'test' to ContentRole.TEST on live IntentOracle (self_reinforcement.py:42-53, admission_gate.py:90-99).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F03",
+      "audit": "A02",
+      "summary": "evidence_kind_for_source collapses structural 'project-scan' (0.9 confidence in utils.py:81-87) and un-overwritten Graphiti 'message' placeholders to 'agent_inference'; _attach_frontier_metadata passes blank '' producing synthetic 'agent_inference' (self_reinforcement.py:48-53, recall_support_frontier.py:300-302).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F04",
+      "audit": "A02",
+      "summary": "has_external_anchor and is_synthetic_only lack .strip().lower() normalization while _attach_frontier_metadata feeds raw :Evidence.kind strings, and bare str inputs silently iterate characters (reproduced offline: has_external_anchor('user') == False); non-str crashes evidence_kind_for_source (self_reinforcement.py:48,56-68).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F05",
+      "audit": "A03",
+      "summary": "Non-exhaustive partition lets 'graphiti' or unknown kinds alongside 'agent_inference' return is_synthetic_only=False and inflate EvidenceOracle directness/confidence from 0.4/0.5 to 0.7/0.7 (self_reinforcement.py:56-68, retrieval_oracles.py:238-243).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F06",
+      "audit": "A02",
+      "summary": "resolve_touch and durable_heat_allowed lack case/whitespace normalization and classify blank outcome=''/'   ' as UNPRODUCTIVE instead of PENDING (reproduced offline: resolve_touch(outcome='') == TouchOutcome.UNPRODUCTIVE); within_meta_depth_budget accepts negative/bool/NaN (self_reinforcement.py:34-39,71-97).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F07",
+      "audit": "A09",
+      "summary": "self_reinforcement.py duplicates EvidenceKindRegistry predicates against frozen legacy projections so EvidenceKindRegistry.with_definition extensions are silently ignored; docstrings omit manual/timestamp and cite nonexistent domain/belief_evidence.py and EvidenceAnchorWarden (#1288).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "cb359855-c5c0-4f00-bc49-97776a110654/F08",
+      "audit": "A11",
+      "summary": "test_self_reinforcement.py covers only 3/8 ANCHOR_KINDS, 1/4 SELF_SOURCE_KINDS, 2/7 PRODUCTIVE_OUTCOMES, omits 'graphiti'/mixed/case/blank/bare-str/negative-depth cases, and has no parity test against DEFAULT_EVIDENCE_KIND_REGISTRY.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "cb359855-c5c0-4f00-bc49-97776a110654",
+  "reviewed_at": "2026-12-15T16:53:13Z",
+  "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.3.7; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.3.7",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "fail",
+    "A02": "fail",
+    "A03": "fail",
+    "A04": "pass",
+    "A05": "pass",
+    "A06": "fail",
+    "A07": "pass",
+    "A08": "pass",
+    "A09": "fail",
+    "A10": "pass",
+    "A11": "fail",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "pass",
+    "A15": "pass",
+    "X01": "pass",
+    "X02": "pass",
+    "X03": "pass"
+  }
+}
