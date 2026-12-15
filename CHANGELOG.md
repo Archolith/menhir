@@ -1,3 +1,21 @@
+## 2026-12-14 - Preserve erasure recovery state and namespace scope
+
+- Native release now records the marker epoch in the same write that clears the namespace fence.
+- Memory deletion and merge-audit cleanup record affected IDs in the graph until the SQLite inventory commits.
+  Replay reads these IDs after a crash without deleting the derived nodes a second time.
+- Erasure replay acquires a missing seal, retains recorded closure members and deletes a namespace in bulk.
+- The backend client, runtime and coordinator preserve explicit default scope through replay.
+- Erasure fences and scalar cleanup include assertion targets. Markers record each namespace's own epochs.
+- Sealing includes direct turns and twin roots. Rebuild and evidence lookups preserve explicit default scope.
+- Native seals revalidate targets under lock and write primary metadata with their markers.
+- Subject suppression covers pending and permanent keys in batches. Erasure checkpoints each cascade result.
+- Tests cover replay, target scope, suppression and gate detection in the text-writer lint.
+
+- `erasure_coordinator.py` keeps the subject inventory pending when the residual check finds content.
+- `test_erasure_coordinator.py` checks the persisted inventory after an interrupted SQLite purge.
+- `erasure_compensation.py` clears pending twin work only after the coordinator confirms success.
+- `test_erasure_compensation.py` covers rejected outcomes, retry success and the unlinked twin sweep.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
@@ -191,20 +209,3 @@
   160 characters at most); a declaration with no body keeps its first source line. Scanner
   schema version 13 invalidates stored fingerprints so projects re-scan.
 - Local `ingest_project` continues to use the shared scanner directly.
-
-## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
-
-- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
-  process (once per xdist worker, no on-disk cache) and shared by the census
-  tests that used to re-walk and re-parse it. Assertions unchanged.
-- The `timing` lane collects only the files in `tests/timing_files.txt`
-  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
-  platform and online jobs of both workflows);
-  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
-  that list.
-- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
-  the per-test `DETACH DELETE` is unchanged.
-- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
-  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
-  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
-  bound) moved to the timing lane. No assertion changed.

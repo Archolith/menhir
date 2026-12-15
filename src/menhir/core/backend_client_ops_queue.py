@@ -126,7 +126,7 @@ class BackendQueueMemoryMixin:
 
     async def erase_memory(self, node_uuid: str, namespace: str | None = None) -> dict:
         payload: dict[str, Any] = {"node_uuid": node_uuid}
-        if namespace:
+        if namespace is not None:
             payload["namespace"] = namespace
         return dict(await self._request("erase_memory", payload) or {})
 

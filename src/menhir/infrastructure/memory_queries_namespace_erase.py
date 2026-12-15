@@ -14,6 +14,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import (
     MemoryQueryBase,
     NAMESPACE_ERASE_PREDICATE,
@@ -69,6 +70,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
         deleted_entity_uuids: Sequence[str] = (),
         *,
         namespace: str | None = None,
+        receipt_op: str | None = None,
     ) -> dict[str, Any]:
         """Tombstone merge_audit entries that copied erased content; such merges become irreversible.
 
@@ -164,9 +166,11 @@ class NamespaceEraseMixin(MemoryQueryBase):
                     MATCH (s:Entity {uuid: $uuid})
                     WHERE s.merge_audit = $old
                     SET s.merge_audit = $new, s.merge_irreversible = true
+                    """ + receipt_clause("$absorbed", "[]") + """
                     RETURN count(s) AS updated
                     """,
-                    params={"uuid": suuid, "old": old, "new": new},
+                    params={"uuid": suuid, "old": old, "new": new, "node_uuid": suuid,
+                            "receipt_op": receipt_op, "absorbed": found},
                 )
                 if written and int(written[0].get("updated", 0) or 0) > 0:
                     result["merge_audits_tombstoned"] += tombstoned

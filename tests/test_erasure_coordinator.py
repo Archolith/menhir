@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import sqlite3
 import uuid
+from unittest.mock import Mock
 
 import pytest
+
+from menhir.infrastructure.erasure_fence import ErasureFenceRepository, SealResult
 
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
@@ -19,6 +22,7 @@ from menhir.services.erasure_coordinator import (
     ERASED,
     GRAPH_ALREADY_ABSENT,
     NOTHING_TO_ERASE,
+    RESIDUAL_CONTENT,
     ErasureCoordinator,
 )
 
@@ -107,6 +111,27 @@ def test_erase_memory_purges_sidecar_content(tmp_path):
     assert out["reason"] == ERASED
     assert adapter.deleted_nodes == ["n-1"]
     assert _revision_values(db, "n-1") == [(None, None)]
+
+
+def test_residual_content_keeps_the_archive_read_veto(tmp_path):
+    coord = _coordinator(tmp_path, FakeAdapter())
+    db = tmp_path / "t.db"
+    _seed_revision(db, "n-residual")
+    store = McpTelemetryStore(db_path=db)
+    assert store.get_original_content("n-residual") == "secret"
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "CREATE TRIGGER skip_revision_purge BEFORE UPDATE ON memory_revisions "
+            "BEGIN SELECT RAISE(IGNORE); END"
+        )
+
+    out = coord.erase_memory("n-residual")
+
+    assert out["reason"] == RESIDUAL_CONTENT
+    assert _revision_values(db, "n-residual") == [("secret", "secret")]
+    assert store.get_original_content("n-residual") is None
+    reopened = ErasureSubjectStore(db_path=db)
+    assert reopened.count_unpurged(out["op_id"]) > 0
 
 
 def test_erasure_proceeds_when_graph_node_already_absent(tmp_path):
@@ -276,6 +301,11 @@ def test_crashed_erasure_is_resumed_from_the_inventory(tmp_path):
     the namespace members are deliberately absent from request_json.
     """
     adapter = FakeAdapter(present=True, members=["m-1"])
+    adapter.backend = Mock()
+    fence = adapter.backend.erasure_fence.return_value
+    fence.sealed_closure_uuids.return_value = set()
+    fence.rederive_flagged_uuids.return_value = set()
+    fence.seal_namespace.return_value = SealResult(namespace_keys=["ns-1"], sealed_epoch=5)
     coord = _coordinator(tmp_path, adapter)
     db = tmp_path / "t.db"
     _seed_revision(db, "m-1", "survived-the-crash")
@@ -298,12 +328,146 @@ def test_crashed_erasure_is_resumed_from_the_inventory(tmp_path):
 
     assert outcome == "REPLAYED"
     assert _revision_values(db, "m-1") == [(None, None)]
+    fence.seal_namespace.assert_called_once_with(op_id, "ns-1")
+    assert adapter.deleted_namespaces == ["ns-1"]
+    assert adapter.deleted_nodes == []
     with sqlite3.connect(db) as conn:
         state = conn.execute(
             "SELECT state FROM graph_operations WHERE op_id = ?", (op_id,)
         ).fetchone()[0]
     assert state == "COMMITTED"
     assert coord.subjects.count_unpurged(op_id) == 0
+
+
+def test_discovered_subjects_are_durable_before_release(tmp_path):
+    adapter = FakeAdapter()
+    adapter.backend = Mock()
+    fence = adapter.backend.erasure_fence.return_value
+    fence.seal_memory.return_value = SealResult()
+    adapter.delete_memory_detailed = Mock(return_value={
+        "touched": True,
+        "derived_edges_deleted_uuids": ["deleted"],
+        "derived_entities_flagged_uuids": ["flagged"],
+    })
+    adapter.scrub_merge_audit_for_episodes = Mock(return_value={"merge_absorbed_uuids": ["absorbed"]})
+    coord = _coordinator(tmp_path, adapter)
+    seen = set()
+
+    def on_release(op):
+        seen.update(
+            (row["subject_type"], row["subject_value"])
+            for row in coord.subjects.fetch_subjects(op, unpurged_only=True)
+        )
+
+    fence.release.side_effect = on_release
+    coord.erase_memory("root")
+    assert {("DERIVED_UUID", "deleted"), ("DERIVED_UUID", "absorbed"), ("FLAGGED_UUID", "flagged")} <= seen
+
+
+def test_restart_imports_graph_only_receipt_before_purge(tmp_path):
+    """A crash has committed graph deletion but no derived IDs reached SQLite."""
+    adapter = FakeAdapter()
+    adapter.backend = Mock()
+    fence = Mock(spec=ErasureFenceRepository)
+    adapter.backend.erasure_fence.return_value = fence
+    fence.sealed_closure_uuids.return_value = {"root"}
+    fence.rederive_flagged_uuids.return_value = set()
+    fence.read_purge_receipt.side_effect = [({"edge", "absorbed"}, {"live"}), (set(), set())]
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    for item in ("edge", "absorbed", "live", "unrelated"):
+        _seed_revision(db, item)
+    with sqlite3.connect(db) as conn:
+        coord.journal.prepare(
+            operation_kind="EXPLICIT_ERASURE", request_json='{"targets":["root"]}',
+            target_uuid="root", op_id="restart", conn=conn,
+        )
+        coord.subjects.record_subjects("restart", [("NODE_UUID", "root")], conn=conn)
+
+    def validate_handoff(op):
+        durable = ErasureSubjectStore(db_path=db).fetch_subjects(op, unpurged_only=True)
+        assert {(row["subject_type"], row["subject_value"]) for row in durable} == {
+            ("NODE_UUID", "root"), ("DERIVED_UUID", "edge"),
+            ("DERIVED_UUID", "absorbed"), ("FLAGGED_UUID", "live"),
+        }
+
+    fence.clear_purge_receipt.side_effect = validate_handoff
+    result, _ = coord.replay_prepared_row({"op_id": "restart"}, owner_token=oo.process_owner_token())
+    assert result == "REPLAYED"
+    fence.clear_purge_receipt.assert_called_once_with("restart")
+    assert adapter.deleted_nodes == ["root"]
+    for item in ("edge", "absorbed", "live"):
+        assert _revision_values(db, item) == [(None, None)]
+    assert _revision_values(db, "unrelated") == [("secret", "secret")]
+
+
+def test_partial_seal_is_released_without_deletion(tmp_path):
+    adapter = FakeAdapter()
+    adapter.backend = Mock()
+    fence = adapter.backend.erasure_fence.return_value
+    fence.seal_memory.side_effect = RuntimeError("seal interrupted")
+    coord = _coordinator(tmp_path, adapter)
+    with pytest.raises(RuntimeError, match="seal interrupted"):
+        coord.erase_memory("root")
+    fence.release.assert_called_once_with(fence.seal_memory.call_args.args[0])
+    assert adapter.deleted_nodes == []
+
+
+def test_namespace_replay_uses_logical_scope_for_evidence_only(tmp_path):
+    adapter = FakeAdapter()
+    adapter.purge_turn_evidence = Mock(return_value=1)
+    coord = _coordinator(tmp_path, adapter)
+    request = '{"namespace":"partition","scoped_namespace":"logical","targets":[]}'
+    with sqlite3.connect(tmp_path / "t.db") as conn:
+        coord.journal.prepare(
+            operation_kind="EXPLICIT_ERASURE", request_json=request,
+            target_key="erasure:namespace:partition", op_id="bulk", conn=conn,
+        )
+        coord.subjects.record_subjects(
+            "bulk", [("NAMESPACE", "partition"), ("NAMESPACE", "logical"), ("NODE_UUID", "member")],
+            conn=conn,
+        )
+    outcome, _ = coord.replay_prepared_row(
+        {"op_id": "bulk", "request_json": request}, owner_token=oo.process_owner_token()
+    )
+    assert outcome == "REPLAYED"
+    assert adapter.deleted_namespaces == ["partition"]
+    adapter.purge_turn_evidence.assert_called_once_with("logical")
+    assert adapter.deleted_nodes == []
+
+
+@pytest.mark.parametrize("markers", [set(), {"n"}, {"n", "late"}])
+def test_replay_seals_only_before_first_memory_seal(tmp_path, markers):
+    adapter = FakeAdapter()
+    adapter.backend = Mock()
+    fence = adapter.backend.erasure_fence.return_value
+    fence.sealed_closure_uuids.return_value = markers
+    fence.rederive_flagged_uuids.return_value = set()
+    fence.seal_memory.return_value = SealResult(closure_uuids=["n", "late"])
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    _seed_revision(db, "late")
+    request = '{"targets":["n"],"caller_namespace":"tenant"}'
+    with sqlite3.connect(db) as conn:
+        coord.journal.prepare(
+            operation_kind="EXPLICIT_ERASURE", request_json=request,
+            target_uuid="n", op_id="op", conn=conn,
+        )
+        coord.subjects.record_subjects(
+            "op", [("NODE_UUID", "n"), ("DERIVED_UUID", "derived")], conn=conn
+        )
+    outcome, _ = coord.replay_prepared_row(
+        {"op_id": "op", "request_json": request}, owner_token=oo.process_owner_token()
+    )
+    assert outcome == "REPLAYED"
+    if markers:
+        fence.seal_memory.assert_not_called()
+    else:
+        fence.seal_memory.assert_called_once_with("op", ["n"], caller_namespace="tenant")
+    fence.release.assert_called_once_with("op")
+    assert adapter.deleted_nodes == sorted(markers or {"n", "late"})
+    if "late" in adapter.deleted_nodes:
+        assert _revision_values(db, "late") == [(None, None)]
 
 
 def test_replay_of_an_already_purged_row_just_commits(tmp_path):

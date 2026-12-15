@@ -142,8 +142,9 @@ def test_erase_pending_queue_node_writes_marker_and_releases(
 
 
 @pytest.mark.online
+@pytest.mark.parametrize("root", ["q", "turn", "link", "back"])
 def test_closure_covers_link_reservations_backlinked_twin_turn_and_projection(
-    test_neo4j_repo, tmp_path
+    test_neo4j_repo, tmp_path, root
 ) -> None:
     rig = _Rig(test_neo4j_repo, tmp_path)
     op = uuidlib.uuid4().hex
@@ -179,10 +180,15 @@ def test_closure_covers_link_reservations_backlinked_twin_turn_and_projection(
                 "other": f"{rig.ns}-other",
             },
         )
-        res = seal_memory(test_neo4j_repo, op, [q])
+        target = {"q": q, "turn": turn, "link": link, "back": backlinked}[root]
+        res = seal_memory(test_neo4j_repo, op, [target])
         try:
             assert res.namespace_keys == [rig.ns], res
-            expected = {q, link, reserved, backlinked, turn, proj, proj_twin}
+            expected = {turn, proj, proj_twin}
+            if root != "turn":
+                expected.update({q, link, reserved, backlinked})
+            else:
+                assert q not in res.closure_uuids
             assert expected <= set(res.closure_uuids), res
             assert foreign not in res.closure_uuids, res
             assert res.unfenced_inflight == [], res
@@ -296,3 +302,38 @@ def test_enriching_claim_without_publish_protocol_is_unfenced_inflight(
         assert rig.fence()["ops"] == []
     finally:
         rig.cleanup()
+
+
+@pytest.mark.online
+def test_assertion_only_targets_keep_local_fence_epochs(test_neo4j_repo, tmp_path):
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+    first = _Rig(test_neo4j_repo, tmp_path)
+    second = _Rig(test_neo4j_repo, tmp_path)
+    scalar, event = first.uid("assertion"), second.uid("turn")
+    op = first.uid("op")
+    try:
+        test_neo4j_repo.execute(
+            "CREATE (:TypedAssertion {namespace: $a, assertion_id: $scalar}), "
+            "(:TypedEventAssertion {namespace: $b, turn_evidence_uuid: $event})",
+            params={"a": first.ns, "b": second.ns, "scalar": scalar, "event": event},
+        )
+        queries = MemoryQueryRepository(test_neo4j_repo)
+        assert queries.erase_target_namespace_keys(scalar) == [first.ns]
+        assert queries.erase_target_namespace_keys(event) == [second.ns]
+        with pytest.raises(PermissionError):
+            seal_memory(test_neo4j_repo, op, [event], caller_namespace="")
+        warmup = first.uid("warmup")
+        seal_namespace(test_neo4j_repo, warmup, first.ns)
+        release_memory(test_neo4j_repo, warmup)
+        result = seal_memory(test_neo4j_repo, op, [scalar, event])
+        assert set(result.closure_uuids) == {scalar, event}
+        release_memory(test_neo4j_repo, op)
+        for rig, target, epoch in [(first, scalar, 3), (second, event, 1)]:
+            marker, = rig.markers(target)
+            assert marker["key"] == rig.ns
+            assert marker["sealed_epoch"] == epoch
+            assert marker["released_epoch"] == epoch + 1
+    finally:
+        first.cleanup()
+        second.cleanup()
