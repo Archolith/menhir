@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "id": "S7.2.3",
+  "title": "Graphiti fork pin guards and client construction",
+  "responsibility": "The GraphitiClient facade (dataclass fields, per-kind breakers, rebind close handling), the Graphiti import guard and fork-hook checks (pin archolith-graphiti-core==0.32.1.post5 in pyproject.toml:17), and construction of a client from settings. Owns src/menhir/infrastructure/graphiti_client.py, graphiti_client_core.py and graphiti_client_construction.py. pyproject.toml is not a Python source path, so the pin is described here and in I4 and cannot be watched.",
+  "parent": "S7.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graphiti_client.py",
+    "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_client_construction.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/providers.py",
+    "src/menhir/infrastructure/graphiti_llm_adapter.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy.py",
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+    "src/menhir/infrastructure/graphiti_client_breakers.py",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_client_search.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_client.py#GraphitiClient",
+    "src/menhir/infrastructure/graphiti_client_construction.py#ConstructionMixin.from_settings_with_capabilities",
+    "src/menhir/infrastructure/graphiti_client_core.py#require_graphiti_fork_hooks",
+    "src/menhir/infrastructure/graphiti_client_core.py#edge_expiry_hook_kwargs",
+    "src/menhir/infrastructure/graphiti_client_core.py#preserved_edge_attributes_kwargs"
+  ],
+  "tests": [
+    "tests/test_graphiti_fork_contract.py",
+    "tests/test_graphiti_fork_hook_check.py",
+    "tests/test_graphiti_client.py",
+    "tests/infrastructure/test_provider_402_billing.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/graphiti_client_core.py: require_graphiti_fork_hooks (166-191) raises RuntimeError when Graphiti lacks any of the four fork hook parameters or add_episode lacks publish_fence or new_episode_uuid; a **kwargs constructor marks a test double and skips the checks (176-178), and an unreadable signature counts as missing (160)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/graphiti_client_core.py: edge_expiry_hook_kwargs (194-212) returns nothing when the anchored-time flag is off, and refuses to start with the flag on and no edge_expiry_hook parameter (206-211)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/graphiti_client_core.py: preserved_edge_attributes_kwargs (215-247) refuses when expiry is on and preserved_edge_attributes is missing (231-238); with only the resolver on it logs a warning and returns nothing (239-244). An unknown signature counts as missing."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/graphiti_client_core.py: the import guard (24-63) leaves placeholder names and _GRAPHITI_IMPORT_ERROR when graphiti_core is absent, and raises ImportError naming archolith-graphiti-core==0.32.1.post5 (51-61) when the shared package is broken or lacks GraphitiRequestTooLargeError. The pin is pyproject.toml:17. The messages at 208 and 234 name older minimum versions with 'or later'."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/graphiti_client_core.py: _self_bind_reserved_uuids (73-94) returns an empty set without a receipt, and reserves only the canonical and inferred self uuids of a declared self or inferred subject endpoint. _schedule_client_close (118-140) returns None with no client, no aclose or no running loop."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graphiti_client_construction.py: from_settings_with_capabilities raises ModuleNotFoundError when graphiti_core is missing (82-85) and NotImplementedError when the LLM, embed or reranker provider is not local or openai (107-119); other providers need a dedicated bridge."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graphiti_client_construction.py: the Graphiti LLM is built with temperature=0 (160) and the structured-output mode of the model profile (145-148); embed and reranker clients are reused from the LLM client when base URLs match (211-220, 231-239)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graphiti_client_construction.py: GRAPHITI_TELEMETRY_ENABLED defaults to false (260) and require_graphiti_fork_hooks runs before Graphiti(...) (261). The embedder is wrapped in BreakerGuardedEmbedder with the shared cache and the reranker in BreakerGuardedCrossEncoder (266-269); the reranker's chat client is ResilientChatClient, unshaped by default (248)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/graphiti_client.py: __post_init__ (126-135) creates one breaker per kind named by base URL (or 'default') and binds the embed and reranker breakers to the guarded embedder and cross-encoder. breaker_for (147-158) returns a breaker only when the stripped base URL matches the client's own, and raises KeyError for a kind other than llm or embed."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/graphiti_client.py: _schedule_close_replaced (171-189) skips a replaced client that a sibling ref still uses and prunes finished close tasks; _reset_and_close_cached_chat_clients (191-199) closes the clients that reset_client_cache evicts. The facade re-exports the module surface (65-101)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

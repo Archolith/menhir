@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S7.2.2",
+  "title": "OpenAI-compatible call seam, request shaping and model profiles",
+  "responsibility": "The one way to call OpenAI-compatible chat and embeddings (replay hooks, request shaping, 429 backoff), the call-site request-policy facade, and the model-profile classes that own per-family request shaping, structured-output mode and provider extras. Owns src/menhir/infrastructure/openai_calls.py, openai_request_policy.py and model_profiles.py.",
+  "parent": "S7.2",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/openai_calls.py",
+    "src/menhir/infrastructure/openai_request_policy.py",
+    "src/menhir/infrastructure/model_profiles.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/openai_rate_limit.py",
+    "src/menhir/infrastructure/graphiti_request_log.py",
+    "src/menhir/infrastructure/graphiti_replay_serving.py",
+    "src/menhir/infrastructure/graphiti_llm_adapter.py",
+    "src/menhir/config/settings_model.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/openai_calls.py#acreate_chat_completion",
+    "src/menhir/infrastructure/openai_calls.py#create_chat_completion",
+    "src/menhir/infrastructure/openai_calls.py#acreate_embedding",
+    "src/menhir/infrastructure/openai_calls.py#ResilientChatClient",
+    "src/menhir/infrastructure/openai_request_policy.py#apply_openai_request_policy",
+    "src/menhir/infrastructure/model_profiles.py#resolve_model_profile"
+  ],
+  "tests": [
+    "tests/infrastructure/test_openai_calls.py",
+    "tests/infrastructure/test_model_profiles.py",
+    "tests/infrastructure/test_openai_request_policy.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/openai_calls.py: acreate_chat_completion (68-73) and create_chat_completion (98-103) consult begin_chat before any send; an answer served from replay returns without a provider call and without on_send."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/openai_calls.py: on_send runs inside the guarded section (75-76, 105-106); if the send or on_send raises, release_paid_chat frees the reservation (80-82, 108-110), and a success settles it (83, 111)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/openai_calls.py: create_embedding (120-123) and acreate_embedding (130-133) call trip_network('embeddings') and then charge_embedding_request before sending; no shaping applies to embeddings."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/openai_calls.py: ResilientChatClient defaults to shape=False (144) and its completions wrapper passes owner._shape through (187); the reranker depends on unshaped logprobs and max_tokens=1. Backoff comes only from acall_with_rate_limit_backoff and call_with_rate_limit_backoff (77-79, 107, 123, 133); the module adds no retry of its own."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/openai_request_policy.py: apply_openai_request_policy (33-35) shapes a request by resolve_model_profile(kwargs.get('model')); the module is a thin facade over the profile and re-exports the service-tier constants (20-26)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/model_profiles.py: resolve_model_profile (171-174) takes the first matching profile of DeepSeek, Gpt6, OpenAIReasoning and the default, in that order (163-168); the default matches everything and must stay last. Matching is on the bare model name, so an OpenRouter slug resolves to the default."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/model_profiles.py: OpenAIReasoningProfile.shape_request (93-105) renames max_tokens to max_completion_tokens (setdefault), drops temperature, and adds MENHIR_OPENAI_SERVICE_TIER only on the OpenAI endpoint (_is_openai_endpoint, 35-37); flex also gets a timeout unless the request has one."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/model_profiles.py: DeepSeekProfile (61-76) matches on model or endpoint, uses json_object structured output and disables thinking through provider_extra_body; Gpt6Profile keeps prune_contained_edges off (155)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

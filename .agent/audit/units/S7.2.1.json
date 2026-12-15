@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "id": "S7.2.1",
+  "title": "Circuit breaker and provider-refusal classification",
+  "responsibility": "The CLOSED/OPEN/HALF_OPEN circuit breaker with billing hard-open, probe handling and breaker-origin tagging, and the OpenAI-compatible 429/402 classification, backoff and backoff-aware deadline. Owns src/menhir/infrastructure/circuit_breaker.py and openai_rate_limit.py.",
+  "parent": "S7.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/circuit_breaker.py",
+    "src/menhir/infrastructure/openai_rate_limit.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/graphiti_replay_serving.py",
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/telemetry/__init__.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/circuit_breaker.py#CircuitBreaker.call",
+    "src/menhir/infrastructure/circuit_breaker.py#CircuitBreaker.refusal_snapshot",
+    "src/menhir/infrastructure/circuit_breaker.py#CircuitBreaker.report_quota_refusal_threadsafe",
+    "src/menhir/infrastructure/circuit_breaker.py#should_trip_circuit",
+    "src/menhir/infrastructure/openai_rate_limit.py#acall_with_rate_limit_backoff",
+    "src/menhir/infrastructure/openai_rate_limit.py#await_with_backoff_aware_timeout",
+    "src/menhir/infrastructure/openai_rate_limit.py#find_quota_exhaustion",
+    "src/menhir/infrastructure/openai_rate_limit.py#quota_exhausted_error"
+  ],
+  "tests": [
+    "tests/test_circuit_breaker.py",
+    "tests/infrastructure/test_billing_breakers.py",
+    "tests/infrastructure/test_breaker_gaps_639_642.py",
+    "tests/infrastructure/test_openai_rate_limit.py",
+    "tests/infrastructure/test_nested_backoff_deadline.py",
+    "tests/infrastructure/test_provider_402_billing.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/circuit_breaker.py: a billing refusal hard-opens the breaker with a fixed 300 s cooldown (QUOTA_COOLDOWN_SECONDS, line 33); _effective_cooldown (278-279) uses it while _hard_open_reason is set, and a failed non-billing probe clears the hold when no newer hard-open happened (511-513)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/circuit_breaker.py: an exception tagged by another breaker (breaker_origin, 41-59) counts no failure and no hard-open here (478-496). A probe returns to OPEN with a fresh cooldown and ends its billing hold only if no newer hard-open bumped _hard_open_seq. Implicit __context__ is not followed (44-46)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/circuit_breaker.py: the OPEN to HALF_OPEN transition is recorded synchronously inside the lock on purpose (426-439). An await there is a cancellation point that could leave a probe flagged in flight that never runs."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/circuit_breaker.py: _abandon_probe (346-366) settles probe state without taking the lock, because it runs on the cancellation path. healthy=True closes through _close_probe_if_current (335-344) unless a newer billing hold exists; healthy=False returns to OPEN with a fresh cooldown. _acquire_or_abandon (319-333) applies it when cancellation lands on the lock wait."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/circuit_breaker.py: ReplayMiss and ReplayDiverged count no failure and free only the probe slot (562-567). Non-trip errors during a probe close the breaker unless a newer billing hold exists (537-556)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/circuit_breaker.py: should_trip_circuit (114-163) trips on ProviderQuotaExhaustedError, transient 402s, timeouts, httpx transport errors, connection and OS errors, 429 and 5xx; an httpx status error that is neither 429 nor 5xx does not trip (141-145)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/circuit_breaker.py: report_quota_refusal_threadsafe (246-276) never raises and never blocks. It ignores non-billing errors, applies the hard-open directly when no loop is known and none is running (261-265), and otherwise runs record_quota_refusal on the breaker's loop under its lock (267-273)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/openai_rate_limit.py: only a transient 402 or a non-billing RateLimitError is retried (is_retryable_rate_limit, 188-193); billing states (codes, prefixes and message markers, 60-76) never retry. find_quota_exhaustion (206-227) walks __cause__/__context__ and skips a transient 402; quota_exhausted_error (241-257) returns an existing ProviderQuotaExhaustedError or chains a new one."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/openai_rate_limit.py: retry kwargs set reraise=True (421); attempts come from MENHIR_OPENAI_RATE_LIMIT_MAX_ATTEMPTS with a minimum of 1 (_int_or, 382-386, 418); each wait is min(max_wait, max(jitter, server hint)) (400-402)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/openai_rate_limit.py: await_with_backoff_aware_timeout (478-521) caps wall time at timeout_s * (1 + max_extension) (496), so 429 sleeps pause the deadline but cannot extend it forever; the clock reports sleeps to a parent clock (79-125) and the backoff wrappers feed it (431-463)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "S7.2.5",
+  "title": "Graphiti add_episode wrapper",
+  "responsibility": "AddEpisodeMixin on GraphitiClient: add_episode with publish-fence and replay kwargs, entity-type kwargs, fence extras, the call through the LLM breaker with its timeout-cancelling request task, anchored-time persistence and kept-conflict recording, and the one-time index build. Owns src/menhir/infrastructure/graphiti_client_add_episode.py.",
+  "parent": "S7.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graphiti_client_add_episode.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
+    "src/menhir/infrastructure/circuit_breaker.py",
+    "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_client.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_client_add_episode.py#AddEpisodeMixin",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py#AddEpisodeMixin.add_episode",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py#AddEpisodeMixin.build_indices_and_constraints"
+  ],
+  "tests": [
+    "tests/test_graphiti_client.py",
+    "tests/test_entity_kinds.py",
+    "tests/services/test_add_episode_timeout_cancels_before_retry.py",
+    "tests/infrastructure/test_billing_breakers.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _native_publish_kwargs (199-225) raises RuntimeError when a fence is requested but the installed add_episode has no publish_fence parameter (214-219); it refuses to publish unfenced. new_episode_uuid is forwarded only when accepted (221)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _add_episode_owned (398-405) requires the Menhir resolution hooks to be installed when self_bind_mode is enforce, before any persistence."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _add_episode_owned refuses with a CircuitOpenError tagged with the embed breaker's name when that breaker would refuse (410-418), before paying for LLM extraction."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: the native add_episode call runs inside _llm_breaker.call (436-447) via _await_add_episode_request (54-77), which cancels the inner task when the outer timeout cancels the await and flushes resolution telemetry in the task that created it (62)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: add_episode (127-197) binds the owner, slot and invalidation-guard ContextVars and resets all three in finally (194-197)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: with a fence, the anchored-time persist, the kept-conflict records and (when entity_types_mode is on) the entity_kind mirror run as fence extras inside the publish transaction (169-177); unfenced, they run after the call (189-192, 471-484), and _record_kept_conflicts never fails the episode (371-382)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _entity_types_kwargs (271-297) passes entity types only when entity_types_mode is on and the native add_episode accepts them, and warns once per process through the module global _ENTITY_TYPES_UNSUPPORTED_WARNED (280-291). _replay_kwargs (227-269) passes nothing without an active candidate capture."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: build_indices_and_constraints (95-125) runs once per client unless forced, bounds the call with a timeout and assumes the driver's background build on timeout; it sets _indices_ready either way (125)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
