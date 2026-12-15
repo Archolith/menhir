@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "id": "S6.3.3",
+  "title": "Hook CLI and context injection",
+  "responsibility": "The `menhir hook` CLI group in src/menhir/cli/hook.py (run/install/uninstall, prompt/stop/postcompact implementations), the JSON envelope and bounded output formatting in src/menhir/cli/output.py, the read-only hook service builder in src/menhir/cli/bootstrap.py, and the HTTP backend context proxy in src/menhir/cli/_backend_context.py. It runs on every prompt path and must never crash, fail closed on scrubbing, bound recall, and keep `continue: true`.",
+  "parent": "S6.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/hook.py",
+    "src/menhir/cli/output.py",
+    "src/menhir/cli/bootstrap.py",
+    "src/menhir/cli/_backend_context.py"
+  ],
+  "watches": [
+    "src/menhir/domain/payload_scrub.py",
+    "src/menhir/domain/bootstrap_scope.py",
+    "src/menhir/core/tenancy.py",
+    "src/menhir/services/context_builder.py",
+    "src/menhir/api/route_tools.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/hook.py#run",
+    "src/menhir/cli/hook.py#install_hooks",
+    "src/menhir/cli/hook.py#uninstall",
+    "src/menhir/cli/hook.py#_run_prompt_impl",
+    "src/menhir/cli/hook.py#_run_stop_impl",
+    "src/menhir/cli/hook.py#_run_postcompact_impl",
+    "src/menhir/cli/output.py#format_hook_output",
+    "src/menhir/cli/output.py#wrap_hook_response",
+    "src/menhir/cli/output.py#should_run_this_turn",
+    "src/menhir/cli/bootstrap.py#build_hook_services",
+    "src/menhir/cli/_backend_context.py#BackendContextBuilder"
+  ],
+  "tests": [
+    "tests/test_cli_hook.py",
+    "tests/test_cf44_hook_injection_bounds.py",
+    "tests/test_hook_secret_scrub.py",
+    "tests/test_issue_873_hook_context.py",
+    "tests/test_hook_namespace_pin.py",
+    "tests/test_hook_capture_install.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "run never crashes in src/menhir/cli/hook.py: capture returns early and prints nothing (109-115), and any other exception prints a stderr line plus a degraded JSON envelope instead of propagating (129-141)."
+    },
+    {
+      "id": "I2",
+      "text": "Scrubbing fails closed in src/menhir/cli/hook.py: PayloadScrubFailed from scrub_payload withholds all memory sections and logs no memory text (144-183), and a context scrub failure after the lists passed also withholds every section (173-207)."
+    },
+    {
+      "id": "I3",
+      "text": "Frequency gate output in src/menhir/cli/hook.py: when should_run_this_turn skips a turn, only a write-nudge envelope is printed and recall is skipped (303-325)."
+    },
+    {
+      "id": "I4",
+      "text": "Recall timeout in src/menhir/cli/hook.py: context recall uses CONTEXT_TIMEOUT_S = 8.0 with max_extension=0.0, and timeout or failure falls back to flagged-only context (346-375, 461-490)."
+    },
+    {
+      "id": "I5",
+      "text": "Namespace pin in src/menhir/cli/hook.py: client_namespace_pin reads MENHIR_CLIENT_NAMESPACES via pinned_namespace_for, and the pin overrides --workspace for reads (224-232, 299-300, 428-429)."
+    },
+    {
+      "id": "I6",
+      "text": "Install semantics in src/menhir/cli/hook.py: install_hooks upserts UserPromptSubmit, Stop and SessionStart, removes the legacy PostCompact entry, preserves third-party commands co-registered in menhir entries, and marks entries with the substring menhir.cli (64-90, 659-684, 687-782); uninstall sweeps all four events (581-652)."
+    },
+    {
+      "id": "I7",
+      "text": "Turn counter fails closed in src/menhir/cli/output.py: should_run_this_turn returns False for an unreadable or unwritable counter, True for a missing first-run file, and prunes sessions older than PRUNE_AGE_S = 86400 seconds (62-128)."
+    },
+    {
+      "id": "I8",
+      "text": "Token budget and fencing in src/menhir/cli/output.py: CONTEXT_RESERVE_FRACTION = 0.6 reserves a context floor (37, 357), list trimming cuts only between entries (500-523), recalled context is labelled untrusted DATA and triple backticks are replaced (50-53, 560), and wrap_hook_response always sets continue: true (599-628)."
+    },
+    {
+      "id": "I9",
+      "text": "Falkor HTTP backend in src/menhir/cli/bootstrap.py and src/menhir/cli/_backend_context.py: when selected_graph_backend is falkor and backend_url is set, build_hook_services uses BackendContextBuilder for both graph_adapter and context_builder instead of opening a second embedded store (66-75); BackendContextBuilder proxies fetch_flagged_memories, list_todos, list_temporal_in_window and build_context to /api/internal/backend/{operation} and scrubs build_context responses, failing closed on PayloadScrubFailed (13-109)."
+    },
+    {
+      "id": "I10",
+      "text": "Direct Graphiti preference in src/menhir/cli/bootstrap.py: the direct Graphiti/ContextBuilderService path is attempted first and BackendContextBuilder is only a fallback when Graphiti is unavailable and a backend URL is configured (98-145)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.3.2",
+    "S1.1.2"
+  ],
+  "exclusions": []
+}

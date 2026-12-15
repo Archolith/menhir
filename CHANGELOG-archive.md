@@ -1,3 +1,8 @@
+## 2026-12-14 - Section audits P5: S3.4 ownership mapping
+
+- Section-audit registry: new units S3.4.1 (warden verdict model and chain), S3.4.2 (memory scope identity and conflict check) and S3.4.3 (assertion pipeline). 3 paths left `baseline.json` (613 to 610). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1289 (`AssertionPipeline` falls back to the default chain on an empty `wardens` list, the `unsettled_conflict` flag does not check `conflict_group_id`, `ExhaustionWarden` is not wired, its 0.4 attenuation is duplicated in `domain/exhaustion.py`, and the `domain/warden.py` module docstring still names it as the only warden).
+- Left in the baseline: `domain/exhaustion.py`, because it is unwired in production (only `domain/warden.py` imports it and `ExhaustionWarden` is never instantiated in `src`); unwired code placement is deferred until after P5. S3.4.1 watches it. `services/recall_support_frontier.py` stays with S3.3.6 and `services/recall_support_adjacency.py` with S3.2.3; the S3.4 units watch them.
+
 ## 2026-12-14 - Section audits P5: S3.3 ownership mapping
 
 - Section-audit registry: new units S3.3.1 (oracle contract and bounded executor), S3.3.2 (per-candidate oracle set), S3.3.3 (bitemporal fact producer), S3.3.4 (task intent, content role and affinity), S3.3.5 (log-space oracle combiner), S3.3.6 (recall oracle frontier) and S3.3.7 (evidence-kind mapping). 11 paths left `baseline.json` (624 to 613). Mapping only: no source behaviour changes. Known gap recorded in the invariants: #1288 (`OracleTarget.SAFETY` is unused, and comments cite an `EvidenceAnchorWarden` that does not exist, so no warden enforces provenance trust).

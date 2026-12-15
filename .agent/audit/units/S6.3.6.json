@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "id": "S6.3.6",
+  "title": "Explorer app, router, taxonomy, and backend explorer read repositories",
+  "responsibility": "The developer Explorer surface: src/menhir/explorer/__init__.py and app.py expose the create_app factory (no module-level FastAPI instance), integration.py mounts the router, explorer_app_core.py provides scrubbed JSON/templates and the bounded query-filtered packet request, explorer_app_helpers.py delegates reads to the backend explorer repository and enforces tier/privacy guards, explorer_app_router.py registers all /explorer routes with a router-level readonly floor and agent-tier escalations, feature_taxonomy.py classifies telemetry operations into dashboard parents, and the Neo4j/FalkorDB explorer repositories implement the read-only graph queries behind those routes. Risk is high because the router is an auth boundary for graph reads and candidate writes, privacy redaction is applied to browser payloads, and the two backend repositories must stay behaviorally parallel.",
+  "parent": "S6.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/explorer/__init__.py",
+    "src/menhir/explorer/app.py",
+    "src/menhir/explorer/integration.py",
+    "src/menhir/explorer/explorer_app_core.py",
+    "src/menhir/explorer/explorer_app_helpers.py",
+    "src/menhir/explorer/explorer_app_router.py",
+    "src/menhir/explorer/feature_taxonomy.py",
+    "src/menhir/infrastructure/neo4j_backend/explorer.py",
+    "src/menhir/infrastructure/falkor_backend/explorer.py"
+  ],
+  "watches": [
+    "src/menhir/explorer/recall_lab.py",
+    "src/menhir/explorer/extraction_lab.py",
+    "src/menhir/explorer/bench_runs.py",
+    "src/menhir/privacy.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/mcp/telemetry/__init__.py",
+    "src/menhir/services/candidate_service.py",
+    "src/menhir/services/lifecycle_service.py",
+    "src/menhir/domain/verbatim_skip_status.py",
+    "src/menhir/infrastructure/graph_telemetry.py",
+    "src/menhir/api/routes_support.py",
+    "src/menhir/api/route_tools.py",
+    "src/menhir/mcp/tools/__init__.py"
+  ],
+  "entry_points": [
+    "src/menhir/explorer/app.py#create_app",
+    "src/menhir/explorer/integration.py#mount_explorer",
+    "src/menhir/explorer/explorer_app_core.py#QueryFilteredPacketRequest",
+    "src/menhir/explorer/explorer_app_core.py#JSONResponse",
+    "src/menhir/explorer/explorer_app_core.py#_scrub_or_withhold",
+    "src/menhir/explorer/explorer_app_helpers.py#_require_explorer_readonly",
+    "src/menhir/explorer/explorer_app_helpers.py#_require_explorer_agent",
+    "src/menhir/explorer/explorer_app_helpers.py#_reveal",
+    "src/menhir/explorer/explorer_app_router.py#create_explorer_router",
+    "src/menhir/explorer/feature_taxonomy.py#classify",
+    "src/menhir/explorer/feature_taxonomy.py#parent_order",
+    "src/menhir/infrastructure/neo4j_backend/explorer.py#Neo4jExplorerRepository.recent_episodes",
+    "src/menhir/infrastructure/neo4j_backend/explorer.py#Neo4jExplorerRepository.node_detail",
+    "src/menhir/infrastructure/falkor_backend/explorer.py#FalkorExplorerRepository.recent_episodes",
+    "src/menhir/infrastructure/falkor_backend/explorer.py#FalkorExplorerRepository.graph_elements"
+  ],
+  "tests": [
+    "tests/test_explorer_app.py",
+    "tests/test_high_wave5_explorer_domain.py",
+    "tests/test_feature_taxonomy.py",
+    "tests/test_api_auth.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Package facade: src/menhir/explorer/__init__.py re-exports only create_app (__all__ line 10) and deliberately does not bind a module-level app instance (comment lines 5-9), so menhir.explorer.app remains the module and tests patching through sys.modules agree with attribute context."
+    },
+    {
+      "id": "I2",
+      "text": "App factory: src/menhir/explorer/app.py create_app (152-220) builds the FastAPI app inside the factory, mounts /explorer/static, includes create_explorer_router(), and the lifespan (165-207) sets app.state.graph_backend, recall/llm/lab stores, catalog, candidate_service with UnavailableGraphitiClient, and closes only an owned store."
+    },
+    {
+      "id": "I3",
+      "text": "Mount: src/menhir/explorer/integration.py mount_explorer (15-24) calls create_explorer_router(), includes the router, and mounts /explorer/static; it assumes app.state.repo and app.state.candidate_service are set by the caller lifespan (docstring lines 18-20) and is wired by src/menhir/api/server_support.py:386."
+    },
+    {
+      "id": "I4",
+      "text": "Credential scrubbing and bounded packet request: src/menhir/explorer/explorer_app_core.py QueryFilteredPacketRequest is extra=forbid with query 1-1000 chars, limit 1-20, max_chars 2,000-16,000, and max_general 0-10 (18-26); _scrub_or_withhold fails closed with HTTP 500/WITHHELD_MESSAGE on PayloadScrubFailed (29-36); JSONResponse scrubs every string leaf before serializing (39-43); _ScrubbingTemplates scrubs the render context but not the request (46-58); TEMPLATES and STATIC_DIR point at the package templates/static (61, 64)."
+    },
+    {
+      "id": "I5",
+      "text": "Backend delegation and access guards: src/menhir/explorer/explorer_app_helpers.py _explorer_backend wraps a GraphBackend or builds one and returns repo.explorer() (42-45); all read helpers delegate to that backend (48-100); _feature_report rolls telemetry up through feature_taxonomy.classify and parent_order (103-177); _reveal honors menhir_reveal=1 only on a loopback bind (180-196); _redact_detail/_redact_session/_redact_graph_elements mask content when reveal is false while preserving structural fields (199-237); _require_explorer_readonly reuses the API's _require_tier with the readonly tier and refuse_restricted_client for the explorer client (267-282); _require_explorer_agent requires agent tier (285-293)."
+    },
+    {
+      "id": "I6",
+      "text": "Route registration and tier escalation: src/menhir/explorer/explorer_app_router.py create_explorer_router applies one router-level Depends(_require_explorer_readonly) to all routes (49), so a new route cannot forget tier enforcement; recall_lab_api (107), extraction_lab_api (164), approve_candidate (271), reject_candidate (281) and bench_task_query_filtered_packet_api (541) re-assert _require_explorer_agent above the floor; set_privacy deliberately stays at the readonly floor because it only sets a cookie and reveal is independently loopback-gated (326-343); read routes run repo calls via asyncio.to_thread and redact_rows/_redact_* before rendering (51-77, 311-316)."
+    },
+    {
+      "id": "I7",
+      "text": "Feature taxonomy: src/menhir/explorer/feature_taxonomy.py PARENTS maps operations to ordered parent groups (25-116); classify returns the mapped parent, collapses resource reads/kind to resources, and falls back to other for unmapped operations (121-132); parent_order returns parents then resources then other (135-137); tests/test_feature_taxonomy.py pins SSOT-10 (every registered tool classified, no phantom tools)."
+    },
+    {
+      "id": "I8",
+      "text": "Neo4j explorer repository: src/menhir/infrastructure/neo4j_backend/explorer.py Neo4jExplorerRepository is read-only (docstring line 92; every method uses self._repo.execute only) and implements recent_episodes (97-115), queued/failed/recovered/successful episodes (122-225), recent_sessions (227-241), flagged_nodes (243-258), candidates (260-276), search_entities (278-299), node_detail (301-347), session_detail (349-370), graph_elements (372-423, depth clamped to 1-2 at line 373) and session_graph_elements (425-474); projected lists run through _project_status_rows/effective_processing_row so verbatim-skip status is consistent (58-87)."
+    },
+    {
+      "id": "I9",
+      "text": "FalkorDB explorer repository: src/menhir/infrastructure/falkor_backend/explorer.py FalkorExplorerRepository is read-only (docstring line 122; every method uses self._repo.execute only) and mirrors the Neo4j read surface (127-478), using Falkor-specific _skip_projection_lookup_cypher/_skip_projection_map_cypher (23-48) and _elements to shape cytoscape nodes/edges (480-512); graph_elements clamps depth to 1-2 (417)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.3.8"
+  ],
+  "exclusions": []
+}

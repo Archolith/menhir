@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "id": "S6.3.2",
+  "title": "Onboarding: setup and up",
+  "responsibility": "The `menhir setup` and `menhir up` commands: src/menhir/cli/setup.py is the compatibility facade re-exporting the setup submodules, cli_setup_command.py implements the typer command, cli_setup_apply.py inspects and applies setup, cli_setup_core.py holds error/item types and provider/compose tables, cli_setup_discovery.py finds checkouts and detects Claude hooks, cli_setup_env.py parses env lines, cli_setup_envwrite.py performs atomic dotenv upserts, cli_setup_falkor.py handles FalkorDBLite runtime status and installs, cli_setup_interactive.py prompts and confirms backend selection, and src/menhir/cli/up.py brings a checkout from env through Neo4j preflight to serve.",
+  "parent": "S6.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/setup.py",
+    "src/menhir/cli/cli_setup_apply.py",
+    "src/menhir/cli/cli_setup_command.py",
+    "src/menhir/cli/cli_setup_core.py",
+    "src/menhir/cli/cli_setup_discovery.py",
+    "src/menhir/cli/cli_setup_env.py",
+    "src/menhir/cli/cli_setup_envwrite.py",
+    "src/menhir/cli/cli_setup_falkor.py",
+    "src/menhir/cli/cli_setup_interactive.py",
+    "src/menhir/cli/up.py"
+  ],
+  "watches": [
+    "src/menhir/cli/hook.py",
+    "src/menhir/config/graph_backend_config.py",
+    "src/menhir/core/runtime_preflight.py",
+    "src/menhir/infrastructure/graph_backend.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/cli_setup_command.py#setup",
+    "src/menhir/cli/cli_setup_apply.py#apply_setup",
+    "src/menhir/cli/cli_setup_core.py#SetupError",
+    "src/menhir/cli/cli_setup_discovery.py#find_checkout",
+    "src/menhir/cli/cli_setup_envwrite.py#upsert_env_keys",
+    "src/menhir/cli/cli_setup_falkor.py#_install_falkor_runtime",
+    "src/menhir/cli/cli_setup_interactive.py#_prepare_backend_selection",
+    "src/menhir/cli/up.py#up"
+  ],
+  "tests": [
+    "tests/test_cli_up.py",
+    "tests/test_cli_up_env_file_isolation.py",
+    "tests/test_cli_setup.py",
+    "tests/test_cli_setup_backend_choice.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Facade and re-exports in src/menhir/cli/setup.py: setup.py imports and re-exports every setup submodule symbol (37-51) and imports hook names and graph_backend_config functions (21-32), so existing callers and tests can import setup, apply_setup, find_checkout, upsert_env_keys, _install_falkor_runtime and setup from menhir.cli.setup (54-119)."
+    },
+    {
+      "id": "I2",
+      "text": "Env upsert contract in src/menhir/cli/cli_setup_envwrite.py: upsert_env_keys treats None as ensure-present and never overwrites a filled value, collapses duplicate active lines so the last wins, uncomments a commented key in place, and writes atomically through _atomic_write_text (12-80)."
+    },
+    {
+      "id": "I3",
+      "text": "Apply validation before write in src/menhir/cli/cli_setup_apply.py: apply_setup validates provider, backend and hook location before mutating anything (89-128), requires --workspace for project Claude hooks and forbids it for user hooks (125-128), and installs Claude hooks only after env/git-hook changes (196-203)."
+    },
+    {
+      "id": "I4",
+      "text": "Env file creation and protection in src/menhir/cli/cli_setup_apply.py and src/menhir/cli/cli_setup_core.py: a missing .env is copied from .env.example or written from _GENERATED_ENV_HEADER outside a checkout, then chmod 0600 and best-effort icacls restriction via _restrict_secret_file (132-147, 70-111)."
+    },
+    {
+      "id": "I5",
+      "text": "Git hook safety in src/menhir/cli/cli_setup_apply.py: git hooks are skipped outside a checkout (168-171), a custom core.hooksPath is refused unless --force-git-hooks is set (177-182), and the managed pre-push hook is made executable (189-194)."
+    },
+    {
+      "id": "I6",
+      "text": "Discovery in src/menhir/cli/cli_setup_discovery.py: find_home falls back to the state dir unless the path was explicit (21-44), find_checkout requires pyproject name archolith-menhir (47-67), and Claude hooks count as installed only when UserPromptSubmit, Stop and SessionStart each have a menhir entry (97-110)."
+    },
+    {
+      "id": "I7",
+      "text": "Interactive backend selection in src/menhir/cli/cli_setup_interactive.py and src/menhir/cli/cli_setup_falkor.py: _prepare_backend_selection prompts, validates, confirms backend switches and optionally installs FalkorDBLite before .env is mutated (103-163); _confirm_backend_switch requires a TTY or --yes-switch-backend (65-83); _falkor_platform_note blocks unsupported platforms and _install_falkor_runtime verifies the installed version (27-47, 61-80)."
+    },
+    {
+      "id": "I8",
+      "text": "up readiness and degradation in src/menhir/cli/up.py: cannot_start is true when neo4j_ready or venv_ready is false (216-219); cannot_enrich is true when the LLM or embedder is not ready (222-229); --allow-degraded bypasses only the enrich failure (392-403); --check reports and exits without launching (394-396)."
+    },
+    {
+      "id": "I9",
+      "text": "Neo4j compose guards in src/menhir/cli/up.py: --compose-neo4j is refused for falkor (317-321, 351-356) and for a non-loopback NEO4J_URI (360-364); wait_for_neo4j stops at once on unauthorized status (84-87, 384-385)."
+    },
+    {
+      "id": "I10",
+      "text": "ENV_FILE pinning in src/menhir/cli/up.py: report_readiness and up resolve the checkout .env, pin ENV_FILE to the absolute path, load it, and restore the prior value in a finally block (248-267, 337-340, 416-420), then up launches serve_command as the final step (408-415)."
+    },
+    {
+      "id": "I11",
+      "text": "Setup command flow and env line parsing: src/menhir/cli/cli_setup_command.py setup with --check only inspects (inspect_setup) and exits 1 when a required item is not ok (94-105); the apply path resolves the capture choice, runs _prepare_backend_selection BEFORE apply_setup so a backend switch is confirmed before .env is mutated (108-143), and ends with the up tier report via report_readiness when an env was created (166-171). src/menhir/cli/cli_setup_env.py _split_env_line parses KEY=, export KEY= and commented # KEY= lines and rejects non-identifier keys (10-26), _format_env_value quotes values with whitespace, comments, quotes, $, backslash or newlines so python-dotenv round-trips them (29-45), and _is_interactive_stdin is sys.stdin.isatty() (48-51)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.3.1",
+    "S6.3.3"
+  ],
+  "exclusions": []
+}
