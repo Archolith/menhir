@@ -4,6 +4,14 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-15 - S1 decay, rehydrate and consolidation fixes (W1, W2, W35, W36, W8)
+
+- Decay: the SQLite `memory_revisions` archive row is written after the fenced `compress_node`, and only through `record_memory_revision_unless_erased` (one `BEGIN IMMEDIATE` that refuses an `erasure_subjects` or denylist row), so an erase racing a compression leaves no copy of the text.
+- Rehydrate: `fetch_rehydration_state` always returns an integer fence epoch (Neo4j `head(COLLECT{})` was null when no fence node existed, disabling the epoch check); a missing or `rederive_pending` node is never touched; `complete_rehydration` refuses `rederive_pending` on the state-flip and text paths; the oldest-archive and unmasked summary/name fallbacks and the contextless revision row are gone.
+- `bridge_and_delete_falkor` holds the fence lock for the node's fence key (it passed a str to `hold`, which iterates characters). The relationship fingerprint is a multiset on both engines, so a parallel-edge swap is refused.
+- Policy: `MemoryTypePolicy` tolerates missing `edge_count`/`rehydration_count`/`last_accessed_days_ago` and honours a node-level `decay_exempt`; TEMPORAL candidates are selected by `target_date`, not edge count; the compress idle window is the type policy's `compress_days`.
+- Retire: `gather_evidence` scopes receipts and temporal facts by namespace and withholds secrets before clipping; `fetch_node_receipts(namespace=)`; the retention episode-pair match is same-tenant; session consolidation skips memory-retired nodes.
+
 ## 2026-12-14 - Client sync functional-test fixes
 
 - Endpoint structure paths are `endpoint:{file}:{route}` (`structure_queries_project.py`, same as `snapshot_structure.py`); the `endpoints` read orders by `n.name, n.structure_path`. Old route-only nodes go with the complete-scan endpoint prune.
@@ -75,8 +83,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: every job installs with `uv pip install --system` (Beacon venvs with `uv pip install --python`), and an `actions/cache` step on `uv cache dir` replaces `setup-python`'s pip cache.
 - `online-tests` runs three Neo4j services (`neo4j`, `neo4j2`, `neo4j3`, 384m heap, 128m page cache) and `pytest -n 3 --dist loadfile`; `timing` online tests run serially afterwards. `tests/conftest.py` `pytest_configure` points each xdist worker at its own Neo4j from `MENHIR_TEST_NEO4J_URIS` (`tests/_neo4j_worker_uri.py`, tested in `tests/test_neo4j_worker_uri.py`).
-
-## 2026-12-03 - #726 Phase 1 measurement; #727 A0 boxes ticked
-
-- `.agent/reports/menhir-726-phase1-measurement-2026-12-03.md` and the reproducible script `menhir-726-phase1-measure.py`, pinned to `495c9360`. `src` is 619 files and 184,768 physical lines, and the wheel ships all of it. Research and lab code is 24 files and 7,556 lines; 18 files (5,313 lines) are script- or test-only. The repeated-mechanism count includes 11 lease/claim mechanisms, 5 View write paths, 5 repair passes and 3 erasure inventories. The import graph reaches 561 of 619 modules. The timeline fold (`event_fold`/`windowed_fold`) has no production caller, and nothing creates `EVENT_HISTORY_ENTRY`.
-- Roadmap: both remaining A0 boxes ticked. The M0 audit's timeline-producer row is corrected.
