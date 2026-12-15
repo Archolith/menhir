@@ -120,7 +120,8 @@ class EpisodeStampingRepository(_EpisodeGraphTime):
                 "n.scope = 'SESSION'",
                 "n.source = $source",
                 "n.source_confidence = $source_confidence",
-                "n.user_flagged = coalesce(n.user_flagged, false)",
+                "n.user_flagged = CASE WHEN $bootstrap_scope IS NOT NULL THEN true"
+                " ELSE coalesce(n.user_flagged, false) END",
                 "n.bootstrap_scope = CASE WHEN $bootstrap_scope IS NULL"
                 " THEN n.bootstrap_scope ELSE $bootstrap_scope END",
                 "n.session_id = $session_id",

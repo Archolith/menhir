@@ -78,29 +78,27 @@ def test_cf30_every_rest_route_resolves_its_namespace() -> None:
     """The invariant, not the instance. `bootstrap_context` passed `body.namespace` straight
     through and so was exempt from the pin even after the resolver itself was fixed -- exactly
     the hole a per-site patch leaves behind."""
-    tree = ast.parse((_SRC / "api/routes.py").read_text(encoding="utf-8"))
-    parents: dict[ast.AST, ast.AST] = {}
-    for n in ast.walk(tree):
-        for c in ast.iter_child_nodes(n):
-            parents[c] = n
-
-    def enclosing(node: ast.AST) -> ast.AST | None:
-        cur = parents.get(node)
-        while cur is not None:
-            if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                return cur
-            cur = parents.get(cur)
-        return None
-
+    # api/routes.py is a re-export facade (no route defs); the routes live in routes_*.py.
+    modules = sorted((_SRC / "api").glob("routes_*.py"))
+    route_defs = 0
     offenders: dict[str, set[str]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.keyword) and node.arg == "namespace":
-            rendered = ast.unparse(node.value)
-            if "_resolve_namespace" in rendered or "resolved" in rendered:
+    for module in modules:
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            fn = enclosing(node)
-            if fn is not None:
-                offenders.setdefault(fn.name, set()).add(rendered)
+            if not any(
+                "router." in ast.unparse(d) for d in fn.decorator_list
+            ):
+                continue
+            route_defs += 1
+            for node in ast.walk(fn):
+                if isinstance(node, ast.keyword) and node.arg == "namespace":
+                    rendered = ast.unparse(node.value)
+                    if "_resolve_namespace" in rendered or "resolved" in rendered:
+                        continue
+                    offenders.setdefault(f"{module.name}:{fn.name}", set()).add(rendered)
+    assert route_defs > 20, "route modules were not found; the guard would be vacuous"
     assert offenders == {}
 
 
@@ -121,24 +119,44 @@ def test_cf216_a_named_namespace_scopes_the_flagged_read() -> None:
     """readonly tier, returns MEMORY_RETURN_FIELDS (content and summary), and the workspace
     convention is that agents call this at the start of every session."""
     query, params = _flagged_call("tenant-a")
-    assert "n.group_id IN $group_ids" in query
-    assert params["group_ids"] == ["tenant-a"]
+    # Tenant scope matches both twins: queue twin (namespace only) and Graphiti twin (group_id).
+    assert (
+        "($tenant_namespaces IS NULL OR coalesce(n.namespace, n.group_id, '') "
+        "IN $tenant_namespaces)" in query
+    )
+    assert params["tenant_namespaces"] == ["tenant-a"]
+    assert "$group_ids" not in query
+    assert "group_ids" not in params
+    # Both twins are flagged now, so the Graphiti twin is excluded when its
+    # same-tenant queue twin exists (OPTIONAL MATCH style, Falkor-safe).
+    assert "OPTIONAL MATCH (_q:Episodic)" in query
+    assert "_q.resolved_episode_uuid = n.uuid" in query
+    assert "WITH n, _q WHERE _q IS NULL" in query
 
 
 def test_cf216_default_namespace_maps_to_the_empty_group_id() -> None:
     _query, params = _flagged_call("default")
-    assert params["group_ids"] == [""]
+    assert params["tenant_namespaces"] == ["default", ""]
 
 
 def test_cf216_unscoped_read_is_unchanged() -> None:
-    """Isolation is opt-in: an unspecified namespace must not add a tenant parameter/filter.
+    """Isolation is opt-in: an unspecified namespace must not filter to a tenant.
 
-    The shared View lifecycle predicate may still mention ``group_id`` to prove that a View and
-    each of its exact incoming evidence relationships belong to the same canonical tenant.
+    The shared tenant-scope fragment is a no-op when ``$tenant_namespaces`` is
+    ``None`` (``$tenant_namespaces IS NULL OR ...``), so the read stays
+    unscoped; no ``group_ids`` filter is added. The shared View lifecycle
+    predicate may still mention ``group_id`` to prove that a View and each of
+    its exact incoming evidence relationships belong to the same canonical
+    tenant.
     """
     query, params = _flagged_call(None)
     assert "$group_ids" not in query
     assert "group_ids" not in params
+    assert params["tenant_namespaces"] is None
+    assert (
+        "($tenant_namespaces IS NULL OR coalesce(n.namespace, n.group_id, '') "
+        "IN $tenant_namespaces)" in query
+    )
 
 
 def test_cf216_bootstrap_version_is_scoped_with_the_rows_it_describes() -> None:
@@ -150,8 +168,17 @@ def test_cf216_bootstrap_version_is_scoped_with_the_rows_it_describes() -> None:
     neo4j = _RecordingNeo4j(rows=[{"uuids": []}])
     MemoryQueryRepository(neo4j).fetch_flagged_memory_bootstrap_version(namespace="tenant-a")
     query, params = neo4j.calls[0]
-    assert "n.group_id IN $group_ids" in query
-    assert params["group_ids"] == ["tenant-a"]
+    assert (
+        "($tenant_namespaces IS NULL OR coalesce(n.namespace, n.group_id, '') "
+        "IN $tenant_namespaces)" in query
+    )
+    assert params["tenant_namespaces"] == ["tenant-a"]
+    assert "$group_ids" not in query
+    assert "group_ids" not in params
+    # The version must describe exactly the returned set, twin exclusion included.
+    assert "OPTIONAL MATCH (_q:Episodic)" in query
+    assert "_q.resolved_episode_uuid = n.uuid" in query
+    assert "WITH n, _q WHERE _q IS NULL" in query
 
 
 def test_cf216_tool_declares_namespace_so_the_pin_can_reach_it() -> None:
