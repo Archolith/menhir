@@ -71,7 +71,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/services/maintenance_scheduler_jobs.py: `MaintenanceJobsMixin._make_consolidate_personal_memory` (80-102) builds the consolidate job from the graph adapter, LLM, embed, k and budget; the other `_make_*` factories in the same file return the corresponding job awaitables."
+      "text": "src/menhir/services/maintenance_scheduler_jobs.py: `MaintenanceJobsMixin._make_consolidate_personal_memory` (80-102) builds the consolidate job from the graph adapter, LLM, embed, k and budget; the other `_make_*` factories in the same file return the corresponding job awaitables, except `_make_consolidate_lifecycle` (104) and `_make_decay_lifecycle` (117), which are async functions that await the lifecycle service and return a dict."
     }
   ],
   "audits": [

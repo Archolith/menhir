@@ -72,7 +72,7 @@
     },
     {
       "id": "I6",
-      "text": "Phase 3 handlers: src/menhir/api/routes_handlers.py phase3_run_impl requires the agent tier (:58), answers 503 when settings or the synchronous chat client are missing (:61-62, :86-90), refuses rather than pins a missing namespace because the run mutates (:93-96) and maps provider-unavailable errors to 503 (:127-136). phase3_status_impl and phase3_views_impl force the pinned namespace (:207, :223). phase3_reset_impl requires the operator tier, records the destructive op, calls delete_namespace, maps ValueError to 400 and then purges the turn evidence (:248-275). src/menhir/api/routes_support_status.py _require_phase3_adapter answers 503 without a graph adapter (:141-147)."
+      "text": "Phase 3 handlers: src/menhir/api/routes_handlers.py phase3_run_impl requires the agent tier (:58), answers 503 when settings or the synchronous chat client are missing (:61-62, :86-90), refuses a pinned caller that names a different namespace rather than forcing the pin, because the run mutates, while a missing namespace gets the caller's pin (require_namespace_target, core/tenancy.py:136-160) (:93-96) and maps provider-unavailable errors to 503 (:127-136). phase3_status_impl and phase3_views_impl force the pinned namespace (:207, :223). phase3_reset_impl requires the operator tier, records the destructive op, calls delete_namespace, maps ValueError to 400 and then purges the turn evidence (:248-275). src/menhir/api/routes_support_status.py _require_phase3_adapter answers 503 without a graph adapter (:141-147)."
     },
     {
       "id": "I7",
@@ -88,7 +88,7 @@
     },
     {
       "id": "I10",
-      "text": "Models: src/menhir/api/routes_support_recall.py RecallRequest bounds limit to 1..MAX_EXPLICIT_RECALL_RESULTS and the source and counted verdict limits to 0..50, defaults include_session to True and normalizes source_memory_sources (:14-52). src/menhir/api/routes_support_context.py MemoryRequest requires a non-empty bounded episode and a 1..256 char idempotency_key (:39-63), and EpisodeAdmissionRequest carries two caller-supplied ids that the server cannot verify (:126-141)."
+      "text": "Models: src/menhir/api/routes_support_recall.py RecallRequest bounds limit to 1..MAX_EXPLICIT_RECALL_RESULTS and the source and counted verdict limits to 0..50, defaults include_session to True and normalizes source_memory_sources (:14-52). src/menhir/api/routes_support_context.py MemoryRequest requires a non-empty bounded episode and accepts an optional idempotency_key that is 1..256 chars when supplied (:39-63), and EpisodeAdmissionRequest carries two caller-supplied ids that the server cannot verify (:126-141)."
     },
     {
       "id": "I11",

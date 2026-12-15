@@ -62,7 +62,7 @@
     },
     {
       "id": "I7",
-      "text": "Provider contract gate: if any of llm/embed/reranker lacks supports_graphiti_openai_contract(), the matching failure is appended (runtime_preflight.py:356-360) and collect_runtime_capabilities returns early with all four ready flags False (runtime_preflight.py:362-371)."
+      "text": "Provider contract gate: if any of llm/embed/reranker lacks supports_graphiti_openai_contract(), the matching failure is appended (runtime_preflight.py:356-360) and collect_runtime_capabilities returns early with graphiti_llm_ready, embedder_ready and reranker_ready False (venv_ready, graphiti_dependency_ready and neo4j_ready keep their computed values) (runtime_preflight.py:362-371)."
     },
     {
       "id": "I8",

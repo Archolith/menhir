@@ -64,7 +64,7 @@
     },
     {
       "id": "I6",
-      "text": "Resources: src/menhir/mcp/resources.py DependencyHealthResource and SystemMetadataResource require the operator tier (:289-312); LifecycleTraceResource and ProcessingQueueResource set refuse_when_pinned (:372-376, :405-409) because their backend reads take no namespace (:384, :417-418), while the memory, scope, search and type resources pass pinned_namespace() to every backend read (:321, :366, :457-459, :483-485, :508-515, :540-542). Lifecycle-trace details drop tracebacks unless the caller tier allows operator (:385-386, :396-398). _neo4j_dependency_snapshot redacts URI credentials (:235-253). RESOURCE_TYPES lists the nine resources registered by register_memory_resources (:553-570)."
+      "text": "Resources: src/menhir/mcp/resources.py DependencyHealthResource and SystemMetadataResource require the operator tier (:289-312); LifecycleTraceResource and ProcessingQueueResource set refuse_when_pinned (:372-376, :405-409) because their backend reads take no namespace (:384, :417-418), while SystemMetadataResource passes pinned_namespace() only to fetch_memory_overview (:321) and calls get_provider_config, get_queue_depth, get_failed_enrichment_count and scheduler_status_snapshot without a namespace (:322, :347-349), and the memory, scope, search and type resources pass pinned_namespace() to every backend read (:366, :457-459, :483-485, :508-515, :540-542). Lifecycle-trace details drop tracebacks unless the caller tier allows operator (:385-386, :396-398). _neo4j_dependency_snapshot redacts URI credentials (:235-253). RESOURCE_TYPES lists the nine resources registered by register_memory_resources (:553-570)."
     },
     {
       "id": "I7",

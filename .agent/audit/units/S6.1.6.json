@@ -65,7 +65,7 @@
     },
     {
       "id": "I7",
-      "text": "Error envelope and request ids: src/menhir/api/errors.py error_payload builds {error, detail, code, request_id} merged with optional extra (:13-29); request_id_for_request prefers request.state.request_id then the context variable (:32-36). src/menhir/api/request_context.py RequestContextMiddleware passes non-http scopes through untouched (:53-55), takes the id from an x-request-id header or a fresh uuid4 hex (:36-43, :57), binds it to a ContextVar reset in a finally (:58, :68-71) and echoes it on the response start unless already present (:60-66). A client-supplied header is used verbatim, with no length or character validation (:38-39)."
+      "text": "Error envelope and request ids: src/menhir/api/errors.py error_payload builds {error, detail, code, request_id} merged with optional extra (:13-29); request_id_for_request prefers request.state.request_id then the context variable (:32-36). src/menhir/api/request_context.py RequestContextMiddleware passes non-http scopes through untouched (:53-55), takes the id from an x-request-id header or a fresh uuid4 hex (:36-43, :57), binds it to a ContextVar reset in a finally (:58, :68-71) and echoes it on the response start unless already present (:60-66). A client-supplied header is decoded as latin-1 and stripped of surrounding whitespace, and otherwise used as given, with no length or character validation (:38-39)."
     }
   ],
   "audits": [

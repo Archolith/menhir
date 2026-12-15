@@ -70,7 +70,7 @@
     },
     {
       "id": "I6",
-      "text": "Resource gate: src/menhir/mcp/contracts_resource.py BaseJsonResource.execute refuses query-string auth outright (:82-85), an unbound tier (:86-92), an untrusted client identity (:94), a tier below required_tier (:95-98), a resource with no governing_tool (:103-105), a client not allowed the governing tool (:106-115) and, for refuse_when_pinned resources, any pinned client (:118-122), before building the payload (:123-125). pinned_namespace returns the pin or None for resource reads to pass into the backend explicitly (:54-62). resource_listed_for_request in src/menhir/mcp/contracts_scope.py applies the same conditions so a listing never shows a refused read (:109-125); tool_allowed_for_request lets a bound policy decide alone (:96-106)."
+      "text": "Resource gate: src/menhir/mcp/contracts_resource.py BaseJsonResource.execute refuses query-string auth outright (:82-85), an unbound tier (:86-92), an untrusted client identity (:94), a tier below required_tier (:95-98), a resource with no governing_tool (:103-105), a client not allowed the governing tool (:106-115) and, for refuse_when_pinned resources, any pinned client (:118-122), before building the payload (:123-125). pinned_namespace returns the pin or None for resource reads to pass into the backend explicitly (:54-62). resource_listed_for_request in src/menhir/mcp/contracts_scope.py applies the query-auth, governing-tool, tier and refuse_when_pinned conditions, skips the tier check when no tier is bound and has no trusted-identity check, so a listing can show a read that execute refuses (:109-125); tool_allowed_for_request lets a bound policy decide alone (:96-106)."
     },
     {
       "id": "I7",

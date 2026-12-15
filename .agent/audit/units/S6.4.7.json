@@ -76,7 +76,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/services/saga_reconcile_dispatcher_run.py: ReconcileRun (13-55) reports dry_run as a field (33) rather than hardcoding it, and an aborted run is flagged by aborted (37) so it is never write-ready; as_dict (40-55) serializes the whole pass."
+      "text": "src/menhir/services/saga_reconcile_dispatcher_run.py: ReconcileRun (13-55) reports dry_run as a field (33) rather than hardcoding it, and an aborted run is flagged by aborted (37); ReconcileRun itself does not tie aborted to write_ready (independent fields), the dispatcher turns aborted into a blocking reason (services/saga_reconcile_dispatcher.py:366-367) so write_ready is computed false (:396); as_dict (40-55) serializes the whole pass."
     },
     {
       "id": "I10",

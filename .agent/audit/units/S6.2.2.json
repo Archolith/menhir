@@ -62,7 +62,7 @@
     },
     {
       "id": "I4",
-      "text": "A REST route with no tool mapping is refused to an allowlisted client."
+      "text": "A REST route with no tool mapping is refused to an allowlisted client, except for routes in EXEMPT_ROUTES and the internal dispatch path (api/route_tools.py:83-84)."
     },
     {
       "id": "I5",
@@ -70,7 +70,7 @@
     },
     {
       "id": "I6",
-      "text": "Every internal backend operation is listed in an explicit tier set; an unlisted operation defaults to readonly (#1269)."
+      "text": "The operator and agent tier sets list explicit internal backend operations; any operation in neither set defaults to readonly (api/routes_support_admin.py:220-225), and the assert at :174 checks only that both sets are subsets of _BACKEND_METHODS (#1269)."
     }
   ],
   "audits": [

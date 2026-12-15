@@ -58,7 +58,7 @@
     },
     {
       "id": "I2",
-      "text": "The pin is resolved from the session's client name against the configured map with lower-cased keys, through one resolver (pinned_namespace_for), which service_access.get_pinned_namespace delegates to."
+      "text": "The pin is resolved from the session's client name against the configured map with lower-cased keys, through one resolver (pinned_namespace_for, core/tenancy.py:46), which core.tenancy.pinned_namespace calls and mcp.service_access.get_pinned_namespace (service_access.py:304) delegates to through that function."
     },
     {
       "id": "I3",

@@ -67,7 +67,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Exactly one auth mode owns protected traffic, chosen by the precedence OAuth, client token, static keys, none; under OAuth or client-token modes static keys and self-declared identity headers are not honoured."
+      "text": "Exactly one auth mode owns protected traffic, chosen by the precedence OAuth, client token, static keys, none; under OAuth or client-token modes static keys and self-declared identity headers are not honoured for protected traffic (in client-token mode the admin path still accepts the static operator key, api/auth_client_token.py:59)."
     },
     {
       "id": "I2",

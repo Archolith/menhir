@@ -67,7 +67,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 417-532: _transition is a compare-and-set matching op_id, state IN allowed_from and, for PREPARED rows, owner_token IS NULL OR owner_token = token; a zero-row update changes nothing and raises StaleTransitionError (owner_mismatch or illegal_transition, lines 509-519), except when the row is already in to_state, which is an idempotent no-op (lines 497-508); leaving PREPARED retires owner_token, owner_heartbeat_at and owner_lease_expires_at lines 468-476; participant locks are deleted only for COMMITTED, REVERSED or FAILED lines 525-528, so NEEDS_REVIEW keeps the fence."
+      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 417-532: _transition is a compare-and-set matching op_id, state IN allowed_from and, for PREPARED rows, owner_token IS NULL OR owner_token = token; a zero-row update changes nothing and raises StaleTransitionError (owner_mismatch or illegal_transition, lines 509-519), except when the row is already in to_state, which is an idempotent no-op unless to_state is COMMITTED and another owner's token resolved it, which raises StaleTransitionError (lines 497-508); leaving PREPARED retires owner_token, owner_heartbeat_at and owner_lease_expires_at lines 468-476; participant locks are deleted only for COMMITTED, REVERSED or FAILED lines 525-528, so NEEDS_REVIEW keeps the fence."
     },
     {
       "id": "I8",
@@ -75,7 +75,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 255-284: record_attempt increments attempt_count only for PREPARED rows with owner_token NULL or equal to the caller's token; it returns False for terminal rows or other owners and raises GraphOperationError only for a missing operation."
+      "text": "src/menhir/infrastructure/graph_operations_transitions.py lines 255-284: record_attempt increments attempt_count only for PREPARED rows with owner_token NULL or equal to the caller's token; it returns False for terminal rows or other owners and raises GraphOperationError for a missing operation (line 283) and, through _require_token (line 265; defined at line 60), for a missing or blank owner_token."
     },
     {
       "id": "I10",

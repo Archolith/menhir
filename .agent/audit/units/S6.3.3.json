@@ -70,7 +70,7 @@
     },
     {
       "id": "I8",
-      "text": "Token budget and fencing in src/menhir/cli/output.py: CONTEXT_RESERVE_FRACTION = 0.6 reserves a context floor (37, 357), list trimming cuts only between entries (500-523), recalled context is labelled untrusted DATA and triple backticks are replaced (50-53, 560), and wrap_hook_response always sets continue: true (599-628)."
+      "text": "Token budget and fencing in src/menhir/cli/output.py: CONTEXT_RESERVE_FRACTION = 0.6 reserves a context floor (37, 357), list trimming cuts between entries, except that a lone oversized first entry is char-trimmed unless it carries advisory or review text, in which case it is dropped (500-523), recalled context is labelled untrusted DATA and triple backticks are replaced (50-53, 560), and wrap_hook_response always sets continue: true (599-628)."
     },
     {
       "id": "I9",
@@ -78,7 +78,7 @@
     },
     {
       "id": "I10",
-      "text": "Direct Graphiti preference in src/menhir/cli/bootstrap.py: the direct Graphiti/ContextBuilderService path is attempted first and BackendContextBuilder is only a fallback when Graphiti is unavailable and a backend URL is configured (98-145)."
+      "text": "Direct Graphiti preference in src/menhir/cli/bootstrap.py: outside the falkor-backend-with-backend-URL case, where BackendContextBuilder is returned before any direct attempt (66-75), the direct Graphiti/ContextBuilderService path is attempted first and BackendContextBuilder is only a fallback when Graphiti is unavailable and a backend URL is configured (98-145)."
     }
   ],
   "audits": [
