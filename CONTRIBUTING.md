@@ -29,7 +29,7 @@ running a local Neo4j.
 CI runs these jobs on pull requests (`.github/workflows/tests.yml`); stdio E2E runs only on
 `release/*` pull requests, nightly and by hand, and docs-only pull requests skip the online and
 other-platform test steps (see [README.md](README.md#ci-and-merging)). Run the jobs that cover
-your change before you push.
+your change before you push. Before pushing, run `bash scripts/preflight.sh` (about a minute; `PYTHON=...` to pick an interpreter) to run the lint, quality-ratchet, and guard-test steps locally.
 
 | Job | Command |
 |---|---|

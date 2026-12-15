@@ -33,7 +33,11 @@ from pathlib import Path
 
 from menhir.snapshot.archive_plan import PlannedEntry, plan_archive
 from menhir.snapshot.extraction_lease import ExtractionLease, LeaseStore
-from menhir.snapshot.extraction_writer import ExtractionError, materialize
+from menhir.snapshot.extraction_writer import (
+    ERR_ROOT_EXISTS,
+    ExtractionError,
+    materialize,
+)
 from menhir.snapshot.protocol import PROVISIONAL_LIMITS, SnapshotLimits
 
 __all__ = [
@@ -96,6 +100,9 @@ def run_extraction(
     is a production module that can take that branch in production. Tests substitute a child that
     hangs or dies; nothing in this file knows it is being tested.
     """
+    if root.exists():
+        raise ExtractionError(ERR_ROOT_EXISTS, "the extraction root already exists")
+
     job = json.dumps(
         {
             "archive_path": str(archive_path),
@@ -159,6 +166,13 @@ def run_extraction(
             "the extraction worker did not return a readable result",
         ) from exc
 
+    if not isinstance(reply, dict):
+        shutil.rmtree(root, ignore_errors=True)
+        raise ExtractionError(
+            ERR_WORKER_UNREADABLE,
+            "the extraction worker did not return a readable result",
+        )
+
     if not reply.get("ok"):
         # A refusal the child reached in an orderly way: it cleaned its own root, so the parent
         # does not. Its code travels; its message does not.
@@ -166,12 +180,19 @@ def run_extraction(
             str(reply.get("code") or ERR_WORKER_CRASHED), "the extraction was refused"
         )
 
-    return WorkerOutcome(
-        root=Path(reply["root"]),
-        file_count=int(reply["file_count"]),
-        total_bytes=int(reply["total_bytes"]),
-        digests=dict(reply.get("digests") or {}),
-    )
+    try:
+        return WorkerOutcome(
+            root=Path(reply["root"]),
+            file_count=int(reply["file_count"]),
+            total_bytes=int(reply["total_bytes"]),
+            digests=dict(reply.get("digests") or {}),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        shutil.rmtree(root, ignore_errors=True)
+        raise ExtractionError(
+            ERR_WORKER_UNREADABLE,
+            "the extraction worker did not return a readable result",
+        ) from exc
 
 
 def _main() -> int:

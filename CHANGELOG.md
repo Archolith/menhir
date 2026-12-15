@@ -10,6 +10,17 @@
   episode for review, transient ones requeue, unknown ones stay retryable under the attempt cap.
 - FalkorDBLite publish writes the publish_seq bump and the twin link in one final statement, so a
   mid-publish failure leaves no commit marker. Graphiti's own entity writes are still not rolled back.
+## 2026-12-15 - Snapshot promotion, extraction worker and writer hardening
+
+- `promote_snapshot` reads the view generation before building, so a promotion that landed during
+  the build is refused as superseded. It runs `verify_before_flip` on reused COMPLETE roots and
+  `verify_after_flip` on an already-current retry. Cancellation and `KeyboardInterrupt` propagate
+  unchanged instead of becoming `PromotionError`; a post-flip interrupt still compensates first.
+- `materialize` refuses a plan over `max_file_count`, creates its root with an atomic `mkdir` so a
+  racer's root is never deleted, and refuses an entry path that resolves to the root.
+- `run_extraction` refuses a pre-existing root before spawning the child and maps malformed
+  replies to `ERR_WORKER_UNREADABLE`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
 ## 2026-12-15 - Enrichment steps and retry policy fixes (S1 audit lane 8)
 
@@ -316,19 +327,4 @@
 - `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
   `test_local_scanning_is_untouched_by_this_work`.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-13 - Preview and stage project structure from a local scanner
-
-- Added a standalone scanner and `menhir sync . --check --observation` for offline review.
-  Use `--send-observation PROJECT_KEY` to send structural metadata to an enabled MCP receiver.
-  A validation receipt leaves the graph unchanged. Plain sync still uploads source archives.
-- The observation is lossless for the scan: it carries signatures, first docstring lines,
-  descriptions, decorators, overloads, every edge and all coverage lists, and
-  `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
-  same graph. Validation enforces safety bounds and refuses the whole observation instead of
-  dropping rows. No file contents or source bodies are sent. A signature ends where the
-  declaration's body begins (tree-sitter languages cut at the body node, whitespace collapsed,
-  160 characters at most); a declaration with no body keeps its first source line. Scanner
-  schema version 13 invalidates stored fingerprints so projects re-scan.
-- Local `ingest_project` continues to use the shared scanner directly.
 
