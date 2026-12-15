@@ -131,7 +131,7 @@ class _Tx:
             return []
         if query == RECHECK_CYPHER:
             return [{
-                "q_found": True, "state": "ENRICHING", "owner": "w", "instant_ok": True,
+                "q_found": True, "node_key": "ns", "state": "ENRICHING", "owner": "w", "instant_ok": True,
                 "no_marker": True, "epoch": 3, "erasing_ops": 0,
             }]
         if query == READY_TWIN_READ_CYPHER:

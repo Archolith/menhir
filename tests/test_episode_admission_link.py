@@ -95,6 +95,7 @@ def _evidence(**overrides):
     row = {
         "turn_id": "turn-1",
         "role": "user",
+        "declarant": "user",
         "text": _GROUNDED_TEXT,
         "session_id": "session-1",
         "namespace": None,

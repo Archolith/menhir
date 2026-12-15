@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from menhir.domain.self_identity import SelfSubjectEndpointCollisionError
 from menhir.infrastructure.episode_repository import is_context_window_error_text
+from menhir.infrastructure.fence_reasons import PERMANENT_FENCE_REASONS
 from menhir.infrastructure.openai_rate_limit import (
     QUOTA_REASON_CODE,
     TRANSIENT_PAYMENT_REASON_CODE,
@@ -156,13 +157,58 @@ def is_session_window_refusal(error: object | None, *, error_type: object | None
     return any(marker in text for marker in _SESSION_WINDOW_REFUSAL_MARKERS)
 
 
+_FENCE_TYPE_NAMES = frozenset({"publishfenced", "fencelost", "copyfenced"})
+_FENCE_PREFIXES = ("publish_fenced:", "fence_lost:", "copy_fenced:")
+_FENCE_TYPE_TO_PREFIX = {
+    "publishfenced": "publish_fenced",
+    "fencelost": "fence_lost",
+    "copyfenced": "copy_fenced",
+}
+
+
+def _fence_type_name(error: object | None) -> str | None:
+    """The fence type name for ``error``, including PublishFenced/FenceLost/CopyFenced subclasses.
+
+    Matched on type name only, like the existing classification checks; no publish_fence import
+    is used here to avoid import cycles.
+    """
+    if error is None or not isinstance(error, BaseException):
+        return None
+    name = type(error).__name__.lower()
+    if name in _FENCE_TYPE_NAMES:
+        return name
+    for base in type(error).__mro__[1:]:
+        if base.__name__.lower() in _FENCE_TYPE_NAMES:
+            return base.__name__.lower()
+    return None
+
+
+def _fence_reason_from_text(text: str) -> str | None:
+    """Extract the reason from persisted fence text such as ``publish_fenced: uuid_not_reserved``."""
+    for prefix in _FENCE_PREFIXES:
+        if text.startswith(prefix):
+            reason = text[len(prefix) :].strip().lstrip(":").strip()
+            return reason or None
+    return None
+
+
 def persisted_failure_text(error: BaseException) -> str:
     """The processing_error text for ``error``, classified the same way the exception is.
 
-    The retry poller re-grades only this text. A transient 402 whose only sign is a Retry-After
-    hint leaves nothing in ``str(error)`` to match, so it gets the reason code as a prefix.
+    Fence exceptions are persisted as ``publish_fenced: <reason>``,
+    ``fence_lost: <reason>`` or ``copy_fenced: <reason>`` so the retry poller, which re-grades
+    only this text, reaches the same verdict as the exception classifier. A transient 402 whose
+    only sign is a Retry-After hint leaves nothing in ``str(error)`` to match, so it gets the
+    reason code as a prefix.
     """
+    fence_type = _fence_type_name(error)
     text = str(error)
+    if fence_type is not None:
+        prefix = _FENCE_TYPE_TO_PREFIX[fence_type]
+        reason = str(getattr(error, "reason", None) or text)
+        if not text.lower().startswith(prefix + ":"):
+            return f"{prefix}: {reason}"
+        return text
     if (
         find_transient_payment_refusal(error) is not None
         and TRANSIENT_PAYMENT_REASON_CODE not in text.lower()
@@ -177,6 +223,25 @@ def classify_enrichment_failure(error: object | None, *, error_type: object | No
     # No error and no type: nothing to grade. A bare type (error=None, error_type=...) is graded
     # below like any other failure, so a typed deadline or budget refusal is never requeued.
     if error is None and error_type is None:
+        return "retryable"
+
+    # Fence vetoes are graded by reason, before the marker lists: a reason such as "timeout" must
+    # not be substring-graded. Retryable fence failures are requeued and bounded by
+    # TRANSIENT_RETRY_CAP in menhir.services.scheduler_tasks_conflicts.py.
+    fence_type = _fence_type_name(error)
+    if fence_type is None and error_type is not None:
+        bare = _normalize_error_type(None, error_type)
+        if bare in _FENCE_TYPE_NAMES:
+            fence_type = bare
+    error_text = _normalize_error_text(error)
+    if fence_type is not None or error_text.startswith(_FENCE_PREFIXES):
+        reason = (
+            str(getattr(error, "reason", None) or "")
+            if isinstance(error, BaseException)
+            else ""
+        ) or _fence_reason_from_text(error_text)
+        if reason in PERMANENT_FENCE_REASONS:
+            return "manual_review"
         return "retryable"
 
     # A deterministic transport collision needs an operator decision, not another extraction.

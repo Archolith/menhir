@@ -14,6 +14,7 @@ erased beyond which subject keys were targeted.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 import threading
@@ -71,7 +72,7 @@ def suppressed_node_uuids(db_path, candidates) -> frozenset[str]:
     if not wanted:
         return frozenset()
     try:
-        with connect_telemetry_db(db_path) as conn:
+        with contextlib.closing(connect_telemetry_db(db_path)) as conn, conn:
             # No table means no erasure has ever been recorded against this database, so
             # nothing is suppressed. That is positive evidence, not a failure -- unlike a query
             # error, which cannot distinguish "no erasures" from "cannot tell". Treating the
@@ -144,7 +145,7 @@ class ErasureSubjectStore:
             if self._initialized:
                 return
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
-            with connect_telemetry_db(self.db_path) as conn:
+            with contextlib.closing(connect_telemetry_db(self.db_path)) as conn, conn:
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS erasure_subjects (
@@ -305,7 +306,7 @@ class ErasureSubjectStore:
         if unpurged_only:
             sql += " AND purged_at IS NULL"
         sql += " ORDER BY id ASC"
-        with connect_telemetry_db(self.db_path) as conn:
+        with contextlib.closing(connect_telemetry_db(self.db_path)) as conn, conn:
             if not _has_table(conn, "erasure_subjects"):
                 return []
             conn.row_factory = sqlite3.Row
@@ -328,7 +329,7 @@ class ErasureSubjectStore:
         found: set[tuple[str, str]] = set()
         if not by_kind:
             return found
-        with connect_telemetry_db(self.db_path) as conn:
+        with contextlib.closing(connect_telemetry_db(self.db_path)) as conn, conn:
             inventory = _has_table(conn, "erasure_subjects")
             denied = _has_table(conn, "erased_subject_denylist")
             for kind, candidates in by_kind.items():
@@ -355,7 +356,7 @@ class ErasureSubjectStore:
 
     def count_unpurged(self, op_id: str) -> int:
         """Count the op's rows still awaiting purge."""
-        with connect_telemetry_db(self.db_path) as conn:
+        with contextlib.closing(connect_telemetry_db(self.db_path)) as conn, conn:
             if not _has_table(conn, "erasure_subjects"):
                 return 0
             row = conn.execute(

@@ -91,36 +91,40 @@ class BackendReadsMixin:
         return ensure_evidence_lifecycle_schema(self._store)
 
     def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+        from menhir.domain.namespace import normalize_namespace
         from menhir.infrastructure.memory_queries import (
             NAMESPACE_ERASE_PREDICATE,
             NAMESPACE_SUBORDINATES_CALL,
         )
 
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
         rows = self._store.execute(
             "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
             + " WITH collect(DISTINCT n) AS direct "
             + NAMESPACE_SUBORDINATES_CALL
             + " RETURN size(direct) + size(subs) AS total",
-            params={"group_id": group_id, "namespace": namespace},
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return int(rows[0].get("total", 0)) if rows else 0
 
     def count_namespace_by_label(
         self, group_id: str, *, namespace: str | None = None
     ) -> dict[str, int]:
+        from menhir.domain.namespace import normalize_namespace
         from menhir.infrastructure.memory_queries import (
             NAMESPACE_ERASE_PREDICATE,
             NAMESPACE_PRIMARY_LABEL_CASE,
             NAMESPACE_SUBORDINATES_CALL,
         )
 
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
         rows = self._store.execute(
             "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
             + " WITH collect(DISTINCT n) AS direct "
             + NAMESPACE_SUBORDINATES_CALL
             + " UNWIND direct + subs AS n "
             "RETURN " + NAMESPACE_PRIMARY_LABEL_CASE + " AS label, count(n) AS total",
-            params={"group_id": group_id, "namespace": namespace},
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return {
             str(r["label"]): int(r.get("total", 0) or 0)
@@ -147,18 +151,20 @@ class BackendReadsMixin:
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
+        from menhir.domain.namespace import normalize_namespace
         from menhir.infrastructure.memory_queries import (
             NAMESPACE_ERASE_PREDICATE,
             NAMESPACE_SUBORDINATES_CALL,
         )
 
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
         rows = self._store.execute(
             "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
             + " WITH collect(DISTINCT n) AS direct "
             + NAMESPACE_SUBORDINATES_CALL
             + " UNWIND direct + subs AS n "
             "WITH n WHERE n.uuid IS NOT NULL RETURN DISTINCT n.uuid AS uuid",
-            params={"group_id": group_id, "namespace": namespace},
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
 

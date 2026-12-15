@@ -35,10 +35,13 @@ def test_falkor_erasure_and_publish_fence_offline_dispatch(tmp_path, monkeypatch
             return [{"key": "tenant-a"}]
         if "COPY_RECHECK" in query or "AS marked" in query:
             return [{"epoch": 2, "erasing_ops": 0, "marked": []}]
+        if "AS node_key" in query and "AS q_found" not in query:
+            return [{"node_key": "tenant-a"}]
         if "AS q_found" in query:
             return [
                 {
                     "q_found": True,
+                    "node_key": "tenant-a",
                     "state": "ENRICHING",
                     "owner": "w1",
                     "instant_ok": True,

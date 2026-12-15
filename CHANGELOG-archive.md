@@ -1,3 +1,24 @@
+## 2026-12-13 - One file-selection ruleset for local ingest and client scans
+
+- `ProjectScanner.scan` now selects files exactly as the client observation scan does, so
+  `ingest_project` and `menhir sync --observation` index the same files and report the same
+  `omitted_files`. Inside a Git work tree that does not ignore the directory (linked worktrees
+  included) the candidates are tracked files plus untracked files Git does not ignore
+  (`git ls-files`); elsewhere the walk applies the root's own `.gitignore`. Both modes omit
+  secret-named files (`.env`, keys), symlinks and junctions, reserved, `:` and case-colliding
+  names, and files over 2 MB, and count them. Git mode needs the git executable; without it
+  the scan uses the walk with the root `.gitignore`. Other git failures (timeout, non-zero
+  exit, unreadable index, unmerged entries) refuse the scan. Behaviour change for local ingest: secret-named and oversize files and
+  in-root file symlinks are no longer indexed, untracked files in a repository now are, and a
+  parent repository's ignore rules apply to a subdirectory scanned on its own.
+- `scan_observation` is the shared scan plus client-only refusals (transfer limits, missing
+  parser). `snapshot/observation_scan._Selector`, the tracked-files helper and the "no tracked
+  files" refusal are gone. A `go.mod` is read through the scan reader and only when selected.
+  Scanner schema version 14 invalidates stored fingerprints so projects re-scan.
+- `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
+  `test_local_scanning_is_untouched_by_this_work`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Preview and stage project structure from a local scanner
 
 - Added a standalone scanner and `menhir sync . --check --observation` for offline review.

@@ -82,6 +82,7 @@ def evaluate_user_tier_claim(
     - Deny (downgrade to agent_inference) when:
       * turn_evidence is None
       * turn_evidence["role"] != "user"
+      * turn_evidence["declarant"] != "user"
       * session/namespace mismatch (when both are non-empty)
       * claimed_text is not grounded in turn_evidence["text"]
     - On deny: effective_source="agent_inference" (0.5 tier, same as regular agent_inference).
@@ -109,6 +110,7 @@ def evaluate_user_tier_claim(
 
     turn_id = str(turn_evidence.get("turn_id") or "")
     role = str(turn_evidence.get("role") or "")
+    declarant = str(turn_evidence.get("declarant") or "")
     text = str(turn_evidence.get("text") or "")
 
     # Role mismatch -> deny.
@@ -117,6 +119,14 @@ def evaluate_user_tier_claim(
             granted=False,
             effective_source="agent_inference",
             reason=f"turn role is {role!r}, not 'user'",
+            turn_evidence_uuid=turn_id or None,
+        )
+
+    if declarant != "user":
+        return AdmissionVerdict(
+            granted=False,
+            effective_source="agent_inference",
+            reason=f"turn declarant is {declarant!r}, not 'user'",
             turn_evidence_uuid=turn_id or None,
         )
 
