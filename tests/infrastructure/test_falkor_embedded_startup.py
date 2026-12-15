@@ -754,6 +754,35 @@ def test_hook_cli_run_surfaces_falkor_busy_backend_url_hint(
     assert "MENHIR_BACKEND_URL" in combined
 
 
+def test_hook_cli_run_redacts_credential_in_exception_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Driving `menhir hook run` via CliRunner must surface the exception message with any
+    credential redacted in both stderr and the degraded payload, never the secret itself."""
+    from typer.testing import CliRunner
+
+    from menhir.cli import hook as cli_hook
+
+    secret = "ghp_" + "A1" * 18
+
+    def _raise_with_secret(**_kwargs: Any) -> None:
+        raise RuntimeError(f"backend exploded token {secret} while recalling")
+
+    monkeypatch.setattr(cli_hook, "_run_prompt_impl", _raise_with_secret)
+
+    runner = CliRunner()
+    result = runner.invoke(
+        cli_hook.hook_app,
+        ["run", "--frequency", "0", "--event", "prompt"],
+        input='{"session_id": "s-secret", "prompt": "check secret scrub"}',
+    )
+    assert result.exit_code == 0
+    assert secret not in (result.stdout or "")
+    assert secret not in (result.stderr or "")
+    assert "[REDACTED" in (result.stdout or "")
+    assert "[REDACTED" in (result.stderr or "")
+
+
 def test_turn_capture_routes_over_http_for_falkor_with_pinned_namespace(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

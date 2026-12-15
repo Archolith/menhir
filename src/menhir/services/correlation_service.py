@@ -29,6 +29,7 @@ from typing import Any, TYPE_CHECKING
 
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.graphiti_candidate_capture import report_read
+from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.telemetry import record_mcp_event
 
 from menhir.services import auto_mutation_policy as amp
@@ -64,6 +65,9 @@ if TYPE_CHECKING:
     from menhir.services.merge_coordinator import MergeCoordinator
 
 logger = logging.getLogger(__name__)
+
+#: A hung identity judge must not stall correlation; a timed-out vote is None, which blocks the merge.
+_LLM_CALL_TIMEOUT_S = 60.0
 
 
 # ---------------------------------------------------------------------------
@@ -546,12 +550,21 @@ class CorrelationService(CorrelationChecksMixin):
         # metadata/meta_a/meta_b already fetched above for the promoted-node veto.
         judge_votes = []
         for judge_id in range(3):  # k=3
-            vote = await self._llm.confirm_same_entity(
-                name_a=str(meta_a.get("name") or ""),
-                content_a=str(meta_a.get("summary") or meta_a.get("content") or ""),
-                name_b=str(meta_b.get("name") or ""),
-                content_b=str(meta_b.get("summary") or meta_b.get("content") or ""),
-            )
+            try:
+                vote = await await_with_backoff_aware_timeout(
+                    self._llm.confirm_same_entity(
+                        name_a=str(meta_a.get("name") or ""),
+                        content_a=str(meta_a.get("summary") or meta_a.get("content") or ""),
+                        name_b=str(meta_b.get("name") or ""),
+                        content_b=str(meta_b.get("summary") or meta_b.get("content") or ""),
+                    ),
+                    timeout_s=_LLM_CALL_TIMEOUT_S,
+                )
+            except TimeoutError:
+                logger.warning(
+                    "Identity judge timed out for %s <-> %s; vote abstains", survivor_uuid, absorbed_uuid
+                )
+                vote = None
             judge_votes.append(vote)
             # CF-96: uuids, not names. This is the finding's demonstrated leak -- two entity
             # names rendered through unquoted %s, which `redact_log_line` cannot see because it

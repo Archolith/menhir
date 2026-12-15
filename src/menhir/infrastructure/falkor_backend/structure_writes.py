@@ -15,11 +15,17 @@ class StructureWritesMixin:
         scan: Any,
         session_id: str,
         user_id: str,
+        *,
+        host: str | None = None,
+        observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> dict[str, int]:
         from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
         from menhir.infrastructure.structure_write_fence import (
+            WRITE_AUTH_SYSTEM,
             IdentityClaim,
             StaleStructureScan,
+            WriteAttribution,
             admit_structure_writer,
             release_structure_writer,
         )
@@ -36,7 +42,7 @@ class StructureWritesMixin:
             project_id=str(scan.project_id),
             root_key=root_key_for(str(getattr(scan, "root_path", "") or "")),
             generation=int(getattr(scan, "identity_generation", 0) or 0),
-            host=binding_host(),
+            host=host or binding_host(),
         )
         generation = getattr(scan, "scan_generation", None)
         if generation is None:
@@ -44,11 +50,16 @@ class StructureWritesMixin:
                 "Structure scan has no graph-issued generation. Begin a fresh scan before "
                 "traversal; a captured payload cannot be authorized at write time."
             )
+        if attribution is None:
+            attribution = WriteAttribution(by=user_id, source=session_id, auth=WRITE_AUTH_SYSTEM)
         handle = admit_structure_writer(
             self._store, label=str(getattr(scan, "name", "") or ""), claim=claim
         )
         try:
-            return self._store.publish_project(claim, scan, session_id, user_id)
+            return self._store.publish_project(
+                claim, scan, session_id, user_id, observation_at=observation_at,
+                attribution=attribution,
+            )
         finally:
             release_structure_writer(self._store, handle)
 
@@ -114,6 +125,8 @@ class StructureWritesMixin:
         *,
         claim: Any,
         scan_generation: int,
+        observation_at: int | None = None,
+        attribution: object | None = None,
     ) -> bool:
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
@@ -126,6 +139,7 @@ class StructureWritesMixin:
             return StructureGraphWriter(self._store).refresh_indexed_binding(
                 project_name, fingerprint, commit, repository, dirty,
                 project_id=claim.project_id, claim=claim, scan_generation=scan_generation,
+                observation_at=observation_at, attribution=attribution,
             )
         finally:
             release_structure_writer(self._store, handle)

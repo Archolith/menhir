@@ -111,7 +111,7 @@ def _read(repo, uuid):
         "read_type": row["read_type"], "read_edge_count": row["read_edge_count"],
         "read_sharpness": row["read_sharpness"], "read_recency": row["read_recency"],
         "requires_target_date": False, "read_rel_count": row["read_rel_count"],
-        "read_rel_signatures": sorted(set(row["sigs"])),
+        "read_rel_signatures": sorted(row["sigs"]),
     }
 
 

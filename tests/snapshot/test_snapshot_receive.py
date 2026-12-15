@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -209,7 +211,7 @@ def test_non_base64_is_refused(receiver: StagingReceiver) -> None:
     with pytest.raises(ReceiveError) as excinfo:
         receiver.put_chunk(
             upload_id=record.upload_id, principal="alice", index=0,
-            data_b64="not base64 !!", declared_len=8, digest=sha256_hex(b"x"),
+            data_b64="not base64!!", declared_len=8, digest=sha256_hex(b"x"),
         )
 
     assert excinfo.value.code == ERR_CHUNK_ENCODING
@@ -396,6 +398,10 @@ def test_bytes_with_no_record_are_reclaimed_not_adopted(tmp_path: Path, clock: F
     orphan = root / "deadbeefdeadbeefdeadbeefdeadbeef"
     orphan.mkdir(parents=True)
     (orphan / "blob").write_bytes(b"x" * 100)
+    # Age it past the orphan grace: a fresh recordless directory may be a reservation in flight.
+    old = time.time() - 3600
+    os.utime(orphan / "blob", (old, old))
+    os.utime(orphan, (old, old))
 
     counts = receiver.sweep()
 
@@ -640,6 +646,9 @@ def test_a_half_written_record_is_not_adopted_as_state(tmp_path: Path, clock: Fa
     torn = root / ("a" * 32)
     torn.mkdir()
     (torn / "record.json.tmp").write_text('{"upload_id": "incomp', encoding="utf-8")
+    old = time.time() - 3600  # past the orphan grace
+    os.utime(torn / "record.json.tmp", (old, old))
+    os.utime(torn, (old, old))
 
     receiver = StagingReceiver(root, limits=_LIMITS, clock=clock)
     receiver.sweep()

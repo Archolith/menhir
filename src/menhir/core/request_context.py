@@ -59,6 +59,23 @@ def get_request_auth_mode() -> str:
     return _request_auth_mode.get()
 
 
+#: Auth modes whose caller identity the server itself established (a registered client token or an
+#: OAuth grant). Every other mode -- the shared static key (``header``/``query``/``admin``) or no
+#: auth at all -- takes the user id from a header the caller chose.
+_VERIFIED_IDENTITY_AUTH_MODES = frozenset({"client_token", "oauth"})
+
+
+def request_write_auth() -> str:
+    """``verified`` or ``self_declared``: how far this request's user id can be trusted.
+
+    Values match ``structure_write_fence.WRITE_AUTH_*``. Background writes with no request do
+    not call this; they pass the ``system`` label explicitly.
+    """
+    if _request_auth_mode.get() in _VERIFIED_IDENTITY_AUTH_MODES:
+        return "verified"
+    return "self_declared"
+
+
 def bind_request_tier(tier: str) -> Token[str]:
     """Bind the resolved authorization tier for the current request."""
 

@@ -88,12 +88,21 @@ class EntityReadMixin:
         )
         return str(rows[0]["root_path"]) if rows and rows[0].get("root_path") else None
 
+    def get_structure_existing_names(self, project_name: str, project_id: str) -> list[str]:
+        """Other structure names *project_id* already owns, for the pre-scan rename refusal."""
+        from menhir.infrastructure.structure_write_fence import structure_existing_names
+
+        return structure_existing_names(self._store, project_name, project_id)
+
     def list_structure_projects(self) -> list[dict[str, Any]]:
         """Return all ingested structural project entities."""
         rows = self._store.execute(
             """
             MATCH (n:Entity {structure_role: 'project'})
+            OPTIONAL MATCH (pi:ProjectIdentity {project_id: n.structure_project_id})
             RETURN n.structure_project AS name, n.content AS description,
+                   pi.last_write_by AS lw_by, pi.last_write_source AS lw_source,
+                   pi.last_write_auth AS lw_auth, pi.last_write_at AS lw_at,
                    coalesce(properties(n)['stack'], '') AS stack,
                    coalesce(properties(n)['root_path'], '') AS root_path,
                    properties(n)['files_eligible'] AS files_eligible,
@@ -111,10 +120,35 @@ class EntityReadMixin:
                 "files_eligible": r.get("files_eligible"),
                 "files_indexed": r.get("files_indexed"),
                 "partial_index": bool(r.get("partial_index")),
+                "last_write": (
+                    {
+                        "by": r.get("lw_by"),
+                        "source": r.get("lw_source"),
+                        "auth": r.get("lw_auth"),
+                        "at": r.get("lw_at"),
+                    }
+                    if r.get("lw_by") is not None
+                    else None
+                ),
             }
             for r in rows
             if r.get("name")
         ]
+
+    def remote_structure_project_names(self) -> set[str]:
+        """Names of structure projects whose identity is bound to a remote host (any state)."""
+        from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX
+
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            WHERE p.bound_host STARTS WITH $remote_prefix
+            RETURN DISTINCT n.structure_project AS name
+            """,
+            {"remote_prefix": REMOTE_HOST_PREFIX},
+        )
+        return {str(r["name"]) for r in rows if r.get("name")}
 
     def list_orphan_structure_projects(self) -> list[dict[str, Any]]:
         """Return structure_project values that have entities but no project entity."""
@@ -146,7 +180,7 @@ class EntityReadMixin:
                        sym.symbol_line AS line, sym.symbol_parent AS parent,
                        sym.symbol_decorator AS decorator,
                        sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
+                ORDER BY sym.structure_path, sym.symbol_line, sym.name
                 """,
                 {"p": project},
             )
@@ -167,7 +201,7 @@ class EntityReadMixin:
                        sym.symbol_line AS line, sym.symbol_parent AS parent,
                        sym.symbol_decorator AS decorator,
                        sym.structure_path AS fqpath
-                ORDER BY sym.structure_path, sym.symbol_line
+                ORDER BY sym.structure_path, sym.symbol_line, sym.name
                 """,
                 {"p": project, "prefix": path},
             )
@@ -189,7 +223,7 @@ class EntityReadMixin:
                        sym.symbol_line AS line, sym.symbol_parent AS parent,
                        sym.symbol_decorator AS decorator,
                        sym.structure_path AS fqpath
-                ORDER BY sym.symbol_line
+                ORDER BY sym.symbol_line, sym.name, sym.structure_path
                 """,
                 {"p": project, "prefix": path + "::"},
             )

@@ -17,8 +17,17 @@ from menhir.infrastructure.falkor import (
     encode_instant,
 )
 from menhir.infrastructure.cypher import (
+    EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
     Cypher,
+)
+from menhir.infrastructure.erasure_fence import (
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    fence_key_cypher,
+    marker_absent_cypher,
+    marker_native_match_cypher,
+    turn_marker_absent_cypher,
 )
 from menhir.domain.graphiti_replay_receipt import (
     CONTEXT_TWIN_FIELDS,
@@ -77,6 +86,7 @@ class EpisodeReadyMixin:
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
                 "($required_state IS NULL OR n.processing_state = $required_state)",
                 "($worker_id IS NULL OR (n.processing_state = 'ENRICHING'"
@@ -244,6 +254,21 @@ class EpisodeReadyMixin:
         cov_set = ",\n                ".join(
             coverage_set_clauses("n", "READY", clock_expr=self._clock_expression)
         )
+        # FalkorDB rejects the correlated NOT EXISTS marker subquery: use OPTIONAL MATCH there.
+        if self._dialect.native:
+            marker_guard = ""
+            marker_lookup = (
+                f'{marker_native_match_cypher("t", "_emt", id_prop="turn_id")}\n'
+                f'            {marker_native_match_cypher("p", "_emp")}\n'
+                "            WITH n, t, p, _emt, _emp\n"
+                "            WHERE _emt IS NULL AND _emp IS NULL"
+            )
+        else:
+            marker_guard = (
+                f'AND {turn_marker_absent_cypher("t")}\n'
+                f'              AND {marker_absent_cypher("p")}'
+            )
+            marker_lookup = ""
         rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
@@ -257,6 +282,8 @@ class EpisodeReadyMixin:
               AND n.resolved_episode_uuid IS NULL
               AND NOT coalesce(n.verbatim_skip_revoked, false)
               AND n.content IS NOT NULL AND trim(n.content) <> ''
+            {fence_idle_match_cypher("n")}
+            WITH n, _ef WHERE {fence_idle_cypher()}
             WITH n, [(n)-[:ADMITTED_ON]->(t:TurnEvidence) | t] AS turns
             WHERE size(turns) = 1 AND n.content = turns[0].text
             WITH n, turns[0] AS t
@@ -266,10 +293,9 @@ class EpisodeReadyMixin:
               AND p.content = n.content
               AND p.diff IS NULL
               AND p.processing_state IN ['PENDING', 'ENRICHING', 'READY']
-              AND CASE WHEN trim(coalesce(p.namespace, '')) = '' THEN 'default'
-                  ELSE trim(p.namespace) END
-                = CASE WHEN trim(coalesce(n.namespace, '')) = '' THEN 'default'
-                  ELSE trim(n.namespace) END
+              AND {fence_key_cypher("p")} = {fence_key_cypher("n")}
+              {marker_guard}
+            {marker_lookup}
             WITH n, collect(p) AS ps
             WHERE size(ps) = 1
             WITH n, ps[0] AS p

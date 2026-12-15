@@ -64,12 +64,12 @@ def apply_loopback_profile(server, *, backend_key: str, loopback_profile: str | 
     """
     from menhir.core.request_context import bind_request_tool_allowlist
     from menhir.mcp.local_profile import loopback_tool_allowlist
-    from menhir.mcp.tools import ALL_TOOLS
+    from menhir.mcp.tools import registered_tools
 
     allowlist = loopback_tool_allowlist(loopback_profile)
     if backend_key or allowlist is None:
         return None
-    registered = {getattr(tool_cls, "name", "") for tool_cls in ALL_TOOLS} - {""}
+    registered = {getattr(tool_cls, "name", "") for tool_cls in registered_tools()} - {""}
     for name in sorted(registered - allowlist):
         server.remove_tool(name)
     return bind_request_tool_allowlist(allowlist)

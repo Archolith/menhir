@@ -37,7 +37,7 @@ import posixpath
 from dataclasses import dataclass, field
 from enum import Enum
 
-from menhir.infrastructure.project_scanner import (
+from menhir.infrastructure.project_scanner_core import (
     _ALWAYS_SKIP_DIRS,
     _ROOT_ONLY_SKIP_DIRS,
 )
@@ -141,7 +141,9 @@ def secret_risk_label(path: str) -> str | None:
     lowered = basename.lower()
 
     # `.env`, `.env.local`, `.env.production` -- but not `.env.example` and friends.
-    if lowered.startswith(".env") and not lowered.endswith(_ENV_SAFE_SUFFIXES):
+    # Also `prod.env`, `secrets.env` and `app.env.local`: the `.env` marker anywhere after the name.
+    is_dotenv = lowered.startswith(".env") or lowered.endswith(".env") or ".env." in lowered
+    if is_dotenv and not lowered.endswith(_ENV_SAFE_SUFFIXES):
         return "dotenv file (may hold real credentials)"
     if lowered in _SECRET_BASENAMES:
         return "credential file"

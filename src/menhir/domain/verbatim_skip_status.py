@@ -87,30 +87,30 @@ def verbatim_skipped_cypher(node: str = "n") -> str:
     )
 
 
-def skip_projection_lookup_cypher(node: str = "n", projection: str = "p") -> str:
+def skip_projection_lookup_cypher(node: str = "n", projection: str = "p", *, carry: str = "") -> str:
     """Clause binding ``projection`` to the evidence projection of a skipped ``node``, else null.
 
-    Only a node with ``extraction_skipped_for`` set pays for the ``:Episodic {uuid}`` lookup, and
-    ``head(collect(...))`` keeps one row per ``node`` even when the uuid is held twice.
+    Portable (Neo4j 5.0+ and FalkorDB, no ``CALL (node) {}`` scoped subquery, which is 5.23+ only):
+    a plain ``OPTIONAL MATCH`` filtered on ``extraction_skipped_for``. ``head(collect(...))`` keeps
+    one row per ``node`` even when the uuid is held twice. The closing ``WITH`` drops every other
+    variable, so a caller that still needs one passes it in ``carry`` (e.g. ``", rows"``).
     """
     node = _identifier(node, "node")
     projection = _identifier(projection, "projection")
     return (
-        f"CALL ({node}) {{ "
-        f"WITH {node} WHERE {node}.extraction_skipped_for IS NOT NULL "
-        f"OPTIONAL MATCH ({projection}:Episodic {{uuid: {node}.extraction_skipped_for}}) "
-        f"RETURN head(collect({projection})) AS {projection} "
-        f"UNION "
-        f"WITH {node} WHERE {node}.extraction_skipped_for IS NULL "
-        f"RETURN null AS {projection} }}"
+        f"OPTIONAL MATCH ({projection}:Episodic) "
+        f"WHERE {node}.extraction_skipped_for IS NOT NULL "
+        f"AND {projection}.uuid = {node}.extraction_skipped_for "
+        f"WITH {node}{carry}, head(collect({projection})) AS {projection}"
     )
 
 
 def skip_projection_map_cypher(projection: str = "p") -> str:
     """Expression for the ``skip_projection`` column ``effective_processing_row`` reads."""
     projection = _identifier(projection, "projection")
-    fields = ", ".join(f".{field}" for field in SKIP_PROJECTION_FIELDS)
-    return f"CASE WHEN {projection} IS NULL THEN null ELSE {projection} {{{fields}}} END"
+    # An explicit literal, not the Neo4j-only map projection ``p {.field}``: FalkorDB rejects it.
+    fields = ", ".join(f"{field}: {projection}.{field}" for field in SKIP_PROJECTION_FIELDS)
+    return f"CASE WHEN {projection} IS NULL THEN null ELSE {{{fields}}} END"
 
 
 def effective_state_cypher(node: str = "n", projection: str = "p") -> str:

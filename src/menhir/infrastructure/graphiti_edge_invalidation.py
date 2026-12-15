@@ -36,12 +36,19 @@ import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    stamped_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.domain.self_identity import GATE_APPROVED_HUMAN_SOURCES
 from menhir.infrastructure.graphiti_candidate_capture import report_read
+
+if TYPE_CHECKING:
+    from graphiti_core.edges import EntityEdge
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +56,8 @@ _SOURCE_LOOKUP_TIMEOUT_S = 10.0
 _RECORD_TIMEOUT_S = 10.0
 
 _STORED_EDGE_SOURCE_CYPHER = (
-    "MATCH ()-[r:RELATES_TO {uuid: $uuid}]->() RETURN r.source AS source LIMIT 1"
+    f"MATCH ()-[r:RELATES_TO {{uuid: $uuid}}]->() WHERE {tenant_scope_cypher('r')} "
+    "RETURN r.source AS source LIMIT 1"
 )
 _STORED_EDGE_SAID_CYPHER = (
     f"MATCH ()-[r:RELATES_TO {{uuid: $uuid}}]->() WHERE {tenant_scope_cypher('r')} "
@@ -63,9 +71,13 @@ _STATEMENT_ORDER_REASONS = frozenset({"newer_candidate", "contradiction"})
 #: operator has resolved; it only bumps ``last_seen_at``/``seen_count``.
 KEPT_CONFLICT_CYPHER = """
 UNWIND $rows AS row
-MERGE (c:EdgeInvalidationConflict {uuid: row.uuid})
-ON CREATE SET c.kept_edge_uuid = row.kept_edge_uuid, c.cause_edge_uuid = row.cause_edge_uuid,
-    c.group_id = row.group_id, c.reason = row.reason, c.cause_source = row.cause_source,
+// Keyed on the natural key, not the derived uuid: a record written under the older uuid
+// derivation (no group id in it) is the same record and must be found, not duplicated.
+MERGE (c:EdgeInvalidationConflict {
+    kept_edge_uuid: row.kept_edge_uuid, cause_edge_uuid: row.cause_edge_uuid,
+    group_id: row.group_id})
+ON CREATE SET c.uuid = row.uuid, c.namespace = row.namespace, c.reason = row.reason,
+    c.cause_source = row.cause_source,
     c.kept_fact = row.kept_fact, c.cause_fact = row.cause_fact, c.kept_by = row.kept_by,
     c.status = 'unresolved', c.created_at = datetime()
 SET c.last_seen_at = datetime(), c.seen_count = coalesce(c.seen_count, 0) + 1,
@@ -73,8 +85,8 @@ SET c.last_seen_at = datetime(), c.seen_count = coalesce(c.seen_count, 0) + 1,
     c.cause_episode_uuids = CASE
         WHEN row.cause_episode_uuid IS NULL
           OR row.cause_episode_uuid IN coalesce(c.cause_episode_uuids, [])
-        THEN c.cause_episode_uuids
-        ELSE coalesce(c.cause_episode_uuids, []) + row.cause_episode_uuid
+        THEN coalesce(c.cause_episode_uuids, [])
+        ELSE coalesce(c.cause_episode_uuids, []) + [row.cause_episode_uuid]
     END
 RETURN count(c) AS recorded
 """
@@ -113,7 +125,7 @@ class InvalidationGuardState:
     owner: str
     source: str
     kept: list[KeptEdge] = field(default_factory=list)
-    stored_sources: dict[str, str | None] = field(default_factory=dict)
+    stored_sources: dict[tuple[str, str], tuple[bool, str | None]] = field(default_factory=dict)
     stored_said: dict[tuple[str, str], datetime | None] = field(default_factory=dict)
 
 
@@ -141,7 +153,18 @@ class MenhirEdgeInvalidationHook:
             return EdgeInvalidationDecision.INVALIDATE
         except Exception:
             logger.exception("Edge-invalidation hook failed; keeping the edge (fail closed)")
+            self._record_fail_closed(invalidation_guard_state.get(), context)
             return EdgeInvalidationDecision.KEEP
+
+    @staticmethod
+    def _record_fail_closed(state: InvalidationGuardState | None, context: object) -> None:
+        """A failed decision still leaves a conflict row: the edge was kept without an answer."""
+        if state is None:
+            return
+        try:
+            state.kept.append(_kept_edge(context, _reason(context), None, "error"))
+        except Exception:
+            logger.exception("Could not record the fail-closed keep")
 
     async def _authority_keeps(self, state: InvalidationGuardState | None, context: Any) -> bool:
         """#377: a non-human cause never ends a stored human edge."""
@@ -151,7 +174,7 @@ class MenhirEdgeInvalidationHook:
         cause_source = await self._cause_source(state, context.cause_edge)
         if is_human_source(cause_source):
             return False
-        target_source = await self._stored_source(state, str(context.target_edge.uuid))
+        target_source = (await self._stored_source(state, context.target_edge))[1]
         if not is_human_source(target_source):
             return False
         reason = _reason(context)
@@ -175,7 +198,7 @@ class MenhirEdgeInvalidationHook:
         reason = _reason(context)
         if reason not in _STATEMENT_ORDER_REASONS:
             return False
-        episode_said = _as_utc(getattr(context.episode, "valid_at", None))
+        episode_said = _as_utc(getattr(getattr(context, "episode", None), "valid_at", None))
         if context.target_is_new:
             target_said = episode_said
         else:
@@ -231,23 +254,31 @@ class MenhirEdgeInvalidationHook:
 
         A cause the graph does not know yet is an edge extracted by this call.
         """
-        stored = await self._stored_source(state, str(cause.uuid))
-        if stored is not None:
+        found, stored = await self._stored_source(state, cause)
+        if found:
+            # An unstamped stored cause is not this call's text; it never inherits human state.
             return stored
         return state.source if state is not None else None
 
     async def _stored_source(
-        self, state: InvalidationGuardState | None, edge_uuid: str
-    ) -> str | None:
-        if state is not None and edge_uuid in state.stored_sources:
-            return state.stored_sources[edge_uuid]
-        records = await self._lookup(_STORED_EDGE_SOURCE_CYPHER, uuid=edge_uuid)
+        self, state: InvalidationGuardState | None, edge: EntityEdge
+    ) -> tuple[bool, str | None]:
+        """``(found, r.source)`` of ``edge`` in its own namespace; found=False when not stored."""
+        edge_uuid = str(edge.uuid)
+        group_id = str(getattr(edge, "group_id", "") or "")
+        key = (group_id, edge_uuid)
+        if state is not None and key in state.stored_sources:
+            return state.stored_sources[key]
+        records = await self._lookup(
+            _STORED_EDGE_SOURCE_CYPHER, uuid=edge_uuid, **tenant_scope_params(group_id)
+        )
         value = records[0]["source"] if records else None
         source = str(value) if value else None
-        report_read("stored_edge_source", edge_uuid, [source])
+        report_read("stored_edge_source", f"{group_id}:{edge_uuid}", [source])
+        answer = (bool(records), source)
         if state is not None:
-            state.stored_sources[edge_uuid] = source
-        return source
+            state.stored_sources[key] = answer
+        return answer
 
 
 def _kept_edge(context: Any, reason: str, cause_source: str | None, kept_by: str) -> KeptEdge:
@@ -270,9 +301,9 @@ def _reason(context: Any) -> str:
 
 def _records(result: Any) -> Any:
     records = getattr(result, "records", None)
-    if records is None and isinstance(result, tuple):
-        records = result[0]
-    return records
+    if records is None and isinstance(result, (tuple, list)):
+        records = result[0] if result and isinstance(result[0], (tuple, list)) else result
+    return records or []
 
 
 def _as_utc(value: object) -> datetime | None:
@@ -298,12 +329,19 @@ def kept_conflict_rows(
     """One row per distinct (kept edge, cause edge); the uuid is derived, so writes are idempotent."""
     rows: dict[str, dict[str, str]] = {}
     for item in kept:
-        uid = str(uuid5(NAMESPACE_URL, f"menhir:edge-conflict:{item.kept_edge_uuid}:{item.cause_edge_uuid}"))
+        scope = f"{item.kept_group_id}:" if item.kept_group_id else ""
+        uid = str(
+            uuid5(
+                NAMESPACE_URL,
+                f"menhir:edge-conflict:{scope}{item.kept_edge_uuid}:{item.cause_edge_uuid}",
+            )
+        )
         row = {
             "uuid": uid,
             "kept_edge_uuid": item.kept_edge_uuid,
             "cause_edge_uuid": item.cause_edge_uuid,
             "group_id": item.kept_group_id,
+            "namespace": stamped_namespace(item.kept_group_id or None),
             "reason": item.reason,
             "cause_source": item.cause_source,
             "kept_fact": item.kept_fact,
@@ -319,9 +357,11 @@ def kept_conflict_rows(
 
 
 def _is_falkor_driver(driver: Any) -> bool:
+    from graphiti_core.driver.driver import GraphProvider
+
     return (
         getattr(driver, "_menhir_falkor_repo", None) is not None
-        or "falkor" in type(driver).__name__.lower()
+        or getattr(driver, "provider", None) == GraphProvider.FALKORDB
     )
 
 
@@ -360,7 +400,7 @@ async def record_kept_conflicts_in_tx(
     if statement is None:
         return 0
     cypher, params = statement
-    await run(cypher, params)
+    await asyncio.wait_for(run(cypher, params), timeout=_RECORD_TIMEOUT_S)
     return len(params["rows"])
 
 

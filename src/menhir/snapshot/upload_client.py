@@ -1,4 +1,4 @@
-"""Client half of the snapshot receive protocol: send a bundle to a remote Menhir.
+"""MCP clients for two separate protocols: source archives and structural observations.
 
 Plan: ``.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md`` (P2B).
 
@@ -19,21 +19,25 @@ and is silently wrong.
 from __future__ import annotations
 
 import base64
+import http.client
+import io
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, Literal
 
-from menhir.config.settings_helpers import is_loopback_host
-from menhir.snapshot.protocol import sha256_hex
+from menhir.config.loopback import is_loopback_host
+from menhir.snapshot.protocol import PROVISIONAL_LIMITS, chunk_count, sha256_hex
 
 __all__ = [
+    "ObservationUploader",
     "SnapshotUploadError",
     "SnapshotUploader",
     "UploadOutcome",
@@ -69,6 +73,7 @@ class UploadOutcome:
     total_chunks: int
     sent_chunks: int
     bytes_sent: int
+    applied: dict[str, Any] | None = None
 
 
 def _validated_base_url(base_url: str) -> str:
@@ -133,7 +138,7 @@ def _open_no_redirect(request: urllib.request.Request, *, timeout: float):
     return urllib.request.build_opener(_RejectRedirect()).open(request, timeout=timeout)
 
 
-class SnapshotUploader:
+class _ChunkUploader:
     """Drives begin -> chunk* -> status against one remote Menhir."""
 
     def __init__(
@@ -151,7 +156,8 @@ class SnapshotUploader:
 
     # -- transport ------------------------------------------------------------------------------
 
-    def _call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def _post(self, tool: str, arguments: dict[str, Any]) -> str:
+        """POST one tool call and return the raw response body, mapping transport failures."""
         body = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -172,7 +178,12 @@ class SnapshotUploader:
         try:
             with _open_no_redirect(request, timeout=self.timeout_s) as response:
                 raw = response.read().decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise SnapshotUploadError(
+                "sync.server.unreadable_reply", "the server sent invalid UTF-8"
+            ) from exc
         except urllib.error.HTTPError as exc:
+            exc.close()  # an HTTPError holds the response socket until closed
             if 300 <= exc.code < 400:
                 raise SnapshotUploadError(
                     "sync.transport.redirect_refused",
@@ -183,25 +194,55 @@ class SnapshotUploader:
                 "sync.transport.http_error",
                 f"the server answered HTTP {exc.code} at {self.endpoint}",
             ) from exc
+        except http.client.HTTPException as exc:
+            # IncompleteRead, BadStatusLine, RemoteDisconnected: the connection broke mid-reply.
+            raise SnapshotUploadError(
+                "sync.transport.unreachable",
+                f"the connection to {self.endpoint} broke mid-reply: {type(exc).__name__}",
+            ) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise SnapshotUploadError(
                 "sync.transport.unreachable", f"could not reach {self.endpoint}: {exc}"
             ) from exc
+        return raw
 
+    @staticmethod
+    def _raise_tool_refusal(tool: str, result: object, payload: object) -> None:
+        """Surface the server's own code and message from an isError result envelope.
+
+        The envelope is {ok: false, error: {code, message}}, either as the JSON text content or
+        as structuredContent. Anything else returns so the caller reports tool_unavailable.
+        """
+        structured = result.get("structuredContent") if isinstance(result, dict) else None
+        for candidate in (payload, structured):
+            if (
+                isinstance(candidate, dict)
+                and candidate.get("ok") is False
+                and isinstance(candidate.get("error"), dict)
+            ):
+                error = candidate["error"]
+                raise SnapshotUploadError(
+                    str(error.get("code") or "sync.server.refused"),
+                    str(error.get("message") or f"the server refused `{tool}`"),
+                )
+
+    def _call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        raw = self._post(tool, arguments)
         parsed = _parse_mcp_body(raw)
         payload = _tool_payload(parsed)
 
         # "No such tool" arrives two different ways and both mean the same thing to a user. A
         # JSON-RPC `error` is the obvious one; the MCP server also answers with a normal result
-        # carrying `isError` and a plain-text body, which is NOT JSON and would otherwise be
-        # reported as an unreadable reply -- the least useful message available for the single
-        # most likely misconfiguration.
+        # carrying `isError` and a plain-text body, which is NOT JSON.
         result = parsed.get("result")
         is_error_result = isinstance(result, dict) and bool(result.get("isError"))
+        if is_error_result and "error" not in parsed:
+            self._raise_tool_refusal(tool, result, payload)
         if "error" in parsed or is_error_result:
+            rpc_error = parsed.get("error")
             detail = (
-                str((parsed.get("error") or {}).get("message", "")).strip()
-                if "error" in parsed
+                str(rpc_error.get("message", "")).strip()
+                if isinstance(rpc_error, dict)
                 else (payload if isinstance(payload, str) else "")
             ).strip()
             raise SnapshotUploadError(
@@ -216,14 +257,94 @@ class SnapshotUploader:
                 "sync.server.unreadable_reply", f"could not read the reply to `{tool}`"
             )
         if payload.get("ok") is False:
-            error = payload.get("error") or {}
+            error = payload.get("error")
+            if not isinstance(error, dict):
+                error = {}
             raise SnapshotUploadError(
                 str(error.get("code") or "sync.server.refused"),
                 str(error.get("message") or f"the server refused `{tool}`"),
             )
         return payload
 
-    # -- the upload -----------------------------------------------------------------------------
+    def _send(
+        self,
+        handle: BinaryIO,
+        *,
+        kind: Literal["snapshot", "observation"],
+        begun: dict[str, Any],
+        size: int,
+        max_chunks: int | None = None,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> UploadOutcome:
+        """Only the local caller selects the protocol. Server replies cannot switch it."""
+        upload_id = begun.get("upload_id")
+        if not isinstance(upload_id, str) or not upload_id:
+            raise SnapshotUploadError("sync.server.unreadable_reply", "missing upload identifier")
+        identity = {"upload_id": upload_id}
+        try:
+            negotiated = begun.get("chunk_bytes")
+            total_chunks = begun.get("total_chunks")
+            if (
+                type(negotiated) is not int
+                or not 0 < negotiated <= PROVISIONAL_LIMITS.max_chunk_bytes
+                or type(total_chunks) is not int
+                or total_chunks != chunk_count(size, negotiated)
+                or (max_chunks is not None and total_chunks > max_chunks)
+            ):
+                raise SnapshotUploadError(
+                    "sync.server.unreadable_reply", "the server did not return a usable chunk plan"
+                )
+
+            sent = 0
+            for index in range(total_chunks):
+                data = handle.read(negotiated)
+                if len(data) != min(size - sent, negotiated):
+                    raise SnapshotUploadError("sync.source.changed", "upload size changed during transfer")
+                self._call(
+                    f"put_project_{kind}_chunk",
+                    {
+                        **identity,
+                        "index": index,
+                        "data_b64": base64.b64encode(data).decode("ascii"),
+                        "declared_len": len(data),
+                        "digest": sha256_hex(data),
+                    },
+                )
+                sent += len(data)
+                if progress is not None:
+                    progress(index + 1, total_chunks)
+        except SnapshotUploadError:
+            # Free the receiver slot without masking the original failure.
+            try:
+                self._call(f"abort_project_{kind}", identity)
+            except SnapshotUploadError:
+                pass
+            raise
+        # Every chunk was accepted, so the upload is SEALED on the server. A failing final
+        # status call must not abort it (the pre-PR archive behaviour): the error propagates
+        # and the sealed upload stays staged for the inactivity TTL.
+        final = self._call(f"get_project_{kind}_status", identity)
+        state = str(final.get("state") or "UNKNOWN")
+        if kind == "observation" and state != "VALIDATED":
+            try:
+                self._call(f"abort_project_{kind}", identity)
+            except SnapshotUploadError:
+                pass
+            raise SnapshotUploadError(
+                "sync.observation.unvalidated", "the server did not validate this observation"
+            )
+        return UploadOutcome(
+            upload_id=upload_id,
+            state=state,
+            chunk_bytes=negotiated,
+            total_chunks=total_chunks,
+            sent_chunks=total_chunks,
+            bytes_sent=sent,
+        )
+
+
+class SnapshotUploader(_ChunkUploader):
+    """Legacy archive upload. No observation tool accepts this format."""
 
     def upload(
         self,
@@ -255,58 +376,95 @@ class SnapshotUploader:
                 "begin_project_snapshot",
                 {"project_key": project_key, "declared_bytes": size, "chunk_bytes": None},
             )
-        upload_id = str(begun.get("upload_id") or "")
-        negotiated = int(begun.get("chunk_bytes") or 0)
-        total_chunks = int(begun.get("total_chunks") or 0)
-        if not upload_id or negotiated <= 0:
-            raise SnapshotUploadError(
-                "sync.server.unreadable_reply", "the server did not return a usable chunk plan"
-            )
-
-        sent = 0
-        bytes_sent = 0
         try:
-            with archive.open("rb") as handle:
-                for index in range(total_chunks):
-                    # Read sequentially rather than seeking: the file is ours, the chunk size is
-                    # fixed, and a seek per chunk would invite the same offset mistake on this
-                    # side that using a local chunk size would.
-                    data = handle.read(negotiated)
-                    if not data:
-                        break
-                    self._call(
-                        "put_project_snapshot_chunk",
-                        {
-                            "upload_id": upload_id,
-                            "index": index,
-                            "data_b64": base64.b64encode(data).decode("ascii"),
-                            "declared_len": len(data),
-                            "digest": sha256_hex(data),
-                        },
-                    )
-                    sent += 1
-                    bytes_sent += len(data)
-                    if progress is not None:
-                        progress(sent, total_chunks)
-        except SnapshotUploadError:
-            # Give the slot back rather than leaving it to the inactivity TTL. Best effort: the
-            # original failure is the one worth reporting, and an abort that also fails must not
-            # replace it.
-            try:
-                self._call("abort_project_snapshot", {"upload_id": upload_id})
-            except SnapshotUploadError:
-                pass
-            raise
+            handle = archive.open("rb")
+        except OSError as exc:
+            # The server already reserved an upload; free the slot rather than leave it to the TTL.
+            upload_id = begun.get("upload_id")
+            if isinstance(upload_id, str) and upload_id:
+                try:
+                    self._call("abort_project_snapshot", {"upload_id": upload_id})
+                except SnapshotUploadError:
+                    pass
+            raise SnapshotUploadError(
+                "sync.source.unreadable", "the bundle could not be read for upload"
+            ) from exc
+        with handle:
+            return self._send(handle, kind="snapshot", begun=begun, size=size, progress=progress)
 
-        final = self._call("get_project_snapshot_status", {"upload_id": upload_id})
-        return UploadOutcome(
-            upload_id=upload_id,
-            state=str(final.get("state") or "UNKNOWN"),
-            chunk_bytes=negotiated,
-            total_chunks=total_chunks,
-            sent_chunks=sent,
-            bytes_sent=bytes_sent,
+
+class ObservationUploader(_ChunkUploader):
+    """Send a canonical observation only to a peer explicitly accepting its schema."""
+
+    def upload_bytes(
+        self,
+        payload: bytes,
+        *,
+        project_key: str,
+        host_label: str,
+        root_path: str,
+        scan_started_at: int,
+        name: str | None = None,
+        apply: bool = False,
+    ) -> UploadOutcome:
+        """Send a canonical observation only to a peer explicitly accepting its schema.
+
+        The envelope travels in ``begin``; ``name`` is omitted when it is None. When
+        ``apply`` is true and the upload reaches VALIDATED, ``apply_project_observation``
+        is called through the same _call path and its verdict is carried on the outcome.
+        """
+        from menhir.snapshot.observation import (
+            MAX_OBSERVATION_CHUNKS,
+            OBSERVATION_VERSION,
+            ObservationError,
+            decode_observation,
+            observation_contract,
         )
+        from menhir.snapshot.observation_envelope import validate_envelope
+
+        if not isinstance(project_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_key):
+            raise SnapshotUploadError("sync.observation.project_key", "expected an opaque project key")
+        try:
+            decode_observation(payload)
+        except ObservationError as exc:
+            raise SnapshotUploadError("sync.observation.invalid", "invalid observation payload") from exc
+        try:
+            envelope = validate_envelope(host_label, root_path, scan_started_at, name)
+        except ValueError as exc:
+            raise SnapshotUploadError(
+                getattr(exc, "code", "sync.observation.invalid_envelope"),
+                str(exc),
+            ) from exc
+        contract = observation_contract()
+        begun = self._call(
+            "begin_project_observation",
+            {
+                "project_key": project_key,
+                "declared_bytes": len(payload),
+                "schema": contract["schema"],
+                "scanner": contract["scanner"],
+                "policy": contract["policy"],
+                "languages": contract["languages"],
+                "host_label": envelope.host_label,
+                "root_path": envelope.root_path,
+                "scan_started_at": envelope.scan_started_at,
+                **({"name": envelope.name} if name is not None else {}),
+            },
+        )
+        schema = begun.get("observation_schema")
+        if type(schema) is not int or schema != OBSERVATION_VERSION:
+            raise SnapshotUploadError(
+                "sync.observation.incompatible",
+                "server did not confirm observation v1 support. No project records were sent.",
+            )
+        with io.BytesIO(payload) as handle:
+            outcome = self._send(
+                handle, kind="observation", begun=begun, size=len(payload), max_chunks=MAX_OBSERVATION_CHUNKS,
+            )
+        if not apply:
+            return outcome
+        applied = self._call("apply_project_observation", {"upload_id": outcome.upload_id})
+        return replace(outcome, applied=applied)
 
 
 def _parse_mcp_body(body: str) -> dict[str, Any]:
@@ -320,10 +478,13 @@ def _parse_mcp_body(body: str) -> dict[str, Any]:
     if not text:
         raise SnapshotUploadError("sync.server.unreadable_reply", "the server sent an empty reply")
     try:
-        return json.loads(text)
-    except ValueError as exc:
+        parsed = json.loads(text)
+        if not isinstance(parsed, dict):
+            raise ValueError("expected a JSON object")
+        return parsed
+    except (ValueError, RecursionError) as exc:
         raise SnapshotUploadError(
-            "sync.server.unreadable_reply", "the server sent a reply that is not JSON"
+            "sync.server.unreadable_reply", "the server did not send a JSON object"
         ) from exc
 
 
@@ -333,6 +494,10 @@ def _tool_payload(parsed: dict[str, Any]) -> Any:
     if not isinstance(result, dict):
         return parsed
     content = result.get("content")
+    if isinstance(content, list) and not content and not result.get("isError"):
+        # An envelope with no content carries no verdict. Returning the envelope itself would let
+        # `_call` read it as a successful tool reply.
+        return None
     if isinstance(content, list) and content and isinstance(content[0], dict):
         inner = content[0].get("text")
         if isinstance(inner, str):

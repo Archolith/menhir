@@ -25,9 +25,9 @@ from menhir.infrastructure.consolidation_queries_core import (
     MAX_BRIDGE_NEIGHBOURS,
     _DECAY_CANDIDATE_LIMIT,
     _bridge_neighbour_filter_cypher,
-    automatic_lifecycle_protection_cypher,
     bridge_cypher,
     harmful_automatic_mutation_allowed_cypher,
+    lifecycle_mutation_protection_cypher,
     logger,
     summary_sha256,
 )
@@ -64,9 +64,11 @@ class DecayMixin:
                    "n.freshness = $freshness",
                    harmful_automatic_mutation_allowed_cypher("n"),
                    f"{memory_recency_cypher(native=False)} < datetime() - duration({{days: $min_days_since_accessed}})",
-                   "coalesce(toInteger(n.edge_count), 0) < $max_edge_count",
+                   # MemoryTypePolicy decides TEMPORAL by target_date, not edge count.
+                   "(coalesce(toInteger(n.edge_count), 0) < $max_edge_count OR n.type = 'TEMPORAL')",
                    # CF-338: a node an erase scrubbed waits for rederive; never compress it.
-                   "NOT coalesce(n.rederive_pending, false)")
+                   "NOT coalesce(n.rederive_pending, false)",
+                   "NOT coalesce(n.decay_exempt, false)")
             .where_if(max_sharpness is not None, "n.sharpness IS NOT NULL AND toFloat(n.sharpness) < $max_sharpness")
             .with_clause(
                 f"n, {memory_timestamp_cypher('n.decay_last_selected_at')} AS selected_at, "
@@ -84,14 +86,15 @@ class DecayMixin:
        n.freshness AS freshness,
        n.user_flagged AS user_flagged,
        n.last_accessed AS last_accessed,
+       coalesce(n.decay_exempt, false) AS decay_exempt,
        """ + canonical_tenant_cypher("n") + """ AS namespace,
        coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
        CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date() THEN true ELSE false END AS target_date_passed,
        n.created_at AS created_at,
        """ + fence_key_cypher("n") + """ AS fence_key,
-       head(COLLECT { MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key = """
+       coalesce(head(COLLECT { MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key = """
                 + fence_key_cypher("n") + """
-                      RETURN coalesce(f.erasure_epoch, 0) }) AS fence_epoch""")
+                      RETURN coalesce(f.erasure_epoch, 0) }), 0) AS fence_epoch""")
             .order_by(
                 f"selected_at IS NOT NULL ASC, selected_at ASC, "
                 f"coalesce({memory_timestamp_cypher('n.created_at')}, "
@@ -175,6 +178,7 @@ class DecayMixin:
             WITH n
             WHERE n.scope = 'PERSISTENT' AND n.freshness = 'ACTIVE'
               AND NOT coalesce(n.rederive_pending, false)
+              AND NOT coalesce(n.decay_exempt, false)
               AND {harmful_automatic_mutation_allowed_cypher("n")}
               AND coalesce(n.content, '') = coalesce($read_content, '')
               AND (coalesce($read_content, '') <> ''
@@ -233,16 +237,18 @@ class DecayMixin:
                    coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
                    size(coalesce(n.absorbed_from, [])) AS absorbed_count,
                    {fence_key_cypher("n")} AS fence_key,
-                   head(COLLECT {{ MATCH (f:EvidenceNamespaceFence)
+                   coalesce(head(COLLECT {{ MATCH (f:EvidenceNamespaceFence)
                                    WHERE f.namespace_key = {fence_key_cypher("n")}
-                                   RETURN coalesce(f.erasure_epoch, 0) }}) AS fence_epoch
+                                   RETURN coalesce(f.erasure_epoch, 0) }}), 0) AS fence_epoch,
+                   true AS found,
+                   coalesce(n.rederive_pending, false) AS rederive_pending
             """,
             params={"node_uuid": node_uuid},
         )
         if not rows:
             return {"content": None, "original_content": None, "compressed_summary_sha256": None,
                     "rehydration_count": 0, "absorbed_count": 0, "fence_key": None,
-                    "fence_epoch": None}
+                    "fence_epoch": None, "found": False, "rederive_pending": False}
         return dict(rows[0])
 
     def complete_rehydration(
@@ -283,11 +289,11 @@ class DecayMixin:
             REMOVE n._decay_compress_lock
             WITH n
             WHERE n.scope = 'PERSISTENT' AND n.freshness = 'COMPRESSED'
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {lifecycle_mutation_protection_cypher("n")}
+              AND NOT coalesce(n.rederive_pending, false)
               AND ($updated_content IS NULL OR (
                     coalesce(n.content, '') = coalesce($read_summary, '')
-                    AND coalesce(n.original_content, '') = coalesce($read_base, '')
-                    AND NOT coalesce(n.rederive_pending, false)))
+                    AND coalesce(n.original_content, '') = coalesce($read_base, '')))
             SET n.content = coalesce($updated_content, n.content),
                 n.freshness = 'ACTIVE',
                 n.last_accessed = datetime(),
@@ -326,10 +332,12 @@ class DecayMixin:
               AND n.sharpness IS NOT NULL AND toFloat(n.sharpness) < $max_sharpness
               AND toFloat(n.sharpness) <= $read_sharpness
               AND size([(n)-[incident]-() | incident]) = $read_rel_count
-              AND all(sig IN $read_rel_signatures WHERE sig IN [
+              AND all(sig IN $read_rel_signatures WHERE
+                    size([live_sig IN [
                     (n)-[incident]-(peer) | type(incident) + '|'
                     + CASE WHEN startNode(incident) = n THEN 'out' ELSE 'in' END + '|'
-                    + coalesce(peer.uuid, peer.name, elementId(peer))])"""
+                    + coalesce(peer.uuid, peer.name, elementId(peer))] WHERE live_sig = sig])
+                    = size([read_sig IN $read_rel_signatures WHERE read_sig = sig]))"""
 
     def bridge_and_delete(
         self,
@@ -446,7 +454,7 @@ class DecayMixin:
 
         query = (Cypher()
             .match("(n:Entity)")
-            .where("n.uuid = $node_uuid", automatic_lifecycle_protection_cypher("n"))
+            .where("n.uuid = $node_uuid", lifecycle_mutation_protection_cypher("n"))
             .set("n.sharpness = $sharpness")
             .return_raw("count(n) AS updated")
             .build())

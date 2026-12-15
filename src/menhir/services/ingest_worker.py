@@ -55,6 +55,7 @@ from menhir.services.enrichment_steps import (
     replay_capture_enabled,
     run_preflight_rejection,
 )
+from menhir.infrastructure.fence_reasons import fence_reason_class
 from menhir.infrastructure.graphiti_request_log import (
     GraphitiRequestLog,
     capture_graphiti_requests,
@@ -88,15 +89,34 @@ class LlmBudgetExceeded(LlmUsageControlSignal, RuntimeError):
 
 
 def _find_fence_exception(exc: BaseException) -> PublishFenced | FenceLost | None:
-    """The PublishFenced / FenceLost in ``exc``'s ``__cause__`` chain (a library may wrap it), or None."""
+    """The first PublishFenced / FenceLost in ``exc``'s cause/context chain and nested groups.
+
+    Follows ``__cause__``, then ``__context__`` (only when ``__suppress_context__`` is false), then
+    ``BaseExceptionGroup``/``ExceptionGroup`` children depth-first, with cycle protection.
+    """
     seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        if isinstance(current, (PublishFenced, FenceLost)):
-            return current
-        seen.add(id(current))
-        current = current.__cause__
-    return None
+
+    def visit(current: BaseException | None) -> PublishFenced | FenceLost | None:
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            if isinstance(current, (PublishFenced, FenceLost)):
+                return current
+            cause = current.__cause__
+            found = visit(cause)
+            if found is not None:
+                return found
+            if isinstance(current, BaseExceptionGroup):
+                for child in current.exceptions:
+                    found = visit(child)
+                    if found is not None:
+                        return found
+            if not getattr(current, "__suppress_context__", False):
+                current = current.__context__
+            else:
+                current = None
+        return None
+
+    return visit(exc)
 
 
 class IngestWorkerMixin:
@@ -213,7 +233,7 @@ class IngestWorkerMixin:
                 q_uuid=episode_uuid,
                 worker_id=self._worker_id,
                 claim_started_at=claimed.get("processing_started_at"),
-                namespace_key=str(claimed.get("fence_namespace_key") or "default"),
+                namespace_key=str(claimed.get("fence_namespace_key") or ""),
                 reserved_twin_uuid=str(claimed["reserved_twin_uuid"]),
             )
         try:
@@ -383,19 +403,36 @@ class IngestWorkerMixin:
         except Exception as exc:
             fence_exc = _find_fence_exception(exc)
             if fence_exc is not None and claim_fence is not None:
-                # A vetoed publish or a lost post-claim fence is not a failure: no attempt is
-                # burned, no FAILED write, no failure event. Back to PENDING (or silent when the
-                # queue node itself was erased) and stop.
-                try:
-                    await asyncio.to_thread(
-                        self.graph_adapter.backend.requeue_fenced,
-                        claim_fence,
-                        fence_exc.reason,
-                    )
-                except Exception:
-                    logger.exception(
-                        "Fenced requeue failed episode_id=%s; lease recovery retries", episode_uuid
-                    )
+                fence_class = fence_reason_class(str(fence_exc.reason))
+                logger.warning(
+                    "Fence exception episode_id=%s reason=%s class=%s",
+                    episode_uuid,
+                    fence_exc.reason,
+                    fence_class,
+                )
+                if fence_class == "transient":
+                    # A transient veto clears by itself: no attempt is burned, no FAILED write,
+                    # no failure event. Back to PENDING (or silent when the queue node itself was
+                    # erased) and stop.
+                    try:
+                        await asyncio.to_thread(
+                            self.graph_adapter.backend.requeue_fenced,
+                            claim_fence,
+                            fence_exc.reason,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Fenced requeue failed episode_id=%s; lease recovery retries", episode_uuid
+                        )
+                    return
+                # Permanent and unknown reasons do not use the fenced requeue path. Persist the
+                # fence reason so the failure classifier can park or retry it consistently.
+                if ctx is None:
+                    raise  # The worker logs setup failures; lease recovery can retry after cleanup.
+                self._failed_enrichments += 1
+                await handle_enrichment_failure(ctx, fence_exc)
+                if claimed.get("is_evidence_projection"):
+                    await self._reenable_skips_for_projection(episode_uuid)
                 return
             if ctx is None:
                 raise  # The worker logs setup failures; lease recovery can retry after cleanup.

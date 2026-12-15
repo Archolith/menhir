@@ -230,6 +230,7 @@ def test_failed_check_names_the_first_failed_check() -> None:
     claim = ClaimFence("q", "w", NOW, "ns", "twin")
     ok = {
         "q_found": True,
+        "node_key": "ns",
         "state": "ENRICHING",
         "owner": "w",
         "instant_ok": True,

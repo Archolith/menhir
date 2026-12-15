@@ -18,7 +18,11 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.candidate_repository import normalize_candidate_inputs
-from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.cypher import (
+    EPISODE_NOT_ERASED,
+    RETRY_STATE_RESET_SET,
+    non_derived_view_cypher,
+)
 from menhir.infrastructure.episode_maintenance import _ORPHAN_EPISODE_MIN_AGE_DAYS
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.verifier_repository import (
@@ -739,8 +743,19 @@ class FalkorEpisodeMaintenanceRepository:
         return preview
 
     def reset_zero_extraction_episodes(self) -> int:
+        set_assignments = [
+            "n.processing_state = 'PENDING'",
+            "n.processing_stage = 'queued'",
+            "n.processing_progress = 0.0",
+            "n.processing_steps_completed = 0",
+            "n.processing_owner = null",
+            "n.processing_lease_expires_at = null",
+            "n.processing_heartbeat_at = $now",
+            "n.processing_error = 'zero_extraction_reset'",
+            *RETRY_STATE_RESET_SET,
+        ]
         rows = self._repo.execute(
-            """
+            f"""
             MATCH (n:Episodic)
             WHERE n.processing_state = 'READY'
               AND coalesce(toInteger(n.enriched_nodes_touched), 0) <= 1
@@ -749,20 +764,12 @@ class FalkorEpisodeMaintenanceRepository:
               AND NOT (n.processing_substage = 'verbatim_skipped'
                        AND n.extraction_skipped_for IS NOT NULL)
               AND coalesce(n.extraction_mode, '') <> 'store_only'
+              AND {EPISODE_NOT_ERASED}
             OPTIONAL MATCH (n)-[]-(e:Entity)
-            OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid})
+            OPTIONAL MATCH (_em:ErasureMarker {{subject_uuid: n.uuid}})
             WITH n, count(e) AS entity_edges, count(_em) AS markers
             WHERE entity_edges = 0 AND markers = 0
-            SET n.processing_state = 'PENDING',
-                n.processing_stage = 'queued',
-                n.processing_progress = 0.0,
-                n.processing_steps_completed = 0,
-                n.processing_llm_tasks_attempt = 0,
-                n.processing_owner = null,
-                n.processing_lease_expires_at = null,
-                n.processing_heartbeat_at = $now,
-                n.processing_error = 'zero_extraction_reset',
-                n.processing_attempts = 0
+            SET {",\n    ".join(set_assignments)}
             RETURN count(n) AS reset
             """,
             params={"now": falkor_now()},

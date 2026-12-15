@@ -27,7 +27,6 @@ must still count bytes as it writes and stop at the limit regardless of what the
 
 from __future__ import annotations
 
-import unicodedata
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,13 +42,13 @@ from menhir.snapshot.protocol import (
     BundleFormatError,
     BundlePathError,
     SnapshotLimits,
+    collision_key,
     normalize_bundle_path,
 )
 
 __all__ = [
     "ERR_ARCHIVE_ENTRY_NOT_REGULAR",
     "ERR_ARCHIVE_UNREADABLE",
-    "MAX_EXPANSION_RATIO",
     "PlannedEntry",
     "plan_archive",
 ]
@@ -59,12 +58,6 @@ __all__ = [
 #: parse, and an entry that is not a regular file -- so they are declared where they are raised.
 ERR_ARCHIVE_UNREADABLE = "snapshot.archive.unreadable"
 ERR_ARCHIVE_ENTRY_NOT_REGULAR = "snapshot.archive.entry_not_regular_file"
-
-#: Compressed-to-decompressed ceiling for a single entry. Source text compresses roughly 3-5x and
-#: minified or generated files reach perhaps 20x, so 100 is far above anything a real repository
-#: produces and far below a zip bomb, which reaches 1000x and beyond. A ratio ceiling catches the
-#: bomb whose DECLARED total still fits the byte limit -- the case a byte limit alone misses.
-MAX_EXPANSION_RATIO = 100
 
 #: Unix mode bits live in the high half of `external_attr` when the archive was made on a Unix
 #: host. `0o170000` masks the file-type nibble; `0o100000` is a regular file.
@@ -106,16 +99,6 @@ def _is_regular_file(info: zipfile.ZipInfo) -> bool:
     if mode == 0:  # no type recorded
         return True
     return mode == _S_IFREG
-
-
-def _collision_key(path: str) -> str:
-    """The key two paths collide on when the destination filesystem is not case-sensitive.
-
-    Case-folds AND normalizes unicode: `README.md` vs `readme.md` is the obvious collision, and
-    NFC vs NFD spellings of the same accented name are the one that is invisible in a diff and
-    still produces a single file on macOS.
-    """
-    return unicodedata.normalize("NFC", path).casefold()
 
 
 def plan_archive(
@@ -162,8 +145,10 @@ def plan_archive(
             # The path rules are re-applied to the archive's own name. The bundle may not have come
             # from our bundler, so "the bundler would never emit that" is not a defence available
             # here. `BundlePathError` already carries a stable code and never echoes the path.
+            # `orig_filename`, not `filename`: on Windows `ZipInfo` rewrites `\` to `/` and cuts
+            # the name at a NUL before this check could see either.
             try:
-                path = normalize_bundle_path(info.filename, limits)
+                path = normalize_bundle_path(info.orig_filename, limits)
             except BundlePathError as exc:
                 raise BundleFormatError(
                     exc.code, "archive contains a refused path"
@@ -173,7 +158,7 @@ def plan_archive(
                 raise BundleFormatError(
                     ERR_MANIFEST_DUPLICATE_PATH, "archive contains the same path twice"
                 )
-            key = _collision_key(path)
+            key = collision_key(path)
             if key in collisions:
                 raise BundleFormatError(
                     ERR_MANIFEST_CASE_COLLISION,
@@ -187,9 +172,11 @@ def plan_archive(
                 )
             # Ratio before total: a bomb's declared total can sit inside the byte limit while a
             # single entry expands a thousandfold, which is the case a byte limit alone misses.
-            if (
-                info.compress_size > 0
-                and info.file_size / info.compress_size > MAX_EXPANSION_RATIO
+            # A header claiming content from zero compressed bytes is an infinite ratio, not an
+            # exemption.
+            if info.file_size > 0 and (
+                info.compress_size <= 0
+                or info.file_size / info.compress_size > limits.max_expansion_ratio
             ):
                 raise BundleFormatError(
                     ERR_LIMIT_EXPANSION_RATIO,

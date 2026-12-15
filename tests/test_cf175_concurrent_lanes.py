@@ -182,3 +182,34 @@ async def test_an_unsupported_method_is_rejected_before_any_lane_runs(
         )
 
     assert seen["calls"] == [], "bm25 ran before the unsupported method was rejected"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallback", [False, True], ids=["rank-shadow", "fused-fallback"])
+@pytest.mark.parametrize("namespace, expected", [("default", [""]), ("team", ["team"]), (None, None)])
+async def test_isolated_lanes_preserve_namespace(
+    monkeypatch: pytest.MonkeyPatch, fallback: bool, namespace: str | None, expected: list[str] | None,
+) -> None:
+    """#1281: both lanes must scope retrieval before rank fusion and truncation."""
+    from unittest.mock import AsyncMock
+
+    from graphiti_core.search import search_utils
+
+    from menhir.domain.namespace import namespace_to_group_ids
+
+    wrapper = _lane_wrapper(monkeypatch, delay=0)
+    groups = namespace_to_group_ids(namespace)
+    bm25, cosine = AsyncMock(return_value=[]), AsyncMock(return_value=[])
+    monkeypatch.setattr(search_utils, "node_fulltext_search", bm25)
+    monkeypatch.setattr(search_utils, "node_similarity_search", cosine)
+    if fallback:
+        fused = AsyncMock(side_effect=RuntimeError("forced fused search failure"))
+        monkeypatch.setattr(wrapper.client, "search_", fused, raising=False)
+        await wrapper.search_scored("query", num_results=1, group_ids=groups)
+    else:
+        await wrapper.search_ranked_by_method(
+            "query", methods=["bm25", "cosine_similarity"], num_results=1, group_ids=groups,
+        )
+    for lane in (bm25, cosine):
+        lane.assert_awaited_once()
+        assert lane.await_args.args[3] == expected

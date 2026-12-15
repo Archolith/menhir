@@ -619,6 +619,45 @@ class TestTurnEvidence:
         resp = client.post("/api/turn-evidence", json={"text": "   "})
         assert resp.status_code == 400
 
+    def test_blank_declarant_is_normalised_to_none(self, client, fake_runtime_ctx):
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.",
+            "role": "user", "declarant": "   ", "session_id": "s1", "namespace": "proj",
+        })
+        assert resp.status_code == 200
+        kwargs = self._record_mock(fake_runtime_ctx).call_args.kwargs
+        assert kwargs["declarant"] is None
+
+    def test_invalid_declarant_is_rejected(self, client, fake_runtime_ctx):
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.",
+            "role": "user", "declarant": "bogus", "session_id": "s1", "namespace": "proj",
+        })
+        assert resp.status_code == 400
+        self._record_mock(fake_runtime_ctx).assert_not_called()
+
+    def test_declarant_is_case_normalised_not_rejected(self, client, fake_runtime_ctx):
+        """Catches 'User' returning 400 instead of reaching the repository as 'user'."""
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.",
+            "role": "user", "declarant": " User ", "session_id": "s1", "namespace": "proj",
+        })
+        assert resp.status_code == 200
+        assert self._record_mock(fake_runtime_ctx).call_args.kwargs["declarant"] == "user"
+
+    def test_refused_write_is_503_with_retry_after(self, client, fake_runtime_ctx):
+        """Catches a refused write (empty turn_id) being reported as 200 success."""
+        self._record_mock(fake_runtime_ctx).return_value = {
+            "turn_id": "", "created": False, "recorded_at": "", "occurred_at": None,
+        }
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.", "role": "user", "namespace": "proj",
+        })
+        assert resp.status_code == 503
+        assert resp.headers["Retry-After"] == "5"
+        assert "not recorded" in resp.json()["detail"]
+        assert "movies" not in resp.json()["detail"]
+
 
 class TestStats:
     def test_stats(self, client, fake_backend):

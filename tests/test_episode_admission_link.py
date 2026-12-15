@@ -36,13 +36,12 @@ class TestLinkEpisodeAdmissionCypher:
             episode_uuid="ep-1", turn_evidence_uuid="turn-1"
         ) is True
         params = repo.neo4j.execute.call_args.kwargs["params"]
-        # The query now binds a `$namespace` parameter on both MATCHes; None is the
-        # "do not filter" value that preserves the unscoped link.
-        assert params == {
-            "episode_uuid": "ep-1",
-            "turn_evidence_uuid": "turn-1",
-            "namespace": None,
-        }
+        # `namespace_key` None means "no caller scope"; the same-silo rule still applies (see
+        # tests/test_evidence_linkage_silo.py). The fence nonce is random per call.
+        assert params["episode_uuid"] == "ep-1"
+        assert params["turn_evidence_uuid"] == "turn-1"
+        assert params["namespace_key"] is None
+        assert params["fence_nonce"]
 
     def test_never_creates_a_node(self):
         """MERGE the relationship, MATCH the endpoints. A MERGE on either node would let a stale uuid
@@ -56,7 +55,8 @@ class TestLinkEpisodeAdmissionCypher:
         assert "MERGE (e)-[:ADMITTED_ON]->(t)" in cypher
         assert "MERGE (t:TurnEvidence" not in cypher
         assert "MERGE (e:Episodic" not in cypher
-        assert "CREATE" not in cypher
+        # "ON CREATE SET" belongs to the fence-node lock, not to a created endpoint.
+        assert "CREATE (" not in cypher
 
     def test_missing_endpoint_links_nothing(self):
         """Either node absent -> the MATCH yields no rows -> False, no edge, no stub."""
@@ -95,6 +95,7 @@ def _evidence(**overrides):
     row = {
         "turn_id": "turn-1",
         "role": "user",
+        "declarant": "user",
         "text": _GROUNDED_TEXT,
         "session_id": "session-1",
         "namespace": None,

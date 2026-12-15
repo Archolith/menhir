@@ -467,10 +467,10 @@ def test_reembed_item_fault_gives_up_at_max_embed_attempts_with_one_event():
 
 def test_reembed_item_error_with_embedder_up_spends_an_attempt():
     class _Raising(Adapter):
-        def load_derived_rederive_item(self, kind, uuid):
+        def load_derived_rederive_item(self, kind, uuid, namespace=None):
             if uuid == "u0" and self.repairs["k0"]["status"] == "embed_pending":
                 raise RuntimeError("graph error on this edge")
-            return super().load_derived_rederive_item(kind, uuid)
+            return super().load_derived_rederive_item(kind, uuid, namespace)
 
     adapter = _Raising(_fact_items(2), _fact_repairs(2))
     llm = FakeLLM(("supported", "new fact"))

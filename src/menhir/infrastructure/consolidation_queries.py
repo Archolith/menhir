@@ -20,6 +20,7 @@ from menhir.infrastructure.consolidation_queries_core import (
     _DECAY_CANDIDATE_LIMIT,
     automatic_lifecycle_protection_cypher,
     harmful_automatic_mutation_allowed_cypher,
+    lifecycle_mutation_protection_cypher,
     MAX_BRIDGE_NEIGHBOURS,
     CONFLICT_RESOLVE_LOCK,
     ConflictResolveRefused,
@@ -53,6 +54,7 @@ __all__ = [
     'automatic_lifecycle_protection_cypher',
     'bridge_cypher',
     'harmful_automatic_mutation_allowed_cypher',
+    'lifecycle_mutation_protection_cypher',
     'logger',
     'summary_sha256',
 ]

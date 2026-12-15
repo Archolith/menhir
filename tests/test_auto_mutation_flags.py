@@ -506,7 +506,9 @@ def test_orphan_listing_and_sweep_share_one_predicate():
     listed = repo.neo4j.execute.call_args.args[0]
     builder, _ = repo._orphan_episode_query("s1")
     assert builder.return_raw("n.uuid AS uuid").build() == listed
-    assert "DELETE" not in listed.upper()
+    # The erasure gate legitimately names the 'DELETED_BY_USER' state; only a DELETE clause is banned.
+    import re
+    assert not re.search(r"\bDELETE\b", listed.upper())
 
 
 # =========================================================================== proposal store

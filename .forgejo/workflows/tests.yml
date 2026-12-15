@@ -266,32 +266,39 @@ jobs:
         working-directory: menhir
         run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
-  # The same offline suite on the other supported platform and the newest Python that
-  # `requires-python = ">=3.12"` admits. Windows 11 is a primary supported platform and was
-  # otherwise only covered by manual runs. A separate job, so `offline-tests` keeps its name.
+      - name: Build scanner wheel and run its smoke test
+        working-directory: menhir
+        run: |
+          python -m pip install build
+          python -m build scanner --wheel --outdir "$RUNNER_TEMP/scanner-wheel"
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" "$RUNNER_TEMP"/scanner-wheel/*.whl
+          fixture="$RUNNER_TEMP/fixture"
+          mkdir -p "$fixture"
+          printf 'def greet():\n    return "canary-private"\n' > "$fixture/app.py"
+          printf 'export function hello() { return 42; }\n' > "$fixture/web.ts"
+          menhir sync "$fixture" --check --observation > "$RUNNER_TEMP/expected.bin"
+          MENHIR_EXPECTED_OBSERVATION="$RUNNER_TEMP/expected.bin" MENHIR_EXPECTED_FIXTURE="$fixture" "$RUNNER_TEMP/wheel-env/bin/python" -I scanner/tests/wheel_smoke.py
+
+  # The same offline suite on the newest Python that `requires-python = ">=3.12"` admits
+  # (3.13, on Ubuntu). The Windows leg (3.12) is the sharded job below, aggregated back to
+  # its required check name. A separate job, so `offline-tests` keeps its name.
   offline-tests-platforms:
     name: offline-tests (${{ matrix.os }}, py${{ matrix.python }})
     if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ${{ matrix.os }}
-    # Windows runners are slower than Linux ones; the Linux job takes about 6 minutes.
+    # The Linux job takes about 6 minutes; 30 is a hard ceiling, not an expectation.
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Forgejo has no Windows runner, so the Windows leg runs on GitHub only.
       matrix:
-        include: ${{ fromJSON(github.server_url == 'https://github.com' && '[{"os":"windows-latest","python":"3.12"},{"os":"ubuntu-latest","python":"3.13"}]' || '[{"os":"ubuntu-latest","python":"3.13"}]') }}
+        include:
+          - os: ubuntu-latest
+            python: "3.13"
     defaults:
       run:
         shell: bash
     steps:
-      # Not for speed (measured no change): with scanning on, parallel Windows runs failed 5 of 6
-      # on file locks (WinError 32 in temp cleanup, `git add` exit 128); with it off, 0 of 3.
-      # Throwaway hosted runner, so nothing persists.
-      - name: Disable Defender real-time scanning
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Set-MpPreference -DisableRealtimeMonitoring $true
-
       - name: Checkout menhir
         uses: actions/checkout@v4
         with:
@@ -340,11 +347,7 @@ jobs:
           # Beacon is private: clone it from the forge this run is on, with a read token when set.
           forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
           python -m venv "$RUNNER_TEMP/beacon-env"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            beacon_python="$RUNNER_TEMP/beacon-env/Scripts/python.exe"
-          else
-            beacon_python="$RUNNER_TEMP/beacon-env/bin/python"
-          fi
+          beacon_python="$RUNNER_TEMP/beacon-env/bin/python"
           uv pip install --python "$beacon_python" "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
           echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
 
@@ -359,16 +362,135 @@ jobs:
         working-directory: menhir
         run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
+  # Windows leg of the offline suite, split into two shards by whole test file
+  # (MENHIR_TEST_SHARD, read by the test-side hook). Windows 11 is a primary supported
+  # platform and was otherwise only covered by manual runs. GitHub only: Forgejo has
+  # no Windows runner. The aggregate job below restores the required check name
+  # `offline-tests (windows-latest, py3.12)`.
+  offline-tests-windows-shard:
+    name: offline-shard (windows-latest, py3.12, ${{ matrix.shard }})
+    if: github.event_name != 'schedule' && !inputs.e2e_only && github.server_url == 'https://github.com'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Not for speed (measured no change): with scanning on, parallel Windows runs failed 5 of 6
+      # on file locks (WinError 32 in temp cleanup, `git add` exit 128); with it off, 0 of 3.
+      # Throwaway hosted runner, so nothing persists.
+      - name: Disable Defender real-time scanning
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+          fetch-depth: 2
+
+      # Docs-only PRs skip this job's work: steps are gated rather than the whole job, because a
+      # matrix job skipped by a job-level `if` may not report its expanded check names, and those
+      # are required checks. The Ubuntu offline-tests job always runs the docs-reading tests.
+      - name: Decide test scope
+        id: scope
+        working-directory: menhir
+        run: bash .github/scripts/pr_scope.sh
+
+      - name: Set up Python
+        if: steps.scope.outputs.code == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        if: steps.scope.outputs.code == 'true'
+        run: python -m pip install uv
+
+      - name: Locate uv cache
+        id: uv-cache
+        if: steps.scope.outputs.code == 'true'
+        run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache uv downloads
+        if: steps.scope.outputs.code == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.uv-cache.outputs.dir }}
+          key: uv-${{ runner.os }}-py3.12-${{ hashFiles('menhir/pyproject.toml') }}
+
+      - name: Install dependencies
+        if: steps.scope.outputs.code == 'true'
+        run: uv pip install --system -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
+
+      - name: Install isolated Beacon integration dependency
+        if: steps.scope.outputs.code == 'true'
+        env:
+          BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
+        run: |
+          # Beacon is private: clone it from the forge this run is on, with a read token when set.
+          forge_git_url() { local u="${{ github.server_url }}/$1"; if [ -n "$BEACON_READ_TOKEN" ]; then u="https://oauth2:${BEACON_READ_TOKEN}@${u#https://}"; fi; echo "$u"; }
+          python -m venv "$RUNNER_TEMP/beacon-env"
+          beacon_python="$RUNNER_TEMP/beacon-env/Scripts/python.exe"
+          uv pip install --python "$beacon_python" "git+$(forge_git_url Archolith/beacon.git@1cc3352b90004f3b76f1c5ed49ee4235c606a52f)"
+          echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
+
+      - name: Run offline tests
+        if: steps.scope.outputs.code == 'true'
+        working-directory: menhir
+        env:
+          MENHIR_TEST_SHARD: ${{ matrix.shard }}
+        run: pytest -v -m "not timing" -n auto --dist loadfile
+
+      # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
+      # Timing tests run only on shard 1/2, without MENHIR_TEST_SHARD, so they run once per
+      # leg rather than once per shard.
+      - name: Run timing tests serially
+        if: steps.scope.outputs.code == 'true' && matrix.shard == '1/2'
+        working-directory: menhir
+        run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
+
+  # Aggregate for the sharded Windows job above, restoring the required check name
+  # `offline-tests (windows-latest, py3.12)`. The `if` matches the shard job's (plus
+  # `always()`, so this runs even when a shard fails): when the shard job is skipped
+  # (schedule, e2e_only, or a non-GitHub forge with no Windows runner) this job is
+  # skipped too, and a skipped required check behaves as today instead of failing on
+  # a `needs` result that was never `success`.
+  offline-tests-windows:
+    name: offline-tests (windows-latest, py3.12)
+    if: always() && github.event_name != 'schedule' && !inputs.e2e_only && github.server_url == 'https://github.com'
+    needs: offline-tests-windows-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Fail unless needs.offline-tests-windows-shard.result == 'success'.
+      - name: Require both Windows shards to pass
+        run: |
+          if [ "${{ needs.offline-tests-windows-shard.result }}" != "success" ]; then
+            echo "::error::offline-tests-windows-shard result was '${{ needs.offline-tests-windows-shard.result }}', expected 'success'"
+            exit 1
+          fi
+
   # The unit job cannot see the behaviour this project actually depends on: supersession under
   # the real uniqueness constraint, provenance edges, TurnEvidence grounding and deletion repair
   # are all `online` and were therefore never run by CI. The offline scalar-View suite drives
   # supersession through a FakeNeo4j with no `scalar_state_view_current_key_unique` constraint,
   # so it reported supersession as working while production silently failed -- a green unit run
   # is not evidence for these paths. This job runs them against a real, throwaway Neo4j.
-  online-tests:
+  online-shard:
+    name: online-shard (${{ matrix.shard }})
     if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
     services:
       # One Neo4j per pytest-xdist worker (tests run unscoped DETACH DELETE; Community has one database).
       # Memory is capped because the runner host is memory-constrained.
@@ -520,6 +642,7 @@ jobs:
         if: steps.scope.outputs.code == 'true'
         working-directory: menhir
         env:
+          MENHIR_TEST_SHARD: ${{ matrix.shard }}
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           MENHIR_TEST_NEO4J_URIS: ${{ env.TEST_NEO4J_URIS }}
           MENHIR_TEST_NEO4J_USER: neo4j
@@ -528,7 +651,7 @@ jobs:
         run: pytest -m "online and not needs_llm and not timing" --run-online -v -rs -n 3 --dist loadfile
 
       - name: Run online timing tests serially
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.code == 'true' && matrix.shard == '1/2'
         working-directory: menhir
         env:
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
@@ -537,6 +660,26 @@ jobs:
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
         run: pytest -m "online and not needs_llm and timing" --run-online -v -rs $(tr -d '\r' < tests/timing_files.txt)
+
+  # Aggregate for the sharded online job above, restoring the required check name
+  # `online-tests`. The `if` matches the shard job's (plus `always()`, so this runs
+  # even when a shard fails): when the shard job is skipped (schedule or e2e_only)
+  # this job is skipped too, and a skipped required check behaves as today instead
+  # of failing on a `needs` result that was never `success`.
+  online-tests:
+    name: online-tests
+    if: always() && github.event_name != 'schedule' && !inputs.e2e_only
+    needs: online-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Fail unless needs.online-shard.result == 'success'.
+      - name: Require both online shards to pass
+        run: |
+          if [ "${{ needs.online-shard.result }}" != "success" ]; then
+            echo "::error::online-shard result was '${{ needs.online-shard.result }}', expected 'success'"
+            exit 1
+          fi
 
   # The black-box stdio E2E campaign (tests/e2e). This is the gate that exercises the
   # SHIPPED shape: a wheel built from the candidate, installed non-editable into a clean

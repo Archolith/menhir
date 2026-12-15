@@ -47,7 +47,7 @@ def judge(
             backend, namespace, idle_days=idle_days, max_edge_count=max_edge_count, limit=limit,
         )
         if not nominate_only:
-            gather_evidence(candidates, backend)
+            gather_evidence(candidates, backend, namespace=namespace)
     judged = None
     if not nominate_only:
         chat = make_sync_chat(settings, temperature=0.7, model=model)

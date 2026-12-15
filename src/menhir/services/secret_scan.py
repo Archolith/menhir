@@ -15,7 +15,10 @@ from menhir.domain.secret_scrub import detect_secrets
 from menhir.infrastructure.graph_backend import GraphBackend
 
 BATCH = 500
-_TEXT_FIELDS = ("content", "summary", "name", "text", "diff")
+_TEXT_FIELDS = (
+    "content", "summary", "name", "text", "diff", "body",
+    "stated_span", "subject_display", "value", "value_json", "metadata", "note", "ref", "fact",
+)
 
 @dataclass
 class ScanReport:

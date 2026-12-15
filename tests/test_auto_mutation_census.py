@@ -129,6 +129,8 @@ CLASSIFIED = {
         ("operator", "candidate rejection"),
     _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
         ("operator", "operator-requested erasure"),
+    _I + "erasure_receipts.py::clear_receipt":
+        ("operator", "drops an erasure's purge receipts once its SQLite checkpoint commits"),
     _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade":
         ("operator", "namespace delete"),
     _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace":

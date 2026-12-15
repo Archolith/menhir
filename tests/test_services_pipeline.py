@@ -2676,6 +2676,7 @@ async def test_maintenance_scheduler_requeues_only_retryable_failed_episodes(
         "terminal": 2,
         "waiting": 1,
         "exhausted": 0,
+        "errors": 0,
         "queue_depth": 1,
     }
     assert events[-1]["operation"] == "scheduler_retry_failed_enrichments"
@@ -2818,6 +2819,7 @@ async def test_maintenance_scheduler_reconciles_silent_completed_failed_episode(
         "terminal": 0,
         "waiting": 0,
         "exhausted": 0,
+        "errors": 0,
         "queue_depth": 0,
     }
 
@@ -2878,6 +2880,7 @@ async def test_maintenance_scheduler_does_not_retry_context_window_mismatch_beyo
         "terminal": 0,
         "waiting": 0,
         "exhausted": 1,
+        "errors": 0,
         "queue_depth": 0,
     }
 
@@ -3038,6 +3041,7 @@ async def test_maintenance_scheduler_reconciliation_skips_when_row_is_no_longer_
         "terminal": 0,
         "waiting": 0,
         "exhausted": 0,
+        "errors": 0,
         "queue_depth": 1,
     }
 

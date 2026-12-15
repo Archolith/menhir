@@ -55,23 +55,23 @@ class MemoryTypePolicy:
         Unknown sharpness (None) is protective — missing uniqueness claim never
         justifies compression. Fail-safe: unknown stays ACTIVE.
         """
-        if self.decay_exempt:
+        if self.decay_exempt or node.get("decay_exempt"):
             return False
         if not self._is_decay_eligible(node, FreshnessState.ACTIVE):
             return False
-        if int(node.get("rehydration_count", 0)) >= REHYDRATION_EXEMPT_COUNT:
+        if int(node.get("rehydration_count") or 0) >= REHYDRATION_EXEMPT_COUNT:
             return False
 
         if self.uses_target_date:
             return self._target_date_compress(node)
 
-        days = float(node.get("last_accessed_days_ago", 0))
+        days = float(node.get("last_accessed_days_ago") or 0)
         # Protective gate: missing sharpness is not evidence for compression
         sharpness_raw = node.get("sharpness")
         if sharpness_raw is None:
             return False
         sharpness = float(sharpness_raw)
-        edge_count = int(node.get("edge_count", 0))
+        edge_count = int(node.get("edge_count") or 0)
 
         return (
             days > self.compress_days
@@ -85,7 +85,7 @@ class MemoryTypePolicy:
         Unknown sharpness (None) is protective — missing uniqueness claim never
         justifies deletion. Fail-safe: unknown stays COMPRESSED.
         """
-        if self.decay_exempt:
+        if self.decay_exempt or node.get("decay_exempt"):
             return False
         if not self._is_decay_eligible(node, FreshnessState.COMPRESSED):
             return False
@@ -93,13 +93,13 @@ class MemoryTypePolicy:
         if self.uses_target_date:
             return self._target_date_delete(node)
 
-        days = float(node.get("last_accessed_days_ago", 0))
+        days = float(node.get("last_accessed_days_ago") or 0)
         # Protective gate: missing sharpness is not evidence for deletion
         sharpness_raw = node.get("sharpness")
         if sharpness_raw is None:
             return False
         sharpness = float(sharpness_raw)
-        edge_count = int(node.get("edge_count", 0))
+        edge_count = int(node.get("edge_count") or 0)
 
         return (
             days > self.gone_days
@@ -128,7 +128,7 @@ class MemoryTypePolicy:
         if not target_date_passed:
             return False
         # After the target date, use a shorter idle window.
-        days = float(node.get("last_accessed_days_ago", 0))
+        days = float(node.get("last_accessed_days_ago") or 0)
         return days > self.compress_days
 
     def _target_date_delete(self, node: dict[str, Any]) -> bool:
@@ -136,7 +136,7 @@ class MemoryTypePolicy:
         target_date_passed = bool(node.get("target_date_passed", False))
         if not target_date_passed:
             return False
-        days = float(node.get("last_accessed_days_ago", 0))
+        days = float(node.get("last_accessed_days_ago") or 0)
         return days > self.gone_days
 
 

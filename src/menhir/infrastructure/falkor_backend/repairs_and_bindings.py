@@ -700,6 +700,7 @@ class FalkorProjectIdentityBindingRepository:
         resolve_conflict: bool = False,
         publication_pending: bool = False,
         repository: str | None = None,
+        host: str | None = None,
     ) -> BindingState:
         from menhir.infrastructure.project_identity_binding import (
             BindingState,
@@ -709,7 +710,7 @@ class FalkorProjectIdentityBindingRepository:
         )
 
         now = falkor_now()
-        host = binding_host()
+        host = host or binding_host()
         root_key = root_key_for(root_path)
         lock_keys = [f"project_identity:{project_id}", f"project_root:{host}:{root_key}"]
         with self._repo.fence_locks.hold(lock_keys):

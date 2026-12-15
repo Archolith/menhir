@@ -112,7 +112,9 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
         # #577: the credential scrub runs on every return path and ignores tuning flags.
         from menhir.domain.recall_secret_guard import scrub_recall_result
 
-        return scrub_recall_result(await _run_recall(service, query, owned_tasks=owned, **kwargs))
+        result = await _run_recall(service, query, owned_tasks=owned, **kwargs)
+        # The detector is synchronous CPU work; keep it off the event loop.
+        return await asyncio.to_thread(scrub_recall_result, result)
     finally:
         for task in owned:
             if not task.done():

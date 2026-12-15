@@ -151,7 +151,7 @@ class _FakeLLM:
         self.error = error
         self.calls: list[dict[str, Any]] = []
 
-    async def rederive_from_sources(self, *, kind, name, current_text, sources):
+    async def rederive_from_sources(self, *, kind, name, current_text, sources, source_times=None):
         self.calls.append(
             {"kind": kind, "name": name, "current_text": current_text, "sources": list(sources)}
         )
@@ -478,9 +478,11 @@ def test_no_remaining_sources_deletes_fact_without_calling_the_llm(
 
         counts = _run(_ScopedAdapter(adapter, tag), llm)
 
-        assert counts["deleted"] == 1
-        assert _edge(repo, ids["edge"]) is None
-        assert _repairs(repo, tag)["fact"]["status"] == "deleted"
+        # Cited-but-unloadable evidence is "unavailable", never "unsupported": the fact is kept
+        # (hidden, pending) and an attempt is spent with its own error class.
+        assert counts["partial"] == 1 and counts["deleted"] == 0
+        assert _edge(repo, ids["edge"]) is not None
+        assert _repairs(repo, tag)["fact"]["status"] == "pending"
         assert all(c["kind"] != "fact" for c in llm.calls)
     finally:
         _cleanup(repo, tag)

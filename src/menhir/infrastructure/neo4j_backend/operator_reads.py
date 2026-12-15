@@ -50,15 +50,3 @@ def _nomination_query() -> str:
 NOMINATION_QUERY = _nomination_query()
 
 
-# Read-only. Pages by uuid so a long scan holds no cursor and a concurrent write cannot skip rows.
-SECRET_SCAN_QUERY = f"""
-MATCH (n)
-WHERE (n:Entity OR n:Episodic OR n:TurnEvidence OR n:Todo)
-  AND n.uuid > $after
-  AND {tenant_scope_cypher("n")}
-RETURN n.uuid AS uuid, labels(n) AS labels, n.type AS type,
-       n.content AS content, n.summary AS summary, n.name AS name,
-       n.text AS text, n.diff AS diff
-ORDER BY n.uuid
-LIMIT $batch
-"""

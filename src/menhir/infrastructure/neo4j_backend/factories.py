@@ -28,6 +28,7 @@ from menhir.infrastructure.graph_repository_contracts import (
 from menhir.infrastructure.graph_telemetry import graph_operations
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.infrastructure.project_identity_binding import BindingState
 
 
@@ -122,6 +123,11 @@ class FactoriesMixin:
 
         return ViewProjectionRepairRepository(self._store)
 
+    def hosted_repositories(self) -> HostedRepositoryRegistry:
+        from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
+
+        return HostedRepositoryRegistry(self._store)
+
     def project_identity_bindings(self) -> ProjectIdentityBindingRepositoryContract:
         from menhir.infrastructure.project_identity_binding import bind_project_identity
 
@@ -138,6 +144,7 @@ class FactoriesMixin:
                 resolve_conflict: bool = False,
                 publication_pending: bool = False,
                 repository: str | None = None,
+                host: str | None = None,
             ) -> BindingState:
                 return bind_project_identity(
                     store,
@@ -147,6 +154,7 @@ class FactoriesMixin:
                     resolve_conflict=resolve_conflict,
                     publication_pending=publication_pending,
                     repository=repository,
+                    host=host,
                 )
 
         return _Neo4jProjectIdentityBindingFacade()
