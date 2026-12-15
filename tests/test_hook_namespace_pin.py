@@ -164,7 +164,7 @@ def test_capture_pin_from_environment_overrides_turn_namespace(monkeypatch):
     monkeypatch.setenv("MENHIR_CLIENT_NAME", "claude-code")
     monkeypatch.setenv("MENHIR_TURN_NAMESPACE", "turn-ns")
     recorded = []
-    adapter = SimpleNamespace(record_turn_evidence=lambda **kw: recorded.append(kw) or True)
+    adapter = SimpleNamespace(record_turn_evidence=lambda **kw: recorded.append(kw) or {"turn_id": "turn-1"})
     monkeypatch.setattr("menhir.cli.hook._load_env", lambda: None)
     monkeypatch.setattr("menhir.infrastructure.graph_backend.open_graph_store",
                         lambda settings: SimpleNamespace(close=lambda: None))

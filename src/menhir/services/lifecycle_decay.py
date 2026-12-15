@@ -24,8 +24,13 @@ if TYPE_CHECKING:
     from menhir.core.bootstrap import UnavailableGraphitiClient, UnavailableLLMAdapter
     from menhir.services.correlation_service import CorrelationService
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.pending_actions import PendingActionStore
-from menhir.infrastructure.telemetry import record_lifecycle_action, record_memory_revision, record_mcp_event
+from menhir.infrastructure.telemetry import (
+    record_lifecycle_action,
+    record_mcp_event,
+    record_memory_revision_unless_erased,
+)
 from menhir.infrastructure.telemetry.store import telemetry_store
 from menhir.services import auto_mutation_policy as amp
 
@@ -53,6 +58,9 @@ from menhir.services.lifecycle_models import (
 #: costs up to 242 s of backoff before returning None, and consecutive failures are almost
 #: certainly one shared outage rather than N independent ones.
 _MAX_CONSECUTIVE_LLM_FAILURES = 3
+
+#: A hung rehydration merge must not stall ingestion; a timeout takes the llm_failed path.
+_LLM_CALL_TIMEOUT_S = 60.0
 
 
 class LifecycleDecayMixin:
@@ -188,7 +196,13 @@ class LifecycleDecayMixin:
         state = await asyncio.to_thread(self.graph_adapter.fetch_rehydration_state, node_uuid)
         read_summary = state.get("content")
         read_base = state.get("original_content")
-        read_epoch = state.get("fence_epoch")
+        # A node never erased has no fence row: its epoch is 0, not "unknown". A None epoch would
+        # skip the epoch comparison inside execute_copy_fenced.
+        read_epoch = int(state.get("fence_epoch") or 0)
+        if state.get("found") is False or state.get("rederive_pending"):
+            # An erase scrubbed this node and it waits for rederive: nothing it holds is trusted,
+            # and the pending action (if any) stays for the rederive to settle.
+            return False
         base, base_source = await self._trusted_rehydration_base(node_uuid, state)
         if not context_text:
             # Restore only a body known to belong to this compression; otherwise a state flip.
@@ -198,18 +212,10 @@ class LifecycleDecayMixin:
                 base,
                 read_summary=read_summary,
                 read_base=read_base,
-                read_epoch=read_epoch if base is not None else None,
+                read_epoch=read_epoch,
             )
             if updated:
                 await asyncio.to_thread(self.pending_actions.complete, node_uuid, "rehydrate")
-                if base is not None:
-                    record_memory_revision(
-                        node_uuid=node_uuid,
-                        field="content",
-                        old_value=str(read_summary or ""),
-                        new_value=base,
-                        changed_by="decay",
-                    )
                 record_lifecycle_action(
                     action="rehydrate",
                     node_uuid=node_uuid,
@@ -233,13 +239,10 @@ class LifecycleDecayMixin:
             return False
 
         # Base: the body the last compression replaced (see _trusted_rehydration_base); failing
-        # that the oldest archived body, then the content the write is checked against.
+        # that the summary read with the erasure epoch. Neither the oldest archive row nor the
+        # unmasked candidate metadata is used: the G-copy fence cannot see an SQLite source.
         archived_content = base
-        if archived_content is None:
-            archived_content = await asyncio.to_thread(telemetry_store.get_original_content, node_uuid)
-        existing_content = archived_content or str(
-            read_summary or node.get("summary") or node.get("name") or ""
-        ).strip()
+        existing_content = archived_content or str(read_summary or "").strip()
 
         # Log which source was used for debugging/audit
         if archived_content:
@@ -259,7 +262,14 @@ class LifecycleDecayMixin:
             )
             return False
 
-        merged = await self.llm.merge_content(existing_content, context_text)
+        try:
+            merged = await await_with_backoff_aware_timeout(
+                self.llm.merge_content(existing_content, context_text),
+                timeout_s=_LLM_CALL_TIMEOUT_S,
+            )
+        except TimeoutError:
+            logger.warning("Rehydrate LLM merge timed out for node=%s; queueing llm_failed", node_uuid)
+            merged = None
         if merged is None:
             await asyncio.to_thread(
                 self.pending_actions.upsert,
@@ -290,7 +300,8 @@ class LifecycleDecayMixin:
                 after_freshness=FreshnessState.ACTIVE,
                 llm_used=True,
             )
-            record_memory_revision(
+            await asyncio.to_thread(
+                record_memory_revision_unless_erased,
                 node_uuid=node_uuid,
                 field="content",
                 old_value=existing_content,
@@ -306,6 +317,66 @@ class LifecycleDecayMixin:
                 failure_reason="complete_rehydration_failed",
             )
         return updated
+
+    async def _compress_candidate(
+        self, candidate: dict[str, Any], uuid: str, consecutive_llm_failures: int
+    ) -> tuple[bool, int]:
+        """Compress one decay candidate; returns (compressed, updated consecutive LLM failures)."""
+        raw = candidate.get("content") or candidate.get("summary") or ""
+        if not raw.strip():
+            # Nothing to compress. Name-only entity nodes (~52% of the entity layer) carry no
+            # content/summary body: their value is in their edges and the episodes that reference
+            # them. Skip without calling the LLM and without recording a pending action:
+            # compress_content("") hits the empty-prompt guard and returns None, which was being
+            # mislabeled failure_reason="llm_failed" and re-selected every sweep.
+            return False, consecutive_llm_failures
+        if self.llm is None:
+            await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="no_llm")
+            return False, consecutive_llm_failures
+        if consecutive_llm_failures >= _MAX_CONSECUTIVE_LLM_FAILURES:
+            await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_breaker_open")
+            return False, consecutive_llm_failures
+        summary = await self.llm.compress_content(raw)
+        if not summary or not summary.strip():
+            await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_failed")
+            return False, consecutive_llm_failures + 1
+        # G-copy (CF-338): the epoch was read with the content the summary came from. The node
+        # type's own idle window is re-checked under the node lock, not the sweep's flat floor.
+        compress_days = get_policy(str(candidate.get("type") or "SEMANTIC")).compress_days
+        if not await asyncio.to_thread(
+            self.graph_adapter.compress_node,
+            uuid,
+            summary,
+            read_content=candidate.get("content"),
+            read_summary=candidate.get("summary"),
+            min_days_since_accessed=compress_days,
+            read_epoch=int(candidate.get("fence_epoch") or 0),
+            fence_key=str(candidate.get("fence_key") or "") or None,
+        ):
+            return False, 0
+        await asyncio.to_thread(self.pending_actions.complete, uuid, "compress")
+        # The archive row is written only AFTER the fenced graph write committed: a vetoed
+        # compression leaves no copy of erased text in SQLite. compress_node itself keeps the body
+        # on the node (original_content + digest), so a crash before this row loses nothing; the
+        # insert is conditional on the node not being an erasure subject, so an erase that
+        # committed after the graph write cannot be followed by a late archive row.
+        await asyncio.to_thread(
+            record_memory_revision_unless_erased,
+            node_uuid=uuid,
+            field="content",
+            old_value=raw,
+            new_value=summary,
+            changed_by="decay",
+        )
+        record_lifecycle_action(
+            action="compress",
+            node_uuid=uuid,
+            trigger="decay_sweep",
+            before_freshness=FreshnessState.ACTIVE,
+            after_freshness=FreshnessState.COMPRESSED,
+            llm_used=True,
+        )
+        return True, 0
 
     async def _run_decay(self) -> DecayResult:
         """Internal decay implementation."""
@@ -346,63 +417,10 @@ class LifecycleDecayMixin:
             candidate["sharpness"] = sharpness
             candidate["last_accessed_days_ago"] = days_ago(candidate.get("last_accessed"))
             if self.should_compress(candidate):
-                raw = candidate.get("content") or candidate.get("summary") or ""
-                if not raw.strip():
-                    # Nothing to compress. Name-only entity nodes (~52% of the
-                    # entity layer) carry no content/summary body — their value is
-                    # in their edges, and the memory content lives on the episodes
-                    # that reference them. Compression only sheds body text, so it
-                    # is a no-op here. Skip without calling the LLM and without
-                    # recording a pending action: compress_content("") hits the
-                    # empty-prompt guard and returns None, which was being
-                    # mislabeled failure_reason="llm_failed" and re-selected every
-                    # sweep (a persistent, misleading fake-LLM-failure signal).
-                    continue
-                if self.llm is None:
-                    await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="no_llm")
-                    continue
-                if consecutive_llm_failures >= _MAX_CONSECUTIVE_LLM_FAILURES:
-                    await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_breaker_open")
-                    continue
-                summary = await self.llm.compress_content(raw)
-                if not summary or not summary.strip():
-                    consecutive_llm_failures += 1
-                    await asyncio.to_thread(self.pending_actions.upsert, uuid, "compress", failure_reason="llm_failed")
-                    continue
-                consecutive_llm_failures = 0
-                # CF-101: archive BEFORE the mutation, not after. `compress_node` replaces the
-                # node body; a crash between the two statements used to leave the content
-                # destroyed with no copy anywhere. The cost of this order is an archive row for
-                # a compression that then failed, which is a harmless extra row. The cost of the
-                # old order was irreversible content loss on an unattended scheduled sweep.
-                record_memory_revision(
-                    node_uuid=uuid,
-                    field="content",
-                    old_value=raw,
-                    new_value=summary,
-                    changed_by="decay",
+                did_compress, consecutive_llm_failures = await self._compress_candidate(
+                    candidate, uuid, consecutive_llm_failures
                 )
-                # G-copy (CF-338): the epoch was read with the content the summary came from.
-                if await asyncio.to_thread(
-                    self.graph_adapter.compress_node,
-                    uuid,
-                    summary,
-                    read_content=candidate.get("content"),
-                    read_summary=candidate.get("summary"),
-                    min_days_since_accessed=_DEFAULT_COMPRESS_DAYS,
-                    read_epoch=int(candidate.get("fence_epoch") or 0),
-                    fence_key=str(candidate.get("fence_key") or "") or None,
-                ):
-                    await asyncio.to_thread(self.pending_actions.complete, uuid, "compress")
-                    compressed += 1
-                    record_lifecycle_action(
-                        action="compress",
-                        node_uuid=uuid,
-                        trigger="decay_sweep",
-                        before_freshness=FreshnessState.ACTIVE,
-                        after_freshness=FreshnessState.COMPRESSED,
-                        llm_used=True,
-                    )
+                compressed += int(did_compress)
 
         delete_candidates = await asyncio.to_thread(
             self.graph_adapter.fetch_decay_candidates,

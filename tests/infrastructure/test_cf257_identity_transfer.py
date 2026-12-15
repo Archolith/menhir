@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import ast
 import pathlib
-import shutil
 
 import pytest
 
@@ -259,6 +258,9 @@ EXPECTED_STRUCTURE_WRITERS = {
     "menhir/core/backend_runtime_data_ops_structure.py::_background_symbol_rescan",
     # the unattended watcher; settles and reports rather than writing id-less nodes
     "menhir/services/scheduler_tasks_structure.py::refresh_structure_graphs",
+    # remote observation apply: settle_remote_checkout binds a remote-host identity from the
+    # hosted-repository registry (no disk, no git), then begin_structure_scan fences the write
+    "menhir/services/observation_apply.py::_apply_once",
 }
 # Deliberately NOT listed: the choke point's own definition
 # (`memory_graph_adapter.write_project_structure`) and the protocol/client declarations that

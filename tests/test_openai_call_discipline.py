@@ -57,7 +57,7 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
     INFRA + "graphiti_client_add_episode.py": (1, "Neo4j index build"),
     INFRA + "anchored_time_persist.py": (1, "Neo4j anchored-time contract write"),
     INFRA + "graphiti_edge_invalidation.py": (
-        2, "Neo4j stored-edge source lookup and kept-conflict write (no OpenAI)"),
+        3, "Neo4j stored-edge source lookup, kept-conflict write in tx and fallback write (no OpenAI)"),
     "services/ingest_worker.py": (
         2,
         "idle queue poll; enrichment hard ceiling, wall-clock on purpose so the attempt ends "

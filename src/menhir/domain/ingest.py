@@ -40,7 +40,26 @@ IDEMPOTENCY_CONFLICT_MESSAGE = "idempotency_key was already used with a differen
 
 
 class IdempotencyKeyConflict(ValueError):
-    """An idempotency key was reused with different episode content."""
+    """An idempotency key was reused with different request content."""
+
+
+#: Maximum length for a normalized idempotency key, shared by the domain, intake, and MCP layers.
+IDEMPOTENCY_KEY_MAX_CHARS = 256
+
+
+def normalize_idempotency_key(key: str | None) -> str | None:
+    """Return the stripped key, ``None`` when blank, or raise ``ValueError`` over the limit.
+
+    Pure: no MCP or transport concerns here, so REST, MCP, and direct intake all normalize
+    identically.
+    """
+
+    normalized = (key or "").strip() or None
+    if normalized is not None and len(normalized) > IDEMPOTENCY_KEY_MAX_CHARS:
+        raise ValueError(
+            f"idempotency_key must be at most {IDEMPOTENCY_KEY_MAX_CHARS} characters."
+        )
+    return normalized
 
 
 #: `:Episodic.extraction_mode` for an episode stored and embedded but never extracted (no

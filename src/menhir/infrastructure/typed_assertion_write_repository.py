@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from menhir.domain.assertion_operations import SETS_VALUE_OPS_CYPHER
 from menhir.domain.namespace import (
+    TenancyScheme,
     normalize_namespace,
     silo_key_cypher,
     tenant_scope_cypher,
@@ -409,37 +410,40 @@ class TypedAssertionWriteMixin:
         if not candidate_uuids:
             return []
         rows = self._execute(
-            """
+            f"""
             MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity)
             WHERE n.uuid IN $uuids
             MATCH (c:TypedAssertion)
-            WHERE c.namespace = $ns AND NOT coalesce(c.binding_pending, false)
-              AND c.operation IN """ + SETS_VALUE_OPS_CYPHER + """ AND c.episode_uuid = epi.uuid
-            CALL {
+            WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+              AND NOT coalesce(c.binding_pending, false)
+              AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = epi.uuid
+            CALL {{
                 WITH c
-                MATCH (v:Entity {view_kind: 'scalar_state',
-                                 view_subject_uuid: c.subject_uuid, group_id: $ns})
-                WHERE v.ss_attribute = c.attribute
+                MATCH (v:Entity {{view_kind: 'scalar_state',
+                                 view_subject_uuid: c.subject_uuid}})
+                WHERE {tenant_scope_cypher("v", scheme=TenancyScheme.GRAPHITI_GROUP)}
+                  AND v.ss_attribute = c.attribute
                   AND coalesce(v.ss_scope, '') = coalesce(c.scope, '')
                   AND v.ss_kind = c.value_kind
                   AND coalesce(v.ss_unit, '') = coalesce(c.unit, '')
                   AND coalesce(v.view_current, true)
                 RETURN count(v) AS view_count
-            }
+            }}
             WITH n, c, view_count
             WHERE view_count >= 1
-            CALL {
+            CALL {{
                 WITH c
                 MATCH (a:TypedAssertion)
-                WHERE a.namespace = $ns AND NOT coalesce(a.binding_pending, false)
-                  AND a.operation IN """ + SETS_VALUE_OPS_CYPHER + """
+                WHERE {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+                  AND NOT coalesce(a.binding_pending, false)
+                  AND a.operation IN {SETS_VALUE_OPS_CYPHER}
                   AND a.subject_uuid = c.subject_uuid AND a.attribute = c.attribute
                   AND coalesce(a.scope, '') = coalesce(c.scope, '')
                   AND a.value_kind = c.value_kind AND coalesce(a.unit, '') = coalesce(c.unit, '')
                 RETURN a.value_json AS lv, toString(a.valid_at) AS lva,
                        coalesce(a.evidence_tier, '') AS lt
                 ORDER BY a.valid_at DESC LIMIT 1
-            }
+            }}
             RETURN n.uuid AS candidate_uuid, c.subject_uuid AS subject_uuid,
                    c.attribute AS attribute, coalesce(c.scope, '') AS scope,
                    c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
@@ -447,6 +451,6 @@ class TypedAssertionWriteMixin:
                    true AS view_current, (view_count = 1) AS is_sole_current,
                    c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
             """,
-            params={"ns": namespace, "uuids": list(candidate_uuids)},
+            params={**tenant_scope_params(normalize_namespace(namespace)), "uuids": list(candidate_uuids)},
         )
         return [dict(r) for r in rows]

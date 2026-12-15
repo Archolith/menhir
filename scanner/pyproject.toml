@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "archolith-menhir-scanner"
+version = "0.1.0"
+description = "Preview a Menhir structural observation locally."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    "tree-sitter>=0.24,<1",
+    "tree-sitter-language-pack>=0.7,<1",
+]
+
+[tool.hatch.build.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "hatch_build.py", "tests"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/menhir_scanner"]

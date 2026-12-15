@@ -28,6 +28,10 @@ def _harmful_allowed_scalar(var: str) -> str:
     )
 
 
+def _lifecycle_mutation_protection_scalar(var: str) -> str:
+    return f"{non_derived_view_cypher(var)} AND NOT {memory_retired_cypher(var, native=True)}"
+
+
 def _today_iso() -> str:
     return datetime.now(UTC).date().isoformat()
 

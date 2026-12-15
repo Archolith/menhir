@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 
+from menhir.config.loopback import _LOOPBACK_HOSTS as _LOOPBACK_HOSTS, is_loopback_host
+
 logger = logging.getLogger(__name__)
 
 
@@ -124,14 +126,6 @@ def parse_csv_env(raw: str) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 # Loopback auth safety guard
 # ---------------------------------------------------------------------------
-
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-def is_loopback_host(host: str) -> bool:
-    """Return True if *host* is a known loopback address."""
-    return host.strip().lower() in _LOOPBACK_HOSTS
-
 
 def validate_no_auth_bind_safety(
     *,

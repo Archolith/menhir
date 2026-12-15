@@ -146,10 +146,10 @@ class _FlakyAdapter(FakeAdapter):
         self.raise_on = raise_on
         self.method = method
 
-    def load_derived_rederive_item(self, kind, uuid):
+    def load_derived_rederive_item(self, kind, uuid, namespace=None):
         if self.method == "load" and uuid == self.raise_on:
             raise RuntimeError("neo4j down for this one")
-        return super().load_derived_rederive_item(kind, uuid)
+        return super().load_derived_rederive_item(kind, uuid, namespace)
 
     def apply_derived_rederive(self, **kw):
         if self.method == "apply" and kw["item_uuid"] == self.raise_on:

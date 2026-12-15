@@ -303,15 +303,47 @@ def test_setup_cli_accepts_provider_flags(tmp_path: Path) -> None:
     assert env["NEO4J_PASSWORD"] == "password"
 
 
+def _isolate_env_keys(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """Make monkeypatch restore every key a production .env load may set.
+
+    `delenv(raising=False)` on an absent key records nothing, so a later `load_dotenv` write
+    would outlive the test. Setting a placeholder first records the original (absent) state.
+    """
+    for name in names:
+        monkeypatch.setenv(name, "placeholder")
+        monkeypatch.delenv(name)
+
+
+@pytest.mark.unit
+def test_env_file_scenario_leaves_no_environment_behind(tmp_path: Path) -> None:
+    """Regression: the .env load in the scenario below must not leak into later tests."""
+    import os
+
+    names = ("MENHIR_API_HOST", "MENHIR_API_KEY", "ENV_FILE")
+    outer = pytest.MonkeyPatch()
+    try:
+        _isolate_env_keys(outer, *names)  # absent baseline whatever ran before
+        before = {name: os.environ.get(name) for name in names}
+        with pytest.MonkeyPatch.context() as inner:
+            _run_env_file_scenario(tmp_path, inner)
+            assert os.environ["MENHIR_API_KEY"] == "k"
+        assert {name: os.environ.get(name) for name in names} == before
+    finally:
+        outer.undo()
+
+
 @pytest.mark.unit
 def test_check_and_diagnostics_load_the_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Cold-start finding: only `serve` read .env, so the documented diagnostics -> check -> serve
     sequence reported stale defaults after the operator had configured everything."""
+    _run_env_file_scenario(tmp_path, monkeypatch)
+
+
+def _run_env_file_scenario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import os
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("ENV_FILE", raising=False)
-    monkeypatch.delenv("MENHIR_API_HOST", raising=False)
+    _isolate_env_keys(monkeypatch, "ENV_FILE", "MENHIR_API_HOST", "MENHIR_API_KEY")
     (tmp_path / ".env").write_text("MENHIR_API_HOST=0.0.0.0\nMENHIR_API_KEY=k\n", encoding="utf-8")
 
     result = CliRunner().invoke(app, ["diagnostics", "--json"])

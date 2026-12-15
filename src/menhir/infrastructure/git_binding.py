@@ -27,24 +27,43 @@ _HARDENING = (
 )
 
 
-def _git(root: Path, *args: str) -> str | None:
+def run_git_strict(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    """Run one hardened, read-only git command, raising what :func:`run_git` folds into ``None``.
+
+    ``OSError`` means git could not be launched (not installed); ``subprocess.TimeoutExpired``
+    means it launched and did not answer in time. Callers that must treat the two differently
+    use this; everything else uses :func:`run_git`.
+    """
     env = {
         key: value for key, value in os.environ.items() if not key.startswith("GIT_")
     }
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_NO_LAZY_FETCH"] = "1"
+    return subprocess.run(  # nosec B603 B607 - fixed argv, no shell
+        ["git", "--no-optional-locks", *_HARDENING, *args],
+        cwd=str(root),
+        capture_output=True,
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+        env=env,
+    )
+
+
+def run_git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes] | None:
+    """Run one hardened, read-only git command; ``None`` when git cannot run at all.
+
+    Unlike :func:`_git` it keeps the exit status, for callers where a non-zero status is an
+    answer (``check-ignore`` exits 1 for "not ignored") rather than a failure.
+    """
     try:
-        completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell
-            ["git", "--no-optional-locks", *_HARDENING, *args],
-            cwd=str(root),
-            capture_output=True,
-            check=False,
-            timeout=_TIMEOUT_SECONDS,
-            env=env,
-        )
+        return run_git_strict(root, *args)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if completed.returncode != 0:
+
+
+def _git(root: Path, *args: str) -> str | None:
+    completed = run_git(root, *args)
+    if completed is None or completed.returncode != 0:
         return None
     return completed.stdout.decode("utf-8", errors="replace")
 

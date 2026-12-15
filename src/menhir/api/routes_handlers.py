@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
+from menhir.infrastructure.structure_write_fence import StructureNameConflict
 from menhir.core.tenancy import require_namespace_target, resolve_namespace_filter
 from menhir.core.request_context import get_request_tool_allowlist
 from menhir.mcp.service_access import get_client_tool_allowlist, get_pinned_namespace
@@ -439,6 +440,10 @@ async def backend_invoke_impl(
         result = await method(**call_kwargs)
     except InvalidQueryPresetError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except StructureNameConflict as exc:
+        # A rename of an indexed checkout is a refusal, not a crash (it is a RuntimeError, so
+        # the ValueError mapping below would miss it). 409 keeps it distinguishable from 400.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except PermissionError as exc:
         # #132. A backend refusal is an answer, not a crash. The named REST routes already map
         # these; this dispatch is what the MCP tools actually use, and without the mapping the

@@ -336,3 +336,32 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
         lifecycle.commit(token, derivation_id="deriv-fenced", materialize=materialize_then_bump_work)
     assert timeline.current(namespace="tenant-a", project="proj") is None
     assert falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) RETURN r") == []
+
+
+def test_falkor_corrupt_generation_does_not_starve_valid_work(falkor_repo: FalkorLiteRepository) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    bad, = lifecycle.dirty_targets(definition, [_target()], reason="old")
+    other = ProjectionTarget(namespace="tenant-a", subject_id="other", key=("owned",))
+    good, = lifecycle.dirty_targets(definition, [other], reason="new")
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $key}) SET w.target_json = '{', w.dirty_at = '0000'",
+        {"key": bad.work_key},
+    )
+    scope = definition.definition_id
+    assert lifecycle.pending(definition_id=scope, limit=1) == (good,)
+    assert lifecycle.quarantined_pending_count(definition_id=scope) == 1
+    assert lifecycle.pending(definition_id=scope, limit=1) == (good,)
+
+
+def test_falkor_changed_receipt_invalidates_certificate(falkor_repo: FalkorLiteRepository) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    token, = lifecycle.dirty_targets(definition, [_target()], reason="new")
+    lifecycle.commit(token, derivation_id="d", materialize=lambda tx, work: "hash")
+    falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) SET r.derivation_id = 'other'")
+    result = lifecycle.assess_freshness(
+        definition_id=definition.definition_id, target=_target(), current_projection_hash="hash",
+    )
+    assert result.state == "stale"
+    assert "derivation_receipt_id_mismatch" in result.reason

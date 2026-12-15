@@ -26,7 +26,9 @@ Design choices, both deliberate:
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass, field
+from contextlib import nullcontext
 from typing import Any, Iterable, Mapping, Protocol
 
 logger = logging.getLogger(__name__)
@@ -71,47 +73,52 @@ class ErasureVeto:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
-    def _is_suppressed(self, subject_type: str, subject_value: str) -> bool:
-        key = (subject_type, subject_value)
-        if self.cache_enabled:
-            cached = self._cache.get(key)
-            if cached is not None:
-                return cached
-        try:
-            suppressed = self.lookup.has_live_erasure(
-                subject_type=subject_type, subject_value=subject_value
-            )
-        except Exception:
-            # Fail-closed: a lookup that raises must not expose content we are meant to hide.
-            # Treat the subject as suppressed rather than leak it.
-            logger.warning(
-                "Erasure lookup failed for subject_type=%r subject_value=%r; treating as "
-                "suppressed (fail-closed).",
-                subject_type,
-                subject_value,
-                exc_info=True,
-            )
-            suppressed = True
-        if self.cache_enabled:
-            self._cache[key] = suppressed
-        return suppressed
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
+    )
+
+    @staticmethod
+    def _keys(node_uuid: str | None, namespace: str | None) -> list[tuple[str, str]]:
+        keys = []
+        if node_uuid:
+            for kind in (SUBJECT_TYPE_NODE, "DERIVED_UUID", "FLAGGED_UUID", "EPISODE_UUID"):
+                keys.append((kind, node_uuid.strip()))
+        if namespace is not None:
+            tenant = namespace.strip()
+            # Legacy group IDs use the empty string for the default tenant.
+            for name in (("", "default") if tenant in ("", "default") else (tenant,)):
+                keys.append((SUBJECT_TYPE_NAMESPACE, name))
+        return keys
+
+    def _suppressed(self, keys: set[tuple[str, str]]) -> set[tuple[str, str]]:
+        with self._lock if self.cache_enabled else nullcontext():
+            cache = self._cache if self.cache_enabled else {}
+            missing = keys.difference(cache)
+            if missing:
+                batch = getattr(type(self.lookup), "suppressed_subjects", None)
+                if batch is not None:
+                    try:
+                        hits = batch(self.lookup, missing)
+                        cache.update({key: key in hits for key in missing})
+                    except Exception:
+                        logger.warning("Erasure batch lookup failed closed", exc_info=True)
+                        cache.update(dict.fromkeys(missing, True))
+                else:
+                    for kind, value in missing:
+                        try:
+                            cache[kind, value] = self.lookup.has_live_erasure(
+                                subject_type=kind, subject_value=value
+                            )
+                        except Exception:
+                            logger.warning("Erasure lookup failed closed", exc_info=True)
+                            cache[kind, value] = True
+            return {key for key in keys if cache[key]}
 
     def is_suppressed(
         self, *, node_uuid: str | None = None, namespace: str | None = None
     ) -> bool:
-        """Return True when the node or its namespace has a live erasure.
-
-        A node inside a namespace being erased is suppressed even when the node itself was never
-        named individually -- that is the load-bearing case for a namespace erase. Blank/None
-        values are not treated as a match and issue no lookup.
-        """
-        if node_uuid:
-            if self._is_suppressed(SUBJECT_TYPE_NODE, node_uuid):
-                return True
-        if namespace:
-            if self._is_suppressed(SUBJECT_TYPE_NAMESPACE, namespace):
-                return True
-        return False
+        """Check UUID and tenant, distinguishing an absent tenant from the default."""
+        return bool(self._suppressed(set(self._keys(node_uuid, namespace))))
 
     def filter_rows(
         self,
@@ -125,14 +132,18 @@ class ErasureVeto:
         Missing keys never raise: a row lacking both keys passes through unchanged. Returned rows
         are plain dicts. This module must never become a way to silently drop unrelated data.
         """
-        kept: list[dict[str, Any]] = []
-        for row in rows:
-            node_uuid = row.get(uuid_key)
-            namespace = row.get(namespace_key)
-            if self.is_suppressed(node_uuid=node_uuid, namespace=namespace):
-                continue
-            kept.append(dict(row))
-        return kept
+        if getattr(type(self.lookup), "suppressed_subjects", None) is None:
+            return [
+                dict(row) for row in rows
+                if not self.is_suppressed(
+                    node_uuid=row.get(uuid_key), namespace=row.get(namespace_key)
+                )
+            ]
+        page = [
+            (dict(row), self._keys(row.get(uuid_key), row.get(namespace_key))) for row in rows
+        ]
+        blocked = self._suppressed({key for _, keys in page for key in keys})
+        return [row for row, keys in page if blocked.isdisjoint(keys)]
 
     def assert_readable(
         self, *, node_uuid: str | None = None, namespace: str | None = None

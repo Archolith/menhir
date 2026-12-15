@@ -29,7 +29,7 @@ running a local Neo4j.
 CI runs these jobs on pull requests (`.github/workflows/tests.yml`); stdio E2E runs only on
 `release/*` pull requests, nightly and by hand, and docs-only pull requests skip the online and
 other-platform test steps (see [README.md](README.md#ci-and-merging)). Run the jobs that cover
-your change before you push.
+your change before you push. Before pushing, run `bash scripts/preflight.sh` (about a minute; `PYTHON=...` to pick an interpreter) to run the lint, quality-ratchet, and guard-test steps locally.
 
 | Job | Command |
 |---|---|
@@ -46,7 +46,16 @@ as they are; they are the proof that behaviour did not change.
 
 ## Pull requests
 
-- One topic per pull request, against `main`.
+- One topic per pull request, against `main`. In a stretch of related work where a PR needs an
+  earlier one that has not merged, stack it instead of waiting:
+  - Branch from the parent PR's branch and open the PR with that branch as its base. End the
+    description with `Stacked on #N; merge that first.`
+  - Merge bottom-up through the merge queue. When a parent merges, retarget its children to
+    `main` (`gh pr edit <child> --base main`) before queueing them.
+  - Never force-push an open PR. To pick up parent changes, merge the parent branch into the
+    child. After resolving a conflict between stacks, rerun `scripts/quality_ratchet.py`, the
+    static guard tests and the online tests for any changed query before pushing.
+  - Keep independent work off the stack: branch it from `main`.
 - Commit messages use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`,
   `fix:`, `refactor:`, `docs:`, `chore:`, `ci:`, `test:`.
 - Add an entry to the top of `CHANGELOG.md` for a change users would notice.

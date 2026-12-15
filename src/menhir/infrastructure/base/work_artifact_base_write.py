@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import parse_code_ref
 from menhir.infrastructure.paths import default_workspace_marker
 from menhir.domain.work_artifact import (
@@ -63,6 +64,10 @@ class WriteMixin(ABC):
         # CF-48: the domain decides registration legality, matching how `can_transition` is
         # already delegated a few methods down. The repository gathers and writes; it does not rule.
         resolved_status = resolve_registration(artifact_type, status)
+        title = str(ensure_scrubbed(title))
+        status_raw = ensure_scrubbed(status_raw)
+        status_unresolved_reason = ensure_scrubbed(status_unresolved_reason)
+        code_refs = ensure_scrubbed(code_refs)
 
         # A caller may supply the UUID the document already declares, so a
         # clean-clone registration reuses the author's identity instead of

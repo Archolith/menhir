@@ -327,6 +327,28 @@ async def test_ingest_project_needs_decision(monkeypatch) -> None:
     assert text_of(result).startswith("NOT SCANNED -- p needs an identity decision (ambiguous).")
 
 
+async def test_ingest_project_rename_is_a_name_conflict_refusal(monkeypatch) -> None:
+    """A local re-ingest of an indexed folder under a new name is a refusal, not a success."""
+    from menhir.infrastructure.structure_write_fence import (
+        StructureNameConflict,
+        _name_conflict_message,
+    )
+
+    message = _name_conflict_message("new-name", "pid-1", ["old-name"])
+    monkeypatch.setattr(
+        "menhir.mcp.tools.ingest.ingest_project.get_mcp_session",
+        lambda: SimpleNamespace(session_id="s", user_id="u"),
+    )
+    monkeypatch.setattr(
+        "menhir.mcp.tools.ingest.ingest_project.execute_project_ingest",
+        AsyncMock(side_effect=StructureNameConflict(message)),
+    )
+    result = await _tool(IngestProjectTool, MagicMock()).execute(path="/x", name="new-name")
+    error_of(result, code="name_conflict")
+    assert text_of(result) == message
+    assert "already indexed as 'old-name'" in text_of(result)
+
+
 # --- snapshot staging ----------------------------------------------------------------------------
 
 _STAGING_CALLS = [
@@ -355,7 +377,9 @@ async def test_snapshot_staging_receive_error_keeps_its_code(monkeypatch, cls, k
         snapshot_staging, "get_mcp_session", lambda: SimpleNamespace(user_id="u", session_id="s")
     )
     boom = MagicMock(side_effect=ReceiveError("snapshot.upload.not_found", "no such upload"))
-    receiver = SimpleNamespace(begin=boom, put_chunk=boom, status=boom, abort=boom)
+    receiver = SimpleNamespace(
+        begin=boom, put_chunk=boom, status=boom, abort=boom, sweep=lambda: {}
+    )
     monkeypatch.setattr(snapshot_staging, "_receiver", lambda: receiver)
     result = await cls().execute(**kwargs)
     error = error_of(result, code="snapshot.upload.not_found")

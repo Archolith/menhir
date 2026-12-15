@@ -230,6 +230,15 @@ mcp:
   mcp.tool.ingest_document:
     owner: endpoints.md
     meaning: Ingest a single document or text file
+  mcp.tool.host_repository:
+    owner: endpoints.md
+    meaning: Mark a remote repository as hosted
+  mcp.tool.unhost_repository:
+    owner: endpoints.md
+    meaning: Mark a hosted repository as no longer hosted
+  mcp.tool.list_hosted_repositories:
+    owner: endpoints.md
+    meaning: List repositories marked as hosted
   mcp.tool.add_candidate:
     owner: endpoints.md
     meaning: Stage a low-trust memory/friction candidate for human review

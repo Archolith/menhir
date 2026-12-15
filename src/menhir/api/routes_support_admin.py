@@ -112,6 +112,10 @@ _BACKEND_METHODS = {
     "promote_candidate",
     "reject_candidate",
     "approve_candidate",
+    "host_repository",
+    "unhost_repository",
+    "list_hosted_repositories",
+    "apply_project_observation",
 }
 
 
@@ -130,6 +134,7 @@ _OP_TIER_OPERATOR = {
     "recover_stale_enrichment_leases", "recover_orphans",
     "scheduler_force_takeover", "scheduler_pause", "scheduler_resume",
     "promote_candidate", "reject_candidate", "approve_candidate",
+    "host_repository", "unhost_repository",
     "promote_memory",
     "retire_memory", "restore_memory",
     "acknowledge_operator_warning",
@@ -151,6 +156,8 @@ _OP_TIER_AGENT = {
     # Agent, matching POST /api/turn-evidence: it writes evidence, deletes nothing.
     "record_turn_evidence",
     "ingest_document", "scan_and_write_project",
+    # Remote observation apply: the MCP tool is agent tier; the op follows it.
+    "apply_project_observation",
     "create_todo", "close_todo", "delete_todo", "close_stale_todos",
     # Todo lifecycle and lineage. Same standing as the artifact writes below: each moves a
     # lifecycle state or declares a relationship, so none is readonly, and none is operator

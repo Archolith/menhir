@@ -19,10 +19,20 @@ from menhir.domain.structure_paths import (
     normalize_query_paths,
 )
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleStructureScan,
+    StructureNameOwned,
+    _name_owner_message,
+    _STRUCTURE_NAME_OWNERSHIP_CYPHER,
+    _STRUCTURE_OBSERVATION_ORDER_CYPHER,
     _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+    raise_if_stale_observation,
+    raise_if_structure_renamed,
+    WriteAttribution,
+    record_cypher_for,
+    structure_name_owners,
 )
 
 
@@ -169,7 +179,8 @@ class IndexMixin:
                    n.structure_project_id AS project_id,
                    p IS NOT NULL AS identity_known,
                    coalesce(p.active_writers, []) AS active_writers,
-                   coalesce(p.last_structure_writer_id, '') AS writer_revision
+                   coalesce(p.last_structure_writer_id, '') AS writer_revision,
+                   coalesce(p.bound_host, '') AS bound_host
             LIMIT 1
             """,
             {"name": project_name},
@@ -179,6 +190,7 @@ class IndexMixin:
         row = rows[0]
         return {
             "project_known": True,
+            "remote": str(row.get("bound_host") or "").startswith(REMOTE_HOST_PREFIX),
             "root_path": str(row.get("root_path") or ""),
             "scan_fingerprint": str(row.get("scan_fingerprint") or ""),
             "files_discovered": row.get("files_discovered"),
@@ -266,6 +278,7 @@ class IndexMixin:
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
         *, project_id: str, claim: IdentityClaim | None = None, scan_generation: int | None = None,
+        observation_at: int | None = None, attribution: WriteAttribution | None = None,
     ) -> bool:
         """Update only the evidence binding when an unchanged scan was skipped.
 
@@ -306,13 +319,25 @@ class IndexMixin:
             params.update({
                 "host": claim.host, "root_key": claim.root_key,
                 "identity_generation": claim.generation, "scan_generation": scan_generation,
+                "structure_name": project_name, "observation_at": observation_at,
             })
+            if attribution is not None:
+                params.update(attribution.params())
             query = (
                 _STRUCTURE_PUBLICATION_GUARD_CYPHER
+                + _STRUCTURE_OBSERVATION_ORDER_CYPHER
+                + _STRUCTURE_NAME_OWNERSHIP_CYPHER
+                + record_cypher_for(attribution)
                 + " CALL { WITH p " + query + " } RETURN updated"
             )
         rows = self.neo4j.execute(query, params)
         if native and not rows:
+            owners = structure_name_owners(self.neo4j, project_name, project_id)
+            if owners:
+                raise StructureNameOwned(_name_owner_message(project_name, project_id, owners))
+            raise_if_structure_renamed(self.neo4j, project_name, project_id)
+            if observation_at is not None:
+                raise_if_stale_observation(self.neo4j, project_id, observation_at)
             raise StaleStructureScan(
                 f"Refusing stale structure publication for {project_id}: identity or scan "
                 "generation changed. Re-scan before writing."
