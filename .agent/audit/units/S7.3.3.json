@@ -58,7 +58,7 @@
     },
     {
       "id": "I6",
-      "text": "src/menhir/infrastructure/telemetry/recall_store_sessions.py: touch_session (15-51) never lets a blank client id or name overwrite a stored non-empty one (CASE at 37-40; None counts as blank, #961), and get_session_last_accessed (53-63) reads it back. touch_client (65-88), get_client_last_accessed (90-101) and list_clients (103-112) keep the client registry the same way."
+      "text": "src/menhir/infrastructure/telemetry/recall_store_sessions.py: touch_session (15-51) never lets a blank client id or name overwrite a stored non-empty one (CASE at 37-40; None counts as blank, #961), and get_session_last_accessed (53-63) reads it back. touch_client (65-88) upserts the client registry with `client_name = excluded.client_name` and no blank guard (79-83), so unlike touch_session a blank name overwrites a stored one; get_client_last_accessed (90-101) and list_clients (103-112) read it."
     }
   ],
   "audits": [

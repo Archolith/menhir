@@ -55,11 +55,11 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/telemetry/helpers.py: _preview_of (144-165) always redacts; _redact_telemetry_value (259-292) keeps only keys in _SAFE_TELEMETRY_STRING_KEYS (175-250) or structural values (_STRUCTURAL_VALUE_RE, 256) and strips URI userinfo through settings_helpers.redact_uri_credentials (284-287). _safe_preview_of (295-302) is an alias, so there is no unredacted preview path."
+      "text": "src/menhir/infrastructure/telemetry/helpers.py: _preview_of (144-165) always redacts; _redact_telemetry_value (259-292) keeps a non-empty string only when its key is in _SAFE_TELEMETRY_STRING_KEYS (175-250) and the value also fully matches _STRUCTURAL_VALUE_RE (256, 280), replacing other non-empty strings with '[redacted]' and strips URI userinfo through settings_helpers.redact_uri_credentials (284-287). _safe_preview_of (295-302) is an alias, so there is no unredacted preview path."
     },
     {
       "id": "I3",
-      "text": "src/menhir/infrastructure/telemetry/async_writer.py: TelemetryWriter (40-113) is one FIFO thread over a queue capped at _QUEUE_MAX = 10_000 (23); submit returns False on a full queue (48-55), so a burst drops telemetry rather than blocking. drain (65-81) returns True at once on the writer thread or when nothing is pending, and drain_strict (83-87) raises TelemetryDrainTimeout. An atexit drain (178-185) flushes on exit."
+      "text": "src/menhir/infrastructure/telemetry/async_writer.py: TelemetryWriter (40-113) is one FIFO thread over a queue capped at _QUEUE_MAX = 10_000 (23); submit returns False on a full queue (48-55), so on a full queue the wrapper's record methods fall back to the synchronous parent write (127-139) and during a burst that caller writes synchronously instead of the record being dropped. drain (65-81) returns True at once on the writer thread or when nothing is pending, and drain_strict (83-87) raises TelemetryDrainTimeout. An atexit drain (178-185) flushes on exit."
     },
     {
       "id": "I4",

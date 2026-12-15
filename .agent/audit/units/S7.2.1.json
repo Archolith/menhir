@@ -47,7 +47,7 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/circuit_breaker.py: _abandon_probe (346-366) settles probe state without taking the lock, because it runs on the cancellation path. healthy=True closes through _close_probe_if_current (335-344) unless a newer billing hold exists; healthy=False returns to OPEN with a fresh cooldown. _acquire_or_abandon (319-333) applies it when cancellation lands on the lock wait."
+      "text": "src/menhir/infrastructure/circuit_breaker.py: _abandon_probe (346-366) settles probe state without taking the lock, because it runs on the cancellation path. healthy=True closes through _close_probe_if_current (335-344) unless a newer billing hold exists; healthy=False ends the probe and returns to OPEN with a fresh cooldown (opened_at reset) only when no newer billing hold exists (`_hard_open_seq == probe_seq`, 364-366). _acquire_or_abandon (319-333) applies it when cancellation lands on the lock wait."
     },
     {
       "id": "I5",

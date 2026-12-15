@@ -56,7 +56,7 @@
     },
     {
       "id": "I6",
-      "text": "src/menhir/infrastructure/falkor_schema.py: _requirements (66-70) raises RuntimeError unless set(INDEXES) equals PHASE_ONE_REQUIRED_INDEXES minus constraint names, and drops GRAPHITI_OWNED_INDEXES unless require_graphiti; _indexes_ready (73-83) and _constraints_ready (86-97) require status OPERATIONAL and the exact entity type, label and property set."
+      "text": "src/menhir/infrastructure/falkor_schema.py: _requirements (66-70) raises RuntimeError unless set(INDEXES) equals PHASE_ONE_REQUIRED_INDEXES minus constraint names, and drops GRAPHITI_OWNED_INDEXES unless require_graphiti; _indexes_ready (73-83) and _constraints_ready (86-97) require status OPERATIONAL and the entity type NODE and label; _constraints_ready checks the exact property set (92), while _indexes_ready only requires each required property to carry the required kind and allows extra properties (79-82)."
     },
     {
       "id": "I7",

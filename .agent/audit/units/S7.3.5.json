@@ -24,7 +24,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/config/feature_flags.py: FeatureFlag (16-30) is a frozen dataclass (setting, env_var, default, category, description, recall_affecting, then aliases, requires, requirement_scope, emission_requires, version_bump, observation_only and documented). The module is metadata only (docstring 1-5): nothing here reads or enforces a value, and the _REQUIRES and _REQUIREMENT_SCOPE tables (194-202) describe prerequisites without imposing runtime validation (comment 198)."
+      "text": "src/menhir/config/feature_flags.py: FeatureFlag (16-30) is a frozen dataclass (setting, env_var, default, category, description, recall_affecting, then aliases, requires, requirement_scope, emission_requires, version_bump, observation_only and documented). The module is metadata only (docstring 1-5): nothing here enforces a flag value, and the only environment read is warn_retired_settings_set_false (338), which logs the names of retired settings set to false and never their values, and the _REQUIRES and _REQUIREMENT_SCOPE tables (194-202) describe prerequisites without imposing runtime validation (comment 198)."
     },
     {
       "id": "I2",

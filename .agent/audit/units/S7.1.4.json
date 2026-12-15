@@ -55,7 +55,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/infrastructure/graphiti_vector_search.py: node_similarity_search (161-196) uses an index only when group_ids != [], the vector is non-empty and active_candidate_capture() is None (173); edge_similarity_search (198-243) additionally requires no endpoint arguments (211) and a selective edge filter (73-80, 217); both otherwise fall back to the stock search_utils primitives."
+      "text": "src/menhir/infrastructure/graphiti_vector_search.py: node_similarity_search (161-196) uses an index only when group_ids != [], the vector is non-empty and active_candidate_capture() is None (173); edge_similarity_search (198-243) additionally requires no endpoint arguments (211) and an edge filter that is not selective (`not _edge_filter_is_selective`, 73-80, 217); both otherwise fall back to the stock search_utils primitives."
     },
     {
       "id": "I8",

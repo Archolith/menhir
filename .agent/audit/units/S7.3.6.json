@@ -58,7 +58,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/config/settings_model.py: MemorySettings is a frozen dataclass composed from the validation and env-loading mixins (28-29), so a settings value cannot change after startup; fields holding secrets are declared repr=False (for example neo4j_password 42, the four API keys 387-390, source_fence_token 449, oauth_as_consent_secret 499, langfuse keys 531-532). retrieval_tuning (534-557) is its only method and maps the recall settings onto RetrievalTuningConfig. src/menhir/config/settings.py (1-34) is a compatibility shim that re-exports the settings_helpers symbols and MemorySettings."
+      "text": "src/menhir/config/settings_model.py: MemorySettings is a frozen dataclass composed from the validation and env-loading mixins (28-29), so a settings value cannot change after startup; fields holding secrets are declared repr=False (for example neo4j_password 42, the four API keys 387-390, source_fence_token 449, oauth_as_consent_secret 499, langfuse keys 531-532). retrieval_tuning (534-557) is the only method defined in settings_model.py (from_env comes from the env-loading mixin) and maps the recall settings onto RetrievalTuningConfig. src/menhir/config/settings.py (1-34) is a compatibility shim that re-exports the settings_helpers symbols and MemorySettings."
     },
     {
       "id": "I2",
@@ -70,11 +70,11 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/config/settings_model_validation.py: __post_init__ (17-187) checks the numeric bounds (19-134), then, in production runtime mode, requires OAuth resource and authorization server (139-143), an https public origin (144-145), exact resource, issuer and jwks values (146-157), privacy_redact (158-159), a client policy path (160-161), an absolute signing key path (162-167), an absolute keyring path when the refresh retry grace is above zero (168-176) and a 64-character lowercase hex client_policy_digest (177-183). It ends by calling assert_bind_safe(self) (187)."
+      "text": "src/menhir/config/settings_model_validation.py: __post_init__ (17-187) checks the numeric bounds (19-134), then, when startup_scope is 'production' (135), requires OAuth resource and authorization server (139-143), an https public origin (144-145), exact resource, issuer and jwks values (146-157), privacy_redact (158-159), a client policy path (160-161), an absolute signing key path (162-167), an absolute keyring path when the refresh retry grace is above zero (168-176) and a 64-character lowercase hex client_policy_digest (177-183). It ends by calling assert_bind_safe(self) (187)."
     },
     {
       "id": "I5",
-      "text": "src/menhir/config/settings_helpers.py: validate_no_auth_bind_safety (136-179) refuses a non-loopback bind with no API key unless the deployment is authenticated or MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH is set; assert_bind_safe (182-200) resolves the auth mode once through resolve_auth_mode. parse_bool_env (104-116) accepts only true, 1 and yes (_TRUTHY 101) and parse_csv_env (119-121) is the single CSV parser."
+      "text": "src/menhir/config/settings_helpers.py: validate_no_auth_bind_safety (136-179) refuses a non-loopback bind with no API key unless the deployment is authenticated or MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH is set; assert_bind_safe (182-200) resolves the auth mode once through resolve_auth_mode. parse_bool_env (104-116) accepts only true, 1 and yes (_TRUTHY 101) and parse_csv_env (119-121) is the plain comma-list parser; parse_client_tools (71) and parse_client_namespaces (90) split on commas themselves for their key=value entries."
     },
     {
       "id": "I6",
@@ -86,11 +86,11 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/env_file.py: resolve_env_file (29-46) picks ENV_FILE, then ./.env, then state_dir()/.env (state_dir import 43); load_menhir_env (49-56) loads it, and install_dotenv_guard (83-89) wraps load_dotenv through _guarded_load_dotenv (75-80), which makes an implicit load_dotenv() call with no path and no stream from a module under _GUARDED_PREFIXES return False instead of loading a stray .env behind the resolver. It is called by api/server.py:7 and the CLI commands."
+      "text": "src/menhir/env_file.py: resolve_env_file (29-46) picks ENV_FILE, then ./.env, then state_dir()/.env (state_dir import 43); load_menhir_env (49-56) loads it, and install_dotenv_guard (83-89) wraps load_dotenv through _guarded_load_dotenv (75-80), which makes an implicit load_dotenv() call with no path and no stream from a module under _GUARDED_PREFIXES return False instead of loading a stray .env behind the resolver. install_dotenv_guard is called only from menhir/__init__.py:11 at import; load_menhir_env is called by api/server.py:113 (imported at :7) and the CLI commands (cli/__init__.py:170, :192, :273; cli/artifacts.py:49)."
     },
     {
       "id": "I9",
-      "text": "src/menhir/infrastructure/paths.py: state_dir (42-51) resolves MENHIR_STATE_DIR, then WORKSPACE_ROOT/.agent, then ~/.menhir; telemetry_db_path (75-84) honours MENHIR_MCP_TELEMETRY_DB. Two helpers here are not state-directory concerns and are kept only as documented conveniences (module docstring 1-20): oauth_as_db_path (87-99), used by the api/oauth_* and token stores, and repo_root_for_project (102-128), which maps a project name to a repository root."
+      "text": "src/menhir/infrastructure/paths.py: state_dir (42-51) resolves MENHIR_STATE_DIR, then WORKSPACE_ROOT/.agent, then ~/.menhir; telemetry_db_path (75-84) honours MENHIR_MCP_TELEMETRY_DB. oauth_as_db_path (87-99) is a state-directory helper (a configured value, then MENHIR_OAUTH_AS_DIR, then state_dir()) used by the api/oauth_* and token stores; only repo_root_for_project (102-128), which maps a project name to a repository root, is documented as an optional convenience outside the state directory (module docstring 16-19)."
     }
   ],
   "audits": [

@@ -37,7 +37,7 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/openai_calls.py: on_send runs inside the guarded section (75-76, 105-106); if the send or on_send raises, release_paid_chat frees the reservation (80-82, 108-110), and a success settles it (83, 111)."
+      "text": "src/menhir/infrastructure/openai_calls.py: on_send runs inside the guarded section (75-76, 105-106); if the send or on_send raises, release_paid_chat frees the reservation, except that a cancellation, timeout or APITimeoutError (`_maybe_billed`, graphiti_replay_serving.py:443-453) settles it at the full reserved amount (456-472) (80-82, 108-110), and a success settles it (83, 111)."
     },
     {
       "id": "I3",
@@ -53,7 +53,7 @@
     },
     {
       "id": "I6",
-      "text": "src/menhir/infrastructure/model_profiles.py: resolve_model_profile (171-174) takes the first matching profile of DeepSeek, Gpt6, OpenAIReasoning and the default, in that order (163-168); the default matches everything and must stay last. Matching is on the bare model name, so an OpenRouter slug resolves to the default."
+      "text": "src/menhir/infrastructure/model_profiles.py: resolve_model_profile (171-174) takes the first matching profile of DeepSeek, Gpt6, OpenAIReasoning and the default, in that order (163-168); the default matches everything and must stay last. DeepSeekProfile matches when 'deepseek' appears in the model name or the endpoint (73-74); the other non-default profiles match on a model-name prefix, so an OpenRouter slug with a vendor prefix misses them and resolves to the default unless it contains 'deepseek'."
     },
     {
       "id": "I7",

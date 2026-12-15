@@ -53,7 +53,7 @@
     },
     {
       "id": "I3",
-      "text": "src/menhir/infrastructure/memory_graph_adapter.py: phase_one_schema_ready (193-212) delegates to the backend and forwards schema_only only when it is set; bootstrap_phase_one (327-330), retire_obsolete_indexes (332-335) and ensure_evidence_lifecycle_schema (337-340) are pure delegation."
+      "text": "src/menhir/infrastructure/memory_graph_adapter.py: phase_one_schema_ready (193-212) delegates to the backend and forwards schema_only only when it is set; bootstrap_phase_one (327-330) forwards schema_only only when it is set, and retire_obsolete_indexes (332-335) and ensure_evidence_lifecycle_schema (337-340) are pure delegation."
     },
     {
       "id": "I4",

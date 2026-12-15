@@ -43,7 +43,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: every sidecar column is classified exactly once: CONTENT_COLUMNS (from 105; ContentColumn 48-81, shapes in ErasureShape 25-45) or NON_CONTENT_COLUMNS (402-680), and classified_columns() (735-737) is the union that the coverage test compares against the live schema. No CONTENT_COLUMNS entry uses ErasureShape.UNADDRESSABLE today (the name appears only at 34, 43 and 57), which is why count_unaddressable_content in erasure_purge.py (424-496) is expected to find nothing."
+      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: every sidecar column is classified exactly once: CONTENT_COLUMNS (from 105; ContentColumn 48-81, shapes in ErasureShape 25-45) or NON_CONTENT_COLUMNS (402-680), and classified_columns() (735-737) returns only the CONTENT_COLUMNS pairs; the coverage test unions it with NON_CONTENT_COLUMNS before comparing against the live schema (tests/test_sidecar_erasure_inventory.py:74). No CONTENT_COLUMNS entry uses ErasureShape.UNADDRESSABLE today (the name appears only at 34, 43 and 57), which is why count_unaddressable_content in erasure_purge.py (424-496) is expected to find nothing."
     },
     {
       "id": "I2",
@@ -51,7 +51,7 @@
     },
     {
       "id": "I3",
-      "text": "src/menhir/infrastructure/telemetry/erasure_purge.py: purge_content (499-571) never commits (docstring 507-510), so the coordinator owns the transaction; it returns early with skipped_no_subjects when the subject set is empty (531-536), writes ERASED_MARKER into NOT NULL columns instead of NULL (559-561) and applies the UPDATE at 562-566. purge_filter handling is at 538-544."
+      "text": "src/menhir/infrastructure/telemetry/erasure_purge.py: purge_content (499-571) never commits (docstring 507-510), so the coordinator owns the transaction; for an entry whose WHERE clause cannot be built from the subjects it records the column in skipped_no_subjects when the column holds content and moves on to the next entry (531-536), writes ERASED_MARKER into NOT NULL columns instead of NULL (559-561) and applies the UPDATE at 562-566. purge_filter handling is at 538-544."
     },
     {
       "id": "I4",
@@ -59,7 +59,7 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/telemetry/erasure_purge.py: count_residual_content (289-327) counts non-blank content after a purge, waived_ceilings (346) and record_residue_waiver (365-421) record an accepted residue ceiling in _WAIVER_TABLE (330), and count_unaddressable_content (424-496) counts content no subject set can reach. The coordinator calls purge_content at services/erasure_coordinator.py:286 and 484, count_residual_content at 485 and count_unaddressable_content at 288 and 546; subject_export.py:384 reuses the unaddressable count."
+      "text": "src/menhir/infrastructure/telemetry/erasure_purge.py: count_residual_content (289-327) counts non-blank content after a purge, waived_ceilings (346) reads the accepted residue ceilings from _WAIVER_TABLE (330) and record_residue_waiver (365-421) inserts them, and count_unaddressable_content (424-496) counts content no subject set can reach. The coordinator calls purge_content at services/erasure_coordinator.py:286 and 484, count_residual_content at 485 and count_unaddressable_content at 288 and 546; subject_export.py:384 reuses the unaddressable count."
     },
     {
       "id": "I6",

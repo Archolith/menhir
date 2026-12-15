@@ -45,7 +45,7 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/graphiti_client_breakers.py: in migrate mode the held vectors are served and only the gap is sent, charged first with charge_embedding_texts (81-101, 136); input that is not a non-empty list of strings is refused as a replay miss (75-76)."
+      "text": "src/menhir/infrastructure/graphiti_client_breakers.py: in migrate mode the batch path serves the held vectors and sends only the gap, charged first with charge_embedding_texts (81-101), while `create()` returns the first vector when held and otherwise charges and sends every input (136); input that is not a non-empty list of strings is refused as a replay miss (75-76)."
     },
     {
       "id": "I5",
@@ -61,7 +61,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/embedding_cache.py: a missing, empty, non-integer or non-positive MENHIR_EMBEDDING_CACHE_MAX_SIZE falls back to 512 with a warning (20-48); get_embedding_cache returns one process-wide singleton (104-109)."
+      "text": "src/menhir/infrastructure/embedding_cache.py: a missing or empty MENHIR_EMBEDDING_CACHE_MAX_SIZE falls back to 512 silently (28-29), and a non-integer or non-positive one falls back to 512 with a warning (20-48); get_embedding_cache returns one process-wide singleton (104-109)."
     }
   ],
   "audits": [
