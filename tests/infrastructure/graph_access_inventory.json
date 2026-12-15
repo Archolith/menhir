@@ -734,8 +734,8 @@
   },
   "src/menhir/infrastructure/memory_queries_rederive.py": {
     "construction": 2,
-    "driver": 12,
-    "query": 10
+    "driver": 14,
+    "query": 12
   },
   "src/menhir/infrastructure/memory_queries_retention.py": {
     "driver": 9,
