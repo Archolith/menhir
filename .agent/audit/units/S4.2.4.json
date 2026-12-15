@@ -84,7 +84,7 @@
     },
     {
       "id": "I7",
-      "text": "Unused bridge helpers: list_conflict_pairs (consolidation_queries_conflict_bridges.py:143-153) and bridge_edges_for_node (:155-168) are compatibility wrappers with no production caller outside facade/test delegation; a grep of src/ finds only the facade delegation at memory_graph_adapter_conflicts.py:44 and :52, and the only tests are tests/test_memory_graph_adapter_methods.py:782-791 and :814-831. There is no Falkor counterpart of either."
+      "text": "Unused bridge helpers: list_conflict_pairs (consolidation_queries_conflict_bridges.py:143-153) and bridge_edges_for_node (:155-168) are compatibility wrappers with no production caller outside facade/test delegation; a grep of src/ finds only the facade delegation at memory_graph_adapter_conflicts.py:44 and :52, and the only tests are tests/test_memory_graph_adapter_methods.py:782-791 and :814-831. The Falkor backend defines both as thin wrappers (falkor_backend/consolidation.py:130-133 and :135-138)."
     },
     {
       "id": "I8",

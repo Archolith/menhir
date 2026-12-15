@@ -41,7 +41,7 @@
     },
     {
       "id": "I4",
-      "text": "provenance_label returns None for None and for any said_by outside agent, mixed and unknown, which includes 'user' (recall_provenance.py:21-25, :82-87), so user-stated items render unchanged. It accepts a RecallProvenance or a mapping. Every renderer that shows the label gates on it being non-None: mcp/formatters_memory.py:88, :305, services/context_builder.py:537, api/routes_recall.py:125."
+      "text": "provenance_label returns None for None and for any said_by outside agent, mixed and unknown, which includes 'user' (recall_provenance.py:21-25, :82-87), so user-stated items render unchanged. It accepts a RecallProvenance or a mapping. Every renderer that shows the label gates on it being non-None: mcp/formatters_memory.py:88, :305, services/context_builder.py:537, api/routes_recall.py:125, mcp/resources.py:136."
     },
     {
       "id": "I5",

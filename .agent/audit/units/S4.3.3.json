@@ -82,7 +82,7 @@
     },
     {
       "id": "I10",
-      "text": "Routing is by direct directory only: route_for_path matches the file's parent directory against CORPUS_ROUTES with equality, so a subdirectory is outside the corpus unless it is itself declared (src/menhir/domain/artifact_reconciliation_routing.py:22-26, :96-107). Routes are listed longest-first so plans/backlog is tested before plans (:38-41); archive routes set preserve_existing_type (:47-74) and the reference route has no type and requires a declared type (:75-81). README.md and index.md are index documents excluded from the corpus (:84-86, :110-112), and medium_for_path maps only .md, .pdf and .html (:88-93, :115-120)."
+      "text": "Routing is by direct directory only: route_for_path matches the file's parent directory against CORPUS_ROUTES with equality, so a subdirectory is outside the corpus unless it is itself declared (src/menhir/domain/artifact_reconciliation_routing.py:22-26, :96-107). plans/backlog is listed before plans (the comment at :36 says longest-first, but the tuple is not sorted by directory length overall) (:38-41); archive routes set preserve_existing_type (:47-74) and the reference route has no type and requires a declared type (:75-81). README.md and index.md are index documents excluded from the corpus (:84-86, :110-112), and medium_for_path maps only .md, .pdf and .html (:88-93, :115-120)."
     }
   ],
   "audits": [

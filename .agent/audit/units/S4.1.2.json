@@ -41,7 +41,7 @@
     },
     {
       "id": "I4",
-      "text": "A False result raises McpToolRefusal('No PERSISTENT memory found with uuid=...', code='not_found') (promote_memory.py:79-81). That one message covers a missing uuid, a SESSION, CANDIDATE or TEMPORAL node, and any non-:Entity node, because the match is (n:Entity) with a two-value scope filter (memory_queries_retention.py:203-204); the caller cannot tell them apart."
+      "text": "A False result raises McpToolRefusal('No PERSISTENT memory found with uuid=...', code='not_found') (promote_memory.py:79-81). That one message covers a missing uuid, a node whose scope is not PERSISTENT or PROMOTED (for example SESSION or CANDIDATE), and any non-:Entity node, because the match is (n:Entity) with a two-value scope filter and no type filter (a TEMPORAL :Entity with PERSISTENT or PROMOTED scope matches) (memory_queries_retention.py:203-204); the caller cannot tell them apart."
     },
     {
       "id": "I5",

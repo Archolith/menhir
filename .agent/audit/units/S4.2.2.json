@@ -70,7 +70,7 @@
     },
     {
       "id": "I6",
-      "text": "set_conflict_group_status updates every member of a group and is lifecycle-protected (consolidation_queries_conflict_status.py:159-171; falkor_backend/_consolidation_cypher_conflicts.py:111-125)."
+      "text": "set_conflict_group_status updates only the members of a group that pass the lifecycle protection predicate, so protected members are not updated (consolidation_queries_conflict_status.py:159-171; falkor_backend/_consolidation_cypher_conflicts.py:111-125)."
     },
     {
       "id": "I7",

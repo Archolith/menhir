@@ -48,7 +48,7 @@
     },
     {
       "id": "I4",
-      "text": "Source-confidence tiers are USER 1.0, STRUCTURAL 0.9, AGENT_REVIEWED 0.7 and AGENT 0.5 (kinds.py:309-323). Production reads USER and STRUCTURAL (domain/utils.py:9-13, :79-87, :247) and AGENT (infrastructure/structure_queries_writes.py:11); AGENT_REVIEWED is read only by attestation.py:30-34."
+      "text": "Source-confidence tiers are USER 1.0, STRUCTURAL 0.9, AGENT_REVIEWED 0.7 and AGENT 0.5 (kinds.py:309-323). Production reads USER and STRUCTURAL (domain/utils.py:9-13, :79-87, :247) and AGENT (infrastructure/structure_queries_writes.py:11); AGENT_REVIEWED is read by attestation.py:30-34 and by the 'claude-code' source label in domain/utils.py:88."
     },
     {
       "id": "I5",
@@ -56,7 +56,7 @@
     },
     {
       "id": "I6",
-      "text": "WardenLabel is a str Enum with exactly four values: historical, conflict, possible_conflict, unsettled_conflict (domain/truth/labels.py:16-26). It is the one live part of attestation-era vocabulary: it is imported by domain/recall.py:12, domain/retrieval_trace_models.py:27, domain/warden.py:31, explorer/recall_lab.py:28 and services/assertion_pipeline.py:31. domain/truth/__init__.py re-exports 14 names (:14-51) and domain/__init__.py re-exports 14 of them (domain/__init__.py:35-50)."
+      "text": "WardenLabel is a str Enum with exactly four values: historical, conflict, possible_conflict, unsettled_conflict (domain/truth/labels.py:16-26). It is the one live part of attestation-era vocabulary: it is imported by domain/recall.py:12, domain/retrieval_trace_models.py:27, domain/truth/attestation.py:35, domain/warden.py:31, explorer/recall_lab.py:28 and services/assertion_pipeline.py:31. domain/truth/__init__.py re-exports 14 names (:14-51) and domain/__init__.py re-exports 14 of them (domain/__init__.py:35-50)."
     }
   ],
   "audits": [
