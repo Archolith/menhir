@@ -59,7 +59,7 @@
     },
     {
       "id": "I5",
-      "text": "query_linked_memories is tenant-scoped only when a namespace is given: None omits the predicate entirely, and a given namespace is predicated on group_id, so an unstamped node fails closed (:393-404). GONE memories are excluded, and nodes with structure_role are never returned (:410-411). Open TODOs match the todo's own TodoLocation by exact project and path, a bare filename only by basename, and the namespace follows the requested-plus-default rule (:591-628). The tenancy guard test reads the namespace keyword off the query_linked_memories call in this method (tests/test_high_wave2_tenancy.py:77-92)."
+      "text": "query_linked_memories is tenant-scoped only when a namespace is given: None omits the predicate entirely, and a given namespace is predicated on group_id, so an unstamped node fails closed (:393-404). GONE memories are excluded, and nodes with structure_role are never returned (:410-411). Open TODOs match the todo's own TodoLocation by exact path and by project (a location with a NULL project matches any project, :617), a bare filename only by basename, and the namespace follows the requested-plus-default rule (:591-628). The tenancy guard test reads the namespace keyword off the query_linked_memories call in this method (tests/test_high_wave2_tenancy.py:77-92)."
     },
     {
       "id": "I6",
@@ -71,7 +71,7 @@
     },
     {
       "id": "I8",
-      "text": "resolve_structural_neighbors_bulk requires exactly one matching file across the supplied projects, else it returns None (structure_queries_reads.py:298-308); its neighbor query keeps every branch inside the project and stamps the same project_id or both null (:310-326, CF-224). The mixin's path-taking read methods normalize via _query_path/_query_paths first (:58, :108, :116, :176, :380, :389) and the backend reader does not (graph_structure_reads.py:9-12)."
+      "text": "resolve_structural_neighbors_bulk requires exactly one matching file across the supplied projects, else it returns None (structure_queries_reads.py:298-308); its neighbor query keeps every branch inside the project and stamps the same project_id or both null (:310-326, CF-224). The mixin's path-taking read methods normalize via _query_path/_query_paths first, except query_documents, which uses its path_filter as the STARTS WITH prefix without normalizing (:61-76) (:58, :108, :116, :176, :380, :389) and the backend reader does not (graph_structure_reads.py:9-12)."
     },
     {
       "id": "I9",

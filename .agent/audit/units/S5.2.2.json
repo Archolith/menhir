@@ -42,7 +42,7 @@
     },
     {
       "id": "I5",
-      "text": "normalize_query_paths trims, drops empty and empty-after-normalization entries, de-duplicates so the first spelling wins, and returns a rewrite map of each caller spelling that changed (:86-105); the tool echoes that map as Notes. It normalizes without prefix mode, so a trailing slash is always dropped for path lists (:98)."
+      "text": "normalize_query_paths trims, drops empty and empty-after-normalization entries, de-duplicates so the first spelling wins, and returns a rewrite map of each caller spelling that changed (:86-105); the tool echoes that map as Notes. It normalizes without prefix mode, so a trailing slash is dropped for path lists (:98), except that normalize_query_path returns a Windows drive-form absolute path outside the root as spelled, trailing slash included (domain/structure_paths.py:60-61)."
     },
     {
       "id": "I6",

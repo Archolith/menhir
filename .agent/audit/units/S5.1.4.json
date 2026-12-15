@@ -47,7 +47,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "classify_root never calls git (src/menhir/infrastructure/repo_topology.py:157-233): a submodule is recognised through the common dir's modules entry (:201) and a linked worktree through worktrees (:209); anything it cannot resolve is UNRESOLVABLE or MISSING. may_scan is true only for CLONE or PLAIN (:97-106), and is_secondary_checkout is derived from the kind (:92-95). A gitdir pointer is read by _read_gitdir_pointer (:109-131) and the common dir by _resolve_common_dir (:134-154)."
+      "text": "classify_root never calls git (src/menhir/infrastructure/repo_topology.py:157-233): a submodule is recognised when the gitdir's parent directory is named modules or modules appears in its path (:199-201) and a linked worktree when the gitdir's parent is named worktrees (:209), whose common dir is then resolved by _resolve_common_dir (:210); anything it cannot resolve is UNRESOLVABLE or MISSING. may_scan is true only for CLONE or PLAIN (:97-106), and is_secondary_checkout is derived from the kind (:92-95). A gitdir pointer is read by _read_gitdir_pointer (:109-131) and the common dir by _resolve_common_dir (:134-154)."
     },
     {
       "id": "I2",

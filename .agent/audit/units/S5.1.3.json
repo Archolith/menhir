@@ -64,7 +64,7 @@
     },
     {
       "id": "I6",
-      "text": "Episode outcomes (src/menhir/services/project_ingest.py:202-250): idempotency key is sha256 of the narrative (:216); a FAILED idempotent replay reports FAILED (:222-236); a queue timeout reports OUTCOME_UNKNOWN (:242-245); no narrative yields NO_NARRATIVE (:202)."
+      "text": "Episode outcomes (src/menhir/services/project_ingest.py:202-250): idempotency key is 'project-scan:' plus the sha256 hex digest of the narrative (:216; _scan_idempotency_key :46-47); a FAILED idempotent replay reports FAILED (:222-236); a queue timeout reports OUTCOME_UNKNOWN (:242-245); no narrative yields NO_NARRATIVE (:202)."
     },
     {
       "id": "I7",

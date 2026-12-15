@@ -42,7 +42,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Facade composition: StructureGraphWriter is a dataclass over neo4j and a keyword-only _backend, composed from ProjectWriteMixin, IndexMixin, CleanupMixin, StructureReadMixin and StructureWritesMixin (structure_queries.py:84-90). The re-exported names in __all__ (structure_queries.py:58-81) are what existing callers and tests import, including private helpers, so removing one is a breaking change. Production constructors are StructureGraphWriter(self._store, _backend=self) in falkor_backend/fences_factories.py:113-116 and neo4j_backend/backend_reads.py:46-49, and StructureGraphWriter(tx) inside the Neo4j transaction callbacks (neo4j_backend/schema_structure.py:165, 218, 250)."
+      "text": "Facade composition: StructureGraphWriter is a dataclass over neo4j and a keyword-only _backend, composed from ProjectWriteMixin, IndexMixin, CleanupMixin, StructureReadMixin and StructureWritesMixin (structure_queries.py:84-90). The re-exported names in __all__ (structure_queries.py:58-81) are what existing callers and tests import, including private helpers, so removing one is a breaking change. Production constructors include StructureGraphWriter(self._store, _backend=self) in falkor_backend/fences_factories.py:113-116 and neo4j_backend/backend_reads.py:46-49, StructureGraphWriter(self._store) in falkor_backend/structure_writes.py:99 and :126 and StructureGraphWriter(ReadCapture()) and StructureGraphWriter(repository) in falkor.py:760 and :791, and StructureGraphWriter(tx) inside the Neo4j transaction callbacks (neo4j_backend/schema_structure.py:165, 218, 250)."
     },
     {
       "id": "I2",
@@ -70,7 +70,7 @@
     },
     {
       "id": "I8",
-      "text": "Writer helpers: _scrub_signature redacts only when the signature contains a quote and the scrub policy is not off (structure_queries_core.py:121-132). _set_properties omits a None-valued property rather than stringifying it (:135-144). STRUCTURE_SOURCE_CONFIDENCE is derived from source_confidence_for(STRUCTURE_SOURCE), not restated (:147-153). _symbol_path delegates to the shared symbol_structure_path (:231-237). _inferred_project_id is a uuid5 over a frozen namespace, so the CALLS and CONTAINS_REPO writers allocate the same placeholder identity (:160-165). The shell-quoted runner commands (_command_for, _suite_command, _cd) and _test_selection are built here from the stored stack root and test runner (:37-108)."
+      "text": "Writer helpers: _scrub_signature redacts only when the signature contains a quote and the scrub policy is not off (structure_queries_core.py:121-132). _set_properties omits a None-valued property rather than stringifying it (:135-144). STRUCTURE_SOURCE_CONFIDENCE is derived from source_confidence_for(STRUCTURE_SOURCE), not restated (:147-153). _symbol_path delegates to the shared symbol_structure_path (:231-237). _inferred_project_id is a uuid5 over a frozen namespace, so the CALLS and CONTAINS_REPO writers allocate the same placeholder identity (:160-165). The shell-quoted runner commands (_command_for, _suite_command, _cd) are built here from the stored stack root and test runner, and _test_selection (:49-62) takes only the test path (:37-108)."
     },
     {
       "id": "I9",
