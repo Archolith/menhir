@@ -103,23 +103,23 @@ def _run(
     edge = SimpleNamespace(uuid="e1", fact="[synthetic] Alice knows Bob", fact_source=None)
     result = _graphiti_result([node], [edge])
 
-    monkeypatch.setattr(stamp, "_fence_check", lambda ctx: None)
+    checks = {"n": 0}
 
-    writes = {"n": 0}
+    def _fence_check(ctx: SimpleNamespace) -> None:
+        checks["n"] += 1
+        if write_fence_lost and checks["n"] > 1:  # check 1 precedes the first post-publish step
+            # The claim moved (or an erase marked the episode) between publish and this step.
+            raise FenceLost("erase_marker")
+
+    monkeypatch.setattr(stamp, "_fence_check", _fence_check)
 
     async def _fenced_write_off_loop(ctx: SimpleNamespace, call):
-        writes["n"] += 1
-        if write_fence_lost and writes["n"] > 1:  # write 1 is the publish-side metadata stamp
-            # The claim moved (or an erase marked the episode) between publish and this write.
-            raise FenceLost("erase_marker")
         return call(_EXECUTOR)
 
     import menhir.services.enrichment_steps_finalize as finalize
-    import menhir.services.enrichment_steps_repair as repair_module
 
     monkeypatch.setattr(stamp, "_fenced_write_off_loop", _fenced_write_off_loop)
     monkeypatch.setattr(finalize, "_fenced_write_off_loop", _fenced_write_off_loop)
-    monkeypatch.setattr(repair_module, "fenced_write_off_loop", _fenced_write_off_loop)
     monkeypatch.setattr(stamp, "_stamp_progress", AsyncMock())
     monkeypatch.setattr(stamp, "_mark_ready", AsyncMock(return_value=True))
 
@@ -148,7 +148,7 @@ def _run(
         monkeypatch.setattr(
             stamp,
             "_anchor_to_structural_entities",
-            AsyncMock(side_effect=GraphOperationNotImplemented("neo4j", "anchor_semantic_to_structural")),
+            MagicMock(side_effect=GraphOperationNotImplemented("neo4j", "anchor_semantic_to_structural")),
         )
 
     return adapter, ctx, lifecycle, llm, result
@@ -208,17 +208,24 @@ async def test_slow_correlation_and_rehydrate_writes_are_not_cancelled_by_a_time
 
 @pytest.mark.asyncio
 async def test_post_publish_errors_do_not_fail_episode(monkeypatch) -> None:
-    """rehydrate_node raising RuntimeError and anchor raising GraphOperationNotImplemented do not
-    fail the episode."""
-    adapter, ctx, lifecycle, llm, result = _run(
-        monkeypatch, rehydrate_error=True, anchor_error=True
-    )
+    """rehydrate_node raising RuntimeError does not fail the episode."""
+    adapter, ctx, lifecycle, llm, result = _run(monkeypatch, rehydrate_error=True)
     adapter.fetch_node_freshness.return_value = {"n1": FreshnessState.COMPRESSED}
 
     await stamp_and_finalize(ctx, result)
 
     stamp._mark_ready.assert_awaited()
     adapter.mark_episode_failed.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_anchor_graph_operation_not_implemented_still_propagates(monkeypatch) -> None:
+    """#1254: GraphOperationNotImplemented from structural anchoring is not swallowed."""
+    adapter, ctx, lifecycle, llm, result = _run(monkeypatch, anchor_error=True)
+    adapter.fetch_node_freshness.return_value = {"n1": FreshnessState.COMPRESSED}
+
+    with pytest.raises(GraphOperationNotImplemented):
+        await stamp_and_finalize(ctx, result)
 
 
 @pytest.mark.asyncio

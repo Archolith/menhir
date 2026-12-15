@@ -305,16 +305,10 @@ async def stamp_and_finalize(
         )
     # Best-effort structural anchoring
     await asyncio.to_thread(_fence_check, ctx)
-    try:
-        await _anchor_to_structural_entities(
-            ctx, [node.uuid for node in extracted_nodes], _compose_ctx_episode_body(ctx),
-        )
-    except FenceLost:
-        raise
-    except Exception:
-        logger.warning(
-            "Structural anchoring failed (best-effort) episode_id=%s", ctx.episode_uuid, exc_info=True
-        )
+    await asyncio.to_thread(
+        _anchor_to_structural_entities,
+        ctx, [node.uuid for node in extracted_nodes], _compose_ctx_episode_body(ctx),
+    )
     # Best-effort semantic correlation check (Step 8)
     # After nodes are committed, check if they correlate with existing entities.
     # Correlations create RELATES_TO edges (0.7–0.85 sim) or trigger merge (>0.95 sim).

@@ -210,8 +210,9 @@ class EpisodeProcessingMixin:
         query = (
             Cypher()
             .match("(n:Episodic)")
-            # An erased or erase-marked episode reads as missing: its status row is not served.
-            .where("n.uuid = $episode_uuid", EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
+            # The status row is served even for an erased/marked episode (#662): the gates above
+            # make source_search_eligible false for it, which is how readers learn it is hidden.
+            .where("n.uuid = $episode_uuid")
             .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
             .return_fields(
                 MEMORY_RETURN_FIELDS,

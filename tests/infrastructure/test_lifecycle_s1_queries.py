@@ -104,7 +104,7 @@ def test_marked_episode_is_absent_from_every_read_and_write(repo) -> None:
     _mark(repo, marked)
     _mark(repo, failed)
 
-    assert lifecycle.fetch_episode_processing(marked) is None
+    assert lifecycle.fetch_episode_processing(marked)["source_search_eligible"] is False  # row served (#662), never eligible
     assert lifecycle.fetch_episode_processing(live) is not None
     listed = {r["uuid"] for r in lifecycle.list_episode_processing(limit=50)}
     assert marked not in listed and failed not in listed and live in listed
@@ -126,7 +126,7 @@ def test_erased_episode_is_not_served_or_written(repo) -> None:
     lifecycle = _lifecycle(repo)
     erased = _episode(repo, erased_at="2026-01-01T00:00:00Z")
 
-    assert lifecycle.fetch_episode_processing(erased) is None
+    assert lifecycle.fetch_episode_processing(erased)["source_search_eligible"] is False  # row served (#662), never eligible
     assert erased not in {r["uuid"] for r in lifecycle.list_episode_processing(limit=50)}
     assert not lifecycle.mark_episode_failed(erased, "x", worker_id="w1", claim_started_at=CLAIM_B)
 

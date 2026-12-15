@@ -49,12 +49,8 @@ class ToolEventsMixin:
         weight: float = 1.0,
         project_filter: str | list[str] | None = None,
         max_edges: int,
-        executor: object | None = None,
     ) -> int:
         """Resolve file paths and create ANCHORED_TO edges from semantic entities."""
-        # executor is accepted for call-site fencing; the underlying structural writes do not
-        # yet accept an executor, so it is not forwarded. graph_writes/falkor are intentionally
-        # not edited here; resolve_structural_entities/create_anchor_edges need executor plumbing.
         resolved = self._backend.resolve_structural_entities(
             project_filter, candidate_paths, limit=None
         )
