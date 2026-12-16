@@ -250,6 +250,8 @@ class EpisodeProcessingMixin:
             .match("(n:Episodic)")
             .where(
                 "n.processing_state IN ['PENDING', 'ENRICHING']",
+                # S3.1.5/F02: only Menhir's own queue node, never an evidence-projection node.
+                menhir_queue_episode_cypher("n"),
                 *retired_where,
                 EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,

@@ -4,6 +4,12 @@
 - The observation ordering and scalar-history recency reads parse timestamps with `parse_iso8601`, which accepts Neo4j's `[UTC]` suffix.
 - `recall_context_memories` uses the trimmed namespace for every content read, matching its receipt key.
 - `ScopeOracle` takes its dimensions from `SCOPE_DIMENSIONS` instead of its own list.
+## 2026-12-15 - Fix: erase fences and tenant scope on bootstrap, recent and neighbour reads (S3 audit R2, R4)
+
+- Session-neighbour reads, bootstrap pins and the recent-memories lane skip erased episodes.
+- The relevant-pending read returns only Menhir's own queue episodes, not evidence-projection nodes.
+- The recent-memories lane uses the shared tenant predicate, so rows that carry only `group_id` and both default-silo spellings match.
+- Not covered: the `ErasureMarker` half of the fence on bootstrap pins, the recent lane and FalkorDB neighbours, which needs a live-tested query shape.
 
 ## 2026-12-15 - Fix: empty temporal stamps and malformed fact counts (S3 audit F3, R1)
 
