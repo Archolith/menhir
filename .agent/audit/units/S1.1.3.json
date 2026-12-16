@@ -74,7 +74,7 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/domain/secret_scrub.py: detection is bounded to a fixed allow-list of 22 detect-secrets plugins with no filters and no entropy plugins (20-48), plus four own full-token patterns for GitHub and GitLab tokens because the plugins capture only the prefix and left the token body behind (50-61). `detect_secrets` returns distinct (kind, value) pairs in first-seen order, deduplicated across the whole text (the seen set is created before the line loop) and skips empty values (84-106). `redact` replaces longest values first so a shorter hit cannot split a longer one, and returns the original text when nothing is found (196-205). `SecretHit.value` carries the raw secret, so callers must not log it (78-81); SecretRefused carries kinds only (113-118)."
+      "text": "src/menhir/domain/secret_scrub.py: detection is bounded to a fixed allow-list of 22 detect-secrets plugins with no filters and no entropy plugins (20-48), plus four own full-token patterns for GitHub and GitLab tokens because the plugins capture only the prefix and left the token body behind (50-61). `detect_secrets` returns distinct (kind, value) pairs, whole PEM private-key blocks first and then line hits in line order, deduplicated across the whole text (the seen set is created before the line loop) and skips empty values (84-106). `redact` replaces longest values first so a shorter hit cannot split a longer one, and returns the original text when nothing is found (196-205). `SecretHit.value` carries the raw secret, so callers must not log it (78-81); SecretRefused carries kinds only (113-118)."
     },
     {
       "id": "I6",

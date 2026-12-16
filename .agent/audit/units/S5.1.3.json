@@ -70,7 +70,7 @@
     },
     {
       "id": "I7",
-      "text": "Watcher never mints an identity (src/menhir/services/scheduler_tasks_structure.py:91-107): settle_project_identity is called with no action, and claim None yields status identity_needs_decision and skipped, never a minted project_id. Detail statuses are path_missing, identity_refused, identity_error (:98), identity_needs_decision, scan_error, binding_error (:137), refreshed, frozen_for_migration and write_error; skipped is a counter only, and the unchanged-fingerprint path (:139) adds no detail entry (:56-167)."
+      "text": "Watcher never mints an identity (src/menhir/services/scheduler_tasks_structure.py:91-107): settle_project_identity is called with no action, and claim None yields status identity_needs_decision and skipped, never a minted project_id. Detail statuses are remote_check_unavailable (nothing is scanned when the remote-project set is unknown), remote, path_missing, identity_refused, identity_error (:98), identity_needs_decision, scan_error, binding_error (:137), refreshed, frozen_for_migration and write_error; there is no skipped status, only a skipped counter, and the unchanged-fingerprint path (:139) adds no detail entry (:56-167)."
     },
     {
       "id": "I8",

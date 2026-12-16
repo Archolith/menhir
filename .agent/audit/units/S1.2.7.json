@@ -50,7 +50,7 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/publish_fence.py: `_failed_check` returns the first failure in fixed order: queue_node_missing, not_enriching, owner_changed, claim_instant_changed, erasure_marker, then gate epoch/erasing_ops, then publish already_linked/uuid_not_reserved (414-448). `MenhirPublishFence.before_write` runs `LOCK_CYPHER` as a separate statement before `RECHECK_CYPHER` on Neo4j and raises `PublishFenced` on any failed check (493-517). On FalkorDBLite it skips `LOCK_CYPHER` and uses the native recheck cypher (501-508, 162-176)."
+      "text": "src/menhir/infrastructure/publish_fence.py: `_failed_check` returns the first failure in fixed order: queue_node_missing, claim_namespace_blank, namespace_mismatch, not_enriching, owner_changed, claim_instant_changed, erasure_marker, then gate epoch/erasing_ops, then publish already_linked/uuid_not_reserved (414-448). `MenhirPublishFence.before_write` runs `LOCK_CYPHER` as a separate statement before `RECHECK_CYPHER` on Neo4j and raises `PublishFenced` on any failed check (493-517). On FalkorDBLite it skips `LOCK_CYPHER` and uses the native recheck cypher (501-508, 162-176)."
     },
     {
       "id": "I6",

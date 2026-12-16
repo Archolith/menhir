@@ -68,7 +68,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/services/enrichment_steps_early.py: `finalize_from_link` returns `False` without a `resolved_episode_uuid`, returns `True` with no writes when `linked_twin_artifact` is `None`, and for an uncompleted twin clears the link under a freshly read gate fence via `_fenced_write_off_loop`, returning `not cleared` so a cleared link re-extracts (42-91). For a completed link it rebuilds nodes and edges from the stored artifact details, acquires the namespace gate, re-reads the gate fence when fenced, and calls `stamp_and_finalize(..., from_link=True)` (92-137)."
+      "text": "src/menhir/services/enrichment_steps_early.py: `finalize_from_link` returns `False` without a `resolved_episode_uuid`, returns `True` with no writes when `linked_twin_artifact` is `None`, and for an uncompleted twin clears the link via `_fenced_write_off_loop`, under a freshly read gate fence when the claim is fenced, returning `not cleared` so a cleared link re-extracts (42-91). For a completed link it rebuilds nodes and edges from the stored artifact details, acquires the namespace gate, re-reads the gate fence when fenced, and calls `stamp_and_finalize(..., from_link=True)` (92-137)."
     },
     {
       "id": "I9",
@@ -88,11 +88,11 @@
     },
     {
       "id": "I13",
-      "text": "src/menhir/services/enrichment_steps_finalize.py: `_fenced_write` runs `call(None)` unfenced without a claim fence and otherwise `run_publish_fenced` in one transaction with the claim re-check, raising `FenceLost` that callers must not catch (45-52). `_fenced_write_off_loop` moves that write to a worker thread so its lock wait cannot block the event loop (55-59). `_record_retention_fenced` converts a retention `ValueError` to `FenceLost` only when `_fence_check` also fails, otherwise it propagates the `ValueError` (90-107, 110-118)."
+      "text": "src/menhir/services/enrichment_steps_finalize.py: `_fenced_write` runs `call(None)` unfenced without a claim fence and otherwise `run_publish_fenced` after the claim re-check (in the same write transaction on Neo4j, under the claim lock on FalkorDBLite; src/menhir/infrastructure/publish_fence.py:741-768), raising `FenceLost` that callers must not catch (45-52). `_fenced_write_off_loop` moves that write to a worker thread so its lock wait cannot block the event loop (55-59). `_record_retention_fenced` converts a retention `ValueError` to `FenceLost` only when `_fence_check` also fails, otherwise it propagates the `ValueError` (90-107, 110-118)."
     },
     {
       "id": "I14",
-      "text": "src/menhir/services/enrichment_steps_finalize.py: `_coverage_receipt` returns `None` on `ValueError`/`AttributeError` so a receipt build failure never blocks the write, truncating the reason identifier to 120 chars (125-141). `_mark_ready` raises a replay divergence when a replay lacks any one of claim fence, gate fence or capture, uses plain `mark_episode_ready` with worker and `claim_started_at` when capture/fences are absent, and otherwise stages the observation off-loop before the fenced ready-with-receipt write (144-191, 208-260)."
+      "text": "src/menhir/services/enrichment_steps_finalize.py: `_coverage_receipt` returns `None` on `ValueError`/`AttributeError` so a receipt build failure never blocks the write, truncating the reason identifier to 120 chars (125-141). `_mark_ready` raises a replay divergence when a replay lacks any one of claim fence, gate fence or capture, uses plain `mark_episode_ready` with worker and `claim_started_at` when capture/fences are absent, and otherwise hands a non-migrating replay to `_mark_ready_replayed`, or stages the observation off-loop (only when no capture-unavailable reason exists) before the fenced ready-with-receipt write (144-191, 208-260)."
     },
     {
       "id": "I15",

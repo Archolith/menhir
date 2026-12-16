@@ -53,7 +53,7 @@
     },
     {
       "id": "I4",
-      "text": "The manifest digest is authoritative and verified on parse: `SnapshotManifest.build` sorts records by UTF-8 path, refuses duplicates and case/unicode collisions, and computes `tree_digest` over path, size, sha256 and executable bit; `from_mapping` re-normalizes every path and refuses mismatched protocol version, file count, byte total or digest (`src/menhir/snapshot/protocol.py:292-348`, `src/menhir/snapshot/protocol.py:376-442`)."
+      "text": "The manifest digest is authoritative and verified on parse: `SnapshotManifest.build` sorts records by UTF-8 path, refuses duplicates and case/unicode collisions, and computes `tree_digest` over path, size, sha256 and executable bit; `from_mapping` re-normalizes every file-record path (omission paths are only checked to be strings, `src/menhir/snapshot/protocol.py:470-481`) and refuses mismatched protocol version, file count, byte total or digest (`src/menhir/snapshot/protocol.py:292-348`, `src/menhir/snapshot/protocol.py:376-442`)."
     },
     {
       "id": "I5",
@@ -73,7 +73,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/snapshot/protocol_digest.py: `compute_tree_digest` (31-52) hashes a domain separator then, per record in the caller's order, path, decimal size, sha256 and the executable bit with NUL and newline separators, and returns sha256:<hex>; it does not sort, so a mis-ordered manifest fails the digest check (24, 36-38, 41-52). `sort_records` orders by the UTF-8 bytes of the path, independent of locale (55-61). `b64_encoded_len` and `chunk_count` raise ValueError on a negative length or a non-positive chunk size, and zero bytes is zero chunks (64-77). The module is re-exported by the protocol facade; import from the facade (3-4, 14-20)."
+      "text": "src/menhir/snapshot/protocol_digest.py: `compute_tree_digest` (31-52) hashes a domain separator then, per record in the caller's order, path, decimal size, sha256 and the executable bit with NUL and newline separators, and returns sha256:<hex>; it does not sort, but the server parser sorts records before hashing, so a mis-ordered manifest is normalized rather than refused (24, 36-40, 41-52; src/menhir/snapshot/protocol.py:414). `sort_records` orders by the UTF-8 bytes of the path, independent of locale (55-61). `b64_encoded_len` and `chunk_count` raise ValueError on a negative length or a non-positive chunk size, and zero bytes is zero chunks (64-77). The module is re-exported by the protocol facade; import from the facade (3-4, 14-20)."
     },
     {
       "id": "I10",

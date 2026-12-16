@@ -1,3 +1,12 @@
+## 2026-12-15 - Section audits P5: merge of `main` and registry refresh
+
+- Merged `main` and moved the invariant line citations it shifted to their current lines (S1-S7).
+- Rewrote 70 invariants across 27 units whose code changed on `main` (text only).
+- Assigned the 18 source files new on `main` to their units, with 11 new invariants. The unassigned baseline is 216 of 973 source files.
+- Re-checked the 189 changed or new invariants with `muse-ember-1.1` (8 deliberately false claims were all caught). It marked 20 false: 19 were real and are corrected, and it was wrong on S7.2.5 I6, which is unchanged. The 7 it could not decide were checked by hand, which corrected one more (S1.2.2 I13).
+- The polyglot size-cap part of possible issue #1299 no longer applies: file selection and the scan reader now enforce the 2 MB limit (S5.1.2 I11).
+- Noted, not filed (comment drift only): the `list_episode_processing` docstring (`infrastructure/episode_maintenance.py:214`) says an empty namespace does not filter, but it selects the default silo.
+
 ## 2026-12-15 - Section audits P5: claim check of the S4-S7 invariants
 
 - Checked all 717 S4-S7 invariants the same way as S1/S2: Meta's `muse-ember-1.1` judged each claim with the files it names, their first-party imports and `git grep` hits for its identifiers (12 deliberately false claims were all caught), and every claim it marked false was re-read against the code.

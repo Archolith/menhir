@@ -76,7 +76,7 @@
     },
     {
       "id": "I11",
-      "text": "Scanner-boundary read behaviour: polyglot extraction itself has no _MAX_FILE_BYTES/_getsize_for_scan guard; ProjectScanner.scan reads polyglot files through _read_text_for_scan for symbols (project_scanner.py:469-473) and calls (:506-509), unlike the guarded Python paths, while imports go through extract_polyglot_imports (:445-447). This is a scanner contract, not a polyglot-module invariant; the missing polyglot size cap is a known gap tracked in #1299. _read_go_module_path also reads go.mod with a direct read_text rather than through the containment-checked reader (polyglot_treesitter_symbols.py:213-225)."
+      "text": "Scanner-boundary read behaviour: polyglot extraction itself has no _MAX_FILE_BYTES/_getsize_for_scan check; ProjectScanner.scan reads polyglot files through _read_text_for_scan for symbols (project_scanner.py:469-473) and calls (:506-509), while imports go through extract_polyglot_imports (:445-447). This is a scanner contract, not a polyglot-module invariant; the size cap for polyglot files comes from the scan's file selection (project_scanner_selection.py:142, 188-200) and from _read_text_for_scan, which refuses a selected file that has grown past _MAX_FILE_BYTES (project_scanner_core.py:47-58, 82-87). _read_go_module_path reads go.mod through the same reader (polyglot_treesitter_symbols.py:213-225)."
     },
     {
       "id": "I12",

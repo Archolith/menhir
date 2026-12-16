@@ -102,7 +102,7 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/services/derived_rederive.py: the embedding path (#1005) keeps a rewritten fact when its embedding fails and queues it as 'embed_pending' when an embedder is configured (472-485). `_reembed_pending` (273-299) probes the embedder once after a failure: if down it defers and stops (294-297), if up it spends one of MAX_EMBED_ATTEMPTS=3. `_requeue_failed` (180-208) is best-effort (REQUEUE_COOLDOWN_DAYS=7, limit 5, MAX_REQUEUES=3). The result carries JOB_FAILED_KEY only for provider_unavailable or missing_operation stops, an embedder stop, or any error; a budget refusal does not (529-534). No item text is logged; failures record only the exception class name, except the missing-graph-operation stop, which logs the exception object itself (433)."
+      "text": "src/menhir/services/derived_rederive.py: the embedding path (#1005) keeps a rewritten fact when its embedding fails and queues it as 'embed_pending' when an embedder is configured (472-485). `_reembed_pending` (273-299) probes the embedder once after a failure: if down it defers and stops (294-297), if up it spends one of MAX_EMBED_ATTEMPTS=3. `_requeue_failed` (180-208) is best-effort (REQUEUE_COOLDOWN_DAYS=7, limit 5, MAX_REQUEUES=3). The result carries JOB_FAILED_KEY only for provider_unavailable or missing_operation stops, an embedder stop, or any error; a budget refusal does not (529-534). No item text is logged; failures record only the exception class name, except a missing-graph-operation stop, which logs the exception object itself (265, 433, 511), and a fenced write, which logs the fence reason (260, 506)."
     },
     {
       "id": "I15",

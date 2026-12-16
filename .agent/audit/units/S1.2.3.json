@@ -69,7 +69,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/services/enrichment_failures.py: `persisted_failure_text` prefixes the transient-payment reason code only when a transient payment refusal is found in the exception chain and the code is absent from its text, preserving the original text otherwise (`persisted_failure_text` (195-217)). `is_budget_refusal` matches the normalized exception type before message markers, while `is_session_window_refusal` additionally requires a budget refusal and the session-window message marker, failing closed otherwise (`is_budget_refusal` (136-145), `is_session_window_refusal` (148-157))."
+      "text": "src/menhir/services/enrichment_failures.py: `persisted_failure_text` returns a fence exception as `<fence prefix>: <reason>` unless its text already starts with that prefix; for any other exception it prefixes the transient-payment reason code only when a transient payment refusal is found in the exception chain and the code is absent from its text, preserving the original text otherwise (`persisted_failure_text` (195-217)). `is_budget_refusal` matches the normalized exception type before message markers, while `is_session_window_refusal` additionally requires a budget refusal and the session-window message marker, failing closed otherwise (`is_budget_refusal` (136-145), `is_session_window_refusal` (148-157))."
     },
     {
       "id": "I8",
@@ -85,7 +85,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/services/scheduler_tasks_queue.py: `_parse_timestamp` returns None for missing or unparseable values, converts a trailing Z to an offset, and treats naive parsed timestamps as UTC (`_parse_timestamp` (16-30)). `compute_failed_retry_delay_s` coerces attempts to at least 1 and returns 30 times 2 to the power of attempts minus 1 (`compute_failed_retry_delay_s` (38-41)). `recover_stale_leases` delegates with the given limit, default 100, and returns stale resets, queued count and current queue depth (`recover_stale_leases` (44-56))."
+      "text": "src/menhir/services/scheduler_tasks_queue.py: `_parse_timestamp` returns None for missing or unparseable values, converts a trailing Z to an offset, and treats naive parsed timestamps as UTC (`_parse_timestamp` (16-30)). `compute_failed_retry_delay_s` coerces attempts to at least 1 and returns 30 times 2 to the power of attempts minus 1, with the exponent clamped to 16 and the result capped at MAX_FAILED_RETRY_DELAY_S = 3600 (`compute_failed_retry_delay_s` (38-41)). `recover_stale_leases` delegates with the given limit, default 100, and returns stale resets, queued count and current queue depth (`recover_stale_leases` (44-56))."
     },
     {
       "id": "I12",
