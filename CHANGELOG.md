@@ -1,3 +1,10 @@
+## 2026-12-15 - Fix: enum strings, Neo4j timestamps and namespace trimming in recall (S3 audit F1, F2)
+
+- `NodeScope`, `FreshnessState` and `ProcessingState` are now `StrEnum`, so `str()` gives the stored value (`SESSION`, not `NodeScope.SESSION`). Scope and freshness checks that fell back to an enum default were comparing against the wrong text.
+- The observation ordering and scalar-history recency reads parse timestamps with `parse_iso8601`, which accepts Neo4j's `[UTC]` suffix.
+- `recall_context_memories` uses the trimmed namespace for every content read, matching its receipt key.
+- `ScopeOracle` takes its dimensions from `SCOPE_DIMENSIONS` instead of its own list.
+
 ## 2026-12-15 - Fix: empty temporal stamps and malformed fact counts (S3 audit F3, R1)
 
 - `domain/temporal.py` now treats an empty-string stamp as absent in `is_current_belief`, `temporal_role` and `format_temporal_provenance`, as `was_known_at` already did. An empty `expired_at` used to make a current fact read as historical.

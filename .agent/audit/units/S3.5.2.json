@@ -41,7 +41,7 @@
     },
     {
       "id": "I2",
-      "text": "Both MCP tools normalise workspace and namespace with strip() or None (read_flagged_memories.py:83-84; recall_context_memories.py:91-92) so the record side and the check side derive the same key (CF-238). The receipt key uses that stripped workspace and namespace as two separate values, not the selection key returned by bootstrap_selection. The content reads in recall_context_memories use the unstripped namespace or None (:130, :136, :162) while the receipt uses the stripped value."
+      "text": "Both MCP tools normalise workspace and namespace with strip() or None (read_flagged_memories.py:83-84; recall_context_memories.py:91-92) so the record side and the check side derive the same key (CF-238). The receipt key uses that stripped workspace and namespace as two separate values, not the selection key returned by bootstrap_selection. The content reads in recall_context_memories (recall, per-result fetch, recent lane, todos and the namespace note) use the same stripped namespace as the receipt."
     },
     {
       "id": "I3",
