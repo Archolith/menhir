@@ -1,0 +1,261 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "1651de3ab9a5863df30a4f5f35a6d03ee7e019e9",
+        "path": "src/menhir/clock.py"
+      },
+      {
+        "blob": "8ada2685262d4eadf369f44055deb0060f7a7bca",
+        "path": "src/menhir/core/runtime_startup.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "a26f47660335db77454a52cfb87681d3d0f6e58b",
+        "path": "src/menhir/services/derived_rederive.py"
+      },
+      {
+        "blob": "da28007b5bddb76437526ed843a7f646a7b9cffb",
+        "path": "src/menhir/services/erasure_compensation.py"
+      },
+      {
+        "blob": "829c28108d4a4d573c3bfd9758b01ccd43804efa",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "9095aaab021ab6fb6fb929413b2921db73c056c1",
+        "path": "src/menhir/services/maintenance_scheduler_lease.py"
+      },
+      {
+        "blob": "c602da0f5a03250c5b99bfdd81bb8c71c4cf2802",
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py"
+      },
+      {
+        "blob": "afcaa72376e3e490943eb6d2bea77a706103824c",
+        "path": "src/menhir/services/scheduler_protocols.py"
+      },
+      {
+        "blob": "24621d33cd8696c8d11d9d428b0cb55b4aa631f3",
+        "path": "src/menhir/services/scheduler_tasks.py"
+      },
+      {
+        "blob": "b2fd27c3dfa7ca61ae68840a6a4ce12a5b7d8398",
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py"
+      },
+      {
+        "blob": "6f7f23d6b2ae224d277c3014eb8234cbd1c350cc",
+        "path": "src/menhir/services/scheduler_tasks_consolidate.py"
+      },
+      {
+        "blob": "b0a8c89cfdd5b9994f5c4d2f2c982f3bbb1043a4",
+        "path": "src/menhir/services/scheduler_tasks_core.py"
+      },
+      {
+        "blob": "41d5898c4c420d79f23e8ef7421dd776175b07a9",
+        "path": "src/menhir/services/scheduler_tasks_counters.py"
+      },
+      {
+        "blob": "69f8cfb6dde2c47c7cd9ed7007ed95c998858f97",
+        "path": "src/menhir/services/scheduler_tasks_queue.py"
+      },
+      {
+        "blob": "1767c9284eda5a3fad38c3c6bba77db68f1ecf8d",
+        "path": "src/menhir/services/scheduler_tasks_structure.py"
+      },
+      {
+        "blob": "94451f651f2ced37d4c50d706a09bdb91aace0e4",
+        "path": "src/menhir/services/scheduler_tasks_telemetry.py"
+      },
+      {
+        "blob": "13368e35e18d5088f0c697e81bf1934a5234aa56",
+        "path": "src/menhir/services/source_embedding_repair.py"
+      },
+      {
+        "blob": "171ca0e2c4ef84e0b59f12a427b66da0eb05976a",
+        "path": "tests/test_cf240_scheduler_stop_start_race.py"
+      },
+      {
+        "blob": "6fd0e3b6d2868bdd14abf6c25cc0ecd2236416ac",
+        "path": "tests/test_consolidate_personal_memory.py"
+      },
+      {
+        "blob": "51783af6fcbf09775f9d44ca0861dcad79ae21e4",
+        "path": "tests/test_derived_rederive_1005.py"
+      },
+      {
+        "blob": "10c5e7275b62e15e804b912282934a2b5c2accbb",
+        "path": "tests/test_high_wave11_telemetry_retention.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/maintenance_scheduler.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cf240_scheduler_stop_start_race.py tests/test_consolidate_personal_memory.py tests/test_high_wave11_telemetry_retention.py tests/test_derived_rederive_1005.py [76 passed, 1 warning in 3.17s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "256fe0b66dca4c0484ff31a04d63b620dead112ca8bc43a3ea5519f9f7263e9f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "96e89911-17ba-4e1f-a858-d4a9243d917a/F01",
+      "status": "open",
+      "summary": "factory called as argument outside `_run_job` try (src/menhir/services/maintenance_scheduler_runloop.py:63-65, 124-127; src/menhir/services/maintenance_scheduler_jobs.py:71-72) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "96e89911-17ba-4e1f-a858-d4a9243d917a/F02",
+      "status": "open",
+      "summary": "cancelled `_run_job` records no outcome (src/menhir/services/maintenance_scheduler_runloop.py:302-307, 323-403) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "96e89911-17ba-4e1f-a858-d4a9243d917a/F03",
+      "status": "open",
+      "summary": "job silently skipped when `lifecycle_service is None` (src/menhir/services/maintenance_scheduler_runloop.py:109-117, 168-176) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "96e89911-17ba-4e1f-a858-d4a9243d917a",
+  "reviewed_at": "2026-12-16T14:26:21Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.4.2 at c49df407. Lanes (S6.4.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.4.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Lease gates hold in the supervised path, but unsupervised retained/projection behaviour contradicts the documented direct-invocation shape (finding #4)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Heartbeat and loop renewals both go through _renew_lease and are idempotent store renewals; same-tick race is finding #8 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Owned code logs owner_id/operation only; job results recorded are counts/status dicts, no raw memory text in owned lines No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "revocation_scope delegates to the neo4j contextvar, which the Falkor execute path also checks (falkor.py:557); JOB_FAILED_KEY contract matches scheduler_protocols.py:13 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Factory arguments are threaded from scheduler settings (jobs.py:19-102) and registration is gated on the same settings in __post_init__ No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Work is interval- and budget-bounded in the factories; minor stale-`now`/back-to-back effects noted in finding #9 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #6",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #7",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #4: _lease_supervision_active docstring promises an unsupervised direct-invocation shape that retained/projection jobs cannot take",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Owned files contain no memory-quality evidence; consolidation quality lives in watched scheduler_tasks",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Erasure fencing is inside watched scheduler_tasks/graph adapter, not in owned files; dispatch passes the whole adapter with no namespace/erasure argument of its own",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Same as X01: no namespace fencing in owned files to check",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective-time values are produced in owned files; the wall-clock due check is finding #2",
+      "verdict": "not_run"
+    }
+  ]
+}

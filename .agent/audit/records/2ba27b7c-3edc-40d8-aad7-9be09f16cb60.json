@@ -1,0 +1,313 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "0b11d3225c2cb21ee3444a23aaf3ddeafa2f9dfe",
+        "path": "src/menhir/infrastructure/neo4j.py"
+      },
+      {
+        "blob": "c4178d1a6f4b964a9d86c00d771b1caca8ed3bf7",
+        "path": "src/menhir/infrastructure/operation_owner.py"
+      },
+      {
+        "blob": "a167e8c403d41d0820e3fff5e445fba4f9e63fe6",
+        "path": "src/menhir/infrastructure/process_liveness.py"
+      },
+      {
+        "blob": "cac388e1cf786b2511e4fdf6f57aa0a875db8e1c",
+        "path": "src/menhir/services/delete_coordinator.py"
+      },
+      {
+        "blob": "3df5cc09c147b0d6b95c806c173e7025a3705a73",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "24980b16ec55a7a3b568040b1e04a91a1551a6a5",
+        "path": "src/menhir/services/legacy_unmerge_coordinator.py"
+      },
+      {
+        "blob": "e86a4992d1ee3056ecd3a629b6f5694c353b3cd6",
+        "path": "src/menhir/services/merge_coordinator.py"
+      },
+      {
+        "blob": "c2f5faf5cedd1908d06deec13ced372c1e7fae77",
+        "path": "src/menhir/services/metric_write_coordinator.py"
+      },
+      {
+        "blob": "dd893287a84c5a4c1a9aee325e21aaf69a415b85",
+        "path": "src/menhir/services/metric_write_coordinator_common.py"
+      },
+      {
+        "blob": "9afa7664e0c60a58396d716251dc3bdd1ec1f909",
+        "path": "src/menhir/services/metric_write_coordinator_reconcile.py"
+      },
+      {
+        "blob": "03b7e48aaa20c0bd98f20fff8ad31faae7079128",
+        "path": "src/menhir/services/metric_write_coordinator_saga.py"
+      },
+      {
+        "blob": "d21f587708ab62b65cf394d1caadb62a80b20c0a",
+        "path": "src/menhir/services/saga_writer_heartbeat.py"
+      },
+      {
+        "blob": "373d69b717b087e8b40f574f176ecfbe88f50c87",
+        "path": "src/menhir/services/saga_writer_outcomes.py"
+      },
+      {
+        "blob": "b0ca7eea179d86780e397472b9c0cf27b1b5ceb9",
+        "path": "src/menhir/services/unmerge_coordinator.py"
+      },
+      {
+        "blob": "dd056c3e1c700b5cfc219f496c67c8992c69cb75",
+        "path": "tests/test_neo4j_mutation_budget.py"
+      },
+      {
+        "blob": "3ee7b9c5686c961d935b7af9eb42abc13719ee63",
+        "path": "tests/test_operation_ownership.py"
+      },
+      {
+        "blob": "7f10e3c9c256daadb89e559c643b343f39907a6e",
+        "path": "tests/test_pid_namespace_assertion.py"
+      },
+      {
+        "blob": "cbaca77cb958e981d646047610b5f1dd900af782",
+        "path": "tests/test_saga_lease_timing.py"
+      },
+      {
+        "blob": "68b4f0339eefe5ac56b3207a0e7ad6c1ba42f0f3",
+        "path": "tests/test_saga_writer_heartbeat.py"
+      },
+      {
+        "blob": "a09b4db3b0e1cb0e00dd493da7dfd069c7217615",
+        "path": "tests/test_saga_writer_outcomes.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graph_operations.py",
+      "src/menhir/infrastructure/graph_operations_ownership.py",
+      "src/menhir/infrastructure/graph_operations_prepare.py",
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/merge_coordinator.py",
+      "src/menhir/services/metric_write_coordinator_reconcile.py",
+      "src/menhir/services/metric_write_coordinator_saga.py",
+      "src/menhir/services/saga_operator.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/saga_reconcile_dispatcher.py",
+      "src/menhir/services/saga_reconcile_gate.py",
+      "src/menhir/services/scheduler_lease.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_operation_ownership.py tests/test_saga_writer_heartbeat.py tests/test_saga_lease_timing.py tests/test_saga_writer_outcomes.py tests/test_pid_namespace_assertion.py tests/test_neo4j_mutation_budget.py [157 passed, 1 warning in 12.03s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "4761081405174200590a003b4b4fca660b9491954d1f8d98eb6d7cbbf2756d60"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F01",
+      "status": "open",
+      "summary": "`is_server_rolled_back_error` recognises only Neo4j ClientError/TransientError, so Falkor statement errors never close FAILED (graph_backend.py:709-715, (src/menhir/services/saga_writer_outcomes.py:31-41,65-66; src/menhir/infrastructure/graph_backend.py:709-715) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F02",
+      "status": "open",
+      "summary": "`pid_alive` reads invalid/nonpositive PIDs as dead (process_liveness.py:42-47) (src/menhir/infrastructure/process_liveness.py:42-47) [P3]; see also S6.4.3 F03 (same defect (pid_alive treats invalid or non-positive pids as dead, contradicting the ALIVE-on-uncertainty rule))"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F03",
+      "status": "open",
+      "summary": "`Neo4jTransaction.execute` has no per-statement revocation check (neo4j.py:186-193 vs 481-486) (src/menhir/infrastructure/neo4j.py:186-193 (Neo4jTransaction.execute) vs 481-486 (execute_write gate)) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F04",
+      "status": "open",
+      "summary": "operation_owner.py:10-11 docstring says metadata is \"never acted on\" (src/menhir/infrastructure/operation_owner.py:10-11) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F05",
+      "status": "open",
+      "summary": "`should_continue` docstring claims impossible-regardless-of-scheduling dispatch (saga_writer_heartbeat.py:113-117) (src/menhir/services/saga_writer_heartbeat.py:113-117) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F06",
+      "status": "open",
+      "summary": "`writer_heartbeat` has no production caller (src/menhir/services/saga_writer_heartbeat.py:207-234) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F07",
+      "status": "open",
+      "summary": "unwrapped `escalate_after_refused_commit` can replace the original error (saga_writer_outcomes.py:129-158,204-211) (src/menhir/services/saga_writer_outcomes.py:129-136,150-158,204-211) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F08",
+      "status": "open",
+      "summary": "raw owner token in SagaOwnershipLost message (heartbeat.py:132-135) (src/menhir/services/saga_writer_heartbeat.py:132-135) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F09",
+      "status": "open",
+      "summary": "colon in MENHIR_INSTANCE_ID breaks token parsing (src/menhir/infrastructure/operation_owner.py:160,176,238-249) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60/F10",
+      "status": "open",
+      "summary": "Windows branch of pid_alive has no try/except and no test (src/menhir/infrastructure/process_liveness.py:48-76; src/menhir/infrastructure/operation_owner.py:394) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "2ba27b7c-3edc-40d8-aad7-9be09f16cb60",
+  "reviewed_at": "2026-12-16T14:28:23Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.4.6 at c49df407. Lanes (S6.4.6; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.4.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "owned_mutation used by delete/erasure/legacy-unmerge/merge/metric-reconcile/unmerge coordinators; classify_ownership consumed via journal claim path No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. finding #1: invalid PID reads as death evidence, contradicting conservative-alive rule",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "expired-without-death-evidence fences OWNER_UNKNOWN; FAILED closure requires rollback proof plus before-state proof No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "attestation must name exact token (operation_owner.py:377-380); commit_graph_work NULL escalates No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "lease/headroom derived per kind in owned_mutation (saga_writer_heartbeat.py:267-269); env assertions default off No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "renewal at lease/3, bounded retries (3 errors), no unbounded loops found No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "no memory/subject evidence handled in this lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "loss, rollback-without-proof, and refusal paths log op_id and reason without graph payloads (except finding #8) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "no memory text reads in owned files; erasure coordinator wraps work in owned_mutation No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "journal/locks are global SQLite keyed by op/entity UUID; no namespace-scoped reads in owned files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "future lease expiry vetoes as LIVE_OWNER by design (operation_owner.py:361-362); monotonic clock used for headroom No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

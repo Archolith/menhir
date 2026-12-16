@@ -1,0 +1,319 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "6e3850011e524d9e4277e180bdd1b795ea3f352b",
+        "path": "src/menhir/cli/saga_ops.py"
+      },
+      {
+        "blob": "e12b22ce712a1a1e7ab26d2cd3901ed6004c80f0",
+        "path": "src/menhir/core/runtime_saga.py"
+      },
+      {
+        "blob": "6ad21b0ea13df71b30e36de9a9a6df1c13eba241",
+        "path": "src/menhir/infrastructure/graph_operations.py"
+      },
+      {
+        "blob": "a971fde5546597700dd6be825fda86ddea0c0c2a",
+        "path": "src/menhir/infrastructure/graph_operations_model.py"
+      },
+      {
+        "blob": "72f665d7d7664fccb8d34b199881954e83a8a48d",
+        "path": "src/menhir/infrastructure/graph_operations_ownership.py"
+      },
+      {
+        "blob": "c497fdb82a6b4dcafdd2b2fa746a7b573e5cf9ee",
+        "path": "src/menhir/infrastructure/graph_operations_prepare.py"
+      },
+      {
+        "blob": "78e1e8e75259a8f7816fd89f057f632a91ef0586",
+        "path": "src/menhir/infrastructure/graph_operations_reads.py"
+      },
+      {
+        "blob": "e80f17b1286ca57bc965133437feaeabe75ec9d3",
+        "path": "src/menhir/infrastructure/graph_operations_transitions.py"
+      },
+      {
+        "blob": "c4178d1a6f4b964a9d86c00d771b1caca8ed3bf7",
+        "path": "src/menhir/infrastructure/operation_owner.py"
+      },
+      {
+        "blob": "cac388e1cf786b2511e4fdf6f57aa0a875db8e1c",
+        "path": "src/menhir/services/delete_coordinator.py"
+      },
+      {
+        "blob": "3df5cc09c147b0d6b95c806c173e7025a3705a73",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "24980b16ec55a7a3b568040b1e04a91a1551a6a5",
+        "path": "src/menhir/services/legacy_unmerge_coordinator.py"
+      },
+      {
+        "blob": "e86a4992d1ee3056ecd3a629b6f5694c353b3cd6",
+        "path": "src/menhir/services/merge_coordinator.py"
+      },
+      {
+        "blob": "c2f5faf5cedd1908d06deec13ced372c1e7fae77",
+        "path": "src/menhir/services/metric_write_coordinator.py"
+      },
+      {
+        "blob": "dd893287a84c5a4c1a9aee325e21aaf69a415b85",
+        "path": "src/menhir/services/metric_write_coordinator_common.py"
+      },
+      {
+        "blob": "9afa7664e0c60a58396d716251dc3bdd1ec1f909",
+        "path": "src/menhir/services/metric_write_coordinator_reconcile.py"
+      },
+      {
+        "blob": "03b7e48aaa20c0bd98f20fff8ad31faae7079128",
+        "path": "src/menhir/services/metric_write_coordinator_saga.py"
+      },
+      {
+        "blob": "982dfb5d63f763031cbe969946307c92f9f6566a",
+        "path": "src/menhir/services/saga_preflight.py"
+      },
+      {
+        "blob": "f438c20bb8895ee39a2f9d009205bd1ef494bfc2",
+        "path": "src/menhir/services/saga_reconcile_dispatcher.py"
+      },
+      {
+        "blob": "877eba2de0cf77019ca8c69822f19c7a0b0344b4",
+        "path": "src/menhir/services/saga_reconcile_dispatcher_routing.py"
+      },
+      {
+        "blob": "a9e2b5c836c0925f0cb0c7aa83b3982711d9b879",
+        "path": "src/menhir/services/saga_reconcile_dispatcher_run.py"
+      },
+      {
+        "blob": "e6f851150bcdb6de61386e13494ba1a8da40f3dd",
+        "path": "src/menhir/services/saga_reconcile_gate.py"
+      },
+      {
+        "blob": "48fc372df4852d9aa0f7ae0b6bc145f75da21373",
+        "path": "src/menhir/services/saga_reconcile_outcomes.py"
+      },
+      {
+        "blob": "b0ca7eea179d86780e397472b9c0cf27b1b5ceb9",
+        "path": "src/menhir/services/unmerge_coordinator.py"
+      },
+      {
+        "blob": "3a6732dc10dced5dba5d3fca1da134c790844f69",
+        "path": "tests/test_saga_dispatcher_live.py"
+      },
+      {
+        "blob": "74c5eeff4eca02873de4dc009a6caa7539a1f842",
+        "path": "tests/test_saga_reconcile_dispatcher.py"
+      },
+      {
+        "blob": "65fb9f0ef682b0ee4148ed127bd361b5845dc5d5",
+        "path": "tests/test_saga_reconcile_dry_run.py"
+      },
+      {
+        "blob": "a29890885002a680ec46af0f79a411e0deba7941",
+        "path": "tests/test_saga_reconcile_live_path.py"
+      },
+      {
+        "blob": "5b39c4f9acbbdca3f40e591a3c0e310ba3cce323",
+        "path": "tests/test_saga_recovery_matrix_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/merge_coordinator.py",
+      "src/menhir/services/metric_write_coordinator_reconcile.py",
+      "src/menhir/services/saga_operator.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_saga_reconcile_dispatcher.py tests/test_saga_dispatcher_live.py tests/test_saga_reconcile_dry_run.py tests/test_saga_reconcile_live_path.py tests/test_saga_recovery_matrix_live.py [61 passed, 17 skipped, 1 warning in 5.04s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "8efea838116fa894d86124dc8a41f3fc522a8c810420597ccd4366a3ae6d2612"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A13",
+      "finding_id": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f/F01",
+      "status": "open",
+      "summary": "docstrings say observe-only, \"Mutates nothing\", \"dry_run=False is refused\" (dispatcher.py:23-25,75,139) (src/menhir/services/saga_reconcile_dispatcher.py:23-25, 75, 139-145) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f/F02",
+      "status": "open",
+      "summary": "handler outcomes not validated against the mode vocabulary (dispatcher.py:321,400-428; outcomes.py:83-84) (src/menhir/services/saga_reconcile_dispatcher.py:321, 400-428; src/menhir/services/saga_reconcile_outcomes.py:83-84) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f/F03",
+      "status": "open",
+      "summary": "`scanned` counted before gate-abort `break` (dispatcher.py:230-263) (src/menhir/services/saga_reconcile_dispatcher.py:230-263) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f/F04",
+      "status": "open",
+      "summary": "observe summary lacks explicit zeros for LIVE_OWNER/OWNER_UNKNOWN; ALL_OUTCOMES omits live names (outcomes.py:87-99,140-155) (src/menhir/services/saga_reconcile_outcomes.py:87-99, 140-155) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f/F05",
+      "status": "open",
+      "summary": "`ReconcileRun(aborted=True).write_ready` True at the type level (run.py:29-37) (src/menhir/services/saga_reconcile_dispatcher_run.py:29-37) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f/F06",
+      "status": "open",
+      "summary": "injected `now` ignored by ownership classification; future age clamped (dispatcher.py:82-89,284,407,430-440) (src/menhir/services/saga_reconcile_dispatcher.py:82-89, 284, 407, 430-440) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f/F07",
+      "status": "open",
+      "summary": "live `_record` drops `non_replayable` flag (dispatcher.py:320,335-355) (src/menhir/services/saga_reconcile_dispatcher.py:320, 335-355) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "a6463a6e-6e71-43c5-b3b5-d6c7399f3c7f",
+  "reviewed_at": "2026-12-16T14:28:54Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.4.7 at c49df407. Lanes (S6.4.7; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.4.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 17 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Reachable via saga_preflight.build_default_dispatcher and runtime_saga live/observe startup modes No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Gate, ownership veto, claim-before-mutate and storm abort present in code as cited in I1-I9 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Atomic claim via journal.claim_abandoned_operation before handler; concurrent-pass test exists No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Failed replay leaves row PREPARED; own-claim LIVE_OWNER blocks next pass readiness No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Owned files log op_id/kind/outcome only; no request payload or memory text logged No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Dispatcher is backend-agnostic; graph access delegated to handlers over the shared adapter No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "build_handlers wiring in saga_preflight feeds both preflight observe and live replay No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #7",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #1, #2, #4 have no covering assertions in the tests read",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Routing table has single home in saga_reconcile_dispatcher_routing.py; no duplicated policy found No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Owned files make no memory-quality judgement; no evidence in lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Owned files perform no memory-text reads; erasure handling delegated to handlers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Owned files operate only on journal rows by op_id; no namespace-scoped graph reads/writes No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F06.",
+      "verdict": "fail"
+    }
+  ]
+}
