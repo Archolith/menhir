@@ -256,7 +256,7 @@ class RecallFrontierMixin:
         a fetch failure leaves both absent (warden treats as unanchored; scope stays unknown)
         and never breaks recall."""
         from menhir.domain.artifact_role import derive_work_artifact_projection
-        from menhir.domain.self_reinforcement import evidence_kind_for_source
+        from menhir.domain.self_reinforcement import episode_source_evidence_kind
         from menhir.domain.temporal import derive_edge_temporal_projection
 
         def _norm_path(raw: object) -> str:
@@ -280,9 +280,12 @@ class RecallFrontierMixin:
                 uuid = str(row.get("uuid") or "").strip()
                 if not uuid:
                     raise ValueError("provenance row has no uuid")
-                kinds: set[str] = {
-                    str(k) for k in (row.get("evidence_node_kinds") or []) if k
-                }
+                kinds: set[str] = set()
+                for raw_kind in (row.get("evidence_node_kinds") or []):
+                    if isinstance(raw_kind, str):
+                        normalized_kind = raw_kind.strip().lower()
+                        if normalized_kind:
+                            kinds.add(normalized_kind)
                 anchor_projects = {
                     str(p) for p in (row.get("anchor_projects") or []) if p
                 }
@@ -298,8 +301,11 @@ class RecallFrontierMixin:
                 if anchor_projects or anchor_paths:
                     kinds.add("file")  # anchored to real code == a file anchor
                 for src in row.get("episode_sources") or []:
-                    if src is not None:
-                        kinds.add(evidence_kind_for_source(str(src)))
+                    if src is None:
+                        continue
+                    source_kind = episode_source_evidence_kind(src)
+                    if source_kind is not None:
+                        kinds.add(source_kind)
                 work_proj = derive_work_artifact_projection(row.get("work_artifacts") or ())
                 edge_temporal = derive_edge_temporal_projection(row.get("fact_temporal"))
                 meta = metadata_by_uuid.get(uuid)

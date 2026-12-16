@@ -1,3 +1,12 @@
+## 2026-12-16 - Fix: episode `source` labels no longer make a recalled memory look anchored (S3 audit S3.3.7 F01-F08)
+
+- Recall's evidence kinds come from `episode_source_evidence_kind`: only `user` and `manual` (the labels the write-path user-tier check gates) count as anchors. Any other caller label (`git`, `test`, `project-scan`, `log`, harness names) maps to `agent_inference`; blank labels and Graphiti placeholder types (`message`, `text`, `json`) map to no kind. The check runs at read time, so rows already in the graph are covered.
+- `:Evidence` node kinds are trimmed and lower-cased before use.
+- `has_external_anchor` and `is_synthetic_only` live in the evidence-kind registry, are exact complements, normalise their elements and raise `TypeError` on a bare string. `self_reinforcement` delegates to them, so `["graphiti", "agent_inference"]` is now synthetic-only.
+- `EvidenceOracle` has two tiers (anchored, not anchored); the 0.7 middle tier is gone.
+- `resolve_touch` treats blank and non-string outcomes as pending and ignores case and padding. `within_meta_depth_budget` rejects non-int, bool and negative values.
+- The `self_reinforcement` docstring now says guards 1, 2, 3 and 5 are not enforced in production yet, and the stale `EvidenceAnchorWarden` references are reworded.
+
 ## 2026-12-15 - Episode twin pins and flag_memory guards
 
 - A flagged ingest now flags the Graphiti twin too, and `flag_memory`/`unflag_memory` act on both twins of an episode.

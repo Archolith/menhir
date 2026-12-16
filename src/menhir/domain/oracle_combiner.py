@@ -31,9 +31,9 @@ from menhir.domain.temporal_lens import TemporalLens
 # Support weights by source family (calibration placeholders, from the research doc).
 FAMILY_ALPHA: dict[str, float] = {
     "semantic": 0.8, "structure": 1.0, "temporal": 1.0, "scope": 0.6,
-    # Provenance strength is an admission/trust concern owned by EvidenceAnchorWarden,
-    # not query relevance. Keep an explicit zero so an opt-in diagnostic EvidenceOracle
-    # cannot accidentally outrank an exact semantic hit.
+    # Provenance strength is an admission/trust concern, not query relevance: admission
+    # trust lives in domain/truth/admission_gate.py and no anchor warden exists yet. Keep an
+    # explicit zero so an opt-in diagnostic EvidenceOracle cannot outrank an exact semantic hit.
     "evidence": 0.0,
     # Starting value, to be tuned (#572): without it intent defaulted to 1.0, above semantic.
     "intent": 0.4,
