@@ -1,0 +1,278 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "5940920c78c1351bd785eea170c452a661c02d5c",
+        "path": "src/menhir/core/backend_runtime_data_ops_structure.py"
+      },
+      {
+        "blob": "64eda2d5d12a89e2acc9a63c6838d01aada506c1",
+        "path": "src/menhir/domain/structure_paths.py"
+      },
+      {
+        "blob": "a835cfeb2a7891c1babb6ae82f0c16326bb370db",
+        "path": "src/menhir/infrastructure/falkor_backend/backend_reads.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "1f481633cea2c69a63b3511e29b360671669e00f",
+        "path": "src/menhir/infrastructure/graph_structure_reads.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "4fec4c86975c75427405226c8aa356692e15e0d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_structure.py"
+      },
+      {
+        "blob": "a903ddbb69c66f17d4c68bc39af8360a00b3b8f5",
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+      },
+      {
+        "blob": "c0d0319bb5607a5b76cb1f1e6a375fcff12ee710",
+        "path": "src/menhir/infrastructure/structure_queries.py"
+      },
+      {
+        "blob": "73b42dcbf143464bbfe3127a04ef7567d3379a2e",
+        "path": "src/menhir/infrastructure/structure_queries_core.py"
+      },
+      {
+        "blob": "505338c995f72d39d3dc5355a286325454a131a3",
+        "path": "src/menhir/infrastructure/structure_queries_index.py"
+      },
+      {
+        "blob": "2f276ef1ea28b52e88e2ba9b4cb5d3ef3979ac4e",
+        "path": "src/menhir/infrastructure/structure_queries_reads.py"
+      },
+      {
+        "blob": "9c4d0c70b00a91dc33936b3f5b31d406af6d0d6b",
+        "path": "src/menhir/mcp/tools/recall/query_structure.py"
+      },
+      {
+        "blob": "7b5763adc32e24f5b0c35ba60489fd4cb451f3fe",
+        "path": "tests/infrastructure/test_cf143_dead_edge_types.py"
+      },
+      {
+        "blob": "f800ec402851e3e104cdf6e9eac3d96e3919cb85",
+        "path": "tests/test_high_wave2_tenancy.py"
+      },
+      {
+        "blob": "8986cdf36a0cbf21851a84ea4fb348d361f91123",
+        "path": "tests/test_structure_edges_c2.py"
+      },
+      {
+        "blob": "38682fb41cb8d9fb129da474f55a47cf74a56592",
+        "path": "tests/test_structure_queries.py"
+      },
+      {
+        "blob": "28e4b84e86df38aeb43584d0f7bcf0b8fd2f579e",
+        "path": "tests/test_structure_query_paths.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/structure_queries.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_structure_queries.py tests/test_structure_query_paths.py tests/test_structure_edges_c2.py tests/infrastructure/test_cf143_dead_edge_types.py tests/test_high_wave2_tenancy.py [165 passed, 1 skipped, 2 warnings in 4.67s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "b644e67f08647b7910f2c9b18fa34d5a10dc686a21d74a13938aa76257e4bad9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F01",
+      "status": "open",
+      "summary": "`query_documents` uses the raw path filter (structure_queries_reads.py:61-76; query_structure.py:458-479) (src/menhir/infrastructure/structure_queries_reads.py:61-76; src/menhir/mcp/tools/recall/query_structure.py:458-479) [P2]; see also S5.2.1 F02 (same defect (documents path filter is not normalised)); S5.2.2 F01 (same defect (documents path filter is not normalised))"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F02",
+      "status": "open",
+      "summary": "isolation tests miss imports/tests/blast_radius TESTS rows, documents normalisation, \"None\" stringification (test_high_wave2_tenancy.py:77-93; (tests/test_high_wave2_tenancy.py:77-93; tests/test_structure_project_isolation_live.py:91-208) [P2]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F03",
+      "status": "open",
+      "summary": "documents/dependencies/cross_refs run on `self.neo4j` instead of the backend seam (structure_queries_reads.py:84, 127, 138, 242, 259, 310) (src/menhir/infrastructure/structure_queries_reads.py:84, :127, :138, :242, :259, :310) [P3]; related #1301"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F04",
+      "status": "open",
+      "summary": "`str(r.get(\"description\", \"\"))` yields \"None\" for a present-but-null column (graph_structure_reads.py:211, 279, 372, 429-432, 579-580) (src/menhir/infrastructure/graph_structure_reads.py:211, :279, :372, :429-432, :579-580) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F05",
+      "status": "open",
+      "summary": "blast_radius with namespace None reads all silos, default silo TODOs added when scoped (graph_structure_reads.py:401-404, 603-618) (src/menhir/infrastructure/graph_structure_reads.py:401-404, :603-618; src/menhir/mcp/tools/recall/query_structure.py:403) [P3]; see also S5.2.1 F05 (same finding (blast_radius with no namespace reads all silos))"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F06",
+      "status": "open",
+      "summary": "max_depth=0 reports depth_truncated False (graph_structure_reads.py:485, 526-544) (src/menhir/infrastructure/graph_structure_reads.py:485, :526-544) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F07",
+      "status": "open",
+      "summary": "`query_affected_tests` docstring mentions git auto-detect, blast-radius docstring omits returned keys (structure_queries_reads.py:184; graph_structure_reads.py:447-453) (src/menhir/infrastructure/structure_queries_reads.py:184) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1/F08",
+      "status": "open",
+      "summary": "backend rebuilt per read, reader reads writer-module privates (structure_queries_reads.py:43-45 ff.; graph_structure_reads.py:459, 564, 586, 660) (src/menhir/infrastructure/structure_queries_reads.py:43-45 (repeated :49, :55, :106, :113, :121, :172, :302, :357, :365, :371, :377, :385, :389); src/menhir/infrastructure/graph_structure_reads.py:459, :564, :586, :660) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s5-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "cfb11cc6-b35d-4c70-b50a-fb24cecda3d1",
+  "reviewed_at": "2026-12-16T13:51:45Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.2.3 at c49df407. Lanes (S5.2.3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.2.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Reachable via MCP query_structure → backend_runtime_data_ops_structure.query_structure → adapter allowlist → writer → backend.structure_reads(); documents answered upstream No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F04, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1: cross-project rows reach project-scoped answers",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Multi-query snapshot inconsistency suspected only (finding #13); no execution possible",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A05",
+      "notes": "Read-only lane; failures propagate, no partial writes to recover No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1: misattributed cross-project import/test rows",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Both Neo4j and Falkor backend_reads construct GraphStructureReads(self._store); wiring observable No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F03, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Linked-memory previews are anchors, not judged assertions; no quality evidence in lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "coverage/unindexed_paths/depth_truncated distinguish absence from unscanned (I1/I4 hold) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #7: no erasure fence on linked-memory previews",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No temporal/activation fields are consulted on these Entity reads",
+      "verdict": "not_run"
+    }
+  ]
+}
