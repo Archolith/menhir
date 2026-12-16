@@ -98,6 +98,15 @@ def test_drilldown_unscoped_is_no_filter(name: str) -> None:
         assert params[next(iter(tenant_scope_params(None)))] is None
 
 
+@pytest.mark.parametrize("ns", ["default", ""])
+def test_slot_read_prefers_the_callers_spelling(ns: str) -> None:
+    """One slot can have a current View under each spelling; LIMIT 1 must not pick arbitrarily."""
+    (query, params), = _calls(lambda r: _READS["fetch_current_scalar_view_for_slot"](r, ns))[:1]
+    order = query.index("ORDER BY CASE WHEN n.view_key STARTS WITH $silo_prefix THEN 0 ELSE 1 END")
+    assert order < query.index("LIMIT 1")
+    assert params["silo_prefix"] == f"{ns}::"
+
+
 def test_non_default_namespace_stays_exact() -> None:
     (_, params), = _calls(lambda r: _READS["list_scalar_state_views"](r, "acme"))[:1]
     assert params[next(iter(tenant_scope_params("acme")))] == ["acme"]

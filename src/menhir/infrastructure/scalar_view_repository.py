@@ -286,10 +286,13 @@ class ScalarViewRepositoryMixin:
                    n.count_items AS count_items,
                    CASE WHEN {self._view_visibility}
                         THEN true ELSE false END AS recall_eligible
+            // '' and 'default' key separate Views, so one slot can have both: the caller's wins.
+            ORDER BY CASE WHEN n.view_key STARTS WITH $silo_prefix THEN 0 ELSE 1 END, n.view_key
             LIMIT 1
             """,
             {"u": subject_uuid, "attr": attribute, "vk": value_kind,
-             "scope": scope or "", "unit": unit or "", **tenant_scope_params(namespace)},
+             "scope": scope or "", "unit": unit or "", "silo_prefix": f"{(namespace or '').strip()}::",
+             **tenant_scope_params(namespace)},
         )
         return dict(rows[0]) if rows else None
 
