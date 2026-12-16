@@ -552,19 +552,99 @@ def test_noninteractive_backend_switch_requires_explicit_flag(
         'double"quote',
         "both 'single' and \"double\"",
         r"C:\Users\x\menhir.rdb",
-        "literal $HOME and ${VAR}",
+        "literal $HOME without braces",
+        "line1\nline2",
         "line1\rline2",
     ],
 )
 def test_upsert_env_keys_round_trips_special_values_verbatim(
-    tmp_path: Path, value: str
+    tmp_path: Path, value: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from dotenv import dotenv_values
+    import os
+    from dotenv import load_dotenv
 
     env_file = tmp_path / ".env"
     cli_setup.upsert_env_keys(env_file, {"TEST_VAL": value})
-    parsed = dotenv_values(env_file, interpolate=False)
-    assert parsed["TEST_VAL"] == value
+    monkeypatch.setenv("TEST_VAL", "")
+    monkeypatch.delenv("TEST_VAL")
+    load_dotenv(env_file, override=False)
+    assert os.environ["TEST_VAL"] == value
+
+
+@pytest.mark.unit
+def test_upsert_env_keys_rejects_literal_interpolation_without_mutating_file(
+    tmp_path: Path,
+) -> None:
+    """#1204: ${VAR} expands under runtime load_dotenv() even when quoted; reject before mutating."""
+    env_file = tmp_path / ".env"
+    original = "EXISTING_SECRET=keep-me\n"
+    env_file.write_text(original, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"\$\{\.\.\.\}"):
+        cli_setup.upsert_env_keys(
+            env_file,
+            {"GOOD_KEY": "ok", "BAD_KEY": "literal ${VAR}"},
+        )
+
+    assert env_file.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.unit
+def test_upsert_env_keys_preserves_multiline_values_interpolated_settings_and_env_precedence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1204: multiline values (even with embedded KEY=val) and operator ${VAR} settings survive."""
+    import os
+    from dotenv import load_dotenv
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# operator header comment\n"
+        'CERT_PEM="-----BEGIN CERT-----\n'
+        "MENHIR_GRAPH_BACKEND=neo4j\n"
+        '# TARGET_KEY=comment-inside-multiline\n'
+        '-----END CERT-----"\n'
+        "BASE_DIR=/opt/menhir\n"
+        "DERIVED_PATH=${BASE_DIR}/data\n"
+        'OLD_MULTI="first\n'
+        'second"\n'
+        "EXISTING_SECRET=super-secret\n",
+        encoding="utf-8",
+    )
+
+    changes = cli_setup.upsert_env_keys(
+        env_file,
+        {
+            "MENHIR_GRAPH_BACKEND": "falkor",
+            "OLD_MULTI": "single-line",
+            "EXISTING_SECRET": None,
+        },
+    )
+    assert changes == ["added MENHIR_GRAPH_BACKEND", "set OLD_MULTI"]
+
+    for k in (
+        "CERT_PEM",
+        "MENHIR_GRAPH_BACKEND",
+        "BASE_DIR",
+        "DERIVED_PATH",
+        "OLD_MULTI",
+        "EXISTING_SECRET",
+    ):
+        monkeypatch.setenv(k, "")
+        monkeypatch.delenv(k)
+    # Process env takes precedence over .env under runtime override=False.
+    monkeypatch.setenv("EXISTING_SECRET", "from-process-env")
+
+    load_dotenv(env_file, override=False)
+    assert os.environ["CERT_PEM"] == (
+        "-----BEGIN CERT-----\nMENHIR_GRAPH_BACKEND=neo4j\n"
+        "# TARGET_KEY=comment-inside-multiline\n-----END CERT-----"
+    )
+    assert os.environ["MENHIR_GRAPH_BACKEND"] == "falkor"
+    assert os.environ["DERIVED_PATH"] == "/opt/menhir/data"
+    assert os.environ["OLD_MULTI"] == "single-line"
+    assert os.environ["EXISTING_SECRET"] == "from-process-env"
+    assert "# operator header comment" in env_file.read_text(encoding="utf-8")
 
 
 @pytest.mark.unit
