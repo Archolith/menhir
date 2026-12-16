@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "id": "S3.2.4",
+  "title": "Stale count-lead attribute relation",
+  "responsibility": "Decide when a different count attribute is related enough to the lead attribute of a count View to count as newer evidence about the same quantity, so recall can demote a stale count lead to advisory.",
+  "parent": "S3.2",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/stale_lead.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_pipeline_core.py",
+    "src/menhir/services/recall_service.py",
+    "src/menhir/domain/scalar_view_freshness.py",
+    "src/menhir/domain/scalar_view_authority.py",
+    "src/menhir/services/scalar_state_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/stale_lead.py#related_attributes",
+    "src/menhir/domain/stale_lead.py#attribute_nouns"
+  ],
+  "tests": [
+    "tests/test_stale_lead_demotion.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "attribute_nouns lowercases the attribute and splits it on runs of non-alphanumerics. A token longer than 3 characters that ends in 's' but not 'ss' loses the trailing 's' (a crude singular), and tokens of 3 or more characters that are not in the generic set (count, total, number, num, owned, own, owns, current, amount, value, the, and, for, per, with) are kept. None or empty gives an empty set."
+    },
+    {
+      "id": "I2",
+      "text": "related_attributes(lead, other) is False when either name is missing or empty, when the names are identical, or when the lead has no content nouns. Otherwise it is True exactly when every content noun of the lead is among the content nouns of the other (a subset test, so it is not symmetric): bike relates to bike_purchase, reading_goal does not relate to reading_session. KNOWN LIMIT, documented in the module: same-noun but different quantities still relate (page / page_count, leadership_position_count / women_leadership_position_count)."
+    },
+    {
+      "id": "I3",
+      "text": "Enforced in the watched recall_pipeline_run (_newer_related): only value_kind in DEMOTABLE_VALUE_KINDS (just 'count') is checked, and with service.stale_lead_demotion false or no 'after' time the lead stands unchanged. For a count it reads newer_subject_assertions (same value kind, valid_at after the lead's, and at or before 'before' when given) and keeps only attributes for which related_attributes(lead attribute, other) is true; the lead stands only when that list is empty."
+    },
+    {
+      "id": "I4",
+      "text": "Enforced in the watched recall_pipeline_run: when the newer-assertion read raises, or returns the _STALE_LEAD_ATTR_LIMIT (500) rows so it may be truncated, the check returns None and the lead is kept advisory (is_scalar_authority False), never silently kept as the lead."
+    },
+    {
+      "id": "I5",
+      "text": "Enforced in the watched recall_pipeline_run: the check applies at three sites, the as-of View (bounded with before=<as-of date>), the EXPIRED marker and the current scalar_state View, and when the subject is one of the namespace's two self identities and the inferred-self lane is on, both self uuids are queried."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

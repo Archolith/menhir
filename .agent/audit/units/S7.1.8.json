@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "id": "S7.1.8",
+  "title": "Runtime assembly and startup schema gate",
+  "responsibility": "Assembly of the runtime collaborators (graph store, backend, Graphiti client, LLM, adapter, services) and the startup preparation that gates writer startup on schema readiness. Owns src/menhir/core/bootstrap.py.",
+  "parent": "S7.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/core/bootstrap.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/infrastructure/graphiti_client.py",
+    "src/menhir/api/server_support.py",
+    "src/menhir/cli/ingest_apply.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/bootstrap.py#build_memory_services",
+    "src/menhir/core/bootstrap.py#prepare_memory_runtime",
+    "src/menhir/core/bootstrap.py#build_graph_adapter",
+    "src/menhir/core/bootstrap.py#BuildArtifacts"
+  ],
+  "tests": [
+    "tests/test_degraded_startup.py",
+    "tests/infrastructure/test_first_run_without_ai_provider.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/core/bootstrap.py: build_memory_services opens its own store only when graph_repository is None (204-205), and on any BaseException closes the Graphiti client and the store only when it owns the store and no _partial_resources dict was passed (334-354)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/core/bootstrap.py: a Graphiti client creation failure re-raises GraphOperationNotImplemented (224-225) and re-raises any failure when a graph_repository was injected (227-230); with an owned store it degrades to UnavailableGraphitiClient (231-233)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/core/bootstrap.py: an LLM adapter creation failure degrades to UnavailableLLMAdapter (238-246)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/core/bootstrap.py: prepare_memory_runtime computes graphiti_in_play once (399) and uses it to gate build_indices_and_constraints (400-401), both phase_one_schema_ready calls and bootstrap_phase_one (414-436), and the reported graphiti status (484)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/core/bootstrap.py: retire_obsolete_indexes (404) and ensure_vector_indexes (412) run on every start outside the schema bootstrap, and a retired-index failure only logs a warning (405-409)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/core/bootstrap.py: when phase-one schema is not ready, prepare_memory_runtime bootstraps and re-checks readiness, and raises RuntimeError refusing writer startup if it is still absent or wrong-shaped (418-444)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/core/bootstrap.py: ensure_evidence_lifecycle_schema runs on every start before any writer (454-456) and backend.prepare_runtime runs only when the backend exists and schema_only is false (457-459)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/core/bootstrap.py: the edge-count sync is skipped when schema_only or sync_edge_counts is false, and its failure is logged and reported as edge_count_sync_error instead of failing startup (466-476)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

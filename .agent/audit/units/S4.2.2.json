@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "S4.2.2",
+  "title": "Conflict group state persistence",
+  "responsibility": "Persist conflict group membership and status: create or merge groups under write locks, compare-and-swap member status, remove reviewed members and dissolve empty groups, age out fully settled groups, and requeue groups for LLM review. Implemented for Neo4j in ConflictStatusMixin and for FalkorDBLite in _consolidation_cypher_conflicts.",
+  "parent": "S4.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
+    "src/menhir/infrastructure/consolidation_queries.py",
+    "src/menhir/infrastructure/consolidation_queries_core.py",
+    "src/menhir/infrastructure/falkor_backend/consolidation.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+    "src/menhir/services/lifecycle_conflicts.py",
+    "src/menhir/services/correlation_service.py",
+    "src/menhir/services/lifecycle_consolidation.py",
+    "src/menhir/infrastructure/memory_queries_overview.py",
+    "src/menhir/mcp/tools/ops/get_memory_stats.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin",
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin.set_conflict",
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin.set_conflict_group_status",
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin.set_conflict_member_status",
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin.remove_conflict_member",
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin.auto_resolve_settled_conflict_group",
+    "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin.requeue_conflicts_for_llm_review",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py#set_conflict_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py#set_conflict_group_status_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py#set_conflict_member_status_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py#remove_conflict_member_falkor",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py#auto_resolve_settled_conflict_group_falkor"
+  ],
+  "tests": [
+    "tests/test_conflict_lifecycle_654_655.py",
+    "tests/test_conflict_resolve_tx.py",
+    "tests/test_conflict_resolve_tx_online.py",
+    "tests/test_conflict_namespace_scope.py",
+    "tests/test_conflict_history.py",
+    "tests/test_conflict_operator_warning.py",
+    "tests/test_regression_conflicts.py",
+    "tests/test_scoped_fact_fetch_live.py",
+    "tests/test_cf120b_conflict_created_at_live.py",
+    "tests/test_cf120_stale_conflict_starvation.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "set_conflict keeps the canonical group id, migrates members of a retired group into it, and never resets a confirmed member back to review: a confirmed member stays 'unresolved' while a non-confirmed member takes initial_status (consolidation_queries_conflict_status.py:51-120; falkor_backend/_consolidation_cypher_conflicts.py:17-108). Both backends require same_tenant_cypher(a,b), so membership is same-tenant only (:58 Neo4j, :32 Falkor). Neo4j write-locks a, b and every member of either group in one transaction before the decide query (:128-150); Falkor runs the statement under the conflict:governance fence lock instead (:26)."
+    },
+    {
+      "id": "I2",
+      "text": "set_conflict_member_status is compare-and-swap on uuid, conflict_group_id, from_status and tenant, and stamps conflict_confirmed_at only when to_status is 'unresolved' (consolidation_queries_conflict_status.py:173-210; falkor_backend/_consolidation_cypher_conflicts.py:128-163). A member that left the group or changed status is not touched."
+    },
+    {
+      "id": "I3",
+      "text": "remove_conflict_member refuses when reviewed_uuids is given and a member outside it remains (a None reviewed_uuids skips that check, :260-261 Neo4j, :193-194 Falkor), reports reason unreviewed_members or member_changed (:313-319; :234-240), and dissolves the group when fewer than two members remain (consolidation_queries_conflict_status.py:212-325; falkor_backend/_consolidation_cypher_conflicts.py:166-258). Neo4j write-locks every current member before the recount (:247-250); Falkor holds the conflict:governance fence lock (:178), does not set a per-member lock token, and dissolves in a second statement inside the same fence (:243-257)."
+    },
+    {
+      "id": "I4",
+      "text": "auto_resolve_settled_conflict_group only acts when every member is 'unresolved'; a pending member skips the group (consolidation_queries_conflict_status.py:344-348; falkor_backend/_consolidation_cypher_conflicts.py:265-269). Neo4j write-locks the members first (:338-343); Falkor holds the fence lock (:262). Only lifecycle-protected members are changed (:351; :272-275), so the all-unresolved check counts members the write then skips."
+    },
+    {
+      "id": "I5",
+      "text": "requeue_conflicts_for_llm_review clamps the limit to 1..1000 and tenant-scopes both the group selection and the member write, so a same-namespace read cannot mutate a foreign silo's member (consolidation_queries_conflict_status.py:381-405; the clamp is :381, the scoped match :388 and :394). The Falkor equivalent lives in falkor_backend/_consolidation_cypher_resolution.py:21-65 (the stray requeue function named in S4.2.4) and does the same: clamp at :28, tenant scope on the group selection at :36, and on the member write at :53 and :63."
+    },
+    {
+      "id": "I6",
+      "text": "set_conflict_group_status updates only the members of a group that pass the lifecycle protection predicate, so protected members are not updated (consolidation_queries_conflict_status.py:159-171; falkor_backend/_consolidation_cypher_conflicts.py:111-125)."
+    },
+    {
+      "id": "I7",
+      "text": "Possible-issue #1293: two lock property names guard the same nodes. CONFLICT_RESOLVE_LOCK is '_conflict_resolve_lock' (consolidation_queries_core.py:70) and is set/removed on a and b and on all group members in set_conflict (consolidation_queries_conflict_status.py:133, 145); remove_conflict_member and auto_resolve_settled_conflict_group separately set/remove '_conflict_group_lock' on group members (:249-250, :340-341). Falkor does not use these tokens; it uses the fence lock (falkor_backend/_consolidation_cypher_conflicts.py:178)."
+    },
+    {
+      "id": "I8",
+      "text": "Possible-issue #1293: the Falkor member operations have no direct test. set_conflict_member_status_falkor, remove_conflict_member_falkor and auto_resolve_settled_conflict_group_falkor are defined at falkor_backend/_consolidation_cypher_conflicts.py:128-163, :166-258 and :261-284, but tests/infrastructure/test_falkor_tier3.py:383-388 only exercises set_conflict, list_conflict_groups and resolve_conflict_group; a repo-wide grep found no direct test reference to the three Falkor member-operation names."
+    }
+  ],
+  "audits": [
+    "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10",
+    "A11", "A12", "A13", "A14", "A15", "X01", "X02", "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

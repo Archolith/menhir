@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "id": "S7.1.1",
+  "title": "Graph drivers (Neo4j, FalkorDBLite, Falkor atomic writes)",
+  "responsibility": "Neo4j and FalkorDBLite driver behaviour: Neo4j retry, mutation window and ownership revocation; the embedded Falkor store lock, namespace fence locks and unlinked-twin cleanup; and the Falkor atomic write composer. Owns src/menhir/infrastructure/neo4j.py, falkor.py and falkor_atomic.py; the structure-publication code at the end of falkor.py (from _bind_project_parameters on) is mixed content that this unit makes no claims about.",
+  "parent": "S7.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/neo4j.py",
+    "src/menhir/infrastructure/falkor.py",
+    "src/menhir/infrastructure/falkor_atomic.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/graph_telemetry.py",
+    "src/menhir/infrastructure/graph_write_plan.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py",
+    "src/menhir/infrastructure/structure_write_fence.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/neo4j.py#Neo4jRepository",
+    "src/menhir/infrastructure/neo4j.py#mutation_window_seconds",
+    "src/menhir/infrastructure/neo4j.py#revocation_scope",
+    "src/menhir/infrastructure/falkor.py#FalkorLiteRepository",
+    "src/menhir/infrastructure/falkor.py#NamespaceFenceLocks",
+    "src/menhir/infrastructure/falkor_atomic.py#compose_atomic_write",
+    "src/menhir/infrastructure/falkor_atomic.py#FalkorWritePlan"
+  ],
+  "tests": [
+    "tests/test_neo4j_mutation_budget.py",
+    "tests/infrastructure/test_cf162_neo4j_guards.py",
+    "tests/infrastructure/test_cf109_neo4j_password_repr.py",
+    "tests/infrastructure/test_falkor.py",
+    "tests/infrastructure/test_falkor_atomic_projection_queue.py",
+    "tests/infrastructure/test_graph_write_plan.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/neo4j.py: the driver is built with disable_auto_commit_retries=True (_get_driver, 244-249); the mutation_window_seconds docstring (96-100) assumes that setting, and _record_and_backoff (112-132) does not sleep after the last of _TRANSIENT_RETRIES (3) attempts (120-126)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/neo4j.py: Neo4jRepository._execute checks ownership revocation before every attempt, including the first, via should_continue or the ambient _revocation ContextVar, and raises SagaOwnershipRevoked (411-416); revocation_scope (150-161) restores the previous ContextVar token."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/neo4j.py: _execute retries TransientError always (433-437) but retries ServiceUnavailable and SessionExpired only when safe_to_reexecute is set, otherwise re-raises (421-430); execute_write (457-514) never retries ServiceUnavailable or SessionExpired (503-510), retries only TransientError (511-513), checks revocation each attempt (480-486) and rolls back its explicit transaction on any Exception before re-raising (494-502)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/neo4j.py: fence-lock queries are screened by guard_fence_lock_query in Neo4jTransaction.execute (185) and in Neo4jRepository._execute (399), and a per-call timeout is applied via Query(query, timeout=...) (401-404)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/falkor.py: NamespaceFenceLocks (92-170) normalizes blank or None keys to 'default', sorts them and acquires locks in sorted order; FalkorLiteRepository._acquire_file_lock (403-420) raises FalkorStoreBusy on OSError, is taken lazily in _get_db (438-453) and released if FalkorDB construction fails."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/falkor.py: FalkorLiteRepository.execute (541-571) rejects non-finite or non-positive timeouts, raises SagaOwnershipRevoked when the ambient _revocation or should_continue says stop (557-559) and never retries; execute_write (573-580) raises GraphOperationNotImplemented."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/falkor.py: the shared session class built by _build_shared_falkor_session_class (226-272) holds the namespace lock for a publish fence and cleans up the unlinked reserved twin on any failure that is not a fence veto (244-270); cleanup_unlinked_twin (312-333) and sweep_unlinked_reserved_twins (336-359) implement the cleanup."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/falkor.py: FalkorLiteRepository.execute_atomic_writes (582-615) composes through compose_atomic_write, optionally under fence_locks.hold, and raises FalkorAtomicWriteRolledBack unless the result is exactly [{'committed': 1}] (610-614)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/falkor_atomic.py: limits MAX_ATOMIC_WRITE_STEPS=64, MAX_ATOMIC_SNAPSHOT_READS=32 and MAX_ATOMIC_SNAPSHOT_ROWS=256 (48-50) are enforced (180, 187, 222, 279-292); FalkorWritePlan.execute (240-256) refuses a statement with no write clause (244-249) and any RETURN, CALL, UNION or ';' (250-254); _validated_snapshot_query (84-99) refuses a write, a missing RETURN, CALL, UNION, ';' and a non-identifier order_by."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/falkor_atomic.py: compose_atomic_write (264-356) re-asks every snapshot first and proves an empty snapshot still empty (295-329), wraps each step in an inner CALL, and ends with the RETURN size(range(0,0,CASE WHEN guard THEN 1 ELSE 0 END)) AS committed postcondition (353-355); _DeferredRows (102-116) raises on inspection."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "id": "S1.3.3",
+  "title": "Erasure coordination & namespace erase",
+  "responsibility": "Run the erase saga for one memory or a whole namespace (prepare, seal, delete the closure, release, purge sidecars, verify), report an honest outcome, compensate orphaned twins, purge turn evidence, and refuse or run the bench-only namespace rebuild erase.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/erase_target.py",
+    "src/menhir/domain/erasure.py",
+    "src/menhir/infrastructure/erasure_receipts.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+    "src/menhir/infrastructure/memory_queries_erasure.py",
+    "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+    "src/menhir/infrastructure/namespace_rebuild_erase.py",
+    "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+    "src/menhir/mcp/tools/ingest/delete_memories.py",
+    "src/menhir/mcp/tools/ingest/delete_memory.py",
+    "src/menhir/mcp/tools/ops/delete_namespace.py",
+    "src/menhir/services/erasure_backfill.py",
+    "src/menhir/services/erasure_compensation.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/api/routes_mutations.py",
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/infrastructure/episode_lifecycle_twins.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+    "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/services/delete_coordinator.py",
+    "src/menhir/services/graphiti_reextract.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/saga_preflight.py",
+    "src/menhir/services/scheduler_tasks_telemetry.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/erasure_coordinator.py#ErasureCoordinator.erase_memory",
+    "src/menhir/services/erasure_coordinator.py#ErasureCoordinator.erase_namespace",
+    "src/menhir/infrastructure/namespace_rebuild_erase.py#erase_namespace_for_rebuild",
+    "src/menhir/services/erasure_compensation.py#sweep_erased_twin_compensations"
+  ],
+  "tests": [
+    "tests/e2e/test_e2e_21_erasure.py",
+    "tests/services/test_content_operation_redaction.py",
+    "tests/test_cf165_turn_evidence_direct.py",
+    "tests/test_erase_target_validation.py",
+    "tests/test_erasure_backfill.py",
+    "tests/test_erasure_coordinator.py",
+    "tests/test_erasure_coordinator_live.py",
+    "tests/test_erasure_inflight_race.py",
+    "tests/test_erasure_inflight_tombstone.py",
+    "tests/test_erasure_r0_namespace_online.py",
+    "tests/test_erasure_r0_offline.py",
+    "tests/test_erasure_r0_online.py",
+    "tests/test_namespace_erase_subordinates.py",
+    "tests/test_namespace_rebuild_erase_live.py",
+    "tests/test_namespace_rebuild_erase_refusal.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An erase whose target lies outside the caller's namespace is refused before any delete, in the coordinator and again in the per-memory cascade."
+    },
+    {
+      "id": "I2",
+      "text": "A failure to capture the namespace membership fails closed instead of erasing a partial set."
+    },
+    {
+      "id": "I3",
+      "text": "The erase closure and the sidecar purge subjects are recorded durably before any delete runs, and the fence is released in a finally path with a release failure recorded."
+    },
+    {
+      "id": "I4",
+      "text": "Residual content after the delete quarantines the erase and any incomplete reason downgrades the outcome to erased-incomplete; a boolean caller sees success only for erased or graph-already-absent."
+    },
+    {
+      "id": "I5",
+      "text": "The bench rebuild erase refuses on the Falkor backend, on unknown provenance and on unplanned twins."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/domain/erase_target.py: `normalize_erase_target` (20-25) returns the stripped, lowercased canonical uuid, or None for non-str or non-canonical input (regex at 15-17); `canonical_uuid_needles` (28-35) normalizes, de-duplicates and drops non-canonical values; `INVALID_TARGET` is the reason string \"invalid_target\" (13). Short ids are meant to be refused here before any graph lookup, PREPARE or sidecar purge."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/erasure.py: `ERASED_MARKER` (29) is a fixed JSON object {\"__erased__\": true, \"by\": \"CF-165\"} with sorted keys and no subject, timestamp or op id; `is_erased_marker` (32-49) is False for None, True for the empty string (legacy marker), parses a JSON string, and otherwise is True only for a dict (or a JSON string that parses to one) whose `__erased__` key is True."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/mcp/tools/ops/delete_namespace.py: the tool is NAMESPACED, operator tier, oauth scope `menhir:admin` and destructive (44-56); the endpoint (58-72) calls `backend.delete_namespace(namespace, max_nodes, force, dry_run)` and maps ValueError to `McpToolRefusal(code=\"refused\")`. The tool itself holds no guard: the default-namespace refusal and the max_nodes gate live in the backend."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/mcp/tools/ingest/delete_memories.py: bulk erase caps at MAX_IDS=100 and a 90 s budget (14-17) and defaults `dry_run` to True (23-25, 59-61). It refuses an empty list, more than 100 ids, or any invalid id before running anything (65-77), de-duplicates targets in order (78-82), and in a real run marks ids not started by the deadline `not_run` (89-99). The per-id ownership guard (101-115) refuses only an id proven to live in another namespace (reason `outside_namespace`); an id absent everywhere proceeds. A per-id exception becomes reason `error` without hiding the other results (126-132)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/mcp/tools/ingest/delete_memory.py: `describe_erase` (29-159) is a pure describer that never claims unproven success (unknown reasons give an \"unexpected result\" message, 154-159), and `erase_failure_code` (162-180) returns None only for erased, graph_already_absent and nothing_to_erase, maps invalid_target to invalid_argument, outside_namespace and foreign_target to outside_namespace, and everything else to write_failed. The endpoint (194-234) normalizes the uuid and refuses invalid input with `invalid_argument` before any lookup (206-210), applies a two-lookup ownership guard that lets a target absent from the graph proceed (222-228), then calls `backend.erase_memory(target, namespace=ns)` and raises `McpToolRefusal` on a failure code (229-233)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/erasure_coordinator.py: `erase_memory` (108-219) returns nothing_to_erase for a blank uuid (128-130), applies the CF-326 scope check returning erased_incomplete/foreign_target before anything is prepared (131-143), and resolves twins and evidence uuids before PREPARE (144-159); a late twin gets one follow-up erase and a failed follow-up forces erased_incomplete (195-219). `_run` (271-344) does a dry-run purge preview with rollback (284-305) or journals PREPARE and records subjects atomically on one connection (PREPARE_FAILED on error, 315-334) before running under `owned_mutation`. `_erase_and_verify` (389-600) seals and records the closure before deletes (405-427), releases the fence in a finally when a seal was requested or release_fence is true and a fence exists, checkpointing the graph receipt first for a purge without namespaces (435-449), drains telemetry before the purge (454-457), treats leftover content as RESIDUAL_CONTENT and quarantines (510-521), and converts any incomplete signal to ERASED_INCOMPLETE (571-583); `DELETION_SUCCEEDED_REASONS` is {ERASED, GRAPH_ALREADY_ABSENT} (55-69)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/erasure_coordinator.py: recovery is fail-closed. `classify_prepared_row` (603-618) and `replay_prepared_row` (620-739) rebuild subjects from the durable inventory plus the sealed closure and rederive-flagged uuids and re-run under `owned_mutation` with `release_fence=True`; `_capture_namespace_uuids` re-raises AttributeError and returns None on other exceptions (828-853), and `erase_namespace` returns MEMBERSHIP_CAPTURE_FAILED without deleting when capture fails (229-239)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/erasure_compensation.py: `compensate_erased_enrichment` (27-53) links the erased queue node to its twin and, when not newly linked, proceeds only if the existing resolved_episode_uuid equals the given twin (39-44); `_erase_and_clear` then runs erase_memory and clears the compensation only when the outcome reason is in DELETION_SUCCEEDED_REASONS, raising RuntimeError otherwise (17-24), which the caller logs and returns as an error dict (47-53). `sweep_erased_twin_compensations` (56-114) retries pending compensations (limit 50) then backstops unlinked erased queue nodes, counting listing failures as errors and recording `mark_compensation_checked` states compensated, link_conflict, ambiguous or none (84-110)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/erasure_backfill.py: `backfill_merge_audit_namespaces` (108-147) writes only rows whose survivor still exists, counts the rest as underivable and does nothing under dry_run (139-140); `redact_unaddressable_legacy` (176-213) NULLs content only on rows with NULL lineage and only when dry_run is False; `redact_content_operations` (216-277) NULLs payload_preview and error on mcp_events by operation list or gateway-envelope patterns regardless of lineage and is not called by `run_backfill` (280-295), which commits only when not dry_run and redacts only when redact_unaddressable is True."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/memory_queries_erasure.py: `delete_memory_with_scalar_cascade` (56-127) raises PermissionError when a scoped caller's target resolves to other namespaces (CF-326, 73-81), runs only the derived-edge statement for a target with no namespace keys (83-114), raises RuntimeError for more than one namespace key (115-119), and otherwise issues one statement (155-608) that MERGEs and locks the EvidenceNamespaceFence with `lock_nonce` (252-254) and requires every target key to equal the fence key (274-275). Entity nodes are DETACH DELETEd; an Episodic node is kept as a content-less FAILED/deleted_by_user tombstone when PENDING/ENRICHING, already an unlinked tombstone (erased with no resolved twin), or it has a late twin (455-495); if the fence match returns no row the statement returns the empty result silently (582-583)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/memory_queries_namespace_erase.py: `scrub_merge_audit_for_episodes` (70-197) tombstones a merge_audit entry only when a parsed JSON string leaf equals a needle, leaves unparseable entries that mention a needle and counts them in merge_audits_unscrubbed (110-116, 195), and writes by compare-and-set on `s.merge_audit = $old` with one re-read retry (167-194). `delete_namespace_with_scalar_cascade` (199-415) is a single statement that locks the fence and bumps generation (257-261), writes ScalarProjectionRepair receipts for every assertion in the silo that has a subject_uuid (263-278), scrubs and retires dependent views not themselves doomed (288-376), resets consolidation watermarks (379-392), then DETACH DELETEs the doomed nodes including TurnEvidence (393)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/namespace_rebuild_erase.py: bench-only whole-Graphiti-layer erase before rebuild, Neo4j only (FalkorLiteRepository raises `EraseRefused(\"requires_neo4j\")` before any read or write, 332-333). `erase_namespace_for_rebuild` (332-391) runs in one `execute_write` transaction: it locks the fence and reads the plan (352-354), `erase_refusal` (205-231, 234-266) returns the first failed precondition and the refusal raises before any write (362-363), unknown provenance above max_unknown (default 0) refuses (369-371), and a reset count different from the plan length raises `reset_failed` (376-377)."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py: `purge_namespace_falkor` (13-286) is the FalkorDB twin of the Neo4j purge but runs as many separate `repo.execute` calls under the in-process `repo.fence_locks.hold(namespace_key)` (20), not one statement. It MERGEs the fence and bumps generation first (21-38), selects doomed turns, typed assertions and typed event assertions by tenant scope, doomed episode uuids or FOUNDS edges (40-83), scrubs episode_uuids on dependent views and retires current ones, recording ViewProjectionRepair with status pending or terminal_not_rebuildable (126-209), deletes stale repairs, read markers, watermarks and heads that have no version outside the doomed set (212-280), deletes TurnEvidence last (281-285), and returns the number of doomed turns (286)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/turn_evidence_repository_purge.py: `purge_namespace` (23-243) is one Neo4j statement that locks the fence and bumps generation, scrubs dependent views, retires current ones with ViewProjectionRepair receipts, resets watermarks and DETACH DELETEs doomed assertions, heads and turns; scope fragments are substituted into the query at 228-234 and it returns the doomed count `c` or 0 (243). `count_namespace` (15-21) matches `t.namespace` exactly, unlike the purge, which matches by tenant scope. `evidence_stats` (245-322) runs three server-side aggregations, with the source_kind top-10 truncation kept server-side (299-303)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/erasure_receipts.py: `receipt_clause(deleted, flagged)` returns a Cypher FOREACH that merges `ErasurePurgeReceipt {op_id: $receipt_op, target_uuid: $node_uuid}` only when `$receipt_op` is not null and at least one of the two expressions coalesces to a non-empty list, and appends both lists to `receipt.deleted` and `receipt.flagged`; the two expression strings are interpolated into the query text unescaped (21-41). `read_receipt` matches every receipt node with the op_id, unions their `deleted` and `flagged` lists into sets through `_uuid_list` (None gives an empty list, a list, tuple or set gives its items as strings, any other value gives a one-item list) and removes deleted uuids from flagged, so a uuid in both is reported as deleted only (52-80). `clear_receipt` deletes the receipt nodes of that op_id and nothing else (83-86). The `Store` protocol needs only `execute(query, params)` (14-18). Importers in src/menhir: `erasure_fence.py` (`Store`, `read_receipt`, `clear_receipt`), `memory_queries_derived.py`, `memory_queries_erasure.py` and `memory_queries_namespace_erase.py` (`receipt_clause`), and `memory_queries_rederive.py` (`Store`)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

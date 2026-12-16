@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "id": "S6.3.4",
+  "title": "Offline snapshot ingest operations",
+  "responsibility": "The offline snapshot ingest operator commands in src/menhir/cli/ingest_plan.py (ingest-plan dry run and ingest-export of aggregate receipts), src/menhir/cli/ingest_apply.py (approved, budgeted embeddings/projections stage work), src/menhir/cli/ingest_replay.py (ingest-replay and ingest-migrate of captured Graphiti episodes into an empty target), src/menhir/cli/ingest_reextract.py (in-place Graphiti layer rebuild), src/menhir/cli/replay_endpoint.py (explicit Bolt and offline FalkorDBLite .rdb endpoints) and src/menhir/cli/bolt_uri.py (direct Bolt URI validation). The services/ingest_*, domain/ingest_manifest.py and infrastructure/ingest_apply_runs.py files are watched, not owned.",
+  "parent": "S6.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/ingest_plan.py",
+    "src/menhir/cli/ingest_apply.py",
+    "src/menhir/cli/ingest_replay.py",
+    "src/menhir/cli/ingest_reextract.py",
+    "src/menhir/cli/replay_endpoint.py",
+    "src/menhir/cli/bolt_uri.py"
+  ],
+  "watches": [
+    "src/menhir/domain/ingest_manifest.py",
+    "src/menhir/services/ingest_apply.py",
+    "src/menhir/services/ingest_apply_projections.py",
+    "src/menhir/services/ingest_stage_contracts.py",
+    "src/menhir/services/graphiti_replay.py",
+    "src/menhir/services/graphiti_reextract.py",
+    "src/menhir/infrastructure/ingest_apply_runs.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/ingest_plan.py#ingest_plan",
+    "src/menhir/cli/ingest_plan.py#ingest_export",
+    "src/menhir/cli/ingest_apply.py#ingest_apply",
+    "src/menhir/cli/ingest_replay.py#ingest_replay",
+    "src/menhir/cli/ingest_replay.py#ingest_migrate",
+    "src/menhir/cli/ingest_reextract.py#ingest_reextract",
+    "src/menhir/cli/replay_endpoint.py#ingest_replay_init",
+    "src/menhir/cli/bolt_uri.py#require_direct_bolt_uri"
+  ],
+  "tests": [
+    "tests/test_ingest_plan.py",
+    "tests/test_ingest_apply_cli.py",
+    "tests/test_cli_ingest.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Explicit Bolt URI only: src/menhir/cli/bolt_uri.py require_direct_bolt_uri (:10-29) accepts only scheme bolt, bolt+s or bolt+ssc with a hostname and explicit port, no username, path '' or '/', and no query or fragment; a ValueError from urlsplit is invalid, and failure raises typer.BadParameter with param_hint snapshot_uri. The docstring states a snapshot is named by an explicit Bolt URI, never the configured default (:11)."
+    },
+    {
+      "id": "I2",
+      "text": "Endpoints: src/menhir/cli/replay_endpoint.py parse_replay_endpoint (:50-54) treats a falkor: value as an embedded endpoint via _rdb_path, which requires an absolute .rdb path (:17-20), and otherwise requires a direct Bolt URI. ReplayEndpoint.reject_same_file (:37-40) refuses source and target being the same file, using same_path resolve/samefile comparison (:23-29). initialize_replay_target (:57-63) publishes a complete RDB without replacing an existing file, and ingest_replay_init (:66-82) requires --offline-snapshot with --from-rdb (:76-77)."
+    },
+    {
+      "id": "I3",
+      "text": "Dry-run plan: src/menhir/cli/ingest_plan.py ingest_plan (:27-49) loads the source snapshot with load_snapshot, reports census(snapshot) with dry_run True, and only with a target loads it and adds plan(snapshot, desired, REGISTRY, declared=DECLARED_STAGE_VERSIONS); its docstring states no graph or model calls (:33). Manifest load failures go through _invalid_manifest (:36-37, :42-43)."
+    },
+    {
+      "id": "I4",
+      "text": "Export: src/menhir/cli/ingest_plan.py ingest_export (:52-152) requires --offline-snapshot for an embedded endpoint (:80-85), opens the store read-only (:119), and keeps only stages with an observed receipt via _observed_stages (:141-148). In _observed_stages (:155-169) a disabled stage gets coverage None and a declared-version mismatch rewrites outcomes to stale (:162-167). _invalid_manifest and _safe_location (:199-232) report only declared field/stage/outcome names, replace other keys with <key>, and call ValidationError.errors with include_input=False, so manifest values are not echoed in errors."
+    },
+    {
+      "id": "I5",
+      "text": "Apply validation order: src/menhir/cli/ingest_apply.py ingest_apply (:65-95) checks require_direct_bolt_uri first, loads source and target manifests, refuses a legacy (non-Snapshot) source, requires equal dataset_sha256 and namespace sets, requires a non-empty --namespace scope within the snapshot scope, requires the chosen stage enabled in the target with version equal to DECLARED_STAGE_VERSIONS[stage], and requires --as-of for projections."
+    },
+    {
+      "id": "I6",
+      "text": "Apply gating and exits: src/menhir/cli/ingest_apply.py (:96-112) makes --apply require --approval-sha, the stage budget flag (--max-embed-calls for embeddings, --max-rebuilds for projections) and --offline-snapshot, otherwise BadParameter; without --apply both stages are dry runs printing a JSON report and returning 0 (:181-186, :270-276). Applied runs return 0 only when state is APPLIED else 3, refusals (including embedder_refusal/store_refusal, :314-338) return 2, and graph driver errors return 1 (:217-223, :305-311)."
+    },
+    {
+      "id": "I7",
+      "text": "Sidecar and embedded guards: src/menhir/cli/ingest_replay.py refuse_sidecar_writes (:150-168) refuses the process telemetry DB, --journal-db (or its default) and --run-db being the source sidecar, compared with same_path. _check_embedded_endpoints (:204-223) requires --offline-snapshot for any embedded endpoint and refuses an .rdb that is also a manifest, sidecar, journal, run store or the default telemetry DB. hard_erasures (:180-194) reads the sidecar with sqlite mode=ro and returns 0 when there is no journal table."
+    },
+    {
+      "id": "I8",
+      "text": "Replay/migrate gating: src/menhir/cli/ingest_replay.py ingest_replay (:242-283) runs _check_embedded_endpoints and _load_scoped_snapshot (Snapshot instance and namespace scope subset, :226-239) before _run, and --apply requires --approval-sha, --offline-snapshot and --sidecar plus refuse_sidecar_writes (:271-280). ingest_migrate (:558-617) applies the same embedded check, requires --max-spend finite and non-negative (:597-598), requires --approval-sha and --offline-snapshot to apply (:600-607), and calls refuse_sidecar_writes with --run-db (:608)."
+    },
+    {
+      "id": "I9",
+      "text": "Replay _run: src/menhir/cli/ingest_replay.py _run (:286-555) opens the source read-only and previews the target read-only (:306-308), rejects the same file for both endpoints (:304), verifies snapshot identity/store (:311-317), refuses reference sources and, unless migrating, model mismatches (:324-326), and allows publish_seq gaps only up to erased twins plus hard_erasures (:327-337). An embedded target preflights every episode with prepare_seed before any write (:361-372). A non-empty target is refused unless it is a migration resume whose cap-free run_id is already in the journal (:408-412); a dry run prints approval_sha and returns 0 (:413-432), apply requires approval == sha (:433-437), an embedded target is reopened writable and its identity and emptiness are then rechecked against the dry-run values, raising ReplayRefused when they changed (:438-443), and exits are 0 APPLIED, 3 otherwise, 2 refused, 1 graph error (:542-555)."
+    },
+    {
+      "id": "I10",
+      "text": "Reextract: src/menhir/cli/ingest_reextract.py ingest_reextract (:35-96) requires a direct Bolt URI (:75), --max-spend finite and non-negative (:76-77), --max-unknown non-negative (:78-79), a non-blank --run-name (:80-81), --approval-sha and --offline-snapshot to apply (:82-89), and --run-db different from the default telemetry sidecar (:90-92). _run (:360-416) prints a dry-run plan with approval_sha, run_id and estimate or refuses an approval mismatch (:393-404); _apply saves unsaved rebuild plans before erasing (:291, :202-220), erases each namespace layer then replays in old publish order (:329-343), downgrades APPLIED to INCOMPLETE when any erase was refused (:350-351), and returns 0 APPLIED, 3 otherwise, 2 refused, 1 graph error (:352-357, :411-416)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.3.1",
+    "S2.2.8"
+  ],
+  "exclusions": []
+}

@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "id": "S3.3.5",
+  "title": "Log-space oracle combiner",
+  "responsibility": "Reduce per-candidate OracleResults into a ranked candidate list and OraclePackets with role-specific log-space logits (relevant/current/historical/conflict/blocked, plus an uncapped rerank logit when present), down-weighting duplicate source families, capping per-family support, treating contradiction as negative log-evidence, and raising uncertainty for missing evidence.",
+  "parent": "S3.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/oracle_combiner.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/recall_support_adjacency.py",
+    "src/menhir/services/assertion_pipeline.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_support.py",
+    "src/menhir/domain/oracles.py",
+    "src/menhir/domain/temporal_lens.py",
+    "src/menhir/domain/warden.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/oracle_combiner.py#LogSpaceOracleCombiner",
+    "src/menhir/domain/oracle_combiner.py#LogSpaceOracleCombiner.rank"
+  ],
+  "tests": [
+    "tests/test_oracle_combiner.py",
+    "tests/test_recall_ranking_strategies.py",
+    "tests/domain/test_cf59_temporal_lens_vocabulary.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "FAMILY_ALPHA is semantic=0.8, structure=1.0, temporal=1.0, scope=0.6, evidence=0.0 and intent=0.4, and an unknown source_family defaults to alpha=1.0 in _combine_one. TARGET_LAMBDA is CURRENTNESS=2.5, SCOPE=2.0 and CONFLICT=3.0 with DEFAULT_LAMBDA=2.0, GAMMA=1.5, MAX_FAMILY_CONTRIBUTION=3.0, HISTORICAL_BOOST=0.5 and SCOPE_SUPPORT_FRACTION=0.25. For each result, magnitude = alpha * probability * confidence * directness * scope_match * independence and q is the same product without alpha; penalty = lambda(target) * q**GAMMA."
+    },
+    {
+      "id": "I2",
+      "text": "_independence gives each source family 1/sqrt(n) for its n results on that candidate, so duplicate same-family evidence is down-weighted. add_support caps the cumulative applied support per family at MAX_FAMILY_CONTRIBUTION=3.0 across all roles (family_used is shared, applied = min(magnitude, max(0.0, 3.0 - family_used))). Penalties subtracted from a role and the rerank logit are not capped. Scope SUPPORT enters 'relevant' through the same cap at SCOPE_SUPPORT_FRACTION * magnitude."
+    },
+    {
+      "id": "I3",
+      "text": "Polarity/target routing in _combine_one: MISSING increments the missing count and continues (packet uncertainty = missing / (len(results) or 1)); NEUTRAL continues without counting as missing. RELEVANCE SUPPORT adds to 'relevant', otherwise subtracts penalty from 'relevant'. CURRENTNESS SUPPORT adds to 'current', otherwise subtracts penalty from 'current' and adds HISTORICAL_BOOST * q to 'historical'. HISTORICALITY handles only SUPPORT (+historical; CONTRADICT is ignored). SCOPE SUPPORT adds fractioned support to 'relevant', otherwise adds penalty to 'blocked' and subtracts it from 'relevant'. CONFLICT handles only CONTRADICT (+conflict and -current; SUPPORT is ignored). There is no SAFETY branch."
+    },
+    {
+      "id": "I4",
+      "text": "A result with log_odds not None is routed before target handling and then continued unconditionally: only SUPPORT with a finite log_odds adds that log_odds uncapped to z['rerank'] (with a 'rerank <oracle> <value:.2f>' rationale entry). A CONTRADICT result carrying log_odds, or a SUPPORT result with a non-finite log_odds, is therefore dropped entirely - no penalty, no role logit and no rationale - and log_odds results never reach 'relevant' or 'blocked'."
+    },
+    {
+      "id": "I5",
+      "text": "_ranking_terms selects signed roles by query.intent: HISTORICAL -> relevant + historical - blocked; ANY -> relevant - blocked; otherwise (current/default) -> relevant + current - blocked - conflict. A ('rerank', +1.0) term is appended only when 'rerank' is present in the role logits. Each term is sign * (role_weight * z[role]) with a missing role weight defaulting to 1.0, so role_weights=None or {} reproduces the unweighted sum exactly; _ranking_score sums the terms in order starting from terms[0]. rank() stores dict(terms) as packet.contributions and the sum as packet.ranking_score."
+    },
+    {
+      "id": "I6",
+      "text": "rank() combines each candidate in grouped-dict order, then _rank_and_fill sorts by (-raw_score, incoming_rank) so score ties preserve the incoming order, and fills combined_probability from a max-subtracted softmax over the ranked scores (an empty score list yields no probabilities; a zero total is treated as 1.0). An empty grouped dict returns ([], {}). The combiner only ranks and fills packets; admission decisions are made downstream by the watched warden chain via AssertionPipeline."
+    },
+    {
+      "id": "I7",
+      "text": "KNOWN GAP (#1288): the comment at oracle_combiner.py:34-36 cites an EvidenceAnchorWarden as owning provenance strength, and retrieval_oracles.py cites the same name, but no EvidenceAnchorWarden exists in src (domain/warden.py defines ExhaustionWarden, ScopeWarden, OracleAdmissionWarden, ContradictionWarden and WardenChain); nothing here should be read as a warden enforcing provenance trust. OracleTarget.SAFETY is defined in domain/oracles.py but no src code uses OracleTarget.SAFETY, TARGET_LAMBDA has no SAFETY entry, and _combine_one has no SAFETY branch, so a SAFETY-target result would fall through all target branches and contribute nothing except a possible rerank logit under I4."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

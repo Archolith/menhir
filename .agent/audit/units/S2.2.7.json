@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "id": "S2.2.7",
+  "title": "Scalar View write and read",
+  "responsibility": "Persist and read scalar_state and scalar_history Views per entity slot, expose the current View for a slot with its recall-eligibility, serve bounded contributor and history provenance reads, and provide the generic current-View fetch used by counter, timeline and metric reads.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/scalar_view_repository.py",
+    "src/menhir/infrastructure/view_models_scalar.py",
+    "src/menhir/infrastructure/view_query_repository.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_recall.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py",
+    "src/menhir/infrastructure/scalar_projection_materializer.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/scalar_state_service_rebuild.py",
+    "src/menhir/services/scalar_state_service_repair.py",
+    "src/menhir/services/scalar_view_items.py",
+    "src/menhir/services/timeline_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/scalar_view_repository.py#ScalarViewRepositoryMixin.record_scalar_state",
+    "src/menhir/infrastructure/scalar_view_repository.py#ScalarViewRepositoryMixin.fetch_current_scalar_view_for_slot",
+    "src/menhir/infrastructure/view_query_repository.py#ViewQueryRepositoryMixin.fetch_current"
+  ],
+  "tests": [
+    "tests/test_legacy_timeline_view_repository.py",
+    "tests/test_scalar_view_keyword_index_live.py",
+    "tests/test_scalar_view_supersession_live.py",
+    "tests/test_view_audience_visibility.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A scalar slot is identified by the resolved entity UUID plus a canonical hash of attribute, scope, value_kind and unit, so distinct slots never supersede each other; scalar_state writes are authoritative (bypassing last-writer-wins and replacing provenance on an unchanged signature, which keys on normalized value and valid_at), and retiring a slot expires its current View in place and removes its current-key marker."
+    },
+    {
+      "id": "I2",
+      "text": "Scalar_state and scalar_history kinds are not keyword-indexed: their surface text is stored in view_name/view_summary with name/summary empty (content keeps the summary), so they add no terms to the shared :Entity full-text index, and slot readers coalesce view_name over name."
+    },
+    {
+      "id": "I3",
+      "text": "Audience is fail-closed: scalar_state is RECALL, scalar_history is OPERATOR unless the writer explicitly passes recallable=True, and direct getters return ineligible rows with a recall_eligible flag (false for OPERATOR, retired, unstamped, noncurrent or provenance-invalid Views) instead of hiding them, while recall-visible listings filter on that visibility."
+    },
+    {
+      "id": "I4",
+      "text": "fetch_current requires an explicit valid namespace, resolves the registered kind and its key (including subject_uuid anchoring), and returns only the current, label-scoped version parsed through the kind's read projection, with recall_eligible attached; a FACT read never returns a METRIC of the same key and vice versa."
+    },
+    {
+      "id": "I5",
+      "text": "Contributor and history-entry reads are bounded (limit clamped to 1..50, offset at least 0, with total/next_offset paging) and hide counting-occurrence contributors when include_occurrences is false; provenance and history edges are redrawn atomically in one statement onto existing TypedAssertion nodes only, with history entries validated before any prior edges are deleted."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/view_models_scalar.py: `_scalar_norm` delegates to the domain's `normalize_scalar`, so the View signature and the assertion key use one value identity and do not diverge above 2**53 or on inf and nan (17-38). `ScalarStateKind` is audience RECALL (132-133) and not keyword indexed (120), and is a value register (`lww_register` True, 117) whose signature is `<normalized value>|<valid_at>`, so a same-value fold with a moved anchor re-versions instead of refreshing (164-171). `_slot` fails closed: it raises ValueError for an empty attribute or a value_kind outside the domain VALUE_KINDS, while blank scope and unit stay legal (141-154), and the key discriminator is `ss_` plus the first 16 hex characters of a sha1 over the canonical sorted slot JSON (156-162)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/view_models_scalar.py: `_scalar_display` returns a non-blank explicit `display` first (76-78), and renders a duration in seconds as `M:SS` or `H:MM:SS`, a range as `lo–hi` or a single value when both ends match, only when every endpoint renders (83-91), otherwise the normalized scalar (92). `_duration_seconds_endpoint_display` returns None for a bool, a non-number or a non-finite value (43-50). `ScalarStateKind.write_props` mirrors a numeric `view_value` (bool to 1.0 or 0.0, number as float, anything else 0.0) beside the `ss_value`, `ss_display` and `ss_*` slot props (185-204)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/view_models_scalar.py: `ScalarHistoryKind` is not a last-writer-wins register (240) and is not keyword indexed (241), and its audience is OPERATOR unless the payload has `recallable` exactly True (254-260). It uses the same slot validation as scalar_state (263-278) with the `sh_` discriminator prefix (280-285). Its signature is the payload `history_signature` (287-291). `write_props` normalizes every entry first (321), raises ValueError unless payload_entry_count equals the embedded entry count (339-342) and entry_count, payload_entry_count and omitted_entry_count describe one complete set (343-347). `parse` tolerates a malformed JSON payload or op-count string by returning empty entries or counts, and derives `payload_truncated` from omitted_entry_count (369-411). `valid_at` is the payload last_valid_at, falling back to valid_at (416-417)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/view_query_repository.py: `fetch_current` refuses a non-string, blank or invalid namespace with ValueError and then looks up the kind's key, so there is no implicit default namespace (64-68). `record_metric` raises ValueError for a blank `receipt_op_id` (138-142), and writes the counter kind as a METRIC with no name_embedding and no episode uuids, `type` forced to METRIC and the receipt id both stamped and refreshed on an unchanged value (143-165). `fetch_metric_state` returns the newest current version, ordered by created_at then uuid, together with `current_count` so a duplicate set cannot read as clean, and None when there is no current version (194-206). `list_metrics` lists :Metric nodes (221-242); `metric_history` also returns Metric nodes, as the full value history of one Metric (212)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/view_query_repository.py: `list_views` defaults to the shared recall-visibility predicate, and `include_operator=True` widens it to FACT views with a RECALL or OPERATOR audience that are current and not retired (257-266). On a native-dialect backend the default path binds the incoming evidence per View in a `CALL` and filters on the projected predicate, because those backends cannot compile a pattern comprehension in WHERE (267-275). `list_counters` and the counter `history` read :Entity only, and `history` includes superseded versions newest first (74-94). `record_timeline` normalizes the entries once and records through the generic `record` (98-112). `fetch_timeline` and `fetch_counter` are key lookups through `_fetch_current` (70-72, 114-116)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/scalar_view_repository.py: `_fetch_current` is label-scoped to the view class and returns the current row even when it is ineligible, attaching `recall_eligible` computed from the shared visibility predicate rather than hiding the row (88-109). `_operation_filter` lists only the table's known operations plus counting occurrences when `$include_occurrences`, so an unknown operation is never listed (33-41). `record_scalar_state` and `record_scalar_history` call `record` with `authoritative=True`, pass the audit receipt as both audit and refresh props, and record_scalar_history takes `recallable` explicitly with a False default so an older caller stays OPERATOR (152-175, 509-547)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/scalar_view_repository.py: `draw_scalar_state_provenance_edges` deletes every CURRENT_ANCHOR, CONTRIBUTED_TO and SUPERSEDED_ANCHOR edge of the View and redraws them in one statement, matching only existing :TypedAssertion nodes (222-250). `draw_scalar_history_entries` validates and normalizes the whole entry set before any delete (669-680), an empty set only clears the HISTORY_ENTRY edges (658-667), and otherwise it deletes and redraws the edges with ordinals in one statement (682-697). `retire_scalar_state` and `retire_scalar_history` retire in place (view_current false, expired_at, retired true) and return whether one current version was retired, with the scalar_state variant also clearing `ss_view_key_current` so the slot can be claimed again (444-459, 634-646)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/scalar_view_repository.py: `fetch_scalar_authority_contributors` clamps the limit to 1-50 and the offset to 0 or more (310-311), filters by namespace when one is given and by the operation filter (317-327), orders by relation rank, then valid_at in the relation's direction, then assertion_id as a unique tiebreaker so pages never repeat or skip (338-341), and reports `next_offset` only while more rows remain (364-369). `list_scalar_history_entries` has the same clamps and orders by the unique `he.ordinal` (707-733, 752-758). `list_scalar_history_views_for_namespace` clamps the limit to 1-500, matches `group_id` exactly with no default-name coalescing, and applies the recall-visibility filter (604-632). `list_recall_visible_scalar_history_views` adds that filter to the per-subject listing (583-602)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/scalar_view_repository.py: `scalar_view_has_user_foundation` is true only when the View's CURRENT_ANCHOR assertion is founded by a `declarant='user'` :TurnEvidence whose normalized source_kind is not `agent_quoted`, in the namespace's tenant scope, and false when no anchor edge exists (385-394). `assertions_have_user_foundation` applies the same user, not-agent-quoted and tenant checks to a list of assertion ids and returns False for an empty list (404-416). `newer_subject_assertions` counts only assertions that are not superseded and not binding-pending, in the tenant scope, with valid_at after `after` and at or before `before` when given, one row per attribute, capped at `limit` (426-442)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/scalar_view_repository.py: `retire_counters_superseded_by_scalar` is namespace-scoped and idempotent. It retires a current counter only when exactly one distinct current scalar_state slot value-matches it: same subject display, an assertion in one of the counter's episodes, a SETS-value operation, a count, money or measurement kind, an equal numeric value, and a slot that has a current View (479-497). An ambiguous counter that matches more than one slot is left alone (496-497). It retires in place with `retired_reason` superseded_by_typed_scalar_slot and returns the count (498-505). `fetch_current_scalar_view_for_slot` is a slot-keyed lookup, scoped by namespace when one is given, that returns None when the slot has no current View and attaches `recall_eligible` (260-296)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

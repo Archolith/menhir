@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .ci_report import build_ci_report
 from .evidence import build_snapshot
 from .inventory import GitEvidenceError, build_inventory
 from .registry import (
@@ -139,6 +140,11 @@ def build_parser() -> argparse.ArgumentParser:
     impact.add_argument("--base", required=True, help="Base commit/ref to compare from")
     impact.add_argument("--head", required=True, help="Head commit/ref to compare to")
     impact.add_argument("--format", choices=("text", "json"), default="text")
+
+    ci = sub.add_parser("ci-report", help="Report-only CI summary from an event payload; always exits 0")
+    ci.add_argument("--event-name", required=True, help="CI event name (pull_request, merge_group, push, ...)")
+    ci.add_argument("--event-path", default=None, help="Path to the event JSON payload")
+    ci.add_argument("--summary", default=None, help="Append the markdown to this file (also printed to stdout)")
     return parser
 
 
@@ -167,6 +173,16 @@ def _snapshot_text(record: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "ci-report":
+        text = build_ci_report(Path(args.root), args.event_name, args.event_path)
+        _write(text)
+        if args.summary:
+            try:
+                with open(args.summary, "a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(text)
+            except OSError as exc:
+                sys.stderr.write(f"notice: could not append to summary file: {exc}\n")
+        return 0  # report only: never gates
     if args.command == "impact":
         try:
             impact_payload = build_impact(Path(args.root), args.base, args.head)

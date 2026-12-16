@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "S3.5.10",
+  "title": "Token-budgeted context packing",
+  "responsibility": "Build the one-call context pack for a query: run recall with session and invalidated memories included, deduplicate near-identical results, then pack authority blocks, a hint line, ranked memories (each with its stale advisory) and source-memory lanes into a token budget, append an optional open-TODO section, and report which memories made it in and whether the pack was truncated. The MCP build_context tool wraps this, validates the query preset, and appends a temporal header, warning lines and a freshly minted recall receipt footer outside the budget.",
+  "parent": "S3.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/context_builder.py",
+    "src/menhir/mcp/tools/recall/build_context.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_support_context.py",
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/mcp/formatters_warnings.py",
+    "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/cli/output.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/context_builder.py#ContextBuilderService.build_context",
+    "src/menhir/services/context_builder.py#_deduplicate",
+    "src/menhir/mcp/tools/recall/build_context.py#build_context"
+  ],
+  "tests": [
+    "tests/test_context_builder.py",
+    "tests/test_context_packing_172.py",
+    "tests/test_context_builder_history_verdict.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Budget: in tokenizer mode the memory budget is max_tokens; in heuristic mode it is floor(max_tokens * 0.5); in both the open-TODO section's tokens are subtracted and the result is floored at 0 (context_builder.py:377-381). Heuristic counting is ceil(len/3) (:61-65), multiplied by 1.3 when symbol density exceeds 0.15 (:57-58, :389-394). _ESTIMATION_MODE is a process-wide constant chosen at import (:69), so the same query packs differently on a host with and without tiktoken."
+    },
+    {
+      "id": "I2",
+      "text": "Authority blocks are packed before ranked memories (:423-496). The first block that does not fit sets truncated and ends the loop with break (:492-494), so every later, possibly smaller block is dropped, whereas the ranked-memory loop uses continue (:606-608) and lets a later smaller memory in (#1290)."
+    },
+    {
+      "id": "I3",
+      "text": "A ranked memory and its stale advisory are admitted atomically (:599-615). memory_ids holds memories only. Review-required and verifier lines live inside the memory line (:551-559), and blank lines are collapsed (:517-518, :562). The hint line is inserted after the authority blocks and before the memories (:500-509, :649-650); when there are results, the note is appended only if it fits (:651-657); when there are none, it is added without a budget check."
+    },
+    {
+      "id": "I4",
+      "text": "_deduplicate keys exact duplicates on (normalised text, view_kind, status, artifact_status, superseded_by) (:129) and applies the Jaccard > 0.8 near-duplicate rule only between entries whose view_kind and lifecycle state match (:146-149). The higher scorer is kept in its original position (:152). recall is called with include_session=True and include_invalidated=True (:328-336); tuning, source_memory_limit and include_warden_status are forwarded only when set (:321-327)."
+    },
+    {
+      "id": "I5",
+      "text": "Empty and degraded results: when no line was packed, the context reads 'Memory: nothing relevant found for this query.' even if ranked memories existed and none fit the budget, and truncated may be true at the same time (:641-647). A warden notice that does not fit empties the ranked memories and sets truncated (:399-407, :416-417) while authority blocks still pack."
+    },
+    {
+      "id": "I6",
+      "text": "Open TODOs: up to 3 are fetched, minus exclude_todo_uuids (:343-373), and the section is appended after the memory lines (:660-662). Source-memory lanes are packed after the ranked list, per rank, within the remaining budget (:623-633, _pack_source_memories :252-286)."
+    },
+    {
+      "id": "I7",
+      "text": "The MCP tool accepts max_tokens with no bound (mcp/tools/recall/build_context.py:45, :89, :101-103), while the REST ContextRequest caps it with Field(ge=100, le=10000) (enforced in watched api/routes_support_context.py:24) (#1290). The backend build_context default is 4000 (watched core/backend_runtime_data_ops_recall.py:197) against 2000 in the service and the tool. The temporal header, warning lines and receipt footer are added outside the budget (:113-138), and the footer mints a new receipt each call."
+    },
+    {
+      "id": "I8",
+      "text": "Tool argument handling: InvalidQueryPresetError becomes McpToolRefusal (build_context.py:109-110), namespace '' becomes None (:107), and session_id defaults to the current MCP session (:98). The ENTRY_SEPARATOR, STALE_ADVISORY_PREFIX and REVIEW_REQUIRED_PREFIX constants are parsed back by the CLI renderer (enforced in watched cli/output.py:15-18, :492-523), so changing the line format here breaks that parser."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

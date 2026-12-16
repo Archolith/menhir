@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "id": "S6.3.9",
+  "title": "Extraction Lab, served",
+  "responsibility": "The served Explorer Extraction Lab: src/menhir/explorer/extraction_lab.py runs multi-arm extraction experiments replicating the production Graphiti pipeline under a process-global prompt patch (sequential arms, mandatory restore, read-time history redaction), src/menhir/explorer/extraction_lab_models.py holds the bounded extra=forbid request/response models and prompt-variant literals, src/menhir/explorer/extraction_lab_prompts.py holds the variant prompt edits and the patch/restore of graphiti-core prompt_library, and src/menhir/explorer/extraction_lab_scoring.py holds exact plus LLM fuzzy gold scoring. Only extraction_lab.py has direct served importers (explorer app and router); the other three files are served transitively through it, while the unwired extraction/shadow lab experiments import through the extraction_lab facade and stay in baseline.",
+  "parent": "S6.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/explorer/extraction_lab.py",
+    "src/menhir/explorer/extraction_lab_models.py",
+    "src/menhir/explorer/extraction_lab_prompts.py",
+    "src/menhir/explorer/extraction_lab_scoring.py"
+  ],
+  "watches": [
+    "src/menhir/explorer/explorer_app_router.py",
+    "src/menhir/explorer/app.py",
+    "src/menhir/explorer/recall_lab.py",
+    "src/menhir/privacy.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/graphiti_client.py",
+    "src/menhir/config/__init__.py",
+    "src/menhir/explorer/extraction_lab_fixtures.py"
+  ],
+  "entry_points": [
+    "src/menhir/explorer/extraction_lab.py#run_extraction_lab",
+    "src/menhir/explorer/extraction_lab.py#redact_extraction_lab_history_row",
+    "src/menhir/explorer/extraction_lab_models.py#ExtractionLabRequest",
+    "src/menhir/explorer/extraction_lab_prompts.py#_apply_extraction_patches",
+    "src/menhir/explorer/extraction_lab_scoring.py#_score_extraction"
+  ],
+  "tests": [
+    "tests/explorer/test_extraction_lab.py",
+    "tests/explorer/test_cf88_prompt_patch_serialization.py",
+    "tests/explorer/test_extraction_lab_edge_hooks_265.py",
+    "tests/test_extraction_lab_history_redaction.py",
+    "tests/test_cf179_lab_table_erasure.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Request bounds: src/menhir/explorer/extraction_lab_models.py PROMPT_VARIANTS lists baseline, minus_when_in_doubt, minimal_recall_patch, mention_first, update_aware, proposition_first, mention_first_update_aware, proposition_first_structured and combined_extraction (:15-25). ExtractionLabTuning is extra=forbid with prompt_variant baseline by default, model None meaning the production default, context_episode_count 1-100 default 10, temperature 0.0-2.0 default 0.0, enable_candidate_lookup False, forced_known_entities and retrieved_context (:28-61). ExtractionLabArm id is 1-32 chars matching ^[a-zA-Z0-9_-]+$ and label 1-80 (:64-72); EpisodeFixture text is 1-8000 chars (:75-84); GoldExtraction holds mentions/propositions/update_language lists (:87-94). ExtractionLabRequest is extra=forbid with current_message 1-2000 chars, arms 1-16 and source_namespace at most 200 chars, and its validator strips current_message, rejects blank, requires at least one enabled arm and unique arm ids (:97-125)."
+    },
+    {
+      "id": "I2",
+      "text": "Result models: src/menhir/explorer/extraction_lab_models.py ExtractionResult holds mentions and propositions dict lists (:128-134); ExtractionGoldScore bounds mention_recall, mention_precision, proposition_recall, proposition_precision, update_capture_rate and unsupported_inference_rate to 0.0-1.0 (:137-147); ExtractionLabArmResult carries id, label, ok, enabled, elapsed_ms, tuning, error, extraction, gold_scores, degraded and known_entities_used (:150-169); ExtractionLabRunPayload carries current_message and arms (:172-178). All models are extra=forbid."
+    },
+    {
+      "id": "I3",
+      "text": "Prompt variants and patching: src/menhir/explorer/extraction_lab_prompts.py defines _WHEN_IN_DOUBT_SENTENCE (:19), the minimal-recall replacement (:26-30), five append sections for mention_first/update_aware/proposition_first/mention_first_update_aware/proposition_first_structured (:37-89), and _CURRENT_MESSAGE_CLOSE_MARKER (:96), plus the KNOWN ENTITIES and RETRIEVED CONTEXT section builders (:99-134). _apply_extraction_patches is a no-op with a no-op restore for baseline/combined_extraction with no known entities and no retrieved context (:161-166); minus_when_in_doubt removes the sentence (:176-180), minimal_recall_patch swaps it (:181-186), richer variants append before the production <EXAMPLE> marker (:187-196), and known-entities/retrieved-context blocks are inserted after </CURRENT MESSAGE> (:198-211). It edits only the user-role message built by the real extract_message, installs a VersionWrapper on prompt_library.extract_nodes.extract_message, and returns a restore that reinstates the original wrapper (:213-231)."
+    },
+    {
+      "id": "I4",
+      "text": "Exact scoring: src/menhir/explorer/extraction_lab_scoring.py _normalize_text lowercases, strips leading/trailing non-word characters and collapses whitespace (:20-29), and _text_matches compares normalized equality (:32-34). _compute_set_metrics returns (1.0, 1.0) for empty gold with nothing extracted, (0.0, 0.0) for empty gold with extractions or empty extracted with gold expected, else intersection-based recall/precision (:37-53). _scored_set_comparison greedily pairs each extracted item with an unused identical normalized gold item, then applies the fuzzy tier to leftovers and returns recall, precision and unsupported count, with empty-gold and empty-extracted cases scored 1.0/0.0 as in _compute_set_metrics (:216-261)."
+    },
+    {
+      "id": "I5",
+      "text": "Fuzzy scoring tier fails safe: src/menhir/explorer/extraction_lab_scoring.py _FUZZY_MATCH_SYSTEM_PROMPT requires JSON-only one-to-one semantic matches (:56-67) and _fuzzy_match_prompt enumerates extracted/gold items by index (:70-78). _parse_fuzzy_matches strips think blocks and code fences, extracts the outermost JSON object, and keeps only dict pairs with int extracted_index/gold_index (:81-102). _fuzzy_matched_counts returns (0, 0) with no backend, no unmatched items on either side, no create_chat_completion, or on any call exception (logged as a warning), and otherwise de-duplicates bounds-checked pairs from one call per kind/arm at max_tokens 600, temperature 0.0 (:105-152). _score_extraction combines exact and fuzzy counts for mentions and propositions, derives update_capture_rate from normalized update phrases found in extracted mention text (1.0 when gold has none), and unsupported_inference_rate as unsupported over total extracted (:155-213)."
+    },
+    {
+      "id": "I6",
+      "text": "Arm execution, fidelity and the prompt-patch lock: src/menhir/explorer/extraction_lab.py run_extraction_lab runs enabled arms sequentially (never concurrently, because the prompt patch is process-global), builds one shared scoring LLM backend and falls back to exact-only scoring when it cannot be built (:374-423, :402-413). _run_extraction_arm builds settings via MemorySettings.from_env and GraphitiClient.from_settings in threads, applies only the arm model/temperature to that fresh client, acquires _PROMPT_PATCH_LOCK before _apply_extraction_patches, builds isolated extraction-lab EpisodicNodes sliced to the last context_episode_count previous episodes, uses combined extraction only for combined_extraction, resolves edges with the production expiry/invalidation/preserved-attributes hooks, scores against gold, and closes the client (:101-304, :146-157, :182-215, :222-261, :289-292). GraphOperationNotImplemented propagates; any other exception becomes an ok False arm with type:message error; the finally always restores the prompt and releases the lock (:306-330)."
+    },
+    {
+      "id": "I7",
+      "text": "Candidate lookup: src/menhir/explorer/extraction_lab.py _lookup_known_entities returns [] without a namespace or without a backend/settings, reads extraction_candidate_names via the supplied backend or via open_graph_store plus build_graph_backend in a thread, returns [] with a warning on failure (GraphOperationNotImplemented propagates), and keeps only names of at least 3 chars occurring literally case-insensitively in the current message (:335-369). In _run_extraction_arm, forced_known_entities bypasses the lookup entirely, and the lookup runs only when enable_candidate_lookup and source_namespace are both set (:163-170)."
+    },
+    {
+      "id": "I8",
+      "text": "History redaction and served boundary: src/menhir/explorer/extraction_lab.py _EXTRACTION_SAFE_STRING_KEYS allows only id, recorded_at, created_at, label, prompt_variant, model and source_namespace strings through; _redact_extraction_value reduces error values via recall_lab _redact_error_text, passes safe keys, blank strings and non-strings, and masks everything else including unknown keys (:55-81). redact_extraction_lab_history_row returns the row untouched when reveal or non-dict, else applies that fail-closed masking (:84-93). Served importers are src/menhir/explorer/app.py:35-39 and the watched src/menhir/explorer/explorer_app_router.py:18-20, both importing from extraction_lab; the router extraction_lab_api requires the agent tier, runs run_extraction_lab, records the run, and the history routes redact at read time with _reveal (router :160-191). The other three owned files have no direct served importer outside this unit: extraction_lab.py:22,34,43 imports models/prompts/scoring, prompts imports PROMPT_VARIANTS from models (:12) and scoring imports the models (:12-16); unwired experiments such as extraction_lab_context_ablation.py:45 and extraction_lab_fixtures.py:14 import only through the extraction_lab facade."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.3.6",
+    "S6.3.8"
+  ],
+  "exclusions": []
+}

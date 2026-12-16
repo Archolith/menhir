@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "id": "S7.3.6",
+  "title": "Settings snapshot, env loading, state paths",
+  "responsibility": "The frozen MemorySettings snapshot and everything that builds and checks it: the from_env loader and its scalar parsers, the startup validation (bounds, the production-mode requirements, and the no-auth bind-safety refusal), URI credential redaction and CSV and boolean env parsing, the result-settings allow-list fingerprint, the .env file resolver and loader guard, and the state-directory and sidecar path resolution. Owns the config settings modules (settings.py, settings_helpers.py, settings_model.py, settings_model_core.py, settings_model_env.py, settings_model_validation.py, result_settings.py), src/menhir/env_file.py and src/menhir/infrastructure/paths.py.",
+  "parent": "S7.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/config/loopback.py",
+    "src/menhir/config/result_settings.py",
+    "src/menhir/config/settings.py",
+    "src/menhir/config/settings_helpers.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/config/settings_model_core.py",
+    "src/menhir/config/settings_model_env.py",
+    "src/menhir/config/settings_model_validation.py",
+    "src/menhir/env_file.py",
+    "src/menhir/infrastructure/paths.py"
+  ],
+  "watches": [
+    "src/menhir/config/__init__.py",
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/config/graph_backend_config.py",
+    "src/menhir/config/authority_gates.py",
+    "src/menhir/config/auth_mode.py",
+    "src/menhir/core/bootstrap.py",
+    "src/menhir/api/server.py",
+    "src/menhir/cli/ingest_reextract.py",
+    "src/menhir/cli/ingest_replay.py",
+    "src/menhir/cli/tool_usage.py"
+  ],
+  "entry_points": [
+    "src/menhir/config/settings_model.py#MemorySettings",
+    "src/menhir/config/settings_model_env.py#MemorySettingsEnvMixin",
+    "src/menhir/config/settings_model_validation.py#MemorySettingsValidationMixin",
+    "src/menhir/config/settings_helpers.py#assert_bind_safe",
+    "src/menhir/config/settings_helpers.py#validate_no_auth_bind_safety",
+    "src/menhir/config/settings_helpers.py#redact_uri_credentials",
+    "src/menhir/config/settings_helpers.py#redact_uri_for_display",
+    "src/menhir/config/settings_helpers.py#parse_bool_env",
+    "src/menhir/config/result_settings.py#result_settings_sha256",
+    "src/menhir/env_file.py#resolve_env_file",
+    "src/menhir/env_file.py#load_menhir_env",
+    "src/menhir/env_file.py#install_dotenv_guard",
+    "src/menhir/infrastructure/paths.py#state_dir",
+    "src/menhir/infrastructure/paths.py#telemetry_db_path"
+  ],
+  "tests": [
+    "tests/config/test_settings_minimums.py",
+    "tests/config/test_cf35_uri_credential_redaction.py",
+    "tests/config/test_cf38_settings_secret_repr.py",
+    "tests/config/test_cf94_csv_parser_single_source.py",
+    "tests/infrastructure/test_state_dir_paths.py",
+    "tests/test_env_file_and_neo4j_probe.py",
+    "tests/test_env_file_state_dir_fallback.py",
+    "tests/test_loopback_auth_safety.py",
+    "tests/test_migration_p3_migrate_serving.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/config/settings_model.py: MemorySettings is a frozen dataclass composed from the validation and env-loading mixins (28-29), so a settings value cannot change after startup; fields holding secrets are declared repr=False (for example neo4j_password 42, the four API keys 387-390, source_fence_token 449, oauth_as_consent_secret 499, langfuse keys 531-532). retrieval_tuning (534-557) is the only method defined in settings_model.py (from_env comes from the env-loading mixin) and maps the recall settings onto RetrievalTuningConfig. src/menhir/config/settings.py (1-34) is a compatibility shim that re-exports the settings_helpers symbols and MemorySettings."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/config/settings_model_env.py: MemorySettingsEnvMixin.from_env (32-466) is the one env loader, resolving each variable (and aliases) through _getenv and the typed parsers; the LLM-call budgets are parsed with minimum=1 (94-98, 103-107) although validation accepts >= 0 (settings_model_validation.py:47-50), so zero is unreachable through the environment. The telemetry retention days are parsed with a bare int() and no minimum (282-287), unlike the _parse_int fields."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/config/settings_model_core.py: the scalar parsers fail loud or fall back by design: LOOPBACK_PROFILES is ('default', 'lean', 'operator') (19, normalized 22-28), an unknown artifact reconcile mode falls back to 'audit' (31-33), parse_flex_timeout_s (53-65), parse_extra_body (36-47), and _parse_entity_types_mode raises ValueError unless the value is 'off' or 'on' (100-104)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/config/settings_model_validation.py: __post_init__ (17-187) checks the numeric bounds (19-134), then, when startup_scope is 'production' (135), requires OAuth resource and authorization server (139-143), an https public origin (144-145), exact resource, issuer and jwks values (146-157), privacy_redact (158-159), a client policy path (160-161), an absolute signing key path (162-167), an absolute keyring path when the refresh retry grace is above zero (168-176) and a 64-character lowercase hex client_policy_digest (177-183). It ends by calling assert_bind_safe(self) (187)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/config/settings_helpers.py: validate_no_auth_bind_safety (130-173) refuses a non-loopback bind with no API key unless the deployment is authenticated or MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH is set; assert_bind_safe (176-194) resolves the auth mode once through resolve_auth_mode. parse_bool_env (106-118) accepts only true, 1 and yes (_TRUTHY 103) and parse_csv_env (121-123) is the plain comma-list parser; parse_client_tools (73) and parse_client_namespaces (92) split on commas themselves for their key=value entries."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/config/settings_helpers.py: redact_uri_credentials (201-244) always strips userinfo and returns UNPARSEABLE_URI (198) for a URI it cannot parse, so no caller can leak a password by a parse failure; redact_uri_for_display (252-298) additionally drops the query and fragment and masks userinfo with USERINFO_MASK (249)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/config/result_settings.py: RESULT_SETTINGS_FIELDS (25-38) is a 12-field allow-list under RESULT_SETTINGS_VERSION '1' (23); result_settings_sha256 (41-51) fingerprints only those fields, hashing a missing field as {'absent': True}, so adding a setting does not change a result fingerprint unless it is added to the list. It is used by cli/ingest_reextract.py:100 and cli/ingest_replay.py:374."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/env_file.py: resolve_env_file (29-46) picks ENV_FILE, then ./.env, then state_dir()/.env (state_dir import 43); load_menhir_env (49-56) loads it, and install_dotenv_guard (83-89) wraps load_dotenv through _guarded_load_dotenv (75-80), which makes an implicit load_dotenv() call with no path and no stream from a module under _GUARDED_PREFIXES return False instead of loading a stray .env behind the resolver. install_dotenv_guard is called only from menhir/__init__.py:11 at import; load_menhir_env is called by api/server.py:113 (imported at :7) and the CLI commands (cli/__init__.py:170, :192, :273; cli/artifacts.py:49)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/paths.py: state_dir (42-51) resolves MENHIR_STATE_DIR, then WORKSPACE_ROOT/.agent, then ~/.menhir; telemetry_db_path (75-84) honours MENHIR_MCP_TELEMETRY_DB. oauth_as_db_path (87-99) is a state-directory helper (a configured value, then MENHIR_OAUTH_AS_DIR, then state_dir()) used by the api/oauth_* and token stores; only repo_root_for_project (102-128), which maps a project name to a repository root, is documented as an optional convenience outside the state directory (module docstring 16-19)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

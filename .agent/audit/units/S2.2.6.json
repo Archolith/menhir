@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "id": "S2.2.6",
+  "title": "View write core and evidence provenance",
+  "responsibility": "Write every View version through one shared core: resolve the registered kind, key, surface and signature, enforce last-writer-wins and evidence provenance, supersede atomically, and supply the synchronous embedder for counter surfaces.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/view_embedder.py",
+    "src/menhir/infrastructure/view_kind_registry.py",
+    "src/menhir/infrastructure/view_models.py",
+    "src/menhir/infrastructure/view_models_basic.py",
+    "src/menhir/infrastructure/view_models_core.py",
+    "src/menhir/infrastructure/view_repository.py",
+    "src/menhir/infrastructure/view_write_repository.py",
+    "src/menhir/infrastructure/view_write_repository_anchors.py",
+    "src/menhir/infrastructure/view_write_repository_core.py",
+    "src/menhir/infrastructure/view_write_repository_fact_provenance.py",
+    "src/menhir/infrastructure/view_write_repository_provenance.py",
+    "src/menhir/infrastructure/view_write_repository_write.py"
+  ],
+  "watches": [
+    "src/menhir/core/runtime.py",
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/view_write_repository_write.py#ViewWriteVersionMixin._write_version",
+    "src/menhir/infrastructure/view_write_repository_anchors.py#ViewWriteAnchorsMixin.record",
+    "src/menhir/infrastructure/view_kind_registry.py#resolve_view_kinds",
+    "src/menhir/infrastructure/view_embedder.py#make_view_embedder"
+  ],
+  "tests": [
+    "tests/test_timeline_kind.py",
+    "tests/test_view_class_metric.py",
+    "tests/test_view_counter_embedding.py",
+    "tests/test_view_evidence_lifecycle.py",
+    "tests/test_view_namespace_fence.py",
+    "tests/test_view_repository_lww.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Writing is idempotent on the kind signature: when the current version for a view_key already carries the incoming signature, no new version is created and only access stamps, refresh props and provenance are updated; a different signature creates a fresh current version and supersedes the prior one, which is kept and linked by SUPERSEDES."
+    },
+    {
+      "id": "I2",
+      "text": "Last-writer-wins registers (require_newer) never let a temporally older valid_at overwrite the current version: the write is skipped as stale_skipped and the current stays authoritative, while authoritative rebuilds bypass the guard so a correction moving valid_at backward still installs. An unparseable valid_at on either side does not trigger the guard."
+    },
+    {
+      "id": "I3",
+      "text": "METRIC views are label-scoped to :Metric and reject any name_embedding or episode provenance in the write core, and FACT (:Entity) and METRIC versions sharing a view_key supersede independently and never cross classes."
+    },
+    {
+      "id": "I4",
+      "text": "A FACT write is refused when any declared contributor does not resolve to exactly one live, finalized, unquarantined, in-tenant :Episodic or :TurnEvidence at the namespace fence generation; Episodic anchors are first resolved tenant-scoped via ADMITTED_ON to their grounding turn, and unresolved or ambiguous anchors raise before persistence rather than being dropped. An empty contributor list passes this gate vacuously."
+    },
+    {
+      "id": "I5",
+      "text": "On a Falkor write plan, _write_version raises FalkorAtomicWriteUnsupported for evidence contributors, a guarded turn-evidence UUID, the scalar_state kind, and FACT replace_provenance, rather than composing those features into the plan."
+    },
+    {
+      "id": "I6",
+      "text": "Unchanged-signature FACT provenance refresh unions stored and incoming episode UUIDs inside Cypher (sorted dedup, supporting_event_count and the count-bearing summary rewritten in the same statement, value/signature/valid_at untouched), whereas authoritative rebuild replaces the contributor set exactly and prunes stale MENTIONS edges. The synchronous view embedder never raises: unconfigured, breaker-open and provider-error cases return None so writes degrade to BM25-only."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/view_kind_registry.py: `resolve_view_kinds` copies the supplied kinds, or the built-ins when kinds is None, into a new dict so neither input is mutated (15), and raises ValueError when any registry key differs from its `kind.name` (16-21). src/menhir/infrastructure/view_repository.py: facade; `ViewRepository` is composed of ViewWriteRepositoryMixin, ScalarViewRepositoryMixin and ViewQueryRepositoryMixin and decorated with graph_operations(\"views\") (21-24), and it re-exports the view model names and private helpers that callers import from here (9-13). `build_view_repository` resolves graph extensions with bind=True and passes `registry.view_kinds`, or None when no registry resolves, so a bare repository keeps only the built-in kinds (28-35)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/view_models.py: re-export facade with no logic. It imports ViewKind, ViewClass, ViewAudience and the shared helpers from view_models_core (54-56), CounterKind, TimelineKind and AdmissionAuditKind from view_models_basic (57), and the scalar kinds and helpers from view_models_scalar (58-60), and lists them in `__all__` (62-114) together with stdlib and domain names that existing callers and tests import from this module."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/view_models_core.py: `ViewKind` defaults fail closed and are opt-in for the risky behaviours. `audience` returns OPERATOR (149-151), `lww_register` is False (91), `keyword_indexed` is True (96) and `guards_turn_evidence_uuid` is False (100); key_discriminator, signature, surface, write_props and parse are abstract (102-137). `view_stamps` forces the OPERATOR audience for a METRIC class whatever the kind says, and otherwise uses the kind's audience (169-178). `_label_for` maps FACT to Entity and METRIC to Metric and raises ValueError for any other class, so a Cypher label is always from the allow-list (68-76)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/view_models_core.py: `_checked_template` returns a kind's summary template only when substituting the real count for `_COUNT_TOKEN` reproduces the rendered summary byte for byte; otherwise it logs a warning and returns None, so a subject that contains the token cannot make the provenance refresh rewrite the summary (231-251). `_is_older` is strictly earlier, treats a naive timestamp as UTC when the other side is aware, and returns False when either side is unparseable, so an unparseable valid_at fails open to a write (269-279). `_normalize_episode_uuids` returns a sorted, deduplicated list with blanks dropped (224-228). `normalize_history_entry` accepts a Mapping or an object and raises ValueError on a blank assertion_id or valid_at before any View or edge write (194-205). `_normalize_entries` drops entries without `when` and sorts by (when, what) (326-337), which keeps `_timeline_sig` stable (340-344)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/view_models_basic.py: `CounterKind` is a last-writer-wins register (`lww_register` True, 19) with the RECALL audience (23-24), keyed by the counter name (26-27), whose signature is the formatted value (29-30). It mirrors the pre-View `is_quantstate` and `qs_*` properties on write (41-48) and supplies a `_COUNT_TOKEN` summary template (38-39). `TimelineKind` has the OPERATOR audience and the `legacy_timeline` subtype (67-71), the constant key discriminator `timeline` (73-74), and a signature that hashes the ordered (when, what) pairs (76-77)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/view_models_basic.py: `AdmissionAuditKind` is not a last-writer-wins register (`lww_register` False, 111) and declares `guards_turn_evidence_uuid` True (114), and it does not override `audience`, so it inherits the OPERATOR default. Its signature is the payload `verdict_id`, or a fresh uuid4 hex when none is given (125-129): every verdict without an id is a new row and a retry that reuses the id refreshes the same row. It is not derived from turn_evidence_uuid, so view_sig never carries an erased turn's id (126-127). `write_props` emits turn_evidence_uuid only when the payload has one (151-153), and the writer pops it into the guarded path (see view_write_repository_anchors.py 146-148)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/view_embedder.py: `make_view_embedder` returns None, with an info log, when the embed provider is not OpenAI-compatible or has no embed model, so counters fall back to BM25-only (51-58). The OpenAI client is built lazily on first embed with timeout DEFAULT_REQUEST_TIMEOUT_S and `max_retries=0` (65-84). The returned `embed` returns None without a provider call while the breaker reports a refusal (87-89). On any exception it fails the usage call if one was started, reports a quota refusal to the breaker, logs a warning and returns None, so an embed failure never drops the counter write (104-110)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/view_embedder.py: `view_embedder_version` returns None when the embed provider is not OpenAI-compatible or has no model (155-156), otherwise `<normalized base_url>|<embed_model>` with `|<override>` appended only when `embed_version_override` is non-blank, so a blank override leaves the stamp unchanged (157-162). It never raises: any exception logs a warning and returns None (163-166). `_normalize_embed_stamp_base` strips whitespace, userinfo (through `redact_uri_credentials`) and a trailing slash, so no credential is persisted in the stamp (115-124)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/view_write_repository_core.py: guards the neo4j ConstraintError import and falls back to an empty tuple, which matches no exception, so the module imports without the driver (10-13). It defines the logger named menhir.infrastructure.view_write_repository (16), the `_LOST_UPDATE_PREFIX` string that marks a lost compare-and-set (19), and `ViewWriteConflict`, a ValueError subclass raised when the version a write was based on is no longer current, so existing `except ValueError` callers still catch it (22-29)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/view_write_repository.py: composition facade. `ViewWriteRepositoryMixin` inherits the anchors, version, provenance and fact-provenance mixins (94-99) and re-exports the core names and the helpers callers import from this module (40-87). The built-in KINDS are counter, timeline, admission_audit, scalar_state and scalar_history (106-108), and `__init__` replaces `self.KINDS` with the instance-local `resolve_view_kinds` result (110-117). `_key` builds `ns::subject::discriminator` lower-cased, anchors it on `subject_uuid` when given, and raises ValueError for a blank subject_uuid rather than falling back to text keying (156-174). The namespace segment is deliberately not normalized, so persisted keys stay byte-compatible (162-166)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/view_write_repository.py: `_kind_key` uses `_key` for the class-level built-in kinds (181-182) and, for any other kind, a `extension:` key made from a sha256 digest of [kind name, normalized namespace, identity, discriminator], so extension keys never collide with built-in ones (183-190). `_execute` on a FalkorLiteRepository adds `view_now` and encodes any non-None now, valid_at, after and before params as instants (136-146). `_execute_view_mutation` runs on the transaction directly when `neo4j` is a Neo4jTransaction, because a transaction keeps its owner's timeout, and otherwise passes `SAGA_MUTATION_TIMEOUT_S` (148-153)."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/view_write_repository_anchors.py: `_resolve_evidence_anchors` returns [] for no declared contributors (48-50) and resolves each one in the tenant scope (52-68). A direct :TurnEvidence match wins (77-79), a finalized and unquarantined :Episodic passes through unchanged (87-89), and otherwise the Episodic must have exactly one ADMITTED_ON :TurnEvidence (90-92). Zero or several groundings, or a contributor naming no in-tenant evidence, are collected and raise ValueError before any write, because an empty receipt would publish a RECALL view that can never be recalled (74-75, 93-105). The result is deduplicated in order (106-108)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/view_write_repository_anchors.py: `record` resolves and normalizes the episode anchors before it renders the surface, so the supporting-event count in the summary equals the stored count (139-143). It pops `turn_evidence_uuid` out of the props into the guarded path for kinds that set `guards_turn_evidence_uuid` (146-148), and for a kind that is not keyword indexed it puts the text in `view_name` and `view_summary` and blanks name and summary (152-154). An `authoritative` write skips the last-writer-wins guard (`require_newer` is `lww_register and not authoritative`, 177), replaces provenance (178), and re-renders every derived field on the unchanged-signature path (161-169). `_current_by_key` is label-scoped, falls back to qs_key and qs_current for pre-View counters, orders by uuid with LIMIT 1, and reads through `snapshot` when the connection is a GraphWritePlan (186-205)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/view_write_repository_write.py: `_write_version` rejects a METRIC write that carries a name_embedding or episode provenance (67-71). Under a Falkor write plan it raises FalkorAtomicWriteUnsupported for evidence contributors, a guarded turn id, scalar_state, and a FACT replace_provenance (73-95). When the signature is unchanged it creates no version and only refreshes: replace_provenance replaces provenance (146-153), declared episodes union it (154-158), a FACT with neither does a fenced touch and raises ViewWriteConflict if no current row was touched (159-188), and a METRIC does a plain touch (190-196). A value register whose incoming valid_at is older than the current one returns `stale_skipped` without writing (202-204)."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/view_write_repository_write.py: the create path is one statement that locks the namespace fence, compare-and-sets on the current version (`actual.uuid = $old`, 343-347), requires every contributor to resolve to exactly one finalized, unquarantined, in-tenant evidence node at the fence generation (348-366), supersedes the old version, creates the new one and draws MENTIONS in the same statement (367-388). For scalar_state the old node's `ss_view_key_current` is removed before the new node takes it (301, 371, 280-281). A ConstraintError there converges on the committed winner as `deduped`, and logs a warning when the winner's signature differs (398-425). An empty result is explained by `_diagnose_refusal` and raised as ViewWriteConflict when there were no contributors or the reason is a lost update, otherwise as ValueError (428-437). With a guarded turn id it locks every turn fence in sorted order and records turn_evidence_uuid only if the turn is still live (309-337, 442-444)."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/view_write_repository_provenance.py: `_turn_fence_keys` returns the sorted distinct silo keys of every :TurnEvidence with the turn id (15-24). `_diagnose_refusal` is read-only and best-effort: an exception or empty result returns the generic evidence message, so a diagnosis failure never masks the refusal (48-80). It checks in a fixed order: a compare-and-set mismatch is reported as a lost update first (88-94), then per-contributor problems of missing, cross-tenant, unusable or ambiguous evidence (96-127), then a fence-generation mismatch (129-138). `_link_episodes` returns zero counts for no episodes (156-157), merges MENTIONS from either :Episodic or :TurnEvidence, and reports and logs the missing episodes instead of silently skipping them (159-175)."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/infrastructure/view_write_repository_fact_provenance.py: `_refresh_fact_provenance` unions the stored and incoming episode ids inside one Cypher statement, so concurrent refreshes cannot lose each other's ids (65, 87-91). It first locks the namespace fence (50-52), and the statement returns a row only when the node is current and not retired, its stored episodes match its live MENTIONS, and every contributor resolves to one finalized, unquarantined, in-tenant node at the fence generation (54-85). It substitutes the count into the summary template only when a template exists (93-96). A zero-row result raises ValueError carrying `_diagnose_fact_provenance_refusal` output (118-126), and the present and missing split is logged (127-133)."
+    },
+    {
+      "id": "I24",
+      "text": "src/menhir/infrastructure/view_write_repository_fact_provenance.py: `_diagnose_fact_provenance_refusal` is read-only and reports a diagnosis failure inside the returned string, or the string `diagnosis returned no rows`, instead of raising (182-185). `_replace_fact_provenance` sets `episode_uuids` to exactly the incoming set instead of a union (266), keeps the same fence, node-state, MENTIONS parity and contributor gates as the refresh (231-263), deletes MENTIONS from episodes no longer in the set (274-281), merges MENTIONS for the new set (283-293), and raises ValueError when no row comes back (302-306)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

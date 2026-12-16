@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S3.5.2",
+  "title": "Startup bootstrap handshake",
+  "responsibility": "Implement the two-step session-start handshake on both transports. read_flagged_memories (MCP) and POST /bootstrap/flagged (REST) read the flagged pins, compute the flagged-set version and record a per-reader receipt; recall_context_memories (MCP) and POST /bootstrap/context (REST) refuse until that receipt exists for the same reader, workspace selection and namespace, then return a relevant lane and a recent lane. The REST module also hosts a stray POST /context that is a thin wrapper over backend.build_context (the S3.5.1 operation).",
+  "parent": "S3.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/mcp/tools/recall/read_flagged_memories.py",
+    "src/menhir/mcp/tools/recall/recall_context_memories.py",
+    "src/menhir/api/routes_bootstrap.py"
+  ],
+  "watches": [
+    "src/menhir/core/runtime_support.py",
+    "src/menhir/mcp/lifecycle.py",
+    "src/menhir/mcp/formatters_memory.py",
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/mcp/formatters_warnings.py",
+    "src/menhir/domain/bootstrap_scope.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/api/routes_support_context.py",
+    "src/menhir/infrastructure/memory_queries_flagged.py",
+    "src/menhir/mcp/namespace_note.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/recall/read_flagged_memories.py#read_flagged_memories",
+    "src/menhir/mcp/tools/recall/recall_context_memories.py#recall_context_memories",
+    "src/menhir/api/routes_bootstrap.py#bootstrap_flagged",
+    "src/menhir/api/routes_bootstrap.py#bootstrap_context",
+    "src/menhir/api/routes_bootstrap.py#context"
+  ],
+  "tests": [
+    "tests/test_cf238_bootstrap_receipt_identity.py",
+    "tests/test_cf53_bootstrap_pin_requires_flagged.py",
+    "tests/test_bootstrap_scope.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The receipt key is reader|selection_key|namespace (enforced in watched core/runtime_support.py:115-132), stored in the in-process dict _state.flagged_bootstrap_reads (:34, :143), and the stored version is compared by string equality (:155). The comment at read_flagged_memories.py:48 calls this receipt 'durable', but it lives in memory and is lost on restart, after which recall_context_memories refuses until the client re-reads the flagged pins."
+    },
+    {
+      "id": "I2",
+      "text": "Both MCP tools normalise workspace and namespace with strip() or None (read_flagged_memories.py:83-84; recall_context_memories.py:91-92) so the record side and the check side derive the same key (CF-238). The receipt key uses that stripped workspace and namespace as two separate values, not the selection key returned by bootstrap_selection. The content reads in recall_context_memories use the unstripped namespace or None (:130, :136, :162) while the receipt uses the stripped value."
+    },
+    {
+      "id": "I3",
+      "text": "Record side order: rows are fetched (read_flagged_memories.py:86), structural rows are filtered after the fetch (:89), so fewer than limit rows can come back, the version is computed after the rows (:90-92), and the receipt is recorded last (:95-97). A pin change between the fetch and the version call records a newer version for older rows."
+    },
+    {
+      "id": "I4",
+      "text": "Check side: a missing receipt raises McpToolRefusal with code 'bootstrap_required' (recall_context_memories.py:97-110) before limit and recent_limit are validated (:111-116). The REST /bootstrap/context raises HTTPException 409 for the same case (api/routes_bootstrap.py:114-117). The REST receipt namespace is _resolve_namespace(request, None) (:106-113) while the content namespace is _resolve_namespace(request, body.namespace) (:92), so the two can differ when the body names a namespace."
+    },
+    {
+      "id": "I5",
+      "text": "MCP relevant lane runs only for a non-empty query, with limit default 5, include_session=True and wait_for_pending=True (recall_context_memories.py:118-131); each hit is re-fetched by uuid and user_flagged rows are skipped, while a hit whose row is missing is kept (:135-139). The REST relevant lane has no user_flagged filter (api/routes_bootstrap.py:119-130), so a pin can appear in both the flagged read and the relevant lane over REST but not over MCP."
+    },
+    {
+      "id": "I6",
+      "text": "MCP recent lane: recent_limit == 0 skips the fetch (#836; recall_context_memories.py:155-158); otherwise it fetches recent_limit * 3 and skips flagged, uuid-less, already-relevant and structural rows until recent_limit is reached (:164-177). The REST recent lane filters flagged and structural rows (api/routes_bootstrap.py:136-140) but does not drop rows already in the relevant lane, and REST recent_limit is ge=1 (enforced in watched api/routes_support_context.py:18), so REST has no zero lane."
+    },
+    {
+      "id": "I7",
+      "text": "GET /bootstrap/flagged resolves the namespace with _resolve_namespace(request, None) and records the receipt on the raw workspace plus that namespace (api/routes_bootstrap.py:44, :56-58). The stray POST /context (:152-174) is a wrapper over backend.build_context: an invalid preset becomes 422 and the namespace is _resolve_namespace(request, body.namespace). It belongs to the S3.5.1 operation but is filed here with its module."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

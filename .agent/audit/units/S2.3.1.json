@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "id": "S2.3.1",
+  "title": "Verifier sync (opt-in)",
+  "responsibility": "Synchronize registered graph verifiers from live sources only when verifier sync is enabled: seed default verifiers at runtime start and periodically re-derive, stamp and flag referencing beliefs.",
+  "parent": "S2.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/verifier_repository.py",
+    "src/menhir/services/verifier_sync.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_recall.py",
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/config/settings_model_env.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/infrastructure/falkor_backend/factories.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/graph_repository_contracts.py",
+    "src/menhir/infrastructure/memory_queries_candidate.py",
+    "src/menhir/infrastructure/neo4j_backend/factories.py",
+    "src/menhir/mcp/formatters_memory.py",
+    "src/menhir/services/context_builder.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/scheduler_tasks.py",
+    "src/menhir/services/scheduler_tasks_counters.py",
+    "src/menhir/services/scoring_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/verifier_sync.py#seed_default_verifiers",
+    "src/menhir/services/verifier_sync.py#sync_verifiers"
+  ],
+  "tests": [
+    "tests/infrastructure/test_repository_backend_parity.py",
+    "tests/infrastructure/test_verifier_parity_offline.py",
+    "tests/test_cf121_verifier_flag_not_lost.py",
+    "tests/test_settings_event_history_runtime.py",
+    "tests/test_verifier_currentness.py",
+    "tests/test_verifier_sync.py",
+    "tests/test_warden_verifier_interactions.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "With verifier sync disabled, no verifiers are seeded and no sync job is registered."
+    },
+    {
+      "id": "I2",
+      "text": "With verifier sync enabled but no backend or verifier repository, no sync job is registered."
+    },
+    {
+      "id": "I3",
+      "text": "A failed stamp or record does not lose the flag that referencing beliefs changed."
+    },
+    {
+      "id": "I4",
+      "text": "Re-running sync with unchanged source values flags no referencing beliefs."
+    },
+    {
+      "id": "I5",
+      "text": "Every documented verifier effect has a supported producer and consumer: a production path creates belief REFERENCES edges, and a flag set by sync reaches recall, MCP, REST and context."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/verifier_repository.py: `select_verifier_candidate` classifies phase-1 rows before any write (159-226). A row is disqualified (disposition None) when it has no uuid, carries neither the Entity nor the Verifier label, is in another normalized silo, or stores a verifier_key that is neither the canonical key nor a legacy SHA (132-141). A stored canonical key is `canonical` only when is_verifier is truthy and the namespace equals the stamped spelling, otherwise `adopt` (142-145); a legacy key is `adopt` (146-147); a keyless row is adoptable only when kind, lower-cased subject and counter, and canonically re-dumped params all match (148-155). More than one canonical candidate raises ValueError, and more than one adoptable candidate raises only when no canonical candidate exists (212-223); a canonical node wins over adoptable duplicates (217-218); none yields `create` (226). `_normalized_stored_params` returns None for a non-string, blank, unparsable or non-dict params string (106-116)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/verifier_repository.py: `upsert_verifier` reads candidates first and mutates only after selection (286-325). `canonical` returns the existing uuid untouched (326-327). `adopt` upgrades the node in place by uuid, keeping the uuid and last_* observations, and raises RuntimeError when the SET returns no row (328-353). `create` MERGEs on (is_verifier, verifier_key, namespace) with ON CREATE only, returning an empty string if no row comes back (354-370). The default namespace is agent-status (272). `verifier_key_for` lower-cases and strips subject and counter but not kind (50-53); `legacy_verifier_key_for` hashes the stamped namespace with the raw subject and counter (56-63); `legacy_verifier_keys_for` returns both the normalized and the empty-prefix spellings only for the default silo (66-72). `verifier_candidate_cypher` is restricted to the normalized silo through `_namespace_of`, which maps '' and 'default' to 'default' (34-42, 75-99)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/verifier_repository.py: most sync-time writes are namespace-guarded and idempotent; `stamp_verifier` matches only by uuid with no namespace guard (420-428). `link_reference` and `ensure_verified_edge` MERGE their edge only when both endpoints are in the same normalized silo, and return whether a row came back, so a cross-silo or missing endpoint returns False (372-414). `stamp_verifier` is the only writer of last_verified_at, last_value and last_display and sets last_probe_status to refreshed (416-428). `stamp_probe` raises ValueError for any status outside pending, error, source_unavailable and skipped_unknown_kind, so a probe cannot claim a verification (430-440). `flag_referencing_beliefs` flags only non-derived beliefs whose register and verifier share the verifier's silo, and returns 0 when no row comes back (442-461). `candidate_verifier_evidence_cypher` also follows the legacy REFERENCES_REGISTER edge and requires counter registers and verifiers in the same silo as the ranked node (229-249). `list_verifiers` is not silo-filtered (388-399)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/verifier_sync.py: `sync_verifiers` processes each verifier independently (145-231). An unknown kind is stamped skipped_unknown_kind and never executed (154-159). Otherwise `pending` is stamped before the executor runs, so a crash cannot leave a claimed success (160). An executor exception becomes status error with the message and the loop continues (161-168); ok False becomes source_unavailable and leaves the register untouched (169-172). A fetch_counter failure becomes status error without a refresh or flag (175-181). `changed` is true unless a previous value exists and equals the new value (182). Beliefs are flagged before record_counter so a failure after the flag is retried on the next sync (207-211); the embedding is attempted only when changed and a failure is swallowed (184-189). A register uuid that is empty, or an ensure_verified_edge result of exactly False, gives status error `register link unconfirmed`, whereas a None result counts as success (221-225); only after that is stamp_verifier called and a refreshed row returned (226-231)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/verifier_sync.py: the persisted verifier namespace wins over the caller namespace for the register, falling back to the caller's (default agent-status) only when the stored namespace is None (151-153). `_stamp_probe` skips silently when the repository has no stamp_probe attribute (122-127). `_coerce` returns ok False for an unparsable int (70-72) and for a bool string outside 1/true/yes/on/0/false/no/off or an unknown as_type (73-74). `env_key_executor` reads the environment first and the settings attribute only when the variable is None and settings_attr is set; with neither it returns ok False `(unset)` (82-91). `DEFAULT_EXECUTORS` holds only env_key (94-96). `_parse_params` returns {} for None, a non-JSON string or non-mapping JSON (288-299). `seed_default_verifiers` upserts each seed in order with the given namespace and returns the uuids (270-285); it has three seeds, all env_key (241-260)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A09",
+    "A11",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": [
+    {
+      "audit": "A02",
+      "reason": "Deferred beyond the pilot assignment; sync correctness beyond reachability and wiring is a later assignment."
+    },
+    {
+      "audit": "A03",
+      "reason": "Seeded invariants are wiring gates audited through A09 in the pilot; the invariant audit itself is deferred."
+    },
+    {
+      "audit": "A04",
+      "reason": "Scheduler lease and ordering behaviour belongs to the watched scheduler surface, not this unit's pilot."
+    },
+    {
+      "audit": "A05",
+      "reason": "Restart behaviour of the opt-in job is revisited after the wiring pilot."
+    },
+    {
+      "audit": "A06",
+      "reason": "Record integrity of verifier stamps is revisited beyond the pilot."
+    },
+    {
+      "audit": "A07",
+      "reason": "The pilot scope reads configuration and live source truth and writes no recalled memory content; a full privacy review is deferred, not waived."
+    },
+    {
+      "audit": "A08",
+      "reason": "Backend and repository agreement for verifier persistence is watched, not owned."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for periodic verifier sync exists."
+    },
+    {
+      "audit": "A12",
+      "reason": "Shared runtime and scheduler files stay watches until ownership is established in P5."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented defaults are checked through wiring (A09) in the pilot."
+    },
+    {
+      "audit": "A14",
+      "reason": "Verifier values are live source-truth readings, not recalled memory claims, in this pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Operator visibility of sync results is revisited beyond the pilot."
+    }
+  ]
+}

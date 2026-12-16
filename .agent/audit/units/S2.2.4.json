@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "id": "S2.2.4",
+  "title": "Consolidation pass",
+  "responsibility": "Run the scalar and counting personal-memory consolidation lanes off the event loop under a shared call budget, report per-lane outcomes, run view-projection repairs, and retire prior-version scalar readings.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/reversion_repository.py",
+    "src/menhir/services/lane_outcomes.py",
+    "src/menhir/services/scalar_consolidation.py",
+    "src/menhir/services/scheduler_tasks_consolidate.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/infrastructure/consolidation_audit.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/scheduler_tasks_consolidate.py#consolidate_personal_memory",
+    "src/menhir/services/scalar_consolidation.py#run_scalar_consolidation"
+  ],
+  "tests": [
+    "tests/test_lane_outcomes.py",
+    "tests/test_phase3_run_lane_failure.py",
+    "tests/test_prior_version_retire.py",
+    "tests/test_retire_scalar_proof_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The consolidation pass runs the scalar lane first and the counting lane only when both counting and scalar are enabled, sharing one LLM call counter and budget across lanes; counting therefore never runs without scalars."
+    },
+    {
+      "id": "I2",
+      "text": "When scalar is enabled, lane_outcomes reports every lane explicitly, including disabled lanes as enabled=false, and flags no_output only when an enabled lane read rows but produced no primary output and stalled only when it had dirty namespaces but processed none."
+    },
+    {
+      "id": "I3",
+      "text": "Blocking consolidation work runs off the event loop: dirty-namespace selection and the whole scalar/counting/repair pass execute via asyncio.to_thread, never inline in the async entry point."
+    },
+    {
+      "id": "I4",
+      "text": "A view-projection repair failure never fails the consolidation pass: it is logged, no view_repairs result is added, and the durable receipts stay claimable for a later pass."
+    },
+    {
+      "id": "I5",
+      "text": "Prior-version scalar retirement touches only current agent-tier, claim-ordinal-0 readings ranked strictly below the version in effect (rank 0 retires nothing), honours keep_ids for carried readings, and raises the turn read marker in the same statement. Subjects whose post-retire rebuild did not complete stay owed, so the scalar cursor does not advance past their turns."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/lane_outcomes.py: `lane_outcomes` (45-68) reports every lane in _LANES (scalar, counting; 21-35) whether or not it ran: a lane missing from `enabled` or false yields only {\"enabled\": false} (51-54), so absence is explicit. An enabled lane reports counts coerced by `_int`, which maps None, non-numeric and falsy values to 0 (38-42, 55-62). `no_output` is input_rows > 0 and output == 0, and `stalled` is namespaces_dirty > 0 and namespaces_processed == 0 (65-66); neither is an error flag. `namespaces_failed` is reported only for a lane with a failed key (63-64)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/lane_outcomes.py: `failed_lanes` (71-80) returns one entry per lane whose failed counter is above zero, and names every namespace passed in because the result carries counts only (73-74, 79). It reads the failed key through `_int` (77), so a missing or garbled counter is not a failure; both lanes define a failed key, so the `failed is not None` branch is never false for the current _LANES (22-34). The module exports only failed_lanes and lane_outcomes (83)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/reversion_repository.py: `PerceptionReversionRepository` (59-140) holds the scalar-lane rule-B queries, all scoped by tenant_scope_cypher plus claim ordinal 0 and the page turn ids (45-48), and every method returns an empty result without querying when the turn id list is empty after `_ids` drops falsy values (55-56, 71-73, 90-92, 109-111, 129-131). The three rank-gated methods (`scalar_prior_version_rows`, `scalar_owed_subjects`, `retire_scalar_prior_version`) also return empty when perceiver_rank <= 0, so a non-SemVer or out-of-range version (rank 0) retires nothing, while a downgrade to a lower valid SemVer has a positive rank and is not gated (72-73, 110-111, 130-131). `scalar_current_version_spans` has no rank gate and skips pending-binding rows (95)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/reversion_repository.py: retirement is limited to CURRENT agent-tier rows ranked strictly below the version in effect (`coalesce(a.evidence_tier,'agent')='agent'` and `coalesce(a.perceiver_rank,0) < $rank`, 49-52), so user-tier rows and readings of the version in effect are never retired. `retire_scalar_prior_version` (122-140) is one statement: `_MARK_TURNS` first MERGEs a TypedReadMarker per turn in sorted order, raising m.rank only when the old rank is lower and m.perceiver_version only when old <= rank (152-163), then the retire tail sets superseded, expired_at, retired_reason and retired_by_rank, skips keep_ids and DELETEs the CURRENT edge (165-170). It returns {retired, subjects} with pending rows excluded from subjects (172-176, 142-146). `scalar_owed_subjects` finds earlier retirements by retired_reason 'scalar_reversion' and retired_by_rank (105-120)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/scalar_consolidation.py: `select_scalar_targets` (128-144) warns once per process when the graph holds no user TurnEvidence (18-34, never raises), returns an explicit `namespaces` list as is, and otherwise snapshots dirty namespaces via asyncio.to_thread with the max_namespaces limit (138-144). `run_scalar_consolidation` (147-446) fails closed on activation: ScalarStateActivationError or ScalarStateNotActivatedError from `ensure_activated` disables the scalar path, logs a warning and reports every target as scalar_namespaces_failed, leaving them dirty for retry (194-214); the repair branch and the page loop run only when the service exists, else every repair counter is 0 (216, 412-420). The retire rank is 0 (no retirement) when the graph lacks `retire_scalar_prior_version` (187-188)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/scalar_consolidation.py: the page loop stops when the shared LLM call budget is spent, checked before each namespace and before each page (218-219, 224-225); it advances the cursor only from `rows`, in ingestion order, and breaks without advancing when no row has a cursor_at (299-306), or when a re-version left retired subjects unrebuilt (289-295). A short page (fewer rows than batch_size) ends the namespace after the advance (343-344). Receipts are stamped only for turns in clean_turns whose perceived text ends with the whole turn body, plus builder-dropped exact duplicates whose (content, valid_at) key was read (311-334, 449-450, 470-474); `evaluated` is passed only when non-empty (341). `evaluation_inputs_sha256` hashes the sorted settings JSON including perceiver version, k, threshold and the reconcile flags (453-467)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/scalar_consolidation.py: per page, before persisting, the prior-version rows and owed subjects are read only when rank > 0 (249-252); a non-empty `prior` makes persist run with defer_rebuild so the View is rebuilt once after the retire (265-266), and `_retire_prior_scalar_version` (477-519) keeps carried readings from `reversion_carried`, retires the other lower-rank readings through retire_scalar_prior_version, rebuilds each due subject once and reports as owed those whose rebuild failed (504-519). Counter reconciliation (`retire_counters_superseded_by_scalar`) per namespace and the journal read for lineage are non-fatal: failures are logged, and a journal failure skips the reconciliation and orphan passes for the run (348-356, 384-411). Repairs use a deduplicated allow-list of explicit namespaces, else the global queue (362-363)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/scheduler_tasks_consolidate.py: `consolidate_personal_memory` (35-257) begins an audit pass and records start and complete (71, 85, 254-256); counting is enabled only when both enable_counting and enable_scalar_state are set, so counting-only passes cannot run (80). Dirty scalar targets are snapshotted before the blocking `_run` worker starts (93-99), and `_run` executes on asyncio.to_thread (253). One `_CallCounter` (22-32) is shared by the scalar and counting lanes so call_budget is global, scalars first and counting last (102, 146-155, 191-200); the scalar pass may use its own threshold (157, 199). `sweep_counting_flag_state` runs after the scalar lane and its keys are merged only when it did something (178-187)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/scheduler_tasks_consolidate.py: `_build_episodes` (104-140) drops turns whose stripped body is under 8 characters and exact duplicates keyed on (body[:2000], valid_at), keeping the first occurrence, with dedup per page only (128-139); the cursor still advances from rows, so dropped duplicates are passed over. View-projection repair runs only with scalar state on, non-empty namespaces and a callable `run_view_projection_repairs`; an exception is logged and swallowed, and `view_repairs` is added only when something was claimed (221-235). `lane_outcomes` is added only with scalar state on (241-246) and lanes with no_output or stalled are logged at info only (247-250); `llm_calls` is refreshed at the end (238)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

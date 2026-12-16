@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "S3.3.2",
+  "title": "Per-candidate oracle set",
+  "responsibility": "Score each candidate with the cheap per-candidate oracles (semantic, structure, scope, temporal and intent by default, plus the opt-in evidence oracle), each returning one OracleResult read from prefetched candidate metadata without fetching or mutating, consuming the domain scope, temporal, query-intent, intent-affinity, artifact-role and self-reinforcement producers instead of re-deriving them.",
+  "parent": "S3.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/services/retrieval_oracles.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/assertion_pipeline.py",
+    "src/menhir/domain/oracles.py",
+    "src/menhir/domain/temporal.py",
+    "src/menhir/domain/scope.py",
+    "src/menhir/domain/query_intent.py",
+    "src/menhir/domain/intent_affinity.py",
+    "src/menhir/domain/artifact_role.py",
+    "src/menhir/domain/self_reinforcement.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/retrieval_oracles.py#default_oracles",
+    "src/menhir/services/retrieval_oracles.py#SemanticOracle.evaluate",
+    "src/menhir/services/retrieval_oracles.py#TemporalOracle.evaluate",
+    "src/menhir/services/retrieval_oracles.py#IntentOracle.evaluate",
+    "src/menhir/services/retrieval_oracles.py#EvidenceOracle.evaluate"
+  ],
+  "tests": [
+    "tests/test_retrieval_oracles.py",
+    "tests/test_intent_oracle.py",
+    "tests/test_oracle_live_inputs_579_566.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "SemanticOracle prefers candidate metadata 'similarity' when it is not None, clamped to [0, 1] with note 'precomputed_similarity=<sim:.2f>'; otherwise it uses its scorer (LexicalSemanticScorer by default, name 'lexical_stub'), whose _tokens lowercases, replaces non-alphanumerics with spaces and drops tokens of length 1, and whose overlap coefficient is len(intersection)/min(len(a), len(b)) or 0.0 when either side is empty. The result has confidence=1.0, target=RELEVANCE and polarity SUPPORT when sim > 0 else NEUTRAL."
+    },
+    {
+      "id": "I2",
+      "text": "StructureOracle unions query files/symbols/tests against the same candidate metadata keys and returns the overlap coefficient when both sets are non-empty else 0.0, with polarity SUPPORT when the score is above 0 else MISSING and target RELEVANCE. ScopeOracle builds a MemoryScope from query repo/project/branch/namespace and the candidate metadata values passed through _s (None or '' becomes None, anything else str(value)), then calls scope_conflict from the watched domain/scope: a conflict returns probability=1.0, polarity=CONTRADICT, target=SCOPE and note 'scope_conflict=<dims>'; with no conflict a shared dimension returns probability=1.0, confidence=1.0, SUPPORT and 'scope_match', while no shared dimension returns probability=0.0, confidence=0.5, MISSING and 'no_shared_scope'."
+    },
+    {
+      "id": "I3",
+      "text": "TemporalOracle builds a FactTemporal from metadata valid_at/invalid_at/created_at/expired_at via _s, synthesizing expired_at='superseded' when expired_at is absent and metadata 'superseded' is truthy, and calls temporal_role(fact, as_of=query.as_of_time, check_known_at=not query.as_of_world_only) from the watched domain/temporal producer (S3.3.3). Directness is 1.0 when any of the four timestamps is present else 0.5. Routing in order: NOT_YET_KNOWN gives CONTRADICT/CURRENTNESS probability=1.0 confidence=1.0; NOT_YET_VALID gives CONTRADICT/CURRENTNESS 0.9/0.9; a superseded node (superseded_by set, artifact_status 'historical' or all_facts_expired) with no expired_at and a role other than HISTORICAL or EXPIRED_WORLD gives SUPPORT/HISTORICALITY 1.0/0.9 with directness 1.0 under any intent; HISTORICAL or EXPIRED_WORLD gives SUPPORT/HISTORICALITY under intent 'historical' else CONTRADICT/CURRENTNESS, both 1.0/0.9; CURRENT gives NEUTRAL/HISTORICALITY 0.3/0.6 under historical intent else SUPPORT/CURRENTNESS 0.8/0.8; the remaining UNKNOWN case gives MISSING/CURRENTNESS probability=0.0 confidence=0.4 with note 'no_temporal_anchor'."
+    },
+    {
+      "id": "I4",
+      "text": "Before the HISTORICAL/EXPIRED_WORLD branch, TemporalOracle treats node-level supersession (metadata superseded_by truthy, artifact_status lowercased equal to 'historical', or all_facts_expired truthy) as SUPPORT/HISTORICALITY with probability=1.0, confidence=0.9 and directness=1.0 when fact.expired_at is None and the role is not HISTORICAL or EXPIRED_WORLD; the note is 'node_superseded_answers_historical' under historical intent else 'node_superseded_under_current_intent'. The NOT_YET_KNOWN and NOT_YET_VALID branches above take precedence over this node-level branch."
+    },
+    {
+      "id": "I5",
+      "text": "IntentOracle calls classify_intent(query.text) from the watched domain/query_intent. On IntentConfidence.LOW it returns NEUTRAL/RELEVANCE with probability=0.25, confidence=0.5 and note 'low-confidence intent -> neutral'. Otherwise it derives roles via derive_content_role(candidate.metadata), resolves affinity via resolve_affinity and affinity_to_weight from the watched intent_affinity module, and returns probability=weight, confidence=1.0, target=RELEVANCE and polarity SUPPORT only when weight > 0 else NEUTRAL, so it never CONTRADICTs. EvidenceOracle is not part of default_oracles: with no evidence_kinds it returns MISSING/RELEVANCE probability=0.0 confidence=0.3 directness=0.3, with any ANCHOR_KINDS kind from self_reinforcement it returns probability=1.0 confidence=1.0 directness=1.0, with only SELF_SOURCE_KINDS kinds 0.5/0.5/0.4, and otherwise 0.5/0.7/0.7, always SUPPORT when kinds are present; its docstring names an EvidenceAnchorWarden that does not exist in src/menhir (#1288), which is not evidence that any warden enforces provenance trust."
+    },
+    {
+      "id": "I6",
+      "text": "default_oracles(semantic_scorer=None) returns exactly [SemanticOracle, StructureOracle, ScopeOracle, TemporalOracle, IntentOracle] in that priority order, with EvidenceOracle excluded. Every oracle is stateless and reads only query, candidate content and candidate metadata; none fetches external state or mutates the candidate, whose metadata mapping is immutable per the S3.3.1 contract."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

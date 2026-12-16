@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "id": "S4.3.2",
+  "title": "WorkArtifact registry persistence and lifecycle/link tools",
+  "responsibility": "Backend-neutral openCypher persistence for :WorkArtifact records — creation/registration with source embodiments, lifecycle transitions and supersession, declared links and frontmatter declarations, open questions, shape verdicts and reads — composed as mixins on BaseWorkArtifactRepository and exposed through the get/list/link/supersede/transition MCP tools, with ownership-at-load on the link, supersede and relationships tools.",
+  "parent": "S4.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/base/work_artifact_base.py",
+    "src/menhir/infrastructure/base/work_artifact_base_core.py",
+    "src/menhir/infrastructure/base/work_artifact_base_write.py",
+    "src/menhir/infrastructure/base/work_artifact_base_register.py",
+    "src/menhir/infrastructure/base/work_artifact_base_relationships.py",
+    "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+    "src/menhir/infrastructure/base/work_artifact_base_reads.py",
+    "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+    "src/menhir/mcp/tools/ops/get_artifact.py",
+    "src/menhir/mcp/tools/ops/get_artifact_relationships.py",
+    "src/menhir/mcp/tools/ops/link_artifacts.py",
+    "src/menhir/mcp/tools/ops/list_artifact_questions.py",
+    "src/menhir/mcp/tools/ops/list_artifacts.py",
+    "src/menhir/mcp/tools/ops/supersede_artifact.py",
+    "src/menhir/mcp/tools/ops/transition_artifact.py"
+  ],
+  "watches": [
+    "src/menhir/domain/work_artifact.py",
+    "src/menhir/domain/artifact_shape.py",
+    "src/menhir/domain/namespace.py",
+    "src/menhir/domain/artifact_reconciliation.py",
+    "src/menhir/infrastructure/work_artifact_repository.py",
+    "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
+    "src/menhir/mcp/ownership.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/base/work_artifact_base.py#BaseWorkArtifactRepository",
+    "src/menhir/infrastructure/base/work_artifact_base_write.py#WriteMixin",
+    "src/menhir/infrastructure/base/work_artifact_base_register.py#RegisterMixin",
+    "src/menhir/infrastructure/base/work_artifact_base_relationships.py#RelationshipMixin",
+    "src/menhir/infrastructure/base/work_artifact_base_questions.py#QuestionMixin",
+    "src/menhir/infrastructure/base/work_artifact_base_declarations.py#DeclarationMixin",
+    "src/menhir/infrastructure/base/work_artifact_base_reads.py#ReadMixin",
+    "src/menhir/mcp/tools/ops/get_artifact.py#GetArtifactTool",
+    "src/menhir/mcp/tools/ops/get_artifact_relationships.py#ArtifactRelationshipsTool",
+    "src/menhir/mcp/tools/ops/link_artifacts.py#LinkArtifactsTool",
+    "src/menhir/mcp/tools/ops/list_artifact_questions.py#ArtifactQuestionsTool",
+    "src/menhir/mcp/tools/ops/list_artifacts.py#ListArtifactsTool",
+    "src/menhir/mcp/tools/ops/supersede_artifact.py#SupersedeArtifactTool",
+    "src/menhir/mcp/tools/ops/transition_artifact.py#TransitionArtifactTool"
+  ],
+  "tests": [
+    "tests/test_artifact_tools.py",
+    "tests/mcp/test_error_contract_ops.py",
+    "tests/test_object_ownership_at_load.py",
+    "tests/test_cf150_normalize_namespace_single_source.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Composition and creation: BaseWorkArtifactRepository composes WriteMixin, SnapshotMixin, SourceMixin, RegisterMixin, RelationshipMixin, QuestionMixin, DeclarationMixin and ReadMixin in its class header (src/menhir/infrastructure/base/work_artifact_base.py:38), with the mixins imported at :17-26; this unit owns the Write, Register, Relationship, Question, Declaration and Read mixins, while SnapshotMixin and SourceMixin belong to S4.3.4. create_artifact resolves the registration status before CREATE (src/menhir/infrastructure/base/work_artifact_base_write.py:66, :79-106), reuses a caller-supplied artifact_uuid or mints uuid4 (:75), and stamps normalize_namespace(namespace) (:77, :102). Shape recording is conditional on document is not None (:114-118), so a creation without a document records no shape verdict. The domain refuses a fresh SUPERSEDED status with ValueError (src/menhir/domain/work_artifact.py:203-207)."
+    },
+    {
+      "id": "I2",
+      "text": "transition_status legality, exact scope and CAS: it reads stored artifact_type/status/namespace first (src/menhir/infrastructure/base/work_artifact_base_register.py:272-280) and returns artifact_not_found when no row (:281-282). Scope is exact when namespace is non-blank after strip: scoped=bool((namespace or '').strip()) (:266), ns_filter='AND a.namespace = $namespace' (:267) bound to normalize_namespace(namespace) (:270); blank namespace adds no filter (:267). A SUPERSEDED target returns supersession_requires_replacement with sorted legal_next_statuses (:286-294); otherwise can_transition(artifact_type, from_status, to_status) against the stored from_status decides illegal_transition (:295-307). The write statement first bumps lifecycle_revision=coalesce(...,0)+1 (:324), then CAS-WHEREs on artifact_type, status=$from_status and coalesce(namespace,'')=coalesce($observed_namespace,'') (:326-327) before SET status/status_changed_at/updated_at (:328); zero applied returns stale_transition (:333-338). The tool maps stale_transition to code='conflict' (src/menhir/mcp/tools/ops/transition_artifact.py:75-79) and supersession_requires_replacement to code='refused' (:70-74)."
+    },
+    {
+      "id": "I3",
+      "text": "supersede_artifact is the owned WorkArtifact SUPERSEDES writer (the sole SUPERSEDES_EDGE MERGE in infrastructure/base is at :128): it sorts the two uuids (src/menhir/infrastructure/base/work_artifact_base_relationships.py:114) and in one execute (:115-144) locks first then second by SET lifecycle_revision=coalesce(...,0)+1 (:117-122), rebinds new/old by CASE (:123-124), applies WHERE supersession_cypher() (:125-126), then MERGE (new)-[:SUPERSEDES]->(old) and SET old.status=SUPERSEDED with timestamps (:128-130). The domain predicate requires same known type, distinct uuids, valid statuses for both, neither status terminal, and namespace compatibility (src/menhir/domain/work_artifact.py:288-298). Frontmatter supersession declarations route through this method, never link_artifacts (src/menhir/infrastructure/base/work_artifact_base_declarations.py:207-211). On zero applied it does a diagnostic read and returns replacement_terminal only when the replacement's stored status is in TERMINAL_ANY, else a generic type_mismatch_already_terminal_or_namespace_incompatible (src/menhir/infrastructure/base/work_artifact_base_relationships.py:148-157)."
+    },
+    {
+      "id": "I4",
+      "text": "link_artifacts checks stored types, not caller assertions: relation not in ARTIFACT_RELATIONS returns unsupported_relation before any read (src/menhir/infrastructure/base/work_artifact_base_relationships.py:50-55); it then reads both stored artifact_types and namespaces (:57-65), returns artifact_not_found if the MATCH yields no row (:66-71), calls relation_is_legal(relation, row['source_type'], row['target_type']) (:74-76), and refuses namespace_incompatible when namespaces_are_compatible is false (:80-85) before MERGE of ARTIFACT_RELATIONS[relation][0] (:87-95). ARTIFACT_RELATIONS contains only reviews, implements and informs, with SUPERSEDES deliberately absent (src/menhir/domain/work_artifact.py:389-416), so a 'supersedes' relation hits unsupported_relation at the repo; the tool then special-cases relation=='supersedes' after the backend call to refuse with a pointer to supersede_artifact (src/menhir/mcp/tools/ops/link_artifacts.py:89-94), while other reasons use _REASONS (:44-50, :95)."
+    },
+    {
+      "id": "I5",
+      "text": "register_work_artifact idempotency is two pre-checks then create: a supplied artifact_uuid already MATCHed returns applied=False/declared_uuid_already_registered (src/menhir/infrastructure/base/work_artifact_base_register.py:60-70); locator_key(repository, medium, path) (:72) is matched against coalesce(current_locator_key, repository|medium|path) OR an unscoped source with the same medium and path (:73-87), returning unscoped_source_claims_destination when an unscoped claimant exists (:88-93) and destination_already_claimed otherwise (:94). Only then does it call create_artifact with an ArtifactSourceSpec and carry status_unresolved_reason through (:96-111), followed by a second execute setting current_locator_key and a fresh source_uuid on the new source (:112-122) and applied=True (:123-125). By contrast attach_artifact_source catches _CONSTRAINT_ERRORS and returns destination_already_claimed (:209-212). KNOWN GAP (#1295): the locator claim query at :73-87 carries no namespace predicate, so a destination claimed by an artifact in another namespace refuses registration here; this path is not tenant-scoped."
+    },
+    {
+      "id": "I6",
+      "text": "answer_question is one statement CAS: a single execute (src/menhir/infrastructure/base/work_artifact_base_questions.py:85-104) MATCHes the question WHERE status IN $answerable (:88), MATCHes the answering artifact (:89), then MERGEs ANSWERS_QUESTION and SETs status=answered/answered_at together (:90-92); $answerable is sorted(question_statuses_allowing(ANSWERED)) (:100), zero applied returns question_not_open_or_artifact_missing (:105-107). The domain allows only OPEN -> ANSWERED/DEFERRED, both terminal (src/menhir/domain/work_artifact.py:479-483, :491-502). defer_question is the same single-statement shape without an answering artifact (src/menhir/infrastructure/base/work_artifact_base_questions.py:115-132). open_questions reads namespace off the owning artifact: namespaces=[normalize_namespace(namespace), DEFAULT_ARTIFACT_NAMESPACE] when namespace is truthy else None (:148-152), filters a.namespace IN $namespaces (:158), and clamps limit to 1..500 (:174)."
+    },
+    {
+      "id": "I7",
+      "text": "record_shape never rejects on a failing document: it calls validate_shape then unconditionally SETs report.as_properties() with shape_checked_at/updated_at and returns the report, with no refusal branch (src/menhir/infrastructure/base/work_artifact_base_declarations.py:52-64). validate_shape returns UNCHECKED for an unknown type (src/menhir/domain/artifact_shape.py:159-161), NONCONFORMING/empty_document for empty input (:163-168), and otherwise CONFORMING or NONCONFORMING by required failures (:212-214). declare_from_frontmatter stores first: normalize_declarations (:120), empty references return declared=0 (:121-122), MERGE on (owner,key,raw_target) with ON CREATE resolution_status=UNRESOLVED/not_yet_resolved (src/menhir/infrastructure/base/work_artifact_base_declarations.py:141-161), then resolve_declarations (:163-164); already-resolved declarations are skipped on re-runs (:174-183)."
+    },
+    {
+      "id": "I8",
+      "text": "Reads widen a supplied namespace to the shared default, unlike transition_status exact scope (I2): get_artifact builds namespaces=[normalize_namespace(namespace), DEFAULT_ARTIFACT_NAMESPACE] if namespace else None (src/menhir/infrastructure/base/work_artifact_base_reads.py:29-33) and filters WHERE $namespaces IS NULL OR a.namespace IN $namespaces (:37), returning rows[0] or None (:63); list_artifacts uses the same widening (:79-83, :89) with limit clamped 1..200 (:106). The core helper _safe_namespace_filter strips and maps empty to None (src/menhir/infrastructure/base/work_artifact_base_core.py:19-20) and is re-exported by the facade (src/menhir/infrastructure/base/work_artifact_base.py:16, :33), but the owned read methods above inline [normalize, DEFAULT] instead of calling it."
+    },
+    {
+      "id": "I9",
+      "text": "Ownership-at-load is present on these three owned artifact tools (other owned tools, such as relocate_artifact_source.py:83 and close_todo.py:40, also call foreign_object_refusal), before the backend call: LinkArtifactsTool checks source_uuid then target_uuid with foreign_object_refusal and raises outside_namespace on refusal before backend.link_artifacts (src/menhir/mcp/tools/ops/link_artifacts.py:60-80); SupersedeArtifactTool does the same for new_uuid then old_uuid before backend.supersede_artifact (src/menhir/mcp/tools/ops/supersede_artifact.py:52-72); ArtifactRelationshipsTool checks its uuid before backend.get_artifact_relationships (src/menhir/mcp/tools/ops/get_artifact_relationships.py:45-55). The helper's None means unpinned, owned, or absent-everywhere (src/menhir/mcp/ownership.py:54-55) and it delegates to core.tenancy (:68-70). TransitionArtifactTool does not call it: it passes namespace.strip() or None to backend.transition_artifact_status (src/menhir/mcp/tools/ops/transition_artifact.py:57-59), relying on the exact repo scope in I2; GetArtifactTool likewise passes namespace or None with no foreign check (src/menhir/mcp/tools/ops/get_artifact.py:40-41)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "S7.1.6",
+  "title": "Backend facades and factories",
+  "responsibility": "The FalkorBackend and Neo4jBackend facade classes and their repository factories. Owns src/menhir/infrastructure/falkor_backend/__init__.py and factories.py and neo4j_backend/__init__.py and factories.py; the other modules in those packages are owned by their responsibility units or remain unassigned.",
+  "parent": "S7.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/falkor_backend/__init__.py",
+    "src/menhir/infrastructure/falkor_backend/factories.py",
+    "src/menhir/infrastructure/neo4j_backend/__init__.py",
+    "src/menhir/infrastructure/neo4j_backend/factories.py"
+  ],
+  "watches": [
+    "src/menhir/config/graph_backend_config.py",
+    "src/menhir/infrastructure/neo4j.py",
+    "src/menhir/infrastructure/falkor.py",
+    "src/menhir/infrastructure/graph_telemetry.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/falkor_backend/__init__.py#FalkorBackend",
+    "src/menhir/infrastructure/neo4j_backend/__init__.py#Neo4jBackend"
+  ],
+  "tests": [
+    "tests/infrastructure/test_backend_isolation_lint.py",
+    "tests/infrastructure/test_graph_repository_contracts.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/falkor_backend/__init__.py: FalkorBackend composes twelve mixins plus GraphBackend (45-59), sets cypher_engine to 'falkor' (62), returns self._store.graphiti_driver() from build_graphiti_driver (75-76) and sweeps unlinked reserved twins in prepare_runtime (81-84)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/neo4j_backend/__init__.py: Neo4jBackend sets cypher_engine to 'neo4j' (62), installs MenhirSearchInterface as the driver's search_interface in build_graphiti_driver (75-87), and _probe_connection (43-60) uses connection_timeout=5.0 and raises RuntimeError when GraphDatabase is None (50-51)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/falkor_backend/factories.py: every factory imports its Falkor repository lazily and passes self._store; erasure_derived_preview delegates through episode_maintenance() (88-91), publication_intents passes repo= (125-133), projection_lifecycle takes commit_timeout_s (161-168) and read_snapshot_receipts is at 164-180."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/neo4j_backend/factories.py: every factory imports its Neo4j repository lazily; episode_maintenance (78), typed_assertion_repairs (109) and project_identity_bindings (136) use @graph_operations, and publication_intents passes neo4j= (172-176) where the Falkor factory passes repo=."
+    },
+    {
+      "id": "I5",
+      "text": "tests/infrastructure/test_backend_isolation_lint.py enforces the facade boundary: the Neo4j package has no Falkor imports or references (line 57), the Falkor package has no Neo4j imports (line 75), public method names and signatures of the two factory sets match (112-172) and both concrete backends implement GraphBackend (175)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

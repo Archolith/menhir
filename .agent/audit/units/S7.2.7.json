@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id": "S7.2.7",
+  "title": "Outbound DNS cache transport",
+  "responsibility": "The httpcore network backend that resolves each outbound host once per TTL on its own thread, and the httpx transport that installs it and trips the replay network guard. Owns src/menhir/infrastructure/dns_cache.py.",
+  "parent": "S7.2",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/dns_cache.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/graphiti_replay_serving.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/dns_cache.py#CachingResolverBackend",
+    "src/menhir/infrastructure/dns_cache.py#CachingDNSTransport",
+    "src/menhir/infrastructure/dns_cache.py#shared_resolver_backend"
+  ],
+  "tests": [
+    "tests/infrastructure/test_dns_cache.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/dns_cache.py: resolved addresses are reused for DNS_CACHE_TTL_S = 300 s (30, 110); only a non-empty address list is cached (109-110)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/dns_cache.py: IP-literal hosts go straight to the inner backend (153-156), as does any non-asyncio caller (147-152)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/dns_cache.py: one lookup runs per (host, port) at a time and concurrent misses share it (118-126); it runs on a short-lived thread with a copy of the caller's context (55-73)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/dns_cache.py: the shared lookup is shielded so one caller's timeout cannot cancel it (127-132); a timeout raises ConnectTimeout and an OSError raises ConnectError (131-134)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/dns_cache.py: connect_tcp splits the remaining timeout across untried addresses (157-170) and invalidates the entry when every cached address fails (173-177)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/dns_cache.py: CachingDNSTransport raises RuntimeError if httpcore's pool has no _network_backend (214-218), so SNI and certificate checks keep the hostname; handle_async_request trips trip_network('http') before every request (220-224)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
